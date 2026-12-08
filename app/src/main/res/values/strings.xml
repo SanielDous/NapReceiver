@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">NapReceiver</string>
+
+    <string name="channel_monitoring">Monitoring</string>
+    <string name="notification_monitoring_title">Monitoring is on</string>
+    <string name="notification_monitoring_text">Audio from the camera keeps playing in the background.</string>
+
+    <string name="action_start">Start monitoring</string>
+    <string name="action_stop">Stop</string>
+
+    <string name="field_url">Stream address (RTSP)</string>
+    <string name="field_user">User name</string>
+    <string name="field_password">Password</string>
+    <string name="video_switch">Show video</string>
+
+    <string name="status_line">Status: %1$s</string>
+    <string name="receive_rate">Receiving: %1$d kbit/s</string>
+    <string name="state_off">Off</string>
+    <string name="state_connecting">Connecting</string>
+    <string name="state_connected">Connected</string>
+    <string name="state_paused">Paused</string>
+    <string name="state_ended">Stream ended</string>
+    <string name="state_error">Error</string>
+
+    <string name="prototype_notice">Prototype without alarm. If the connection is lost, this version stays silent. Do not rely on it. NapReceiver is not a medical device and does not replace supervision.</string>
+</resources>

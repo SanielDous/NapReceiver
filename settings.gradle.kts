@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "NapReceiver"
 
 include(":core")
+include(":app")

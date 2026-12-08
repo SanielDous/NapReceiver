@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_monitoring">Überwachung</string>
+    <string name="notification_monitoring_title">Überwachung läuft</string>
+    <string name="notification_monitoring_text">Der Ton der Kamera läuft im Hintergrund weiter.</string>
+
+    <string name="action_start">Überwachung starten</string>
+    <string name="action_stop">Beenden</string>
+
+    <string name="field_url">Stream-Adresse (RTSP)</string>
+    <string name="field_user">Benutzername</string>
+    <string name="field_password">Passwort</string>
+    <string name="video_switch">Video anzeigen</string>
+
+    <string name="status_line">Status: %1$s</string>
+    <string name="receive_rate">Empfang: %1$d kbit/s</string>
+    <string name="state_off">Aus</string>
+    <string name="state_connecting">Verbinde</string>
+    <string name="state_connected">Verbunden</string>
+    <string name="state_paused">Pausiert</string>
+    <string name="state_ended">Stream beendet</string>
+    <string name="state_error">Fehler</string>
+
+    <string name="prototype_notice">Prototyp ohne Alarm. Bricht die Verbindung ab, bleibt diese Version still. Bitte nicht darauf verlassen. NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.</string>
+</resources>
