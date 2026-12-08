@@ -1,0 +1,380 @@
+package io.github.sanieldous.napreceiver.core.watchdog
+
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEffect.ReportStartFailure
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEffect.ShowOutageNotice
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEffect.StartAlarm
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEffect.StopAlarmSound
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.AlarmAcknowledged
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.AudioDecoded
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.AudioFormatDetected
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.DataReceived
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.KeepaliveTimeout
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.ModeSwitchStarted
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.NetworkLost
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.PlayerError
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Start
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Stop
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.StreamRejected
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Tick
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+class WatchdogTest {
+
+    /** Drives a watchdog with a fake clock. Times are seconds for readability. */
+    private class Harness(config: WatchdogConfig = WatchdogConfig()) {
+        val watchdog = Watchdog(config)
+        var nowMs = 1_000_000L
+        val effects = mutableListOf<WatchdogEffect>()
+
+        val state get() = watchdog.snapshot.state
+
+        fun send(event: WatchdogEvent): List<WatchdogEffect> =
+            watchdog.handle(event, nowMs).also { effects += it }
+
+        /** Lets time pass with one tick per second and no data. */
+        fun silence(seconds: Int) = repeat(seconds) {
+            nowMs += 1000
+            send(Tick)
+        }
+
+        /** Lets time pass with a healthy G.711 stream. */
+        fun healthy(seconds: Int) = repeat(seconds) {
+            nowMs += 1000
+            send(DataReceived)
+            send(AudioDecoded)
+            send(Tick)
+        }
+
+        /** Lets time pass with data on the wire but no decoded audio. */
+        fun dataOnly(seconds: Int) = repeat(seconds) {
+            nowMs += 1000
+            send(DataReceived)
+            send(Tick)
+        }
+
+        fun connectG711() {
+            send(Start)
+            send(AudioFormatDetected(continuous = true))
+            healthy(1)
+            check(state == WatchdogState.CONNECTED)
+            effects.clear()
+        }
+
+        fun driveIntoAlarm() {
+            connectG711()
+            silence(5 + 30)
+            check(state == WatchdogState.ALARM) { "expected ALARM but was $state" }
+        }
+    }
+
+    @Test
+    fun `starts off and ignores everything until started`() {
+        val h = Harness()
+        h.send(DataReceived)
+        h.send(PlayerError)
+        h.silence(600)
+        assertEquals(WatchdogState.OFF, h.state)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `start leads to connecting and audio to connected`() {
+        val h = Harness()
+        h.send(Start)
+        assertEquals(WatchdogState.CONNECTING, h.state)
+        h.send(AudioFormatDetected(continuous = true))
+        h.send(AudioDecoded)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `healthy stream stays connected for hours without effects`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(4 * 60 * 60)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `F19 no data for the detection time interrupts`() {
+        val h = Harness()
+        h.connectG711()
+        h.silence(4)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.silence(1)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+    }
+
+    @Test
+    fun `F19 continuous format with data but without audio interrupts`() {
+        val h = Harness()
+        h.connectG711()
+        h.dataOnly(5)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+    }
+
+    @Test
+    fun `F19a discontinuous format tolerates silence while data flows`() {
+        val h = Harness()
+        h.send(Start)
+        h.send(AudioFormatDetected(continuous = false))
+        h.dataOnly(600)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.send(KeepaliveTimeout)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.KEEPALIVE_TIMEOUT, h.watchdog.snapshot.cause)
+    }
+
+    @Test
+    fun `F20 and F21 player error and lost network interrupt at once`() {
+        for ((event, cause) in listOf(PlayerError to OutageCause.PLAYER_ERROR, NetworkLost to OutageCause.NETWORK_LOST)) {
+            val h = Harness()
+            h.connectG711()
+            h.send(event)
+            assertEquals(WatchdogState.INTERRUPTED, h.state)
+            assertEquals(cause, h.watchdog.snapshot.cause)
+        }
+    }
+
+    @Test
+    fun `F22 alarm starts exactly when the grace period is over`() {
+        val h = Harness()
+        h.connectG711()
+        h.send(PlayerError)
+        h.silence(29)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertTrue(h.effects.isEmpty())
+        h.silence(1)
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertTrue(h.watchdog.snapshot.alarmSounding)
+        val alarm = h.effects.single() as StartAlarm
+        assertEquals(OutageCause.PLAYER_ERROR, alarm.cause)
+    }
+
+    @Test
+    fun `alarm reports the last healthy moment as start of the outage`() {
+        val h = Harness()
+        h.connectG711()
+        val lastHealthy = h.nowMs
+        h.silence(5 + 30)
+        assertEquals(lastHealthy, (h.effects.single() as StartAlarm).outageSinceMs)
+    }
+
+    @Test
+    fun `scenario 10 short outage below the grace period raises no alarm`() {
+        val h = Harness()
+        h.connectG711()
+        h.silence(5 + 20)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.healthy(60)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertNull(h.watchdog.snapshot.cause)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `F25 connection returning during the alarm silences it and leaves a notice`() {
+        val h = Harness()
+        h.driveIntoAlarm()
+        h.effects.clear()
+        h.healthy(1)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertFalse(h.watchdog.snapshot.alarmSounding)
+        assertEquals(listOf(StopAlarmSound, ShowOutageNotice(36_000)), h.effects)
+    }
+
+    @Test
+    fun `E1 switched off - alarm keeps sounding after reconnect until acknowledged`() {
+        val h = Harness(WatchdogConfig(silenceAlarmOnReconnect = false))
+        h.driveIntoAlarm()
+        h.effects.clear()
+        h.healthy(10)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.watchdog.snapshot.alarmSounding)
+        assertEquals(listOf<WatchdogEffect>(ShowOutageNotice(36_000)), h.effects)
+        h.send(AlarmAcknowledged)
+        assertFalse(h.watchdog.snapshot.alarmSounding)
+        assertEquals(StopAlarmSound, h.effects.last())
+    }
+
+    @Test
+    fun `F26 acknowledged alarm repeats after five minutes while the outage lasts`() {
+        val h = Harness()
+        h.driveIntoAlarm()
+        h.effects.clear()
+        h.send(AlarmAcknowledged)
+        assertEquals(listOf<WatchdogEffect>(StopAlarmSound), h.effects)
+        assertEquals(WatchdogState.ALARM, h.state)
+        h.effects.clear()
+        h.silence(5 * 60 - 1)
+        assertTrue(h.effects.isEmpty())
+        h.silence(1)
+        assertTrue(h.effects.single() is StartAlarm)
+        assertTrue(h.watchdog.snapshot.alarmSounding)
+    }
+
+    @Test
+    fun `unacknowledged alarm is not started twice`() {
+        val h = Harness()
+        h.driveIntoAlarm()
+        h.silence(60 * 60)
+        assertEquals(1, h.effects.count { it is StartAlarm })
+    }
+
+    @Test
+    fun `second outage after a recovered alarm alarms again`() {
+        val h = Harness()
+        h.driveIntoAlarm()
+        h.healthy(10)
+        h.effects.clear()
+        h.silence(5 + 30)
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertEquals(1, h.effects.count { it is StartAlarm })
+    }
+
+    @Test
+    fun `failed first connection alarms after the grace period counted from start`() {
+        val h = Harness()
+        h.send(Start)
+        h.silence(5)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.CONNECT_TIMEOUT, h.watchdog.snapshot.cause)
+        h.silence(24)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.silence(1)
+        assertEquals(WatchdogState.ALARM, h.state)
+    }
+
+    @Test
+    fun `scenario 2 wrong credentials at start end monitoring without alarm`() {
+        val h = Harness()
+        h.send(Start)
+        h.send(StreamRejected(RejectReason.AUTHENTICATION_FAILED))
+        assertEquals(WatchdogState.OFF, h.state)
+        assertEquals(listOf<WatchdogEffect>(ReportStartFailure(RejectReason.AUTHENTICATION_FAILED)), h.effects)
+        h.silence(600)
+        assertEquals(1, h.effects.size)
+    }
+
+    @Test
+    fun `rejection after the stream worked is an outage and alarms`() {
+        val h = Harness()
+        h.connectG711()
+        h.send(StreamRejected(RejectReason.AUTHENTICATION_FAILED))
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.silence(30)
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertEquals(OutageCause.AUTHENTICATION_FAILED, (h.effects.single() as StartAlarm).cause)
+    }
+
+    @Test
+    fun `F14 mode switch that completes in time raises nothing`() {
+        val h = Harness()
+        h.connectG711()
+        repeat(20) {
+            h.send(ModeSwitchStarted)
+            assertEquals(WatchdogState.CONNECTING, h.state)
+            h.silence(2)
+            h.healthy(3)
+            assertEquals(WatchdogState.CONNECTED, h.state)
+        }
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `mode switch that never completes becomes an outage counted from its start`() {
+        val h = Harness()
+        h.connectG711()
+        h.send(ModeSwitchStarted)
+        h.silence(5)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.silence(25)
+        assertEquals(WatchdogState.ALARM, h.state)
+    }
+
+    @Test
+    fun `mode switches cannot postpone a running grace period`() {
+        val h = Harness()
+        h.connectG711()
+        h.send(PlayerError)
+        repeat(30) {
+            h.send(ModeSwitchStarted)
+            assertEquals(WatchdogState.INTERRUPTED, h.state)
+            h.silence(1)
+        }
+        assertEquals(WatchdogState.ALARM, h.state)
+    }
+
+    @Test
+    fun `later errors do not restart the grace period but refine the cause`() {
+        val h = Harness()
+        h.connectG711()
+        h.silence(5)
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+        h.silence(15)
+        h.send(PlayerError)
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+        h.send(NetworkLost)
+        assertEquals(OutageCause.NETWORK_LOST, h.watchdog.snapshot.cause)
+        h.silence(15)
+        assertEquals(WatchdogState.ALARM, h.state)
+    }
+
+    @Test
+    fun `data alone does not recover a continuous stream`() {
+        val h = Harness()
+        h.connectG711()
+        h.dataOnly(5 + 30)
+        assertEquals(WatchdogState.ALARM, h.state)
+    }
+
+    @Test
+    fun `stop silences a sounding alarm and returns to off`() {
+        val h = Harness()
+        h.driveIntoAlarm()
+        h.effects.clear()
+        h.send(Stop)
+        assertEquals(WatchdogState.OFF, h.state)
+        assertFalse(h.watchdog.snapshot.alarmSounding)
+        assertEquals(listOf<WatchdogEffect>(StopAlarmSound), h.effects)
+    }
+
+    @Test
+    fun `restart after stop begins with a clean slate`() {
+        val h = Harness()
+        h.connectG711()
+        h.send(Stop)
+        h.send(Start)
+        h.send(StreamRejected(RejectReason.NO_AUDIO_TRACK))
+        assertEquals(WatchdogState.OFF, h.state)
+        assertEquals(ReportStartFailure(RejectReason.NO_AUDIO_TRACK), h.effects.last())
+    }
+
+    @Test
+    fun `T1 snapshot records the time of the last transition`() {
+        val h = Harness()
+        h.connectG711()
+        h.silence(5)
+        assertEquals(h.nowMs, h.watchdog.snapshot.lastTransitionAtMs)
+    }
+
+    @Test
+    fun `T3 short test timings work the same way`() {
+        val h = Harness(WatchdogConfig(detectionTime = 1.seconds, gracePeriod = 2.seconds, alarmRepeat = 1.minutes))
+        h.connectG711()
+        h.silence(1)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.silence(2)
+        assertEquals(WatchdogState.ALARM, h.state)
+    }
+}
