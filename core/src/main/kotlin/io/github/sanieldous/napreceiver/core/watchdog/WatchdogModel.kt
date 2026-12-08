@@ -36,6 +36,10 @@ public data class WatchdogConfig(
     val alarmRepeat: Duration = 5.minutes,
     /** F25 / E1: the alarm sound stops by itself when the connection returns. */
     val silenceAlarmOnReconnect: Boolean = true,
+    /** After an outage the stream must stay healthy this long before it counts as connected. */
+    val stabilisationTime: Duration = 3.seconds,
+    /** Longest pause between two signs of life that still counts as "stayed healthy". */
+    val maxHealthyGap: Duration = 2.seconds,
 )
 
 public sealed interface WatchdogEvent {
@@ -89,8 +93,11 @@ public sealed interface WatchdogEffect {
     /** F25: the connection is back after an alarm; tell the user how long it was gone. */
     public data class ShowOutageNotice(val outageDurationMs: Long) : WatchdogEffect
 
-    /** Monitoring could not start at all. No alarm, a clear message instead. */
-    public data class ReportStartFailure(val reason: RejectReason) : WatchdogEffect
+    /**
+     * Monitoring could not start because the stream never worked. Monitoring is off again. There
+     * is no alarm, but the user must be told clearly, also when the app is not on screen.
+     */
+    public data class ReportStartFailure(val cause: OutageCause) : WatchdogEffect
 }
 
 /** Readable state for the UI, the notification and the tests (T1). */

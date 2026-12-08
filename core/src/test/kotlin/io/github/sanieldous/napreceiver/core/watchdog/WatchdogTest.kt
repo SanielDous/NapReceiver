@@ -187,6 +187,9 @@ class WatchdogTest {
         val h = Harness()
         h.driveIntoAlarm()
         h.effects.clear()
+        h.healthy(3)
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertTrue(h.effects.isEmpty())
         h.healthy(1)
         assertEquals(WatchdogState.CONNECTED, h.state)
         assertFalse(h.watchdog.snapshot.alarmSounding)
@@ -243,15 +246,68 @@ class WatchdogTest {
     }
 
     @Test
-    fun `failed first connection alarms after the grace period counted from start`() {
+    fun `stream that never worked ends monitoring after the grace period without alarm`() {
         val h = Harness()
         h.send(Start)
         h.silence(5)
         assertEquals(WatchdogState.INTERRUPTED, h.state)
         assertEquals(OutageCause.CONNECT_TIMEOUT, h.watchdog.snapshot.cause)
+        h.send(PlayerError)
         h.silence(24)
         assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertTrue(h.effects.isEmpty())
         h.silence(1)
+        assertEquals(WatchdogState.OFF, h.state)
+        assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.CONNECT_TIMEOUT)), h.effects)
+    }
+
+    @Test
+    fun `first connection that succeeds late is a normal start`() {
+        val h = Harness()
+        h.send(Start)
+        h.send(AudioFormatDetected(continuous = true))
+        h.silence(20)
+        h.healthy(10)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
+        h.silence(5 + 30)
+        assertEquals(WatchdogState.ALARM, h.state)
+    }
+
+    @Test
+    fun `single packets during an outage do not postpone the alarm`() {
+        val h = Harness()
+        h.connectG711()
+        h.silence(5)
+        repeat(3) {
+            h.silence(9)
+            h.healthy(1)
+            assertTrue(h.state != WatchdogState.CONNECTED)
+        }
+        h.silence(3)
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertEquals(1, h.effects.count { it is StartAlarm })
+    }
+
+    @Test
+    fun `recovery under way when the grace period ends is given time to finish`() {
+        val h = Harness()
+        h.connectG711()
+        h.silence(5 + 28)
+        h.healthy(2)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.healthy(2)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `recovery that breaks off after the grace period alarms`() {
+        val h = Harness()
+        h.connectG711()
+        h.silence(5 + 28)
+        h.healthy(2)
+        h.silence(3)
         assertEquals(WatchdogState.ALARM, h.state)
     }
 
@@ -261,7 +317,7 @@ class WatchdogTest {
         h.send(Start)
         h.send(StreamRejected(RejectReason.AUTHENTICATION_FAILED))
         assertEquals(WatchdogState.OFF, h.state)
-        assertEquals(listOf<WatchdogEffect>(ReportStartFailure(RejectReason.AUTHENTICATION_FAILED)), h.effects)
+        assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.AUTHENTICATION_FAILED)), h.effects)
         h.silence(600)
         assertEquals(1, h.effects.size)
     }
@@ -357,7 +413,7 @@ class WatchdogTest {
         h.send(Start)
         h.send(StreamRejected(RejectReason.NO_AUDIO_TRACK))
         assertEquals(WatchdogState.OFF, h.state)
-        assertEquals(ReportStartFailure(RejectReason.NO_AUDIO_TRACK), h.effects.last())
+        assertEquals(ReportStartFailure(OutageCause.NO_AUDIO_TRACK), h.effects.last())
     }
 
     @Test
