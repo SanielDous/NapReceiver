@@ -16,6 +16,8 @@ captures/
 *.jks
 *.keystore
 keystore.properties
+# Exception: the shared debug key, which is not a secret
+!app/debug.keystore
 
 # OS
 .DS_Store

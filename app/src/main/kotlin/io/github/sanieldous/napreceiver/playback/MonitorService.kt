@@ -18,7 +18,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -43,7 +42,9 @@ class MonitorService : MediaSessionService() {
     private var session: MediaSession? = null
     private var monitoring = false
     private var currentItem: MediaItem? = null
-    private var videoDisabled = false
+    private var mainUrl = ""
+    private var backgroundUrl = ""
+    private var activeUrl = ""
     private val handler = Handler(Looper.getMainLooper())
     private var lastRxBytes = 0L
 
@@ -93,18 +94,6 @@ class MonitorService : MediaSessionService() {
                     DiagnosticLog.add(LOG_TAG, "playback state $playbackState")
                 }
 
-                override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
-                    val disabled = parameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
-                    val switchedOn = videoDisabled && !disabled
-                    videoDisabled = disabled
-                    // Device test (issue #9): on the Tapo C110 a video track that was switched off
-                    // does not come back within the running RTSP session. Rebuild the connection.
-                    if (switchedOn && monitoring) {
-                        DiagnosticLog.add(LOG_TAG, "video switched on again, reconnecting")
-                        connect()
-                    }
-                }
-
                 override fun onTracksChanged(tracks: Tracks) {
                     val summary = tracks.groups.joinToString { group ->
                         "${group.getTrackFormat(0).sampleMimeType} selected=${group.isSelected}"
@@ -114,6 +103,7 @@ class MonitorService : MediaSessionService() {
             },
         )
         session = MediaSession.Builder(this, player).build()
+        MonitorMode.listener = { if (monitoring) applyMode() }
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(
                 CHANNEL_MONITORING,
@@ -128,23 +118,46 @@ class MonitorService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
-            ACTION_START -> intent.getStringExtra(EXTRA_URL)?.let(::startMonitoring)
+            ACTION_START -> intent.getStringExtra(EXTRA_URL)?.let { url ->
+                startMonitoring(url, intent.getStringExtra(EXTRA_BACKGROUND_URL).orEmpty())
+            }
             ACTION_STOP -> stopMonitoring()
         }
         return START_NOT_STICKY
     }
 
-    private fun startMonitoring(url: String) {
+    private fun startMonitoring(url: String, background: String) {
         startForeground(
             NOTIFICATION_ID,
             buildNotification(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
         monitoring = true
-        DiagnosticLog.add(LOG_TAG, "start monitoring, video disabled=" +
-            player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO))
-        val item = MediaItem.Builder()
-            .setUri(url)
+        mainUrl = url
+        backgroundUrl = background
+        activeUrl = ""
+        DiagnosticLog.add(LOG_TAG, "start monitoring, own background stream=${background.isNotBlank()}")
+        applyMode()
+        handler.removeCallbacks(rateLogger)
+        lastRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
+        handler.postDelayed(rateLogger, RATE_LOG_SECONDS * 1000L)
+    }
+
+    /**
+     * F10 as far as the device test (issue #9) allows: the Tapo C110 sends nothing at all when only
+     * the audio track is set up, and rejects changes to a running session. So both tracks stay
+     * selected, and the modes differ only in the stream: main stream while the picture is wanted,
+     * background stream (typically a low resolution) otherwise. Without a surface the video is
+     * not shown. If both addresses are the same, a mode change does not touch the connection.
+     */
+    private fun applyMode() {
+        val foreground = MonitorMode.foreground
+        val target = if (foreground) mainUrl else backgroundUrl.ifBlank { mainUrl }
+        if (target == activeUrl) return
+        val first = activeUrl.isEmpty()
+        activeUrl = target
+        currentItem = MediaItem.Builder()
+            .setUri(target)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(getString(R.string.notification_monitoring_title))
@@ -152,12 +165,9 @@ class MonitorService : MediaSessionService() {
                     .build(),
             )
             .build()
-        currentItem = item
-        videoDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
+        val stream = if (target == mainUrl) "main" else "background"
+        DiagnosticLog.add(LOG_TAG, (if (first) "connecting to " else "mode change, reconnecting to ") + "$stream stream")
         connect()
-        handler.removeCallbacks(rateLogger)
-        lastRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
-        handler.postDelayed(rateLogger, RATE_LOG_SECONDS * 1000L)
     }
 
     /**
@@ -197,6 +207,7 @@ class MonitorService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        MonitorMode.listener = null
         handler.removeCallbacks(rateLogger)
         session?.release()
         session = null
@@ -238,14 +249,18 @@ class MonitorService : MediaSessionService() {
         private const val ACTION_START = "io.github.sanieldous.napreceiver.action.START"
         private const val ACTION_STOP = "io.github.sanieldous.napreceiver.action.STOP"
         private const val EXTRA_URL = "url"
+        private const val EXTRA_BACKGROUND_URL = "backgroundUrl"
         private const val CHANNEL_MONITORING = "monitoring"
         private const val NOTIFICATION_ID = 1
         private const val LOG_TAG = "Monitor"
         private const val RATE_LOG_SECONDS = 5
 
-        /** [url] may contain credentials. It only travels inside the app and is never logged. */
-        fun startIntent(context: Context, url: String): Intent =
-            Intent(context, MonitorService::class.java).setAction(ACTION_START).putExtra(EXTRA_URL, url)
+        /** The addresses may contain credentials. They only travel inside the app and are never logged. */
+        fun startIntent(context: Context, url: String, backgroundUrl: String): Intent =
+            Intent(context, MonitorService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_URL, url)
+                .putExtra(EXTRA_BACKGROUND_URL, backgroundUrl)
 
         fun stopIntent(context: Context): Intent =
             Intent(context, MonitorService::class.java).setAction(ACTION_STOP)

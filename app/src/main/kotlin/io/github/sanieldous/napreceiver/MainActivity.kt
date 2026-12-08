@@ -12,7 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import androidx.media3.common.C
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -20,6 +19,7 @@ import io.github.sanieldous.napreceiver.core.gate.AlwaysAllowedGate
 import io.github.sanieldous.napreceiver.core.gate.GateDecision
 import io.github.sanieldous.napreceiver.core.gate.MonitoringGate
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.ui.PrototypeScreen
 
@@ -46,11 +46,16 @@ class MainActivity : ComponentActivity() {
             PrototypeScreen(
                 controller = controller,
                 initialUrl = preferences.getString(KEY_URL, "").orEmpty(),
+                initialBackgroundUrl = preferences.getString(KEY_BACKGROUND_URL, "").orEmpty(),
                 initialUser = preferences.getString(KEY_USER, "").orEmpty(),
-                onStart = { url, user, password ->
+                onStart = { url, backgroundUrl, user, password ->
                     // The password is deliberately not stored in the prototype (F4 comes later).
-                    preferences.edit().putString(KEY_URL, url).putString(KEY_USER, user).apply()
-                    startMonitoring(url, user, password)
+                    preferences.edit()
+                        .putString(KEY_URL, url)
+                        .putString(KEY_BACKGROUND_URL, backgroundUrl)
+                        .putString(KEY_USER, user)
+                        .apply()
+                    startMonitoring(url, backgroundUrl, user, password)
                 },
                 onStop = { startService(MonitorService.stopIntent(this)) },
                 onVideoWanted = { wanted ->
@@ -70,7 +75,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // F10: in the background only the audio track is requested.
+        // F10: in the background the service changes to the background stream.
         visible = false
         applyVideoSelection()
         super.onStop()
@@ -83,10 +88,11 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun startMonitoring(url: String, user: String, password: String) {
+    private fun startMonitoring(url: String, backgroundUrl: String, user: String, password: String) {
         if (gate.mayStartMonitoring() != GateDecision.Allowed) return
-        val streamUrl = RtspUrl.withCredentials(url, user, password)
-        ContextCompat.startForegroundService(this, MonitorService.startIntent(this, streamUrl))
+        val main = RtspUrl.withCredentials(url, user, password)
+        val background = if (RtspUrl.isRtsp(backgroundUrl)) RtspUrl.withCredentials(backgroundUrl, user, password) else ""
+        ContextCompat.startForegroundService(this, MonitorService.startIntent(this, main, background))
     }
 
     private fun connectController() {
@@ -102,16 +108,9 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** The picture is wanted while the app is visible and the user has not switched it off. */
     private fun applyVideoSelection() {
-        val player = controller ?: return
-        val disabled = !(visible && videoWanted)
-        val wasDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
-        if (disabled == wasDisabled) return
-        player.trackSelectionParameters = player.trackSelectionParameters
-            .buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled)
-            .build()
-        // The service rebuilds the connection when video is switched on again, see MonitorService.
+        MonitorMode.set(visible && videoWanted)
     }
 
     private fun requestRuntimePermissions() {
@@ -130,6 +129,7 @@ class MainActivity : ComponentActivity() {
         const val PREFERENCES = "prototype"
         const val KEY_URL = "url"
         const val KEY_USER = "user"
+        const val KEY_BACKGROUND_URL = "backgroundUrl"
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
