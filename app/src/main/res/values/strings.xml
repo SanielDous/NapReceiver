@@ -24,4 +24,8 @@
     <string name="state_error">Error</string>
 
     <string name="prototype_notice">Prototype without alarm. If the connection is lost, this version stays silent. Do not rely on it. NapReceiver is not a medical device and does not replace supervision.</string>
+
+    <string name="diagnostic_title">Diagnostic log (credentials removed)</string>
+    <string name="action_copy_log">Copy log</string>
+    <string name="action_clear_log">Clear log</string>
 </resources>

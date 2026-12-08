@@ -1,5 +1,7 @@
 package io.github.sanieldous.napreceiver.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.net.TrafficStats
 import android.os.Process
 import androidx.annotation.OptIn
@@ -32,6 +34,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -43,6 +47,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import kotlinx.coroutines.delay
 
 private data class PlayerStatus(
@@ -141,6 +146,8 @@ fun PrototypeScreen(
                     stringResource(R.string.prototype_notice),
                     style = MaterialTheme.typography.bodySmall,
                 )
+
+                DiagnosticSection()
             }
         }
     }
@@ -208,19 +215,61 @@ private fun rememberPlayerStatus(player: Player?): PlayerStatus {
     return status
 }
 
-/** P1: received data rate of this app in kbit/s. Audio alone is about 64, video many times more. */
+/**
+ * P1: received data rate of this app in kbit/s, averaged over five seconds because the system
+ * updates its counters in steps. Audio alone is about 64 to 100, video many times more.
+ */
 @Composable
 private fun rememberReceiveRateKbit(): Int {
     var rate by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         val uid = Process.myUid()
-        var last = TrafficStats.getUidRxBytes(uid)
+        val samples = ArrayDeque<Long>()
+        samples.addLast(TrafficStats.getUidRxBytes(uid))
         while (true) {
             delay(1_000)
-            val now = TrafficStats.getUidRxBytes(uid)
-            rate = ((now - last) * 8 / 1000).toInt()
-            last = now
+            samples.addLast(TrafficStats.getUidRxBytes(uid))
+            if (samples.size > 6) samples.removeFirst()
+            val seconds = samples.size - 1
+            rate = ((samples.last() - samples.first()) * 8 / 1000 / seconds).toInt()
         }
     }
     return rate
+}
+
+/** The in-memory diagnostic log with a button to copy it, e.g. into an issue. */
+@Composable
+private fun DiagnosticSection() {
+    val context = LocalContext.current
+    var log by remember { mutableStateOf(DiagnosticLog.text()) }
+    LaunchedEffect(Unit) {
+        var seen = -1
+        while (true) {
+            val version = DiagnosticLog.version
+            if (version != seen) {
+                seen = version
+                log = DiagnosticLog.text()
+            }
+            delay(500)
+        }
+    }
+    Text(stringResource(R.string.diagnostic_title), style = MaterialTheme.typography.titleSmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(
+            onClick = {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText("NapReceiver log", DiagnosticLog.text()))
+            },
+        ) {
+            Text(stringResource(R.string.action_copy_log))
+        }
+        OutlinedButton(onClick = { DiagnosticLog.clear() }) {
+            Text(stringResource(R.string.action_clear_log))
+        }
+    }
+    Text(
+        text = log.lines().takeLast(60).joinToString("\n"),
+        style = MaterialTheme.typography.bodySmall,
+        fontFamily = FontFamily.Monospace,
+    )
 }
