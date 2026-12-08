@@ -48,6 +48,7 @@ import androidx.media3.ui.PlayerView
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
 import kotlinx.coroutines.delay
 
 private data class PlayerStatus(
@@ -92,6 +93,7 @@ fun PrototypeScreen(
 
                 Text(stringResource(R.string.status_line, stateText(status)))
                 Text(stringResource(R.string.receive_rate, receiveRate))
+                Text(stringResource(R.string.audio_level, rememberAudioLevelDbfs()))
                 status.tracks.forEach { Text(it) }
                 status.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
@@ -246,6 +248,19 @@ private fun rememberReceiveRateKbit(): Int {
         }
     }
     return rate
+}
+
+/** F30: current audio level in dBFS, refreshed a few times per second. */
+@Composable
+private fun rememberAudioLevelDbfs(): Int {
+    var level by remember { mutableIntStateOf(-96) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            level = MonitorMode.levelMeter?.currentDbfs?.toInt() ?: -96
+            delay(250)
+        }
+    }
+    return level
 }
 
 /** The in-memory diagnostic log with a button to copy it, e.g. into an issue. */
