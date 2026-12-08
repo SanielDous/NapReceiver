@@ -253,6 +253,7 @@ private fun rememberReceiveRateKbit(): Int {
 private fun DiagnosticSection() {
     val context = LocalContext.current
     var log by remember { mutableStateOf(DiagnosticLog.text()) }
+    var verbose by remember { mutableStateOf(DiagnosticLog.verbose) }
     LaunchedEffect(Unit) {
         var seen = -1
         while (true) {
@@ -277,6 +278,16 @@ private fun DiagnosticSection() {
         OutlinedButton(onClick = { DiagnosticLog.clear() }) {
             Text(stringResource(R.string.action_clear_log))
         }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Switch(
+            checked = verbose,
+            onCheckedChange = {
+                verbose = it
+                DiagnosticLog.verbose = it
+            },
+        )
+        Text(stringResource(R.string.verbose_log_switch), modifier = Modifier.padding(start = 12.dp))
     }
     Text(
         text = log.lines().takeLast(60).joinToString("\n"),

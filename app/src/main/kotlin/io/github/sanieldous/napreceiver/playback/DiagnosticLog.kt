@@ -13,7 +13,8 @@ import java.time.format.DateTimeFormatter
  */
 object DiagnosticLog {
 
-    private const val MAX_LINES = 400
+    private const val MAX_LINES = 1000
+    private const val TAG_RTSP = "RtspClient"
     private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
     private val lines = ArrayDeque<String>()
 
@@ -21,7 +22,15 @@ object DiagnosticLog {
     var version: Int = 0
         private set
 
+    /**
+     * Verbose keeps the whole RTSP exchange and every sample of the data rate. Compact, the
+     * default, keeps events and one summary line per minute, so that hours fit into the log.
+     */
+    @Volatile
+    var verbose: Boolean = false
+
     fun add(tag: String, message: String, throwable: Throwable? = null) {
+        if (!verbose && tag == TAG_RTSP) return
         val time = LocalTime.now().format(timeFormat)
         val text = buildString {
             append(message)
