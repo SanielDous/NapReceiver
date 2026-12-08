@@ -22,4 +22,8 @@
     <string name="state_error">Fehler</string>
 
     <string name="prototype_notice">Prototyp ohne Alarm. Bricht die Verbindung ab, bleibt diese Version still. Bitte nicht darauf verlassen. NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.</string>
+
+    <string name="diagnostic_title">Diagnose-Log (ohne Zugangsdaten)</string>
+    <string name="action_copy_log">Log kopieren</string>
+    <string name="action_clear_log">Log leeren</string>
 </resources>

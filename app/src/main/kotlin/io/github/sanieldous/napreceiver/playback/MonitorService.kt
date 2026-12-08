@@ -11,6 +11,10 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -36,6 +40,7 @@ class MonitorService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        DiagnosticLog.captureMedia3()
         val loadControl = DefaultLoadControl.Builder()
             // Live stream: start quickly and keep little buffered (N3).
             .setBufferDurationsMs(1_000, 3_000, 250, 500)
@@ -46,13 +51,36 @@ class MonitorService : MediaSessionService() {
             .build()
         player = ExoPlayer.Builder(this)
             // Decision 5: RTP over TCP (interleaved) by default.
-            .setMediaSourceFactory(RtspMediaSource.Factory().setForceUseRtpTcp(true))
+            .setMediaSourceFactory(
+                RtspMediaSource.Factory()
+                    .setForceUseRtpTcp(true)
+                    // Prototype: log the RTSP exchange so that SETUP requests can be inspected (P1).
+                    .setDebugLoggingEnabled(true),
+            )
             .setLoadControl(loadControl)
             // N6: keep WLAN and CPU awake while monitoring.
             .setWakeMode(C.WAKE_MODE_NETWORK)
             // F33: other apps must never stop the monitor, so no automatic audio focus handling.
             .setAudioAttributes(audioAttributes, false)
             .build()
+        player.addListener(
+            object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) {
+                    DiagnosticLog.add(LOG_TAG, "player error ${error.errorCodeName}", error)
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    DiagnosticLog.add(LOG_TAG, "playback state $playbackState")
+                }
+
+                override fun onTracksChanged(tracks: Tracks) {
+                    val summary = tracks.groups.joinToString { group ->
+                        "${group.getTrackFormat(0).sampleMimeType} selected=${group.isSelected}"
+                    }
+                    DiagnosticLog.add(LOG_TAG, "tracks: $summary")
+                }
+            },
+        )
         session = MediaSession.Builder(this, player).build()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(
@@ -81,13 +109,25 @@ class MonitorService : MediaSessionService() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
         monitoring = true
-        player.setMediaItem(MediaItem.fromUri(url))
+        DiagnosticLog.add(LOG_TAG, "start monitoring, video disabled=" +
+            player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO))
+        val item = MediaItem.Builder()
+            .setUri(url)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(getString(R.string.notification_monitoring_title))
+                    .setArtist(getString(R.string.app_name))
+                    .build(),
+            )
+            .build()
+        player.setMediaItem(item)
         player.prepare()
         player.playWhenReady = true
     }
 
     private fun stopMonitoring() {
         monitoring = false
+        DiagnosticLog.add(LOG_TAG, "stop monitoring")
         player.stop()
         player.clearMediaItems()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -126,13 +166,17 @@ class MonitorService : MediaSessionService() {
             Intent(this, MonitorService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        return Notification.Builder(this, CHANNEL_MONITORING)
+        val builder = Notification.Builder(this, CHANNEL_MONITORING)
+        // Shows the monitor like a music player, so it is obvious where the sound comes from.
+        session?.let { builder.setStyle(Notification.MediaStyle().setMediaSession(it.platformToken)) }
+        return builder
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setContentTitle(getString(R.string.notification_monitoring_title))
             .setContentText(getString(R.string.notification_monitoring_text))
             .setContentIntent(open)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(
                 Notification.Action.Builder(null, getString(R.string.action_stop), stop).build(),
             )
@@ -145,6 +189,7 @@ class MonitorService : MediaSessionService() {
         private const val EXTRA_URL = "url"
         private const val CHANNEL_MONITORING = "monitoring"
         private const val NOTIFICATION_ID = 1
+        private const val LOG_TAG = "Monitor"
 
         /** [url] may contain credentials. It only travels inside the app and is never logged. */
         fun startIntent(context: Context, url: String): Intent =
