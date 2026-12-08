@@ -29,4 +29,5 @@
     <string name="action_copy_log">Copy log</string>
     <string name="action_clear_log">Clear log</string>
     <string name="field_background_url">Background stream address (optional)</string>
+    <string name="verbose_log_switch">Verbose log (RTSP messages, every rate sample)</string>
 </resources>

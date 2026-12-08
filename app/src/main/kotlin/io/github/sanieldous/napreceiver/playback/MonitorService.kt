@@ -8,9 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.TrafficStats
+import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -48,16 +50,41 @@ class MonitorService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastRxBytes = 0L
 
-    /** Prototype: writes the received data rate into the log, so that a log alone answers P1. */
+    private var startedAtMs = 0L
+    private var batteryAtStart = 0
+    private var everReady = false
+    private var rebuffers = 0
+    private var rebuffersTotal = 0
+    private val minuteRates = mutableListOf<Long>()
+
+    /**
+     * Prototype: writes the received data rate into the log, so that a log alone answers P1.
+     * In the compact log there is one line per minute with average, range, rebuffers and battery.
+     */
     private val rateLogger = object : Runnable {
         override fun run() {
             val now = TrafficStats.getUidRxBytes(Process.myUid())
             val kbit = (now - lastRxBytes) * 8 / 1000 / RATE_LOG_SECONDS
             lastRxBytes = now
-            DiagnosticLog.add(LOG_TAG, "receiving $kbit kbit/s, playback state ${player.playbackState}")
+            if (DiagnosticLog.verbose) {
+                DiagnosticLog.add(LOG_TAG, "receiving $kbit kbit/s, playback state ${player.playbackState}")
+            }
+            minuteRates += kbit
+            if (minuteRates.size >= 60 / RATE_LOG_SECONDS) {
+                DiagnosticLog.add(
+                    LOG_TAG,
+                    "1 min: ${minuteRates.average().toLong()} kbit/s (${minuteRates.min()} to ${minuteRates.max()}), " +
+                        "rebuffers $rebuffers, state ${player.playbackState}, battery ${batteryPercent()} %",
+                )
+                minuteRates.clear()
+                rebuffers = 0
+            }
             handler.postDelayed(this, RATE_LOG_SECONDS * 1000L)
         }
     }
+
+    private fun batteryPercent(): Int =
+        getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
 
     override fun onCreate() {
         super.onCreate()
@@ -91,7 +118,18 @@ class MonitorService : MediaSessionService() {
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
-                    DiagnosticLog.add(LOG_TAG, "playback state $playbackState")
+                    // A return to buffering after playback had started is an audible dropout.
+                    val rebuffer = playbackState == Player.STATE_BUFFERING && everReady
+                    if (rebuffer) {
+                        rebuffers++
+                        rebuffersTotal++
+                    }
+                    val routine = rebuffer || (playbackState == Player.STATE_READY && everReady)
+                    if (playbackState == Player.STATE_READY) everReady = true
+                    if (playbackState == Player.STATE_IDLE) everReady = false
+                    if (DiagnosticLog.verbose || !routine) {
+                        DiagnosticLog.add(LOG_TAG, "playback state $playbackState")
+                    }
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
@@ -136,7 +174,15 @@ class MonitorService : MediaSessionService() {
         mainUrl = url
         backgroundUrl = background
         activeUrl = ""
-        DiagnosticLog.add(LOG_TAG, "start monitoring, own background stream=${background.isNotBlank()}")
+        startedAtMs = SystemClock.elapsedRealtime()
+        batteryAtStart = batteryPercent()
+        rebuffers = 0
+        rebuffersTotal = 0
+        minuteRates.clear()
+        DiagnosticLog.add(
+            LOG_TAG,
+            "start monitoring, own background stream=${background.isNotBlank()}, battery $batteryAtStart %",
+        )
         applyMode()
         handler.removeCallbacks(rateLogger)
         lastRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
@@ -183,9 +229,18 @@ class MonitorService : MediaSessionService() {
         player.playWhenReady = true
     }
 
+    private fun monitoringWasOn(): Boolean = currentItem != null
+
     private fun stopMonitoring() {
         monitoring = false
-        DiagnosticLog.add(LOG_TAG, "stop monitoring")
+        if (monitoringWasOn()) {
+            val minutes = (SystemClock.elapsedRealtime() - startedAtMs) / 60_000
+            DiagnosticLog.add(
+                LOG_TAG,
+                "stop monitoring after $minutes min, rebuffers $rebuffersTotal, " +
+                    "battery $batteryAtStart % to ${batteryPercent()} %",
+            )
+        }
         handler.removeCallbacks(rateLogger)
         currentItem = null
         player.stop()
