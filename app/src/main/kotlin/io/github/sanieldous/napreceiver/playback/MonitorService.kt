@@ -7,6 +7,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.TrafficStats
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -14,6 +18,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -37,6 +42,21 @@ class MonitorService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private var session: MediaSession? = null
     private var monitoring = false
+    private var currentItem: MediaItem? = null
+    private var videoDisabled = false
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastRxBytes = 0L
+
+    /** Prototype: writes the received data rate into the log, so that a log alone answers P1. */
+    private val rateLogger = object : Runnable {
+        override fun run() {
+            val now = TrafficStats.getUidRxBytes(Process.myUid())
+            val kbit = (now - lastRxBytes) * 8 / 1000 / RATE_LOG_SECONDS
+            lastRxBytes = now
+            DiagnosticLog.add(LOG_TAG, "receiving $kbit kbit/s, playback state ${player.playbackState}")
+            handler.postDelayed(this, RATE_LOG_SECONDS * 1000L)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -71,6 +91,18 @@ class MonitorService : MediaSessionService() {
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     DiagnosticLog.add(LOG_TAG, "playback state $playbackState")
+                }
+
+                override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
+                    val disabled = parameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
+                    val switchedOn = videoDisabled && !disabled
+                    videoDisabled = disabled
+                    // Device test (issue #9): on the Tapo C110 a video track that was switched off
+                    // does not come back within the running RTSP session. Rebuild the connection.
+                    if (switchedOn && monitoring) {
+                        DiagnosticLog.add(LOG_TAG, "video switched on again, reconnecting")
+                        connect()
+                    }
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
@@ -120,7 +152,23 @@ class MonitorService : MediaSessionService() {
                     .build(),
             )
             .build()
-        player.setMediaItem(item)
+        currentItem = item
+        videoDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)
+        connect()
+        handler.removeCallbacks(rateLogger)
+        lastRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
+        handler.postDelayed(rateLogger, RATE_LOG_SECONDS * 1000L)
+    }
+
+    /**
+     * Opens a fresh RTSP session. The position is reset on purpose: a live stream always starts
+     * at zero, and resuming at the old position makes the player wait that long for the picture.
+     * Stopping first closes the old connection before the new one opens (F15).
+     */
+    private fun connect() {
+        val item = currentItem ?: return
+        player.stop()
+        player.setMediaItem(item, true)
         player.prepare()
         player.playWhenReady = true
     }
@@ -128,6 +176,8 @@ class MonitorService : MediaSessionService() {
     private fun stopMonitoring() {
         monitoring = false
         DiagnosticLog.add(LOG_TAG, "stop monitoring")
+        handler.removeCallbacks(rateLogger)
+        currentItem = null
         player.stop()
         player.clearMediaItems()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -147,6 +197,7 @@ class MonitorService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(rateLogger)
         session?.release()
         session = null
         player.release()
@@ -190,6 +241,7 @@ class MonitorService : MediaSessionService() {
         private const val CHANNEL_MONITORING = "monitoring"
         private const val NOTIFICATION_ID = 1
         private const val LOG_TAG = "Monitor"
+        private const val RATE_LOG_SECONDS = 5
 
         /** [url] may contain credentials. It only travels inside the app and is never logged. */
         fun startIntent(context: Context, url: String): Intent =

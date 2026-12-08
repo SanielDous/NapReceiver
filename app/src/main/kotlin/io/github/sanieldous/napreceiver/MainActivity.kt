@@ -13,8 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
-import androidx.media3.common.Player
-import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -113,15 +111,7 @@ class MainActivity : ComponentActivity() {
             .buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled)
             .build()
-        // Device test (issue #9): a video track that was switched off does not come back within
-        // the running RTSP session, the picture stays black. Switching it on again therefore
-        // rebuilds the connection. The old session is closed before the new one opens (F15).
-        if (!disabled && player.playbackState != Player.STATE_IDLE) {
-            DiagnosticLog.add("Monitor", "video switched on again, reconnecting")
-            player.stop()
-            player.prepare()
-            player.play()
-        }
+        // The service rebuilds the connection when video is switched on again, see MonitorService.
     }
 
     private fun requestRuntimePermissions() {
