@@ -2,7 +2,7 @@
 
 Stand: 08.12.2026 · Version 0.16 (Entwurf)
 
-**Für neue Leser:** Die Abschnitte 1 bis 14 sind die eigentliche Spezifikation. Die Abschnitte 15 bis 19 liefern den Hintergrund: Ausgangslage und Wünsche des Auftraggebers, Erkenntnisse aus der Vorarbeit, angrenzende Vorhaben, den aktuellen Stand und die Quellen. Wer das Projekt in einer neuen Sitzung fortsetzt, liest zuerst Abschnitt 18.
+**Für neue Leser:** Die Abschnitte 1 bis 14 sind die eigentliche Spezifikation. Abschnitt 16 fasst die Erkenntnisse aus der Vorarbeit zusammen, Abschnitt 19 nennt die Quellen. Die Abschnitte 15, 17 und 18 (Ausgangslage, angrenzende Vorhaben, Arbeitsstand) werden außerhalb des Repositorys geführt. Offene Fragen und nächste Schritte stehen in den Issues.
 
 ## 1. Ziel
 
@@ -18,7 +18,7 @@ Der dritte Punkt ist der Grund, die App selbst zu bauen. Er hat bei allen Abwäg
 
 ## 2. Nicht-Ziele (Version 1)
 
-- Keine Schrei- oder Bewegungserkennung, weder in der App noch vorerst außerhalb. Der dafür angedachte Dienst mit Home Assistant ist verschoben (17.1).
+- Keine Schrei- oder Bewegungserkennung, weder in der App noch vorerst außerhalb. Der dafür angedachte Dienst mit Home Assistant ist verschoben.
 - Kein Gegensprechen, keine Aufnahme, keine Kamerasteuerung. Dafür bleibt die Tapo-App.
 - Kein Zugriff von außerhalb des Heimnetzes, keine Cloud, kein Konto.
 - Keine Veröffentlichung in Version 1. Die App wird aber von Anfang an so gebaut, dass sie als Open-Source-Projekt und im Store veröffentlicht werden kann (Abschnitt 12).
@@ -219,7 +219,7 @@ Alle bisherigen Fragen sind entschieden. Wo eine Entscheidung eine Vorliebe des 
 | E12 | Verlassen des WLAN | Keine Sonderbehandlung, Alarm nach der Schonfrist (F21) |
 | E13 | Alarm bei Kopfhörern und Bluetooth | Immer zusätzlich über den Lautsprecher (F23) |
 | E14 | Unterstützte Android-Versionen | Die letzten drei, als Testmatrix (Abschnitt 4 und 13.4) |
-| E15 | Betrieb über Handy-Hotspot | Nicht verfolgt (15.4) |
+| E15 | Betrieb über Handy-Hotspot | Nicht verfolgt |
 
 ## 12. Veröffentlichung und Open Source
 
@@ -490,45 +490,6 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 
 Die Voreinstellungen für Erkennungszeit, Schonfrist und Akkuwarnung sind erste Annahmen. Sie werden nach den Nachttests aus Meilenstein 4 überprüft und bei Bedarf angepasst.
 
-## 15. Hintergrund und Ausgangslage
-
-### 15.1 Anlass
-
-- Die App entsteht für die Überwachung von Zwillingen (Säuglinge), die auf absehbare Zeit gemeinsam in einem Zimmer schlafen. Eine Kamera für beide Betten reicht.
-- Bei einem gemeinsamen Mikrofon ist nicht hörbar, welches Kind weint. Das Bild dient dazu, das zu klären. Deshalb ist die Kombination „Ton dauerhaft, Bild bei Bedarf" der Kern der App.
-- Beide Eltern nutzen ausschließlich Android-Handys. iOS ist kein Ziel.
-- **Auslegung auf den Tag, tauglich für die Nacht:** Die App wird zuerst für die Nutzung tagsüber ausgelegt, wenn die Kinder allein in einem Zimmer schlafen. Sie darf aber nichts enthalten, was die Nutzung nachts verhindert oder unsicher macht. Voreinstellungen richten sich nach dem Tag, alle nachtrelevanten Funktionen (Alarm trotz „Nicht stören", Dauerlauf, Akkuwarnung) bleiben vollwertig. Die Eltern sind dabei wach und benutzen das Handy oft für anderes. Folgen: Der Ton muss neben anderen Apps hörbar bleiben (F33, F33a), die Laufzeit je Einsatz beträgt eher ein bis drei Stunden, und der Alarm muss jemanden erreichen, der das Handy in der Tasche oder in der Hand hat, statt jemanden zu wecken.
-- **Kein zweites Babyphone zu Hause:** Es gibt zu Hause keine unabhängige Absicherung. Die App ist während des Einsatzes die einzige Überwachung. Die Lücke aus Abschnitt 7 (App wird vom System beendet) wiegt damit schwerer, auch wenn tagsüber ein Blick aufs Handy sie eher aufdeckt.
-
-### 15.2 Wünsche und Haltung des Auftraggebers
-
-- **Lokal statt Cloud:** Es soll kein Videostream in eine Cloud gehen. Das ist eine Grundhaltung und kein verhandelbares Detail.
-- **Wenig Funktionen, hohe Zuverlässigkeit:** Die App soll den Stream empfangen, das Video bei geöffneter App zeigen und den Ton im Hintergrund abspielen. Viel mehr braucht sie nicht.
-- **Kostenfrei und offen:** Auslöser für das Projekt war, dass die Tapo-App im Hintergrund keinen Ton liefert, tinyCam das Hintergrund-Audio nur in der Bezahlversion bietet und VLC bei einem Abbruch still stehen bleibt.
-- **go2rtc ist erlaubt, aber keine Voraussetzung.** Die App soll mit allen gängigen Kodierungen direkt zurechtkommen.
-- **Store-Qualität:** Die App soll so sauber gebaut sein, dass sie anderen Nutzern im Store angeboten werden kann, und zugleich Open Source sein (GPLv3, GitHub).
-- **Echte Ende-zu-Ende-Tests:** Gewünscht ist ein Test in der Pipeline, der mit Emulator und künstlichem Kamerastream mehrere Szenarien vollständig durchspielt.
-- **Einstellbar mit guten Vorgaben:** Möglichst alle Vorlieben sollen einstellbar sein, aber so vorbelegt, dass in der Regel nichts angepasst werden muss.
-- **Vorerfahrung:** Der Auftraggeber hat früher gelegentlich Apps im Play Store veröffentlicht und besitzt vermutlich noch ein älteres Entwicklerkonto.
-
-### 15.3 Vorhandene Umgebung
-
-| Baustein | Stand |
-|---|---|
-| Kamera | Tapo C110, gekauft und mit der Tapo-App eingerichtet, Firmware aktualisiert, Kamerakonto für RTSP angelegt |
-| Router | FRITZ!Box (192.168.178.1). Die Kamera hat ein eigenes Zugangsprofil: alle Netzwerkanwendungen gesperrt, einzige Ausnahme NTP (UDP 123). Geprüft: Die Uhrzeit der Kamera stimmt damit. |
-| Tapo-App | Funktioniert im heimischen WLAN weiterhin lokal, trotz gesperrtem Internet der Kamera. Über mobile Daten ist die Kamera wie gewünscht offline. Wird weiter für Zoom und Kamerafunktionen genutzt. |
-| Home Assistant | Vorhanden. Die Kamera und weitere Tapo-Geräte sind eingebunden. Ein Dashboard zur Kamerasteuerung ist geplant. Home Assistant hält den Stream nach Kenntnis des Auftraggebers nur, solange das Dashboard geöffnet ist. |
-| Nutzung der App | Voraussichtlich nutzt nur ein Elternteil die App zur selben Zeit. Das Verbindungslimit der Kamera ist damit im eigenen Haushalt kein Problem. |
-| go2rtc | Läuft nicht und steht für Tests vorerst nicht zur Verfügung. Die App wird direkt an der Kamera entwickelt und getestet. |
-| Klassisches Babyphone | Zu Hause nicht vorhanden. Für unterwegs ist ein separates Audio-Babyphone vorgesehen. |
-
-### 15.4 Einsatz außer Haus
-
-- **Entschieden:** Die Kamera bleibt zu Hause. Für unterwegs (z. B. bei den Großeltern) wird ein separates Audio-Babyphone genutzt. Der Betrieb über einen Handy-Hotspot wird nicht weiter verfolgt.
-- Gründe gegen den Hotspot: Die Kamera kennt nur ein WLAN, die Sperre der FRITZ!Box gilt dort nicht (die Kamera erreicht über Mobilfunk die Hersteller-Cloud), und Hotspot plus Überwachung belasten den Akku stark.
-- Die Kamerasuche (5.8) bleibt Teil der App, weil sie die Einrichtung für alle Nutzer vereinfacht. Das Wiedererkennen (F38) bleibt, weil sich Adressen auch im Heimnetz ändern können. Die Hotspot-Unterstützung in F36 ist kein Ziel für Version 1.
-
 ## 16. Erkenntnisse aus der Vorarbeit
 
 Die Punkte sind nach Verlässlichkeit gekennzeichnet: **[geprüft]** am eigenen Gerät bestätigt, **[belegt]** durch Dokumentation oder Berichte gestützt, **[Annahme]** noch zu prüfen.
@@ -568,55 +529,6 @@ Daraus folgen direkt F16 bis F26 (Wiederverbindung und Alarm), F30 (Pegelanzeige
 - **[Annahme]** Einschränkungen im Play Store für `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (G4).
 - **[belegt]** Ab Android 17 ist der Zugriff auf das lokale Netz für Apps mit Ziel-API 37 standardmäßig gesperrt und erfordert die Laufzeitberechtigung `ACCESS_LOCAL_NETWORK`. Apps mit niedrigerer Ziel-API behalten den Zugriff vorerst über die `INTERNET`-Berechtigung.
 - **[belegt]** Video-Babyphones und WLAN nutzen beide das 2,4-GHz-Band. Für die App unerheblich, aber eine häufige Ursache für Aussetzer in fremden Haushalten und damit ein Punkt für die Hilfe-Seite.
-
-## 17. Angrenzende Vorhaben
-
-Diese Vorhaben gehören nicht zur App, beeinflussen aber ihre Schnittstellen.
-
-### 17.1 Erkennungsdienst für Schreien und Bewegung (verschoben)
-
-**Stand:** Das Vorhaben ist verschoben und wird vorerst nicht angegangen. Die App darf nicht davon abhängen. Die folgenden Notizen bleiben für eine spätere Wiederaufnahme stehen.
-
-- **Wunsch:** Für Lautstärke und für die Bewegung der Kinder im Schlaf je einen Pegel ausgeben und ab einem Schwellenwert eine Aktion auslösen. Eine echte Schrei-Klassifikation ist nicht nötig.
-- **Geplanter Aufbau:** Ein eigener kleiner Dienst (Docker oder Home-Assistant-Add-on), der den Stream über go2rtc liest, `audio_dbfs` sowie je Bett einen Bewegungswert berechnet (Bilddifferenz mit eigener Region pro Bett) und per MQTT mit Home-Assistant-Discovery veröffentlicht. Schwellen und Dauer liegen als `input_number` in Home Assistant.
-- **Bedeutung für die App:** Keine. Sollte der Dienst später kommen, könnte die App dessen Pegel anzeigen. Bewegung ist ein Maß für Unruhe und keine Atemüberwachung.
-- **Vorhandene Alternativen:** die FFmpeg-Noise-Integration von Home Assistant (nur an/aus), Frigate mit Audio-Erkennung (Label `crying`, uneinheitliche Erfahrungen) und ein fertiger Container, der den Pegel per ffmpeg misst und per MQTT meldet.
-
-### 17.2 Home-Assistant-Dashboard
-
-- Geplant ist ein Dashboard zur Kamerasteuerung, gebaut von einem Agenten. Die Kamera ist starr (kein Schwenken).
-- Wichtigste Automation: Push-Nachricht, wenn die Kamera länger als ein bis zwei Minuten nicht erreichbar ist.
-- **Bedeutung für die App:** Der spätere Herzschlag (E4) meldet Home Assistant, dass die App lebt. Bleibt er aus, warnt Home Assistant auf dem zweiten Handy. Das schließt die Lücke aus Abschnitt 7.
-
-### 17.3 go2rtc
-
-- Empfohlene Rolle: Der Stream wird einmal von der Kamera geholt und an beliebig viele Abnehmer verteilt (beide Handys, Home Assistant, Erkennungsdienst). Das umgeht das Verbindungslimit.
-- Ein reiner Audio-Stream ist mit dem Parameter `#media=audio` möglich, eine Umwandlung nach AAC mit `ffmpeg:<quelle>#audio=aac`. Beides ist für die App nur Rückfall.
-- go2rtc stellt RTSP auf Port 8554 bereit.
-
-## 18. Stand und nächste Schritte
-
-**Stand am 07.12.2026**
-
-- Die Spezifikation ist vollständig genug für den Prototyp. Es gibt noch keinen Quelltext und kein Repository.
-- Entschieden sind: Kotlin mit Media3, GPLv3, GitHub mit GitHub Actions, Vertrieb zuerst über GitHub-Releases und F-Droid, alle Punkte aus Abschnitt 11.
-- Nicht geprüft sind die Fragen P1 bis P10 (Abschnitt 8) und die mit [Annahme] markierten Punkte aus Abschnitt 16.
-
-**Nächste Schritte**
-
-1. Prüfen, ob das alte Play-Entwicklerkonto noch besteht.
-2. Repository `SanielDous/NapReceiver` auf GitHub anlegen: Lizenz (GPLv3 mit Zusatzerlaubnis nach M10), README, Beitragsleitfaden. Projekt mit dem Paketnamen `io.github.sanieldous.napreceiver` und den Build-Varianten `foss` und `play` anlegen (M9).
-3. Prototyp für Meilenstein 1: `MediaSessionService` mit Player, Ton im Hintergrund, Videoansicht. Damit P1 bis P3 an der echten Kamera beantworten.
-4. Je nach Ergebnis von P1 und P3 Abschnitt 4 bestätigen oder libVLC als Ersatz einplanen.
-5. Watchdog als reinen Zustandsautomaten ohne Android-Abhängigkeit entwerfen und mit Unit-Tests absichern, parallel das Gerüst der Ende-zu-Ende-Tests (Abschnitt 13) aufbauen.
-
-**Noch offen**
-
-Für Version 1 sind alle Entscheidungen getroffen. Zurückgestellt bis zur Veröffentlichung im Play Store:
-
-1. Angaben für den Play Store: Datenschutzerklärung, öffentlich sichtbare Kontaktdaten des Entwicklers, Frage nach einem Impressum (12.6).
-2. Prüfung des Namens NapReceiver in Play Store und F-Droid (12.6).
-3. Wortlaut der Zusatzerlaubnis in der Lizenzdatei (M10), spätestens vor dem ersten fremden Beitrag.
 
 ## 19. Quellen
 
