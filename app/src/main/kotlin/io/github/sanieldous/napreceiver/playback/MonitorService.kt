@@ -23,7 +23,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -56,6 +60,7 @@ class MonitorService : MediaSessionService() {
     private var rebuffers = 0
     private var rebuffersTotal = 0
     private val minuteRates = mutableListOf<Long>()
+    private val levelMeter = LevelMeter().also { MonitorMode.levelMeter = it }
 
     /**
      * Prototype: writes the received data rate into the log, so that a log alone answers P1.
@@ -74,12 +79,23 @@ class MonitorService : MediaSessionService() {
                 DiagnosticLog.add(
                     LOG_TAG,
                     "1 min: ${minuteRates.average().toLong()} kbit/s (${minuteRates.min()} to ${minuteRates.max()}), " +
-                        "rebuffers $rebuffers, state ${player.playbackState}, battery ${batteryPercent()} %",
+                        "rebuffers $rebuffers, state ${player.playbackState}, battery ${batteryPercent()} %, " +
+                        audioSummary(),
                 )
                 minuteRates.clear()
                 rebuffers = 0
             }
             handler.postDelayed(this, RATE_LOG_SECONDS * 1000L)
+        }
+    }
+
+    private fun audioSummary(): String {
+        val audio = levelMeter.takeSummary()
+        return if (audio.buffers == 0) {
+            "no audio decoded"
+        } else {
+            "audio ${audio.averageDbfs} dBFS (${audio.minDbfs} to ${audio.maxDbfs}), " +
+                "digital silence ${audio.silentPercent} %"
         }
     }
 
@@ -97,7 +113,17 @@ class MonitorService : MediaSessionService() {
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
             .build()
-        player = ExoPlayer.Builder(this)
+        // The level meter taps the decoded audio on its way to the speaker (F30).
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioProcessors(arrayOf(TeeAudioProcessor(levelMeter)))
+                .build()
+        }
+        player = ExoPlayer.Builder(this, renderersFactory)
             // Decision 5: RTP over TCP (interleaved) by default.
             .setMediaSourceFactory(
                 RtspMediaSource.Factory()
@@ -179,6 +205,7 @@ class MonitorService : MediaSessionService() {
         rebuffers = 0
         rebuffersTotal = 0
         minuteRates.clear()
+        levelMeter.takeSummary()
         DiagnosticLog.add(
             LOG_TAG,
             "start monitoring, own background stream=${background.isNotBlank()}, battery $batteryAtStart %",

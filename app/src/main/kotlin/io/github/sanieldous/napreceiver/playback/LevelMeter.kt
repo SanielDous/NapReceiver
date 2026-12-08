@@ -1,0 +1,72 @@
+package io.github.sanieldous.napreceiver.playback
+
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import io.github.sanieldous.napreceiver.core.audio.AudioLevel
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * F30: measures the level of the decoded audio before it reaches the speaker. Besides the level
+ * display this is the "audio progress" signal of the watchdog (F19), and it shows whether a
+ * camera sends real microphone sound or only digital silence (e.g. in a privacy mode).
+ */
+@OptIn(UnstableApi::class)
+class LevelMeter : TeeAudioProcessor.AudioBufferSink {
+
+    data class Summary(val buffers: Int, val averageDbfs: Int, val minDbfs: Int, val maxDbfs: Int, val silentPercent: Int)
+
+    /** Level of the most recent buffer, for the screen. */
+    @Volatile
+    var currentDbfs: Double = AudioLevel.SILENCE_DBFS
+        private set
+
+    private var encoding = C.ENCODING_INVALID
+    private var samples = ShortArray(0)
+
+    private val lock = Any()
+    private var buffers = 0
+    private var silent = 0
+    private var sum = 0.0
+    private var min = 0.0
+    private var max = AudioLevel.SILENCE_DBFS
+
+    override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
+        this.encoding = encoding
+    }
+
+    override fun handleBuffer(buffer: ByteBuffer) {
+        if (encoding != C.ENCODING_PCM_16BIT) return
+        val shorts = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
+        val count = shorts.remaining()
+        if (count == 0) return
+        if (samples.size < count) samples = ShortArray(count)
+        shorts.get(samples, 0, count)
+        val level = AudioLevel.rmsDbfs(samples, 0, count)
+        currentDbfs = level
+        synchronized(lock) {
+            buffers++
+            if (level <= AudioLevel.SILENCE_DBFS) silent++
+            sum += level
+            if (level < min) min = level
+            if (level > max) max = level
+        }
+    }
+
+    /** Returns the statistics since the last call and starts a new period. */
+    fun takeSummary(): Summary = synchronized(lock) {
+        val summary = if (buffers == 0) {
+            Summary(0, 0, 0, 0, 0)
+        } else {
+            Summary(buffers, (sum / buffers).toInt(), min.toInt(), max.toInt(), silent * 100 / buffers)
+        }
+        buffers = 0
+        silent = 0
+        sum = 0.0
+        min = 0.0
+        max = AudioLevel.SILENCE_DBFS
+        summary
+    }
+}

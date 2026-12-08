@@ -28,4 +28,5 @@
     <string name="action_clear_log">Log leeren</string>
     <string name="field_background_url">Stream-Adresse für den Hintergrund (optional)</string>
     <string name="verbose_log_switch">Ausführliches Log (RTSP-Nachrichten, jede Ratenmessung)</string>
+    <string name="audio_level">Tonpegel: %1$d dBFS</string>
 </resources>

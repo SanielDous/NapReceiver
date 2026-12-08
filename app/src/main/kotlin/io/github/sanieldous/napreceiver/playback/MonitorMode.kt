@@ -11,6 +11,10 @@ object MonitorMode {
 
     var listener: (() -> Unit)? = null
 
+    /** The level meter of the running service, for the level display on screen. */
+    @Volatile
+    var levelMeter: LevelMeter? = null
+
     fun set(foreground: Boolean) {
         if (this.foreground == foreground) return
         this.foreground = foreground
