@@ -7,7 +7,10 @@ android {
     namespace = "io.github.sanieldous.napreceiver"
 
     compileSdk {
-        version = release(37)
+        // The current Compose libraries need the 37.1 APIs or newer. targetSdk stays 37.
+        version = release(37) {
+            minorApiLevel = 2
+        }
     }
 
     defaultConfig {
