@@ -9,10 +9,13 @@ package io.github.sanieldous.napreceiver.core.watchdog
  *
  * Design rules that follow from the purpose of the app:
  * - A mode switch never resets a running grace period or alarm.
- * - A connection attempt that does not succeed is an outage that started when the attempt began,
- *   so a failed start raises the alarm after the grace period like any other outage.
- * - Only problems that retrying cannot fix and that occur before the stream ever worked
- *   (wrong password, no audio track, missing permission) end monitoring without an alarm.
+ * - As long as the stream never worked since the start, a failure is a failed setup, not an
+ *   outage: monitoring ends without an alarm and the user is told clearly that it did not start.
+ *   Problems retrying cannot fix (wrong password, no audio track, missing permission) end it at
+ *   once, everything else after the grace period.
+ * - Once the stream worked, every failure is an outage that leads to the alarm.
+ * - After an outage the stream only counts as connected again when it stayed healthy for the
+ *   stabilisation time. A single packet now and then cannot keep postponing the alarm.
  *
  * Not thread-safe. Call from a single thread.
  */
@@ -28,10 +31,14 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     private var connectingSinceMs = 0L
     private var interruptedSinceMs = 0L
     private var acknowledgedAtMs = 0L
+    private var recoverySinceMs: Long? = null
+    private var lastRecoverySignalMs = 0L
 
     private val detectionMs = config.detectionTime.inWholeMilliseconds
     private val graceMs = config.gracePeriod.inWholeMilliseconds
     private val repeatMs = config.alarmRepeat.inWholeMilliseconds
+    private val stabilisationMs = config.stabilisationTime.inWholeMilliseconds
+    private val maxHealthyGapMs = config.maxHealthyGap.inWholeMilliseconds
 
     public fun handle(event: WatchdogEvent, nowMs: Long): List<WatchdogEffect> {
         val effects = mutableListOf<WatchdogEffect>()
@@ -46,6 +53,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     private fun start(nowMs: Long) {
         everConnected = false
         continuousAudio = false
+        recoverySinceMs = null
         connectingSinceMs = nowMs
         snapshot = WatchdogSnapshot(state = WatchdogState.CONNECTING, lastTransitionAtMs = nowMs)
     }
@@ -82,7 +90,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 if (everConnected) {
                     broken(event.reason.cause, nowMs)
                 } else {
-                    effects += WatchdogEffect.ReportStartFailure(event.reason)
+                    effects += WatchdogEffect.ReportStartFailure(event.reason.cause)
                     stop(nowMs, effects)
                 }
             WatchdogEvent.ModeSwitchStarted ->
@@ -113,9 +121,14 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     broken(OutageCause.NO_AUDIO, nowMs)
                 }
             WatchdogState.INTERRUPTED ->
-                if (nowMs - interruptedSinceMs >= graceMs) {
-                    transition(WatchdogState.ALARM, nowMs)
-                    startAlarm(effects)
+                if (nowMs - interruptedSinceMs >= graceMs && !isRecovering(nowMs)) {
+                    if (everConnected) {
+                        transition(WatchdogState.ALARM, nowMs)
+                        startAlarm(effects)
+                    } else {
+                        effects += WatchdogEffect.ReportStartFailure(checkNotNull(snapshot.cause))
+                        stop(nowMs, effects)
+                    }
                 }
             WatchdogState.ALARM ->
                 if (!snapshot.alarmSounding && nowMs - acknowledgedAtMs >= repeatMs) startAlarm(effects)
@@ -136,13 +149,23 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     private fun healthy(nowMs: Long, effects: MutableList<WatchdogEffect>) {
         val previous = snapshot
         if (previous.state == WatchdogState.CONNECTED) return
+        var backSinceMs = nowMs
+        if (previous.state != WatchdogState.CONNECTING) {
+            // Recovering from an outage: the stream has to stay healthy for a while first.
+            val since = recoverySinceMs?.takeIf { nowMs - lastRecoverySignalMs <= maxHealthyGapMs } ?: nowMs
+            recoverySinceMs = since
+            lastRecoverySignalMs = nowMs
+            if (nowMs - since < stabilisationMs) return
+            backSinceMs = since
+        }
+        recoverySinceMs = null
         everConnected = true
         if (previous.state == WatchdogState.ALARM) {
             if (previous.alarmSounding && config.silenceAlarmOnReconnect) {
                 effects += WatchdogEffect.StopAlarmSound
                 snapshot = snapshot.copy(alarmSounding = false)
             }
-            effects += WatchdogEffect.ShowOutageNotice(nowMs - checkNotNull(previous.outageSinceMs))
+            effects += WatchdogEffect.ShowOutageNotice(backSinceMs - checkNotNull(previous.outageSinceMs))
         }
         // A fresh connection gets a full detection window for audio, whatever arrived first.
         lastAudioAtMs = nowMs
@@ -153,6 +176,10 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             lastTransitionAtMs = nowMs,
         )
     }
+
+    /** Healthy signals keep arriving after an outage, but the stabilisation time is not over. */
+    private fun isRecovering(nowMs: Long): Boolean =
+        recoverySinceMs != null && nowMs - lastRecoverySignalMs <= maxHealthyGapMs
 
     private fun broken(cause: OutageCause, nowMs: Long) {
         when (snapshot.state) {
@@ -168,6 +195,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             }
             WatchdogState.CONNECTED -> {
                 interruptedSinceMs = nowMs
+                recoverySinceMs = null
                 val lastHealthy = if (continuousAudio) lastAudioAtMs else lastDataAtMs
                 snapshot = snapshot.copy(
                     state = WatchdogState.INTERRUPTED,

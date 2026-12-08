@@ -108,6 +108,9 @@ Der Watchdog läuft im Service und bewertet laufend den Zustand.
 **Alarm**
 
 - **F22** Dauert „Unterbrochen" länger als die Schonfrist (Standard 30 Sekunden, einstellbar 10 bis 120), wechselt der Zustand zu „Alarm".
+- **F22a** Kam seit dem Start der Überwachung noch nie eine Verbindung zustande, gibt es keinen Alarm. Bei falschen Zugangsdaten, fehlender Audiospur oder fehlender Netz-Berechtigung endet die Überwachung sofort, sonst nach der Schonfrist (gerechnet ab dem Start). In beiden Fällen meldet die App deutlich, dass die Überwachung nicht gestartet ist, auch wenn sie nicht im Vordergrund ist. Treten dieselben Fehler auf, nachdem der Stream schon lief, sind sie ein normaler Ausfall mit Alarm.
+- **F22b** Nach einem Ausfall gilt die Verbindung erst wieder als „Verbunden", wenn 3 Sekunden lang durchgehend Ton ankam. Einzelne Pakete setzen die Schonfrist nicht zurück. Läuft beim Ablauf der Schonfrist gerade eine solche Erholung, wartet der Alarm deren Ausgang ab.
+- **F22c** Ein Moduswechsel, der nicht innerhalb der Erkennungszeit wieder Ton liefert, wird zu „Unterbrochen", gerechnet ab Beginn des Wechsels. Moduswechsel während „Unterbrochen" oder „Alarm" setzen die Schonfrist nicht zurück.
 - **F23** Der Alarm spielt einen lauten Ton über den Alarm-Kanal des Geräts, unabhängig von der Medienlautstärke, und vibriert. Er durchbricht „Nicht stören". Der Alarm ertönt immer über den Lautsprecher des Handys, auch wenn Kopfhörer oder ein Bluetooth-Gerät verbunden sind, und zusätzlich über das verbundene Gerät.
 - **F24** Der Alarm zeigt eine Vollbild-Benachrichtigung mit der Ursache (z. B. „Kamera nicht erreichbar seit 45 s").
 - **F25** Der Alarm läuft, bis der Nutzer ihn bestätigt. Kommt die Verbindung vorher zurück, verstummt der Ton, die Benachrichtigung „Verbindung war X s unterbrochen" bleibt stehen.
