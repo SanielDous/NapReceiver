@@ -1,0 +1,104 @@
+package io.github.sanieldous.napreceiver.core.watchdog
+
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/** The five states of spec section 5.6. */
+public enum class WatchdogState { OFF, CONNECTING, CONNECTED, INTERRUPTED, ALARM }
+
+/** Why the stream is currently considered broken. Shown to the user in the alarm (F24). */
+public enum class OutageCause {
+    CONNECT_TIMEOUT,
+    NO_DATA,
+    NO_AUDIO,
+    KEEPALIVE_TIMEOUT,
+    PLAYER_ERROR,
+    NETWORK_LOST,
+    AUTHENTICATION_FAILED,
+    NO_AUDIO_TRACK,
+    LOCAL_NETWORK_PERMISSION_MISSING,
+}
+
+/** Reasons for which a stream cannot be monitored at all, as opposed to a transient failure. */
+public enum class RejectReason(internal val cause: OutageCause) {
+    AUTHENTICATION_FAILED(OutageCause.AUTHENTICATION_FAILED),
+    NO_AUDIO_TRACK(OutageCause.NO_AUDIO_TRACK),
+    LOCAL_NETWORK_PERMISSION_MISSING(OutageCause.LOCAL_NETWORK_PERMISSION_MISSING),
+}
+
+public data class WatchdogConfig(
+    /** F19: time without data (or decoded audio) until the stream counts as interrupted. */
+    val detectionTime: Duration = 5.seconds,
+    /** F22: time in [WatchdogState.INTERRUPTED] until the alarm starts. */
+    val gracePeriod: Duration = 30.seconds,
+    /** F26: the alarm repeats this long after it was acknowledged while the outage persists. */
+    val alarmRepeat: Duration = 5.minutes,
+    /** F25 / E1: the alarm sound stops by itself when the connection returns. */
+    val silenceAlarmOnReconnect: Boolean = true,
+)
+
+public sealed interface WatchdogEvent {
+    /** The user switched monitoring on. */
+    public data object Start : WatchdogEvent
+
+    /** The user switched monitoring off. */
+    public data object Stop : WatchdogEvent
+
+    /** Periodic clock signal. Timeouts are only evaluated on ticks. */
+    public data object Tick : WatchdogEvent
+
+    /** Media data arrived on the connection (any track, F19 "Datenfluss"). */
+    public data object DataReceived : WatchdogEvent
+
+    /** Decoded audio arrived, measured before noise gate and mute (F19 "Audiofortschritt", 14.4). */
+    public data object AudioDecoded : WatchdogEvent
+
+    /**
+     * The audio format is known. [continuous] is true for formats that send during silence
+     * (G.711). Only then missing audio alone counts as an outage.
+     */
+    public data class AudioFormatDetected(val continuous: Boolean) : WatchdogEvent
+
+    /** The player reported an error (F20). */
+    public data object PlayerError : WatchdogEvent
+
+    /** The WLAN connection is gone (F21). */
+    public data object NetworkLost : WatchdogEvent
+
+    /** The camera did not answer the periodic RTSP request (F19a). */
+    public data object KeepaliveTimeout : WatchdogEvent
+
+    /** The stream cannot be monitored for a reason retrying will not fix. */
+    public data class StreamRejected(val reason: RejectReason) : WatchdogEvent
+
+    /** Foreground/background switch begins; the connection is rebuilt on purpose (F14). */
+    public data object ModeSwitchStarted : WatchdogEvent
+
+    /** The user acknowledged the alarm (F25, F26). */
+    public data object AlarmAcknowledged : WatchdogEvent
+}
+
+public sealed interface WatchdogEffect {
+    /** Start alarm sound, vibration and notification. [outageSinceMs] is the last healthy moment. */
+    public data class StartAlarm(val cause: OutageCause, val outageSinceMs: Long) : WatchdogEffect
+
+    /** Stop sound and vibration. The notification stays. */
+    public data object StopAlarmSound : WatchdogEffect
+
+    /** F25: the connection is back after an alarm; tell the user how long it was gone. */
+    public data class ShowOutageNotice(val outageDurationMs: Long) : WatchdogEffect
+
+    /** Monitoring could not start at all. No alarm, a clear message instead. */
+    public data class ReportStartFailure(val reason: RejectReason) : WatchdogEffect
+}
+
+/** Readable state for the UI, the notification and the tests (T1). */
+public data class WatchdogSnapshot(
+    val state: WatchdogState = WatchdogState.OFF,
+    val cause: OutageCause? = null,
+    /** Last moment the stream was healthy, while it is not. */
+    val outageSinceMs: Long? = null,
+    val alarmSounding: Boolean = false,
+    val lastTransitionAtMs: Long = 0,
+)
