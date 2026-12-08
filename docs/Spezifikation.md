@@ -1,0 +1,658 @@
+# NapReceiver: Babyphone-App für Android (Spezifikation)
+
+Stand: 08.12.2026 · Version 0.16 (Entwurf)
+
+**Für neue Leser:** Die Abschnitte 1 bis 14 sind die eigentliche Spezifikation. Die Abschnitte 15 bis 19 liefern den Hintergrund: Ausgangslage und Wünsche des Auftraggebers, Erkenntnisse aus der Vorarbeit, angrenzende Vorhaben, den aktuellen Stand und die Quellen. Wer das Projekt in einer neuen Sitzung fortsetzt, liest zuerst Abschnitt 18.
+
+## 1. Ziel
+
+Eine schlanke Android-App, die den RTSP-Stream einer IP-Kamera im lokalen Netz abspielt und sich wie ein Babyphone verhält:
+
+- Bei geöffneter App: Video und Ton.
+- Bei geschlossener App oder gesperrtem Bildschirm: nur Ton, dauerhaft im Hintergrund.
+- Ein Ausfall der Verbindung wird nie zu unbemerkter Stille, sondern löst einen Alarm aus.
+
+Die App ist ein reines Empfangsgerät für eine RTSP-Kamera mit den Funktionen, die ein gewöhnliches Babyphone auch hat. Sie steuert keine Kamera, wertet nichts aus und hängt von keinem weiteren Dienst ab.
+
+Der dritte Punkt ist der Grund, die App selbst zu bauen. Er hat bei allen Abwägungen Vorrang vor Komfort und Funktionsumfang.
+
+## 2. Nicht-Ziele (Version 1)
+
+- Keine Schrei- oder Bewegungserkennung, weder in der App noch vorerst außerhalb. Der dafür angedachte Dienst mit Home Assistant ist verschoben (17.1).
+- Kein Gegensprechen, keine Aufnahme, keine Kamerasteuerung. Dafür bleibt die Tapo-App.
+- Kein Zugriff von außerhalb des Heimnetzes, keine Cloud, kein Konto.
+- Keine Veröffentlichung in Version 1. Die App wird aber von Anfang an so gebaut, dass sie als Open-Source-Projekt und im Store veröffentlicht werden kann (Abschnitt 12).
+- Keine gleichzeitige Wiedergabe mehrerer Kameras. Das Datenmodell und die Einstellungen kennen aber von Anfang an mehrere Kameras.
+
+## 3. Rahmenbedingungen
+
+| Punkt | Festlegung |
+|---|---|
+| Kamera | Tapo C110, RTSP auf Port 554, `stream1` (hoch) und `stream2` (niedrig) |
+| Formate der Kamera | Video H.264, Audio G.711 A-law (PCMA, 8 kHz, mono) |
+| Netz | Nur lokales WLAN. Die Kamera hat keinen Internetzugang (nur NTP). |
+| go2rtc | Optional. Die App muss ohne go2rtc direkt an der Kamera funktionieren. |
+| Verbindungslimit | Die Kamera erlaubt nur wenige gleichzeitige RTSP-Verbindungen. Die App hält höchstens eine Verbindung offen. |
+| Geräte | Zwei Android-Handys der Eltern |
+
+## 4. Technische Grundentscheidungen
+
+1. **Sprache und UI:** Kotlin, Jetpack Compose, eine Activity.
+2. **Player:** AndroidX Media3 (ExoPlayer) mit dem RTSP-Modul.
+3. **Kapselung:** Der Player liegt hinter einer eigenen Schnittstelle (`StreamPlayer`). So bleibt libVLC als Ersatz möglich, falls ein Format oder eine Kamera mit Media3 nicht läuft.
+4. **Hintergrundbetrieb:** Ein `MediaSessionService` als Foreground-Service vom Typ `mediaPlayback` besitzt den Player. Die Activity verbindet sich nur mit ihm und zeigt das Bild an.
+5. **Transport:** RTP über TCP (interleaved) als Standard. UDP ist in den Einstellungen wählbar.
+6. **Android-Versionen:** Unterstützt und automatisch getestet werden immer die letzten drei Hauptversionen, derzeit Android 15, 16 und 17 (API 35, 36, 37). Die Ziel-API ist die jeweils aktuelle. Die technische Mindestversion liegt bei Android 13 (API 33): Dort ist die App installierbar und soll laufen, wird aber nicht automatisch geprüft. Mit jeder neuen Android-Version rückt die Matrix nach.
+7. **Referenzgeräte:** Zwei Pixel 10 mit Android 17. Pixel-Geräte beenden Hintergrund-Apps vergleichsweise zurückhaltend. Die Hersteller-Hinweise (O9) lassen sich daran nicht prüfen und brauchen Rückmeldungen fremder Nutzer.
+
+## 5. Funktionale Anforderungen
+
+### 5.1 Stream-Konfiguration
+
+- **F1** Der Nutzer legt eine Kamera an mit: Name, Haupt-URL (RTSP), Benutzername, Passwort.
+- **F2** Optional gibt es eine zweite URL für den Hintergrundbetrieb (z. B. `stream2` oder ein reiner Audio-Stream aus go2rtc). Ist sie leer, wird die Haupt-URL verwendet.
+- **F3** Ein Knopf „Verbindung testen" zeigt an, ob die Verbindung klappt und welche Spuren und Formate der Stream liefert.
+- **F4** Zugangsdaten werden verschlüsselt gespeichert (Android Keystore) und erscheinen in keinem Log.
+
+### 5.2 Vordergrund (App sichtbar)
+
+- **F5** Video und Ton der Haupt-URL werden mit möglichst geringer Verzögerung abgespielt.
+- **F6** Zoomen und Verschieben per Geste (digital).
+- **F7** Der Bildschirm bleibt an, solange das Video sichtbar ist.
+- **F8a Bild-in-Bild (Soll für Version 1):** Das Video läuft als kleines Fenster über anderen Apps weiter. Der Ton läuft dabei wie im Vordergrund. Für den Watchdog und die Spurauswahl zählt Bild-in-Bild als Vordergrund. Passt es nicht in Version 1, rückt es in die nächste, ohne dass sich an der Architektur etwas ändert.
+- **F8** Die Oberfläche ist dunkel und nachts mit einer Hand bedienbar. Sichtbar sind: Verbindungsstatus, Tonpegel, Stummschalter, Start/Stopp der Überwachung.
+
+### 5.3 Hintergrund (App geschlossen oder Bildschirm gesperrt)
+
+- **F9** Der Ton läuft weiter, solange die Überwachung eingeschaltet ist.
+- **F10** Die App fordert im Hintergrund nur die Audiospur an (RTSP-SETUP nur für Audio), damit die Kamera kein Video sendet. Rückfall, falls das nicht geht: Video wird empfangen, aber nicht dekodiert.
+- **F11** Eine dauerhafte Benachrichtigung zeigt Status, Tonpegel und die Aktionen „Stumm" und „Beenden".
+- **F12** Die Überwachung endet nur durch eine bewusste Aktion des Nutzers, nicht durch Wischen der App aus der Übersicht.
+
+### 5.4 Wechsel zwischen den Modi
+
+- **F13** Beim Wechsel darf der Ton höchstens 2 Sekunden aussetzen.
+- **F14** Während des Wechsels löst der Watchdog keinen Alarm aus.
+- **F15** Es wird nie eine zweite Verbindung geöffnet, bevor die erste geschlossen ist (Verbindungslimit der Kamera).
+
+### 5.5 Wiederverbindung
+
+- **F16** Bei jedem Fehler verbindet sich die App selbstständig neu. Wartezeiten: 1, 2, 4, 8 Sekunden, danach alle 10 Sekunden ohne Ende.
+- **F17** Wechselt das WLAN oder kommt es zurück, wird sofort ein neuer Versuch gestartet.
+- **F18** Nach erfolgreicher Wiederverbindung läuft die Überwachung ohne Zutun weiter.
+- **F18a** Schlägt der Verbindungsaufbau wiederholt fehl, obwohl die Kamera im Netz erreichbar ist, zeigt die App den Hinweis „Möglicherweise sind zu viele Geräte mit der Kamera verbunden". Eine eigene Erkennung des Limits gibt es nicht. Der Wortlaut wird nach P10 überprüft.
+
+### 5.6 Watchdog und Alarm
+
+Der Watchdog läuft im Service und bewertet laufend den Zustand.
+
+**Zustände**
+
+| Zustand | Bedeutung |
+|---|---|
+| Aus | Überwachung ist ausgeschaltet |
+| Verbinde | Erster Verbindungsaufbau oder Moduswechsel |
+| Verbunden | Audiodaten kommen an |
+| Unterbrochen | Keine Audiodaten, Wiederverbindung läuft, Schonfrist läuft |
+| Alarm | Schonfrist abgelaufen, Nutzer wird geweckt |
+
+**Auslöser für „Unterbrochen"**
+
+- **F19** Der Watchdog stützt sich auf zwei Signale:
+  - **Datenfluss:** Seit 5 Sekunden sind auf der Verbindung keine Daten angekommen. Das gilt für jedes Format.
+  - **Audiofortschritt:** Bei durchgehend sendenden Formaten (G.711, also PCMA und PCMU) zusätzlich: Seit 5 Sekunden sind keine dekodierten Audiodaten angekommen.
+- **F19a** Bei Formaten, die bei Stille nichts senden können (z. B. Opus oder AAC mit Sprechpausen-Unterdrückung), prüft die App den Datenfluss und stellt der Kamera regelmäßig eine RTSP-Rückfrage. Bleibt die Antwort aus, gilt die Verbindung als unterbrochen.
+- **F20** Der Player meldet einen Fehler.
+- **F21** Das WLAN ist getrennt. Es gibt keine Sonderbehandlung für das Verlassen des WLAN: Wer mit dem Handy außer Reichweite geht, bekommt nach der Schonfrist denselben Alarm wie bei jedem anderen Ausfall.
+
+**Alarm**
+
+- **F22** Dauert „Unterbrochen" länger als die Schonfrist (Standard 30 Sekunden, einstellbar 10 bis 120), wechselt der Zustand zu „Alarm".
+- **F23** Der Alarm spielt einen lauten Ton über den Alarm-Kanal des Geräts, unabhängig von der Medienlautstärke, und vibriert. Er durchbricht „Nicht stören". Der Alarm ertönt immer über den Lautsprecher des Handys, auch wenn Kopfhörer oder ein Bluetooth-Gerät verbunden sind, und zusätzlich über das verbundene Gerät.
+- **F24** Der Alarm zeigt eine Vollbild-Benachrichtigung mit der Ursache (z. B. „Kamera nicht erreichbar seit 45 s").
+- **F25** Der Alarm läuft, bis der Nutzer ihn bestätigt. Kommt die Verbindung vorher zurück, verstummt der Ton, die Benachrichtigung „Verbindung war X s unterbrochen" bleibt stehen.
+- **F26** Nach dem Bestätigen laufen die Verbindungsversuche weiter. Bleibt die Verbindung weg, wiederholt sich der Alarm nach 5 Minuten.
+
+**Weitere Warnungen**
+
+- **F27** Beim Start der Überwachung warnt die App, wenn die Medienlautstärke unter einem Mindestwert liegt oder der Ton auf ein Bluetooth-Gerät umgeleitet ist.
+- **F28** Sinkt der Akku des Handys unter 15 % und es hängt nicht am Ladegerät, gibt es eine Warnung mit Ton.
+- **F29** Beim Start prüft die App, ob sie von der Akkuoptimierung ausgenommen ist, und führt sonst zur passenden Einstellung.
+
+### 5.7 Ton
+
+- **F30** Eine Pegelanzeige (RMS in dBFS) ist in der App und in der Benachrichtigung sichtbar. Sie zeigt nachts auf einen Blick, dass Ton ankommt.
+- **F31** Optionale Rauschsperre: Ton unter einer einstellbaren Schwelle wird stummgeschaltet. Der Watchdog arbeitet davon unabhängig auf den Rohdaten.
+- **F32** Optionale Verstärkung, da das Mikrofon der Kamera leise ist.
+- **F33** Die Überwachung endet nie durch andere Töne. Spielt eine andere App Ton ab (Musik, Video), läuft der Babyphone-Ton standardmäßig hörbar mit. Das Verhalten ist in den Grundeinstellungen mit einem Tipp umschaltbar und zusätzlich direkt aus der Benachrichtigung erreichbar. Bei einem Anruf wird er pausiert und danach von selbst fortgesetzt.
+- **F33a** Solange der Babyphone-Ton pausiert oder von anderem Ton überdeckt sein kann, meldet die App Geräusche über der Rauschsperren-Schwelle zusätzlich per Vibration. Das gilt besonders während eines Anrufs.
+
+### 5.8 Kamerasuche im Netz
+
+Ziel: Eine Kamera wird ohne Kenntnis ihrer Adresse gefunden. Der Nutzer wählt sie aus einer Liste und gibt nur noch Benutzername und Passwort ein.
+
+- **F34 Suche per ONVIF:** Die App sendet eine WS-Discovery-Anfrage (UDP-Multicast an 239.255.255.250, Port 3702) und listet alle Geräte, die antworten, mit Name, Hersteller, Modell und Adresse. Das funktioniert ohne Anmeldung.
+- **F35 Suche per Port-Probe:** Parallel prüft die App alle Adressen des eigenen Subnetzes auf offene RTSP-Ports (554, 8554) und bestätigt Treffer mit einer RTSP-OPTIONS-Anfrage. Das findet auch Kameras ohne ONVIF und funktioniert, wenn Multicast blockiert ist. Bei Netzen größer als /24 wird nur das eigene /24 durchsucht.
+- **F36 Richtige Schnittstelle:** Die Suche läuft über die WLAN-Schnittstelle und nie über die Mobilfunkverbindung. Die Suche im eigenen Hotspot-Netz ist ein möglicher späterer Ausbau.
+- **F37 Stream-Adresse ermitteln:** Nach der Anmeldung fragt die App die Stream-Adressen per ONVIF ab (`GetProfiles`, `GetStreamUri`). Ohne ONVIF probiert sie die Pfade der Hersteller-Vorlagen (O6) durch. Der Nutzer sieht die gefundenen Streams und wählt Haupt- und Hintergrund-Stream.
+- **F38 Wiedererkennen:** Die App speichert zu jeder Kamera ein Merkmal, das die Adresse überdauert (ONVIF-Gerätekennung). Schlägt die Verbindung fehl, weil sich die Adresse geändert hat, sucht die App die Kamera selbst neu und verbindet sich. Der Nutzer muss nach einem Netzwechsel nichts eingeben.
+- **F39 Dauer und Rückmeldung:** Die Suche zeigt Treffer sofort an und endet nach höchstens 10 Sekunden. Findet sie nichts, bleibt die manuelle Eingabe.
+- **F40 Zurückhaltung:** Gesucht wird nur auf Wunsch des Nutzers oder nach F38, nie dauerhaft im Hintergrund. Die App sendet bei der Suche keine Zugangsdaten.
+
+## 6. Nicht-funktionale Anforderungen
+
+- **N1 Zuverlässigkeit:** 4 Stunden Dauerbetrieb im Hintergrund ohne Abbruch und ohne Fehlalarm, sowohl bei gesperrtem Bildschirm als auch während das Handy für anderes benutzt wird. Für die Veröffentlichung gilt zusätzlich der 8-Stunden-Test, weil fremde Nutzer die App nachts einsetzen werden.
+- **N2 Akku:** Im Hintergrund höchstens 3 % Akku pro Stunde als Richtwert. Der Wert wird im Prototyp gemessen und dann festgelegt.
+- **N3 Verzögerung:** Ton höchstens 2 Sekunden hinter der Wirklichkeit.
+- **N4 Datenschutz:** Keine Verbindung ins Internet, keine Analyse-Bibliotheken, keine Absturzberichte an Dritte. Diagnose nur über ein lokales Log, das der Nutzer selbst exportiert.
+- **N5 Berechtigungen:** Nur `INTERNET` (für das lokale Netz), `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, `USE_FULL_SCREEN_INTENT`, `ACCESS_LOCAL_NETWORK` (ab Android 17, Laufzeitberechtigung), `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (für die Kamerasuche), `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+- **N5a Zugriff auf das lokale Netz:** Ab Ziel-API 37 ist der Zugriff auf Adressen im lokalen Netz ohne die Laufzeitberechtigung `ACCESS_LOCAL_NETWORK` gesperrt. Die App fragt sie im Erststart ab, erklärt vorher den Grund und prüft sie vor jedem Start der Überwachung. Wird sie verweigert oder später entzogen, zeigt die App eine klare Meldung mit dem Weg in die Einstellung und meldet keinen Kameraausfall. Auf älteren Android-Versionen entfällt die Abfrage.
+- **N6 Wachhalten:** Der Player hält WLAN und CPU wach (`WAKE_MODE_NETWORK`), solange die Überwachung läuft.
+
+## 7. Bekannte Grenzen
+
+- **Die App kann ihren eigenen Tod nicht melden.** Beendet das System den Prozess trotz Foreground-Service, gibt es keinen Alarm. Gegenmaßnahmen: Ausnahme von der Akkuoptimierung, Neustart des Service durch das System, und als spätere Erweiterung ein Herzschlag an Home Assistant, das bei Ausbleiben eine Push-Nachricht schickt.
+- **Ein leerer Akku oder ein ausgeschaltetes Handy** lässt sich nur von außen erkennen, ebenfalls über den Herzschlag.
+- **Die App ist kein Medizinprodukt** und ersetzt keine Aufsicht. Für die ersten Wochen läuft ein klassisches Babyphone parallel.
+
+## 8. Im Prototyp zu klären
+
+| Nr. | Frage | Prüfung |
+|---|---|---|
+| P1 | Fordert Media3 bei deaktivierter Videospur wirklich nur Audio an? | Empfangene Datenrate der App messen: Bei reinem Audio sind es rund 64 kbit/s, mit Video ein Vielfaches. Alternativ MediaMTX auf einem Rechner als Testkamera. |
+| P2 | Wie lang ist die Tonlücke beim Moduswechsel? | Messung, Ziel unter 2 s |
+| P3 | Spielt Media3 PCMA mit 8 kHz von der Tapo sauber ab? | Hörtest, auch über mehrere Stunden |
+| P4 | Wie zuverlässig ist „keine Audiodaten seit 5 s" als Signal? | Kamera vom Strom trennen, WLAN abschalten, Router neu starten |
+| P5 | Überlebt der Service eine Nacht auf beiden Handys? | 8-Stunden-Test je Gerät |
+| P6 | Wie hoch ist der Akkuverbrauch mit und ohne Videoempfang? | Vergleichsmessung über je 2 Stunden |
+| P7 | Bricht der RTSP-Stream der Kamera nach längerer Zeit ab? | 24-Stunden-Test direkt an der Kamera |
+| P9 | Macht Media3 den Datenfluss der RTSP-Verbindung so zugänglich, dass der Watchdog ihn auswerten kann? | Im Prototyp prüfen, sonst eigene Zählung in der Transportschicht |
+| P10 | Wie reagiert die Tapo auf eine überzählige Verbindung? | Drei VLC-Fenster gleichzeitig öffnen, dann die App verbinden. Fehlerbild notieren. |
+| P8 | Antwortet die Tapo C110 auf WS-Discovery und liefert sie per ONVIF die Stream-Adressen? | Test im Heimnetz, ONVIF-Port der Tapo ist vermutlich 2020 |
+
+## 9. Abnahmetests
+
+1. Kamera vom Strom trennen: Alarm nach Schonfrist, Ursache wird genannt.
+2. Kamera wieder einstecken: Ton kommt von selbst zurück, Alarmton verstummt.
+3. WLAN am Handy ausschalten: Alarm nach Schonfrist.
+4. Router neu starten: Wiederverbindung ohne Zutun.
+5. App aus der Übersicht wischen: Ton läuft weiter.
+6. Handy neu starten: Überwachung läuft nicht von selbst weiter, die App weist beim Öffnen darauf hin.
+7. Anruf annehmen und beenden: Ton setzt danach wieder ein.
+8. „Nicht stören" aktiv: Alarm ist trotzdem zu hören.
+9. Medienlautstärke auf null: Warnung beim Start der Überwachung.
+10. 20 Wechsel zwischen Vordergrund und Hintergrund: kein Fehlalarm, keine hängende Verbindung.
+11. Zweites Handy verbindet sich gleichzeitig: beide laufen, oder die Fehlermeldung ist verständlich.
+
+## 10. Meilensteine
+
+1. **Prototyp:** Service mit Player, Ton im Hintergrund, Fragen P1 bis P3 beantwortet.
+2. **Watchdog:** Zustände, Wiederverbindung, Alarm. Abnahmetests 1 bis 5 und 8.
+3. **Oberfläche:** Videoansicht mit Zoom, Einstellungen, Benachrichtigung mit Pegel, Kamerasuche (5.8).
+4. **Härtung:** Nachttests auf beiden Handys, Akkumessung, restliche Abnahmetests.
+5. **Später:** Bezahlmodell in der Play-Variante (12.5), Pause-Funktion (E10), Herzschlag an Home Assistant, mehrere Kameras.
+
+## 11. Entscheidungen
+
+Alle bisherigen Fragen sind entschieden. Wo eine Entscheidung eine Vorliebe des Nutzers betrifft, ist sie als Voreinstellung umgesetzt und in den Einstellungen änderbar (Abschnitt 14).
+
+| Nr. | Frage | Entscheidung |
+|---|---|---|
+| E1 | Verstummt der Alarmton von selbst, wenn die Verbindung zurückkommt? | Ja, die Benachrichtigung bleibt stehen. Einstellbar. |
+| E2 | Schonfrist bis zum Alarm | 30 Sekunden. Einstellbar. |
+| E3 | Start der Überwachung nach einem Neustart des Handys | Nein, nur Hinweis. Einstellbar. |
+| E4 | Herzschlag an Home Assistant in Version 1 | Nein, die Schnittstelle wird vorgesehen |
+| E5 | Stream im Vordergrund | Haupt-URL (`stream1`), umschaltbar |
+| E6 | Lautstärke-Alarm in der App | Nicht in Version 1. Die Vibration bei Geräusch, solange der Ton nicht hörbar ist (F33a), bleibt, weil sie zur Grundfunktion eines Babyphones gehört. |
+| E17 | Einnahmemodell | Version 1: kostenlos, keine Werbung, keine Bezahllogik, Spendenlink höchstens in der README. Später in der Play-Variante: 7 Tage testen, dann einmaliger Kauf in der App (12.5) |
+| E18 | Zusatzerlaubnis in der Lizenz | Ja, von Anfang an (M10) |
+| E20 | Name der App | NapReceiver. Der Anzeigename im Store kann später verfeinert werden. |
+| E21 | Paketname | `io.github.sanieldous.napreceiver` |
+| E22 | Projektseite | Über GitHub Pages, auch für Datenschutzerklärung und bei Bedarf Impressum (12.6) |
+| E19 | Schutz der Testzeit gegen Neuinstallation | Weiche Hürde über Block Store reicht. Betrifft erst Version 2 oder später (12.5) |
+| E16 | Erkennungsdienst für Schreien und Bewegung | Verschoben, wird vorerst nicht angegangen |
+| E7 | Lizenz | GPLv3 (siehe 12.1) |
+| E8 | Vertriebswege | Zuerst GitHub-Releases und F-Droid, Play Store danach |
+| E9 | Hosting und Pipeline | GitHub, Pipeline mit GitHub Actions |
+| E10 | Pause-Funktion (Überwachung für eine Zeit stumm, setzt selbst fort) | Festgehalten, nicht in Version 1 |
+| E11 | Bild-in-Bild | Soll für Version 1, wenn es passt (F8a) |
+| E12 | Verlassen des WLAN | Keine Sonderbehandlung, Alarm nach der Schonfrist (F21) |
+| E13 | Alarm bei Kopfhörern und Bluetooth | Immer zusätzlich über den Lautsprecher (F23) |
+| E14 | Unterstützte Android-Versionen | Die letzten drei, als Testmatrix (Abschnitt 4 und 13.4) |
+| E15 | Betrieb über Handy-Hotspot | Nicht verfolgt (15.4) |
+
+## 12. Veröffentlichung und Open Source
+
+Die App soll so gebaut sein, dass fremde Nutzer mit anderen Kameras und Handys sie ohne Hilfe einrichten und ihr nachts vertrauen können.
+
+### 12.1 Open Source
+
+- **O1** Der Quelltext liegt öffentlich in einem Git-Repository, mit README, Lizenz, Beitragsleitfaden und Änderungsprotokoll.
+- **O2** Lizenz: GPLv3 („GPL-3.0-or-later"). Media3 (Apache-2.0) und libVLC (LGPL) dürfen in ein GPLv3-Projekt eingebunden werden.
+- **O2a** Es bleibt bei GPLv3, eine spätere Umlizenzierung ist nicht geplant. Ob für fremde Beiträge trotzdem eine Zustimmungserklärung oder eine Ausnahme in der Lizenz nötig ist, hängt am Einnahmemodell (12.5) und ist dort als offene Entscheidung geführt.
+- **O3** Nur freie Abhängigkeiten. Keine Google-Play-Dienste, kein Firebase, keine Analyse- oder Werbebibliotheken. Das ist Voraussetzung für F-Droid und passt zu N4.
+- **O4** Das Repository liegt auf GitHub. Der Build ist reproduzierbar und läuft vollständig in GitHub Actions (Tests, Lint, signierte Release-APK).
+- **O5** Keine Zugangsdaten, Adressen oder Kameranamen aus dem eigenen Haushalt im Repository oder in Beispielen.
+
+### 12.2 Anforderungen durch fremde Nutzer
+
+- **O6 Kameras allgemein:** Nichts in der App ist auf Tapo festgelegt. Die Einrichtung arbeitet mit einer beliebigen RTSP-URL. Vorlagen für verbreitete Hersteller (Tapo, Reolink, go2rtc) füllen nur die URL vor.
+- **O7 Formate:** Getestet werden mindestens H.264 und H.265 für Video sowie PCMA, PCMU, AAC und Opus für Audio. Nicht unterstützte Formate führen zu einer verständlichen Meldung mit Hinweis auf go2rtc.
+- **O8 Einrichtung:** Ein geführter Erststart: Zugriff auf das lokale Netz erlauben (ab Android 17), Kamera suchen oder anlegen, Verbindung testen, Benachrichtigungen erlauben, Akkuoptimierung ausnehmen, Probealarm auslösen.
+- **O9 Hersteller-Eigenheiten:** Die App erkennt den Gerätehersteller und zeigt die passenden Schritte gegen das Beenden im Hintergrund (Samsung, Xiaomi, Huawei, OnePlus und andere).
+- **O10 Sprachen:** Alle Texte liegen in Ressourcen. Englisch und Deutsch von Anfang an.
+- **O11 Barrierefreiheit:** Bedienbar mit TalkBack, ausreichende Kontraste, Schriftgröße folgt dem System.
+- **O12 Probealarm:** Der Nutzer kann jederzeit einen Testalarm auslösen, um Lautstärke und „Nicht stören" zu prüfen.
+- **O13 Hinweis zur Sicherheit:** Beim Erststart und in der Beschreibung steht klar, dass die App kein Medizinprodukt ist, keine Aufsicht ersetzt und RTSP im Heimnetz unverschlüsselt überträgt.
+- **O14 Qualität:** Unit-Tests für Watchdog und Wiederverbindung (Zustandsautomat ohne Android-Abhängigkeit), Instrumentierungstests für den Service, ein simulierter RTSP-Server in der CI für die Ausfalltests.
+
+### 12.3 Vertrieb
+
+| Weg | Voraussetzungen und Folgen |
+|---|---|
+| GitHub-Releases | Signierte APK, sofort möglich |
+| F-Droid | Nur freie Abhängigkeiten, reproduzierbarer Build. Passt gut zum Projekt. |
+| Google Play | Entwicklerkonto, Datenschutzerklärung, Erklärungen zu Foreground-Service und Berechtigungen, siehe unten |
+
+**Besonderheiten bei Google Play**
+
+- **G1 Geschlossener Test:** Private Entwicklerkonten, die nach dem 13.11.2023 angelegt wurden, müssen vor der Veröffentlichung einen geschlossenen Test mit mindestens 12 Testern über 14 Tage am Stück durchführen. Ein älteres Konto ist davon ausgenommen. Zu prüfen: ob das vorhandene Konto noch besteht (Google schließt inaktive Konten) und ob die Identitätsprüfung abgeschlossen ist.
+- **G2 Foreground-Service:** Der Typ `mediaPlayback` muss in der Play Console erklärt und begründet werden.
+- **G3 Vollbild-Alarm:** Ab Android 14 entzieht der Play Store die Berechtigung für Vollbild-Benachrichtigungen bei Apps ohne Anruf- oder Weckerfunktion. Ob ein Babyphone-Alarm als Weckerfunktion gilt, ist offen. Folge für das Design: Der Alarmton und die Vibration kommen aus dem Service und hängen nicht von der Vollbild-Benachrichtigung ab. Die App prüft mit `canUseFullScreenIntent()`, ob sie erlaubt ist, und zeigt sonst eine Benachrichtigung mit höchster Priorität. F24 gilt entsprechend.
+- **G4 Akkuoptimierung:** Die direkte Abfrage per `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` ist im Play Store nur für bestimmte Anwendungsfälle erlaubt (noch zu prüfen). Rückfall: Die App führt den Nutzer in die Systemeinstellung, ohne die Berechtigung zu verwenden.
+- **G5 Zugriff auf das lokale Netz:** Bestätigt, siehe N5a. Betrifft schon die Referenzgeräte mit Android 17.
+- **G6 Datenschutz:** Datenschutzerklärung und Angaben zur Datensicherheit: Die App erhebt und überträgt keine Daten außerhalb des lokalen Netzes.
+
+### 12.5 Einnahmen und Schutz vor Nachahmern
+
+**Wunsch des Auftraggebers**
+
+- Später soll die App im Store etwas Geld einbringen können, etwa mit Werbung und einer werbefreien Bezahlversion.
+- In Ordnung ist, wenn jemand den Quelltext nimmt, die Werbung entfernt und die App für sich werbefrei nutzt.
+- Nicht in Ordnung ist, wenn jemand die App ohne Werbung oder mit eigener Werbung selbst in den Store stellt.
+
+**Was die GPLv3 dazu sagt**
+
+- Die GPLv3 verbietet das Wiederveröffentlichen nicht. Jeder darf den Quelltext ändern, die App unter der GPLv3 weitergeben und damit auch Geld verdienen, solange er den Quelltext mitliefert. Die Lizenz allein schützt also nicht vor einem Nachahmer im Store.
+- Jede freie Lizenz erlaubt das. Ein Verbot wäre nur mit einer nicht freien Lizenz möglich, und dann nimmt F-Droid die App nicht auf.
+
+**Was tatsächlich schützt**
+
+- **M1 Name und Erscheinungsbild:** Die GPLv3 gibt keine Rechte am Namen, am Logo und an den Store-Texten. Diese stehen ausdrücklich nicht unter der GPLv3. Ein Nachahmer muss Namen und Symbol ändern. Die README enthält dazu einen kurzen Abschnitt.
+- **M2 Store-Regeln:** Der Play Store untersagt Apps, die eine andere App nachahmen oder kopieren. Mit eigenem Namen und Symbol lässt sich eine Kopie dort melden.
+- **M3 Vorsprung:** Das Original hat die Bewertungen, die Updates und den Paketnamen. Erfahrungsgemäß setzen sich Kopien quelloffener Apps selten durch.
+
+**Einnahmemodell (entschieden: Version 1 kostenlos, später Kauf in der App)**
+
+- **M4 Version 1:** Die App ist überall kostenlos und enthält keine Werbung, keine Bezahllogik und keinen Spendenlink.
+- **M5 Spenden:** Ein Spendenlink steht höchstens in der README des Repositorys, nicht in der App. Damit gibt es keinen Konflikt mit der Zahlungsrichtlinie von Google Play, die Spendenlinks in Apps nur für anerkannte gemeinnützige Organisationen zulässt.
+- **M6 Varianten:** In Version 1 sind die Varianten für GitHub, F-Droid und Play inhaltlich gleich und enthalten keine proprietären Bibliotheken. N4 und O3 sind vollständig erfüllt.
+- **M7 Späteres Bezahlmodell (nicht in Version 1):** Geplant ist ein Kauf innerhalb der App in der Play-Variante: 7 Tage kostenlos testen, danach einmalig rund 5 €. Eine kostenlose App darf im Play Store nachträglich Käufe in der App anbieten. Der andere Weg, eine zweite kostenpflichtige App, wird nicht verfolgt.
+- **M8 Regeln für das spätere Bezahlmodell:**
+  - Die Bezahlbibliothek von Google ist proprietär und kommt nur in die Play-Variante. Die Variante für GitHub und F-Droid bleibt frei von proprietären Bestandteilen und kostenlos. Dass sich jemand die App selbst ohne Bezahlschranke baut, ist ausdrücklich in Ordnung.
+  - Die Bezahlschranke greift nie während einer laufenden Überwachung. Läuft die Testzeit ab, während die App überwacht, läuft die Überwachung bis zum Beenden weiter. Der Hinweis erscheint vor dem nächsten Start.
+  - Die App kündigt das Ende der Testzeit rechtzeitig an, nicht erst im Moment, in dem jemand sie braucht.
+  - **Testzeit übersteht eine Neuinstallation.** Google Play liefert kein Datum der ersten Installation, und kostenlose Testzeiträume bietet das Bezahlsystem nur für Abonnements, nicht für Einmalkäufe. Die App merkt sich den Beginn der Testzeit deshalb selbst an einer Stelle, die eine Deinstallation überdauert: im Block Store der Google-Play-Dienste. Ein eigener Server und ein Konto sind dafür nicht nötig.
+  - **Schutz gegen Zurückstellen der Uhr:** Die App speichert den zuletzt gesehenen Zeitpunkt mit und lässt die Testzeit nie rückwärts laufen.
+  - **Block Store ist eine weiche Hürde, kein sicherer Schutz** (Recherche vom 08.12.2026):
+    - Laut Dokumentation überdauern die Daten Deinstallation und Neuinstallation nur, wenn der Nutzer die Android-Sicherung eingeschaltet hat (Einstellungen → Google → Sicherung). Ist sie aus, löschen die Play-Dienste die Daten bei der Deinstallation.
+    - Die Play-Dienste können die Daten auch bei anderen Nutzeraktionen löschen, etwa beim Löschen des App-Speichers.
+    - Das Verhalten lässt sich im Emulator nicht prüfen, nur auf echten Geräten mit einer über den Store verteilten App.
+  - **Richtlinien:** Es wurde keine Regel gefunden, die diese Nutzung verbietet, und keine, die sie ausdrücklich erlaubt. Die Dokumentation beschreibt Block Store als Speicher für Anmelde-Token und enthält keine Nutzungsbedingungen. Die Richtlinie zu Nutzerdaten verbietet das Verknüpfen dauerhafter Gerätekennungen mit personenbezogenen Daten. Ein bloßer Zeitstempel ohne Kennung fällt nach eigener Lesart nicht darunter. Eine Bestätigung von Google gibt es dafür nicht.
+  - **Vorgaben für die Umsetzung:** Gespeichert wird nur der Zeitstempel des Testbeginns, keine Geräte- oder Nutzerkennung. Die Daten bleiben lokal (keine Cloud-Sicherung über Block Store). Die Datenschutzerklärung nennt die Speicherung.
+  - **Risiko:** Block Store ist für neue Anmelde-Integrationen bereits abgelöst (Nachfolger: Restore Credentials, dessen Daten bei Deinstallation gelöscht werden). Google kann das Verhalten ändern. Die Testzeit-Logik darf deshalb nie davon abhängen, dass der Speicher verfügbar ist: Fehlt er, beginnt eine neue Testzeit.
+  - **Hingenommene Lücken:** ausgeschaltete Android-Sicherung, Zurücksetzen des Geräts, neues Gerät. Wer die Testzeit umgehen will, schafft es. Ziel ist nur, die einfache Neuinstallation bei den meisten Nutzern abzufangen. Ein wirklich sicherer Schutz bräuchte einen eigenen Server und widerspräche dem Grundsatz der App.
+  - **Vor der Einführung erneut prüfen:** ob das Bezahlsystem inzwischen Testzeiträume für Einmalkäufe bietet. Das wäre die saubere Lösung, weil Google dann die Berechtigung am Konto des Nutzers prüft.
+  - Block Store gehört zu den proprietären Play-Diensten und kommt wie die Bezahlbibliothek nur in die Play-Variante.
+  - Wer die App vor Einführung des Bezahlmodells installiert hat, behält sie voraussichtlich kostenlos. Die Entscheidung fällt bei der Einführung.
+- **M9 Vorbereitung in Version 1:** Die beiden Build-Varianten (`foss` und `play`) werden von Anfang an angelegt. Die Frage „Darf die Überwachung starten?" läuft über eine einzige Schnittstelle, die in Version 1 immer Ja antwortet. So lässt sich das Bezahlmodell später einbauen, ohne Watchdog und Service anzufassen.
+- **M10 Lizenz und fremde Beiträge (entschieden):** Die Lizenzdatei enthält von Anfang an eine Zusatzerlaubnis nach Abschnitt 7 der GPLv3, die das Verbinden mit der Bezahlbibliothek von Google Play gestattet. Damit dürfen fremde Beiträge später in der Play-Variante mit ausgeliefert werden, ohne dass jeder Beitragende einzeln zustimmen muss. Eine Zustimmungserklärung (CLA) ist dann nicht nötig. Der genaue Wortlaut wird vor der ersten Annahme eines fremden Beitrags geprüft.
+
+Die Punkte dieses Abschnitts sind keine Rechtsberatung und sollten vor einer Veröffentlichung mit Einnahmen geprüft werden. Spenden sind Einnahmen und können steuerlich relevant sein.
+
+### 12.6 Name, Kennungen und Projektseite
+
+| Punkt | Festlegung |
+|---|---|
+| Name der App | NapReceiver |
+| Anzeigename im Store | Vorerst „NapReceiver" mit beschreibendem Zusatz, etwa „NapReceiver: Baby Monitor for RTSP Cameras". Wird vor der Veröffentlichung verfeinert. |
+| GitHub-Konto | SanielDous |
+| Repository (Vorschlag) | `github.com/SanielDous/NapReceiver` |
+| Paketname (`applicationId`) | `io.github.sanieldous.napreceiver`, durchgehend klein geschrieben. Nach einer Veröffentlichung im Play Store nicht mehr änderbar. |
+| Debug-Build | Eigene Kennung mit Endung `.debug`, damit Test- und Release-Version nebeneinander installiert sein können |
+| Projektseite (Vorschlag) | `sanieldous.github.io/NapReceiver` über GitHub Pages |
+
+**Projektseite**
+
+- **W1 Zweck:** Die Seite stellt die App vor, verlinkt die Bezugsquellen (GitHub-Releases, F-Droid, später Play Store) und enthält eine kurze Anleitung zur Einrichtung einer Kamera.
+- **W2 Pflichtseiten:** Die Datenschutzerklärung liegt dort und wird aus dem Store verlinkt. Falls ein Impressum nötig ist, liegt es ebenfalls dort.
+- **W3 Technik:** Statische Seite aus dem Repository (Ordner `docs` oder eigener Zweig), gebaut und veröffentlicht durch die Pipeline. Englisch und Deutsch.
+- **W4 Passend zum Versprechen der App:** keine Tracker, keine Analyse, keine extern geladenen Schriften oder Skripte.
+- **W5 Zeitpunkt:** Eine einfache Fassung entsteht mit der ersten öffentlichen Version (Meilenstein 5). Vorher reicht die README.
+
+**Zu klären vor der Veröffentlichung**
+
+- Ob ein Impressum nötig ist. Ein Impressum enthält in der Regel eine ladungsfähige Postanschrift, die dann öffentlich im Netz steht. Das ist bei der Entscheidung für Play Store und Bezahlmodell zu bedenken.
+- Ob der Name NapReceiver im Play Store und auf F-Droid frei ist. Eine kurze Websuche fand keinen Treffer, die Stores selbst wurden nicht durchsucht.
+
+### 12.4 Folgen für die Meilensteine
+
+- Der Prototyp (Meilenstein 1) bleibt klein und dient nur den Fragen aus Abschnitt 8.
+- Ab Meilenstein 2 gelten O3, O5, O10 und O14, damit später nichts umgebaut werden muss.
+- Die Ende-zu-Ende-Tests aus Abschnitt 13 entstehen zusammen mit dem Watchdog in Meilenstein 2, nicht danach.
+- Neuer Meilenstein 5 vor „Später": Erststart-Führung, Hersteller-Hinweise, zweite Kamera-Vorlage, Tests mit fremden Geräten, Veröffentlichung auf GitHub und F-Droid.
+
+## 13. Ende-zu-Ende-Tests in der Pipeline
+
+Ziel: Jede Änderung wird automatisch gegen eine künstliche Kamera geprüft, mit der echten App im Emulator. Die Tests decken genau die Fälle ab, in denen ein Babyphone versagen darf und es nicht merken würde.
+
+### 13.1 Aufbau
+
+| Baustein | Aufgabe |
+|---|---|
+| Android-Emulator | Führt die echte App aus, hardwarebeschleunigt (KVM) auf einem Linux-Runner von GitHub Actions |
+| RTSP-Server (MediaMTX) | Spielt die Kamera. Mit Benutzername und Passwort, wie eine echte Kamera. |
+| ffmpeg | Erzeugt den künstlichen Stream: Testbild mit laufender Uhr und ein Sinuston mit bekannter Frequenz und Lautstärke |
+| Störschicht (Toxiproxy) | Sitzt zwischen App und Server und simuliert Netzfehler: Abbruch, Hänger ohne Abbruch, Verzögerung, Paketverlust |
+| Testtreiber | Instrumentierungstests (UI Automator) in der App plus ein Skript auf dem Runner, das Server und Störschicht steuert |
+
+Der Emulator erreicht den Runner über die feste Adresse `10.0.2.2`.
+
+### 13.2 Voraussetzungen in der App
+
+- **T1 Prüfbarer Zustand:** Der Watchdog-Zustand und die Zeitpunkte der Wechsel sind für Tests auslesbar. Die Schnittstelle existiert nur im Debug-Build.
+- **T2 Tonprüfung ohne Lautsprecher:** Ob wirklich Ton ankommt, prüfen die Tests über die Pegelmessung der App (F30) und eine Frequenzerkennung auf den dekodierten Daten. Der Sinuston muss mit der erwarteten Frequenz und Lautstärke erkannt werden. Die Audioausgabe des Emulators wird nicht aufgenommen.
+- **T3 Kurze Fristen:** Schonfrist, Wartezeiten und Wiederholungen sind für Tests einstellbar, damit ein Szenario in Sekunden statt Minuten läuft. Die Produktivwerte werden in Unit-Tests abgesichert.
+- **T4 Alarm prüfbar:** Der Test kann feststellen, dass der Alarmton gestartet wurde, auf welchem Kanal, und dass die Benachrichtigung sichtbar ist.
+
+### 13.3 Szenarien
+
+**Grundfunktion**
+
+1. Start der Überwachung: Zustand „Verbunden", Testton wird erkannt, Bild läuft.
+2. Falsche Zugangsdaten: verständliche Fehlermeldung, kein Alarm, keine Endlosschleife von Anmeldeversuchen.
+3. App in den Hintergrund: Ton wird weiter erkannt. Der Server meldet, dass nur noch die Audiospur angefordert ist (prüft F10 und beantwortet P1 dauerhaft).
+4. App aus der Übersicht wischen: Service läuft weiter, Ton wird weiter erkannt.
+
+**Ausfälle**
+
+5. Server wird beendet: „Unterbrochen" innerhalb der Erkennungszeit, Alarm nach der Schonfrist.
+6. Server kommt zurück: Wiederverbindung ohne Zutun, Alarmton verstummt, Hinweis bleibt stehen.
+7. Hänger ohne Abbruch: Die Verbindung bleibt offen, aber es kommen keine Daten mehr. Der Watchdog erkennt das wie einen Abbruch. Das ist der wichtigste Test, weil dieser Fall bei gewöhnlichen Playern unbemerkt bleibt.
+8. Nur die Audiospur fällt aus, Video läuft weiter: Alarm.
+9. WLAN am Gerät aus und wieder an: Alarm nach Schonfrist, danach Wiederverbindung.
+10. Kurze Störung unterhalb der Schonfrist: kein Alarm, Ton kommt zurück.
+11. Hoher Paketverlust und Verzögerung: kein Absturz, Verzögerung bleibt unter dem Grenzwert oder die App verbindet neu.
+
+**Dauer und Wechsel**
+
+12. 20 Wechsel zwischen Vordergrund und Hintergrund: kein Fehlalarm, Tonlücke je Wechsel unter 2 Sekunden, am Server nie mehr als eine Verbindung gleichzeitig (prüft F15).
+13. Prozess wird vom System beendet: Der Service startet neu und die Überwachung läuft weiter, oder der Nutzer wird benachrichtigt.
+14. Dauerlauf (nächtlicher Job, nicht bei jedem Commit): 2 Stunden im Hintergrund mit gesperrtem Bildschirm, ohne Fehlalarm und ohne Speicherzuwachs.
+
+**Formate**
+
+15. Matrix aus Video (H.264, H.265) und Audio (PCMA, PCMU, AAC, Opus): Jede Kombination wird abgespielt oder führt zu einer verständlichen Meldung.
+16. Stream ohne Audiospur: klare Meldung, dass keine Überwachung möglich ist.
+
+**Kamerasuche**
+
+17. Port-Probe findet den Testserver im Netz des Emulators und zeigt ihn in der Liste.
+18. Adresse der Testkamera ändert sich während der Überwachung: Die App findet sie neu und verbindet sich, ohne Alarm, wenn es innerhalb der Schonfrist gelingt (prüft F38).
+19. ONVIF-Suche und Abfrage der Stream-Adressen gegen einen simulierten ONVIF-Dienst. Falls Multicast im Emulator nicht zuverlässig läuft, wird dieser Teil als Integrationstest ohne Emulator geprüft.
+
+**Berechtigungen**
+
+20. Zugriff auf das lokale Netz verweigert (nur Android 17 und neuer): klare Meldung, kein Alarm, nach Erteilen läuft die Überwachung an.
+21. Berechtigung wird während der Überwachung entzogen: Die App meldet die Ursache richtig.
+
+**Ausgabe**
+
+22. Kopfhörer oder Bluetooth-Gerät verbunden (im Emulator simuliert): Der Alarm wird auch auf den Lautsprecher geleitet.
+
+### 13.4 Einordnung in die Pipeline
+
+| Stufe | Inhalt | Auslöser |
+|---|---|---|
+| Schnell | Unit-Tests (Zustandsautomat des Watchdogs, Wartezeiten), Lint | Jeder Commit |
+| Ende-zu-Ende | Szenarien 1 bis 13 und 17 bis 22 als Matrix über die letzten drei Android-Versionen, parallel | Jeder Pull-Request |
+| Breit | Alle Szenarien einschließlich Format-Matrix, über dieselben drei Versionen | Nächtlich und vor jedem Release |
+| Dauerlauf | Szenario 14 auf der neuesten Version | Nächtlich |
+
+- **T4a Matrix:** Die Android-Versionen stehen an einer Stelle der Pipeline-Konfiguration. Erscheint eine neue Hauptversion, wird sie ergänzt und die älteste entfernt. Szenarien, die nur ab einer bestimmten Version gelten, werden auf älteren übersprungen und nicht als bestanden gezählt.
+- **T4b Laufzeit:** Ziel sind höchstens 20 Minuten je Pull-Request. Reicht das nicht, läuft auf dem Pull-Request nur die neueste Version und die volle Matrix nächtlich.
+
+- **T5** Schlägt ein Szenario fehl, sichert die Pipeline Logcat, eine Bildschirmaufnahme und das Server-Log als Artefakte.
+- **T6** Tests mit Zeitbedingungen messen gegen die Uhr des Geräts und haben feste Toleranzen, damit langsame Runner keine Scheinfehler erzeugen.
+
+### 13.5 Was der Emulator nicht prüfen kann
+
+Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
+
+- Das Beenden im Hintergrund durch Energiesparfunktionen der Hersteller.
+- Echter Tiefschlaf des Geräts über Stunden und das Verhalten des WLAN-Chips dabei.
+- Ob der Alarm tatsächlich hörbar ist, auch bei „Nicht stören" und mit Bluetooth-Geräten.
+- Hardware-Decoder echter Geräte und die Eigenheiten echter Kameras (z. B. Abbrüche nach vielen Stunden).
+
+## 14. Einstellungen und Voreinstellungen
+
+### 14.1 Grundsätze
+
+- **S1** Alles, was eine Vorliebe des Nutzers ist, ist einstellbar.
+- **S2** Jede Einstellung hat eine Voreinstellung, mit der die App ohne Anpassung sicher und sinnvoll arbeitet. Nach der Einrichtung der Kamera muss niemand die Einstellungen öffnen.
+- **S3** Die Einstellungen sind zweigeteilt: wenige Grundeinstellungen sichtbar, der Rest unter „Erweitert".
+- **S4** Jede Einstellung zeigt einen kurzen Erklärtext und ihren Standardwert. Einzelne Werte und alle Werte zusammen lassen sich auf den Standard zurücksetzen.
+- **S5** Einstellungen, die die Sicherheit betreffen, haben feste Grenzen. Wer einen Wert in Richtung „weniger sicher" verändert, sieht einen Hinweis auf die Folge. Ton und Vibration des Alarms lassen sich nicht beide abschalten.
+- **S6** Kamerabezogene Werte (URLs, Transport, Verstärkung, Rauschsperre) gelten je Kamera. Alarm und Warnungen gelten für die ganze App.
+- **S7** Einstellungen lassen sich als Datei sichern und wieder einlesen. Passwörter sind in der Datei nicht enthalten.
+- **S8** Die Voreinstellungen stehen an einer Stelle im Quelltext und sind durch Unit-Tests abgesichert. Die Ende-zu-Ende-Tests nutzen dieselben Einstellungen mit verkürzten Werten (T3).
+
+### 14.2 Grundeinstellungen
+
+| Einstellung | Voreinstellung | Bereich |
+|---|---|---|
+| Schonfrist bis zum Alarm | 30 s | 10 bis 120 s |
+| Alarmton | Standard-Alarmton des Systems | Auswahl aus Systemtönen |
+| Alarmlautstärke | Alarmlautstärke des Systems | System oder immer maximal |
+| Vibration beim Alarm | An | An, Aus |
+| Rauschsperre | Aus | Aus, oder Schwelle von −60 bis −20 dBFS |
+| Verstärkung | 0 dB | 0 bis +20 dB |
+| Ton anderer Apps (Musik, Videos) | Babyphone läuft mit | Babyphone läuft mit, anderer Ton wird leiser, Babyphone pausiert |
+| Warnung bei niedrigem Akku | 15 % | Aus, 5 bis 30 % |
+| Design | Dunkel | Dunkel, wie System |
+
+### 14.3 Erweiterte Einstellungen
+
+| Einstellung | Voreinstellung | Bereich |
+|---|---|---|
+| Erkennungszeit ohne Audiodaten | 5 s | 3 bis 15 s |
+| Alarmton verstummt bei Wiederverbindung | An | An, Aus (dann nur durch Bestätigen) |
+| Alarmton schwillt an | Über 5 s | Aus, 5 bis 30 s |
+| Wiederholung nach Bestätigen | 5 min | 1 bis 30 min |
+| Längste Wartezeit zwischen Verbindungsversuchen | 10 s | 5 bis 60 s |
+| Im Hintergrund nur Audio anfordern | An | An, Aus |
+| Eigene URL für den Hintergrund | Leer (Haupt-URL) | Beliebige RTSP-URL |
+| Transport | TCP | TCP, UDP |
+| Warnung bei leiser Medienlautstärke | Unter 30 % | Aus, 10 bis 50 % |
+| Warnung bei Bluetooth-Ausgabe | An | An, Aus |
+| Verhalten bei Anrufen | Pausieren und fortsetzen | Pausieren, leiser stellen |
+| Vibration bei Geräusch, wenn der Ton nicht hörbar ist | An | An, Aus |
+| Bildschirm bei sichtbarem Video anlassen | An | An, Aus |
+| Pegelanzeige in der Benachrichtigung | An | An, Aus |
+| Überwachung nach Neustart des Handys starten | Aus | An, Aus |
+| Diagnose-Log | Aus | An, Aus |
+
+### 14.4 Nicht einstellbar
+
+- Der Alarm bei Verbindungsverlust lässt sich nicht ganz abschalten. Wer keine Überwachung will, beendet sie.
+- Der Watchdog arbeitet immer auf den Rohdaten, unabhängig von Rauschsperre und Stummschaltung.
+- Es wird nie mehr als eine Verbindung zur Kamera geöffnet.
+
+Die Voreinstellungen für Erkennungszeit, Schonfrist und Akkuwarnung sind erste Annahmen. Sie werden nach den Nachttests aus Meilenstein 4 überprüft und bei Bedarf angepasst.
+
+## 15. Hintergrund und Ausgangslage
+
+### 15.1 Anlass
+
+- Die App entsteht für die Überwachung von Zwillingen (Säuglinge), die auf absehbare Zeit gemeinsam in einem Zimmer schlafen. Eine Kamera für beide Betten reicht.
+- Bei einem gemeinsamen Mikrofon ist nicht hörbar, welches Kind weint. Das Bild dient dazu, das zu klären. Deshalb ist die Kombination „Ton dauerhaft, Bild bei Bedarf" der Kern der App.
+- Beide Eltern nutzen ausschließlich Android-Handys. iOS ist kein Ziel.
+- **Auslegung auf den Tag, tauglich für die Nacht:** Die App wird zuerst für die Nutzung tagsüber ausgelegt, wenn die Kinder allein in einem Zimmer schlafen. Sie darf aber nichts enthalten, was die Nutzung nachts verhindert oder unsicher macht. Voreinstellungen richten sich nach dem Tag, alle nachtrelevanten Funktionen (Alarm trotz „Nicht stören", Dauerlauf, Akkuwarnung) bleiben vollwertig. Die Eltern sind dabei wach und benutzen das Handy oft für anderes. Folgen: Der Ton muss neben anderen Apps hörbar bleiben (F33, F33a), die Laufzeit je Einsatz beträgt eher ein bis drei Stunden, und der Alarm muss jemanden erreichen, der das Handy in der Tasche oder in der Hand hat, statt jemanden zu wecken.
+- **Kein zweites Babyphone zu Hause:** Es gibt zu Hause keine unabhängige Absicherung. Die App ist während des Einsatzes die einzige Überwachung. Die Lücke aus Abschnitt 7 (App wird vom System beendet) wiegt damit schwerer, auch wenn tagsüber ein Blick aufs Handy sie eher aufdeckt.
+
+### 15.2 Wünsche und Haltung des Auftraggebers
+
+- **Lokal statt Cloud:** Es soll kein Videostream in eine Cloud gehen. Das ist eine Grundhaltung und kein verhandelbares Detail.
+- **Wenig Funktionen, hohe Zuverlässigkeit:** Die App soll den Stream empfangen, das Video bei geöffneter App zeigen und den Ton im Hintergrund abspielen. Viel mehr braucht sie nicht.
+- **Kostenfrei und offen:** Auslöser für das Projekt war, dass die Tapo-App im Hintergrund keinen Ton liefert, tinyCam das Hintergrund-Audio nur in der Bezahlversion bietet und VLC bei einem Abbruch still stehen bleibt.
+- **go2rtc ist erlaubt, aber keine Voraussetzung.** Die App soll mit allen gängigen Kodierungen direkt zurechtkommen.
+- **Store-Qualität:** Die App soll so sauber gebaut sein, dass sie anderen Nutzern im Store angeboten werden kann, und zugleich Open Source sein (GPLv3, GitHub).
+- **Echte Ende-zu-Ende-Tests:** Gewünscht ist ein Test in der Pipeline, der mit Emulator und künstlichem Kamerastream mehrere Szenarien vollständig durchspielt.
+- **Einstellbar mit guten Vorgaben:** Möglichst alle Vorlieben sollen einstellbar sein, aber so vorbelegt, dass in der Regel nichts angepasst werden muss.
+- **Vorerfahrung:** Der Auftraggeber hat früher gelegentlich Apps im Play Store veröffentlicht und besitzt vermutlich noch ein älteres Entwicklerkonto.
+
+### 15.3 Vorhandene Umgebung
+
+| Baustein | Stand |
+|---|---|
+| Kamera | Tapo C110, gekauft und mit der Tapo-App eingerichtet, Firmware aktualisiert, Kamerakonto für RTSP angelegt |
+| Router | FRITZ!Box (192.168.178.1). Die Kamera hat ein eigenes Zugangsprofil: alle Netzwerkanwendungen gesperrt, einzige Ausnahme NTP (UDP 123). Geprüft: Die Uhrzeit der Kamera stimmt damit. |
+| Tapo-App | Funktioniert im heimischen WLAN weiterhin lokal, trotz gesperrtem Internet der Kamera. Über mobile Daten ist die Kamera wie gewünscht offline. Wird weiter für Zoom und Kamerafunktionen genutzt. |
+| Home Assistant | Vorhanden. Die Kamera und weitere Tapo-Geräte sind eingebunden. Ein Dashboard zur Kamerasteuerung ist geplant. Home Assistant hält den Stream nach Kenntnis des Auftraggebers nur, solange das Dashboard geöffnet ist. |
+| Nutzung der App | Voraussichtlich nutzt nur ein Elternteil die App zur selben Zeit. Das Verbindungslimit der Kamera ist damit im eigenen Haushalt kein Problem. |
+| go2rtc | Läuft nicht und steht für Tests vorerst nicht zur Verfügung. Die App wird direkt an der Kamera entwickelt und getestet. |
+| Klassisches Babyphone | Zu Hause nicht vorhanden. Für unterwegs ist ein separates Audio-Babyphone vorgesehen. |
+
+### 15.4 Einsatz außer Haus
+
+- **Entschieden:** Die Kamera bleibt zu Hause. Für unterwegs (z. B. bei den Großeltern) wird ein separates Audio-Babyphone genutzt. Der Betrieb über einen Handy-Hotspot wird nicht weiter verfolgt.
+- Gründe gegen den Hotspot: Die Kamera kennt nur ein WLAN, die Sperre der FRITZ!Box gilt dort nicht (die Kamera erreicht über Mobilfunk die Hersteller-Cloud), und Hotspot plus Überwachung belasten den Akku stark.
+- Die Kamerasuche (5.8) bleibt Teil der App, weil sie die Einrichtung für alle Nutzer vereinfacht. Das Wiedererkennen (F38) bleibt, weil sich Adressen auch im Heimnetz ändern können. Die Hotspot-Unterstützung in F36 ist kein Ziel für Version 1.
+
+## 16. Erkenntnisse aus der Vorarbeit
+
+Die Punkte sind nach Verlässlichkeit gekennzeichnet: **[geprüft]** am eigenen Gerät bestätigt, **[belegt]** durch Dokumentation oder Berichte gestützt, **[Annahme]** noch zu prüfen.
+
+### 16.1 Tapo C110 und RTSP
+
+- **[belegt]** Stream-Adressen: `rtsp://BENUTZER:PASSWORT@<IP>:554/stream1` (hohe Qualität, 2K) und `/stream2` (niedrige Qualität). Benutzer und Passwort sind das Kamerakonto aus der Tapo-App (Erweiterte Einstellungen), nicht das TP-Link-Konto.
+- **[belegt]** Formate: Video H.264, Audio PCMA mit 8000 Hz (RTP-Payload-Typ 8). TP-Link plant keine weiteren Audioformate.
+- **[belegt]** Die Kamera erlaubt nur wenige gleichzeitige RTSP-Verbindungen, berichtet werden zwei. Mit zwei Handys und Home Assistant ist die Grenze schnell erreicht. Abhilfe ist go2rtc als Verteiler.
+- **[belegt]** Berichte über RTSP-Abbrüche nach etwa 24 Stunden bei Tapo-Kameras, über Rauschen im Audiokanal der C110 und über einen trägen HD-Stream bei einer neueren Hardware-Version. Daher der 24-Stunden-Test (P7) und die Verstärkungs- und Rauschsperren-Einstellung.
+- **[geprüft]** Ohne Internet bekommt die Kamera keine Uhrzeit. Die NTP-Ausnahme in der FRITZ!Box behebt das.
+- **[geprüft]** Home Assistant meldete beim Einbinden den Fehler `-40211` (Handshake). Ursache war die Option „Third-Party Compatibility" in der Tapo-App (Ich → Tapo Lab). Sie stand auf „an", wirkte aber erst nach Aus- und Wiedereinschalten. Das kann nach Firmware-Updates erneut nötig sein.
+- **[belegt]** Die lokale Nutzung der Tapo-App ohne Internet ist offiziell nicht vorgesehen und verhält sich je nach Modell und Version unterschiedlich. Sie ist ein Bonus, auf den sich die Überwachung nicht stützt.
+
+### 16.2 Media3 und RTSP
+
+- **[belegt]** Der Media3-Leitfaden nennt für RTSP nur H264, AAC und AC3. Die API-Referenz (`RtpPayloadFormat`) führt zusätzlich unter anderem H265, PCMA, PCMU, Opus, VP8, L8 und L16. Der Leitfaden ist vermutlich veraltet. Maßgeblich ist der Test P3.
+- **[belegt]** Zugangsdaten werden in der URL übergeben, Basic und Digest werden unterstützt. Standard ist RTP über UDP, bei ausbleibenden Paketen wechselt der Player vor Wiedergabebeginn selbst auf TCP.
+- **[Annahme]** Bei deaktivierter Videospur fordert Media3 per SETUP nur die Audiospur an. Das ist der Kern von F10 und wird in P1 und im Ende-zu-Ende-Szenario 3 geprüft.
+- **[Annahme]** Ein Wechsel der Spurauswahl während der Wiedergabe erfordert einen Neuaufbau der RTSP-Sitzung (P2).
+- **[belegt]** G.711 hat eine feste Datenrate von 64 kbit/s und sendet auch bei Stille. Darauf beruht die Ausfallerkennung F19. Bei Formaten mit Sprechpausen-Unterdrückung (möglich bei Opus und AAC aus anderen Quellen) gilt das nicht zwingend. **Offen:** Die Erkennung braucht dafür eine zweite Grundlage, etwa RTCP-Berichte oder RTSP-Keepalive.
+
+### 16.3 Lehren aus vorhandenen Apps
+
+| App | Was sie kann | Was fehlt |
+|---|---|---|
+| Tapo-App | Zoom, Kamerafunktionen, lokal im WLAN nutzbar | Kein Ton im Hintergrund, schaltet nach Untätigkeit ab |
+| VLC für Android | Kostenlos, spielt den Stream, Ton im Hintergrund möglich | Bleibt bei Abbruch still stehen, kein Alarm, keine Wiederverbindung |
+| tinyCam Monitor PRO | Hintergrund-Audio, Rauschsperre, Pegelanzeige in der Benachrichtigung, Wiederverbindung | Kostenpflichtig, nicht quelloffen. Berichte, dass das Hintergrund-Audio neu gestartet werden musste |
+
+Daraus folgen direkt F16 bis F26 (Wiederverbindung und Alarm), F30 (Pegelanzeige) und F31 (Rauschsperre).
+
+### 16.4 Android und Play Store
+
+- **[belegt]** Die Tester-Pflicht (12 Tester, 14 Tage) gilt nur für private Konten, die nach dem 13.11.2023 angelegt wurden.
+- **[belegt]** Ab Android 14 entzieht der Play Store Apps ohne Anruf- oder Weckerfunktion die Vollbild-Benachrichtigung. Die App prüft das zur Laufzeit (G3).
+- **[Annahme]** Einschränkungen im Play Store für `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (G4).
+- **[belegt]** Ab Android 17 ist der Zugriff auf das lokale Netz für Apps mit Ziel-API 37 standardmäßig gesperrt und erfordert die Laufzeitberechtigung `ACCESS_LOCAL_NETWORK`. Apps mit niedrigerer Ziel-API behalten den Zugriff vorerst über die `INTERNET`-Berechtigung.
+- **[belegt]** Video-Babyphones und WLAN nutzen beide das 2,4-GHz-Band. Für die App unerheblich, aber eine häufige Ursache für Aussetzer in fremden Haushalten und damit ein Punkt für die Hilfe-Seite.
+
+## 17. Angrenzende Vorhaben
+
+Diese Vorhaben gehören nicht zur App, beeinflussen aber ihre Schnittstellen.
+
+### 17.1 Erkennungsdienst für Schreien und Bewegung (verschoben)
+
+**Stand:** Das Vorhaben ist verschoben und wird vorerst nicht angegangen. Die App darf nicht davon abhängen. Die folgenden Notizen bleiben für eine spätere Wiederaufnahme stehen.
+
+- **Wunsch:** Für Lautstärke und für die Bewegung der Kinder im Schlaf je einen Pegel ausgeben und ab einem Schwellenwert eine Aktion auslösen. Eine echte Schrei-Klassifikation ist nicht nötig.
+- **Geplanter Aufbau:** Ein eigener kleiner Dienst (Docker oder Home-Assistant-Add-on), der den Stream über go2rtc liest, `audio_dbfs` sowie je Bett einen Bewegungswert berechnet (Bilddifferenz mit eigener Region pro Bett) und per MQTT mit Home-Assistant-Discovery veröffentlicht. Schwellen und Dauer liegen als `input_number` in Home Assistant.
+- **Bedeutung für die App:** Keine. Sollte der Dienst später kommen, könnte die App dessen Pegel anzeigen. Bewegung ist ein Maß für Unruhe und keine Atemüberwachung.
+- **Vorhandene Alternativen:** die FFmpeg-Noise-Integration von Home Assistant (nur an/aus), Frigate mit Audio-Erkennung (Label `crying`, uneinheitliche Erfahrungen) und ein fertiger Container, der den Pegel per ffmpeg misst und per MQTT meldet.
+
+### 17.2 Home-Assistant-Dashboard
+
+- Geplant ist ein Dashboard zur Kamerasteuerung, gebaut von einem Agenten. Die Kamera ist starr (kein Schwenken).
+- Wichtigste Automation: Push-Nachricht, wenn die Kamera länger als ein bis zwei Minuten nicht erreichbar ist.
+- **Bedeutung für die App:** Der spätere Herzschlag (E4) meldet Home Assistant, dass die App lebt. Bleibt er aus, warnt Home Assistant auf dem zweiten Handy. Das schließt die Lücke aus Abschnitt 7.
+
+### 17.3 go2rtc
+
+- Empfohlene Rolle: Der Stream wird einmal von der Kamera geholt und an beliebig viele Abnehmer verteilt (beide Handys, Home Assistant, Erkennungsdienst). Das umgeht das Verbindungslimit.
+- Ein reiner Audio-Stream ist mit dem Parameter `#media=audio` möglich, eine Umwandlung nach AAC mit `ffmpeg:<quelle>#audio=aac`. Beides ist für die App nur Rückfall.
+- go2rtc stellt RTSP auf Port 8554 bereit.
+
+## 18. Stand und nächste Schritte
+
+**Stand am 07.12.2026**
+
+- Die Spezifikation ist vollständig genug für den Prototyp. Es gibt noch keinen Quelltext und kein Repository.
+- Entschieden sind: Kotlin mit Media3, GPLv3, GitHub mit GitHub Actions, Vertrieb zuerst über GitHub-Releases und F-Droid, alle Punkte aus Abschnitt 11.
+- Nicht geprüft sind die Fragen P1 bis P10 (Abschnitt 8) und die mit [Annahme] markierten Punkte aus Abschnitt 16.
+
+**Nächste Schritte**
+
+1. Prüfen, ob das alte Play-Entwicklerkonto noch besteht.
+2. Repository `SanielDous/NapReceiver` auf GitHub anlegen: Lizenz (GPLv3 mit Zusatzerlaubnis nach M10), README, Beitragsleitfaden. Projekt mit dem Paketnamen `io.github.sanieldous.napreceiver` und den Build-Varianten `foss` und `play` anlegen (M9).
+3. Prototyp für Meilenstein 1: `MediaSessionService` mit Player, Ton im Hintergrund, Videoansicht. Damit P1 bis P3 an der echten Kamera beantworten.
+4. Je nach Ergebnis von P1 und P3 Abschnitt 4 bestätigen oder libVLC als Ersatz einplanen.
+5. Watchdog als reinen Zustandsautomaten ohne Android-Abhängigkeit entwerfen und mit Unit-Tests absichern, parallel das Gerüst der Ende-zu-Ende-Tests (Abschnitt 13) aufbauen.
+
+**Noch offen**
+
+Für Version 1 sind alle Entscheidungen getroffen. Zurückgestellt bis zur Veröffentlichung im Play Store:
+
+1. Angaben für den Play Store: Datenschutzerklärung, öffentlich sichtbare Kontaktdaten des Entwicklers, Frage nach einem Impressum (12.6).
+2. Prüfung des Namens NapReceiver in Play Store und F-Droid (12.6).
+3. Wortlaut der Zusatzerlaubnis in der Lizenzdatei (M10), spätestens vor dem ersten fremden Beitrag.
+
+## 19. Quellen
+
+**Media3 und Android**
+
+- Media3-Leitfaden zu RTSP: https://developer.android.com/media/media3/exoplayer/rtsp
+- API-Referenz `RtpPayloadFormat`: https://developer.android.com/reference/androidx/media3/exoplayer/rtsp/RtpPayloadFormat
+- Spurauswahl in Media3: https://developer.android.com/media/media3/exoplayer/track-selection
+- Grenzen für Vollbild-Benachrichtigungen: https://source.android.com/docs/core/permissions/fsi-limits
+- Berechtigung für das lokale Netz ab Android 17: https://developer.android.com/privacy-and-security/local-network-permission
+
+**Google Play**
+
+- Testpflicht für neue private Konten: https://support.google.com/googleplay/android-developer/answer/14151465
+- Zahlungsrichtlinie (Spenden): https://support.google.com/googleplay/android-developer/answer/9858738
+- Einmalkäufe im Play-Bezahlsystem: https://developer.android.com/google/play/billing/one-time-products
+- Block Store: https://developer.android.com/identity/block-store
+- Block Store löscht bei ausgeschalteter Sicherung (Praxisbericht): https://github.com/duckduckgo/Android/pull/10157
+- Technische Qualitätsanforderungen von Play: https://support.google.com/googleplay/android-developer/answer/17492799
+- Richtlinie zu Nutzerdaten: https://support.google.com/googleplay/android-developer/answer/10144311
+- Kostenlos und kostenpflichtig, Umstellung: https://support.google.com/googleplay/android-developer/answer/6334373
+- Foreground-Service und Vollbild-Benachrichtigung: https://support.google.com/googleplay/android-developer/answer/13392821
+
+**Tapo**
+
+- Audioformat der Tapo-Kameras (G.711): https://community.tp-link.com/en/home/forum/topic/272002
+- SDP einer Tapo-Kamera mit H.264 und PCMA/8000: https://github.com/AlexxIT/go2rtc/issues/1494
+- Betrieb ohne Internet, Empfehlung des Herstellers: https://community.tp-link.com/en/home/forum/topic/820014
+- Tapo-App meldet Kamera ohne Internet als offline: https://community.tp-link.com/en/home/forum/topic/845984
+- Falsche Uhrzeit ohne Internet, NTP: https://community.tp-link.com/en/home/forum/topic/269202
+- RTSP-Abbruch nach etwa 24 Stunden: https://community.tp-link.com/en/home/forum/topic/589384
+- Rauschen im RTSP-Audio der C110: https://community.tp-link.com/en/home/forum/topic/708358
+
+**Home Assistant und Umfeld**
+
+- TP-Link-Integration, Hinweis zu Third-Party Compatibility: https://home-assistant.io/components/tplink
+- go2rtc: https://github.com/AlexxIT/go2rtc
+- FFmpeg-Noise-Integration: https://www.home-assistant.io/integrations/ffmpeg_noise
+- Audio-Erkennung in Frigate: https://docs.frigate.video/configuration/audio_detectors
