@@ -22,6 +22,17 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        // A fixed debug key in the repository, so that debug builds from the pipeline and from any
+        // developer machine can be installed over each other. It protects nothing and is not secret.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         debug {
             // Spec 12.6: debug and release builds can be installed side by side.

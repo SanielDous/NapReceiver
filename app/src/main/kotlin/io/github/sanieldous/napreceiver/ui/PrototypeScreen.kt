@@ -65,12 +65,14 @@ private data class PlayerStatus(
 fun PrototypeScreen(
     controller: Player?,
     initialUrl: String,
+    initialBackgroundUrl: String,
     initialUser: String,
-    onStart: (url: String, user: String, password: String) -> Unit,
+    onStart: (url: String, backgroundUrl: String, user: String, password: String) -> Unit,
     onStop: () -> Unit,
     onVideoWanted: (Boolean) -> Unit,
 ) {
     var url by rememberSaveable { mutableStateOf(initialUrl) }
+    var backgroundUrl by rememberSaveable { mutableStateOf(initialBackgroundUrl) }
     var user by rememberSaveable { mutableStateOf(initialUser) }
     var password by remember { mutableStateOf("") }
     var videoWanted by rememberSaveable { mutableStateOf(true) }
@@ -114,6 +116,15 @@ fun PrototypeScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
+                    value = backgroundUrl,
+                    onValueChange = { backgroundUrl = it },
+                    label = { Text(stringResource(R.string.field_background_url)) },
+                    placeholder = { Text("rtsp://192.0.2.10:554/stream2") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
                     value = user,
                     onValueChange = { user = it },
                     label = { Text(stringResource(R.string.field_user)) },
@@ -132,7 +143,7 @@ fun PrototypeScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(
-                        onClick = { onStart(url, user, password) },
+                        onClick = { onStart(url, backgroundUrl, user, password) },
                         enabled = RtspUrl.isRtsp(url),
                     ) {
                         Text(stringResource(R.string.action_start))

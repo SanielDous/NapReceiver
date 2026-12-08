@@ -12,7 +12,7 @@
     <string name="field_url">Stream address (RTSP)</string>
     <string name="field_user">User name</string>
     <string name="field_password">Password</string>
-    <string name="video_switch">Show video</string>
+    <string name="video_switch">Foreground mode (main stream)</string>
 
     <string name="status_line">Status: %1$s</string>
     <string name="receive_rate">Receiving: %1$d kbit/s</string>
@@ -28,4 +28,5 @@
     <string name="diagnostic_title">Diagnostic log (credentials removed)</string>
     <string name="action_copy_log">Copy log</string>
     <string name="action_clear_log">Clear log</string>
+    <string name="field_background_url">Background stream address (optional)</string>
 </resources>

@@ -66,6 +66,7 @@ Der dritte Punkt ist der Grund, die App selbst zu bauen. Er hat bei allen Abwäg
 
 - **F9** Der Ton läuft weiter, solange die Überwachung eingeschaltet ist.
 - **F10** Die App fordert im Hintergrund nur die Audiospur an (RTSP-SETUP nur für Audio), damit die Kamera kein Video sendet. Rückfall, falls das nicht geht: Video wird empfangen, aber nicht dekodiert.
+- **F10a Ergebnis des Gerätetests (Tapo C110, 08.12.2026):** Die Kamera bestätigt ein SETUP nur für die Audiospur, sendet danach aber keine Daten. Ein nachträgliches Ab- oder Zuschalten einer Spur in der laufenden Sitzung lehnt sie mit „400 Bad Request" ab. Reines Audio direkt von dieser Kamera ist damit nicht möglich. Es gilt der Rückfall: Im Hintergrund bleiben beide Spuren angefordert, das Video wird nicht angezeigt. Um Daten und Akku zu sparen, wechselt die App im Hintergrund auf die Hintergrund-URL (F2, bei der Tapo `stream2`). Sind beide Adressen gleich, bleibt die Verbindung beim Moduswechsel unverändert und der Ton läuft ohne Lücke weiter. Ein reiner Audio-Stream bleibt über go2rtc möglich.
 - **F11** Eine dauerhafte Benachrichtigung zeigt Status, Tonpegel und die Aktionen „Stumm" und „Beenden".
 - **F12** Die Überwachung endet nur durch eine bewusste Aktion des Nutzers, nicht durch Wischen der App aus der Übersicht.
 
