@@ -1,0 +1,226 @@
+package io.github.sanieldous.napreceiver.ui
+
+import android.net.TrafficStats
+import android.os.Process
+import androidx.annotation.OptIn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import kotlinx.coroutines.delay
+
+private data class PlayerStatus(
+    val playbackState: Int = Player.STATE_IDLE,
+    val playing: Boolean = false,
+    val error: String? = null,
+    val tracks: List<String> = emptyList(),
+)
+
+/**
+ * Milestone 1 screen. It is a measuring tool for spec questions P1 to P3, not the final design:
+ * enter a stream, start it, watch state, tracks and the received data rate.
+ */
+@Composable
+fun PrototypeScreen(
+    controller: Player?,
+    initialUrl: String,
+    initialUser: String,
+    onStart: (url: String, user: String, password: String) -> Unit,
+    onStop: () -> Unit,
+    onVideoWanted: (Boolean) -> Unit,
+) {
+    var url by rememberSaveable { mutableStateOf(initialUrl) }
+    var user by rememberSaveable { mutableStateOf(initialUser) }
+    var password by remember { mutableStateOf("") }
+    var videoWanted by rememberSaveable { mutableStateOf(true) }
+    val status = rememberPlayerStatus(controller)
+    val receiveRate = rememberReceiveRateKbit()
+
+    MaterialTheme(colorScheme = darkColorScheme()) {
+        Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
+            Column(
+                modifier = Modifier
+                    .padding(padding)
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                VideoView(controller)
+
+                Text(stringResource(R.string.status_line, stateText(status)))
+                Text(stringResource(R.string.receive_rate, receiveRate))
+                status.tracks.forEach { Text(it) }
+                status.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(
+                        checked = videoWanted,
+                        onCheckedChange = {
+                            videoWanted = it
+                            onVideoWanted(it)
+                        },
+                    )
+                    Text(stringResource(R.string.video_switch), modifier = Modifier.padding(start = 12.dp))
+                }
+
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text(stringResource(R.string.field_url)) },
+                    placeholder = { Text("rtsp://192.0.2.10:554/stream1") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = user,
+                    onValueChange = { user = it },
+                    label = { Text(stringResource(R.string.field_user)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(R.string.field_password)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(
+                        onClick = { onStart(url, user, password) },
+                        enabled = RtspUrl.isRtsp(url),
+                    ) {
+                        Text(stringResource(R.string.action_start))
+                    }
+                    OutlinedButton(onClick = onStop) {
+                        Text(stringResource(R.string.action_stop))
+                    }
+                }
+
+                Text(
+                    stringResource(R.string.prototype_notice),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun VideoView(player: Player?) {
+    AndroidView(
+        factory = { context ->
+            PlayerView(context).apply {
+                useController = false
+                // F7: the screen stays on while the video is visible.
+                keepScreenOn = true
+            }
+        },
+        update = { it.player = player },
+        onRelease = { it.player = null },
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f),
+    )
+}
+
+@Composable
+private fun stateText(status: PlayerStatus): String = when {
+    status.error != null -> stringResource(R.string.state_error)
+    status.playbackState == Player.STATE_IDLE -> stringResource(R.string.state_off)
+    status.playbackState == Player.STATE_BUFFERING -> stringResource(R.string.state_connecting)
+    status.playbackState == Player.STATE_READY && status.playing -> stringResource(R.string.state_connected)
+    status.playbackState == Player.STATE_ENDED -> stringResource(R.string.state_ended)
+    else -> stringResource(R.string.state_paused)
+}
+
+@OptIn(UnstableApi::class)
+private fun readStatus(player: Player): PlayerStatus = PlayerStatus(
+    playbackState = player.playbackState,
+    playing = player.isPlaying,
+    // Error messages may quote the address, so strip credentials before showing them (F4).
+    error = player.playerError?.let { "${it.errorCodeName}: ${RtspUrl.redacted(it.message.orEmpty())}" },
+    tracks = player.currentTracks.groups.map { group ->
+        val format = group.getTrackFormat(0)
+        val selected = if (group.isSelected) "on" else "off"
+        when (group.type) {
+            C.TRACK_TYPE_VIDEO -> "video ${format.sampleMimeType} ${format.width}x${format.height} [$selected]"
+            C.TRACK_TYPE_AUDIO -> "audio ${format.sampleMimeType} ${format.sampleRate} Hz [$selected]"
+            else -> "track ${format.sampleMimeType} [$selected]"
+        }
+    },
+)
+
+@Composable
+private fun rememberPlayerStatus(player: Player?): PlayerStatus {
+    var status by remember { mutableStateOf(PlayerStatus()) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                status = readStatus(player)
+            }
+        }
+        status = player?.let(::readStatus) ?: PlayerStatus()
+        player?.addListener(listener)
+        onDispose { player?.removeListener(listener) }
+    }
+    return status
+}
+
+/** P1: received data rate of this app in kbit/s. Audio alone is about 64, video many times more. */
+@Composable
+private fun rememberReceiveRateKbit(): Int {
+    var rate by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        val uid = Process.myUid()
+        var last = TrafficStats.getUidRxBytes(uid)
+        while (true) {
+            delay(1_000)
+            val now = TrafficStats.getUidRxBytes(uid)
+            rate = ((now - last) * 8 / 1000).toInt()
+            last = now
+        }
+    }
+    return rate
+}
