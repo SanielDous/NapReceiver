@@ -188,7 +188,7 @@ class MonitorService : MediaSessionService() {
                 DiagnosticLog.add(
                     LOG_WATCHDOG,
                     "alarm, cause ${effect.cause}, sound available=$sound, " +
-                        "full screen allowed=${notifications.canUseFullScreenIntent()}",
+                        "full screen allowed=${fullScreenAllowed(notifications)}",
                 )
                 notifications.notify(NOTIFICATION_ALARM, buildAlarmNotification(effect))
             }
@@ -221,6 +221,10 @@ class MonitorService : MediaSessionService() {
             }
         }
     }
+
+    /** Before Android 14 the permission in the manifest is enough. */
+    private fun fullScreenAllowed(notifications: NotificationManager): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || notifications.canUseFullScreenIntent()
 
     private fun publishState(snapshot: WatchdogSnapshot) {
         val text = stateText(snapshot)
