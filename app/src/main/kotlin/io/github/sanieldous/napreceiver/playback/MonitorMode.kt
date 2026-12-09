@@ -23,6 +23,18 @@ object MonitorMode {
     @Volatile
     var alarm: Boolean = false
 
+    /** True while the alarm sound is playing. The alarm screen closes when this ends. */
+    @Volatile
+    var alarmSounding: Boolean = false
+
+    /** Start of the current outage on the clock of SystemClock.elapsedRealtime(). */
+    @Volatile
+    var outageSinceMs: Long = 0
+
+    /** The latest message for the user (failed start, connection back), shown in the app. */
+    @Volatile
+    var notice: String = ""
+
     fun set(foreground: Boolean) {
         if (this.foreground == foreground) return
         this.foreground = foreground
