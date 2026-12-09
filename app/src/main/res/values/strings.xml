@@ -4,7 +4,6 @@
 
     <string name="channel_monitoring">Monitoring</string>
     <string name="notification_monitoring_title">Monitoring is on</string>
-    <string name="notification_monitoring_text">Audio from the camera keeps playing in the background.</string>
 
     <string name="action_start">Start monitoring</string>
     <string name="action_stop">Stop</string>
@@ -23,7 +22,7 @@
     <string name="state_ended">Stream ended</string>
     <string name="state_error">Error</string>
 
-    <string name="prototype_notice">Prototype without alarm. If the connection is lost, this version stays silent. Do not rely on it. NapReceiver is not a medical device and does not replace supervision.</string>
+    <string name="prototype_notice">Prototype. Reconnect and alarm are new and hardly tested. Please do not rely on them yet. NapReceiver is not a medical device and does not replace supervision.</string>
 
     <string name="diagnostic_title">Diagnostic log (credentials removed)</string>
     <string name="action_copy_log">Copy log</string>
@@ -31,4 +30,23 @@
     <string name="field_background_url">Background stream address (optional)</string>
     <string name="verbose_log_switch">Verbose log (RTSP messages, every rate sample)</string>
     <string name="audio_level">Audio level: %1$d dBFS</string>
+    <string name="channel_alarm">Alarm and connection notices</string>
+    <string name="watchdog_line">Watchdog: %1$s</string>
+    <string name="watchdog_connecting">Connecting</string>
+    <string name="watchdog_connected">Connected, sound is running</string>
+    <string name="watchdog_interrupted">Interrupted: %1$s</string>
+    <string name="watchdog_alarm">Alarm: %1$s</string>
+    <string name="cause_connect_timeout">The camera does not answer</string>
+    <string name="cause_no_data">No data from the camera</string>
+    <string name="cause_no_audio">The camera sends no sound</string>
+    <string name="cause_player_error">The connection to the camera failed</string>
+    <string name="cause_network_lost">No network connection</string>
+    <string name="cause_authentication_failed">The camera rejects user name or password</string>
+    <string name="cause_no_audio_track">The stream has no sound</string>
+    <string name="cause_local_network_permission">The permission for devices in the local network is missing</string>
+    <string name="alarm_title">No connection to the camera</string>
+    <string name="action_acknowledge">Acknowledge alarm</string>
+    <string name="notice_back_title">Connection is back</string>
+    <string name="notice_back_text">The connection was interrupted for %1$d s.</string>
+    <string name="notice_start_failed_title">Monitoring did not start</string>
 </resources>

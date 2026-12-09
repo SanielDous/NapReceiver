@@ -6,9 +6,13 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.TrafficStats
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -18,6 +22,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
@@ -33,13 +38,22 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
+import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
+import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
+import io.github.sanieldous.napreceiver.core.watchdog.Watchdog
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEffect
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogSnapshot
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 
 /**
- * Milestone 1 prototype of the monitoring service (spec section 4, decision 4).
+ * The monitoring service (spec section 4, decision 4).
  *
- * The service owns the player. The activity only connects a controller to show the picture.
- * There is no watchdog, no reconnect and no alarm yet: this build exists to answer the
- * questions P1 to P3 of spec section 8 on a real camera.
+ * The service owns the player, the watchdog and the alarm. The activity only connects a
+ * controller to show the picture. The watchdog itself is plain Kotlin in the core module; this
+ * class feeds it with what happens on the device and carries out what it decides:
+ * reconnecting (F16 to F18), the alarm (F22 to F26) and the notice for a failed start (F22a).
  */
 @OptIn(UnstableApi::class)
 class MonitorService : MediaSessionService() {
@@ -61,6 +75,195 @@ class MonitorService : MediaSessionService() {
     private var rebuffersTotal = 0
     private val minuteRates = mutableListOf<Long>()
     private val levelMeter = LevelMeter().also { MonitorMode.levelMeter = it }
+
+    private var watchdog = Watchdog()
+    private val reconnectPolicy = ReconnectPolicy()
+    private lateinit var alarmPlayer: AlarmPlayer
+    private var attempt = 0
+    private var reconnectPending = false
+    private var reconnectsTotal = 0
+    private var alarmsTotal = 0
+    private var lastAttemptAtMs = 0L
+    private var lastAudioAtMs = 0L
+    private var tickRxBytes = 0L
+    private var tickBuffers = 0
+    private var networkCallbackRegistered = false
+
+    private fun clock(): Long = SystemClock.elapsedRealtime()
+
+    /**
+     * Once per second: tells the watchdog whether data and decoded audio arrived since the last
+     * tick and lets it evaluate its timeouts. Data flow is taken from the traffic counter of the
+     * app, audio progress from the level meter in front of the speaker (F19).
+     */
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!monitoring) return
+            val rx = TrafficStats.getUidRxBytes(Process.myUid())
+            if (rx > tickRxBytes) feed(WatchdogEvent.DataReceived)
+            tickRxBytes = rx
+            val buffers = levelMeter.totalBuffers
+            if (buffers != tickBuffers) {
+                lastAudioAtMs = clock()
+                feed(WatchdogEvent.AudioDecoded)
+            }
+            tickBuffers = buffers
+            feed(WatchdogEvent.Tick)
+            reconnectIfStuck()
+            if (monitoring) handler.postDelayed(this, TICK_MS)
+        }
+    }
+
+    private val reconnect = Runnable {
+        reconnectPending = false
+        if (!monitoring) return@Runnable
+        // The stream came back by itself while we were waiting: leave it alone.
+        if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastAudioAtMs < RECOVERING_MS) {
+            return@Runnable
+        }
+        reconnectsTotal++
+        connect()
+    }
+
+    /** Switching to the background stream waits a little, so that a short look away costs no gap. */
+    private val delayedMode = Runnable { if (monitoring) applyMode() }
+
+    /**
+     * F17: a new attempt at once when a network comes back. F21: a lost network is an outage.
+     * When the WLAN drops and mobile data takes over, Android may report only the new network;
+     * the outage is then found by the missing data a few seconds later.
+     */
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            if (!monitoring || !isBroken()) return
+            DiagnosticLog.add(LOG_WATCHDOG, "network available, reconnecting at once")
+            attempt = 0
+            reconnectsTotal++
+            connect()
+        }
+
+        override fun onLost(network: Network) {
+            if (!monitoring) return
+            DiagnosticLog.add(LOG_WATCHDOG, "network lost")
+            feed(WatchdogEvent.NetworkLost)
+        }
+    }
+
+    private fun isBroken(): Boolean = when (watchdog.snapshot.state) {
+        WatchdogState.INTERRUPTED, WatchdogState.ALARM -> true
+        else -> false
+    }
+
+    /** Hands an event to the watchdog, logs what changed and carries out the effects. */
+    private fun feed(event: WatchdogEvent) {
+        val before = watchdog.snapshot
+        val effects = watchdog.handle(event, clock())
+        val after = watchdog.snapshot
+        if (after.state != before.state || after.cause != before.cause) {
+            DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause $it" } ?: ""))
+            if (after.state == WatchdogState.CONNECTED) attempt = 0
+            publishState(after)
+        }
+        effects.forEach(::execute)
+    }
+
+    private fun execute(effect: WatchdogEffect) {
+        val notifications = getSystemService(NotificationManager::class.java)
+        when (effect) {
+            is WatchdogEffect.StartAlarm -> {
+                alarmsTotal++
+                val sound = alarmPlayer.start()
+                DiagnosticLog.add(LOG_WATCHDOG, "alarm, cause ${effect.cause}, sound available=$sound")
+                notifications.notify(NOTIFICATION_ALARM, buildAlarmNotification(effect))
+            }
+            WatchdogEffect.StopAlarmSound -> {
+                DiagnosticLog.add(LOG_WATCHDOG, "alarm sound stopped")
+                alarmPlayer.stop()
+            }
+            is WatchdogEffect.ShowOutageNotice -> {
+                val seconds = (effect.outageDurationMs / 1000).toInt()
+                DiagnosticLog.add(LOG_WATCHDOG, "connection back after $seconds s")
+                notifications.notify(
+                    NOTIFICATION_ALARM,
+                    buildNoticeNotification(
+                        getString(R.string.notice_back_title),
+                        getString(R.string.notice_back_text, seconds),
+                    ),
+                )
+            }
+            is WatchdogEffect.ReportStartFailure -> {
+                DiagnosticLog.add(LOG_WATCHDOG, "monitoring did not start, cause ${effect.cause}")
+                notifications.notify(
+                    NOTIFICATION_START_FAILURE,
+                    buildNoticeNotification(getString(R.string.notice_start_failed_title), causeText(effect.cause)),
+                )
+                stopMonitoring()
+            }
+        }
+    }
+
+    private fun publishState(snapshot: WatchdogSnapshot) {
+        val text = stateText(snapshot)
+        MonitorMode.watchdogText = text
+        MonitorMode.alarm = snapshot.state == WatchdogState.ALARM
+        if (monitoring) {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
+        }
+    }
+
+    private fun stateText(snapshot: WatchdogSnapshot): String = when (snapshot.state) {
+        WatchdogState.OFF -> ""
+        WatchdogState.CONNECTING -> getString(R.string.watchdog_connecting)
+        WatchdogState.CONNECTED -> getString(R.string.watchdog_connected)
+        WatchdogState.INTERRUPTED ->
+            getString(R.string.watchdog_interrupted, causeText(snapshot.cause ?: OutageCause.NO_DATA))
+        WatchdogState.ALARM ->
+            getString(R.string.watchdog_alarm, causeText(snapshot.cause ?: OutageCause.NO_DATA))
+    }
+
+    private fun causeText(cause: OutageCause): String = getString(
+        when (cause) {
+            OutageCause.CONNECT_TIMEOUT -> R.string.cause_connect_timeout
+            OutageCause.NO_DATA -> R.string.cause_no_data
+            OutageCause.NO_AUDIO -> R.string.cause_no_audio
+            OutageCause.KEEPALIVE_TIMEOUT -> R.string.cause_no_data
+            OutageCause.PLAYER_ERROR -> R.string.cause_player_error
+            OutageCause.NETWORK_LOST -> R.string.cause_network_lost
+            OutageCause.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed
+            OutageCause.NO_AUDIO_TRACK -> R.string.cause_no_audio_track
+            OutageCause.LOCAL_NETWORK_PERMISSION_MISSING -> R.string.cause_local_network_permission
+        },
+    )
+
+    /** F16: waits 1, 2, 4, 8 and then 10 seconds between attempts, without end. */
+    private fun scheduleReconnect() {
+        if (reconnectPending || !monitoring) return
+        attempt++
+        val delayMs = reconnectPolicy.delayBefore(attempt).inWholeMilliseconds
+        reconnectPending = true
+        DiagnosticLog.add(LOG_WATCHDOG, "reconnect attempt $attempt in ${delayMs / 1000} s")
+        handler.postDelayed(reconnect, delayMs)
+    }
+
+    /** An attempt that produced no audio within a few seconds counts as failed, error or not. */
+    private fun reconnectIfStuck() {
+        if (!monitoring || !isBroken() || reconnectPending) return
+        if (clock() - maxOf(lastAttemptAtMs, lastAudioAtMs) >= ATTEMPT_TIMEOUT_MS) scheduleReconnect()
+    }
+
+    /** Retrying cannot fix these; the camera answers, but refuses (F22a). */
+    private fun rejectReason(error: Throwable): RejectReason? {
+        var current: Throwable? = error
+        while (current != null) {
+            if (current.message?.contains(" 401") == true) return RejectReason.AUTHENTICATION_FAILED
+            current = current.cause
+        }
+        return null
+    }
+
+    private fun localNetworkPermissionMissing(): Boolean =
+        Build.VERSION.SDK_INT >= SDK_LOCAL_NETWORK &&
+            checkSelfPermission(PERMISSION_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
 
     /**
      * Prototype: writes the received data rate into the log, so that a log alone answers P1.
@@ -105,6 +308,7 @@ class MonitorService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         DiagnosticLog.captureMedia3()
+        alarmPlayer = AlarmPlayer(this)
         val loadControl = DefaultLoadControl.Builder()
             // Live stream: start quickly and keep little buffered (N3).
             .setBufferDurationsMs(1_000, 3_000, 250, 500)
@@ -141,6 +345,11 @@ class MonitorService : MediaSessionService() {
             object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
                     DiagnosticLog.add(LOG_TAG, "player error ${error.errorCodeName}", error)
+                    if (!monitoring) return
+                    val reason = rejectReason(error)
+                    feed(if (reason != null) WatchdogEvent.StreamRejected(reason) else WatchdogEvent.PlayerError)
+                    // After an error the player stands still, so the next attempt is ours (F16).
+                    scheduleReconnect()
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
@@ -163,17 +372,41 @@ class MonitorService : MediaSessionService() {
                         "${group.getTrackFormat(0).sampleMimeType} selected=${group.isSelected}"
                     }
                     DiagnosticLog.add(LOG_TAG, "tracks: $summary")
+                    if (!monitoring || tracks.groups.isEmpty()) return
+                    val audio = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
+                    if (audio == null) {
+                        feed(WatchdogEvent.StreamRejected(RejectReason.NO_AUDIO_TRACK))
+                    } else {
+                        // G.711 sends during silence too, so missing audio alone is an outage (F19).
+                        val mime = audio.getTrackFormat(0).sampleMimeType
+                        val continuous = mime == MimeTypes.AUDIO_ALAW || mime == MimeTypes.AUDIO_MLAW
+                        feed(WatchdogEvent.AudioFormatDetected(continuous))
+                    }
                 }
             },
         )
         session = MediaSession.Builder(this, player).build()
-        MonitorMode.listener = { if (monitoring) applyMode() }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
+        MonitorMode.listener = {
+            handler.removeCallbacks(delayedMode)
+            if (monitoring) {
+                if (MonitorMode.foreground) applyMode() else handler.postDelayed(delayedMode, BACKGROUND_DELAY_MS)
+            }
+        }
+        val notifications = getSystemService(NotificationManager::class.java)
+        notifications.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_MONITORING,
                 getString(R.string.channel_monitoring),
                 NotificationManager.IMPORTANCE_LOW,
             ),
+        )
+        notifications.createNotificationChannel(
+            // The sound comes from the service on the alarm stream, not from the notification.
+            NotificationChannel(
+                CHANNEL_ALARM,
+                getString(R.string.channel_alarm),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply { setSound(null, null) },
         )
     }
 
@@ -186,17 +419,27 @@ class MonitorService : MediaSessionService() {
                 startMonitoring(url, intent.getStringExtra(EXTRA_BACKGROUND_URL).orEmpty())
             }
             ACTION_STOP -> stopMonitoring()
+            ACTION_ACKNOWLEDGE -> acknowledgeAlarm()
         }
         return START_NOT_STICKY
     }
 
     private fun startMonitoring(url: String, background: String) {
+        if (monitoring) stopWatching()
         startForeground(
             NOTIFICATION_ID,
-            buildNotification(),
+            buildNotification(getString(R.string.watchdog_connecting)),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
         monitoring = true
+        watchdog = Watchdog()
+        attempt = 0
+        reconnectsTotal = 0
+        alarmsTotal = 0
+        lastAudioAtMs = 0
+        tickBuffers = levelMeter.totalBuffers
+        tickRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_START_FAILURE)
         mainUrl = url
         backgroundUrl = background
         activeUrl = ""
@@ -210,10 +453,43 @@ class MonitorService : MediaSessionService() {
             LOG_TAG,
             "start monitoring, own background stream=${background.isNotBlank()}, battery $batteryAtStart %",
         )
+        feed(WatchdogEvent.Start)
+        if (localNetworkPermissionMissing()) {
+            feed(WatchdogEvent.StreamRejected(RejectReason.LOCAL_NETWORK_PERMISSION_MISSING))
+            return
+        }
         applyMode()
         handler.removeCallbacks(rateLogger)
         lastRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
         handler.postDelayed(rateLogger, RATE_LOG_SECONDS * 1000L)
+        handler.postDelayed(ticker, TICK_MS)
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback, handler)
+        networkCallbackRegistered = true
+    }
+
+    private fun acknowledgeAlarm() {
+        if (!monitoring) return
+        DiagnosticLog.add(LOG_WATCHDOG, "alarm acknowledged")
+        feed(WatchdogEvent.AlarmAcknowledged)
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+    }
+
+    /** Ends everything that belongs to a monitoring run, but leaves the service running. */
+    private fun stopWatching() {
+        handler.removeCallbacks(ticker)
+        handler.removeCallbacks(reconnect)
+        handler.removeCallbacks(delayedMode)
+        handler.removeCallbacks(rateLogger)
+        reconnectPending = false
+        if (networkCallbackRegistered) {
+            getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
+            networkCallbackRegistered = false
+        }
+        feed(WatchdogEvent.Stop)
+        alarmPlayer.stop()
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        MonitorMode.watchdogText = ""
+        MonitorMode.alarm = false
     }
 
     /**
@@ -240,6 +516,8 @@ class MonitorService : MediaSessionService() {
             .build()
         val stream = if (target == mainUrl) "main" else "background"
         DiagnosticLog.add(LOG_TAG, (if (first) "connecting to " else "mode change, reconnecting to ") + "$stream stream")
+        // F22c: a mode change is no outage, but it must deliver audio again in time.
+        if (!first) feed(WatchdogEvent.ModeSwitchStarted)
         connect()
     }
 
@@ -250,6 +528,9 @@ class MonitorService : MediaSessionService() {
      */
     private fun connect() {
         val item = currentItem ?: return
+        handler.removeCallbacks(reconnect)
+        reconnectPending = false
+        lastAttemptAtMs = clock()
         player.stop()
         player.setMediaItem(item, true)
         player.prepare()
@@ -259,16 +540,16 @@ class MonitorService : MediaSessionService() {
     private fun monitoringWasOn(): Boolean = currentItem != null
 
     private fun stopMonitoring() {
+        stopWatching()
         monitoring = false
         if (monitoringWasOn()) {
             val minutes = (SystemClock.elapsedRealtime() - startedAtMs) / 60_000
             DiagnosticLog.add(
                 LOG_TAG,
                 "stop monitoring after $minutes min, rebuffers $rebuffersTotal, " +
-                    "battery $batteryAtStart % to ${batteryPercent()} %",
+                    "reconnects $reconnectsTotal, alarms $alarmsTotal, battery $batteryAtStart % to ${batteryPercent()} %",
             )
         }
-        handler.removeCallbacks(rateLogger)
         currentItem = null
         player.stop()
         player.clearMediaItems()
@@ -290,20 +571,62 @@ class MonitorService : MediaSessionService() {
 
     override fun onDestroy() {
         MonitorMode.listener = null
-        handler.removeCallbacks(rateLogger)
+        if (monitoring) stopWatching()
+        monitoring = false
+        alarmPlayer.stop()
         session?.release()
         session = null
         player.release()
         super.onDestroy()
     }
 
-    private fun buildNotification(): Notification {
-        val open = PendingIntent.getActivity(
+    private fun openApp(): PendingIntent = PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, MainActivity::class.java),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /**
+     * F24 without the full screen part (G3): shows the cause and counts the time since the stream
+     * was last healthy. The sound does not depend on this notification.
+     */
+    private fun buildAlarmNotification(alarm: WatchdogEffect.StartAlarm): Notification {
+        val acknowledge = PendingIntent.getService(
             this,
-            0,
-            Intent(this, MainActivity::class.java),
+            2,
+            Intent(this, MonitorService::class.java).setAction(ACTION_ACKNOWLEDGE),
             PendingIntent.FLAG_IMMUTABLE,
         )
+        return Notification.Builder(this, CHANNEL_ALARM)
+            .setSmallIcon(R.drawable.ic_stat_monitor)
+            .setContentTitle(getString(R.string.alarm_title))
+            .setContentText(causeText(alarm.cause))
+            .setContentIntent(openApp())
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setWhen(System.currentTimeMillis() - (clock() - alarm.outageSinceMs))
+            .addAction(
+                Notification.Action.Builder(null, getString(R.string.action_acknowledge), acknowledge).build(),
+            )
+            .build()
+    }
+
+    private fun buildNoticeNotification(title: String, text: String): Notification =
+        Notification.Builder(this, CHANNEL_ALARM)
+            .setSmallIcon(R.drawable.ic_stat_monitor)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(openApp())
+            .setAutoCancel(true)
+            .build()
+
+    private fun buildNotification(text: String): Notification {
+        val open = openApp()
         val stop = PendingIntent.getService(
             this,
             1,
@@ -316,7 +639,7 @@ class MonitorService : MediaSessionService() {
         return builder
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setContentTitle(getString(R.string.notification_monitoring_title))
-            .setContentText(getString(R.string.notification_monitoring_text))
+            .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
@@ -332,9 +655,20 @@ class MonitorService : MediaSessionService() {
         private const val ACTION_STOP = "io.github.sanieldous.napreceiver.action.STOP"
         private const val EXTRA_URL = "url"
         private const val EXTRA_BACKGROUND_URL = "backgroundUrl"
+        private const val ACTION_ACKNOWLEDGE = "io.github.sanieldous.napreceiver.action.ACKNOWLEDGE"
         private const val CHANNEL_MONITORING = "monitoring"
+        private const val CHANNEL_ALARM = "alarm"
         private const val NOTIFICATION_ID = 1
+        private const val NOTIFICATION_ALARM = 2
+        private const val NOTIFICATION_START_FAILURE = 3
         private const val LOG_TAG = "Monitor"
+        private const val LOG_WATCHDOG = "Watchdog"
+        private const val TICK_MS = 1_000L
+        private const val ATTEMPT_TIMEOUT_MS = 5_000L
+        private const val RECOVERING_MS = 2_000L
+        private const val BACKGROUND_DELAY_MS = 10_000L
+        private const val SDK_LOCAL_NETWORK = 37
+        private const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
         private const val RATE_LOG_SECONDS = 5
 
         /** The addresses may contain credentials. They only travel inside the app and are never logged. */
@@ -346,5 +680,8 @@ class MonitorService : MediaSessionService() {
 
         fun stopIntent(context: Context): Intent =
             Intent(context, MonitorService::class.java).setAction(ACTION_STOP)
+
+        fun acknowledgeIntent(context: Context): Intent =
+            Intent(context, MonitorService::class.java).setAction(ACTION_ACKNOWLEDGE)
     }
 }

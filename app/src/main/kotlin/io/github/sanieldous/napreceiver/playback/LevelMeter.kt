@@ -23,6 +23,11 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
     var currentDbfs: Double = AudioLevel.SILENCE_DBFS
         private set
 
+    /** Counts every decoded buffer. A changing value is the "audio progress" of the watchdog. */
+    @Volatile
+    var totalBuffers: Int = 0
+        private set
+
     private var encoding = C.ENCODING_INVALID
     private var samples = ShortArray(0)
 
@@ -38,6 +43,7 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
     }
 
     override fun handleBuffer(buffer: ByteBuffer) {
+        totalBuffers++
         if (encoding != C.ENCODING_PCM_16BIT) return
         val shorts = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
         val count = shorts.remaining()

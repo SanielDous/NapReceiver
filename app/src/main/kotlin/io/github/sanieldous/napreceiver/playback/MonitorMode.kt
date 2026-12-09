@@ -15,6 +15,14 @@ object MonitorMode {
     @Volatile
     var levelMeter: LevelMeter? = null
 
+    /** State of the watchdog as text, for the screen. Empty while monitoring is off. */
+    @Volatile
+    var watchdogText: String = ""
+
+    /** True while the watchdog is in the alarm state, sounding or acknowledged. */
+    @Volatile
+    var alarm: Boolean = false
+
     fun set(foreground: Boolean) {
         if (this.foreground == foreground) return
         this.foreground = foreground
