@@ -14,6 +14,7 @@ import android.net.Network
 import android.net.TrafficStats
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -36,8 +37,14 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import io.github.sanieldous.napreceiver.AlarmActivity
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
@@ -62,6 +69,48 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 class MonitorService : MediaSessionService() {
 
     private lateinit var player: ExoPlayer
+    private lateinit var sessionPlayer: SessionPlayer
+    private val acknowledgeCommand = SessionCommand(ACTION_ACKNOWLEDGE, Bundle.EMPTY)
+
+    /** Lets the media card of Android send "acknowledge alarm" to the service. */
+    private val sessionCallback = object : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult =
+            MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                        .add(acknowledgeCommand)
+                        .build(),
+                )
+                .build()
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == ACTION_ACKNOWLEDGE) acknowledgeAlarm()
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+    }
+
+    /** While the alarm sounds, the media card offers a button to acknowledge it. */
+    private fun showAcknowledgeButton(show: Boolean) {
+        val buttons = if (show) {
+            ImmutableList.of(
+                CommandButton.Builder(CommandButton.ICON_VOLUME_OFF)
+                    .setDisplayName(getString(R.string.action_acknowledge))
+                    .setSessionCommand(acknowledgeCommand)
+                    .build(),
+            )
+        } else {
+            ImmutableList.of()
+        }
+        session?.setMediaButtonPreferences(buttons)
+    }
     private var session: MediaSession? = null
     private var monitoring = false
     private var currentItem: MediaItem? = null
@@ -185,6 +234,7 @@ class MonitorService : MediaSessionService() {
                 val sound = alarmPlayer.start()
                 MonitorMode.outageSinceMs = effect.outageSinceMs
                 MonitorMode.alarmSounding = true
+                showAcknowledgeButton(true)
                 DiagnosticLog.add(
                     LOG_WATCHDOG,
                     "alarm, cause ${effect.cause}, sound available=$sound, " +
@@ -195,6 +245,7 @@ class MonitorService : MediaSessionService() {
             WatchdogEffect.StopAlarmSound -> {
                 DiagnosticLog.add(LOG_WATCHDOG, "alarm sound stopped")
                 MonitorMode.alarmSounding = false
+                showAcknowledgeButton(false)
                 alarmPlayer.stop()
             }
             is WatchdogEffect.ShowOutageNotice -> {
@@ -230,6 +281,7 @@ class MonitorService : MediaSessionService() {
         val text = stateText(snapshot)
         MonitorMode.watchdogText = text
         MonitorMode.alarm = snapshot.state == WatchdogState.ALARM
+        sessionPlayer.show(text.ifEmpty { getString(R.string.app_name) }, getString(R.string.app_name))
         if (monitoring) {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
         }
@@ -412,7 +464,8 @@ class MonitorService : MediaSessionService() {
                 }
             },
         )
-        session = MediaSession.Builder(this, player).build()
+        sessionPlayer = SessionPlayer(player)
+        session = MediaSession.Builder(this, sessionPlayer).setCallback(sessionCallback).build()
         MonitorMode.listener = {
             handler.removeCallbacks(delayedMode)
             if (monitoring) {

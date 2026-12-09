@@ -1,0 +1,68 @@
+package io.github.sanieldous.napreceiver.playback
+
+import androidx.annotation.OptIn
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import java.util.concurrent.CopyOnWriteArraySet
+
+/**
+ * What the media session, and with it the media card of Android, gets to see of the player.
+ *
+ * - The title is the state of the watchdog, not a fixed text. A card that says "monitoring is
+ *   running" during an outage would be a lie.
+ * - Play, pause, stop and seeking are not offered. Nobody should be able to silence the monitor
+ *   from the lock screen by accident; monitoring ends in the app or with its own stop action.
+ *
+ * The service itself keeps using the real player. Main thread only.
+ */
+@OptIn(UnstableApi::class)
+class SessionPlayer(player: Player) : ForwardingPlayer(player) {
+
+    private val listeners = CopyOnWriteArraySet<Player.Listener>()
+    private var metadata: MediaMetadata = MediaMetadata.EMPTY
+
+    /** Sets title and subtitle of the media card. */
+    fun show(title: String, subtitle: String) {
+        metadata = MediaMetadata.Builder().setTitle(title).setArtist(subtitle).build()
+        listeners.forEach { it.onMediaMetadataChanged(metadata) }
+    }
+
+    override fun addListener(listener: Player.Listener) {
+        listeners += listener
+        super.addListener(listener)
+    }
+
+    override fun removeListener(listener: Player.Listener) {
+        listeners -= listener
+        super.removeListener(listener)
+    }
+
+    override fun getMediaMetadata(): MediaMetadata = metadata
+
+    override fun getAvailableCommands(): Player.Commands =
+        super.getAvailableCommands().buildUpon().removeAll(*BLOCKED).build()
+
+    override fun isCommandAvailable(command: Int): Boolean =
+        command !in BLOCKED && super.isCommandAvailable(command)
+
+    private companion object {
+        val BLOCKED = intArrayOf(
+            Player.COMMAND_PLAY_PAUSE,
+            Player.COMMAND_PREPARE,
+            Player.COMMAND_STOP,
+            Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+            Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+            Player.COMMAND_SEEK_BACK,
+            Player.COMMAND_SEEK_FORWARD,
+            Player.COMMAND_SET_MEDIA_ITEM,
+            Player.COMMAND_CHANGE_MEDIA_ITEMS,
+        )
+    }
+}
