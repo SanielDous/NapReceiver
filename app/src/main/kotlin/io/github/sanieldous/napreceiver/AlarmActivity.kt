@@ -1,0 +1,112 @@
+package io.github.sanieldous.napreceiver
+
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import kotlinx.coroutines.delay
+
+/**
+ * F24: the alarm on the whole screen, also over the lock screen, like an alarm clock. It is
+ * opened by the full screen intent of the alarm notification. Sound and vibration come from the
+ * service and do not depend on this screen (G3). It closes by itself when the alarm falls silent.
+ */
+class AlarmActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
+        setContent {
+            var cause by remember { mutableStateOf(MonitorMode.watchdogText) }
+            var seconds by remember { mutableLongStateOf(0L) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    if (!MonitorMode.alarmSounding) {
+                        finish()
+                        break
+                    }
+                    cause = MonitorMode.watchdogText
+                    seconds = (SystemClock.elapsedRealtime() - MonitorMode.outageSinceMs) / 1000
+                    delay(250)
+                }
+            }
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.errorContainer) {
+                    Column(
+                        modifier = Modifier.padding(32.dp),
+                        verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = stringResource(R.string.alarm_title),
+                            style = MaterialTheme.typography.headlineLarge,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(text = cause, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                        Text(
+                            text = stringResource(R.string.alarm_since, seconds),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Button(
+                            onClick = {
+                                startService(MonitorService.acknowledgeIntent(this@AlarmActivity))
+                                finish()
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_acknowledge),
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                startActivity(Intent(this@AlarmActivity, MainActivity::class.java))
+                                finish()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.action_open_app))
+                        }
+                        Text(
+                            text = stringResource(R.string.alarm_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

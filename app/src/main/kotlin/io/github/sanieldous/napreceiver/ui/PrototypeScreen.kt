@@ -258,10 +258,12 @@ private fun WatchdogStatus() {
     val context = LocalContext.current
     var text by remember { mutableStateOf("") }
     var alarm by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         while (true) {
             text = MonitorMode.watchdogText
             alarm = MonitorMode.alarm
+            notice = MonitorMode.notice
             delay(250)
         }
     }
@@ -274,6 +276,17 @@ private fun WatchdogStatus() {
     if (alarm) {
         Button(onClick = { context.startService(MonitorService.acknowledgeIntent(context)) }) {
             Text(stringResource(R.string.action_acknowledge))
+        }
+    }
+    if (notice.isNotEmpty()) {
+        Text(text = notice, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(
+            onClick = {
+                MonitorMode.notice = ""
+                notice = ""
+            },
+        ) {
+            Text(stringResource(R.string.action_dismiss))
         }
     }
 }

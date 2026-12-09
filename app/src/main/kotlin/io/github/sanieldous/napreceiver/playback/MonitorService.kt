@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.playback
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -15,6 +16,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import androidx.annotation.OptIn
@@ -36,6 +38,7 @@ import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import io.github.sanieldous.napreceiver.AlarmActivity
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
@@ -88,6 +91,13 @@ class MonitorService : MediaSessionService() {
     private var tickRxBytes = 0L
     private var tickBuffers = 0
     private var networkCallbackRegistered = false
+
+    /**
+     * Keeps the processor awake for as long as monitoring is on. The player holds its own lock
+     * only while it plays. During an outage it stands still, the phone fell asleep with the
+     * screen off, and the watchdog and the reconnect attempts ran late (device test in issue #9).
+     */
+    private lateinit var wakeLock: PowerManager.WakeLock
 
     private fun clock(): Long = SystemClock.elapsedRealtime()
 
@@ -173,16 +183,24 @@ class MonitorService : MediaSessionService() {
             is WatchdogEffect.StartAlarm -> {
                 alarmsTotal++
                 val sound = alarmPlayer.start()
-                DiagnosticLog.add(LOG_WATCHDOG, "alarm, cause ${effect.cause}, sound available=$sound")
+                MonitorMode.outageSinceMs = effect.outageSinceMs
+                MonitorMode.alarmSounding = true
+                DiagnosticLog.add(
+                    LOG_WATCHDOG,
+                    "alarm, cause ${effect.cause}, sound available=$sound, " +
+                        "full screen allowed=${notifications.canUseFullScreenIntent()}",
+                )
                 notifications.notify(NOTIFICATION_ALARM, buildAlarmNotification(effect))
             }
             WatchdogEffect.StopAlarmSound -> {
                 DiagnosticLog.add(LOG_WATCHDOG, "alarm sound stopped")
+                MonitorMode.alarmSounding = false
                 alarmPlayer.stop()
             }
             is WatchdogEffect.ShowOutageNotice -> {
                 val seconds = (effect.outageDurationMs / 1000).toInt()
                 DiagnosticLog.add(LOG_WATCHDOG, "connection back after $seconds s")
+                MonitorMode.notice = getString(R.string.notice_back_text, seconds)
                 notifications.notify(
                     NOTIFICATION_ALARM,
                     buildNoticeNotification(
@@ -193,6 +211,8 @@ class MonitorService : MediaSessionService() {
             }
             is WatchdogEffect.ReportStartFailure -> {
                 DiagnosticLog.add(LOG_WATCHDOG, "monitoring did not start, cause ${effect.cause}")
+                MonitorMode.notice =
+                    getString(R.string.notice_start_failed_title) + ": " + causeText(effect.cause)
                 notifications.notify(
                     NOTIFICATION_START_FAILURE,
                     buildNoticeNotification(getString(R.string.notice_start_failed_title), causeText(effect.cause)),
@@ -309,6 +329,9 @@ class MonitorService : MediaSessionService() {
         super.onCreate()
         DiagnosticLog.captureMedia3()
         alarmPlayer = AlarmPlayer(this)
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "napreceiver:monitor")
+            .apply { setReferenceCounted(false) }
         val loadControl = DefaultLoadControl.Builder()
             // Live stream: start quickly and keep little buffered (N3).
             .setBufferDurationsMs(1_000, 3_000, 250, 500)
@@ -424,8 +447,12 @@ class MonitorService : MediaSessionService() {
         return START_NOT_STICKY
     }
 
+    // Monitoring has no fixed end, so the lock has none either. It is released in stopWatching().
+    @SuppressLint("WakelockTimeout")
     private fun startMonitoring(url: String, background: String) {
         if (monitoring) stopWatching()
+        wakeLock.acquire()
+        MonitorMode.notice = ""
         startForeground(
             NOTIFICATION_ID,
             buildNotification(getString(R.string.watchdog_connecting)),
@@ -487,7 +514,9 @@ class MonitorService : MediaSessionService() {
         }
         feed(WatchdogEvent.Stop)
         alarmPlayer.stop()
+        if (wakeLock.isHeld) wakeLock.release()
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        MonitorMode.alarmSounding = false
         MonitorMode.watchdogText = ""
         MonitorMode.alarm = false
     }
@@ -532,6 +561,8 @@ class MonitorService : MediaSessionService() {
         reconnectPending = false
         lastAttemptAtMs = clock()
         player.stop()
+        // Audio that was decoded before this point belongs to the old connection.
+        tickBuffers = levelMeter.totalBuffers
         player.setMediaItem(item, true)
         player.prepare()
         player.playWhenReady = true
@@ -571,7 +602,7 @@ class MonitorService : MediaSessionService() {
 
     override fun onDestroy() {
         MonitorMode.listener = null
-        if (monitoring) stopWatching()
+        stopWatching()
         monitoring = false
         alarmPlayer.stop()
         session?.release()
@@ -588,8 +619,10 @@ class MonitorService : MediaSessionService() {
     )
 
     /**
-     * F24 without the full screen part (G3): shows the cause and counts the time since the stream
-     * was last healthy. The sound does not depend on this notification.
+     * F24: shows the cause and counts the time since the stream was last healthy. With the screen
+     * off or locked the full screen intent opens the alarm screen; while the phone is in use
+     * Android shows the notification at the top of the screen instead. The sound does not depend
+     * on this notification (G3).
      */
     private fun buildAlarmNotification(alarm: WatchdogEffect.StartAlarm): Notification {
         val acknowledge = PendingIntent.getService(
@@ -604,6 +637,15 @@ class MonitorService : MediaSessionService() {
             .setContentText(causeText(alarm.cause))
             .setContentIntent(openApp())
             .setCategory(Notification.CATEGORY_ALARM)
+            .setFullScreenIntent(
+                PendingIntent.getActivity(
+                    this,
+                    3,
+                    Intent(this, AlarmActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE,
+                ),
+                true,
+            )
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setShowWhen(true)

@@ -47,4 +47,8 @@
     <string name="notice_back_title">Verbindung ist wieder da</string>
     <string name="notice_back_text">Die Verbindung war %1$d s unterbrochen.</string>
     <string name="notice_start_failed_title">Überwachung nicht gestartet</string>
+    <string name="alarm_since">Seit %1$d s</string>
+    <string name="alarm_hint">Die App versucht weiter, die Verbindung herzustellen. Bleibt sie weg, kommt der Alarm nach 5 Minuten wieder.</string>
+    <string name="action_open_app">App öffnen</string>
+    <string name="action_dismiss">OK</string>
 </resources>
