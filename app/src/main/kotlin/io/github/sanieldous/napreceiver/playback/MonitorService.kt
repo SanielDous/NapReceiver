@@ -298,7 +298,7 @@ class MonitorService : MediaSessionService() {
             "no audio decoded"
         } else {
             "audio ${audio.averageDbfs} dBFS (${audio.minDbfs} to ${audio.maxDbfs}), " +
-                "digital silence ${audio.silentPercent} %"
+                "samples ${audio.lowestSample} to ${audio.highestSample}, constant ${audio.constantPercent} %"
         }
     }
 

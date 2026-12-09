@@ -16,7 +16,20 @@ import java.nio.ByteOrder
 @OptIn(UnstableApi::class)
 class LevelMeter : TeeAudioProcessor.AudioBufferSink {
 
-    data class Summary(val buffers: Int, val averageDbfs: Int, val minDbfs: Int, val maxDbfs: Int, val silentPercent: Int)
+    /**
+     * [constantPercent] is the share of buffers in which every sample has the same value, the
+     * candidate sign of a switched off microphone (issue #16). [lowestSample] and [highestSample]
+     * are the extreme sample values of the period.
+     */
+    data class Summary(
+        val buffers: Int,
+        val averageDbfs: Int,
+        val minDbfs: Int,
+        val maxDbfs: Int,
+        val constantPercent: Int,
+        val lowestSample: Int,
+        val highestSample: Int,
+    )
 
     /** Level of the most recent buffer, for the screen. */
     @Volatile
@@ -33,7 +46,9 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
 
     private val lock = Any()
     private var buffers = 0
-    private var silent = 0
+    private var constant = 0
+    private var lowest = Int.MAX_VALUE
+    private var highest = Int.MIN_VALUE
     private var sum = 0.0
     private var min = 0.0
     private var max = AudioLevel.SILENCE_DBFS
@@ -51,10 +66,19 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
         if (samples.size < count) samples = ShortArray(count)
         shorts.get(samples, 0, count)
         val level = AudioLevel.rmsDbfs(samples, 0, count)
+        var low = samples[0].toInt()
+        var high = low
+        for (i in 1 until count) {
+            val sample = samples[i].toInt()
+            if (sample < low) low = sample
+            if (sample > high) high = sample
+        }
         currentDbfs = level
         synchronized(lock) {
             buffers++
-            if (level <= AudioLevel.SILENCE_DBFS) silent++
+            if (low == high) constant++
+            if (low < lowest) lowest = low
+            if (high > highest) highest = high
             sum += level
             if (level < min) min = level
             if (level > max) max = level
@@ -64,12 +88,22 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
     /** Returns the statistics since the last call and starts a new period. */
     fun takeSummary(): Summary = synchronized(lock) {
         val summary = if (buffers == 0) {
-            Summary(0, 0, 0, 0, 0)
+            Summary(0, 0, 0, 0, 0, 0, 0)
         } else {
-            Summary(buffers, (sum / buffers).toInt(), min.toInt(), max.toInt(), silent * 100 / buffers)
+            Summary(
+                buffers,
+                (sum / buffers).toInt(),
+                min.toInt(),
+                max.toInt(),
+                constant * 100 / buffers,
+                lowest,
+                highest,
+            )
         }
         buffers = 0
-        silent = 0
+        constant = 0
+        lowest = Int.MAX_VALUE
+        highest = Int.MIN_VALUE
         sum = 0.0
         min = 0.0
         max = AudioLevel.SILENCE_DBFS
