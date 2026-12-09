@@ -2,7 +2,6 @@
 <resources>
     <string name="channel_monitoring">Überwachung</string>
     <string name="notification_monitoring_title">Überwachung läuft</string>
-    <string name="notification_monitoring_text">Der Ton der Kamera läuft im Hintergrund weiter.</string>
 
     <string name="action_start">Überwachung starten</string>
     <string name="action_stop">Beenden</string>
@@ -21,7 +20,7 @@
     <string name="state_ended">Stream beendet</string>
     <string name="state_error">Fehler</string>
 
-    <string name="prototype_notice">Prototyp ohne Alarm. Bricht die Verbindung ab, bleibt diese Version still. Bitte nicht darauf verlassen. NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.</string>
+    <string name="prototype_notice">Prototyp. Neuaufbau und Alarm sind neu und kaum erprobt. Bitte noch nicht darauf verlassen. NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.</string>
 
     <string name="diagnostic_title">Diagnose-Log (ohne Zugangsdaten)</string>
     <string name="action_copy_log">Log kopieren</string>
@@ -29,4 +28,23 @@
     <string name="field_background_url">Stream-Adresse für den Hintergrund (optional)</string>
     <string name="verbose_log_switch">Ausführliches Log (RTSP-Nachrichten, jede Ratenmessung)</string>
     <string name="audio_level">Tonpegel: %1$d dBFS</string>
+    <string name="channel_alarm">Alarm und Verbindungsmeldungen</string>
+    <string name="watchdog_line">Watchdog: %1$s</string>
+    <string name="watchdog_connecting">Verbinde</string>
+    <string name="watchdog_connected">Verbunden, Ton läuft</string>
+    <string name="watchdog_interrupted">Unterbrochen: %1$s</string>
+    <string name="watchdog_alarm">Alarm: %1$s</string>
+    <string name="cause_connect_timeout">Die Kamera antwortet nicht</string>
+    <string name="cause_no_data">Keine Daten von der Kamera</string>
+    <string name="cause_no_audio">Die Kamera sendet keinen Ton</string>
+    <string name="cause_player_error">Die Verbindung zur Kamera ist fehlgeschlagen</string>
+    <string name="cause_network_lost">Keine Netzwerkverbindung</string>
+    <string name="cause_authentication_failed">Die Kamera lehnt Benutzername oder Passwort ab</string>
+    <string name="cause_no_audio_track">Der Stream enthält keinen Ton</string>
+    <string name="cause_local_network_permission">Die Berechtigung für Geräte im lokalen Netzwerk fehlt</string>
+    <string name="alarm_title">Keine Verbindung zur Kamera</string>
+    <string name="action_acknowledge">Alarm bestätigen</string>
+    <string name="notice_back_title">Verbindung ist wieder da</string>
+    <string name="notice_back_text">Die Verbindung war %1$d s unterbrochen.</string>
+    <string name="notice_start_failed_title">Überwachung nicht gestartet</string>
 </resources>

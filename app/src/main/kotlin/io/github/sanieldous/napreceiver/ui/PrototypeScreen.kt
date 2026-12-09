@@ -49,6 +49,7 @@ import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
 import kotlinx.coroutines.delay
 
 private data class PlayerStatus(
@@ -94,6 +95,7 @@ fun PrototypeScreen(
                 Text(stringResource(R.string.status_line, stateText(status)))
                 Text(stringResource(R.string.receive_rate, receiveRate))
                 Text(stringResource(R.string.audio_level, rememberAudioLevelDbfs()))
+                WatchdogStatus()
                 status.tracks.forEach { Text(it) }
                 status.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
@@ -248,6 +250,32 @@ private fun rememberReceiveRateKbit(): Int {
         }
     }
     return rate
+}
+
+/** State of the watchdog and, during an alarm, the button to acknowledge it (F25). */
+@Composable
+private fun WatchdogStatus() {
+    val context = LocalContext.current
+    var text by remember { mutableStateOf("") }
+    var alarm by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            text = MonitorMode.watchdogText
+            alarm = MonitorMode.alarm
+            delay(250)
+        }
+    }
+    if (text.isNotEmpty()) {
+        Text(
+            text = stringResource(R.string.watchdog_line, text),
+            color = if (alarm) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+    if (alarm) {
+        Button(onClick = { context.startService(MonitorService.acknowledgeIntent(context)) }) {
+            Text(stringResource(R.string.action_acknowledge))
+        }
+    }
 }
 
 /** F30: current audio level in dBFS, refreshed a few times per second. */
