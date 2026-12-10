@@ -48,9 +48,12 @@ object MonitorMode {
     @Volatile
     var notice: String = ""
 
-    /** Experiment for issue #17: release the video decoder while the app is not visible. */
+    /**
+     * F10c: the video decoder is released while the app is not visible. The prototype can switch
+     * this off to compare the battery use.
+     */
     @Volatile
-    var skipVideoDecodeInBackground: Boolean = false
+    var skipVideoDecodeInBackground: Boolean = true
 
     /** F29a: hint that the camera has been silent for a long time, empty if there is none. */
     @Volatile

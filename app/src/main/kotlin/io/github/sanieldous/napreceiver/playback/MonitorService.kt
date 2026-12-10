@@ -237,8 +237,8 @@ class MonitorService : MediaSessionService() {
     private var lastVideoFrames = 0
 
     /**
-     * Experiment for issue #17: with the switch on, the video decoder is released while the app
-     * is not visible. The camera keeps sending both tracks; the video is thrown away unread.
+     * F10c: the video decoder is released while the app is not visible. The camera keeps sending
+     * both tracks; the video is thrown away unread.
      */
     private fun updateVideoDecoding() {
         val wanted = MonitorMode.foreground || !MonitorMode.skipVideoDecodeInBackground
@@ -529,6 +529,7 @@ class MonitorService : MediaSessionService() {
                 out: ArrayList<Renderer>,
             ) {
                 val builder = MediaCodecVideoRenderer.Builder(context)
+                    .setCodecAdapterFactory(codecAdapterFactory)
                     .setMediaCodecSelector(mediaCodecSelector)
                     .setEnableDecoderFallback(enableDecoderFallback)
                     .setEventHandler(eventHandler)
