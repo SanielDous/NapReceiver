@@ -41,7 +41,20 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
     var totalBuffers: Int = 0
         private set
 
+    /**
+     * T2: frequency whose level is measured besides the overall level, 0 for none. The end-to-end
+     * tests set it to the frequency of their test tone.
+     */
+    @Volatile
+    var probeHz: Double = 0.0
+
+    /** Level of [probeHz] in the most recent buffer. */
+    @Volatile
+    var probeDbfs: Double = AudioLevel.SILENCE_DBFS
+        private set
+
     private var encoding = C.ENCODING_INVALID
+    private var samplesPerSecond = 0
     private var samples = ShortArray(0)
 
     private val lock = Any()
@@ -55,6 +68,9 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
 
     override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
         this.encoding = encoding
+        // Channels are interleaved. Counting them into the rate keeps the tone detection right
+        // as long as all channels carry the same signal, which holds for a mono camera.
+        samplesPerSecond = sampleRateHz * channelCount
     }
 
     override fun handleBuffer(buffer: ByteBuffer) {
@@ -74,6 +90,10 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
             if (sample > high) high = sample
         }
         currentDbfs = level
+        val probe = probeHz
+        if (probe > 0 && samplesPerSecond > 0) {
+            probeDbfs = AudioLevel.toneDbfs(samples, samplesPerSecond, probe, 0, count)
+        }
         synchronized(lock) {
             buffers++
             if (low == high) constant++

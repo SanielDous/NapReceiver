@@ -1,5 +1,7 @@
 package io.github.sanieldous.napreceiver.playback
 
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+
 /**
  * Tells the service whether the picture is wanted right now. Activity and service live in the
  * same process, so a plain object is enough. Main thread only.
@@ -14,6 +16,13 @@ object MonitorMode {
     /** The level meter of the running service, for the level display on screen. */
     @Volatile
     var levelMeter: LevelMeter? = null
+
+    /**
+     * T1: state of the watchdog for the end-to-end tests. It lives in the main source set for now;
+     * it is a plain field inside the process and costs nothing in a release build.
+     */
+    @Volatile
+    var state: WatchdogState = WatchdogState.OFF
 
     /** State of the watchdog as text, for the screen. Empty while monitoring is off. */
     @Volatile
