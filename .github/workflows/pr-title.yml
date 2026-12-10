@@ -1,0 +1,29 @@
+name: Pull request title
+
+# Pull requests are squash-merged, so the title becomes the commit message on main.
+# semantic-release derives the version from it (spec section 12.7), which needs the
+# Conventional Commits format.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  title:
+    name: Conventional title
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|docs|test|ci|build|refactor|perf|chore|revert)(\([a-z0-9-]+\))?!?: [^ ].*$'
+          if [[ "$TITLE" =~ $pattern ]]; then
+            echo "Title is fine: $TITLE"
+          else
+            echo "::error::The title must follow Conventional Commits, for example 'feat: add camera search' or 'fix(watchdog): detect a stalled stream'. See CONTRIBUTING.md."
+            exit 1
+          fi
