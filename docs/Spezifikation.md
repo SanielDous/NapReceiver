@@ -123,6 +123,7 @@ Der Watchdog läuft im Service und bewertet laufend den Zustand.
 - **F27** Beim Start der Überwachung warnt die App, wenn die Medienlautstärke unter einem Mindestwert liegt oder der Ton auf ein Bluetooth-Gerät umgeleitet ist.
 - **F28** Sinkt der Akku des Handys unter 15 % und es hängt nicht am Ladegerät, gibt es eine Warnung mit Ton.
 - **F29** Beim Start prüft die App, ob sie von der Akkuoptimierung ausgenommen ist, und führt sonst zur passenden Einstellung.
+- **F29a Hinweis bei langer Stille (Entscheidung vom 10.12.2026, Issue #16):** Kam seit einer einstellbaren Dauer (Standard 30 Minuten) kein Geräusch von der Kamera, zeigt die App einen Hinweis in der App und in der Benachrichtigung, etwa „Seit 30 Minuten kein Geräusch von der Kamera". Der Hinweis ist kein Alarm: kein Ton, keine Vibration, kein Vollbild. Er verschwindet mit dem nächsten Geräusch. Er lässt sich abschalten. Zweck: Ein Privatmodus der Kamera, ein stummgeschaltetes oder defektes Mikrofon lassen sich am Datenstrom nicht erkennen (Abschnitt 8.1), weil die Verbindung normal weiterläuft. Der Hinweis gilt für jede Kamera. „Geräusch" heißt: Der Pegel liegt über einer Schwelle, die deutlich über dem Ruhewert der Kamera liegt. Die Zeit zählt nur, solange die Verbindung steht. Eine herstellerspezifische Abfrage des Privatmodus wird nicht gebaut.
 
 ### 5.7 Ton
 
@@ -198,7 +199,7 @@ Weitere Befunde:
 - **Vollbild-Alarm:** Android 17 erlaubt ihn der seitlich installierten App. Er erscheint über dem Sperrbildschirm und schaltet das Display ein. Bei entsperrtem Handy zeigt Android stattdessen eine Meldung am oberen Rand. Für den Play Store bleibt G3 offen.
 - **Alarmton:** Er ist über den Wecker-Kanal auch bei Medienlautstärke null hörbar.
 - **Medienkarte:** Die Mediensteuerung von Android zeigt, was die Wiedergabe-Sitzung meldet. Die Sitzung meldet deshalb den Zustand des Watchdogs als Titel und bietet weder Wiedergabe noch Pause an, damit niemand die Überwachung vom Sperrbildschirm aus versehentlich stumm schaltet. Beim Alarm bietet sie einen Knopf zum Bestätigen.
-- **Privatmodus der Tapo:** Er ist am Datenstrom nicht zu erkennen. Die Verbindung läuft normal weiter, und die Kamera sendet denselben festen Tonwert wie in jeder ruhigen Phase des Normalbetriebs, weil sie leise Geräusche selbst abschneidet. Die Folge ist in Issue #16 offen.
+- **Privatmodus der Tapo:** Er ist am Datenstrom nicht zu erkennen. Die Verbindung läuft normal weiter, und die Kamera sendet denselben festen Tonwert wie in jeder ruhigen Phase des Normalbetriebs, weil sie leise Geräusche selbst abschneidet. Ein zweiter Vergleich am 10.12.2026 bestätigte das: In beiden Fällen waren 100 % der Tonblöcke konstant. Die Folge ist der Hinweis bei langer Stille (F29a).
 - **Fehlerbilder:** Falsche Zugangsdaten melden sich als `DESCRIBE 401`, eine ausgeschaltete Kamera als „Host unreachable".
 
 ## 9. Abnahmetests
@@ -518,6 +519,7 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 | Wiederholung nach Bestätigen | 5 min | 1 bis 30 min |
 | Längste Wartezeit zwischen Verbindungsversuchen | 10 s | 5 bis 60 s |
 | Im Hintergrund nur Audio anfordern | Aus | An, Aus. Lässt sich erst einschalten, wenn eine Kamera ausgewählt ist und ein kurzer Test gezeigt hat, dass sie bei reiner Audio-Anforderung wirklich Ton sendet (F10b). |
+| Hinweis bei langer Stille (F29a) | Nach 30 min | Aus, 10 bis 240 min |
 | Eigene URL für den Hintergrund | Leer (Haupt-URL) | Beliebige RTSP-URL |
 | Transport | TCP | TCP, UDP |
 | Warnung bei leiser Medienlautstärke | Unter 30 % | Aus, 10 bis 50 % |
