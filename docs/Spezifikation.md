@@ -356,6 +356,7 @@ Die Punkte dieses Abschnitts sind keine Rechtsberatung und sollten vor einer Ver
 **Projektseite**
 
 - **W1 Zweck:** Die Seite stellt die App vor, verlinkt die Bezugsquellen (GitHub-Releases, F-Droid, später Play Store) und enthält eine kurze Anleitung zur Einrichtung einer Kamera.
+- **W1a Anleitung und Kameraliste (Issue #31):** Die Anleitung zur Einrichtung ist herstellerneutral: Kamera mit der Hersteller-App einrichten und aktualisieren, lokalen Stream mit eigenem, sicherem Passwort einschalten, optional den Internetzugang der Kamera im Router sperren, Kamera in der App suchen und Überwachung starten. Die Kurzfassung steht in README und Store-Beschreibung, die ausführliche auf der Projektseite. Eine Kameraliste trennt getestete Modelle von solchen, die nach Dokumentation funktionieren sollten, und nennt verbreitete Modelle ohne lokalen Stream. Erste Fassungen: `docs/camera-setup.md` und `docs/cameras.md`.
 - **W2 Pflichtseiten:** Die Datenschutzerklärung liegt dort und wird aus dem Store verlinkt. Falls ein Impressum nötig ist, liegt es ebenfalls dort.
 - **W3 Technik:** Statische Seite aus dem Repository (Ordner `docs` oder eigener Zweig), gebaut und veröffentlicht durch die Pipeline. Englisch und Deutsch.
 - **W4 Passend zum Versprechen der App:** keine Tracker, keine Analyse, keine extern geladenen Schriften oder Skripte.
