@@ -446,7 +446,7 @@ Der Emulator erreicht den Runner über die feste Adresse `10.0.2.2`.
 | Stufe | Inhalt | Auslöser |
 |---|---|---|
 | Schnell | Unit-Tests (Zustandsautomat des Watchdogs, Wartezeiten), Lint | Jeder Commit |
-| Ende-zu-Ende | Szenarien 1 bis 13 und 17 bis 22 als Matrix über die letzten drei Android-Versionen, parallel | Jeder Pull-Request |
+| Ende-zu-Ende | Szenarien 1 bis 13 und 17 bis 22 auf der neuesten Android-Version (Entscheidung in Issue #7, siehe T4b) | Jeder Pull-Request |
 | Breit | Alle Szenarien einschließlich Format-Matrix, über dieselben drei Versionen | Nächtlich und vor jedem Release |
 | Dauerlauf | Szenario 14 auf der neuesten Version | Nächtlich |
 

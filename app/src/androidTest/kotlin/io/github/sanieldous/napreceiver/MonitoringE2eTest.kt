@@ -41,14 +41,20 @@ class MonitoringE2eTest {
         }
         // The app must be on screen, otherwise Android does not let it start the service.
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        MonitorMode.levelMeter?.probeHz = TEST_TONE_HZ
+        // Nothing of an earlier test may look like a result of this one.
+        MonitorMode.notice = ""
     }
 
     @After
     fun tearDown() {
-        context.startService(MonitorService.stopIntent(context))
-        waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
-        scenario.close()
+        try {
+            if (MonitorMode.state != WatchdogState.OFF) {
+                context.startService(MonitorService.stopIntent(context))
+                waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+            }
+        } finally {
+            scenario.close()
+        }
     }
 
     /** Scenario 1: monitoring starts, the state is connected and the test tone is recognised. */
@@ -58,13 +64,24 @@ class MonitoringE2eTest {
 
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
-        meter.probeHz = TEST_TONE_HZ
-        waitUntil("the 1000 Hz test tone is recognised", 10_000) { meter.probeDbfs > TONE_FLOOR_DBFS }
 
-        // It stays connected: no outage, no alarm within the detection time.
+        // T2: the tone arrives with the expected frequency and loudness ...
+        meter.probeHz = TEST_TONE_HZ
+        waitUntil("the 1000 Hz test tone has its expected level", 10_000) { meter.probeDbfs in TONE_LEVEL_DBFS }
+        val toneDbfs = meter.probeDbfs
+        // ... and it is this tone, not noise: another frequency is far quieter.
+        meter.probeHz = OTHER_HZ
+        waitUntil("1500 Hz is far quieter than the test tone", 10_000) {
+            meter.probeDbfs < toneDbfs - OTHER_TONE_MARGIN_DB
+        }
+        meter.probeHz = TEST_TONE_HZ
+
+        // It stays connected: no outage, no alarm within the detection time, and audio keeps coming.
+        val buffersBefore = meter.totalBuffers
         SystemClock.sleep(8_000)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
-        assertTrue("the tone still arrives", meter.probeDbfs > TONE_FLOOR_DBFS)
+        assertTrue("audio was decoded during the wait", meter.totalBuffers != buffersBefore)
+        assertTrue("the tone still arrives, level ${meter.probeDbfs}", meter.probeDbfs in TONE_LEVEL_DBFS)
         assertFalse(MonitorMode.alarm)
     }
 
@@ -74,9 +91,15 @@ class MonitoringE2eTest {
         start(cameraUrl.replace(":secret@", ":wrong@"))
 
         waitUntil("the app reports the failed start", 20_000) { MonitorMode.notice.isNotEmpty() }
+        val expected = context.getString(R.string.cause_authentication_failed)
+        assertTrue("the message names the cause: ${MonitorMode.notice}", MonitorMode.notice.contains(expected))
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertFalse(MonitorMode.alarm)
         assertFalse(MonitorMode.alarmSounding)
+
+        // No endless retries: it stays off.
+        SystemClock.sleep(5_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
     }
 
     private fun start(url: String) {
@@ -100,8 +123,11 @@ class MonitoringE2eTest {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val TEST_TONE_HZ = 1000.0
 
-        /** The test tone has about -18 dBFS; everything else at 1000 Hz is far below this. */
-        const val TONE_FLOOR_DBFS = -30.0
+        const val OTHER_HZ = 1500.0
+
+        /** ffmpeg's sine source has an amplitude of 1/8, which is -18 dBFS. */
+        val TONE_LEVEL_DBFS = -24.0..-12.0
+        const val OTHER_TONE_MARGIN_DB = 12.0
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }

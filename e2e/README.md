@@ -10,3 +10,6 @@ The tests in `app/src/androidTest` run the real app in an Android emulator again
   `-Pandroid.testInstrumentationRunnerArguments.cameraUrl=rtsp://...`.
 
 The pipeline runs both steps in the job `e2e`.
+
+The script uses Docker's host network, which works on Linux. On Docker Desktop (Windows, macOS)
+host networking has to be enabled in its settings first.

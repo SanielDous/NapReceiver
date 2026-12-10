@@ -2,6 +2,12 @@
 # H.264 video plus G.711 A-law audio with 8 kHz, protected by user name and password.
 # The credentials below exist only for this test server.
 
+# Only RTSP is needed.
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+
 authInternalUsers:
   - user: tester
     pass: secret

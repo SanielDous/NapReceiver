@@ -10,7 +10,8 @@ docker run -d --name napreceiver-camera --network host \
   bluenviron/mediamtx:1.9.3-ffmpeg
 
 for _ in $(seq 1 30); do
-  if docker logs napreceiver-camera 2>&1 | grep -q "is publishing to path 'cam'"; then
+  log="$(docker logs napreceiver-camera 2>&1 || true)"
+  if [[ "$log" == *"is publishing to path 'cam'"* ]]; then
     echo "test camera is publishing"
     exit 0
   fi

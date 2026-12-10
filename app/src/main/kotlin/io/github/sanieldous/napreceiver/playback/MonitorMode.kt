@@ -17,7 +17,10 @@ object MonitorMode {
     @Volatile
     var levelMeter: LevelMeter? = null
 
-    /** T1: state of the watchdog, readable for the screen and the end-to-end tests. */
+    /**
+     * T1: state of the watchdog for the end-to-end tests. It lives in the main source set for now;
+     * it is a plain field inside the process and costs nothing in a release build.
+     */
     @Volatile
     var state: WatchdogState = WatchdogState.OFF
 
