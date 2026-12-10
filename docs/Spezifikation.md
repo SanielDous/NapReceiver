@@ -200,6 +200,8 @@ Weitere Befunde:
 - **Alarmton:** Er ist über den Wecker-Kanal auch bei Medienlautstärke null hörbar.
 - **Medienkarte:** Die Mediensteuerung von Android zeigt, was die Wiedergabe-Sitzung meldet. Die Sitzung meldet deshalb den Zustand des Watchdogs als Titel und bietet weder Wiedergabe noch Pause an, damit niemand die Überwachung vom Sperrbildschirm aus versehentlich stumm schaltet. Beim Alarm bietet sie einen Knopf zum Bestätigen.
 - **Privatmodus der Tapo:** Er ist am Datenstrom nicht zu erkennen. Die Verbindung läuft normal weiter, und die Kamera sendet denselben festen Tonwert wie in jeder ruhigen Phase des Normalbetriebs, weil sie leise Geräusche selbst abschneidet. Ein zweiter Vergleich am 10.12.2026 bestätigte das: In beiden Fällen waren 100 % der Tonblöcke konstant. Die Folge ist der Hinweis bei langer Stille (F29a).
+- **Dekodieren im Hintergrund (10.12.2026, Issue #17):** Media3 dekodiert das Video auch ohne sichtbare Fläche weiter, gemessen rund 900 Bilder pro Minute im Hintergrund. Ein angepasster Video-Renderer, der im Hintergrund keinen Decoder anlegt, senkt das auf null. Die Videospur bleibt dabei angefordert, die Kamera sendet weiter beide Spuren. In einem Lauf über 8 Minuten lief der Ton ohne Aussetzer weiter, und die Verbindung stand nach dem Öffnen der App in unter einer Sekunde wieder. Der Gewinn beim Akku ist nicht gemessen.
+- **Hinweis bei langer Stille (10.12.2026, Issue #16):** Mit auf 2 Minuten verkürzter Dauer erschien der Hinweis wie vorgesehen, verschwand während eines Moduswechsels und kam danach sofort zurück.
 - **Fehlerbilder:** Falsche Zugangsdaten melden sich als `DESCRIBE 401`, eine ausgeschaltete Kamera als „Host unreachable".
 
 ## 9. Abnahmetests
