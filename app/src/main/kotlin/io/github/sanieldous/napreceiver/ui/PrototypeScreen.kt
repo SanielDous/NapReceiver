@@ -345,6 +345,17 @@ private fun DiagnosticSection() {
         )
         Text(stringResource(R.string.verbose_log_switch), modifier = Modifier.padding(start = 12.dp))
     }
+    var skipVideo by remember { mutableStateOf(MonitorMode.skipVideoDecodeInBackground) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Switch(
+            checked = skipVideo,
+            onCheckedChange = {
+                skipVideo = it
+                MonitorMode.skipVideoDecodeInBackground = it
+            },
+        )
+        Text(stringResource(R.string.skip_video_decode_switch), modifier = Modifier.padding(start = 12.dp))
+    }
     Text(
         text = log.lines().takeLast(60).joinToString("\n"),
         style = MaterialTheme.typography.bodySmall,

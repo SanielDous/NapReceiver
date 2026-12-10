@@ -48,6 +48,10 @@ object MonitorMode {
     @Volatile
     var notice: String = ""
 
+    /** Experiment for issue #17: release the video decoder while the app is not visible. */
+    @Volatile
+    var skipVideoDecodeInBackground: Boolean = false
+
     fun set(foreground: Boolean) {
         if (this.foreground == foreground) return
         this.foreground = foreground

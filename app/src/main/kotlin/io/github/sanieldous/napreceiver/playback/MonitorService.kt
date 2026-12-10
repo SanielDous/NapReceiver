@@ -33,10 +33,14 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -185,7 +189,46 @@ class MonitorService : MediaSessionService() {
     }
 
     /** Switching to the background stream waits a little, so that a short look away costs no gap. */
-    private val delayedMode = Runnable { if (monitoring) applyMode() }
+    private val delayedMode = Runnable {
+        if (monitoring) {
+            updateVideoDecoding()
+            applyMode()
+        }
+    }
+
+    /** Read by the video renderer on the playback thread. */
+    @Volatile
+    private var decodeVideo = true
+    private var videoRenderer: Renderer? = null
+    private var lastVideoFrames = 0
+
+    /**
+     * Experiment for issue #17: with the switch on, the video decoder is released while the app
+     * is not visible. The camera keeps sending both tracks; the video is thrown away unread.
+     */
+    private fun updateVideoDecoding() {
+        val wanted = MonitorMode.foreground || !MonitorMode.skipVideoDecodeInBackground
+        if (wanted == decodeVideo) return
+        decodeVideo = wanted
+        DiagnosticLog.add(LOG_TAG, if (wanted) "video decoder wanted again" else "video decoder switched off")
+        if (!wanted) {
+            videoRenderer?.let {
+                player.createMessage(it).setType(GatedVideoRenderer.MSG_RELEASE_DECODER_IF_UNWANTED).send()
+            }
+        }
+    }
+
+    /** Video frames that left the decoder since the previous call, shown or not. */
+    private fun videoFramesSinceLastCall(): Int {
+        val counters = player.videoDecoderCounters ?: return 0
+        counters.ensureUpdated()
+        val total = counters.renderedOutputBufferCount + counters.skippedOutputBufferCount +
+            counters.droppedBufferCount
+        // The counters start again at zero with every new session.
+        val frames = if (total >= lastVideoFrames) total - lastVideoFrames else total
+        lastVideoFrames = total
+        return frames
+    }
 
     /**
      * F17: a new attempt at once when a network comes back. F21: a lost network is an outage.
@@ -370,7 +413,7 @@ class MonitorService : MediaSessionService() {
                     LOG_TAG,
                     "1 min: ${minuteRates.average().toLong()} kbit/s (${minuteRates.min()} to ${minuteRates.max()}), " +
                         "rebuffers $rebuffers, state ${player.playbackState}, battery ${batteryPercent()} %, " +
-                        audioSummary(),
+                        "video frames ${videoFramesSinceLastCall()}, " + audioSummary(),
                 )
                 minuteRates.clear()
                 rebuffers = 0
@@ -416,6 +459,29 @@ class MonitorService : MediaSessionService() {
             ): AudioSink = DefaultAudioSink.Builder(context)
                 .setAudioProcessors(arrayOf(TeeAudioProcessor(levelMeter)))
                 .build()
+
+            // The video decoder can be switched off in the background, see GatedVideoRenderer.
+            override fun buildVideoRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                eventHandler: Handler,
+                eventListener: VideoRendererEventListener,
+                allowedVideoJoiningTimeMs: Long,
+                out: ArrayList<Renderer>,
+            ) {
+                val builder = MediaCodecVideoRenderer.Builder(context)
+                    .setMediaCodecSelector(mediaCodecSelector)
+                    .setEnableDecoderFallback(enableDecoderFallback)
+                    .setEventHandler(eventHandler)
+                    .setEventListener(eventListener)
+                    .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                    .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY)
+                val renderer = GatedVideoRenderer(builder) { decodeVideo }
+                videoRenderer = renderer
+                out.add(renderer)
+            }
         }
         player = ExoPlayer.Builder(this, renderersFactory)
             // Decision 5: RTP over TCP (interleaved) by default.
@@ -480,7 +546,12 @@ class MonitorService : MediaSessionService() {
         MonitorMode.listener = {
             handler.removeCallbacks(delayedMode)
             if (monitoring) {
-                if (MonitorMode.foreground) applyMode() else handler.postDelayed(delayedMode, BACKGROUND_DELAY_MS)
+                if (MonitorMode.foreground) {
+                    updateVideoDecoding()
+                    applyMode()
+                } else {
+                    handler.postDelayed(delayedMode, BACKGROUND_DELAY_MS)
+                }
             }
         }
         val notifications = getSystemService(NotificationManager::class.java)
@@ -544,10 +615,13 @@ class MonitorService : MediaSessionService() {
         rebuffersTotal = 0
         minuteRates.clear()
         levelMeter.takeSummary()
+        lastVideoFrames = 0
         DiagnosticLog.add(
             LOG_TAG,
-            "start monitoring, own background stream=${background.isNotBlank()}, battery $batteryAtStart %",
+            "start monitoring, own background stream=${background.isNotBlank()}, " +
+                "skip video decoding in background=${MonitorMode.skipVideoDecodeInBackground}, battery $batteryAtStart %",
         )
+        updateVideoDecoding()
         feed(WatchdogEvent.Start)
         if (localNetworkPermissionMissing()) {
             feed(WatchdogEvent.StreamRejected(RejectReason.LOCAL_NETWORK_PERMISSION_MISSING))
@@ -775,6 +849,7 @@ class MonitorService : MediaSessionService() {
         private const val NOTIFICATION_START_FAILURE = 3
         private const val LOG_TAG = "Monitor"
         private const val LOG_WATCHDOG = "Watchdog"
+        private const val MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY = 50
         private const val TICK_MS = 1_000L
         private const val ATTEMPT_TIMEOUT_MS = 5_000L
         private const val RECOVERING_MS = 2_000L
