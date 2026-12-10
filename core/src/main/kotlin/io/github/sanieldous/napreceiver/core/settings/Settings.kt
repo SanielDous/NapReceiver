@@ -1,6 +1,7 @@
 package io.github.sanieldous.napreceiver.core.settings
 
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogConfig
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -89,6 +90,10 @@ public data class AppSettings(
         lowMediaVolumePercent = SettingsSpec.lowMediaVolumePercent.coerce(lowMediaVolumePercent),
         silenceHintMinutes = SettingsSpec.silenceHintMinutes.coerce(silenceHintMinutes),
     )
+
+    /** F29a: the silence after which the hint is due, within the limits; `null` means off. */
+    public val silenceHintAfter: Duration?
+        get() = SettingsSpec.silenceHintMinutes.coerce(silenceHintMinutes)?.minutes
 
     public fun toWatchdogConfig(): WatchdogConfig = coerced().run {
         WatchdogConfig(

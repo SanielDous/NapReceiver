@@ -113,6 +113,16 @@ class SettingsDefaultsTest {
     }
 
     @Test
+    fun `F29a the silence hint setting stays within its limits`() {
+        assertEquals(10, AppSettings(silenceHintMinutes = 0).coerced().silenceHintMinutes)
+        assertEquals(240, AppSettings(silenceHintMinutes = 999).coerced().silenceHintMinutes)
+        assertNull(AppSettings(silenceHintMinutes = null).coerced().silenceHintMinutes)
+        assertEquals(30.minutes, AppSettings().silenceHintAfter)
+        assertEquals(10.minutes, AppSettings(silenceHintMinutes = 0).silenceHintAfter)
+        assertNull(AppSettings(silenceHintMinutes = null).silenceHintAfter)
+    }
+
+    @Test
     fun `S5 values outside the limits are forced back`() {
         val s = AppSettings(gracePeriodSeconds = 100_000, detectionTimeSeconds = 0, lowBatteryPercent = null).coerced()
         assertEquals(120, s.gracePeriodSeconds)

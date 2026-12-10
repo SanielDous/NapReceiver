@@ -56,11 +56,49 @@ class SilenceHintTest {
         hint.run(7, 600, connected = false, level = null)
         assertEquals(6.seconds, hint.silentFor)
         assertFalse(hint.due)
+        // Not even quiet audio during the outage counts.
+        hint.run(601, 601, connected = false, level = quiet)
+        assertEquals(6.seconds, hint.silentFor)
         // The first update after the outage only restarts the clock.
-        hint.run(601, 604)
+        hint.run(602, 605)
         assertEquals(9.seconds, hint.silentFor)
-        hint.run(605, 605)
+        hint.run(606, 606)
         assertTrue(hint.due)
+    }
+
+    @Test
+    fun `the hint is not due during an outage and returns after it`() {
+        val hint = SilenceHint(after = 5.seconds)
+        hint.run(0, 5)
+        assertTrue(hint.due)
+        assertFalse(hint.update(6_000, connected = false, loudestDbfs = null))
+        assertTrue(hint.update(7_000, connected = true, loudestDbfs = quiet))
+    }
+
+    @Test
+    fun `a sound while not connected ends the silence too`() {
+        val hint = SilenceHint(after = 10.seconds)
+        hint.run(0, 9)
+        hint.update(10_000, connected = false, loudestDbfs = loud)
+        assertEquals(Duration.ZERO, hint.silentFor)
+        hint.run(11, 20)
+        assertFalse(hint.due)
+    }
+
+    @Test
+    fun `a long gap between updates adds only the longest step`() {
+        val hint = SilenceHint(after = 30.minutes)
+        hint.update(0, connected = true, loudestDbfs = quiet)
+        hint.update(20 * 60 * 1000L, connected = true, loudestDbfs = quiet)
+        assertEquals(5.seconds, hint.silentFor)
+        // Irregular but short steps count in full.
+        hint.update(20 * 60 * 1000L + 2_500, connected = true, loudestDbfs = quiet)
+        assertEquals(7.5.seconds, hint.silentFor)
+    }
+
+    @Test
+    fun `the default threshold lies between the resting level and quiet speech`() {
+        assertEquals(-55.0, SilenceHint.DEFAULT_THRESHOLD_DBFS)
     }
 
     @Test
@@ -101,5 +139,6 @@ class SilenceHintTest {
     @Test
     fun `the duration must be positive`() {
         assertFailsWith<IllegalArgumentException> { SilenceHint(after = Duration.ZERO) }
+        assertFailsWith<IllegalArgumentException> { SilenceHint(after = (-1).seconds) }
     }
 }
