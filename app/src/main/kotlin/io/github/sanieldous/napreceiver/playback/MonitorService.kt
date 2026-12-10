@@ -529,6 +529,7 @@ class MonitorService : MediaSessionService() {
                 out: ArrayList<Renderer>,
             ) {
                 val builder = MediaCodecVideoRenderer.Builder(context)
+                    .setCodecAdapterFactory(codecAdapterFactory)
                     .setMediaCodecSelector(mediaCodecSelector)
                     .setEnableDecoderFallback(enableDecoderFallback)
                     .setEventHandler(eventHandler)
