@@ -175,6 +175,7 @@ class MonitorService : MediaSessionService() {
             }
             tickBuffers = buffers
             feed(WatchdogEvent.Tick)
+            countVideoFrames()
             updateSilenceHint()
             reconnectIfStuck()
             if (monitoring) handler.postDelayed(this, TICK_MS)
@@ -251,16 +252,30 @@ class MonitorService : MediaSessionService() {
         }
     }
 
-    /** Video frames that left the decoder since the previous call, shown or not. */
-    private fun videoFramesSinceLastCall(): Int {
-        val counters = player.videoDecoderCounters ?: return 0
+    private var videoFramesInPeriod = 0
+
+    /**
+     * Adds the video frames that left the decoder, shown or not, since the previous call. It runs
+     * every second, because the player's counters start again at zero with every new session; a
+     * count taken once a minute would lose everything before the last reconnect.
+     */
+    private fun countVideoFrames() {
+        val counters = player.videoDecoderCounters
+        if (counters == null) {
+            lastVideoFrames = 0
+            return
+        }
         counters.ensureUpdated()
         val total = counters.renderedOutputBufferCount + counters.skippedOutputBufferCount +
             counters.droppedBufferCount
-        // The counters start again at zero with every new session.
-        val frames = if (total >= lastVideoFrames) total - lastVideoFrames else total
+        videoFramesInPeriod += if (total >= lastVideoFrames) total - lastVideoFrames else total
         lastVideoFrames = total
-        return frames
+    }
+
+    /** Video frames since the previous call. */
+    private fun takeVideoFrames(): Int {
+        countVideoFrames()
+        return videoFramesInPeriod.also { videoFramesInPeriod = 0 }
     }
 
     /**
@@ -455,7 +470,7 @@ class MonitorService : MediaSessionService() {
                     LOG_TAG,
                     "1 min: ${minuteRates.average().toLong()} kbit/s (${minuteRates.min()} to ${minuteRates.max()}), " +
                         "rebuffers $rebuffers, state ${player.playbackState}, battery ${batteryPercent()} %, " +
-                        "video frames ${videoFramesSinceLastCall()}, " + audioSummary(),
+                        "video frames ${takeVideoFrames()}, " + audioSummary(),
                 )
                 minuteRates.clear()
                 rebuffers = 0
@@ -658,6 +673,7 @@ class MonitorService : MediaSessionService() {
         minuteRates.clear()
         levelMeter.takeSummary()
         lastVideoFrames = 0
+        videoFramesInPeriod = 0
         silenceHint = SilenceHint(
             after = if (MonitorMode.shortSilenceHint) SHORT_SILENCE_HINT else AppSettings().silenceHintAfter,
         )
