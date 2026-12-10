@@ -75,6 +75,7 @@ class SettingsDefaultsTest {
         assertEquals(5, s.alarmRepeatMinutes)
         assertEquals(10, s.maxReconnectDelaySeconds)
         assertEquals(30, s.lowMediaVolumePercent)
+        assertEquals(30, s.silenceHintMinutes)
         assertTrue(s.warnOnBluetoothOutput)
         assertEquals(CallBehavior.PAUSE_AND_RESUME, s.callBehavior)
         assertTrue(s.vibrateOnNoiseWhenInaudible)
@@ -90,7 +91,7 @@ class SettingsDefaultsTest {
         assertEquals("", c.backgroundUrl)
         assertEquals("rtsp://192.0.2.10:554/stream1", c.effectiveBackgroundUrl)
         assertEquals(RtspTransport.TCP, c.transport)
-        assertTrue(c.audioOnlyInBackground)
+        assertFalse(c.audioOnlyInBackground)
         assertNull(c.noiseGateDbfs)
         assertEquals(0, c.gainDb)
         assertEquals("rtsp://192.0.2.10:554/stream2", c.copy(backgroundUrl = "rtsp://192.0.2.10:554/stream2").effectiveBackgroundUrl)
@@ -108,6 +109,7 @@ class SettingsDefaultsTest {
         assertEquals(range(1, 30), SettingsSpec.alarmRepeatMinutes.run { min to max })
         assertEquals(range(5, 60), SettingsSpec.maxReconnectDelaySeconds.run { min to max })
         assertEquals(range(10, 50), SettingsSpec.lowMediaVolumePercent.run { min to max })
+        assertEquals(range(10, 240), SettingsSpec.silenceHintMinutes.run { min to max })
     }
 
     @Test

@@ -39,6 +39,7 @@ public object SettingsSpec {
     public val alarmRepeatMinutes: IntSetting = IntSetting(default = 5, min = 1, max = 30)
     public val maxReconnectDelaySeconds: IntSetting = IntSetting(default = 10, min = 5, max = 60)
     public val lowMediaVolumePercent: OptionalIntSetting = OptionalIntSetting(default = 30, min = 10, max = 50)
+    public val silenceHintMinutes: OptionalIntSetting = OptionalIntSetting(default = 30, min = 10, max = 240)
 }
 
 public enum class AlarmVolume { SYSTEM, ALWAYS_MAXIMUM }
@@ -67,6 +68,8 @@ public data class AppSettings(
     val alarmRepeatMinutes: Int = SettingsSpec.alarmRepeatMinutes.default,
     val maxReconnectDelaySeconds: Int = SettingsSpec.maxReconnectDelaySeconds.default,
     val lowMediaVolumePercent: Int? = SettingsSpec.lowMediaVolumePercent.default,
+    /** F29a: `null` switches the hint off. */
+    val silenceHintMinutes: Int? = SettingsSpec.silenceHintMinutes.default,
     val warnOnBluetoothOutput: Boolean = true,
     val callBehavior: CallBehavior = CallBehavior.PAUSE_AND_RESUME,
     val vibrateOnNoiseWhenInaudible: Boolean = true,
@@ -84,6 +87,7 @@ public data class AppSettings(
         alarmRepeatMinutes = SettingsSpec.alarmRepeatMinutes.coerce(alarmRepeatMinutes),
         maxReconnectDelaySeconds = SettingsSpec.maxReconnectDelaySeconds.coerce(maxReconnectDelaySeconds),
         lowMediaVolumePercent = SettingsSpec.lowMediaVolumePercent.coerce(lowMediaVolumePercent),
+        silenceHintMinutes = SettingsSpec.silenceHintMinutes.coerce(silenceHintMinutes),
     )
 
     public fun toWatchdogConfig(): WatchdogConfig = coerced().run {
@@ -103,7 +107,8 @@ public data class CameraSettings(
     /** F2: empty means the main URL is used in the background as well. */
     val backgroundUrl: String = "",
     val transport: RtspTransport = RtspTransport.TCP,
-    val audioOnlyInBackground: Boolean = true,
+    /** F10b: off by default, because not every camera delivers audio alone. */
+    val audioOnlyInBackground: Boolean = false,
     val noiseGateDbfs: Int? = SettingsSpec.noiseGateDbfs.default,
     val gainDb: Int = SettingsSpec.gainDb.default,
     /** F38: identifier that survives an address change (ONVIF device id), if known. */
