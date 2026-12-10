@@ -1,0 +1,29 @@
+# Test camera for the end-to-end tests (spec section 13). Plays the role of a real camera:
+# H.264 video plus G.711 A-law audio with 8 kHz, protected by user name and password.
+# The credentials below exist only for this test server.
+
+authInternalUsers:
+  - user: tester
+    pass: secret
+    ips: []
+    permissions:
+      - action: read
+        path: cam
+  - user: publisher
+    pass: publish
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: publish
+        path: cam
+
+paths:
+  cam:
+    # Test picture and a 1000 Hz sine. The tests look for exactly this tone (T2).
+    runOnInit: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=640x360:rate=15
+      -f lavfi -i sine=frequency=1000:sample_rate=8000
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30
+      -c:a pcm_alaw -ar 8000 -ac 1
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/cam
+    runOnInitRestart: yes

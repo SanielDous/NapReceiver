@@ -280,6 +280,7 @@ class MonitorService : MediaSessionService() {
     private fun publishState(snapshot: WatchdogSnapshot) {
         val text = stateText(snapshot)
         MonitorMode.watchdogText = text
+        MonitorMode.state = snapshot.state
         MonitorMode.alarm = snapshot.state == WatchdogState.ALARM
         val cause = snapshot.cause?.let(::causeText).orEmpty()
         MonitorMode.causeText = cause
@@ -585,6 +586,7 @@ class MonitorService : MediaSessionService() {
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
         MonitorMode.alarmSounding = false
         MonitorMode.causeText = ""
+        MonitorMode.state = WatchdogState.OFF
         MonitorMode.watchdogText = ""
         MonitorMode.alarm = false
     }

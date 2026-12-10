@@ -1,0 +1,12 @@
+# End-to-end tests
+
+The tests in `app/src/androidTest` run the real app in an Android emulator against a test camera
+(spec section 13).
+
+- `start-camera.sh` starts MediaMTX with ffmpeg in Docker. It serves a test picture and a
+  1000 Hz tone as `rtsp://tester:secret@10.0.2.2:8554/cam` (address as seen from the emulator).
+- `./gradlew :app:connectedFossDebugAndroidTest` runs the tests on a connected emulator.
+- Another camera address can be passed with
+  `-Pandroid.testInstrumentationRunnerArguments.cameraUrl=rtsp://...`.
+
+The pipeline runs both steps in the job `e2e`.
