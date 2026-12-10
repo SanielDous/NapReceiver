@@ -28,7 +28,7 @@
     <string name="field_background_url">Stream-Adresse für den Hintergrund (optional)</string>
     <string name="skip_video_decode_switch">Video im Hintergrund nicht dekodieren (Versuch)</string>
     <string name="silence_hint">Seit %1$d min kein Geräusch von der Kamera</string>
-    <string name="short_silence_hint_switch">Hinweis bei Stille schon nach 2 statt 30 Minuten (Test)</string>
+    <string name="short_silence_hint_switch">Hinweis bei Stille schon nach 2 Minuten (Test, gilt ab dem nächsten Start)</string>
     <string name="verbose_log_switch">Ausführliches Log (RTSP-Nachrichten, jede Ratenmessung)</string>
     <string name="audio_level">Tonpegel: %1$d dBFS</string>
     <string name="channel_alarm">Alarm und Verbindungsmeldungen</string>
