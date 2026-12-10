@@ -23,7 +23,29 @@ Please open an issue before starting larger work.
 
 1. Create a branch and open a pull request against `main`.
 2. `./gradlew :core:test` and the CI checks must pass.
-3. Keep `CHANGELOG.md` up to date for user-visible changes.
+3. Give the pull request a title in the
+   [Conventional Commits](https://www.conventionalcommits.org/) format. Pull
+   requests are squash-merged, so the title becomes the commit on `main`, and
+   the release tooling derives the version number and the changelog from it.
+
+### Pull request titles
+
+`type(optional scope): summary`, for example `feat: add camera search` or
+`fix(watchdog): detect a stalled stream`.
+
+| Type | Use for | Effect on the version |
+|---|---|---|
+| `feat` | A new capability for users | Minor |
+| `fix` | A bug fix for users | Patch |
+| `perf` | A performance improvement | Patch |
+| `docs` | Documentation and specification | None |
+| `test` | Tests only | None |
+| `ci`, `build` | Pipeline, build scripts, dependencies | None |
+| `refactor` | Code change without a change in behaviour | None |
+| `chore` | Anything else | None |
+| `revert` | Reverting an earlier change | Depends |
+
+A `!` after the type (`feat!: ...`) marks a breaking change.
 
 ## Licence of contributions
 

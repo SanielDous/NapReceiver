@@ -367,6 +367,21 @@ Die Punkte dieses Abschnitts sind keine Rechtsberatung und sollten vor einer Ver
 - Ob ein Impressum nötig ist. Ein Impressum enthält in der Regel eine ladungsfähige Postanschrift, die dann öffentlich im Netz steht. Das ist bei der Entscheidung für Play Store und Bezahlmodell zu bedenken.
 - Ob der Name NapReceiver im Play Store und auf F-Droid frei ist. Eine kurze Websuche fand keinen Treffer, die Stores selbst wurden nicht durchsucht.
 
+### 12.7 Releases und Store-Eintrag aus der Pipeline
+
+Entscheidung vom 10.12.2026 (Issue #33).
+
+- **R1 Versionen:** Releases entstehen mit semantic-release. Die Version und der Changelog ergeben sich aus den Commits auf `main`.
+- **R2 Titel der Pull-Requests:** Pull-Requests werden per Squash gemergt, ihr Titel wird zur Commit-Nachricht. Er folgt dem Format „Conventional Commits" (`feat: ...`, `fix: ...`, `docs: ...`). Die Pipeline prüft das ab sofort.
+- **R3 Versionsnummer für Android:** Der `versionCode` wird aus der Version berechnet, zum Beispiel 1.4.2 → 10402.
+- **R4 Release-Workflow:** Bei einem Merge auf `main` baut die Pipeline die signierte APK und das App Bundle und hängt beides an das GitHub-Release. Sie lädt nichts in den Play Store. Entsteht mit Meilenstein 5.
+- **R5 Ablage des Store-Eintrags:** Titel, Beschreibungen, „Was ist neu" und Bilder liegen im Repository unter `fastlane/metadata/android/<Sprache>/`. F-Droid liest dieselben Ordner. Die Ordner dürfen vor den Workflows entstehen.
+- **R6 Version im Play Store:** Ein eigener Workflow lädt das Bundle eines gewählten Releases in eine gewählte Spur. Er läuft nur, wenn er von Hand ausgelöst wird.
+- **R7 Store-Eintrag abgleichen:** Ein zweiter Workflow überträgt Texte und Bilder, ohne ein Paket hochzuladen. Auch er läuft nur von Hand.
+- **R8 Prüflauf und Hinweis auf Änderungen:** Jeder Pull-Request, der den Store-Eintrag berührt, wird geprüft (Längen der Texte, Größen der Bilder), ohne etwas hochzuladen. Weicht der Stand im Repository vom veröffentlichten Store-Eintrag ab, macht die Pipeline das sichtbar, damit der Abgleich nicht vergessen wird. Die Form des Hinweises ist in Issue #33 offen.
+- **R9 Zeitpunkt:** R6 bis R8 entstehen, wenn das Play-Konto geklärt ist (G1). Schlüssel für Signatur und Dienstkonto liegen nur als Secrets in GitHub.
+- **R10 Nicht automatisierbar:** App anlegen, Einstufung der Inhalte, Zielgruppe, Erklärungen zu Foreground-Service und Berechtigungen, Preis und Länder bleiben Handarbeit in der Play Console.
+
 ### 12.4 Folgen für die Meilensteine
 
 - Der Prototyp (Meilenstein 1) bleibt klein und dient nur den Fragen aus Abschnitt 8.
