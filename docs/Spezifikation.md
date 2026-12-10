@@ -67,6 +67,7 @@ Der dritte Punkt ist der Grund, die App selbst zu bauen. Er hat bei allen Abwäg
 - **F9** Der Ton läuft weiter, solange die Überwachung eingeschaltet ist.
 - **F10** Die App fordert im Hintergrund nur die Audiospur an (RTSP-SETUP nur für Audio), damit die Kamera kein Video sendet. Rückfall, falls das nicht geht: Video wird empfangen, aber nicht dekodiert.
 - **F10a Ergebnis des Gerätetests (Tapo C110, 08.12.2026):** Die Kamera bestätigt ein SETUP nur für die Audiospur, sendet danach aber keine Daten. Ein nachträgliches Ab- oder Zuschalten einer Spur in der laufenden Sitzung lehnt sie mit „400 Bad Request" ab. Reines Audio direkt von dieser Kamera ist damit nicht möglich. Es gilt der Rückfall: Im Hintergrund bleiben beide Spuren angefordert, das Video wird nicht angezeigt. Um Daten und Akku zu sparen, wechselt die App im Hintergrund auf die Hintergrund-URL (F2, bei der Tapo `stream2`). Sind beide Adressen gleich, bleibt die Verbindung beim Moduswechsel unverändert und der Ton läuft ohne Lücke weiter. Ein reiner Audio-Stream bleibt über go2rtc möglich.
+- **F10b Voreinstellung und Kameratest (Entscheidung vom 10.12.2026, Issue #9):** Weil nicht jede Kamera reines Audio liefert, ist die Anforderung nur der Audiospur in der Voreinstellung aus. Beim Einschalten prüft die App mit einem kurzen Test, ob die ausgewählte Kamera dabei Ton sendet, und schaltet die Einstellung nur dann ein. Umsetzung in Issue #27.
 - **F11** Eine dauerhafte Benachrichtigung zeigt Status, Tonpegel und die Aktionen „Stumm" und „Beenden".
 - **F12** Die Überwachung endet nur durch eine bewusste Aktion des Nutzers, nicht durch Wischen der App aus der Übersicht.
 
@@ -500,7 +501,7 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 | Alarmton schwillt an | Über 5 s | Aus, 5 bis 30 s |
 | Wiederholung nach Bestätigen | 5 min | 1 bis 30 min |
 | Längste Wartezeit zwischen Verbindungsversuchen | 10 s | 5 bis 60 s |
-| Im Hintergrund nur Audio anfordern | An | An, Aus |
+| Im Hintergrund nur Audio anfordern | Aus | An, Aus. Lässt sich erst einschalten, wenn eine Kamera ausgewählt ist und ein kurzer Test gezeigt hat, dass sie bei reiner Audio-Anforderung wirklich Ton sendet (F10b). |
 | Eigene URL für den Hintergrund | Leer (Haupt-URL) | Beliebige RTSP-URL |
 | Transport | TCP | TCP, UDP |
 | Warnung bei leiser Medienlautstärke | Unter 30 % | Aus, 10 bis 50 % |
