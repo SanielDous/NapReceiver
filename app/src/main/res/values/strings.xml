@@ -53,4 +53,6 @@
     <string name="alarm_hint">The app keeps trying to reconnect. If the connection stays away, the alarm returns after 5 minutes.</string>
     <string name="action_open_app">Open app</string>
     <string name="action_dismiss">OK</string>
+    <string name="card_interrupted">Interrupted</string>
+    <string name="card_alarm">Alarm</string>
 </resources>

@@ -5,7 +5,12 @@ import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -44,7 +52,7 @@ class AlarmActivity : ComponentActivity() {
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         setContent {
-            var cause by remember { mutableStateOf(MonitorMode.watchdogText) }
+            var cause by remember { mutableStateOf(MonitorMode.causeText) }
             var seconds by remember { mutableLongStateOf(0L) }
             LaunchedEffect(Unit) {
                 while (true) {
@@ -52,7 +60,7 @@ class AlarmActivity : ComponentActivity() {
                         finish()
                         break
                     }
-                    cause = MonitorMode.watchdogText
+                    cause = MonitorMode.causeText
                     seconds = (SystemClock.elapsedRealtime() - MonitorMode.outageSinceMs) / 1000
                     delay(250)
                 }
@@ -64,10 +72,24 @@ class AlarmActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
+                        // The app icon and name first, so that it is clear at once who is ringing.
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_launcher_foreground),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(CircleShape)
+                                    .background(colorResource(R.color.launcher_background)),
+                            )
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                        }
                         Text(
                             text = stringResource(R.string.alarm_title),
                             style = MaterialTheme.typography.headlineLarge,
