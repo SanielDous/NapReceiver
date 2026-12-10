@@ -149,9 +149,9 @@ Ziel: Eine Kamera wird ohne Kenntnis ihrer Adresse gefunden. Der Nutzer wählt s
 - **N2 Akku:** Im Hintergrund höchstens 3 % Akku pro Stunde als Richtwert. Der Wert wird im Prototyp gemessen und dann festgelegt.
 - **N3 Verzögerung:** Ton höchstens 2 Sekunden hinter der Wirklichkeit.
 - **N4 Datenschutz:** Keine Verbindung ins Internet, keine Analyse-Bibliotheken, keine Absturzberichte an Dritte. Diagnose nur über ein lokales Log, das der Nutzer selbst exportiert.
-- **N5 Berechtigungen:** Nur `INTERNET` (für das lokale Netz), `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, `USE_FULL_SCREEN_INTENT`, `ACCESS_LOCAL_NETWORK` (ab Android 17, Laufzeitberechtigung), `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (für die Kamerasuche), `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+- **N5 Berechtigungen:** Nur `INTERNET` (für das lokale Netz), `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, `VIBRATE`, `USE_FULL_SCREEN_INTENT`, `ACCESS_LOCAL_NETWORK` (ab Android 17, Laufzeitberechtigung), `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (für die Kamerasuche), `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
 - **N5a Zugriff auf das lokale Netz:** Ab Ziel-API 37 ist der Zugriff auf Adressen im lokalen Netz ohne die Laufzeitberechtigung `ACCESS_LOCAL_NETWORK` gesperrt. Die App fragt sie im Erststart ab, erklärt vorher den Grund und prüft sie vor jedem Start der Überwachung. Wird sie verweigert oder später entzogen, zeigt die App eine klare Meldung mit dem Weg in die Einstellung und meldet keinen Kameraausfall. Auf älteren Android-Versionen entfällt die Abfrage.
-- **N6 Wachhalten:** Der Player hält WLAN und CPU wach (`WAKE_MODE_NETWORK`), solange die Überwachung läuft.
+- **N6 Wachhalten:** Der Player hält WLAN und CPU wach (`WAKE_MODE_NETWORK`), solange er spielt. Das reicht nicht: Bei einem Ausfall steht der Player, das Handy schläft bei ausgeschaltetem Bildschirm ein, und Watchdog und Verbindungsversuche laufen verspätet (Gerätetest, Abschnitt 8.1). Der Service hält deshalb zusätzlich eine eigene Wachsperre (`PARTIAL_WAKE_LOCK`) vom Start bis zum Ende der Überwachung.
 
 ## 7. Bekannte Grenzen
 
@@ -173,6 +173,32 @@ Ziel: Eine Kamera wird ohne Kenntnis ihrer Adresse gefunden. Der Nutzer wählt s
 | P9 | Macht Media3 den Datenfluss der RTSP-Verbindung so zugänglich, dass der Watchdog ihn auswerten kann? | Im Prototyp prüfen, sonst eigene Zählung in der Transportschicht |
 | P10 | Wie reagiert die Tapo auf eine überzählige Verbindung? | Drei VLC-Fenster gleichzeitig öffnen, dann die App verbinden. Fehlerbild notieren. |
 | P8 | Antwortet die Tapo C110 auf WS-Discovery und liefert sie per ONVIF die Stream-Adressen? | Test im Heimnetz, ONVIF-Port der Tapo ist vermutlich 2020 |
+
+### 8.1 Ergebnisse der Gerätetests
+
+Getestet vom 08. bis 10.12.2026 mit einer Tapo C110 und einem Pixel 10 (Android 17). Die Logs stehen in den Issues #9 und #16. Alle Werte sind Einzelmessungen auf einem Gerät.
+
+| Nr. | Ergebnis |
+|---|---|
+| P1 | Media3 fordert auf Wunsch nur die Audiospur an. Die Tapo bestätigt das, sendet dann aber nichts (F10a). Im Hintergrund bleiben deshalb beide Spuren angefordert. |
+| P2 | Der Wechsel zwischen Haupt- und Hintergrund-Stream dauert 0,6 bis 0,7 Sekunden. Ohne eigene Hintergrund-Adresse gibt es keine Lücke. |
+| P3 | PCMA mit 8 kHz spielt sauber. Ein Lauf über 58 Minuten bei gesperrtem Bildschirm hatte einen Aussetzer und keinen Abbruch. Der Hörtest über mehrere Stunden steht aus. |
+| P4 | Ausstecken der Kamera und Abschalten des WLAN werden nach rund 5 Sekunden erkannt, der Alarm kommt nach der Schonfrist. Kein Fehlalarm in den Tests. Der Neustart des Routers steht aus. |
+| P6 | Mit Hintergrund-Stream (rund 110 kbit/s) sank der Akku in 58 Minuten von 77 % auf 73 %. Die Vergleichsmessung mit dem Haupt-Stream steht aus. |
+| P9 | Eine eigene Zählung in der Transportschicht ist nicht nötig. Der Datenfluss kommt aus dem Verkehrszähler der App (`TrafficStats`), der Audiofortschritt aus einem Abgriff vor dem Lautsprecher (`TeeAudioProcessor`). |
+
+Offen sind P5, P7, P8 und P10.
+
+Weitere Befunde:
+
+- **Neuaufbau:** Ein Neuaufbau muss die Position zurücksetzen. Sonst fordert der Player die alte Position an und wartet entsprechend lang auf das Bild (11 Sekunden statt 1,1).
+- **Wechsel in den Hintergrund:** Jedes Sperren und Entsperren löste einen Wechsel aus, in einem Test fünfmal in 20 Sekunden. Der Wechsel auf den Hintergrund-Stream wartet deshalb 10 Sekunden; zurück geht es sofort.
+- **Wachsperre:** Bei ausgeschaltetem Bildschirm kamen Verbindungsversuche, die alle 10 Sekunden laufen sollten, nach 28 bis 113 Sekunden. Mit eigener Wachsperre laufen sie gleichmäßig (N6).
+- **Vollbild-Alarm:** Android 17 erlaubt ihn der seitlich installierten App. Er erscheint über dem Sperrbildschirm und schaltet das Display ein. Bei entsperrtem Handy zeigt Android stattdessen eine Meldung am oberen Rand. Für den Play Store bleibt G3 offen.
+- **Alarmton:** Er ist über den Wecker-Kanal auch bei Medienlautstärke null hörbar.
+- **Medienkarte:** Die Mediensteuerung von Android zeigt, was die Wiedergabe-Sitzung meldet. Die Sitzung meldet deshalb den Zustand des Watchdogs als Titel und bietet weder Wiedergabe noch Pause an, damit niemand die Überwachung vom Sperrbildschirm aus versehentlich stumm schaltet. Beim Alarm bietet sie einen Knopf zum Bestätigen.
+- **Privatmodus der Tapo:** Er ist am Datenstrom nicht zu erkennen. Die Verbindung läuft normal weiter, und die Kamera sendet denselben festen Tonwert wie in jeder ruhigen Phase des Normalbetriebs, weil sie leise Geräusche selbst abschneidet. Die Folge ist in Issue #16 offen.
+- **Fehlerbilder:** Falsche Zugangsdaten melden sich als `DESCRIBE 401`, eine ausgeschaltete Kamera als „Host unreachable".
 
 ## 9. Abnahmetests
 
