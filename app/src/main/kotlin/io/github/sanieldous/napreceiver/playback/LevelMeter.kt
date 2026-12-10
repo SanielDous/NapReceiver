@@ -53,8 +53,17 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
     var probeDbfs: Double = AudioLevel.SILENCE_DBFS
         private set
 
+    /**
+     * True while the level of the current format can be measured. Other formats are counted as
+     * audio progress only, and nothing can be said about silence.
+     */
+    val measurable: Boolean
+        get() = encoding == C.ENCODING_PCM_16BIT
+
+    @Volatile
     private var encoding = C.ENCODING_INVALID
     private var samplesPerSecond = 0
+    private var loudest = Double.NEGATIVE_INFINITY
     private var samples = ShortArray(0)
 
     private val lock = Any()
@@ -100,9 +109,20 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
             if (low < lowest) lowest = low
             if (high > highest) highest = high
             sum += level
+            if (level > loudest) loudest = level
             if (level < min) min = level
             if (level > max) max = level
         }
+    }
+
+    /**
+     * F29a: loudest level since the previous call, `null` if nothing was measured. It has its own
+     * period, independent of [takeSummary].
+     */
+    fun takeLoudestDbfs(): Double? = synchronized(lock) {
+        val result = loudest.takeIf { it != Double.NEGATIVE_INFINITY }
+        loudest = Double.NEGATIVE_INFINITY
+        result
     }
 
     /** Returns the statistics since the last call and starts a new period. */

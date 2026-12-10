@@ -52,7 +52,9 @@ import com.google.common.util.concurrent.ListenableFuture
 import io.github.sanieldous.napreceiver.AlarmActivity
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
 import io.github.sanieldous.napreceiver.core.watchdog.Watchdog
@@ -60,6 +62,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEffect
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogSnapshot
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * The monitoring service (spec section 4, decision 4).
@@ -172,10 +175,40 @@ class MonitorService : MediaSessionService() {
             }
             tickBuffers = buffers
             feed(WatchdogEvent.Tick)
+            updateSilenceHint()
             reconnectIfStuck()
             if (monitoring) handler.postDelayed(this, TICK_MS)
         }
     }
+
+    private var silenceHint = SilenceHint(after = null)
+    private var silenceMinutesShown = 0
+
+    /**
+     * F29a: a quiet hint, never an alarm. The text only changes once a minute, so the
+     * notification is not rewritten every second.
+     */
+    private fun updateSilenceHint() {
+        if (!monitoring) return
+        val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
+        val loudest = levelMeter.takeLoudestDbfs()
+        // Without a measurable level nothing can be said about silence.
+        val measurable = levelMeter.measurable
+        if (!measurable) silenceHint.reset()
+        val due = measurable && silenceHint.update(clock(), connected, loudest)
+        val minutes = if (due) silenceHint.silentFor.inWholeMinutes.toInt() else 0
+        if (minutes == silenceMinutesShown) return
+        // The log gets the beginning and the end only, not every minute.
+        if (silenceMinutesShown == 0) DiagnosticLog.add(LOG_TAG, "silence hint: no sound for $minutes min")
+        if (minutes == 0) DiagnosticLog.add(LOG_TAG, "silence hint ended")
+        silenceMinutesShown = minutes
+        MonitorMode.silenceText = if (due) getString(R.string.silence_hint, minutes) else ""
+        showState(watchdog.snapshot, MonitorMode.watchdogText)
+    }
+
+    /** The hint belongs to a working connection; during an outage only the outage is shown. */
+    private fun silenceHintFor(snapshot: WatchdogSnapshot): String =
+        if (snapshot.state == WatchdogState.CONNECTED) MonitorMode.silenceText else ""
 
     private val reconnect = Runnable {
         reconnectPending = false
@@ -325,9 +358,17 @@ class MonitorService : MediaSessionService() {
         MonitorMode.watchdogText = text
         MonitorMode.state = snapshot.state
         MonitorMode.alarm = snapshot.state == WatchdogState.ALARM
-        val cause = snapshot.cause?.let(::causeText).orEmpty()
-        MonitorMode.causeText = cause
-        // The media card has little room: short state as title, the cause below it.
+        MonitorMode.causeText = snapshot.cause?.let(::causeText).orEmpty()
+        // A hint that is still set belongs to the state before this one.
+        if (snapshot.state != WatchdogState.CONNECTED) MonitorMode.silenceText = ""
+        showState(snapshot, text)
+    }
+
+    /** Writes the state into the media card and into the notification. */
+    private fun showState(snapshot: WatchdogSnapshot, text: String) {
+        val cause = MonitorMode.causeText
+        val hint = silenceHintFor(snapshot)
+        // The media card has little room: short state as title, the cause or the hint below it.
         val title = when (snapshot.state) {
             WatchdogState.OFF -> getString(R.string.app_name)
             WatchdogState.CONNECTING -> getString(R.string.watchdog_connecting)
@@ -335,9 +376,10 @@ class MonitorService : MediaSessionService() {
             WatchdogState.INTERRUPTED -> getString(R.string.card_interrupted)
             WatchdogState.ALARM -> getString(R.string.card_alarm)
         }
-        sessionPlayer.show(title, cause.ifEmpty { getString(R.string.app_name) })
+        sessionPlayer.show(title, cause.ifEmpty { hint.ifEmpty { getString(R.string.app_name) } })
         if (monitoring) {
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, buildNotification(if (hint.isEmpty()) text else "$text · $hint"))
         }
     }
 
@@ -616,6 +658,12 @@ class MonitorService : MediaSessionService() {
         minuteRates.clear()
         levelMeter.takeSummary()
         lastVideoFrames = 0
+        silenceHint = SilenceHint(
+            after = if (MonitorMode.shortSilenceHint) SHORT_SILENCE_HINT else AppSettings().silenceHintAfter,
+        )
+        silenceMinutesShown = 0
+        MonitorMode.silenceText = ""
+        levelMeter.takeLoudestDbfs()
         DiagnosticLog.add(
             LOG_TAG,
             "start monitoring, own background stream=${background.isNotBlank()}, " +
@@ -660,6 +708,7 @@ class MonitorService : MediaSessionService() {
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
         MonitorMode.alarmSounding = false
         MonitorMode.causeText = ""
+        MonitorMode.silenceText = ""
         MonitorMode.state = WatchdogState.OFF
         MonitorMode.watchdogText = ""
         MonitorMode.alarm = false
@@ -827,6 +876,8 @@ class MonitorService : MediaSessionService() {
             .setContentTitle(getString(R.string.notification_monitoring_title))
             .setContentText(text)
             .setContentIntent(open)
+            // Updates never make a sound, whatever the user sets for the channel.
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
@@ -850,6 +901,7 @@ class MonitorService : MediaSessionService() {
         private const val LOG_TAG = "Monitor"
         private const val LOG_WATCHDOG = "Watchdog"
         private const val MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY = 50
+        private val SHORT_SILENCE_HINT = 2.minutes
         private const val TICK_MS = 1_000L
         private const val ATTEMPT_TIMEOUT_MS = 5_000L
         private const val RECOVERING_MS = 2_000L
