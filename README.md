@@ -19,6 +19,13 @@ NapReceiver is **not a medical device** and does not replace supervision.
 RTSP inside a home network is transmitted unencrypted. Android may stop any app
 without warning; the app cannot report its own death.
 
+## Cameras
+
+NapReceiver needs a camera with a local RTSP stream that carries sound.
+
+- [Setting up a camera](docs/camera-setup.md): prepare any camera so that it works and stays private.
+- [Cameras](docs/cameras.md): which models were tested, which should work and which do not.
+
 ## Building
 
 Requirements: JDK 17 or newer and the Android SDK (platform 37).
@@ -41,7 +48,8 @@ Build variants:
 |---|---|
 | `core/` | Android-free logic: watchdog state machine, reconnect policy, settings defaults, audio level |
 | `app/` | Android app: service, player, user interface |
-| `docs/` | Specification (German) |
+| `docs/` | Specification (German), camera setup guide and camera list |
+| `e2e/` | Test camera for the end-to-end tests |
 
 ## Licence
 
