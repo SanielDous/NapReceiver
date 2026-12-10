@@ -52,6 +52,14 @@ object MonitorMode {
     @Volatile
     var skipVideoDecodeInBackground: Boolean = false
 
+    /** F29a: hint that the camera has been silent for a long time, empty if there is none. */
+    @Volatile
+    var silenceText: String = ""
+
+    /** Prototype only: the silence hint comes after two minutes instead of the setting. */
+    @Volatile
+    var shortSilenceHint: Boolean = false
+
     fun set(foreground: Boolean) {
         if (this.foreground == foreground) return
         this.foreground = foreground

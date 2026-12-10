@@ -259,8 +259,10 @@ private fun WatchdogStatus() {
     var text by remember { mutableStateOf("") }
     var alarm by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
+    var silence by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         while (true) {
+            silence = MonitorMode.silenceText
             text = MonitorMode.watchdogText
             alarm = MonitorMode.alarm
             notice = MonitorMode.notice
@@ -272,6 +274,10 @@ private fun WatchdogStatus() {
             text = stringResource(R.string.watchdog_line, text),
             color = if (alarm) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
+    }
+    // F29a: a quiet hint in the normal text colour, not a warning.
+    if (silence.isNotEmpty()) {
+        Text(text = silence)
     }
     if (alarm) {
         Button(onClick = { context.startService(MonitorService.acknowledgeIntent(context)) }) {
@@ -344,6 +350,17 @@ private fun DiagnosticSection() {
             },
         )
         Text(stringResource(R.string.verbose_log_switch), modifier = Modifier.padding(start = 12.dp))
+    }
+    var shortHint by remember { mutableStateOf(MonitorMode.shortSilenceHint) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Switch(
+            checked = shortHint,
+            onCheckedChange = {
+                shortHint = it
+                MonitorMode.shortSilenceHint = it
+            },
+        )
+        Text(stringResource(R.string.short_silence_hint_switch), modifier = Modifier.padding(start = 12.dp))
     }
     var skipVideo by remember { mutableStateOf(MonitorMode.skipVideoDecodeInBackground) }
     Row(verticalAlignment = Alignment.CenterVertically) {

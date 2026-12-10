@@ -29,6 +29,8 @@
     <string name="action_clear_log">Clear log</string>
     <string name="field_background_url">Background stream address (optional)</string>
     <string name="skip_video_decode_switch">Do not decode video in the background (experiment)</string>
+    <string name="silence_hint">No sound from the camera for %1$d min</string>
+    <string name="short_silence_hint_switch">Silence hint after 2 minutes instead of 30 (test)</string>
     <string name="verbose_log_switch">Verbose log (RTSP messages, every rate sample)</string>
     <string name="audio_level">Audio level: %1$d dBFS</string>
     <string name="channel_alarm">Alarm and connection notices</string>
