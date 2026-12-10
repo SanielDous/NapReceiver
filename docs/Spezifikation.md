@@ -393,6 +393,7 @@ Entscheidung vom 10.12.2026 (Issue #33).
 - Ab Meilenstein 2 gelten O3, O5, O10 und O14, damit später nichts umgebaut werden muss.
 - Die Ende-zu-Ende-Tests aus Abschnitt 13 entstehen zusammen mit dem Watchdog in Meilenstein 2, nicht danach.
 - Neuer Meilenstein 5 vor „Später": Erststart-Führung, Hersteller-Hinweise, zweite Kamera-Vorlage, Tests mit fremden Geräten, Veröffentlichung auf GitHub und F-Droid.
+- Vor dem ersten Release im Play Store prüfen drei getrennte UX-Reviews die App, das Repository und die Projektseite (Issue #43). Befunde, die den Einstieg oder den Alarm betreffen, werden vor dem Release behoben.
 
 ## 13. Ende-zu-Ende-Tests in der Pipeline
 
