@@ -51,4 +51,6 @@
     <string name="alarm_hint">Die App versucht weiter, die Verbindung herzustellen. Bleibt sie weg, kommt der Alarm nach 5 Minuten wieder.</string>
     <string name="action_open_app">App öffnen</string>
     <string name="action_dismiss">OK</string>
+    <string name="card_interrupted">Unterbrochen</string>
+    <string name="card_alarm">Alarm</string>
 </resources>

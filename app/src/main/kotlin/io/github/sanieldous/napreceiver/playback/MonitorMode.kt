@@ -19,6 +19,10 @@ object MonitorMode {
     @Volatile
     var watchdogText: String = ""
 
+    /** Cause of the current outage as text, empty while the stream is healthy. */
+    @Volatile
+    var causeText: String = ""
+
     /** True while the watchdog is in the alarm state, sounding or acknowledged. */
     @Volatile
     var alarm: Boolean = false

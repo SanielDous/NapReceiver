@@ -281,7 +281,17 @@ class MonitorService : MediaSessionService() {
         val text = stateText(snapshot)
         MonitorMode.watchdogText = text
         MonitorMode.alarm = snapshot.state == WatchdogState.ALARM
-        sessionPlayer.show(text.ifEmpty { getString(R.string.app_name) }, getString(R.string.app_name))
+        val cause = snapshot.cause?.let(::causeText).orEmpty()
+        MonitorMode.causeText = cause
+        // The media card has little room: short state as title, the cause below it.
+        val title = when (snapshot.state) {
+            WatchdogState.OFF -> getString(R.string.app_name)
+            WatchdogState.CONNECTING -> getString(R.string.watchdog_connecting)
+            WatchdogState.CONNECTED -> getString(R.string.watchdog_connected)
+            WatchdogState.INTERRUPTED -> getString(R.string.card_interrupted)
+            WatchdogState.ALARM -> getString(R.string.card_alarm)
+        }
+        sessionPlayer.show(title, cause.ifEmpty { getString(R.string.app_name) })
         if (monitoring) {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
         }
@@ -574,6 +584,7 @@ class MonitorService : MediaSessionService() {
         if (wakeLock.isHeld) wakeLock.release()
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
         MonitorMode.alarmSounding = false
+        MonitorMode.causeText = ""
         MonitorMode.watchdogText = ""
         MonitorMode.alarm = false
     }
