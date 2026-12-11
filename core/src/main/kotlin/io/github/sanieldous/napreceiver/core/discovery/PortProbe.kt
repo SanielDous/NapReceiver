@@ -24,9 +24,18 @@ public object PortProbe {
         return (1 until size - 1).map { network + it }.filter { it != own }.map(::toText)
     }
 
+    /** Whether [address] is one of the addresses [hosts] would ask. */
+    public fun inOwnNetwork(ownAddress: String, prefixLength: Int, address: String): Boolean {
+        val own = toInt(ownAddress) ?: return false
+        val other = toInt(address) ?: return false
+        val prefix = prefixLength.coerceIn(MIN_PREFIX, 32)
+        val mask = if (prefix == 32) -1 else ((1 shl (32 - prefix)) - 1).inv()
+        return other != own && (own and mask) == (other and mask)
+    }
+
     /** The harmless question every RTSP server answers, also one that wants a sign-in for more. */
     public fun optionsRequest(host: String, port: Int): String =
-        "OPTIONS rtsp://$host:$port/ RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: NapReceiver\r\n\r\n"
+        "OPTIONS rtsp://$host:$port/ RTSP/1.0\r\nCSeq: 1\r\n\r\n"
 
     /** Whether the first line of an answer comes from an RTSP server. "Not allowed" counts too. */
     public fun isRtspAnswer(firstLine: String): Boolean = firstLine.startsWith("RTSP/1.")

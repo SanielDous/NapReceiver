@@ -305,7 +305,6 @@ class CameraSetupUiTest {
         compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
     }
 
-    /** The code that really reads the phone runs without failing and answers with sensible values. */
     /** F35, F39: the search finds the test camera by its RTSP port and fills in its address. */
     @Test
     fun theSearchFindsTheTestCamera() {
@@ -327,8 +326,18 @@ class CameraSetupUiTest {
 
         waitForTag("camera_search_picked")
         compose.onNodeWithTag("camera_main_url").assertTextContains("rtsp://10.0.2.2:8554/")
+
+        // A typed path survives a second pick.
+        compose.onNodeWithTag("camera_main_url").performTextReplacement("rtsp://10.0.2.9:8554/cam")
+        compose.onNodeWithTag("camera_search_start").performScrollTo().performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("camera_search_result_10.0.2.2").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("camera_search_result_10.0.2.2").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_main_url").assertTextContains("rtsp://10.0.2.2:8554/cam")
     }
 
+    /** The code that really reads the phone runs without failing and answers with sensible values. */
     @Test
     fun thePhoneIsReadWithoutTheTestValues() {
         DeviceChecks.fixedForTests = null

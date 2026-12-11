@@ -4,7 +4,7 @@ package io.github.sanieldous.napreceiver.core.discovery
 public data class OnvifDevice(
     /** Survives a change of address (F38), for example `urn:uuid:…`. Empty if the device sent none. */
     val deviceId: String,
-    /** IPv4 address or host name taken from the first usable service address. */
+    /** The address the answer came from. */
     val host: String,
     /** Addresses of the ONVIF device service, as the device announced them. */
     val serviceAddresses: List<String>,
@@ -44,47 +44,44 @@ public object WsDiscovery {
             """</e:Envelope>"""
 
     /**
-     * Reads one answer. Returns null if it is no answer to a search or names no address the app
-     * can use. [sender] is the address the packet came from; it is used when the device announces
-     * only addresses that are no IPv4 address or host name.
+     * Reads one answer. Returns null if it is no answer to a search. [sender] is the address the
+     * packet came from and becomes the address of the device: what a device says about its own
+     * address is not believed, or any device in the network could send the user and the password
+     * of the camera somewhere else.
      */
-    public fun parseAnswer(answer: String, sender: String = ""): OnvifDevice? {
-        if (answer.length > MAX_ANSWER_CHARS || !answer.contains("ProbeMatch")) return null
-        val addresses = element(answer, "XAddrs").split(WHITESPACE).filter { it.startsWith("http://") || it.startsWith("https://") }
-        val host = addresses.firstNotNullOfOrNull(::hostOf) ?: sender.takeIf { it.isNotEmpty() && addresses.isNotEmpty() }
-        if (host == null) return null
-        val scopes = element(answer, "Scopes").split(WHITESPACE)
-        // The first Address of a match is the endpoint reference of the device.
-        val match = answer.substring(answer.indexOf("ProbeMatch"))
+    public fun parseAnswer(answer: String, sender: String): OnvifDevice? {
+        if (sender.isEmpty() || answer.length > MAX_ANSWER_CHARS) return null
+        // The header of every answer names "ProbeMatches" too; the device starts at the element.
+        val start = MATCH.find(answer)?.range?.first ?: return null
+        val match = answer.substring(start)
+        val addresses = element(match, XADDRS).split(WHITESPACE).filter { it.startsWith("http://") || it.startsWith("https://") }
+        if (addresses.isEmpty()) return null
+        val scopes = element(match, SCOPES).split(WHITESPACE)
         return OnvifDevice(
-            deviceId = element(match, "Address").trim(),
-            host = host,
+            // The first Address of a match is the endpoint reference of the device.
+            deviceId = element(match, ADDRESS).trim().take(MAX_ID_CHARS),
+            host = sender,
             serviceAddresses = addresses,
             name = scope(scopes, "name"),
             model = scope(scopes, "hardware"),
         )
     }
 
-    private fun element(text: String, name: String): String =
-        Regex("<(?:[A-Za-z0-9_.-]+:)?$name(?:\\s[^>]*)?>([^<]*)</").find(text)?.groupValues?.get(1)?.let(::unescape).orEmpty()
+    private fun element(text: String, pattern: Regex): String =
+        pattern.find(text)?.groupValues?.get(1)?.let(::unescape).orEmpty()
+
+    private fun elementPattern(name: String) = Regex("<(?:[A-Za-z0-9_.-]+:)?$name(?:\\s[^>]*)?>([^<]*)</")
 
     private fun scope(scopes: List<String>, kind: String): String {
         val prefix = "onvif://www.onvif.org/$kind/"
         return scopes.firstOrNull { it.startsWith(prefix, ignoreCase = true) }
             ?.substring(prefix.length)
             ?.let(::percentDecoded)
-            ?.filter { it >= ' ' }
+            // Nothing invisible and nothing that turns the direction of the text around.
+            ?.filter { it >= ' ' && it.category != CharCategory.FORMAT && it.category != CharCategory.CONTROL }
             ?.trim()
             ?.take(MAX_NAME_CHARS)
             .orEmpty()
-    }
-
-    /** Host of an `http://host:port/path` address; null for IPv6 literals, which the app does not use. */
-    private fun hostOf(address: String): String? {
-        val rest = address.substringAfter("://")
-        if (rest.startsWith("[")) return null
-        val host = rest.substringBefore('/').substringBefore(':')
-        return host.takeIf { it.isNotEmpty() && it.all { c -> c.isLetterOrDigit() || c == '.' || c == '-' } }
     }
 
     private fun unescape(text: String): String =
@@ -95,7 +92,7 @@ public object WsDiscovery {
         var i = 0
         while (i < text.length) {
             val code = if (text[i] == '%' && i + 2 < text.length) {
-                text.substring(i + 1, i + 3).toIntOrNull(16)
+                text.substring(i + 1, i + 3).takeIf { hex -> hex.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' } }?.toInt(16)
             } else {
                 null
             }
@@ -111,5 +108,10 @@ public object WsDiscovery {
     }
 
     private val WHITESPACE = Regex("\\s+")
+    private val MATCH = Regex("<(?:[A-Za-z0-9_.-]+:)?ProbeMatch[\\s>]")
+    private val XADDRS = elementPattern("XAddrs")
+    private val SCOPES = elementPattern("Scopes")
+    private val ADDRESS = elementPattern("Address")
+    private const val MAX_ID_CHARS = 100
     private const val MAX_NAME_CHARS = 60
 }

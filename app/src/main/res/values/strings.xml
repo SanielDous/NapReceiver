@@ -191,7 +191,7 @@
     <string name="permission_intro_title">Before you begin</string>
     <string name="permission_intro_text">Android will ask for permission next. This is what the app uses it for:</string>
     <string name="permission_intro_network_title">Devices in the local network</string>
-    <string name="permission_intro_network_text">The camera is a device in your home network. Without this access the app cannot reach it and monitoring cannot start. The app connects only to the camera address you enter and sends nothing to anyone else.</string>
+    <string name="permission_intro_network_text">The camera is a device in your home network. Without this access the app cannot reach it and monitoring cannot start. The app connects to the camera address you enter. Only when you tap \"Search for cameras\" does it ask the devices in your home network whether they are a camera. Nothing goes to the internet.</string>
     <string name="permission_intro_notifications_title">Notifications</string>
     <string name="permission_intro_notifications_text">The alarm for a lost connection shows as a notification, and so does the note that monitoring runs. Without them the alarm still sounds, but the alarm screen does not open and the screen stays dark.</string>
     <string name="action_search_cameras">Search for cameras in the network</string>
@@ -199,10 +199,12 @@
     <string name="action_close">Close</string>
     <string name="camera_search_title">Cameras in your network</string>
     <string name="camera_search_running">Searching, at most ten seconds…</string>
-    <string name="camera_search_nothing">No camera found. Some cameras only answer after RTSP or ONVIF has been switched on in the app of the manufacturer. You can also enter the address by hand.</string>
+    <string name="camera_search_nothing">No camera found. Some cameras only answer after RTSP or ONVIF has been switched on in the app of the manufacturer. A guest Wi-Fi that keeps devices apart hides them too. You can also enter the address by hand.</string>
     <string name="camera_search_no_wifi">The phone is not in a Wi-Fi network. The search only looks in the Wi-Fi network the phone is in.</string>
     <string name="camera_search_unnamed">Camera without a name</string>
     <string name="camera_search_no_port">Answered the search, but not on a usual stream port.</string>
-    <string name="camera_search_pick">Tap a camera to take over its address.</string>
+    <string name="camera_search_pick">Tap a camera to use its address.</string>
     <string name="camera_search_picked">The address of the camera is filled in. Add the path of the stream behind the last slash, for example stream1 for Tapo cameras, and the user name and password.</string>
+    <string name="camera_search_moved">The address now points to the camera you picked. The path of the stream was kept.</string>
+    <string name="camera_search_background_check">The address of the background stream was not changed and points somewhere else. Check that it belongs to this camera.</string>
 </resources>

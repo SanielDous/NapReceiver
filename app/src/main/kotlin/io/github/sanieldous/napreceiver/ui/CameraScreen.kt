@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.discovery.SearchState
 import kotlinx.coroutines.flow.Flow
 import io.github.sanieldous.napreceiver.core.camera.Camera
@@ -80,7 +81,8 @@ fun CameraScreen(
     var problems by remember { mutableStateOf(emptySet<CameraProblem>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
-    var pickedNote by remember { mutableStateOf(false) }
+    var pickedNote by remember { mutableStateOf<Int?>(null) }
+    var backgroundNote by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var testResults by remember { mutableStateOf(emptyList<Pair<Int, ConnectionTestResult>>()) }
     // Kept like the addresses it belongs to: restored state must never pair it with other addresses.
@@ -117,9 +119,20 @@ fun CameraScreen(
             onPick = { found ->
                 searching = false
                 if (name.isBlank()) name = found.name
-                // The search knows where the camera is, not which stream it offers there.
-                mainUrl = "rtsp://${found.host}:${found.rtspPorts.firstOrNull() ?: DEFAULT_RTSP_PORT}/"
-                pickedNote = true
+                // The search knows where the camera is, not which stream it offers there:
+                // a path that is already typed stays.
+                val oldHost = PickedAddress.hostOf(mainUrl)
+                mainUrl = PickedAddress.moved(mainUrl, found.host, found.rtspPorts)
+                pickedNote = if (PickedAddress.hasPath(mainUrl)) R.string.camera_search_moved else R.string.camera_search_picked
+                if (backgroundUrl.isNotBlank()) {
+                    if (oldHost != null && PickedAddress.hostOf(backgroundUrl) == oldHost) {
+                        // Both streams of one camera move together.
+                        backgroundUrl = PickedAddress.moved(backgroundUrl, found.host, found.rtspPorts)
+                    } else {
+                        // It may belong to another camera; the user has to look.
+                        backgroundNote = PickedAddress.hostOf(backgroundUrl) != found.host
+                    }
+                }
                 addressChanged()
             },
             onAllowLocalNetwork = onAllowLocalNetwork,
@@ -154,11 +167,19 @@ fun CameraScreen(
             ) {
                 Text(stringResource(R.string.action_search_cameras))
             }
-            if (pickedNote) {
+            pickedNote?.let { note ->
                 Text(
-                    stringResource(R.string.camera_search_picked),
+                    stringResource(note),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.testTag("camera_search_picked"),
+                )
+            }
+            if (backgroundNote) {
+                Text(
+                    stringResource(R.string.camera_search_background_check),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("camera_search_background_check"),
                 )
             }
 
@@ -173,7 +194,7 @@ fun CameraScreen(
                 value = mainUrl,
                 onChange = {
                     mainUrl = it
-                    pickedNote = false
+                    pickedNote = null
                     addressChanged()
                 },
                 label = R.string.field_url,
@@ -186,6 +207,7 @@ fun CameraScreen(
                 value = backgroundUrl,
                 onChange = {
                     backgroundUrl = it
+                    backgroundNote = false
                     addressChanged()
                 },
                 label = R.string.field_background_url,
@@ -396,8 +418,6 @@ private fun audioOnlyNote(result: ConnectionTestResult): AudioOnlyNote = when (r
         error = true,
     )
 }
-
-private const val DEFAULT_RTSP_PORT = 554
 
 private fun failureText(reason: ConnectionFailure): Int = when (reason) {
     ConnectionFailure.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed

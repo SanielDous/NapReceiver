@@ -21,11 +21,16 @@ public class FoundCameras {
 
     private val byHost = LinkedHashMap<String, FoundCamera>()
 
+    public companion object {
+        public const val MAX_ENTRIES: Int = 50
+    }
+
     /** Devices with a name first, then by address, so that the list does not jump around much. */
     public val list: List<FoundCamera>
         get() = byHost.values.sortedWith(compareBy({ !it.onvif }, { sortKey(it.host) }))
 
     public fun add(device: OnvifDevice) {
+        if (full(device.host)) return
         val known = byHost[device.host] ?: FoundCamera(device.host)
         byHost[device.host] = known.copy(
             name = device.name.ifEmpty { known.name },
@@ -36,9 +41,13 @@ public class FoundCameras {
     }
 
     public fun addRtspPort(host: String, port: Int) {
+        if (full(host)) return
         val known = byHost[host] ?: FoundCamera(host)
         byHost[host] = known.copy(rtspPorts = (known.rtspPorts + port).distinct().sorted())
     }
+
+    /** A home has a handful of cameras; whatever answers by the hundred is not one. */
+    private fun full(host: String): Boolean = host !in byHost && byHost.size >= MAX_ENTRIES
 
     /** Numeric order for IPv4 addresses, so that .9 comes before .10. */
     private fun sortKey(host: String): String =

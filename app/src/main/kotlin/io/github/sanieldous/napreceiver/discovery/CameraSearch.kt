@@ -20,7 +20,9 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
+import java.io.Closeable
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
@@ -79,14 +81,55 @@ class CameraSearch(context: Context) {
             send(SearchState(list))
         }
         send(SearchState())
-        withTimeoutOrNull(SEARCH_MS) {
-            coroutineScope {
-                launch { askOnvif(network, own.first) { device -> report { add(device) } } }
-                launch { askPorts(network, own) { host, port -> report { addRtspPort(host, port) } } }
+        val ownText = own.first.hostAddress.orEmpty()
+        val sockets = OpenSockets()
+        coroutineScope {
+            val work = launch {
+                launch {
+                    askOnvif(network, own.first, sockets) { device ->
+                        // Only devices of the home network; see WsDiscovery.parseAnswer.
+                        if (PortProbe.inOwnNetwork(ownText, own.second, device.host)) report { add(device) }
+                    }
+                }
+                launch { askPorts(network, own, sockets) { host, port -> report { addRtspPort(host, port) } } }
             }
+            // F39: after ten seconds it is over. Waiting calls only end when their socket closes,
+            // also when the user closes the list before that.
+            val limit = launch {
+                try {
+                    delay(SEARCH_MS)
+                    work.cancel()
+                } finally {
+                    sockets.closeAll()
+                }
+            }
+            work.join()
+            limit.cancel()
         }
         send(SearchState(lock.withLock { found.list }, finished = true))
     }.flowOn(Dispatchers.IO)
+
+    /** The sockets in use, so that all of them can be closed from outside. */
+    private class OpenSockets {
+        private val open = ConcurrentHashMap.newKeySet<Closeable>()
+        private val closed = AtomicBoolean(false)
+
+        fun <T : Closeable> track(socket: T): T {
+            open.add(socket)
+            if (closed.get()) runCatching { socket.close() }
+            return socket
+        }
+
+        fun done(socket: Closeable) {
+            open.remove(socket)
+        }
+
+        fun closeAll() {
+            closed.set(true)
+            open.forEach { runCatching { it.close() } }
+            open.clear()
+        }
+    }
 
     private fun localNetworkAllowed(): Boolean =
         Build.VERSION.SDK_INT < ANDROID_17 ||
@@ -132,6 +175,7 @@ class CameraSearch(context: Context) {
     private suspend fun askOnvif(
         network: Network,
         own: Inet4Address,
+        sockets: OpenSockets,
         onFound: suspend (OnvifDevice) -> Unit,
     ) = coroutineScope {
         // Some phones drop answers to a multicast question while the screen is the only thing awake.
@@ -140,7 +184,7 @@ class CameraSearch(context: Context) {
             ?.apply { setReferenceCounted(false) }
         runCatching { multicast?.acquire() }
         try {
-            DatagramSocket(null).use { socket ->
+            sockets.track(DatagramSocket(null)).use { socket ->
                 socket.bind(InetSocketAddress(own, 0))
                 network.bindSocket(socket)
                 socket.soTimeout = RECEIVE_SLICE_MS
@@ -176,6 +220,7 @@ class CameraSearch(context: Context) {
     private suspend fun askPorts(
         network: Network,
         own: Pair<Inet4Address, Int>,
+        sockets: OpenSockets,
         onFound: suspend (String, Int) -> Unit,
     ) = coroutineScope {
         val gate = Semaphore(PARALLEL_PROBES)
@@ -183,15 +228,17 @@ class CameraSearch(context: Context) {
             for (port in PortProbe.PORTS) {
                 launch {
                     gate.withPermit {
-                        if (answersRtsp(network, host, port)) onFound(host, port)
+                        if (answersRtsp(network, host, port, sockets)) onFound(host, port)
                     }
                 }
             }
         }
     }
 
-    private fun answersRtsp(network: Network, host: String, port: Int): Boolean = runCatching {
-        network.socketFactory.createSocket().use { socket ->
+    private fun answersRtsp(network: Network, host: String, port: Int, sockets: OpenSockets): Boolean = runCatching {
+        val socket = sockets.track(network.socketFactory.createSocket())
+        try {
+            val deadline = System.nanoTime() + (CONNECT_MS + ANSWER_MS) * 1_000_000L
             socket.connect(InetSocketAddress(InetAddress.getByName(host), port), CONNECT_MS)
             socket.soTimeout = ANSWER_MS
             socket.getOutputStream().apply {
@@ -200,12 +247,16 @@ class CameraSearch(context: Context) {
             }
             val input = socket.getInputStream()
             val line = StringBuilder()
-            while (line.length < MAX_STATUS_LINE) {
+            // A device that sends its answer drop by drop does not hold the search up.
+            while (line.length < MAX_STATUS_LINE && System.nanoTime() < deadline) {
                 val byte = input.read()
                 if (byte < 0 || byte == '\n'.code) break
                 line.append(byte.toChar())
             }
             PortProbe.isRtspAnswer(line.toString())
+        } finally {
+            sockets.done(socket)
+            runCatching { socket.close() }
         }
     }.getOrDefault(false)
 
@@ -215,8 +266,9 @@ class CameraSearch(context: Context) {
         const val RECEIVE_SLICE_MS = 250
         const val PROBE_REPEATS = 2
         const val PROBE_GAP_MS = 1_000L
-        const val PARALLEL_PROBES = 64
-        const val CONNECT_MS = 500
+        // Fewer than the threads for blocking work, so that saving and loading are not held up.
+        const val PARALLEL_PROBES = 48
+        const val CONNECT_MS = 400
         const val ANSWER_MS = 1_000
         const val MAX_STATUS_LINE = 64
         const val ANDROID_17 = 37
