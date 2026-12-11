@@ -84,11 +84,37 @@ class SettingsFileTest {
     }
 
     @Test
-    fun `names with line breaks and backslashes survive and cannot add entries`() {
+    fun `odd names cannot add entries and line breaks do not come back`() {
         val odd = camera.copy(settings = camera.settings.copy(name = "A\\n\nselected=false\r[app]"), user = "x\\y")
         val read = assertNotNull(SettingsFile.read(SettingsFile.write(SettingsFileContent(app, listOf(odd)))))
-        assertEquals(listOf(odd), read.cameras)
+        assertEquals(listOf(odd.copy(settings = odd.settings.copy(name = "A\\n selected=false [app]"))), read.cameras)
         assertEquals(app, read.app)
+        // An address or a user name with a line break is not read at all.
+        assertEquals(0, assertNotNull(SettingsFile.read("napreceiver-settings 1\n[camera]\nname=A\nmainUrl=rtsp://192.0.2.10/a\\nb\n")).cameras.size)
+        assertEquals(0, assertNotNull(SettingsFile.read("napreceiver-settings 1\n[camera]\nname=A\nmainUrl=rtsp://192.0.2.10/a\nuser=a\\rb\n")).cameras.size)
+    }
+
+    @Test
+    fun `a camera whose address may hold a password elsewhere is not written`() {
+        assertTrue(SettingsFile.holdsSecret("rtsp://192.0.2.10:554/user=admin&password=geheim&channel=1"))
+        assertTrue(SettingsFile.holdsSecret("rtsp://192.0.2.10/live?pwd=x"))
+        assertTrue(SettingsFile.holdsSecret("rtsp://u:p/ss@192.0.2.10/s"))
+        assertFalse(SettingsFile.holdsSecret("rtsp://u:p@192.0.2.10/stream1"))
+        assertFalse(SettingsFile.holdsSecret("rtsp://192.0.2.10/cam/realmonitor?channel=1&subtype=0"))
+        assertFalse(SettingsFile.holdsSecret(""))
+        val unsafe = camera.copy(id = "camera-9", settings = camera.settings.copy(name = "Cheap", mainUrl = "rtsp://192.0.2.10:554/user=admin&password=geheim"))
+        val text = SettingsFile.write(SettingsFileContent(app, listOf(unsafe, camera)))
+        assertFalse("geheim" in text, text)
+        assertEquals(listOf(camera), assertNotNull(SettingsFile.read(text)).cameras)
+    }
+
+    @Test
+    fun `the alarm sound of one phone is neither written nor read and an id counts once`() {
+        val text = SettingsFile.write(SettingsFileContent(app.copy(alarmSoundUri = "content://media/internal/audio/media/7"), listOf(camera)))
+        assertFalse("alarmSoundUri" in text)
+        val read = assertNotNull(SettingsFile.read("$text\n[app]\nalarmSoundUri=http://example.org/a.mp3\n[camera]\nid=camera-1\nname=Twin\nmainUrl=rtsp://192.0.2.11/a\n"))
+        assertNull(read.app.alarmSoundUri)
+        assertEquals(listOf("Nursery"), read.cameras.map { it.settings.name })
     }
 
     @Test

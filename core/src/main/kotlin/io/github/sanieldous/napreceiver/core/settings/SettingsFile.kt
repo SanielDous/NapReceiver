@@ -16,7 +16,7 @@ public data class SettingsFileContent(val app: AppSettings, val cameras: List<Fi
 /**
  * S7: the settings of the app and the cameras as a text file, to keep and to read in again.
  * The file never holds a password: addresses are written without credentials, and there is no
- * entry for a password. It does hold the addresses, names and user names of the cameras.
+ * entry for a password; a camera whose address may hold one elsewhere is left out. It does hold the addresses, names and user names of the cameras.
  *
  * Reading is forgiving in the values and strict in the kind of file: a text that does not start
  * with the header is not a settings file. Unknown entries are skipped, numbers are forced into
@@ -33,8 +33,8 @@ public object SettingsFile {
     public fun write(content: SettingsFileContent): String = buildString {
         append(HEADER).append('\n')
         append(APP).append('\n')
-        SettingsCodec.toMap(content.app.coerced()).toSortedMap().forEach { (key, value) -> line(key, value) }
-        content.cameras.take(MAX_CAMERAS).forEach { camera ->
+        (SettingsCodec.toMap(content.app.coerced()) - SettingsCodec.ALARM_SOUND).toSortedMap().forEach { (key, value) -> line(key, value) }
+        content.cameras.filterNot { holdsSecret(it.settings.mainUrl) || holdsSecret(it.settings.backgroundUrl) }.take(MAX_CAMERAS).forEach { camera ->
             val settings = camera.settings.coerced()
             append(CAMERA).append('\n')
             line(ID, camera.id)
@@ -72,11 +72,24 @@ public object SettingsFile {
                 }
             }
         }
-        return SettingsFileContent(SettingsCodec.fromMap(app), cameras.mapNotNull(::cameraOf))
+        // The alarm sound names a file of one phone; an address from a file is not played.
+        return SettingsFileContent(SettingsCodec.fromMap(app - SettingsCodec.ALARM_SOUND), cameras.mapNotNull(::cameraOf).distinctBy { it.id.ifEmpty { it } })
+    }
+
+    /**
+     * Whether an address may hold a password outside the place for user name and password, where
+     * it cannot be taken out reliably: some cameras want it in the path, and a password with a
+     * slash typed into an address is not recognised as one. Such an address is not written.
+     */
+    public fun holdsSecret(url: String): Boolean {
+        val redacted = RtspUrl.redacted(url)
+        return '@' in redacted || SECRET_WORD.containsMatchIn(redacted)
     }
 
     private fun cameraOf(map: Map<String, String>): FileCamera? {
-        val name = map[NAME]?.trim().orEmpty()
+        // Nothing that ends a line belongs into an address or a name.
+        if (listOf(MAIN_URL, BACKGROUND_URL, DEVICE_ID, USER).any { key -> map[key].orEmpty().any { it < ' ' } }) return null
+        val name = map[NAME].orEmpty().map { if (it < ' ') ' ' else it }.joinToString("").trim()
         val mainUrl = RtspUrl.redacted(map[MAIN_URL]?.trim().orEmpty())
         val backgroundUrl = RtspUrl.redacted(map[BACKGROUND_URL]?.trim().orEmpty())
         if (name.isEmpty() || name.length > MAX_VALUE || !RtspUrl.isRtsp(mainUrl) || mainUrl.length > MAX_VALUE) return null
@@ -96,7 +109,7 @@ public object SettingsFile {
         return FileCamera(
             id = map[ID]?.trim()?.takeIf(ID_FORM::matches).orEmpty(),
             settings = settings,
-            user = map[USER].orEmpty().take(MAX_VALUE),
+            user = map[USER].orEmpty().trim().take(MAX_VALUE),
             selected = map[SELECTED]?.trim() == "true",
         )
     }
@@ -139,5 +152,6 @@ public object SettingsFile {
     private const val USER = "user"
     private const val SELECTED = "selected"
     private const val MAX_VALUE = 2_000
+    private val SECRET_WORD = Regex("(?i)(pass|pwd|secret|token|key)")
     private val ID_FORM = Regex("[A-Za-z0-9_-]{1,64}")
 }

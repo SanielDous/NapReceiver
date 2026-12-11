@@ -25,21 +25,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
-import io.github.sanieldous.napreceiver.data.ImportResult
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 /**
  * Spec section 14: few basic settings, the rest under "Advanced" (S3). Each setting explains
@@ -54,37 +50,17 @@ fun SettingsScreen(
     settings: AppSettings,
     monitoring: Boolean,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
-    onExport: suspend (Uri) -> Boolean,
-    onImport: suspend (Uri) -> ImportResult?,
+    fileNote: String?,
+    fileFailed: Boolean,
+    onExport: (Uri) -> Unit,
+    onImport: (Uri) -> Unit,
     onBack: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    // S7: what the last saving or reading did, shown under the buttons.
-    var fileNote by remember { mutableStateOf<String?>(null) }
-    var fileFailed by remember { mutableStateOf(false) }
-    val context = LocalContext.current
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val saved = onExport(uri)
-                fileFailed = !saved
-                fileNote = context.getString(if (saved) R.string.settings_file_saved else R.string.settings_file_not_saved)
-            }
-        }
+        if (uri != null) onExport(uri)
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val result = onImport(uri)
-                fileFailed = result == null
-                fileNote = when {
-                    result == null -> context.getString(R.string.settings_file_not_read)
-                    result.passwordsMissing.isEmpty() -> context.getString(R.string.settings_file_read, result.cameras)
-                    else -> context.getString(R.string.settings_file_read, result.cameras) + " " +
-                        context.getString(R.string.settings_file_passwords, result.passwordsMissing.joinToString(", "))
-                }
-            }
-        }
+        if (uri != null) onImport(uri)
     }
     val default = remember { AppSettings() }
     var advanced by rememberSaveable { mutableStateOf(false) }
@@ -303,7 +279,7 @@ fun SettingsScreen(
                 }
                 OutlinedButton(
                     // The service works with the stored camera while it runs.
-                    onClick = { importer.launch(arrayOf("text/*")) },
+                    onClick = { importer.launch(arrayOf("text/*", "application/octet-stream")) },
                     enabled = !monitoring,
                     modifier = Modifier.testTag("settings_import"),
                 ) {

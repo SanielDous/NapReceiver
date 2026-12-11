@@ -23,6 +23,7 @@ import io.github.sanieldous.napreceiver.core.settings.SettingsFile
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SettingsTransfer
@@ -68,6 +69,9 @@ fun AppScreen(
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var stored by remember { mutableStateOf(StoredCamera()) }
+    // S7: what the last saving or reading of a settings file did.
+    var fileNote by rememberSaveable { mutableStateOf<String?>(null) }
+    var fileFailed by rememberSaveable { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf<AppSettings?>(null) }
@@ -214,35 +218,63 @@ fun AppScreen(
                     settings = current,
                     monitoring = ui.running,
                     onChange = ::change,
+                    fileNote = fileNote,
+                    fileFailed = fileFailed,
                     onExport = { uri ->
-                        withContext(Dispatchers.IO) {
-                            runCatching {
-                                val text = transfer.export()
-                                checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
-                                    it.write(text.toByteArray(Charsets.UTF_8))
-                                }
-                            }.onFailure {
-                                DiagnosticLog.add("Settings", "file not written: ${it.javaClass.simpleName}")
-                            }.isSuccess
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val exported = transfer.export()
+                                    checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
+                                        it.write(exported.text.toByteArray(Charsets.UTF_8))
+                                    }
+                                    exported
+                                }.onFailure {
+                                    DiagnosticLog.add("Settings", "file not written: ${it.javaClass.simpleName}")
+                                }.getOrNull()
+                            }
+                            fileFailed = result == null
+                            fileNote = when {
+                                result == null -> context.getString(R.string.settings_file_not_saved)
+                                result.leftOut.isEmpty() -> context.getString(R.string.settings_file_saved)
+                                else -> context.getString(R.string.settings_file_saved) + " " +
+                                    context.getString(R.string.settings_file_left_out, result.leftOut.joinToString(", "))
+                            }
                         }
                     },
                     onImport = { uri ->
-                        val result = withContext(Dispatchers.IO) {
-                            runCatching {
-                                val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use {
-                                    it.readNBytes(SettingsFile.MAX_CHARS * 4 + 1)
-                                }
-                                transfer.import(String(bytes, Charsets.UTF_8))
-                            }.onFailure {
-                                DiagnosticLog.add("Settings", "file not read: ${it.javaClass.simpleName}")
-                            }.getOrNull()
-                        }
-                        if (result != null) {
+                        // In the scope of the app: leaving the screen must not cut the reading in two.
+                        scope.launch {
+                            // The service works with the stored camera while it runs; the file picker
+                            // may have been open for a long time.
+                            if (MonitorMode.state != WatchdogState.OFF) {
+                                fileFailed = true
+                                fileNote = context.getString(R.string.settings_file_not_while_monitoring)
+                                return@launch
+                            }
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use {
+                                        it.readNBytes(SettingsFile.MAX_CHARS * 4 + 1)
+                                    }
+                                    transfer.import(String(bytes, Charsets.UTF_8))
+                                }.onFailure {
+                                    DiagnosticLog.add("Settings", "file not read: ${it.javaClass.simpleName}")
+                                }.getOrNull()
+                            }
+                            // Whatever happened, the screens show what is stored now.
                             settings = withContext(Dispatchers.IO) { settingsStore.load() }
-                            // The screens read the cameras again.
                             MonitorMode.storedCameraVersion++
+                            fileFailed = result == null || result.cameraFailed
+                            fileNote = when {
+                                result == null -> context.getString(R.string.settings_file_not_read)
+                                result.cameraFailed -> context.getString(R.string.settings_file_camera_failed)
+                                result.camera == null -> context.getString(R.string.settings_file_read)
+                                else -> context.getString(R.string.settings_file_read) + " " +
+                                    context.getString(R.string.settings_file_camera, result.camera) +
+                                    if (result.passwordMissing) " " + context.getString(R.string.settings_file_password) else ""
+                            }
                         }
-                        result
                     },
                     onBack = { screen = Screen.HOME },
                 )

@@ -2,48 +2,69 @@ package io.github.sanieldous.napreceiver.data
 
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.settings.FileCamera
 import io.github.sanieldous.napreceiver.core.settings.SettingsFile
 import io.github.sanieldous.napreceiver.core.settings.SettingsFileContent
 
+data class ExportResult(
+    val text: String,
+    /** Names of cameras that are not in the file, because their address may hold a password. */
+    val leftOut: List<String>,
+)
+
 /** What reading a settings file did. */
 data class ImportResult(
-    val cameras: Int,
-    /** Names of the cameras whose password has to be entered on this phone. */
-    val passwordsMissing: List<String>,
+    /** Name of the camera that was read and is now the camera in use; null if the file held none. */
+    val camera: String?,
+    /** The password of that camera has to be entered on this phone. */
+    val passwordMissing: Boolean,
+    /** The settings were read, the camera could not be stored. */
+    val cameraFailed: Boolean,
 )
 
 /**
  * S7: writes the settings and the cameras into a text and reads them in again. A password is
- * never written. Reading replaces the settings of the app; cameras of the file replace the ones
- * with the same id and are added otherwise, cameras the file does not name stay as they are.
+ * never written. Reading replaces the settings of the app. Version 1 works with one camera, so of
+ * the cameras in a file one is read: the one that was in use when the file was written. It
+ * replaces the same camera on this phone or is added, and becomes the camera in use.
  */
 class SettingsTransfer(private val settings: SettingsStore, private val cameras: CameraStore) {
 
-    fun export(): String {
-        val selected = cameras.selectedId
-        return SettingsFile.write(
+    fun export(): ExportResult {
+        val selected = cameras.selected()?.id
+        val (unsafe, safe) = cameras.all().partition {
+            SettingsFile.holdsSecret(it.settings.mainUrl) || SettingsFile.holdsSecret(it.settings.backgroundUrl)
+        }
+        val text = SettingsFile.write(
             SettingsFileContent(
                 app = settings.load(),
-                cameras = cameras.all().map { FileCamera(it.id, it.settings, it.credentials.user, it.id == selected) },
+                cameras = safe.map { FileCamera(it.id, it.settings, it.credentials.user, it.id == selected) },
             ),
         )
+        return ExportResult(text, unsafe.map { it.settings.name })
     }
 
     /** Null if [text] is no settings file; nothing is changed then. */
     fun import(text: String): ImportResult? {
         val content = SettingsFile.read(text) ?: return null
         settings.save(content.app)
-        val hadSelection = cameras.selectedId != null
-        val passwordsMissing = mutableListOf<String>()
-        var count = 0
-        var wanted: String? = null
-        for (fromFile in content.cameras) {
-            val known = fromFile.id.takeIf { it.isNotEmpty() }?.let(cameras::get)
-            // The password stays on the phone, and only for the user name it was entered for.
-            val password = known?.credentials?.password.orEmpty()
-                .takeIf { known != null && !cameras.credentialsLost(known.id) && known.credentials.user == fromFile.user }
-                .orEmpty()
+        val fromFile = content.cameras.firstOrNull { it.selected } ?: content.cameras.firstOrNull()
+            ?: return ImportResult(camera = null, passwordMissing = false, cameraFailed = false)
+        return try {
+            val all = cameras.all()
+            val known = all.firstOrNull { it.id == fromFile.id }
+                // A file written by hand may name no id; the same camera must not arrive twice.
+                ?: all.firstOrNull { it.settings.name == fromFile.settings.name && it.settings.mainUrl == fromFile.settings.mainUrl }
+            // The password stays on the phone, and only for the user name and the device it was
+            // entered for: a file must not send it to another address.
+            val password = if (known != null && !cameras.credentialsLost(known.id) && known.credentials.user == fromFile.user &&
+                PickedAddress.hostOf(known.settings.mainUrl) == PickedAddress.hostOf(fromFile.settings.mainUrl)
+            ) {
+                known.credentials.password
+            } else {
+                ""
+            }
             val settingsOfCamera = fromFile.settings.copy(
                 // F10b: the passed test stays valid only for the addresses it was made with.
                 audioOnlyInBackground = known != null && known.settings.audioOnlyInBackground &&
@@ -52,12 +73,11 @@ class SettingsTransfer(private val settings: SettingsStore, private val cameras:
             )
             val camera = Camera(known?.id ?: fromFile.id.ifEmpty { cameras.newId() }, settingsOfCamera, Credentials(fromFile.user, password))
             cameras.save(camera)
-            count++
-            if (fromFile.user.isNotEmpty() && password.isEmpty()) passwordsMissing += fromFile.settings.name
-            if (fromFile.selected && wanted == null) wanted = camera.id
+            cameras.selectedId = camera.id
+            ImportResult(fromFile.settings.name, passwordMissing = fromFile.user.isNotEmpty() && password.isEmpty(), cameraFailed = false)
+        } catch (_: Exception) {
+            // The keystore can fail. The settings are read by then; the user is told what is missing.
+            ImportResult(fromFile.settings.name, passwordMissing = false, cameraFailed = true)
         }
-        // The camera in use stays the one the user chose on this phone.
-        if (!hadSelection && wanted != null) cameras.selectedId = wanted
-        return ImportResult(count, passwordsMissing)
     }
 }
