@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -243,6 +244,12 @@ class CameraSetupUiTest {
         }
         waitForTag("video_zoom_reset")
         compose.onNodeWithTag("video_zoom_reset").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("video_zoom_reset").fetchSemanticsNodes().isEmpty() }
+
+        // F8: with one hand, a double tap zooms in and the next one shows the whole picture.
+        compose.onNodeWithTag("video").performTouchInput { doubleClick() }
+        waitForTag("video_zoom_reset")
+        compose.onNodeWithTag("video").performTouchInput { doubleClick() }
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("video_zoom_reset").fetchSemanticsNodes().isEmpty() }
     }
 

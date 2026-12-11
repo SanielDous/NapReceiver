@@ -45,7 +45,8 @@ fun NapTheme(content: @Composable () -> Unit) {
 
 /**
  * The picture of the camera. F7: the screen stays on while the picture is shown and wanted.
- * F6: two fingers zoom, one finger moves the enlarged picture, a double tap or the button resets.
+ * F6: two fingers zoom, one finger moves the enlarged picture. F8: a double tap zooms in on the
+ * tapped point with one hand, the next one or the button shows the whole picture again.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -60,7 +61,18 @@ internal fun VideoView(player: Player?, keepScreenOn: Boolean, modifier: Modifie
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .clipToBounds()
-            .onSizeChanged { size = it },
+            .onSizeChanged { new ->
+                // Rotation and resizing keep the same part of the picture in view.
+                if (size != IntSize.Zero) {
+                    zoom = zoom.resizedTo(
+                        size.width.toFloat(),
+                        size.height.toFloat(),
+                        new.width.toFloat(),
+                        new.height.toFloat(),
+                    )
+                }
+                size = new
+            },
     ) {
         AndroidView(
             factory = { context ->
@@ -84,9 +96,22 @@ internal fun VideoView(player: Player?, keepScreenOn: Boolean, modifier: Modifie
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // One finger only moves a zoomed picture; otherwise it scrolls the screen as usual.
-                .transformable(gestures, canPan = { zoom.isZoomed }, lockRotationOnZoomPan = true)
-                .pointerInput(Unit) { detectTapGestures(onDoubleTap = { zoom = Zoom() }) }
+                // One finger only moves a zoomed picture that can still move that way; otherwise
+                // it scrolls the screen as usual.
+                .transformable(
+                    gestures,
+                    canPan = { pan -> zoom.canMoveBy(pan.x, pan.y, size.width.toFloat(), size.height.toFloat()) },
+                    lockRotationOnZoomPan = true,
+                )
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = { tap ->
+                            val width = size.width.toFloat()
+                            val height = size.height.toFloat()
+                            zoom = zoom.toggled(tap.x - width / 2f, tap.y - height / 2f, width, height)
+                        },
+                    )
+                }
                 .testTag("video"),
         )
         if (zoom.isZoomed) {

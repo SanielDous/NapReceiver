@@ -2,6 +2,7 @@ package io.github.sanieldous.napreceiver.core.view
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -56,5 +57,59 @@ class ZoomTest {
         assertEquals(start, start.changedBy(Float.NaN, Float.NaN, Float.POSITIVE_INFINITY, width, height))
         assertEquals(start, start.changedBy(0f, 0f, 0f, width, height))
         assertEquals(start, start.changedBy(-1f, 0f, 0f, width, height))
+    }
+
+    @Test
+    fun `a zoom nobody can see counts as none`() {
+        val barely = Zoom(scale = 1.2f).changedBy(0.85f, 0f, 0f, width, height)
+        assertEquals(Zoom(), barely)
+        assertTrue(Zoom().changedBy(1.02f, 0f, 0f, width, height).isZoomed)
+    }
+
+    @Test
+    fun `the point under the fingers stays where it is`() {
+        // A point 400 to the right of the middle: after doubling it would sit at 800, so the
+        // picture moves 400 to the left.
+        val zoomed = Zoom().changedBy(2f, 0f, 0f, width, height, focusX = 400f, focusY = 0f)
+        assertEquals(Zoom(scale = 2f, offsetX = -400f, offsetY = 0f), zoomed)
+    }
+
+    @Test
+    fun `a double tap zooms in on the tapped point and the next one shows all`() {
+        val zoomed = Zoom().toggled(200f, -100f, width, height)
+        assertEquals(Zoom(scale = Zoom.DOUBLE_TAP_SCALE, offsetX = -300f, offsetY = 150f), zoomed)
+        assertEquals(Zoom(), zoomed.toggled(0f, 0f, width, height))
+    }
+
+    @Test
+    fun `a double tap in a corner still fills the area`() {
+        val zoomed = Zoom().toggled(800f, 450f, width, height)
+        assertEquals(-1200f, zoomed.offsetX)
+        assertEquals(-675f, zoomed.offsetY)
+    }
+
+    @Test
+    fun `a new size of the area keeps the same part of the picture`() {
+        val landscape = Zoom(scale = 2f, offsetX = 800f, offsetY = -225f)
+        val portrait = landscape.resizedTo(width, height, 800f, 450f)
+        assertEquals(Zoom(scale = 2f, offsetX = 400f, offsetY = -112.5f), portrait)
+        assertEquals(landscape, portrait.resizedTo(800f, 450f, width, height))
+        assertEquals(landscape, landscape.resizedTo(0f, 0f, width, height))
+    }
+
+    @Test
+    fun `a drag moves the picture only while it can still move that way`() {
+        assertFalse(Zoom().canMoveBy(10f, 0f, width, height))
+        val atRightEdge = Zoom(scale = 2f, offsetX = 800f, offsetY = 0f)
+        assertFalse(atRightEdge.canMoveBy(10f, 0f, width, height))
+        assertTrue(atRightEdge.canMoveBy(-10f, 0f, width, height))
+        assertTrue(atRightEdge.canMoveBy(2f, 10f, width, height))
+    }
+
+    @Test
+    fun `a zoom outside its limits cannot exist`() {
+        assertFailsWith<IllegalArgumentException> { Zoom(scale = 0f) }
+        assertFailsWith<IllegalArgumentException> { Zoom(scale = 6f) }
+        assertFailsWith<IllegalArgumentException> { Zoom(offsetX = Float.NaN) }
     }
 }

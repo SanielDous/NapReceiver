@@ -57,7 +57,7 @@ Der dritte Punkt ist der Grund, die App selbst zu bauen. Er hat bei allen Abwäg
 ### 5.2 Vordergrund (App sichtbar)
 
 - **F5** Video und Ton der Haupt-URL werden mit möglichst geringer Verzögerung abgespielt.
-- **F6** Zoomen und Verschieben per Geste (digital).
+- **F6** Zoomen und Verschieben per Geste (digital). Zwei Finger vergrößern bis fünffach, ein Finger verschiebt das vergrößerte Bild, soweit es seine Fläche noch füllt. Ein Doppeltipper vergrößert mit einer Hand auf die getippte Stelle, der nächste oder der Knopf „Ganzes Bild" zeigt wieder alles (F8). Das Bild wird dafür in eine TextureView gezeichnet, weil sie sich wie jede andere Ansicht skalieren und beschneiden lässt. Das kostet im Vordergrund mehr Strom als eine SurfaceView; wie viel, ist nicht gemessen. Im Hintergrund ändert sich nichts.
 - **F7** Der Bildschirm bleibt an, solange das Video sichtbar ist.
 - **F8a Bild-in-Bild (Soll für Version 1):** Das Video läuft als kleines Fenster über anderen Apps weiter. Der Ton läuft dabei wie im Vordergrund. Für den Watchdog und die Spurauswahl zählt Bild-in-Bild als Vordergrund. Passt es nicht in Version 1, rückt es in die nächste, ohne dass sich an der Architektur etwas ändert.
 - **F8** Die Oberfläche ist dunkel und nachts mit einer Hand bedienbar. Sichtbar sind: Verbindungsstatus, Tonpegel, Stummschalter, Start/Stopp der Überwachung.
