@@ -107,7 +107,7 @@ fun HomeScreen(
                 Text(ui.callHint, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("home_call_hint"))
             } else if (ui.running && muted) {
                 Text(
-                    stringResource(R.string.home_muted_hint),
+                    (stringResource(R.string.home_muted_hint) + " " + ui.noiseHint).trim(),
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("home_muted_hint"),
                 )

@@ -57,6 +57,7 @@ import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.audio.MonitorVolume
 import io.github.sanieldous.napreceiver.core.audio.NoiseAlert
+import io.github.sanieldous.napreceiver.core.audio.NoiseReport
 import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
@@ -64,6 +65,7 @@ import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
@@ -285,6 +287,9 @@ class MonitorService : MediaSessionService() {
         val volume = MonitorVolume.of(mutedByUser, held, settings.callBehavior)
         player.volume = volume
         MonitorMode.volume = volume
+        // F33a: said wherever the app says that the sound is off.
+        MonitorMode.noiseText =
+            getString(if (settings.noiseVibration != NoiseVibration.NEVER) R.string.home_call_noise_on else R.string.home_call_noise_off)
         MonitorMode.callText = if (!inCall || mutedByUser) {
             ""
         } else {
@@ -294,21 +299,23 @@ class MonitorService : MediaSessionService() {
                 volume == 0f -> R.string.home_call_paused
                 else -> R.string.home_call_quieter
             }
-            val noise = if (settings.vibrateOnNoiseWhenInaudible) R.string.home_call_noise_on else R.string.home_call_noise_off
+            val noise = if (settings.noiseVibration != NoiseVibration.NEVER) R.string.home_call_noise_on else R.string.home_call_noise_off
             getString(sound) + " " + getString(noise)
         }
     }
 
     /**
-     * F33a: while a call keeps the monitor from being heard, a noise from the camera makes the
-     * phone vibrate. A mute by the user is their own decision and does not vibrate.
+     * F33a: a noise from the camera makes the phone vibrate, always, never, or while the sound of
+     * the monitor is not heard: during a call, while muted, or with the media volume at zero.
      */
-    private fun reportNoiseDuringCall(loudestDbfs: Double?) {
-        // Also after the user asked for the sound: during a phone call Android may keep it silent.
-        val active = monitoring && inCall && !mutedByUser && settings.vibrateOnNoiseWhenInaudible &&
+    private fun reportNoise(loudestDbfs: Double?) {
+        val audio = getSystemService(AudioManager::class.java)
+        val volumeZero = audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC)
+        // A call counts also after the user asked for the sound: Android may keep it silent.
+        val active = monitoring && NoiseReport.wanted(settings.noiseVibration, inCall, mutedByUser, volumeZero) &&
             watchdog.snapshot.state == WatchdogState.CONNECTED && !MonitorMode.alarm && !MonitorMode.alarmSounding
         if (noiseAlert.update(clock(), active, loudestDbfs ?: Double.NEGATIVE_INFINITY)) {
-            DiagnosticLog.add(LOG_TAG, "noise from the camera during a call, vibrating")
+            DiagnosticLog.add(LOG_TAG, "noise from the camera, vibrating (call=$inCall, muted=$mutedByUser, volume zero=$volumeZero)")
             alarmPlayer.noiseBuzz()
         }
     }
@@ -485,7 +492,7 @@ class MonitorService : MediaSessionService() {
         if (!monitoring) return
         val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
         val loudest = levelMeter.takeLoudestDbfs()
-        reportNoiseDuringCall(loudest)
+        reportNoise(loudest)
         updateNotificationLevel(loudest)
         if (!monitoring) return
         // Without a measurable level nothing can be said about silence.
