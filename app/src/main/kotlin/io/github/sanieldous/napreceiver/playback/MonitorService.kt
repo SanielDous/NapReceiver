@@ -719,6 +719,7 @@ class MonitorService : MediaSessionService() {
                     vibrate = settings.alarmVibration,
                     rampSeconds = settings.alarmRampSeconds,
                     alwaysMaximum = settings.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
+                    soundUri = settings.alarmSoundUri,
                 )
                 MonitorMode.outageSinceMs = effect.outageSinceMs
                 MonitorMode.alarmSounding = true

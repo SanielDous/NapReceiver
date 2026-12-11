@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,7 @@ import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsFile
+import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
@@ -167,6 +169,8 @@ fun AppScreen(
 
     BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
 
+    val followSystem = settings?.theme == Theme.FOLLOW_SYSTEM
+    SideEffect { ThemeChoice.followSystem = followSystem }
     NapTheme {
         pendingStart?.let { camera ->
             var problems by remember { mutableStateOf(startProblems()) }

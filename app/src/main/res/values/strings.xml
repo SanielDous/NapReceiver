@@ -129,6 +129,14 @@
     <string name="setting_ramp_text">The alarm starts quietly and reaches its full volume after the time below. Off: full volume at once.</string>
     <string name="setting_ramp_seconds_title">Full volume after</string>
     <string name="setting_ramp_warning">Longer than the default: the alarm takes longer to reach its full volume.</string>
+    <string name="setting_alarm_sound_title">Alarm sound</string>
+    <string name="setting_alarm_sound_default">The alarm sound set on the phone</string>
+    <string name="setting_alarm_sound_own">A sound chosen here</string>
+    <string name="setting_alarm_sound_text">Choose from the sounds of the phone. If the app notices that the chosen sound cannot be played, the alarm uses the sound set on the phone and vibrates.</string>
+    <string name="setting_alarm_sound_not_usable">The sound could not be chosen: the phone offers no choice of sounds, or the sound is not one of the phone\'s own.</string>
+    <string name="action_choose_alarm_sound">Choose sound</string>
+    <string name="setting_theme_title">Light design while the phone is light</string>
+    <string name="setting_theme_text">Off: the app is always dark, which is easier on the eyes at night. On: it follows the design of the phone.</string>
     <string name="setting_repeat_title">Alarm returns after</string>
     <string name="setting_repeat_text">If the connection stays away after you acknowledged the alarm, it sounds again after this time.</string>
     <string name="setting_repeat_warning">Longer than the default: after acknowledging, a lasting outage stays quiet for longer.</string>

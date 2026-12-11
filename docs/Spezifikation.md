@@ -508,14 +508,14 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 | Einstellung | Voreinstellung | Bereich |
 |---|---|---|
 | Schonfrist bis zum Alarm | 30 s | 10 bis 120 s |
-| Alarmton | Standard-Alarmton des Systems | Auswahl aus Systemtönen |
+| Alarmton | Standard-Alarmton des Systems | Auswahl aus Systemtönen über die Tonauswahl des Handys; „stumm“ ist nicht wählbar. Gespielt werden nur Töne des Handys. Spielt der gewählte Ton nicht, nutzt der Alarm den Ton des Handys und vibriert. |
 | Alarmlautstärke | Alarmlautstärke des Systems | System oder immer maximal. „Immer maximal“ stellt die Alarmlautstärke des Handys für die Dauer des Alarms aufs Maximum und danach zurück, außer der Nutzer hat sie währenddessen verändert. |
 | Vibration beim Alarm | An | An, Aus |
 | Rauschsperre | Aus | Aus, oder Schwelle von −60 bis −20 dBFS |
 | Verstärkung | 0 dB | 0 bis +20 dB |
 | Ton anderer Apps (Musik, Videos) | Babyphone läuft mit | Babyphone läuft mit, anderer Ton wird leiser, Babyphone pausiert |
 | Warnung bei niedrigem Akku | 15 % | Aus, 5 bis 30 % |
-| Design | Dunkel | Dunkel, wie System |
+| Design | Dunkel | Dunkel, wie System. Der Alarmbildschirm bleibt immer dunkel. |
 
 ### 14.3 Erweiterte Einstellungen
 
