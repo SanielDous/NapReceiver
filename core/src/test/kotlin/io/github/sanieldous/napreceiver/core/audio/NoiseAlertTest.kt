@@ -1,6 +1,7 @@
 package io.github.sanieldous.napreceiver.core.audio
 
 import io.github.sanieldous.napreceiver.core.settings.CallBehavior
+import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -16,6 +17,15 @@ class NoiseAlertTest {
         assertEquals(0f, MonitorVolume.of(mutedByUser = true, inCall = true, callBehavior = CallBehavior.DUCK))
         assertEquals(0f, MonitorVolume.of(mutedByUser = true, inCall = false, callBehavior = CallBehavior.DUCK))
         assertTrue(MonitorVolume.DUCKED > 0f && MonitorVolume.DUCKED < 1f)
+    }
+
+    @Test
+    fun `the three choices decide when a noise is reported`() {
+        for (call in listOf(false, true)) for (muted in listOf(false, true)) for (zero in listOf(false, true)) {
+            assertTrue(NoiseReport.wanted(NoiseVibration.ALWAYS, call, muted, zero))
+            assertFalse(NoiseReport.wanted(NoiseVibration.NEVER, call, muted, zero))
+            assertEquals(call || muted || zero, NoiseReport.wanted(NoiseVibration.WHEN_INAUDIBLE, call, muted, zero))
+        }
     }
 
     @Test

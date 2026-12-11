@@ -25,7 +25,7 @@ class SettingsCodecTest {
         silenceHintMinutes = null,
         warnOnBluetoothOutput = false,
         callBehavior = CallBehavior.DUCK,
-        vibrateOnNoiseWhenInaudible = false,
+        noiseVibration = NoiseVibration.ALWAYS,
         keepScreenOnWithVideo = false,
         levelInNotification = false,
         startAfterBoot = true,
@@ -102,5 +102,17 @@ class SettingsCodecTest {
     fun `the map holds nothing but settings`() {
         val keys = SettingsCodec.toMap(changed).keys
         assertFalse(keys.any { "password" in it.lowercase() || "user" in it.lowercase() })
+    }
+
+    @Test
+    fun `the old switch for the vibration on a noise is still understood`() {
+        assertEquals(NoiseVibration.NEVER, SettingsCodec.fromMap(mapOf("vibrateOnNoiseWhenInaudible" to "false")).noiseVibration)
+        assertEquals(NoiseVibration.WHEN_INAUDIBLE, SettingsCodec.fromMap(mapOf("vibrateOnNoiseWhenInaudible" to "true")).noiseVibration)
+        assertEquals(NoiseVibration.WHEN_INAUDIBLE, SettingsCodec.fromMap(emptyMap()).noiseVibration)
+        // The new choice wins over what is left of the old one.
+        assertEquals(
+            NoiseVibration.ALWAYS,
+            SettingsCodec.fromMap(mapOf("vibrateOnNoiseWhenInaudible" to "false", "noiseVibration" to "ALWAYS")).noiseVibration,
+        )
     }
 }
