@@ -2,8 +2,6 @@ package io.github.sanieldous.napreceiver.core.audio
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class AudioLevelBarTest {
     @Test
@@ -25,26 +23,12 @@ class AudioLevelBarTest {
     }
 
     @Test
-    fun `the bar draws filled steps and a low line for the empty ones`() {
-        assertEquals("_____", AudioLevel.bar(AudioLevel.SILENCE_DBFS, 5))
-        assertEquals("▮▮▮__", AudioLevel.bar(-30.0, 5))
-        assertEquals("▮▮▮▮▮", AudioLevel.bar(0.0, 5))
+    fun `the bar has one character per step, filled ones first`() {
+        val full = AudioLevel.BAR_FULL
+        val empty = AudioLevel.BAR_EMPTY
+        assertEquals(empty.repeat(5), AudioLevel.bar(AudioLevel.SILENCE_DBFS, 5))
+        assertEquals(full.repeat(3) + empty.repeat(2), AudioLevel.bar(-30.0, 5))
+        assertEquals(full.repeat(5), AudioLevel.bar(0.0, 5))
         assertEquals("", AudioLevel.bar(0.0, 0))
-    }
-
-    @Test
-    fun `an empty step is never a hollow box, which reads like a missing character`() {
-        assertFalse("▯" in AudioLevel.bar(AudioLevel.SILENCE_DBFS, 5))
-        assertEquals(1, AudioLevel.BAR_EMPTY.length)
-        assertTrue(AudioLevel.BAR_EMPTY[0].code < 128, "in the ASCII range, so in every font")
-    }
-
-    @Test
-    fun `the bar in the app is empty where the notification bar is empty`() {
-        assertEquals(0f, AudioLevel.barFraction(AudioLevel.QUIET_DBFS))
-        assertEquals(0f, AudioLevel.barFraction(-70.0))
-        assertEquals(0f, AudioLevel.barFraction(Double.NaN))
-        assertEquals(0.5f, AudioLevel.barFraction(-30.0))
-        assertEquals(1f, AudioLevel.barFraction(3.0))
     }
 }

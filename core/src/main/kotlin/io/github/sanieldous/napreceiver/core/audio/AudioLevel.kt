@@ -22,11 +22,8 @@ public object AudioLevel {
     /** A filled step of the level bar in the notification. */
     public const val BAR_FULL: String = "\u25AE"
 
-    /**
-     * An empty step. A hollow rectangle looks like a character the font lacks (issue #82); a low
-     * line from the ASCII range is in every font and reads as the empty part of the bar.
-     */
-    public const val BAR_EMPTY: String = "_"
+    /** An empty step of the level bar in the notification. */
+    public const val BAR_EMPTY: String = "\u25AF"
 
     /**
      * F30: how many of [steps] steps of a level bar are filled, from [QUIET_DBFS] up to full scale.
@@ -43,10 +40,6 @@ public object AudioLevel {
         val filled = barSteps(dbfs, steps)
         return BAR_FULL.repeat(filled) + BAR_EMPTY.repeat(steps.coerceAtLeast(0) - filled)
     }
-
-    /** F30: how full the level bar in the app is, from 0 at [QUIET_DBFS] to 1 at full scale. */
-    public fun barFraction(dbfs: Double): Float =
-        if (dbfs.isNaN()) 0f else ((dbfs - QUIET_DBFS) / -QUIET_DBFS).coerceIn(0.0, 1.0).toFloat()
 
     /** F30: RMS level in dBFS, referenced to a full-scale sine. */
     public fun rmsDbfs(samples: ShortArray, offset: Int = 0, length: Int = samples.size - offset): Double {

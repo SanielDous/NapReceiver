@@ -68,7 +68,6 @@ import io.github.sanieldous.napreceiver.core.session.SessionRight
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
-import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
@@ -308,20 +307,26 @@ class MonitorService : MediaSessionService() {
         val volume = MonitorVolume.of(mutedByUser, held, settings.callBehavior)
         player.volume = volume
         MonitorMode.volume = volume
-        // F33a: said wherever the app says that the sound is off.
-        MonitorMode.noiseText =
-            getString(if (settings.noiseVibration != NoiseVibration.NEVER) R.string.home_call_noise_on else R.string.home_call_noise_off)
+    }
+
+    /**
+     * F33, F33a: the hints of the app about a call and about a noise from the camera. They are
+     * written with the state, from the same check as the media card, so that both say the same.
+     */
+    private fun updateHints(vibrates: Boolean) {
+        val noise = getString(if (vibrates) R.string.home_call_noise_on else R.string.home_call_noise_off)
+        // Said wherever the app says that the sound is off.
+        MonitorMode.noiseText = noise
         MonitorMode.callText = if (!inCall || mutedByUser) {
             ""
         } else {
             val sound = when {
                 // Android itself may keep media silent during a phone call, whatever the app sets.
-                !held -> R.string.home_call_asked
-                volume == 0f -> R.string.home_call_paused
+                heardDespiteCall -> R.string.home_call_asked
+                isMuted() -> R.string.home_call_paused
                 else -> R.string.home_call_quieter
             }
-            val noise = if (settings.noiseVibration != NoiseVibration.NEVER) R.string.home_call_noise_on else R.string.home_call_noise_off
-            getString(sound) + " " + getString(noise)
+            getString(sound) + " " + noise
         }
     }
 
@@ -331,12 +336,17 @@ class MonitorService : MediaSessionService() {
      */
     private fun reportNoise(loudestDbfs: Double?) {
         val volumeZero = mediaVolumeZero()
-        val active = noiseVibrationOn(volumeZero) && !MonitorMode.alarm && !MonitorMode.alarmSounding
+        val active = noiseVibrationOn(volumeZero)
         if (noiseAlert.update(clock(), active, loudestDbfs ?: Double.NEGATIVE_INFINITY)) {
             DiagnosticLog.add(LOG_TAG, "noise from the camera, vibrating (call=$inCall, muted=$mutedByUser, volume zero=$volumeZero)")
             alarmPlayer.noiseBuzz()
         }
+        // What is shown follows, for example once the level can be measured.
+        if (monitoring && active != vibrationShown) showState(watchdog.snapshot, MonitorMode.watchdogText)
     }
+
+    /** Whether the app and the media card said last that a noise makes the phone vibrate. */
+    private var vibrationShown = false
 
     private fun mediaVolumeZero(): Boolean {
         val audio = getSystemService(AudioManager::class.java)
@@ -345,9 +355,16 @@ class MonitorService : MediaSessionService() {
 
     /** F33a: whether a noise from the camera makes the phone vibrate in the state of right now. */
     private fun noiseVibrationOn(volumeZero: Boolean = mediaVolumeZero()): Boolean =
-        // A call counts also after the user asked for the sound: Android may keep it silent.
-        monitoring && NoiseReport.wanted(settings.noiseVibration, inCall, mutedByUser, volumeZero) &&
-            watchdog.snapshot.state == WatchdogState.CONNECTED
+        monitoring && NoiseReport.active(
+            settings.noiseVibration,
+            // A call counts also after the user asked for the sound: Android may keep it silent.
+            inCall = inCall,
+            mutedByUser = mutedByUser,
+            mediaVolumeZero = volumeZero,
+            connected = watchdog.snapshot.state == WatchdogState.CONNECTED,
+            measurable = levelMeter.measurable,
+            alarm = MonitorMode.alarm || MonitorMode.alarmSounding,
+        )
 
     private var batteryWatch = BatteryWatch(null, 0)
     private var batteryTicks = 0
@@ -857,6 +874,8 @@ class MonitorService : MediaSessionService() {
                 MonitorMode.alarmSounding = false
                 showAcknowledgeButton(false)
                 alarmPlayer.stop()
+                // A noise vibrates again from now on, and the app and the card say so again.
+                showState(watchdog.snapshot, MonitorMode.watchdogText)
             }
             is WatchdogEffect.ShowOutageNotice -> {
                 val seconds = (effect.outageDurationMs / 1000).toInt()
@@ -913,23 +932,28 @@ class MonitorService : MediaSessionService() {
         // F11, F33: the state says that sound arrives; what the user hears is said below it. While
         // the monitor is not heard, it also says what still tells of a noise (F33a), if anything.
         val heard = if (monitoring) hearing() else Hearing.HEARD
+        val vibrates = noiseVibrationOn()
+        vibrationShown = vibrates
+        updateHints(vibrates)
         val muted = when (heard) {
             Hearing.HEARD -> ""
             Hearing.MUTED -> getString(R.string.notification_muted)
             Hearing.PAUSED_FOR_CALL -> getString(R.string.notification_call_paused)
             Hearing.QUIETER_FOR_CALL -> getString(R.string.notification_call_quieter)
         }.let { silence ->
-            if (silence.isNotEmpty() && noiseVibrationOn()) silence + " · " + getString(R.string.notification_noise_vibrates) else silence
+            if (silence.isNotEmpty() && vibrates) silence + " · " + getString(R.string.notification_noise_vibrates) else silence
         }
         // The level only stands while sound really arrives.
         val level = if (snapshot.state == WatchdogState.CONNECTED) levelShown else ""
-        val details = listOf(batteryShort, muted, hint, level).filter { it.isNotEmpty() }
+        // What is heard comes first: where the card cuts the text short, it cuts the rest. The
+        // battery warning also has a notification of its own.
+        val details = listOf(muted, batteryShort, hint, level).filter { it.isNotEmpty() }
         // The card shows icons only, so a question it asks stands in words below the title.
         val subtitle = when (cardQuestion) {
             CardQuestion.MUTE -> getString(R.string.card_confirm_mute)
             CardQuestion.STOP -> getString(R.string.card_confirm_stop)
             CardQuestion.NONE ->
-                (if (cause.isEmpty()) details else listOf(cause, batteryShort, muted).filter { it.isNotEmpty() })
+                (if (cause.isEmpty()) details else listOf(cause, muted, batteryShort).filter { it.isNotEmpty() })
                     .joinToString(" · ").ifEmpty { getString(R.string.app_name) }
         }
         sessionPlayer.show(title, subtitle)

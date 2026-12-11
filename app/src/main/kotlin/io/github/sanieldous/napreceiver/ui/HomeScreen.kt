@@ -25,7 +25,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
-import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 
@@ -151,13 +150,13 @@ fun HomeScreen(
     }
 }
 
-/** F30: shows at a glance that sound arrives. The bar is empty where the one in the notification is. */
+/** F30: shows at a glance that sound arrives. */
 @Composable
 private fun SoundLevel(levelDbfs: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.audio_level, levelDbfs), style = MaterialTheme.typography.bodyMedium)
         LinearProgressIndicator(
-            progress = { AudioLevel.barFraction(levelDbfs.toDouble()) },
+            progress = { ((levelDbfs - QUIET_DBFS) / -QUIET_DBFS.toFloat()).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -238,3 +237,6 @@ private fun BottomActions(
         }
     }
 }
+
+/** Level at which the bar is empty. The resting level of a camera lies around -70 dBFS. */
+private const val QUIET_DBFS = -70

@@ -148,8 +148,8 @@
     <string name="action_choose_alarm_sound">Choose sound</string>
     <string name="setting_theme_title">Light design while the phone is light</string>
     <string name="setting_theme_text">Off: the app is always dark, which is easier on the eyes at night. On: it follows the design of the phone.</string>
-    <string name="notification_call_paused">paused during the call</string>
-    <string name="notification_call_quieter">quieter during the call</string>
+    <string name="notification_call_paused">Call: paused</string>
+    <string name="notification_call_quieter">Call: quieter</string>
     <string name="notification_noise_vibrates">vibrates on a noise</string>
     <string name="setting_call_quieter_title">Quieter instead of paused during calls</string>
     <string name="setting_call_quieter_text">Off: during a call the sound of the monitor pauses and comes back by itself afterwards. On: it keeps playing quietly where Android allows it; during a phone call Android may silence it completely. The watchdog and the alarm work the same either way.</string>

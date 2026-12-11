@@ -60,6 +60,22 @@ public object NoiseReport {
             NoiseVibration.WHEN_INAUDIBLE -> inCall || mutedByUser || mediaVolumeZero
             NoiseVibration.NEVER -> false
         }
+
+    /**
+     * Whether a noise from the camera would make the phone vibrate right now. Besides [wanted]
+     * this needs sound from the camera whose level can be measured, and no alarm: while the alarm
+     * is on or its sound still plays, the vibration of a noise is left out. The app and the media
+     * card say this to the user, so it must be the same check that decides the vibration.
+     */
+    public fun active(
+        mode: NoiseVibration,
+        inCall: Boolean,
+        mutedByUser: Boolean,
+        mediaVolumeZero: Boolean,
+        connected: Boolean,
+        measurable: Boolean,
+        alarm: Boolean,
+    ): Boolean = connected && measurable && !alarm && wanted(mode, inCall, mutedByUser, mediaVolumeZero)
 }
 
 /**

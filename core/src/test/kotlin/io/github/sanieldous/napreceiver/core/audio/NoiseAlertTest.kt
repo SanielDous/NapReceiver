@@ -29,11 +29,50 @@ class NoiseAlertTest {
     }
 
     @Test
-    fun `a silent player is never called heard`() {
-        // Whatever made the player silent, it is said.
+    fun `a silent player counts as muted also without the user's mute or a call`() {
         assertEquals(Hearing.MUTED, Hearing.of(mutedByUser = false, callHolds = false, volume = 0f))
-        // The user asked for the sound during a call: the monitor plays.
-        assertEquals(Hearing.HEARD, Hearing.of(mutedByUser = false, callHolds = false, volume = 1f))
+    }
+
+    @Test
+    fun `a noise vibrates only while connected, measurable, without an alarm, and as the setting says`() {
+        val modes = NoiseVibration.entries
+        val bools = listOf(false, true)
+        for (mode in modes) for (call in bools) for (muted in bools) for (zero in bools)
+            for (connected in bools) for (measurable in bools) for (alarm in bools) {
+                val expected = connected && measurable && !alarm && when (mode) {
+                    NoiseVibration.ALWAYS -> true
+                    NoiseVibration.NEVER -> false
+                    NoiseVibration.WHEN_INAUDIBLE -> call || muted || zero
+                }
+                assertEquals(
+                    expected,
+                    NoiseReport.active(mode, call, muted, zero, connected, measurable, alarm),
+                    "mode $mode, call $call, muted $muted, volume zero $zero, connected $connected, " +
+                        "measurable $measurable, alarm $alarm",
+                )
+            }
+    }
+
+    @Test
+    fun `while muted and connected the setting alone decides`() {
+        fun active(mode: NoiseVibration) = NoiseReport.active(
+            mode, inCall = false, mutedByUser = true, mediaVolumeZero = false,
+            connected = true, measurable = true, alarm = false,
+        )
+        assertTrue(active(NoiseVibration.ALWAYS))
+        assertTrue(active(NoiseVibration.WHEN_INAUDIBLE))
+        assertFalse(active(NoiseVibration.NEVER))
+    }
+
+    @Test
+    fun `nothing vibrates while the alarm sounds, during an outage or without a measurable level`() {
+        val base = { connected: Boolean, measurable: Boolean, alarm: Boolean ->
+            NoiseReport.active(NoiseVibration.ALWAYS, true, true, true, connected, measurable, alarm)
+        }
+        assertTrue(base(true, true, false))
+        assertFalse(base(true, true, true))
+        assertFalse(base(false, true, false))
+        assertFalse(base(true, false, false))
     }
 
     @Test

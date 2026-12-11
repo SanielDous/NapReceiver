@@ -211,12 +211,9 @@ class MonitoringE2eTest {
             val receiving = context.getString(R.string.watchdog_connected)
             waitUntil("the card says that sound arrives", 5_000) { titleOf(card) == receiving }
 
-            // F30: the test tone fills steps of the level bar, and an empty step is no hollow box.
-            val emptyBar = context.getString(R.string.notification_level, AudioLevel.bar(AudioLevel.SILENCE_DBFS, 5))
-            waitUntil("the card shows the level of the test tone", 15_000) {
-                subtitleOf(card).let { AudioLevel.BAR_FULL in it && emptyBar !in it }
-            }
-            assertFalse("\u25AF" in subtitleOf(card))
+            // F30: the test tone fills at least one step of the level bar below the title.
+            val levelPrefix = context.getString(R.string.notification_level, AudioLevel.BAR_FULL)
+            waitUntil("the card shows the level of the test tone", 15_000) { levelPrefix in subtitleOf(card) }
 
             // The service has handled a command before its result comes back, so there is
             // nothing to wait for where a tap must not act.

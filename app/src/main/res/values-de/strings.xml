@@ -146,8 +146,8 @@
     <string name="action_choose_alarm_sound">Ton wählen</string>
     <string name="setting_theme_title">Helles Design, wenn das Handy hell ist</string>
     <string name="setting_theme_text">Aus: Die App ist immer dunkel, das schont nachts die Augen. An: Sie folgt dem Design des Handys.</string>
-    <string name="notification_call_paused">pausiert während des Anrufs</string>
-    <string name="notification_call_quieter">leiser während des Anrufs</string>
+    <string name="notification_call_paused">Anruf: pausiert</string>
+    <string name="notification_call_quieter">Anruf: leiser</string>
     <string name="notification_noise_vibrates">vibriert bei Geräuschen</string>
     <string name="setting_call_quieter_title">Bei Anrufen leiser statt pausiert</string>
     <string name="setting_call_quieter_text">Aus: Während eines Anrufs pausiert der Ton des Babyphones und kommt danach von selbst zurück. An: Er läuft leise weiter, soweit Android das zulässt; bei einem Telefonat kann Android ihn ganz stumm schalten. Watchdog und Alarm arbeiten in beiden Fällen gleich.</string>
