@@ -22,9 +22,10 @@ class RtspProbeTest {
 
     @Test
     fun `a server that asks for it gets the digest with a client nonce`() {
+        // The example of RFC 2617.
         val challenge = DigestChallenge("testrealm@host.com", "dcd98b7102dd2f0e8b11d0f600bfb0c093", qopAuth = true, opaque = null)
-        val value = assertNotNull(RtspProbe.authorization("Mufasa", "CircleOfLife", challenge, "GET", "/dir/index.html", "0a4f113b"))
-        assertTrue("response=\"e31b30d5e407246518d94833d7f0deea\"" in value, value)
+        val value = assertNotNull(RtspProbe.authorization("Mufasa", "Circle Of Life", challenge, "GET", "/dir/index.html", "0a4f113b"))
+        assertTrue("response=\"6629fae49393a05397450978507c4ef1\"" in value, value)
         assertTrue("qop=auth, nc=00000001, cnonce=\"0a4f113b\"" in value)
     }
 
@@ -50,6 +51,27 @@ class RtspProbeTest {
         assertNull(RtspProbe.challengeOf("RTSP/1.0 401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"x\", nonce=\"n\", algorithm=SHA-256\r\n\r\n"))
         assertNull(RtspProbe.challengeOf("RTSP/1.0 401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"x\", nonce=\"n\", qop=\"auth-int\"\r\n\r\n"))
         assertNull(RtspProbe.challengeOf("RTSP/1.0 401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"x\"\r\n\r\n"))
+    }
+
+    @Test
+    fun `a second challenge in the same line and look-alike names change nothing`() {
+        val head = "RTSP/1.0 401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"a\", x-nonce=\"wrong\", nonce=\"n\", Basic realm=\"b\"\r\n\r\n"
+        assertEquals(DigestChallenge("a", "n", qopAuth = false, opaque = null), RtspProbe.challengeOf(head))
+    }
+
+    @Test
+    fun `an old nonce is told apart from a wrong password`() {
+        assertTrue(RtspProbe.isStale("RTSP/1.0 401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"a\", nonce=\"n2\", stale=true\r\n\r\n"))
+        assertTrue(RtspProbe.isStale("RTSP/1.0 401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"a\", nonce=\"n2\", stale=\"TRUE\"\r\n\r\n"))
+        assertFalse(RtspProbe.isStale("RTSP/1.0 401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"a\", nonce=\"n2\", stale=false\r\n\r\n"))
+        assertFalse(RtspProbe.isStale("RTSP/1.0 401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"stale=true\", nonce=\"n2\"\r\n\r\n"))
+    }
+
+    @Test
+    fun `the length of the body is read and a host cannot end the line`() {
+        assertEquals(312, RtspProbe.contentLengthOf("RTSP/1.0 200 OK\r\ncontent-length: 312\r\n\r\n"))
+        assertEquals(0, RtspProbe.contentLengthOf("RTSP/1.0 404 Not Found\r\n\r\n"))
+        assertFalse('\n' in RtspProbe.url("a\r\nb", 554, "/stream1"))
     }
 
     @Test

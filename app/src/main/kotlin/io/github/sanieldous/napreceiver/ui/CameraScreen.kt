@@ -67,7 +67,7 @@ fun CameraScreen(
     onTestAudioOnly: suspend (String) -> ConnectionTestResult,
     onAllowLocalNetwork: () -> Unit,
     onSearch: () -> Flow<SearchState>,
-    onFindStreams: suspend (host: String, announced: List<String>, user: String, password: String) -> StreamsResult,
+    onFindStreams: suspend (host: String, port: Int, announced: List<String>, user: String, password: String) -> StreamsResult,
     onSave: (Camera) -> Unit,
     onDelete: (Camera) -> Unit,
     onBack: () -> Unit,
@@ -154,7 +154,7 @@ fun CameraScreen(
     if (pickingStreams) {
         val host = PickedAddress.hostOf(mainUrl).orEmpty()
         StreamPickDialog(
-            load = { onFindStreams(host, picked?.takeIf { it.host == host }?.onvifAddresses.orEmpty(), user.trim(), password) },
+            load = { onFindStreams(host, PickedAddress.portOf(mainUrl), picked?.takeIf { it.host == host }?.onvifAddresses.orEmpty(), user.trim(), password) },
             currentMain = mainUrl.trim(),
             currentBackground = backgroundUrl.trim(),
             onApply = { main, background ->

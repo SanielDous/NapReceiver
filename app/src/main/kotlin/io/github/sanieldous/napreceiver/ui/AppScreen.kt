@@ -228,10 +228,10 @@ fun AppScreen(
                         onTestAudioOnly = tester::testAudioOnly,
                         onAllowLocalNetwork = { onFixStartProblem(StartProblem.LOCAL_NETWORK_DENIED) },
                         onSearch = cameraSearch::search,
-                        onFindStreams = { host, announced, user, password ->
+                        onFindStreams = { host, port, announced, user, password ->
                             // F37: ONVIF first; a camera without it is asked for the usual paths.
                             val named = onvifClient.streams(host, announced, user, password)
-                            if (named == StreamsResult.NoAnswer) templateProbe.streams(host, user, password) else named
+                            if (named == StreamsResult.NoAnswer) templateProbe.streams(host, port, user, password) else named
                         },
                         onSave = { camera -> save(camera) { screen = Screen.HOME } },
                         onDelete = ::delete,
