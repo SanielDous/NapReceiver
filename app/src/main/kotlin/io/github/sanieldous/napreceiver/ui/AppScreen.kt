@@ -23,6 +23,7 @@ import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsFile
 import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.core.start.RestartOffer
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
@@ -63,6 +64,8 @@ fun AppScreen(
     settingsStore: SettingsStore,
     deviceState: () -> DeviceState,
     onFixStartProblem: (StartProblem) -> Unit,
+    startRequested: Boolean,
+    onStartRequestTaken: () -> Unit,
     onStart: (Camera) -> Unit,
     onStop: () -> Unit,
     onVideoWanted: (Boolean) -> Unit,
@@ -110,6 +113,21 @@ fun AppScreen(
                 StoredCamera(loaded = true)
             }
         }
+    }
+
+    // 14.3: a tap on the notification after a restart of the phone goes the way of the start
+    // button, with the same checks. It waits until the camera and the settings are read.
+    LaunchedEffect(startRequested, stored, settings) {
+        if (!startRequested || !stored.loaded || settings == null) return@LaunchedEffect
+        onStartRequestTaken()
+        val camera = stored.camera
+        val tap = RestartOffer.onTap(
+            monitoring = MonitorMode.state != WatchdogState.OFF,
+            cameraReady = camera != null && camera.problems().isEmpty(),
+        )
+        // Without a camera that can be started the home screen offers to set one up.
+        screen = Screen.HOME
+        if (tap == RestartOffer.Tap.START && camera != null) startChecked(camera)
     }
 
     fun save(camera: Camera, then: () -> Unit) {

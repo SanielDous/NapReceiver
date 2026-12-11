@@ -26,11 +26,14 @@ import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.RestartNotice
 import io.github.sanieldous.napreceiver.ui.AppScreen
 import io.github.sanieldous.napreceiver.ui.IntroPermission
 import io.github.sanieldous.napreceiver.ui.NapTheme
@@ -68,8 +71,16 @@ class MainActivity : ComponentActivity() {
     /** N5a: the permissions the explanation is shown for, empty when there is nothing to explain. */
     private var introPermissions by mutableStateOf(emptyList<String>())
 
+    /** 14.3: a tap on the notification after a restart of the phone, until the app is in front. */
+    private var restartTapWaiting = false
+
+    /** 14.3: the screens are asked to start monitoring, the way the start button does. */
+    private var startRequested by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A tap counts once: not again when Android builds the activity anew from what it kept.
+        if (savedInstanceState == null) takeRestartTap(intent)
         val cameras = CameraStore(this)
         migratePrototypeCamera(cameras)
         setContent {
@@ -79,6 +90,8 @@ class MainActivity : ComponentActivity() {
                 settingsStore = SettingsStore(this),
                 deviceState = deviceChecks::state,
                 onFixStartProblem = ::fixStartProblem,
+                startRequested = startRequested,
+                onStartRequestTaken = { startRequested = false },
                 onStart = ::startMonitoring,
                 onStop = { startService(MonitorService.stopIntent(this)) },
                 onVideoWanted = { wanted ->
@@ -108,10 +121,40 @@ class MainActivity : ComponentActivity() {
         connectController()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeRestartTap(intent)
+    }
+
     override fun onStart() {
         super.onStart()
         visible = true
         applyVideoSelection()
+        // 14.3: whoever has the app in front of them sees that monitoring is off. The hint after a
+        // restart has done its job, and a marker left behind by a process that Android ended or
+        // that crashed must not lead to a hint after some later restart.
+        if (MonitorMode.state == WatchdogState.OFF) {
+            MonitoringMarker(this).wasMonitoring = false
+            RestartNotice.cancel(this)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Only now the app is in front, which Android wants for the start of the service.
+        if (restartTapWaiting) {
+            restartTapWaiting = false
+            startRequested = true
+        }
+    }
+
+    /** 14.3: notes a tap on the notification after a restart. It is carried out in [onResume]. */
+    private fun takeRestartTap(intent: Intent) {
+        if (!intent.getBooleanExtra(RestartNotice.EXTRA_START, false)) return
+        intent.removeExtra(RestartNotice.EXTRA_START)
+        // Opened again from the list of recent apps, Android hands over the intent of the tap once more.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        restartTapWaiting = true
     }
 
     override fun onStop() {
