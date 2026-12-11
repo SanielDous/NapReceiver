@@ -1,10 +1,16 @@
 package io.github.sanieldous.napreceiver
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import androidx.media3.session.SessionToken
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -14,7 +20,10 @@ import io.github.sanieldous.napreceiver.discovery.Located
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -175,6 +184,94 @@ class MonitoringE2eTest {
         }
     }
 
+    /**
+     * F11: muting on the media card takes two taps, the first one asks and "confirm" mutes.
+     * "Cancel" leaves the sound on, and unmuting takes one tap.
+     */
+    @Test
+    fun mutingOnTheCardTakesTwoTapsAndUnmutingOne() {
+        start(cameraUrl)
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        val card = connectLikeTheCard()
+        try {
+            // The service has handled a command before its result comes back, so there is
+            // nothing to wait for where a tap must not act.
+            tap(card, MonitorService.ACTION_MUTE)
+            assertEquals("one tap only asks", 1f, MonitorMode.volume)
+
+            tap(card, MonitorService.ACTION_CANCEL)
+            tap(card, MonitorService.ACTION_CONFIRM)
+            assertEquals("a cancelled question cannot be confirmed", 1f, MonitorMode.volume)
+
+            tap(card, MonitorService.ACTION_MUTE)
+            tap(card, MonitorService.ACTION_CONFIRM)
+            waitUntil("the monitor is muted", 5_000) { MonitorMode.volume == 0f }
+
+            // The same button now means "unmute" and asks nothing.
+            tap(card, MonitorService.ACTION_MUTE)
+            waitUntil("the sound is back", 5_000) { MonitorMode.volume == 1f }
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+            assertFalse(MonitorMode.alarm)
+        } finally {
+            instrumentation.runOnMainSync { card.release() }
+        }
+    }
+
+    /**
+     * F12: stopping on the media card takes two taps. One tap, a cancelled question and a
+     * question nobody answered in time all leave the monitoring running.
+     */
+    @Test
+    fun stoppingOnTheCardTakesTwoTaps() {
+        start(cameraUrl)
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        val card = connectLikeTheCard()
+        try {
+            tap(card, MonitorService.ACTION_STOP)
+            SystemClock.sleep(500)
+            assertEquals("one tap only asks", WatchdogState.CONNECTED, MonitorMode.state)
+
+            tap(card, MonitorService.ACTION_CANCEL)
+            tap(card, MonitorService.ACTION_CONFIRM)
+            SystemClock.sleep(500)
+            assertEquals("a cancelled question cannot be confirmed", WatchdogState.CONNECTED, MonitorMode.state)
+
+            tap(card, MonitorService.ACTION_STOP)
+            SystemClock.sleep(MonitorService.CARD_QUESTION_MS + QUESTION_MARGIN_MS)
+            tap(card, MonitorService.ACTION_CONFIRM)
+            SystemClock.sleep(500)
+            assertEquals("the question has run out", WatchdogState.CONNECTED, MonitorMode.state)
+            assertFalse(MonitorMode.alarm)
+
+            tap(card, MonitorService.ACTION_STOP)
+            tap(card, MonitorService.ACTION_CONFIRM)
+            waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+        } finally {
+            instrumentation.runOnMainSync { card.release() }
+        }
+    }
+
+    /**
+     * A controller of the app's own package may send what the media card of Android sends. The
+     * controller lives on the main thread, like the one of the card.
+     */
+    private fun connectLikeTheCard(): MediaController {
+        val token = SessionToken(context, ComponentName(context, MonitorService::class.java))
+        return onMain { MediaController.Builder(context, token).buildAsync() }
+    }
+
+    /** Sends the command of a button of the card and waits until the service has handled it. */
+    private fun tap(card: MediaController, action: String) {
+        val result = onMain { card.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), Bundle.EMPTY) }
+        assertEquals("the service accepts $action", SessionResult.RESULT_SUCCESS, result.resultCode)
+    }
+
+    private fun <T> onMain(ask: () -> Future<T>): T {
+        val future = AtomicReference<Future<T>>()
+        instrumentation.runOnMainSync { future.set(ask()) }
+        return future.get().get(10, TimeUnit.SECONDS)
+    }
+
     private fun start(url: String) {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, url, ""))
     }
@@ -201,6 +298,9 @@ class MonitoringE2eTest {
         /** ffmpeg's sine source has an amplitude of 1/8, which is -18 dBFS. */
         val TONE_LEVEL_DBFS = -24.0..-12.0
         const val OTHER_TONE_MARGIN_DB = 12.0
+
+        /** Past the end of the question on the card, also on a slow runner. */
+        const val QUESTION_MARGIN_MS = 1_500L
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
