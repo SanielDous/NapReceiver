@@ -281,6 +281,8 @@ class CameraSetupUiTest {
         waitForText(context.getString(R.string.start_problem_local_network_title))
         waitForText(context.getString(R.string.start_problem_optimized_title))
         compose.onNodeWithTag("start_check_start").assertIsNotEnabled()
+        compose.onNodeWithTag("start_check_start").performClick()
+        compose.waitForIdle()
         assertEquals(WatchdogState.OFF, MonitorMode.state)
 
         // The permission arrives while the dialog is open: the list follows, and the rest only warns.
@@ -300,6 +302,21 @@ class CameraSetupUiTest {
         waitForTag("start_check")
         compose.onNodeWithTag("start_check_start").performClick()
         compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+    }
+
+    /** The code that really reads the phone runs without failing and answers with sensible values. */
+    @Test
+    fun thePhoneIsReadWithoutTheTestValues() {
+        DeviceChecks.fixedForTests = null
+        val checks = DeviceChecks(context)
+        val state = checks.state()
+        assertTrue("media volume ${state.mediaVolumePercent}", state.mediaVolumePercent in 0..100)
+        assertTrue("alarm volume ${state.alarmVolumePercent}", state.alarmVolumePercent in 0..100)
+        assertTrue("battery ${state.batteryPercent}", state.batteryPercent?.let { it in 0..100 } ?: true)
+        assertTrue("the permissions of the rule are seen", state.notificationsAllowed && state.localNetworkAllowed)
+        checks.raiseMediaVolumeTo(30)
+        checks.raiseAlarmVolume()
+        assertTrue(checks.state().alarmVolumePercent > 0)
     }
 
     private fun waitForText(text: String) {
@@ -323,6 +340,7 @@ class CameraSetupUiTest {
         const val CAMERA_PREFERENCES = "cameras"
         val READY = DeviceState(
             mediaVolumePercent = 80,
+            alarmVolumePercent = 70,
             bluetoothOutput = false,
             batteryOptimized = false,
             batteryPercent = 90,

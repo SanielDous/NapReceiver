@@ -6,6 +6,8 @@ import io.github.sanieldous.napreceiver.core.settings.AppSettings
 public data class DeviceState(
     /** Media volume in percent of its maximum. */
     val mediaVolumePercent: Int,
+    /** Alarm volume in percent of its maximum. The alarm on connection loss plays at this volume. */
+    val alarmVolumePercent: Int,
     /** Media sound goes to a Bluetooth device. */
     val bluetoothOutput: Boolean,
     /** Android may put the app to sleep to save battery. */
@@ -26,6 +28,9 @@ public data class DeviceState(
 public enum class StartProblem(public val blocking: Boolean, public val fixable: Boolean) {
     /** N5a: without it the camera cannot be reached at all. */
     LOCAL_NETWORK_DENIED(blocking = true, fixable = true),
+
+    /** With the alarm volume at zero an outage only vibrates. */
+    ALARM_VOLUME_OFF(blocking = false, fixable = true),
 
     /** Without notifications the state and the alarm screen cannot be shown. */
     NOTIFICATIONS_DENIED(blocking = false, fixable = true),
@@ -48,6 +53,7 @@ public object StartChecks {
 
     public fun problems(state: DeviceState, settings: AppSettings): List<StartProblem> = buildList {
         if (!state.localNetworkAllowed) add(StartProblem.LOCAL_NETWORK_DENIED)
+        if (state.alarmVolumePercent <= 0) add(StartProblem.ALARM_VOLUME_OFF)
         if (!state.notificationsAllowed) add(StartProblem.NOTIFICATIONS_DENIED)
         if (state.batteryOptimized) add(StartProblem.BATTERY_OPTIMIZED)
         val lowVolume = settings.lowMediaVolumePercent

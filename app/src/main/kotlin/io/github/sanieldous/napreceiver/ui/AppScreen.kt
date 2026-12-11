@@ -160,9 +160,14 @@ fun AppScreen(
                 problems = problems,
                 onFix = onFixStartProblem,
                 onStart = {
-                    pendingStart = null
                     // Checked again at the last moment: what blocks must never be started over.
-                    if (startProblems().none { it.blocking }) onStart(camera)
+                    val now = startProblems()
+                    if (now.none { it.blocking }) {
+                        pendingStart = null
+                        onStart(camera)
+                    } else {
+                        problems = now
+                    }
                 },
                 onCancel = { pendingStart = null },
             )
@@ -222,7 +227,9 @@ fun AppScreen(
                     initialUser = stored.camera?.credentials?.user.orEmpty(),
                     initialPassword = stored.camera?.credentials?.password.orEmpty(),
                     onStart = { url, backgroundUrl, user, password ->
-                        // The debug screen edits the stored camera, like the camera screen does.
+                        // The debug screen starts without the checks before a start; the service still
+                    // refuses without access to the local network.
+                    // The debug screen edits the stored camera, like the camera screen does.
                         val previous = stored.camera
                         val before = previous?.settings ?: CameraSettings(defaultName, url)
                         val sameAddresses = previous != null &&

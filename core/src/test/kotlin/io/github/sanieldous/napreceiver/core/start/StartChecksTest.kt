@@ -9,6 +9,7 @@ class StartChecksTest {
 
     private val fine = DeviceState(
         mediaVolumePercent = 80,
+        alarmVolumePercent = 70,
         bluetoothOutput = false,
         batteryOptimized = false,
         batteryPercent = 90,
@@ -28,6 +29,12 @@ class StartChecksTest {
         val problems = StartChecks.problems(fine.copy(localNetworkAllowed = false), settings)
         assertEquals(listOf(StartProblem.LOCAL_NETWORK_DENIED), problems)
         assertTrue(problems.single().blocking)
+    }
+
+    @Test
+    fun `an alarm volume of zero warns`() {
+        assertEquals(listOf(StartProblem.ALARM_VOLUME_OFF), StartChecks.problems(fine.copy(alarmVolumePercent = 0), settings))
+        assertEquals(emptyList(), StartChecks.problems(fine.copy(alarmVolumePercent = 1), settings))
     }
 
     @Test
@@ -67,6 +74,7 @@ class StartChecksTest {
     fun `problems come most severe first`() {
         val everything = DeviceState(
             mediaVolumePercent = 0,
+            alarmVolumePercent = 0,
             bluetoothOutput = true,
             batteryOptimized = true,
             batteryPercent = 1,
@@ -77,6 +85,7 @@ class StartChecksTest {
         assertEquals(
             listOf(
                 StartProblem.LOCAL_NETWORK_DENIED,
+                StartProblem.ALARM_VOLUME_OFF,
                 StartProblem.NOTIFICATIONS_DENIED,
                 StartProblem.BATTERY_OPTIMIZED,
                 StartProblem.MEDIA_VOLUME_LOW,

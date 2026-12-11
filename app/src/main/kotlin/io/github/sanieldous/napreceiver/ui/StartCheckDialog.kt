@@ -78,6 +78,7 @@ fun StartCheckDialog(
 
 private fun title(problem: StartProblem): Int = when (problem) {
     StartProblem.LOCAL_NETWORK_DENIED -> R.string.start_problem_local_network_title
+    StartProblem.ALARM_VOLUME_OFF -> R.string.start_problem_alarm_volume_title
     StartProblem.NOTIFICATIONS_DENIED -> R.string.start_problem_notifications_title
     StartProblem.MEDIA_VOLUME_LOW -> R.string.start_problem_volume_title
     StartProblem.BLUETOOTH_OUTPUT -> R.string.start_problem_bluetooth_title
@@ -87,6 +88,7 @@ private fun title(problem: StartProblem): Int = when (problem) {
 
 private fun text(problem: StartProblem): Int = when (problem) {
     StartProblem.LOCAL_NETWORK_DENIED -> R.string.start_problem_local_network_text
+    StartProblem.ALARM_VOLUME_OFF -> R.string.start_problem_alarm_volume_text
     StartProblem.NOTIFICATIONS_DENIED -> R.string.start_problem_notifications_text
     StartProblem.MEDIA_VOLUME_LOW -> R.string.start_problem_volume_text
     StartProblem.BLUETOOTH_OUTPUT -> R.string.start_problem_bluetooth_text
@@ -96,7 +98,7 @@ private fun text(problem: StartProblem): Int = when (problem) {
 
 private fun fixLabel(problem: StartProblem): Int? = when (problem) {
     StartProblem.LOCAL_NETWORK_DENIED, StartProblem.NOTIFICATIONS_DENIED -> R.string.action_allow
-    StartProblem.MEDIA_VOLUME_LOW -> R.string.action_raise_volume
+    StartProblem.MEDIA_VOLUME_LOW, StartProblem.ALARM_VOLUME_OFF -> R.string.action_raise_volume
     StartProblem.BATTERY_OPTIMIZED -> R.string.action_open_setting
     StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW -> null
 }

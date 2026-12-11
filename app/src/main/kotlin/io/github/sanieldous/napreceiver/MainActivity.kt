@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -47,15 +48,16 @@ class MainActivity : ComponentActivity() {
 
     /** The permission a start check asked for, until Android answers. */
     private var askedPermission: String? = null
+    private var askedAtMs = 0L
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             val asked = askedPermission
             askedPermission = null
-            // Android no longer asks after two refusals. Then only its settings can help.
-            if (asked != null && result[asked] == false && !shouldShowRequestPermissionRationale(asked)) {
-                openAppSettings()
-            }
+            // Android no longer asks after two refusals and answers at once, without a prompt.
+            // Then only its settings can help. A refusal in a prompt that was shown is an answer.
+            val answeredAtOnce = SystemClock.elapsedRealtime() - askedAtMs < NO_PROMPT_MS
+            if (asked != null && result[asked] == false && answeredAtOnce) openAppSettings()
         }
 
     private val deviceChecks by lazy { DeviceChecks(this) }
@@ -108,6 +110,7 @@ class MainActivity : ComponentActivity() {
         when (problem) {
             StartProblem.LOCAL_NETWORK_DENIED -> askFor(PERMISSION_LOCAL_NETWORK)
             StartProblem.NOTIFICATIONS_DENIED -> askFor(Manifest.permission.POST_NOTIFICATIONS)
+            StartProblem.ALARM_VOLUME_OFF -> deviceChecks.raiseAlarmVolume()
             StartProblem.MEDIA_VOLUME_LOW ->
                 SettingsStore(this).load().lowMediaVolumePercent?.let(deviceChecks::raiseMediaVolumeTo)
             // G4: the list of Android, without the permission that asks directly.
@@ -119,6 +122,7 @@ class MainActivity : ComponentActivity() {
 
     private fun askFor(permission: String) {
         askedPermission = permission
+        askedAtMs = SystemClock.elapsedRealtime()
         permissionRequest.launch(arrayOf(permission))
     }
 
@@ -200,6 +204,7 @@ class MainActivity : ComponentActivity() {
         const val KEY_USER = "user"
         const val KEY_BACKGROUND_URL = "backgroundUrl"
         const val ANDROID_17 = 37
+        const val NO_PROMPT_MS = 400L
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
 }
