@@ -159,7 +159,7 @@ class MonitorService : MediaSessionService() {
     private val resetCard = Runnable {
         cardQuestion = CardQuestion.NONE
         updateButtons()
-        if (monitoring) showState(watchdog.snapshot)
+        if (monitoring) showState(watchdog.snapshot, MonitorMode.watchdogText)
     }
 
     /** While the alarm sounds, the media card offers a button to acknowledge it, and nothing else. */
@@ -182,7 +182,7 @@ class MonitorService : MediaSessionService() {
         if (!monitoring || acknowledgeOffered || clock() < cardLockedUntilMs) return
         cardQuestion = question
         updateButtons()
-        showState(watchdog.snapshot)
+        showState(watchdog.snapshot, MonitorMode.watchdogText)
         handler.removeCallbacks(resetCard)
         handler.postDelayed(resetCard, CARD_QUESTION_MS)
     }
@@ -230,16 +230,13 @@ class MonitorService : MediaSessionService() {
             cardQuestion == CardQuestion.STOP -> buttons.add(confirm).add(cancel)
 
             else -> {
-                // The icon shows what is heard, like the volume controls of Android: a crossed
-                // out speaker while silent. The name, which TalkBack reads, says what a tap does.
-                val volume = player.volume
-                val icon = when {
-                    volume == 0f -> CommandButton.ICON_VOLUME_OFF
-                    volume < 1f -> CommandButton.ICON_VOLUME_DOWN
-                    else -> CommandButton.ICON_VOLUME_UP
-                }
+                val muted = isMuted()
                 buttons.add(
-                    cardButton(icon, if (isMuted()) R.string.action_unmute else R.string.action_mute, muteCommand),
+                    cardButton(
+                        if (muted) CommandButton.ICON_VOLUME_UP else CommandButton.ICON_VOLUME_OFF,
+                        if (muted) R.string.action_unmute else R.string.action_mute,
+                        muteCommand,
+                    ),
                 )
                 buttons.add(cardButton(CommandButton.ICON_STOP, R.string.action_stop, stopCommand))
             }
@@ -277,7 +274,7 @@ class MonitorService : MediaSessionService() {
             }
         }
         applyVolume()
-        showState(watchdog.snapshot)
+        showState(watchdog.snapshot, MonitorMode.watchdogText)
     }
 
     // --- F33, F33a: calls -----------------------------------------------------------------------
@@ -302,7 +299,7 @@ class MonitorService : MediaSessionService() {
         heardDespiteCall = false
         DiagnosticLog.add(LOG_TAG, if (now) "call: sound of the monitor ${settings.callBehavior}" else "call ended, sound back")
         applyVolume()
-        showState(watchdog.snapshot)
+        showState(watchdog.snapshot, MonitorMode.watchdogText)
     }
 
     /** Sets the volume of the monitor. The watchdog listens to the decoded sound, not to this. */
@@ -333,16 +330,24 @@ class MonitorService : MediaSessionService() {
      * the monitor is not heard: during a call, while muted, or with the media volume at zero.
      */
     private fun reportNoise(loudestDbfs: Double?) {
-        val audio = getSystemService(AudioManager::class.java)
-        val volumeZero = audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC)
-        // A call counts also after the user asked for the sound: Android may keep it silent.
-        val active = monitoring && NoiseReport.wanted(settings.noiseVibration, inCall, mutedByUser, volumeZero) &&
-            watchdog.snapshot.state == WatchdogState.CONNECTED && !MonitorMode.alarm && !MonitorMode.alarmSounding
+        val volumeZero = mediaVolumeZero()
+        val active = noiseVibrationOn(volumeZero) && !MonitorMode.alarm && !MonitorMode.alarmSounding
         if (noiseAlert.update(clock(), active, loudestDbfs ?: Double.NEGATIVE_INFINITY)) {
             DiagnosticLog.add(LOG_TAG, "noise from the camera, vibrating (call=$inCall, muted=$mutedByUser, volume zero=$volumeZero)")
             alarmPlayer.noiseBuzz()
         }
     }
+
+    private fun mediaVolumeZero(): Boolean {
+        val audio = getSystemService(AudioManager::class.java)
+        return audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC)
+    }
+
+    /** F33a: whether a noise from the camera makes the phone vibrate in the state of right now. */
+    private fun noiseVibrationOn(volumeZero: Boolean = mediaVolumeZero()): Boolean =
+        // A call counts also after the user asked for the sound: Android may keep it silent.
+        monitoring && NoiseReport.wanted(settings.noiseVibration, inCall, mutedByUser, volumeZero) &&
+            watchdog.snapshot.state == WatchdogState.CONNECTED
 
     private var batteryWatch = BatteryWatch(null, 0)
     private var batteryTicks = 0
@@ -366,7 +371,7 @@ class MonitorService : MediaSessionService() {
             notifications.cancel(NOTIFICATION_BATTERY)
             MonitorMode.batteryText = ""
             batteryShort = ""
-            showState(watchdog.snapshot)
+            showState(watchdog.snapshot, MonitorMode.watchdogText)
         }
         val warning = batteryWatch.update(battery.percent, battery.onCharger, clock()) ?: return
         val percent = battery.percent ?: 0
@@ -392,7 +397,7 @@ class MonitorService : MediaSessionService() {
                 .setAutoCancel(true)
                 .build(),
         )
-        showState(watchdog.snapshot)
+        showState(watchdog.snapshot, MonitorMode.watchdogText)
     }
 
     /** Loudest level since the notification last showed one. */
@@ -401,8 +406,8 @@ class MonitorService : MediaSessionService() {
     private var levelShown = ""
 
     /**
-     * F30: the level in the notification, in a word. It is rewritten every few seconds and only if
-     * the word changed, so that a quiet night does not keep the notification busy.
+     * F30: the level in the notification. It is rewritten every few seconds and only if the text
+     * changed, so that a quiet night does not keep the notification busy.
      */
     private fun updateNotificationLevel(loudest: Double?) {
         if (!monitoring) return
@@ -419,15 +424,15 @@ class MonitorService : MediaSessionService() {
         levelTicks = 0
         val peak = levelPeakDbfs
         levelPeakDbfs = AudioLevel.SILENCE_DBFS
-        // A format that cannot be measured gets no level; "quiet" would claim silence.
+        // A format that cannot be measured gets no bar; an empty one would claim silence.
         val text = if (settings.levelInNotification && levelMeter.measurable) {
-            getString(R.string.level_in_room, getString(loudnessText(AudioLevel.loudness(peak))))
+            getString(R.string.notification_level, AudioLevel.bar(peak, LEVEL_STEPS))
         } else {
             ""
         }
         if (text == levelShown) return
         levelShown = text
-        showState(snapshot)
+        showState(snapshot, MonitorMode.watchdogText)
     }
     private var session: MediaSession? = null
     private var monitoring = false
@@ -529,7 +534,7 @@ class MonitorService : MediaSessionService() {
         if (minutes == 0) DiagnosticLog.add(LOG_TAG, "silence hint ended")
         silenceMinutesShown = minutes
         MonitorMode.silenceText = if (due) getString(R.string.silence_hint, minutes) else ""
-        showState(watchdog.snapshot)
+        showState(watchdog.snapshot, MonitorMode.watchdogText)
     }
 
     /** The hint belongs to a working connection; during an outage only the outage is shown. */
@@ -883,41 +888,41 @@ class MonitorService : MediaSessionService() {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || notifications.canUseFullScreenIntent()
 
     private fun publishState(snapshot: WatchdogSnapshot) {
+        val text = stateText(snapshot)
+        MonitorMode.watchdogText = text
         MonitorMode.state = snapshot.state
         MonitorMode.alarm = snapshot.state == WatchdogState.ALARM
         MonitorMode.causeText = snapshot.cause?.let(::causeText).orEmpty()
         // A hint that is still set belongs to the state before this one.
         if (snapshot.state != WatchdogState.CONNECTED) MonitorMode.silenceText = ""
-        showState(snapshot)
+        showState(snapshot, text)
     }
 
-    /** Writes the state into the app, the media card and the notification. */
-    private fun showState(snapshot: WatchdogSnapshot) {
-        val heard = if (monitoring) hearing() else Hearing.HEARD
-        val text = stateText(snapshot, heard)
-        MonitorMode.watchdogText = text
+    /** Writes the state into the media card and into the notification. */
+    private fun showState(snapshot: WatchdogSnapshot, text: String) {
         val cause = MonitorMode.causeText
         val hint = silenceHintFor(snapshot)
-        val connected = snapshot.state == WatchdogState.CONNECTED
         // The media card has little room: short state as title, the cause or the hint below it.
         val title = when (snapshot.state) {
             WatchdogState.OFF -> getString(R.string.app_name)
             WatchdogState.CONNECTING -> getString(R.string.watchdog_connecting)
-            WatchdogState.CONNECTED -> text
+            WatchdogState.CONNECTED -> getString(R.string.watchdog_connected)
             WatchdogState.INTERRUPTED -> getString(R.string.card_interrupted)
             WatchdogState.ALARM -> getString(R.string.card_alarm)
         }
-        // F11, F33: silence is always said in words. While connected the state says it already,
-        // and only the reason of a call is left for below it.
-        val muted = when {
-            heard == Hearing.HEARD -> ""
-            connected -> if (heard == Hearing.MUTED) "" else getString(R.string.notification_during_call)
-            heard == Hearing.MUTED -> getString(R.string.notification_muted)
-            heard == Hearing.PAUSED_FOR_CALL -> getString(R.string.notification_call_paused)
-            else -> getString(R.string.notification_call_quieter)
+        // F11, F33: the state says that sound arrives; what the user hears is said below it. While
+        // the monitor is not heard, it also says what still tells of a noise (F33a), if anything.
+        val heard = if (monitoring) hearing() else Hearing.HEARD
+        val muted = when (heard) {
+            Hearing.HEARD -> ""
+            Hearing.MUTED -> getString(R.string.notification_muted)
+            Hearing.PAUSED_FOR_CALL -> getString(R.string.notification_call_paused)
+            Hearing.QUIETER_FOR_CALL -> getString(R.string.notification_call_quieter)
+        }.let { silence ->
+            if (silence.isNotEmpty() && noiseVibrationOn()) silence + " · " + getString(R.string.notification_noise_vibrates) else silence
         }
         // The level only stands while sound really arrives.
-        val level = if (connected) levelShown else ""
+        val level = if (snapshot.state == WatchdogState.CONNECTED) levelShown else ""
         val details = listOf(batteryShort, muted, hint, level).filter { it.isNotEmpty() }
         // The card shows icons only, so a question it asks stands in words below the title.
         val subtitle = when (cardQuestion) {
@@ -934,18 +939,11 @@ class MonitorService : MediaSessionService() {
         }
     }
 
-    private fun stateText(snapshot: WatchdogSnapshot, heard: Hearing): String = when (snapshot.state) {
+    private fun stateText(snapshot: WatchdogSnapshot): String = when (snapshot.state) {
         WatchdogState.OFF -> ""
         WatchdogState.CONNECTING -> getString(R.string.watchdog_connecting)
-        // Connected alone would read as "you hear it", also while the phone is silent.
-        WatchdogState.CONNECTED -> getString(
-            when (heard) {
-                Hearing.HEARD -> R.string.watchdog_connected
-                Hearing.MUTED -> R.string.watchdog_connected_muted
-                Hearing.PAUSED_FOR_CALL -> R.string.watchdog_connected_paused
-                Hearing.QUIETER_FOR_CALL -> R.string.watchdog_connected_quieter
-            },
-        )
+        // Says that sound arrives from the camera, not that it is heard (issue #82).
+        WatchdogState.CONNECTED -> getString(R.string.watchdog_connected)
         WatchdogState.INTERRUPTED ->
             getString(R.string.watchdog_interrupted, causeText(snapshot.cause ?: OutageCause.NO_DATA))
         WatchdogState.ALARM ->
@@ -1111,7 +1109,7 @@ class MonitorService : MediaSessionService() {
                 override fun onVolumeChanged(volume: Float) {
                     // The app mutes through the media session, the card through the service.
                     updateButtons()
-                    if (monitoring) showState(watchdog.snapshot)
+                    if (monitoring) showState(watchdog.snapshot, MonitorMode.watchdogText)
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -1602,6 +1600,7 @@ class MonitorService : MediaSessionService() {
 
         private const val CARD_LOCK_MS = 8_000L
         private const val LEVEL_SECONDS = 5
+        private const val LEVEL_STEPS = 5
         private const val CHANNEL_MONITORING = "monitoring"
         private const val CHANNEL_ALARM = "alarm"
         private const val CHANNEL_WARNING = "warning"

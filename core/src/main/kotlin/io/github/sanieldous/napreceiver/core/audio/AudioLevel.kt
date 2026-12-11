@@ -16,24 +16,32 @@ public object AudioLevel {
     private const val FULL_SCALE = 32768.0
     private val SQRT2 = sqrt(2.0)
 
-    /** Below this a room counts as quiet; the level bar starts here. */
+    /** Below this a room counts as quiet; the level bars start here. */
     public const val QUIET_DBFS: Double = -60.0
 
-    /** From here on a sound counts as medium. */
-    public const val MEDIUM_DBFS: Double = -40.0
-
-    /** From here on a sound counts as loud. */
-    public const val LOUD_DBFS: Double = -20.0
+    /** A filled step of the level bar in the notification. */
+    public const val BAR_FULL: String = "\u25AE"
 
     /**
-     * F30: the level in a word, for the notification, where a few words read better at night
-     * than a number or a row of characters that some fonts draw as empty boxes.
+     * An empty step. A hollow rectangle looks like a character the font lacks (issue #82); a low
+     * line from the ASCII range is in every font and reads as the empty part of the bar.
      */
-    public fun loudness(dbfs: Double): Loudness = when {
-        dbfs.isNaN() || dbfs <= QUIET_DBFS -> Loudness.QUIET
-        dbfs < MEDIUM_DBFS -> Loudness.SOFT
-        dbfs < LOUD_DBFS -> Loudness.MEDIUM
-        else -> Loudness.LOUD
+    public const val BAR_EMPTY: String = "_"
+
+    /**
+     * F30: how many of [steps] steps of a level bar are filled, from [QUIET_DBFS] up to full scale.
+     * Sound above the quiet level always fills at least one step, so that "sound arrives" is visible.
+     */
+    public fun barSteps(dbfs: Double, steps: Int): Int {
+        if (steps <= 0 || dbfs.isNaN() || dbfs <= QUIET_DBFS) return 0
+        val filled = ((dbfs - QUIET_DBFS) / -QUIET_DBFS * steps).roundToInt()
+        return filled.coerceIn(1, steps)
+    }
+
+    /** F30: the level bar of the notification, [steps] characters long. */
+    public fun bar(dbfs: Double, steps: Int): String {
+        val filled = barSteps(dbfs, steps)
+        return BAR_FULL.repeat(filled) + BAR_EMPTY.repeat(steps.coerceAtLeast(0) - filled)
     }
 
     /** F30: how full the level bar in the app is, from 0 at [QUIET_DBFS] to 1 at full scale. */
@@ -99,6 +107,3 @@ public object AudioLevel {
             (20.0 * log10(amplitude / FULL_SCALE)).coerceAtLeast(SILENCE_DBFS)
         }
 }
-
-/** F30: how loud it is where the camera is, in four words. */
-public enum class Loudness { QUIET, SOFT, MEDIUM, LOUD }

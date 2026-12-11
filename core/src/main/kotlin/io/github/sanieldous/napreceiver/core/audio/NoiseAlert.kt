@@ -21,9 +21,8 @@ public object MonitorVolume {
 }
 
 /**
- * F11, F33: whether the user hears the monitor on this phone, and if not, why. The media card and
- * the app say this in the state, so that "connected" never reads as "you can hear it" while the
- * phone is silent.
+ * F11, F33: whether the user hears the monitor on this phone, and if not, why. The state on the
+ * media card only says that sound arrives from the camera; below it stands what the user hears.
  */
 public enum class Hearing {
     HEARD,

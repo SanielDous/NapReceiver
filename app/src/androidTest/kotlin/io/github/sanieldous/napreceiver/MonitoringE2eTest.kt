@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
-import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
@@ -15,6 +14,7 @@ import androidx.media3.session.SessionToken
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
 import io.github.sanieldous.napreceiver.discovery.Located
@@ -168,12 +168,20 @@ class MonitoringE2eTest {
             waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
             assertEquals(1f, MonitorMode.volume)
 
-            MonitorService.callForTests = true
-            waitUntil("the sound is paused", 5_000) { MonitorMode.volume == 0f }
-            assertTrue(MonitorMode.callText.isNotEmpty())
-            // The state no longer says that the sound plays.
-            val paused = context.getString(R.string.watchdog_connected_paused)
-            waitUntil("the state says the sound is paused", 5_000) { MonitorMode.watchdogText == paused }
+            val card = connectLikeTheCard()
+            try {
+                MonitorService.callForTests = true
+                waitUntil("the sound is paused", 5_000) { MonitorMode.volume == 0f }
+                assertTrue(MonitorMode.callText.isNotEmpty())
+                // Issue #82: the title says that sound arrives, the subtitle what is heard and
+                // that a noise still makes the phone vibrate.
+                val paused = context.getString(R.string.notification_call_paused) + " · " +
+                    context.getString(R.string.notification_noise_vibrates)
+                waitUntil("the card says the sound is paused", 5_000) { paused in subtitleOf(card) }
+                assertEquals(context.getString(R.string.watchdog_connected), titleOf(card))
+            } finally {
+                instrumentation.runOnMainSync { card.release() }
+            }
             // The test tone is a noise as loud as a crying child.
             waitUntil("the noise is reported by a vibration", 10_000) { "noise from the camera, vibrating (call=true" in DiagnosticLog.text() }
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
@@ -183,8 +191,6 @@ class MonitoringE2eTest {
             waitUntil("the sound is back", 5_000) { MonitorMode.volume == 1f }
             // The service writes the volume first and the hint right after it.
             waitUntil("the hint about the call is gone", 5_000) { MonitorMode.callText.isEmpty() }
-            val heard = context.getString(R.string.watchdog_connected)
-            waitUntil("the state says the sound plays again", 5_000) { MonitorMode.watchdogText == heard }
             assertFalse(MonitorMode.alarm)
         } finally {
             MonitorService.callForTests = null
@@ -201,14 +207,16 @@ class MonitoringE2eTest {
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         val card = connectLikeTheCard()
         try {
-            val heard = context.getString(R.string.watchdog_connected)
-            waitUntil("the card says the sound plays", 5_000) { titleOf(card) == heard }
-            assertEquals("the speaker shows the sound on", CommandButton.ICON_VOLUME_UP, muteIconOf(card))
+            // Issue #82: the title says that sound arrives from the camera, whatever is heard.
+            val receiving = context.getString(R.string.watchdog_connected)
+            waitUntil("the card says that sound arrives", 5_000) { titleOf(card) == receiving }
 
-            // F30: the level stands in words below the title, never as a row of boxes.
-            val loud = listOf(R.string.level_loud, R.string.level_medium)
-                .map { context.getString(R.string.level_in_room, context.getString(it)) }
-            waitUntil("the card shows the test tone as a loud sound", 15_000) { loud.any { it in subtitleOf(card) } }
+            // F30: the test tone fills steps of the level bar, and an empty step is no hollow box.
+            val emptyBar = context.getString(R.string.notification_level, AudioLevel.bar(AudioLevel.SILENCE_DBFS, 5))
+            waitUntil("the card shows the level of the test tone", 15_000) {
+                subtitleOf(card).let { AudioLevel.BAR_FULL in it && emptyBar !in it }
+            }
+            assertFalse("\u25AF" in subtitleOf(card))
 
             // The service has handled a command before its result comes back, so there is
             // nothing to wait for where a tap must not act.
@@ -222,21 +230,18 @@ class MonitoringE2eTest {
             tap(card, MonitorService.ACTION_MUTE)
             tap(card, MonitorService.ACTION_CONFIRM)
             waitUntil("the monitor is muted", 5_000) { MonitorMode.volume == 0f }
-            // Issue #82: the card no longer says that the sound plays, and says "muted" only once.
-            val muted = context.getString(R.string.watchdog_connected_muted)
-            waitUntil("the card says muted", 5_000) { titleOf(card) == muted }
-            assertEquals(muted, MonitorMode.watchdogText)
-            assertFalse(
-                "the subtitle does not repeat it: ${subtitleOf(card)}",
-                context.getString(R.string.notification_muted) in subtitleOf(card),
-            )
-            waitUntil("the speaker shows the sound off", 5_000) { muteIconOf(card) == CommandButton.ICON_VOLUME_OFF }
+            // Below the title stands that the monitor is muted and what still tells of a noise.
+            val muted = context.getString(R.string.notification_muted) + " · " +
+                context.getString(R.string.notification_noise_vibrates)
+            waitUntil("the card says muted", 5_000) { muted in subtitleOf(card) }
+            assertEquals(receiving, titleOf(card))
 
             // The same button now means "unmute" and asks nothing.
             tap(card, MonitorService.ACTION_MUTE)
             waitUntil("the sound is back", 5_000) { MonitorMode.volume == 1f }
-            waitUntil("the card says the sound plays again", 5_000) { titleOf(card) == heard }
-            waitUntil("the speaker shows the sound on again", 5_000) { muteIconOf(card) == CommandButton.ICON_VOLUME_UP }
+            val vibrates = context.getString(R.string.notification_noise_vibrates)
+            waitUntil("the card no longer says muted", 5_000) { vibrates !in subtitleOf(card) }
+            assertEquals(receiving, titleOf(card))
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
             assertFalse(MonitorMode.alarm)
         } finally {
@@ -334,11 +339,6 @@ class MonitoringE2eTest {
     private fun titleOf(card: MediaController): String = onMainValue { card.mediaMetadata.title?.toString().orEmpty() }
 
     private fun subtitleOf(card: MediaController): String = onMainValue { card.mediaMetadata.artist?.toString().orEmpty() }
-
-    /** The icon of the mute button of the card, or null while the card shows no such button. */
-    private fun muteIconOf(card: MediaController): Int? = onMainValue {
-        card.mediaButtonPreferences.firstOrNull { it.sessionCommand?.customAction == MonitorService.ACTION_MUTE }?.icon
-    }
 
     private fun <T> onMainValue(read: () -> T): T {
         val value = AtomicReference<T>()
