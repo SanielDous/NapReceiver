@@ -153,7 +153,7 @@ Ziel: Eine Kamera wird ohne Kenntnis ihrer Adresse gefunden. Der Nutzer wählt s
 - **N2 Akku:** Im Hintergrund höchstens 3 % Akku pro Stunde als Richtwert. Der Wert wird im Prototyp gemessen und dann festgelegt.
 - **N3 Verzögerung:** Ton höchstens 2 Sekunden hinter der Wirklichkeit. Gerätetest (#28, Pixel mit Tapo C110, nach Gehör): keine spürbare Verzögerung, kein Rauschen, Lautstärke passt; nach etwa einer Stunde keine wahrnehmbare Zunahme. Eine Korrektur für wachsenden Rückstand ist deshalb nicht eingebaut.
 - **N4 Datenschutz:** Keine Verbindung ins Internet, keine Analyse-Bibliotheken, keine Absturzberichte an Dritte. Diagnose nur über ein lokales Log, das der Nutzer selbst exportiert.
-- **N5 Berechtigungen:** Nur `INTERNET` (für das lokale Netz), `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, `VIBRATE`, `USE_FULL_SCREEN_INTENT`, `ACCESS_LOCAL_NETWORK` (ab Android 17, Laufzeitberechtigung), `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (für die Kamerasuche), `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+- **N5 Berechtigungen:** Nur `INTERNET` (für das lokale Netz), `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, `VIBRATE`, `USE_FULL_SCREEN_INTENT`, `ACCESS_LOCAL_NETWORK` (ab Android 17, Laufzeitberechtigung), `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (für die Kamerasuche), `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `RECEIVE_BOOT_COMPLETED` (für die Erinnerung nach einem Neustart, 14.3).
 - **N5a Zugriff auf das lokale Netz:** Ab Ziel-API 37 ist der Zugriff auf Adressen im lokalen Netz ohne die Laufzeitberechtigung `ACCESS_LOCAL_NETWORK` gesperrt. Die App fragt sie im Erststart ab, erklärt vorher den Grund und prüft sie vor jedem Start der Überwachung. Wird sie verweigert oder später entzogen, zeigt die App eine klare Meldung mit dem Weg in die Einstellung und meldet keinen Kameraausfall. Auf älteren Android-Versionen entfällt die Abfrage.
 - **N6 Wachhalten:** Der Player hält WLAN und CPU wach (`WAKE_MODE_NETWORK`), solange er spielt. Das reicht nicht: Bei einem Ausfall steht der Player, das Handy schläft bei ausgeschaltetem Bildschirm ein, und Watchdog und Verbindungsversuche laufen verspätet (Gerätetest, Abschnitt 8.1). Der Service hält deshalb zusätzlich eine eigene Wachsperre (`PARTIAL_WAKE_LOCK`) vom Start bis zum Ende der Überwachung.
 
@@ -161,6 +161,7 @@ Ziel: Eine Kamera wird ohne Kenntnis ihrer Adresse gefunden. Der Nutzer wählt s
 
 - **Die App kann ihren eigenen Tod nicht melden.** Beendet das System den Prozess trotz Foreground-Service, gibt es keinen Alarm. Gegenmaßnahmen: Ausnahme von der Akkuoptimierung, Neustart des Service durch das System, und als spätere Erweiterung ein Herzschlag an Home Assistant, das bei Ausbleiben eine Push-Nachricht schickt.
 - **Ein leerer Akku oder ein ausgeschaltetes Handy** lässt sich nur von außen erkennen, ebenfalls über den Herzschlag.
+- **Nach einem Neustart des Handys startet die Überwachung nicht von selbst.** Seit Android 15 darf eine App nach dem Neustart keinen Dienst für die Medienwiedergabe aus dem Hintergrund starten. Die App kann nur mit einer Benachrichtigung daran erinnern (14.3), und auch die erscheint erst, wenn das Handy nach dem Neustart einmal entsperrt wurde. Startet das Handy nachts unbeaufsichtigt neu, etwa für ein Systemupdate, bleibt es still, bis jemand es entsperrt und tippt.
 - **Die App ist kein Medizinprodukt** und ersetzt keine Aufsicht. Für die ersten Wochen läuft ein klassisches Babyphone parallel.
 
 ## 8. Im Prototyp zu klären
@@ -236,7 +237,7 @@ Alle bisherigen Fragen sind entschieden. Wo eine Entscheidung eine Vorliebe des 
 |---|---|---|
 | E1 | Verstummt der Alarmton von selbst, wenn die Verbindung zurückkommt? | Ja, die Benachrichtigung bleibt stehen. Einstellbar. |
 | E2 | Schonfrist bis zum Alarm | 30 Sekunden. Einstellbar. |
-| E3 | Start der Überwachung nach einem Neustart des Handys | Nein, nur Hinweis. Einstellbar. |
+| E3 | Start der Überwachung nach einem Neustart des Handys | Nein, nur Hinweis zum Antippen. Einstellbar (14.3). |
 | E4 | Herzschlag an Home Assistant in Version 1 | Nein, die Schnittstelle wird vorgesehen |
 | E5 | Stream im Vordergrund | Haupt-URL (`stream1`), umschaltbar |
 | E6 | Lautstärke-Alarm in der App | Nicht in Version 1. Die Vibration bei Geräusch, solange der Ton nicht hörbar ist (F33a), bleibt, weil sie zur Grundfunktion eines Babyphones gehört. |
@@ -537,7 +538,7 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 | Vibration bei Geräusch, wenn der Ton nicht hörbar ist | An | An, Aus |
 | Bildschirm bei sichtbarem Video anlassen | An | An, Aus |
 | Pegelanzeige in der Benachrichtigung | An | An, Aus |
-| Überwachung nach Neustart des Handys starten | Aus | An, Aus |
+| Nach Neustart des Handys an den Start erinnern | Aus | An, Aus. Lief die Überwachung, als das Handy neu gestartet ist, zeigt die App nach dem ersten Entsperren die Benachrichtigung „Überwachung ist seit dem Neustart aus“. Ein Tipp öffnet die App und startet die Überwachung der benutzten Kamera auf dem Weg des Startknopfs, mit den Prüfungen vor dem Start (F27 bis F29). Von selbst startet nichts (Abschnitt 7). „Lief“ heißt: gestartet und weder vom Nutzer beendet noch am Start gescheitert (F22a). Die Benachrichtigung verschwindet, sobald die Überwachung läuft oder die App geöffnet wird. Ohne Erlaubnis für Benachrichtigungen und ohne gespeicherte Kamera erscheint nichts. |
 | Diagnose-Log | Aus | An, Aus |
 
 ### 14.4 Nicht einstellbar

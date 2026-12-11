@@ -73,6 +73,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogSnapshot
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.BatteryReader
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
@@ -1207,6 +1208,9 @@ class MonitorService : MediaSessionService() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
         monitoring = true
+        // 14.3: from here on monitoring counts as running until the user stops it or the start fails.
+        MonitoringMarker(this).wasMonitoring = true
+        RestartNotice.cancel(this)
         settings = SettingsStore(this).load()
         // F33: a call that is already going on counts from the start.
         val audioManager = getSystemService(AudioManager::class.java)
@@ -1395,6 +1399,8 @@ class MonitorService : MediaSessionService() {
     private fun stopMonitoring() {
         stopWatching()
         monitoring = false
+        // 14.3: stopped by the user, or a start that failed for good. Nothing to offer after a restart.
+        MonitoringMarker(this).wasMonitoring = false
         acknowledgeOffered = false
         cardQuestion = CardQuestion.NONE
         cardLockedUntilMs = 0
