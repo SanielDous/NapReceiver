@@ -9,8 +9,9 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
  * A video renderer whose decoder can be switched off while the video track stays selected.
  *
  * The stock renderer keeps decoding without a surface, onto a placeholder. Deselecting the video
- * track is no way out, because the player then sets up only the audio track, and some cameras
- * send nothing at all in that case (spec F10a). Without a decoder the renderer skips the incoming
+ * track is no way out in general, because the player then sets up only the audio track, and some
+ * cameras send nothing at all in that case (spec F10a). It is done only for cameras that passed
+ * the test for it (F10b). Without a decoder the renderer skips the incoming
  * video unread and still counts as ready, so the audio plays on.
  */
 @OptIn(UnstableApi::class)

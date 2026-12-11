@@ -77,7 +77,8 @@ fun CameraScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var testResults by remember { mutableStateOf(emptyList<Pair<Int, ConnectionTestResult>>()) }
-    var audioOnly by rememberSaveable { mutableStateOf(camera?.settings?.audioOnlyInBackground ?: false) }
+    // Kept like the addresses it belongs to: restored state must never pair it with other addresses.
+    var audioOnly by remember { mutableStateOf(camera?.settings?.audioOnlyInBackground ?: false) }
     var audioOnlyTesting by remember { mutableStateOf(false) }
     var audioOnlyNote by remember { mutableStateOf<AudioOnlyNote?>(null) }
     val scope = rememberCoroutineScope()
@@ -85,10 +86,12 @@ fun CameraScreen(
     // F10b: the test result belongs to the addresses it was made with.
     fun addressChanged() {
         testResults = emptyList()
-        if (audioOnly) {
-            audioOnly = false
-            audioOnlyNote = AudioOnlyNote(R.string.camera_audio_only_address_changed, error = false)
+        audioOnlyNote = if (audioOnly) {
+            AudioOnlyNote(R.string.camera_audio_only_address_changed, error = false)
+        } else {
+            null
         }
+        audioOnly = false
     }
 
     fun edited(): Camera = Camera(
@@ -159,6 +162,7 @@ fun CameraScreen(
                 onChange = {
                     user = it
                     testResults = emptyList()
+                    audioOnlyNote = null
                 },
                 label = R.string.field_user,
                 tag = "camera_user",
@@ -170,6 +174,7 @@ fun CameraScreen(
                 onChange = {
                     password = it
                     testResults = emptyList()
+                    audioOnlyNote = null
                 },
                 label = R.string.field_password,
                 tag = "camera_password",
@@ -197,7 +202,8 @@ fun CameraScreen(
                                     // One after the other: many cameras allow few connections.
                                     results += R.string.camera_test_background to test(onTest, background)
                                 }
-                                testResults = results
+                                // What was typed during the test was not tested.
+                                if (sameStreams(edited().normalized(), candidate)) testResults = results
                             } finally {
                                 testing = false
                             }
@@ -233,8 +239,11 @@ fun CameraScreen(
                                     try {
                                         val url = candidate.backgroundStreamUrl.ifEmpty { candidate.mainStreamUrl }
                                         val result = test(onTestAudioOnly, url)
-                                        audioOnly = result is ConnectionTestResult.Reachable && result.hasAudio
-                                        audioOnlyNote = audioOnlyNote(result)
+                                        // What was typed during the test was not tested.
+                                        if (sameStreams(edited().normalized(), candidate)) {
+                                            audioOnly = result is ConnectionTestResult.Reachable && result.hasAudio
+                                            audioOnlyNote = audioOnlyNote(result)
+                                        }
                                     } finally {
                                         audioOnlyTesting = false
                                     }
@@ -324,6 +333,10 @@ private suspend fun test(onTest: suspend (String) -> ConnectionTestResult, url: 
     }
 
 private data class AudioOnlyNote(val text: Int, val error: Boolean)
+
+/** Whether two forms of the camera lead to the same streams, credentials included. */
+private fun sameStreams(a: Camera, b: Camera): Boolean =
+    a.mainStreamUrl == b.mainStreamUrl && a.backgroundStreamUrl == b.backgroundStreamUrl
 
 /** F10b: why the switch is on now, or why it stays off. */
 private fun audioOnlyNote(result: ConnectionTestResult): AudioOnlyNote = when (result) {

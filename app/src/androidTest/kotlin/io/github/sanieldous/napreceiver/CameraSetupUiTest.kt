@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
@@ -208,6 +209,10 @@ class CameraSetupUiTest {
             Thread.sleep(AUDIO_ONLY_SETTLE_MS)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
             assertFalse(MonitorMode.alarmSounding)
+            assertFalse("the app stayed in the background for the whole time", MonitorMode.foreground)
+            // The player itself reports that the picture is no longer requested.
+            val log = DiagnosticLog.text()
+            assertTrue("video is not selected: $log", "video/avc selected=false" in log)
         } finally {
             instrumentation.runOnMainSync { MonitorMode.set(true) }
         }
@@ -232,7 +237,8 @@ class CameraSetupUiTest {
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val CAMERA_PREFERENCES = "cameras"
-        const val AUDIO_ONLY_SETTLE_MS = 8_000L
+        // Longer than the watchdog needs to notice missing sound.
+        val AUDIO_ONLY_SETTLE_MS = (SettingsSpec.detectionTimeSeconds.default + 3) * 1_000L
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }

@@ -685,6 +685,7 @@ class MonitorService : MediaSessionService() {
         mainUrl = url
         backgroundUrl = background
         audioOnlyInBackground = audioOnly
+        activeAudioOnly = false
         activeUrl = ""
         startedAtMs = SystemClock.elapsedRealtime()
         batteryAtStart = batteryPercent()
@@ -755,24 +756,24 @@ class MonitorService : MediaSessionService() {
 
     /**
      * F10 as far as the device test (issue #9) allows: the Tapo C110 sends nothing at all when only
-     * the audio track is set up, and rejects changes to a running session. So both tracks stay
-     * selected, and the modes differ only in the stream: main stream while the picture is wanted,
-     * background stream (typically a low resolution) otherwise. Without a surface the video is
-     * not shown. If both addresses are the same, a mode change does not touch the connection.
+     * the audio track is set up, and rejects changes to a running session. So by default both
+     * tracks stay selected, and the modes differ only in the stream: main stream while the picture
+     * is wanted, background stream (typically a low resolution) otherwise. Without a surface the
+     * video is not shown. If both addresses are the same, a mode change does not touch the connection.
+     *
+     * F10b: a camera that passed the test for sound alone gets a background session without the
+     * video track. Then every change of mode opens a fresh session, also with equal addresses.
      */
     private fun applyMode() {
         val foreground = MonitorMode.foreground
         val target = if (foreground) mainUrl else backgroundUrl.ifBlank { mainUrl }
-        // F10b: the track selection is only changed together with a fresh session. Cameras refuse
+        // F10b: the track selection only changes together with a fresh session, in connect(). Cameras refuse
         // to drop or add a track in a running one (F10a).
         val audioOnly = !foreground && audioOnlyInBackground
         if (target == activeUrl && audioOnly == activeAudioOnly) return
         val first = activeUrl.isEmpty()
         activeUrl = target
         activeAudioOnly = audioOnly
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly)
-            .build()
         currentItem = MediaItem.Builder()
             .setUri(target)
             .setMediaMetadata(
@@ -800,6 +801,11 @@ class MonitorService : MediaSessionService() {
         reconnectPending = false
         lastAttemptAtMs = clock()
         player.stop()
+        // F10b: set between two sessions. On a running session the player would ask the camera to
+        // change its tracks, and cameras refuse that (F10a).
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, activeAudioOnly)
+            .build()
         // Audio that was decoded before this point belongs to the old connection.
         tickBuffers = levelMeter.totalBuffers
         player.setMediaItem(item, true)
