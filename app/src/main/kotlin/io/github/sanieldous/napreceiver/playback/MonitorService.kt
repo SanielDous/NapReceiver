@@ -62,6 +62,8 @@ import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
+import io.github.sanieldous.napreceiver.core.session.SessionAccess
+import io.github.sanieldous.napreceiver.core.session.SessionRight
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
@@ -110,13 +112,21 @@ class MonitorService : MediaSessionService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
-            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(acknowledgeCommand)
-            // Muting and stopping are for the card of Android and the app itself, not for other apps.
-            if (controller.packageName == packageName || session.isMediaNotificationController(controller)) {
+            // The card of Android connects through the app's own media notification controller.
+            // System UI itself only gets here while that one is not connected. It draws the card
+            // from the state of the platform session, which does not depend on what it gets here.
+            val rights = SessionAccess.rights(controller.uid, Process.myUid())
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+            if (SessionRight.ACKNOWLEDGE_ALARM in rights) commands.add(acknowledgeCommand)
+            if (SessionRight.MUTE_AND_STOP in rights) {
                 commands.add(muteCommand).add(stopCommand).add(confirmCommand).add(cancelCommand)
+            }
+            if (SessionRight.CHANGE_PLAYBACK !in rights) {
+                DiagnosticLog.add(LOG_TAG, "media session: ${controller.packageName} may only watch and acknowledge")
             }
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands.build())
+                .setAvailablePlayerCommands(playerCommandsFor(rights))
                 .build()
         }
 
@@ -155,8 +165,6 @@ class MonitorService : MediaSessionService() {
         if (acknowledgeOffered && !show) {
             // A finger on its way to "acknowledge" must not land on "mute" or "stop".
             cardLockedUntilMs = clock() + CARD_LOCK_MS
-            handler.removeCallbacks(resetCard)
-            handler.postDelayed(resetCard, CARD_LOCK_MS)
         }
         acknowledgeOffered = show
         cardQuestion = CardQuestion.NONE
@@ -179,11 +187,14 @@ class MonitorService : MediaSessionService() {
 
     private fun answerOnCard(confirmed: Boolean) {
         val question = cardQuestion
+        // A late tap on an answer button that is already gone, for example during the lock.
+        if (question == CardQuestion.NONE) return
         handler.removeCallbacks(resetCard)
         resetCard.run()
         if (!confirmed) return
         when (question) {
-            CardQuestion.MUTE -> toggleMute()
+            // What was asked counts, not what the sound is now: a call may have paused it since.
+            CardQuestion.MUTE -> askSound(on = false)
             CardQuestion.STOP -> {
                 DiagnosticLog.add(LOG_TAG, "stopped from the media card")
                 stopMonitoring()
@@ -204,7 +215,13 @@ class MonitorService : MediaSessionService() {
                 cardButton(CommandButton.ICON_CHECK_CIRCLE_FILLED, R.string.action_acknowledge, acknowledgeCommand),
             )
 
-            !monitoring || clock() < cardLockedUntilMs -> Unit
+            !monitoring -> Unit
+
+            // However the card was drawn during the lock, its buttons come back when the lock ends.
+            clock() < cardLockedUntilMs -> {
+                handler.removeCallbacks(resetCard)
+                handler.postDelayed(resetCard, cardLockedUntilMs - clock())
+            }
 
             // "Confirm" never sits where the first tap went, so a double tap cancels.
             cardQuestion == CardQuestion.MUTE -> buttons.add(cancel).add(confirm)
@@ -1232,6 +1249,8 @@ class MonitorService : MediaSessionService() {
         batteryTicks = BATTERY_CHECK_SECONDS - BATTERY_FIRST_CHECK_SECONDS
         cardQuestion = CardQuestion.NONE
         cardLockedUntilMs = 0
+        // A timer of the earlier run would cut short a question asked in this one.
+        handler.removeCallbacks(resetCard)
         updateButtons()
         watchdog = Watchdog(settings.toWatchdogConfig())
         reconnectPolicy = ReconnectPolicy(settings.maxReconnectDelaySeconds.seconds)
@@ -1438,6 +1457,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.listener = null
         stopWatching()
         monitoring = false
+        handler.removeCallbacks(resetCard)
         alarmPlayer.stop()
         worker.shutdownNow()
         session?.release()
@@ -1588,7 +1608,6 @@ class MonitorService : MediaSessionService() {
         private const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
         private const val RATE_LOG_SECONDS = 5
 
-        /** The addresses may contain credentials. They only travel inside the app and are never logged. */
         /** F33: tests say whether a call is going on, in the place of the phone. */
         @Volatile
         @VisibleForTesting
@@ -1599,6 +1618,20 @@ class MonitorService : MediaSessionService() {
         @VisibleForTesting
         var locatorForTests: CameraLocating? = null
 
+        /**
+         * The player commands a controller of the media session gets. Without the right to change
+         * the playback only the commands that read: COMMAND_SET_VOLUME also covers mute() and
+         * unmute(), and the player offers no device volume commands at all.
+         */
+        @VisibleForTesting
+        fun playerCommandsFor(rights: Set<SessionRight>): Player.Commands =
+            if (SessionRight.CHANGE_PLAYBACK in rights) {
+                MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+            } else {
+                MediaSession.ConnectionResult.DEFAULT_UNTRUSTED_PLAYER_COMMANDS
+            }
+
+        /** The addresses may contain credentials. They only travel inside the app and are never logged. */
         fun startIntent(
             context: Context,
             url: String,
