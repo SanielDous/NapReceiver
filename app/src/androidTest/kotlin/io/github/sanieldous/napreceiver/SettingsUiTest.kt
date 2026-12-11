@@ -130,7 +130,11 @@ class SettingsUiTest {
     }
 
     private fun waitForTag(tag: String) {
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        // While a system window covers the app for a moment there is no screen to look at; that is
+        // "not yet", not a failure. If the screen never comes back, the wait still runs out.
+        compose.waitUntil(10_000) {
+            runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
     }
 
     private fun clearSettings() {

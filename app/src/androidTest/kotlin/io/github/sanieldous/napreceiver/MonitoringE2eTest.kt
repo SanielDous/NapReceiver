@@ -177,7 +177,8 @@ class MonitoringE2eTest {
 
             MonitorService.callForTests = false
             waitUntil("the sound is back", 5_000) { MonitorMode.volume == 1f }
-            assertEquals("", MonitorMode.callText)
+            // The service writes the volume first and the hint right after it.
+            waitUntil("the hint about the call is gone", 5_000) { MonitorMode.callText.isEmpty() }
             assertFalse(MonitorMode.alarm)
         } finally {
             MonitorService.callForTests = null
