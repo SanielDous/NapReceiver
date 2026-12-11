@@ -86,8 +86,7 @@ fun HomeScreen(
                 }
             }
 
-            VideoView(controller)
-
+            // State and warnings stand above the picture, so that they stay visible in landscape.
             Text(
                 text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off),
                 style = MaterialTheme.typography.titleMedium,
@@ -99,8 +98,6 @@ fun HomeScreen(
                 modifier = Modifier.testTag("home_state"),
             )
 
-            if (ui.running) SoundLevel(ui.levelDbfs)
-
             if (ui.running && muted) {
                 Text(
                     stringResource(R.string.home_muted_hint),
@@ -108,6 +105,11 @@ fun HomeScreen(
                     modifier = Modifier.testTag("home_muted_hint"),
                 )
             }
+
+            // F30: only while sound really arrives. The last level of a dead stream would lie.
+            if (ui.state == WatchdogState.CONNECTED) SoundLevel(ui.levelDbfs)
+
+            VideoView(controller, keepScreenOn = ui.running)
 
             // F29a: a quiet hint in the normal text colour, not a warning.
             if (ui.silenceHint.isNotEmpty()) Text(ui.silenceHint)
@@ -162,7 +164,7 @@ private fun BottomActions(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (ui.alarm) {
+        if (ui.alarmSounding) {
             Button(
                 onClick = onAcknowledge,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),

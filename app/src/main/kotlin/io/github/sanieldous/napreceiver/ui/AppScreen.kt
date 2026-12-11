@@ -5,7 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,13 +50,13 @@ fun AppScreen(
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var stored by remember { mutableStateOf(StoredCamera()) }
-    var reload by remember { mutableIntStateOf(0) }
     var saveFailed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     val ui = rememberMonitorUi()
     val defaultName = stringResource(R.string.default_camera_name)
 
     // The keystore is slow enough to stay off the main thread.
-    LaunchedEffect(reload) {
+    LaunchedEffect(Unit) {
         stored = withContext(Dispatchers.IO) {
             runCatching {
                 val camera = cameras.selected()
@@ -70,6 +69,8 @@ fun AppScreen(
     }
 
     fun save(camera: Camera, then: () -> Unit) {
+        if (busy) return
+        busy = true
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
@@ -80,8 +81,34 @@ fun AppScreen(
                 }.isSuccess
             }
             saveFailed = !saved
-            reload++
-            if (saved) then()
+            if (saved) {
+                // Show what was saved at once: the start button must never belong to the old camera.
+                stored = StoredCamera(loaded = true, camera = camera.normalized())
+                then()
+            }
+            busy = false
+        }
+    }
+
+    fun delete(camera: Camera) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val next = withContext(Dispatchers.IO) {
+                runCatching {
+                    cameras.delete(camera.id)
+                    val other = cameras.selected()
+                    StoredCamera(true, other, other?.let { cameras.credentialsLost(it.id) } ?: false)
+                }.getOrElse {
+                    DiagnosticLog.add("CameraStore", "camera not deleted: ${it.javaClass.simpleName}")
+                    null
+                }
+            }
+            if (next != null) {
+                stored = next
+                screen = Screen.HOME
+            }
+            busy = false
         }
     }
 
@@ -113,15 +140,10 @@ fun AppScreen(
                         newId = cameras::newId,
                         credentialsLost = stored.credentialsLost,
                         monitoring = ui.running,
+                        busy = busy,
                         saveFailed = saveFailed,
                         onSave = { camera -> save(camera) { screen = Screen.HOME } },
-                        onDelete = { camera ->
-                            scope.launch {
-                                withContext(Dispatchers.IO) { runCatching { cameras.delete(camera.id) } }
-                                reload++
-                                screen = Screen.HOME
-                            }
-                        },
+                        onDelete = ::delete,
                         onBack = { screen = Screen.HOME },
                     )
                 }

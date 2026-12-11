@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -47,22 +48,26 @@ fun CameraScreen(
     newId: () -> String,
     credentialsLost: Boolean,
     monitoring: Boolean,
+    busy: Boolean,
     saveFailed: Boolean,
     onSave: (Camera) -> Unit,
     onDelete: (Camera) -> Unit,
     onBack: () -> Unit,
 ) {
+    // One id for the whole visit, so that saving twice cannot create two cameras.
+    val id = rememberSaveable { camera?.id ?: newId() }
     var name by rememberSaveable { mutableStateOf(camera?.settings?.name.orEmpty()) }
-    var mainUrl by rememberSaveable { mutableStateOf(camera?.settings?.mainUrl.orEmpty()) }
-    var backgroundUrl by rememberSaveable { mutableStateOf(camera?.settings?.backgroundUrl.orEmpty()) }
-    // F4: credentials do not go into the saved state of the screen.
+    // F4: credentials do not go into the saved state of the screen, and an address can hold some.
+    // The activity handles rotation and similar changes itself, so nothing typed is lost by them.
+    var mainUrl by remember { mutableStateOf(camera?.settings?.mainUrl.orEmpty()) }
+    var backgroundUrl by remember { mutableStateOf(camera?.settings?.backgroundUrl.orEmpty()) }
     var user by remember { mutableStateOf(camera?.credentials?.user.orEmpty()) }
     var password by remember { mutableStateOf(camera?.credentials?.password.orEmpty()) }
     var problems by remember { mutableStateOf(emptySet<CameraProblem>()) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     fun edited(): Camera = Camera(
-        id = camera?.id ?: newId(),
+        id = id,
         settings = (camera?.settings ?: CameraSettings(name = "", mainUrl = "")).copy(
             name = name.trim(),
             mainUrl = mainUrl.trim(),
@@ -117,7 +122,13 @@ fun CameraScreen(
                 error = R.string.camera_problem_background_url
                     .takeIf { CameraProblem.BACKGROUND_URL_INVALID in problems },
             )
-            Field(value = user, onChange = { user = it }, label = R.string.field_user, tag = "camera_user")
+            Field(
+                value = user,
+                onChange = { user = it },
+                label = R.string.field_user,
+                tag = "camera_user",
+                keyboard = KeyboardType.Email,
+            )
             Field(
                 value = password,
                 onChange = { password = it },
@@ -139,7 +150,7 @@ fun CameraScreen(
                         problems = result.problems()
                         if (problems.isEmpty()) onSave(result)
                     },
-                    enabled = !monitoring,
+                    enabled = !monitoring && !busy,
                     modifier = Modifier.testTag("camera_save"),
                 ) {
                     Text(stringResource(R.string.action_save))
@@ -151,7 +162,7 @@ fun CameraScreen(
             if (camera != null) {
                 TextButton(
                     onClick = { confirmDelete = true },
-                    enabled = !monitoring,
+                    enabled = !monitoring && !busy,
                     modifier = Modifier.testTag("camera_delete"),
                 ) {
                     Text(stringResource(R.string.action_delete_camera), color = MaterialTheme.colorScheme.error)
@@ -205,7 +216,12 @@ private fun Field(
         isError = error != null,
         singleLine = true,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        // Nothing typed here is ordinary text: no autocorrect, no capital letters.
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            keyboardType = keyboard,
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(tag),

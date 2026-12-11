@@ -18,18 +18,18 @@ fun NapTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(), content = content)
 }
 
-/** The picture of the camera. F7: the screen stays on while it is visible. */
+/** The picture of the camera. F7: the screen stays on while the picture is shown and wanted. */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun VideoView(player: Player?, modifier: Modifier = Modifier) {
+internal fun VideoView(player: Player?, keepScreenOn: Boolean, modifier: Modifier = Modifier) {
     AndroidView(
         factory = { context ->
-            PlayerView(context).apply {
-                useController = false
-                keepScreenOn = true
-            }
+            PlayerView(context).apply { useController = false }
         },
-        update = { it.player = player },
+        update = {
+            it.player = player
+            it.keepScreenOn = keepScreenOn
+        },
         onRelease = { it.player = null },
         modifier = modifier
             .fillMaxWidth()

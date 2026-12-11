@@ -58,11 +58,14 @@ class CameraSetupUiTest {
 
     @After
     fun tearDown() {
-        if (MonitorMode.state != WatchdogState.OFF) {
-            context.startService(MonitorService.stopIntent(context))
-            compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
+        try {
+            if (MonitorMode.state != WatchdogState.OFF) {
+                context.startService(MonitorService.stopIntent(context))
+                compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
+            }
+        } finally {
+            clearCameras()
         }
-        clearCameras()
     }
 
     @Test
@@ -89,6 +92,7 @@ class CameraSetupUiTest {
         assertEquals(password, stored.credentials.password)
         val raw = preferences().all.values.joinToString("\n") { it.toString() }
         assertFalse(password in raw)
+        assertFalse(user in raw)
 
         compose.onNodeWithTag("home_start").performClick()
         compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
@@ -102,6 +106,14 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("home_stop").performClick()
         compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
         waitForTag("home_start")
+
+        // A new start is audible again: the mute of the last run does not carry over.
+        compose.onNodeWithTag("home_start").performClick()
+        compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        waitForTag("home_mute")
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("home_muted_hint").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("home_stop").performClick()
+        compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
     }
 
     @Test
@@ -112,8 +124,10 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_main_url").performTextReplacement("http://192.0.2.10/")
         compose.onNodeWithTag("camera_save").performScrollTo().performClick()
 
-        compose.onNodeWithText(context.getString(R.string.camera_problem_name)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.camera_problem_main_url)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.camera_problem_name)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.camera_problem_main_url))
+            .performScrollTo()
+            .assertIsDisplayed()
         assertTrue(CameraStore(context).isEmpty())
     }
 

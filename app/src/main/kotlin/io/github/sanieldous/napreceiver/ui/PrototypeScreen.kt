@@ -88,7 +88,7 @@ fun PrototypeScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                VideoView(controller)
+                VideoView(controller, keepScreenOn = true)
 
                 Text(stringResource(R.string.status_line, stateText(status)))
                 Text(stringResource(R.string.receive_rate, receiveRate))
