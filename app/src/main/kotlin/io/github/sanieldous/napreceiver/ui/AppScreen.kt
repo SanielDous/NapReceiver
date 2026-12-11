@@ -16,14 +16,17 @@ import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
-import io.github.sanieldous.napreceiver.data.CameraStore
-import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.core.settings.SettingsFile
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.StartChecks
-import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SettingsTransfer
 import io.github.sanieldous.napreceiver.discovery.CameraSearch
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import io.github.sanieldous.napreceiver.discovery.OnvifClient
@@ -66,6 +69,9 @@ fun AppScreen(
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var stored by remember { mutableStateOf(StoredCamera()) }
+    // S7: what the last saving or reading of a settings file did.
+    var fileNote by rememberSaveable { mutableStateOf<FileNote?>(null) }
+    var fileNoteNames by rememberSaveable { mutableStateOf("") }
     var saveFailed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf<AppSettings?>(null) }
@@ -83,6 +89,7 @@ fun AppScreen(
     val cameraSearch = remember { CameraSearch(context, homeNetwork) }
     val onvifClient = remember { OnvifClient(homeNetwork) }
     val templateProbe = remember { TemplateProbe(homeNetwork) }
+    val transfer = remember { SettingsTransfer(settingsStore, cameras) }
     val defaultName = stringResource(R.string.default_camera_name)
 
     // The keystore is slow enough to stay off the main thread.
@@ -211,6 +218,61 @@ fun AppScreen(
                     settings = current,
                     monitoring = ui.running,
                     onChange = ::change,
+                    fileNote = fileNote,
+                    fileNoteNames = fileNoteNames,
+                    onExport = { uri ->
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val exported = transfer.export()
+                                    checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
+                                        it.write(exported.text.toByteArray(Charsets.UTF_8))
+                                    }
+                                    exported
+                                }.onFailure {
+                                    DiagnosticLog.add("Settings", "file not written: ${it.javaClass.simpleName}")
+                                }.getOrNull()
+                            }
+                            fileNoteNames = result?.leftOut.orEmpty().joinToString(", ")
+                            fileNote = when {
+                                result == null -> FileNote.NOT_SAVED
+                                result.leftOut.isEmpty() -> FileNote.SAVED
+                                else -> FileNote.SAVED_SOME_LEFT_OUT
+                            }
+                        }
+                    },
+                    onImport = { uri ->
+                        // In the scope of the app: leaving the screen must not cut the reading in two.
+                        scope.launch {
+                            // The service works with the stored camera while it runs; the file picker
+                            // may have been open for a long time.
+                            if (MonitorMode.state != WatchdogState.OFF) {
+                                fileNote = FileNote.NOT_WHILE_MONITORING
+                                return@launch
+                            }
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use {
+                                        it.readNBytes(SettingsFile.MAX_CHARS * 4 + 1)
+                                    }
+                                    transfer.import(String(bytes, Charsets.UTF_8))
+                                }.onFailure {
+                                    DiagnosticLog.add("Settings", "file not read: ${it.javaClass.simpleName}")
+                                }.getOrNull()
+                            }
+                            // Whatever happened, the screens show what is stored now.
+                            settings = withContext(Dispatchers.IO) { settingsStore.load() }
+                            MonitorMode.storedCameraVersion++
+                            fileNoteNames = result?.camera.orEmpty()
+                            fileNote = when {
+                                result == null -> FileNote.NOT_READ
+                                result.cameraFailed -> FileNote.CAMERA_FAILED
+                                result.camera == null -> FileNote.READ
+                                result.passwordMissing -> FileNote.READ_CAMERA_WITHOUT_PASSWORD
+                                else -> FileNote.READ_CAMERA
+                            }
+                        }
+                    },
                     onBack = { screen = Screen.HOME },
                 )
             }

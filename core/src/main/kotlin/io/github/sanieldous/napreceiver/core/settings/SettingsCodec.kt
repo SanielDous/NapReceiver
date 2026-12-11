@@ -85,7 +85,7 @@ public object SettingsCodec {
     }
 
     private const val GRACE_PERIOD = "gracePeriodSeconds"
-    private const val ALARM_SOUND = "alarmSoundUri"
+    internal const val ALARM_SOUND: String = "alarmSoundUri"
     private const val ALARM_VOLUME = "alarmVolume"
     private const val ALARM_VIBRATION = "alarmVibration"
     private const val OTHER_AUDIO = "otherAudioBehavior"

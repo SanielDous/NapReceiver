@@ -1,5 +1,8 @@
 package io.github.sanieldous.napreceiver.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,8 +50,18 @@ fun SettingsScreen(
     settings: AppSettings,
     monitoring: Boolean,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
+    fileNote: FileNote?,
+    fileNoteNames: String,
+    onExport: (Uri) -> Unit,
+    onImport: (Uri) -> Unit,
     onBack: () -> Unit,
 ) {
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) onExport(uri)
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onImport(uri)
+    }
     val default = remember { AppSettings() }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
@@ -254,6 +267,50 @@ fun SettingsScreen(
             }
 
             HorizontalDivider()
+            // S7: settings and cameras as a file, without passwords.
+            Text(stringResource(R.string.settings_file_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.settings_file_hint), style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    onClick = { exporter.launch(EXPORT_FILE_NAME) },
+                    modifier = Modifier.testTag("settings_export"),
+                ) {
+                    Text(stringResource(R.string.action_save_settings_file))
+                }
+                OutlinedButton(
+                    // The service works with the stored camera while it runs.
+                    onClick = { importer.launch(arrayOf("text/*", "application/octet-stream")) },
+                    enabled = !monitoring,
+                    modifier = Modifier.testTag("settings_import"),
+                ) {
+                    Text(stringResource(R.string.action_read_settings_file))
+                }
+            }
+            if (monitoring) Text(stringResource(R.string.settings_file_not_while_monitoring), style = MaterialTheme.typography.bodySmall)
+            fileNote?.let { note ->
+                val text = when (note) {
+                    FileNote.SAVED -> stringResource(R.string.settings_file_saved)
+                    FileNote.SAVED_SOME_LEFT_OUT ->
+                        stringResource(R.string.settings_file_saved) + " " + stringResource(R.string.settings_file_left_out, fileNoteNames)
+                    FileNote.NOT_SAVED -> stringResource(R.string.settings_file_not_saved)
+                    FileNote.NOT_READ -> stringResource(R.string.settings_file_not_read)
+                    FileNote.NOT_WHILE_MONITORING -> stringResource(R.string.settings_file_not_while_monitoring)
+                    FileNote.CAMERA_FAILED -> stringResource(R.string.settings_file_camera_failed)
+                    FileNote.READ -> stringResource(R.string.settings_file_read)
+                    FileNote.READ_CAMERA ->
+                        stringResource(R.string.settings_file_read) + " " + stringResource(R.string.settings_file_camera, fileNoteNames)
+                    FileNote.READ_CAMERA_WITHOUT_PASSWORD ->
+                        stringResource(R.string.settings_file_read) + " " + stringResource(R.string.settings_file_camera, fileNoteNames) +
+                            " " + stringResource(R.string.settings_file_password)
+                }
+                Text(
+                    text,
+                    color = if (note.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("settings_file_note"),
+                )
+            }
+
+            HorizontalDivider()
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onBack, modifier = Modifier.testTag("settings_back")) {
                     Text(stringResource(R.string.action_back))
@@ -290,6 +347,21 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+private const val EXPORT_FILE_NAME = "napreceiver-settings.txt"
+
+/** S7: what the last saving or reading of a settings file did. */
+enum class FileNote(val failed: Boolean = false) {
+    SAVED,
+    SAVED_SOME_LEFT_OUT,
+    NOT_SAVED(failed = true),
+    NOT_READ(failed = true),
+    NOT_WHILE_MONITORING(failed = true),
+    CAMERA_FAILED(failed = true),
+    READ,
+    READ_CAMERA,
+    READ_CAMERA_WITHOUT_PASSWORD,
 }
 
 @Composable

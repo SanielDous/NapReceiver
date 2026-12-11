@@ -1,0 +1,166 @@
+package io.github.sanieldous.napreceiver
+
+import android.content.Context
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.CredentialCipher
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SettingsTransfer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** S7: settings and cameras go into a file without a password and come back from it. */
+@RunWith(AndroidJUnit4::class)
+class SettingsTransferTest {
+
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val cipher = CredentialCipher(KEY_ALIAS)
+
+    private val camera = Camera(
+        id = "camera-1",
+        settings = CameraSettings(
+            name = "Nursery",
+            mainUrl = "rtsp://192.0.2.10:554/stream1",
+            backgroundUrl = "rtsp://192.0.2.10:554/stream2",
+            audioOnlyInBackground = true,
+            gainDb = 6,
+            deviceId = "urn:uuid:test-device",
+        ),
+        credentials = Credentials("viewer-name", "s3cret-password"),
+    )
+
+    @Before
+    fun setUp() = clear()
+
+    @After
+    fun tearDown() = clear()
+
+    private fun clear() {
+        listOf(SETTINGS, CAMERAS).forEach { context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
+        cipher.deleteKey()
+    }
+
+    private fun settings() = SettingsStore(context, SETTINGS)
+    private fun cameras() = CameraStore(context, CAMERAS, cipher)
+    private fun transfer() = SettingsTransfer(settings(), cameras())
+
+    @Test
+    fun theFileHoldsNoPasswordAndRestoresTheSamePhone() {
+        settings().save(AppSettings(gracePeriodSeconds = 45, alarmVibration = false))
+        cameras().save(camera)
+        cameras().selectedId = camera.id
+
+        val exported = transfer().export()
+        val text = exported.text
+        assertTrue(exported.leftOut.isEmpty())
+        assertFalse(text, "s3cret-password" in text)
+        assertTrue(text, "viewer-name" in text && "rtsp://192.0.2.10:554/stream1" in text)
+
+        // Changed by hand afterwards; the file brings the old values back and the password stays.
+        settings().save(AppSettings())
+        cameras().save(camera.copy(settings = camera.settings.copy(name = "Changed", gainDb = 0)))
+        val result = checkNotNull(transfer().import(text))
+        assertEquals("Nursery", result.camera)
+        assertFalse(result.passwordMissing)
+        assertFalse(result.cameraFailed)
+        assertEquals(45, settings().load().gracePeriodSeconds)
+        assertFalse(settings().load().alarmVibration)
+        assertEquals(camera, cameras().get(camera.id))
+        assertEquals(1, cameras().all().size)
+    }
+
+    @Test
+    fun onAnotherPhoneTheCameraArrivesWithoutPassword() {
+        cameras().save(camera)
+        cameras().selectedId = camera.id
+        val text = transfer().export().text
+        clear()
+
+        val result = checkNotNull(transfer().import(text))
+        assertTrue(result.passwordMissing)
+        val arrived = checkNotNull(cameras().selected())
+        assertEquals(camera.id, arrived.id)
+        assertEquals(Credentials("viewer-name", ""), arrived.credentials)
+        // F10b: the test for "audio only" was passed on the other phone, not here.
+        assertEquals(camera.settings.copy(audioOnlyInBackground = false), arrived.settings)
+    }
+
+    @Test
+    fun aFileCannotSendTheStoredPasswordToAnotherAddressOrUser() {
+        cameras().save(camera)
+        cameras().selectedId = camera.id
+        val text = transfer().export().text
+
+        val elsewhere = text.replace("192.0.2.10", "192.0.2.99")
+        assertTrue(checkNotNull(transfer().import(elsewhere)).passwordMissing)
+        val moved = checkNotNull(cameras().get(camera.id))
+        assertEquals(Credentials("viewer-name", ""), moved.credentials)
+        assertEquals("rtsp://192.0.2.99:554/stream1", moved.settings.mainUrl)
+        assertFalse(moved.settings.audioOnlyInBackground)
+
+        cameras().save(camera)
+        val otherUser = text.replace("user=viewer-name", "user=somebody-else")
+        assertTrue(checkNotNull(transfer().import(otherUser)).passwordMissing)
+        assertEquals(Credentials("somebody-else", ""), checkNotNull(cameras().get(camera.id)).credentials)
+    }
+
+    @Test
+    fun ofSeveralCamerasTheOneInUseIsReadAndTheOthersOnThePhoneStay() {
+        val other = camera.copy(id = "camera-2", settings = camera.settings.copy(name = "Hall", mainUrl = "rtsp://192.0.2.20:554/stream1", backgroundUrl = ""))
+        cameras().save(camera)
+        cameras().save(other)
+        cameras().selectedId = other.id
+        val text = transfer().export().text
+        assertTrue(text, "Nursery" in text && "Hall" in text)
+
+        // A phone that knows only the first camera, changed since.
+        cameras().delete(other.id)
+        val changed = camera.copy(settings = camera.settings.copy(name = "Changed"))
+        cameras().save(changed)
+        cameras().selectedId = camera.id
+
+        val result = checkNotNull(transfer().import(text))
+        assertEquals("Hall", result.camera)
+        assertTrue(result.passwordMissing)
+        assertEquals(other.id, cameras().selectedId)
+        assertEquals(changed, cameras().get(camera.id))
+        assertEquals(2, cameras().all().size)
+    }
+
+    @Test
+    fun aCameraWhoseAddressMayHoldAPasswordIsLeftOutAndNamed() {
+        val cheap = camera.copy(id = "camera-3", settings = camera.settings.copy(name = "Cheap", mainUrl = "rtsp://192.0.2.30:554/user=admin&password=geheim&channel=1", backgroundUrl = ""))
+        cameras().save(camera)
+        cameras().save(cheap)
+        val exported = transfer().export()
+        assertEquals(listOf("Cheap"), exported.leftOut)
+        assertFalse(exported.text, "geheim" in exported.text)
+        assertTrue(exported.text, "Nursery" in exported.text)
+    }
+
+    @Test
+    fun whatIsNoSettingsFileChangesNothing() {
+        settings().save(AppSettings(gracePeriodSeconds = 45))
+        cameras().save(camera)
+        assertNull(transfer().import("{\"gracePeriodSeconds\": 10}"))
+        assertEquals(45, settings().load().gracePeriodSeconds)
+        assertEquals(camera, cameras().get(camera.id))
+    }
+
+    private companion object {
+        const val SETTINGS = "settings_transfer_test"
+        const val CAMERAS = "cameras_transfer_test"
+        const val KEY_ALIAS = "settings_transfer_test_key"
+    }
+}
