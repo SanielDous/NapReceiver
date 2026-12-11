@@ -192,4 +192,15 @@
     <string name="permission_intro_network_text">Die Kamera ist ein Gerät in deinem Heimnetz. Ohne diesen Zugriff erreicht die App sie nicht und die Überwachung kann nicht starten. Die App verbindet sich nur mit der Kamera-Adresse, die du einträgst, und sendet sonst an niemanden etwas.</string>
     <string name="permission_intro_notifications_title">Benachrichtigungen</string>
     <string name="permission_intro_notifications_text">Der Alarm bei verlorener Verbindung erscheint als Benachrichtigung, ebenso der Hinweis, dass die Überwachung läuft. Ohne sie ertönt der Alarm trotzdem, aber der Alarmbildschirm öffnet sich nicht und der Bildschirm bleibt dunkel.</string>
+    <string name="action_search_cameras">Kameras im Netz suchen</string>
+    <string name="action_search_again">Erneut suchen</string>
+    <string name="action_close">Schließen</string>
+    <string name="camera_search_title">Kameras in deinem Netz</string>
+    <string name="camera_search_running">Suche läuft, höchstens zehn Sekunden …</string>
+    <string name="camera_search_nothing">Keine Kamera gefunden. Manche Kameras antworten erst, wenn RTSP oder ONVIF in der App des Herstellers eingeschaltet ist. Du kannst die Adresse auch von Hand eingeben.</string>
+    <string name="camera_search_no_wifi">Das Handy ist in keinem WLAN. Die Suche schaut nur in das WLAN, in dem das Handy ist.</string>
+    <string name="camera_search_unnamed">Kamera ohne Namen</string>
+    <string name="camera_search_no_port">Hat auf die Suche geantwortet, aber nicht auf einem üblichen Stream-Port.</string>
+    <string name="camera_search_pick">Tippe eine Kamera an, um ihre Adresse zu übernehmen.</string>
+    <string name="camera_search_picked">Die Adresse der Kamera ist eingetragen. Ergänze hinter dem letzten Schrägstrich den Pfad des Streams, zum Beispiel stream1 bei Tapo-Kameras, sowie Benutzername und Passwort.</string>
 </resources>

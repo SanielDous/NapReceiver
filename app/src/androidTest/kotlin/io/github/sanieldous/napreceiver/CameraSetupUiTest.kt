@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.doubleClick
@@ -305,6 +306,29 @@ class CameraSetupUiTest {
     }
 
     /** The code that really reads the phone runs without failing and answers with sensible values. */
+    /** F35, F39: the search finds the test camera by its RTSP port and fills in its address. */
+    @Test
+    fun theSearchFindsTheTestCamera() {
+        waitForTag("home_camera")
+        compose.onNodeWithTag("home_camera").performClick()
+        waitForTag("camera_search_start")
+        compose.onNodeWithTag("camera_search_start").performClick()
+        waitForTag("camera_search")
+
+        // The emulator reaches the machine it runs on, and with it the test camera, at 10.0.2.2.
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("camera_search_result_10.0.2.2").fetchSemanticsNodes().isNotEmpty()
+        }
+        // F39: it ends by itself.
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("camera_search_again").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("camera_search_result_10.0.2.2").performScrollTo().performClick()
+
+        waitForTag("camera_search_picked")
+        compose.onNodeWithTag("camera_main_url").assertTextContains("rtsp://10.0.2.2:8554/")
+    }
+
     @Test
     fun thePhoneIsReadWithoutTheTestValues() {
         DeviceChecks.fixedForTests = null

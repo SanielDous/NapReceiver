@@ -23,6 +23,7 @@ import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.discovery.CameraSearch
 import io.github.sanieldous.napreceiver.playback.ConnectionTester
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -73,6 +74,7 @@ fun AppScreen(
         if (startProblems().isEmpty()) onStart(camera) else pendingStart = camera
     }
     val tester = remember { ConnectionTester(context) }
+    val cameraSearch = remember { CameraSearch(context) }
     val defaultName = stringResource(R.string.default_camera_name)
 
     // The keystore is slow enough to stay off the main thread.
@@ -213,6 +215,7 @@ fun AppScreen(
                         onTest = tester::test,
                         onTestAudioOnly = tester::testAudioOnly,
                         onAllowLocalNetwork = { onFixStartProblem(StartProblem.LOCAL_NETWORK_DENIED) },
+                        onSearch = cameraSearch::search,
                         onSave = { camera -> save(camera) { screen = Screen.HOME } },
                         onDelete = ::delete,
                         onBack = { screen = Screen.HOME },

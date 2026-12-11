@@ -35,6 +35,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.discovery.SearchState
+import kotlinx.coroutines.flow.Flow
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.CameraProblem
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
@@ -61,6 +63,7 @@ fun CameraScreen(
     onTest: suspend (String) -> ConnectionTestResult,
     onTestAudioOnly: suspend (String) -> ConnectionTestResult,
     onAllowLocalNetwork: () -> Unit,
+    onSearch: () -> Flow<SearchState>,
     onSave: (Camera) -> Unit,
     onDelete: (Camera) -> Unit,
     onBack: () -> Unit,
@@ -76,6 +79,8 @@ fun CameraScreen(
     var password by remember { mutableStateOf(camera?.credentials?.password.orEmpty()) }
     var problems by remember { mutableStateOf(emptySet<CameraProblem>()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var pickedNote by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var testResults by remember { mutableStateOf(emptyList<Pair<Int, ConnectionTestResult>>()) }
     // Kept like the addresses it belongs to: restored state must never pair it with other addresses.
@@ -106,6 +111,22 @@ fun CameraScreen(
         credentials = Credentials(user, password),
     )
 
+    if (searching) {
+        CameraSearchDialog(
+            search = onSearch,
+            onPick = { found ->
+                searching = false
+                if (name.isBlank()) name = found.name
+                // The search knows where the camera is, not which stream it offers there.
+                mainUrl = "rtsp://${found.host}:${found.rtspPorts.firstOrNull() ?: DEFAULT_RTSP_PORT}/"
+                pickedNote = true
+                addressChanged()
+            },
+            onAllowLocalNetwork = onAllowLocalNetwork,
+            onClose = { searching = false },
+        )
+    }
+
     Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
         Column(
             modifier = Modifier
@@ -125,6 +146,22 @@ fun CameraScreen(
                 Text(stringResource(R.string.camera_credentials_lost), color = MaterialTheme.colorScheme.error)
             }
 
+            // 5.8: finds the address; the search runs only on this tap (F40).
+            OutlinedButton(
+                onClick = { searching = true },
+                enabled = !monitoring && !testing && !audioOnlyTesting && !busy,
+                modifier = Modifier.testTag("camera_search_start"),
+            ) {
+                Text(stringResource(R.string.action_search_cameras))
+            }
+            if (pickedNote) {
+                Text(
+                    stringResource(R.string.camera_search_picked),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("camera_search_picked"),
+                )
+            }
+
             Field(
                 value = name,
                 onChange = { name = it },
@@ -136,6 +173,7 @@ fun CameraScreen(
                 value = mainUrl,
                 onChange = {
                     mainUrl = it
+                    pickedNote = false
                     addressChanged()
                 },
                 label = R.string.field_url,
@@ -358,6 +396,8 @@ private fun audioOnlyNote(result: ConnectionTestResult): AudioOnlyNote = when (r
         error = true,
     )
 }
+
+private const val DEFAULT_RTSP_PORT = 554
 
 private fun failureText(reason: ConnectionFailure): Int = when (reason) {
     ConnectionFailure.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed

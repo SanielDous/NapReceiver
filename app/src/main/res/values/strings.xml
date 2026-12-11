@@ -194,4 +194,15 @@
     <string name="permission_intro_network_text">The camera is a device in your home network. Without this access the app cannot reach it and monitoring cannot start. The app connects only to the camera address you enter and sends nothing to anyone else.</string>
     <string name="permission_intro_notifications_title">Notifications</string>
     <string name="permission_intro_notifications_text">The alarm for a lost connection shows as a notification, and so does the note that monitoring runs. Without them the alarm still sounds, but the alarm screen does not open and the screen stays dark.</string>
+    <string name="action_search_cameras">Search for cameras in the network</string>
+    <string name="action_search_again">Search again</string>
+    <string name="action_close">Close</string>
+    <string name="camera_search_title">Cameras in your network</string>
+    <string name="camera_search_running">Searching, at most ten seconds…</string>
+    <string name="camera_search_nothing">No camera found. Some cameras only answer after RTSP or ONVIF has been switched on in the app of the manufacturer. You can also enter the address by hand.</string>
+    <string name="camera_search_no_wifi">The phone is not in a Wi-Fi network. The search only looks in the Wi-Fi network the phone is in.</string>
+    <string name="camera_search_unnamed">Camera without a name</string>
+    <string name="camera_search_no_port">Answered the search, but not on a usual stream port.</string>
+    <string name="camera_search_pick">Tap a camera to take over its address.</string>
+    <string name="camera_search_picked">The address of the camera is filled in. Add the path of the stream behind the last slash, for example stream1 for Tapo cameras, and the user name and password.</string>
 </resources>
