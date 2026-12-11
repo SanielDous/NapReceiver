@@ -21,7 +21,8 @@ val appVersionCode: Int = run {
 
 // Release signing only from the secrets of the release workflow; the keystore never lies in the
 // repository. Without them a release build stays unsigned. It never falls back to the debug key.
-val releaseKeystoreFile: String? = providers.environmentVariable("NAPRECEIVER_KEYSTORE_FILE").orNull
+val releaseKeystoreFile: String? =
+    providers.environmentVariable("NAPRECEIVER_KEYSTORE_FILE").orNull?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "io.github.sanieldous.napreceiver"

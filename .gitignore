@@ -15,6 +15,7 @@ captures/
 # Signing material must never be committed
 *.jks
 *.keystore
+*.b64
 keystore.properties
 # Exception: the shared debug key, which is not a secret
 !app/debug.keystore

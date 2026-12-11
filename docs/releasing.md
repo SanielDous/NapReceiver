@@ -18,22 +18,31 @@ Pull requests are squash-merged, so their titles become the commits on `main`
 Pushes without a release-relevant commit end after about half a minute and build nothing. The
 debug build of every push to `main` stays in `ci.yml`.
 
-| Pull request title | Next version | Release? |
+| Commit on `main` | Next version | Release? |
 |---|---|---|
 | `fix: ...`, `perf: ...` | Patch: 0.4.1 → 0.4.2 | Yes |
 | `feat: ...` | Minor: 0.4.1 → 0.5.0 | Yes |
-| `feat!: ...` or `fix!: ...` | Major: 0.4.1 → 1.0.0 | Yes |
+| `feat!: ...` or `fix!: ...`, or a line `BREAKING CHANGE:` in the message | Major: 0.4.1 → 1.0.0 | Yes |
+| A revert made by git (`Revert "..."` with "This reverts commit ...") | Patch | Yes |
 | `docs:`, `test:`, `ci:`, `build:`, `refactor:`, `chore:` | – | No |
 
 Several commits since the last release give one release with the highest step. Use `fix:` and
 `feat:` only for changes that reach the app; a fix of the pipeline is `ci:`. A revert of a
 change that was already released is best titled `fix: ...`, so that it brings a release.
 
+**Breaking changes hide in squash bodies.** The squash commit carries the messages of all
+commits of the pull request in its body. A line starting with `BREAKING CHANGE:` (or
+`BREAKING-CHANGE:`) in any of them makes the next release a major one, 1.0.0 from 0.x, even if
+the title has no `!`. Before merging, look through the body GitHub proposes and remove such a
+line unless the major step is meant.
+
 **Version numbers.** The versions start at 0.1.0 and stay at 0.x until a pull request with `!`
 in its title declares the first stable version 1.0.0 (for example
 `feat!: first stable release`). The `versionCode` is computed from the version (spec R3):
 `major * 10000 + minor * 100 + patch`, so 0.4.1 → 401 and 1.4.2 → 10402. It only grows as long
-as minor and patch stay below 100; the build fails rather than produce a smaller code.
+as minor and patch stay below 100; the build fails rather than produce a smaller code. At
+0.99.x the next `feat` therefore fails the release build after the merge; by then it is time for
+1.0.0.
 
 **Release notes** are written in English from the pull request titles, grouped into Features,
 Bug fixes, Performance and Reverts. They live in the GitHub release only. `CHANGELOG.md` is not
@@ -45,23 +54,33 @@ through the environment variables `NAPRECEIVER_KEYSTORE_FILE`, `NAPRECEIVER_KEYS
 `NAPRECEIVER_KEY_ALIAS` and `NAPRECEIVER_KEY_PASSWORD`. A release build never falls back to the
 debug key.
 
-## Safety: no release without the secrets
+## Safety: three things must be in place
 
-The release job checks first whether the four signing secrets are set and whether the base tag
-exists. If either is missing it creates **no tag and no release**, writes a notice into the run
-and ends green. So the workflow can stay on `main` until the owner sets it up.
+The release job creates a tag and a release only when all three hold:
+
+1. The four signing secrets are set.
+2. A release tag `vX.Y.Z` is in the history of `main`; at first the base tag `v0.0.0`. Tags
+   that are not a plain version, such as `v1test`, do not count.
+3. The repository variable `RELEASES_ENABLED` is `true`. This is the switch.
+
+If one of them is missing, it creates **no tag and no release**, writes a notice into the run
+that says which one, and ends green. So the secrets and the base tag can be set up and tested
+while publishing stays switched off.
 
 ## One-time set-up (owner)
+
+Do the steps in this order: secrets, manual dry run, base tag, switch. Only the last step arms
+publishing.
+
+The commands are for **PowerShell** on Windows. They also work in Git Bash, except where a
+Bash variant is given.
 
 ### 1. Create the release key
 
 On your own computer, not in the repository folder. `keytool` comes with every JDK.
 
-```sh
-keytool -genkeypair -v \
-  -keystore napreceiver-release.jks -storetype PKCS12 \
-  -alias napreceiver -keyalg RSA -keysize 4096 -validity 10000 \
-  -dname "CN=NapReceiver"
+```powershell
+keytool -genkeypair -v -keystore napreceiver-release.jks -storetype PKCS12 -alias napreceiver -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=NapReceiver"
 ```
 
 `keytool` asks for a password. Use a long random one from a password manager. With PKCS12 the
@@ -69,8 +88,8 @@ key has the same password as the keystore.
 
 Note the fingerprint of the certificate; F-Droid and users can compare it later:
 
-```sh
-keytool -list -v -keystore napreceiver-release.jks -alias napreceiver | grep SHA256
+```powershell
+keytool -list -v -keystore napreceiver-release.jks -alias napreceiver | Select-String SHA256
 ```
 
 ### 2. Back the key up
@@ -81,7 +100,8 @@ updates in your name.
 
 - Store `napreceiver-release.jks` and its password in your password manager (as an attachment),
   and keep a second copy offline, for example on a USB stick in a drawer.
-- Never commit the file. `.gitignore` excludes `*.jks` and `*.keystore` (except the debug key).
+- Never commit the file. `.gitignore` excludes `*.jks`, `*.keystore` (except the debug key) and
+  `*.b64`.
 - Delete the Base64 file from step 3 once the secret is set.
 
 ### 3. Set the secrets
@@ -97,54 +117,88 @@ In GitHub: Settings → Secrets and variables → Actions → New repository sec
 
 Base64 of the keystore:
 
-```sh
-base64 -w0 napreceiver-release.jks > napreceiver-release.jks.b64        # Linux
-base64 -i napreceiver-release.jks -o napreceiver-release.jks.b64        # macOS
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\napreceiver-release.jks")) | Set-Content napreceiver-release.jks.b64
 ```
+
+In Git Bash instead: `base64 -w0 napreceiver-release.jks > napreceiver-release.jks.b64`.
+
+With the GitHub CLI, which asks for the passwords instead of taking them from the command line:
 
 ```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\napreceiver-release.jks")) | Set-Content napreceiver-release.jks.b64   # Windows
-```
-
-With the GitHub CLI, which asks for the value instead of taking it from the command line:
-
-```sh
-gh secret set RELEASE_KEYSTORE_BASE64 < napreceiver-release.jks.b64
+Get-Content napreceiver-release.jks.b64 | gh secret set RELEASE_KEYSTORE_BASE64
 gh secret set RELEASE_KEYSTORE_PASSWORD
 gh secret set RELEASE_KEY_ALIAS --body napreceiver
 gh secret set RELEASE_KEY_PASSWORD
 ```
 
-### 4. Test the key with a dry run
+Then delete `napreceiver-release.jks.b64`.
 
-Actions → Release → Run workflow (branch `main`). The manual run makes a dry run: it shows the
+### 4. Test the key with a manual dry run
+
+Actions → Release → Run workflow, branch `main`. The manual run makes a dry run: it shows the
 next version and the release notes, builds the release APK with that version, signs it with the
 key from the secrets and checks the signature. The signed APK is attached to the run for three
 days, so you can install it on a phone. It creates no tag and no release.
 
-Pull requests that change the release set-up run the same dry run, but never sign.
+- It signs only on `main`. A manual run on another branch builds unsigned, so code that was not
+  reviewed is never signed with the release key.
+- Once the repository is public, anybody logged in to GitHub can download that signed test APK
+  during the three days.
+- Pull requests that change the release set-up run the same dry run, but never sign.
 
 ### 5. Set the base tag
 
 semantic-release starts at 1.0.0 when there is no release tag. The tag `v0.0.0` on the first
-commit makes it start at 0.1.0 instead. Without the tag the workflow releases nothing.
+commit makes it start at 0.1.0 instead.
 
-```sh
+```powershell
 git fetch origin
-git tag v0.0.0 "$(git rev-list --max-parents=0 origin/main)"
+git tag v0.0.0 (git rev-list --max-parents=0 origin/main)
 git push origin v0.0.0
 ```
 
-The first release then lists every `feat` and `fix` merged so far. To start with an empty list
-instead, put the tag on the current head of `main` (`git tag v0.0.0 origin/main`); then the next
-`feat` or `fix` brings 0.1.0.
+In Git Bash the second line is `git tag v0.0.0 "$(git rev-list --max-parents=0 origin/main)"`.
 
-### What happens next
+The tag alone releases nothing while the switch is off. The runs on `main` then say which
+version is due.
 
-With the secrets and the tag in place, the next merge of a `feat`, `fix` or `perf` pull request
-creates the first release 0.1.0: tag `v0.1.0`, a GitHub release with notes,
-`NapReceiver-0.1.0-foss.apk` and its `.sha256` file. Merges of `docs`, `test` or `ci` pull
-requests release nothing. The run of every push shows in its notices what it did and why.
+The first release lists every `feat` and `fix` merged so far. If you put the tag on the current
+head of `main` instead (`git tag v0.0.0 origin/main`), only later commits count: the next `feat`
+brings 0.1.0, but a `fix` alone brings 0.0.1 with versionCode 1. The tag on the first commit is
+the better choice.
+
+### 6. Switch publishing on
+
+Settings → Secrets and variables → Actions → Variables → New repository variable:
+`RELEASES_ENABLED` = `true`.
+
+Setting the variable starts no run. **The very next push to `main`, of any type, also `docs:`
+or `ci:`, releases 0.1.0**, because all `feat` and `fix` commits since `v0.0.0` count. The
+release gets the tag `v0.1.0`, notes, `NapReceiver-0.1.0-foss.apk` and its `.sha256` file. After
+that, only `feat`, `fix` and `perf` commits bring a new release.
+
+To switch publishing off again, delete the variable or set it to anything else.
+
+## When a release fails half way
+
+semantic-release pushes the tag before it creates the GitHub release. If the run fails after
+the tag (for example while uploading the APK), the tag exists without a release, and a new run
+sees the tag and releases nothing.
+
+1. Look at the failed run and fix the cause.
+2. If a GitHub release for the tag exists in a half state, delete it (Releases → the release →
+   Delete).
+3. Delete the tag on GitHub and locally:
+   ```powershell
+   git push origin --delete v0.4.1
+   git tag -d v0.4.1
+   ```
+4. Re-run the failed job (Actions → the run → Re-run failed jobs) or push the next commit to
+   `main`. The release is then created again with the same version.
+
+Do not delete a tag whose release was already downloaded: the APK of a version must never
+change.
 
 ## Not covered yet
 
@@ -158,3 +212,8 @@ requests release nothing. The run of every push shows in its notices what it did
   written.
 - **Store texts and "What's new"** under `fastlane/metadata/android/` (spec R5) are not
   generated from the release notes.
+- **Follow-ups for the workflow:**
+  - Split the release job into a build-and-sign job with `contents: read` and a publish job
+    without the key, so that no job holds the key and the right to push tags together.
+  - Check the SHA-256 fingerprint of the signing certificate against a repository variable,
+    instead of only refusing the debug key.
