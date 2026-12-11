@@ -3,12 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NapReceiver: Babyphone-App für die eigene Kamera, ohne Cloud</title>
-  <meta name="description" content="NapReceiver macht ein Android-Handy zur Elterneinheit eines Babyphones. Die App spielt den Ton einer Kamera im Heimnetz und schlägt Alarm, wenn die Verbindung abreißt. Ohne Cloud, ohne Konto, ohne Tracking.">
+  <title>NapReceiver: Babyphone-App ohne Cloud für deine WLAN-Kamera</title>
+  <meta name="description" content="Babyphone-App für Android und deine WLAN-Kamera: Ton im Hintergrund, Alarm bei Verbindungsabbruch. Ohne Cloud, ohne Konto. Noch in Entwicklung.">
   <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/de/">
   <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/">
   <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/">
   <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="NapReceiver: Babyphone-App ohne Cloud für deine WLAN-Kamera">
+  <meta property="og:description" content="Babyphone-App für Android und deine WLAN-Kamera: Ton im Hintergrund, Alarm bei Verbindungsabbruch. Ohne Cloud, ohne Konto. Noch in Entwicklung.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/">
+  <meta property="og:locale" content="de_DE">
+  <meta property="og:locale:alternate" content="en_GB">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="Das Symbol der App NapReceiver: ein schlafendes Gesicht mit Funkwellen">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../style.css">
 </head>
@@ -18,41 +30,40 @@
     <a class="brand" href="index.html"><img src="../icon.svg" alt="" width="48" height="48">NapReceiver</a>
     <nav aria-label="Website">
       <ul>
+        <li><a href="index.html" aria-current="page">App</a></li>
         <li><a href="selbst-zusammenstellen.html">Anleitung</a></li>
-        <li><a href="../index.html" hreflang="en" lang="en">English</a></li>
+        <li class="lang"><a href="../index.html" hreflang="en" lang="en">English</a></li>
       </ul>
     </nav>
   </header>
 
-  <main id="content">
+  <main id="content" tabindex="-1">
     <h1>Eine Babyphone-App für die eigene Kamera</h1>
-    <p class="lead">NapReceiver macht ein Android-Handy zur Elterneinheit eines Babyphones. Die App
-      spielt Bild und Ton einer Kamera in deinem Heimnetz ab und schlägt Alarm, wenn die
-      Verbindung abreißt. Sie nutzt keine Cloud und kein Konto und sendet nichts aus deinem
-      Heimnetz hinaus.</p>
-
-    <div class="note" role="note">
-      <p><strong>Wichtig:</strong> NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.
-        Der Stream der Kamera (RTSP) läuft unverschlüsselt durch dein Heimnetz. Android kann jede
-        App ohne Vorwarnung beenden, und eine beendete App kann dich nicht mehr warnen.</p>
-      <p><strong>Stand:</strong> in Entwicklung, es gibt noch kein Release. Die App bezeichnet sich
-        selbst noch als Prototyp: Neuaufbau der Verbindung und Alarm sind neu und kaum erprobt.
-        Verlass dich noch nicht darauf.</p>
-    </div>
+    <p class="status">Noch nicht erhältlich: Die App ist in Entwicklung.</p>
+    <p class="lead">NapReceiver macht dein Android-Handy zum Empfänger eines Video-Babyphones.
+      Dazu brauchst du nur eine WLAN-Kamera für rund 30&nbsp;€; die App ist über GitHub und
+      F-Droid kostenlos und kommt ohne Cloud und ohne Konto aus.</p>
 
     <ul>
       <li><strong>App offen:</strong> Bild und Ton.</li>
       <li><strong>App im Hintergrund oder Bildschirm gesperrt:</strong> nur Ton, dauerhaft.</li>
-      <li><strong>Verbindung weg:</strong> Nach einer Schonfrist schlägt das Handy Alarm.</li>
+      <li><strong>Verbindung weg:</strong> Nach 30 Sekunden (einstellbar) schlägt das Handy Alarm.</li>
     </ul>
 
     <p><a href="selbst-zusammenstellen.html">Video-Babyphone selbst zusammenstellen: lokal, ohne
-      Cloud, für rund 30 €</a>: ein vollständiges Beispiel mit Kamera, Kosten und Einrichtung.</p>
+      Cloud, für rund 30&nbsp;€</a>: ein vollständiges Beispiel mit Kamera, Kosten und Einrichtung.</p>
+
+    <div class="note" role="note">
+      <p><strong>Wichtig:</strong> NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.
+        Der Stream der Kamera läuft unverschlüsselt durch dein Heimnetz. Android kann jede App ohne
+        Vorwarnung beenden, und eine beendete App kann dich nicht mehr warnen.</p>
+    </div>
 
     <h2 id="was">Was die App tut und was nicht</h2>
     <p>NapReceiver ist ein reiner Empfänger für eine Kamera mit lokalem Stream (RTSP). Mit der App
       hörst du den Raum, und solange sie offen ist, siehst du ihn auch. Sie überwacht die
-      Verbindung, damit eine verstummte Kamera auffällt.</p>
+      Verbindung, damit eine verstummte Kamera auffällt. Die App sendet nichts aus deinem Heimnetz
+      hinaus.</p>
     <ul>
       <li>Sie richtet die Kamera nicht ein und steuert sie nicht. Das erledigst du einmal mit der
         App des Herstellers.</li>
@@ -63,10 +74,10 @@
 
     <h2 id="alarm">So funktioniert der Alarm</h2>
     <p>Während die Überwachung läuft, prüft die App ständig, ob Daten und Ton von der Kamera
-      ankommen. Bleiben sie 5 Sekunden aus, meldet der Player einen Fehler oder ist das WLAN
+      ankommen. Bleiben sie 5 Sekunden aus, meldet die Wiedergabe einen Fehler oder ist das WLAN
       weg, gilt die Verbindung als unterbrochen, und die App verbindet sich selbst neu.</p>
     <ul>
-      <li>Bleibt die Verbindung länger weg als die Schonfrist (in der App: „Zeit bis zum Alarm“;
+      <li>Bleibt die Verbindung länger weg als die Wartezeit (in der App: „Zeit bis zum Alarm“;
         standardmäßig 30 Sekunden, einstellbar von 10 bis 120 Sekunden), beginnt der Alarm.</li>
       <li>Der Alarm spielt den Alarmton in der Alarmlautstärke des Handys, unabhängig von der
         Medienlautstärke, und vibriert. Er läuft als Wecker-Alarm, deshalb schaltet „Nicht
@@ -76,9 +87,9 @@
       <li>Er läuft, bis du ihn bestätigst. Kommt die Verbindung vorher zurück, verstummt der Ton
         (einstellbar), und ein Hinweis sagt, wie lange sie weg war. Bleibt die Kamera nach dem
         Bestätigen weg, wiederholt sich der Alarm nach 5 Minuten (einstellbar).</li>
-      <li>Gehst du mit dem Handy aus dem WLAN, kommt nach der Schonfrist derselbe Alarm.</li>
-      <li>Sinkt der Akku des Handys unter 15 % und es lädt nicht, warnt die App mit einem kurzen
-        Ton.</li>
+      <li>Gehst du mit dem Handy aus dem WLAN, kommt nach der Wartezeit derselbe Alarm.</li>
+      <li>Sinkt der Akku des Handys unter 15&nbsp;% und es lädt nicht, warnt die App mit einem
+        kurzen Ton.</li>
     </ul>
 
     <h3 id="grenzen">Grenzen</h3>
@@ -95,7 +106,7 @@
       <li>Während eines Telefonats pausiert der Ton des Babyphones (einstellbar). Der Alarm bei
         Verbindungsverlust bleibt aktiv.</li>
       <li>Probiere den Alarm nach der Einrichtung einmal aus: Zieh den Stecker der Kamera und warte
-        die Schonfrist ab.</li>
+        die Wartezeit ab.</li>
     </ul>
 
     <h2 id="kameras">Welche Kameras funktionieren</h2>
@@ -107,7 +118,7 @@
       ausprobiert. Reine Cloud-Kameras, Akku-Kameras und die üblichen Babyphone-Kameras
       funktionieren nicht. Die
       <a href="https://github.com/SanielDous/NapReceiver/blob/main/docs/cameras.md" hreflang="en">Kameraliste</a>
-      im Repository (Englisch) nennt, was über verbreitete Modelle bekannt ist.</p>
+      auf GitHub (Englisch) nennt, was über verbreitete Modelle bekannt ist.</p>
 
     <h2 id="datenschutz">Datenschutz</h2>
     <ul>
@@ -126,14 +137,20 @@
         Sicherheitsgründen (siehe Datenschutzerklärung von GitHub).</li>
     </ul>
 
-    <h2 id="bezug">App bekommen</h2>
+    <h2 id="bezug">So bekommst du die App</h2>
     <ul>
-      <li>Noch kein Release. Die App ist in Entwicklung; die erste Version erscheint unter
+      <li>Noch nicht erhältlich. Die App ist in Entwicklung und bezeichnet sich selbst noch als
+        Prototyp: Das automatische Wiederverbinden und der Alarm sind neu und kaum erprobt. Die
+        erste Version erscheint unter
         <a href="https://github.com/SanielDous/NapReceiver/releases">GitHub-Releases</a> (APK, ab
         Android 13).</li>
       <li>F-Droid: geplant.</li>
       <li>Google Play: später.</li>
     </ul>
+    <p>Bis dahin: Lies, <a href="selbst-zusammenstellen.html">wie du das Babyphone
+      zusammenstellst</a>, oder beobachte die
+      <a href="https://github.com/SanielDous/NapReceiver/releases">Releases auf GitHub</a>, um die
+      erste Version nicht zu verpassen.</p>
     <p>NapReceiver ist freie Software unter der GNU GPL v3 oder neuer. Der
       <a href="https://github.com/SanielDous/NapReceiver">Quelltext</a> liegt auf GitHub.</p>
   </main>

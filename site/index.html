@@ -3,12 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NapReceiver: baby monitor app for your own camera, without a cloud</title>
-  <meta name="description" content="NapReceiver turns an Android phone into the parent unit of a baby monitor. It plays the sound of a camera in your home network and raises an alarm when the connection is lost. No cloud, no account, no tracking.">
+  <title>NapReceiver: baby monitor app for your own Wi-Fi camera, no cloud</title>
+  <meta name="description" content="Baby monitor app for Android and your own Wi-Fi camera: sound in the background, alarm when the connection drops. No cloud, no account. In development.">
   <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/">
   <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/">
   <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/">
   <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="NapReceiver: baby monitor app for your own Wi-Fi camera, no cloud">
+  <meta property="og:description" content="Baby monitor app for Android and your own Wi-Fi camera: sound in the background, alarm when the connection drops. No cloud, no account. In development.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/">
+  <meta property="og:locale" content="en_GB">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="The NapReceiver app icon: a sleeping face with signal arcs">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -18,41 +30,39 @@
     <a class="brand" href="index.html"><img src="icon.svg" alt="" width="48" height="48">NapReceiver</a>
     <nav aria-label="Site">
       <ul>
-        <li><a href="build-your-own.html">Set-up guide</a></li>
-        <li><a href="de/index.html" hreflang="de" lang="de">Deutsch</a></li>
+        <li><a href="index.html" aria-current="page">App</a></li>
+        <li><a href="build-your-own.html">Guide</a></li>
+        <li class="lang"><a href="de/index.html" hreflang="de" lang="de">Deutsch</a></li>
       </ul>
     </nav>
   </header>
 
-  <main id="content">
+  <main id="content" tabindex="-1">
     <h1>A baby monitor app for your own camera</h1>
-    <p class="lead">NapReceiver turns an Android phone into the parent unit of a baby monitor. It
-      plays picture and sound of a camera in your home network and raises an alarm when the
-      connection is lost. The app uses no cloud and no account and sends nothing out of your home
-      network.</p>
-
-    <div class="note" role="note">
-      <p><strong>Important:</strong> NapReceiver is not a medical device and does not replace
-        supervision. The camera's stream (RTSP) travels unencrypted through your home network.
-        Android may stop any app without warning, and an app that was stopped cannot warn you.</p>
-      <p><strong>Status:</strong> in development, there is no release yet. The app still calls
-        itself a prototype: reconnecting and the alarm are new and hardly tested. Do not rely on
-        it yet.</p>
-    </div>
+    <p class="status">Not available yet: the app is in development.</p>
+    <p class="lead">NapReceiver turns your Android phone into the parent unit of a video baby
+      monitor. All you add is a Wi-Fi camera for about €30; the app is free from GitHub and
+      F-Droid and needs no cloud and no account.</p>
 
     <ul>
       <li><strong>App open:</strong> picture and sound.</li>
       <li><strong>App in the background or screen locked:</strong> sound only, continuously.</li>
-      <li><strong>Connection lost:</strong> after a grace period the phone sounds an alarm.</li>
+      <li><strong>Connection lost:</strong> after 30 seconds (adjustable) the phone sounds an alarm.</li>
     </ul>
 
     <p><a href="build-your-own.html">Build your own local video baby monitor for about €30</a>:
       a complete example with a camera, what it costs and how to set it up.</p>
 
+    <div class="note" role="note">
+      <p><strong>Important:</strong> NapReceiver is not a medical device and does not replace
+        supervision. The camera's stream travels unencrypted through your home network. Android
+        may stop any app without warning, and an app that was stopped cannot warn you.</p>
+    </div>
+
     <h2 id="what">What the app does and what it does not</h2>
     <p>NapReceiver is a pure receiver for a camera with a local stream (RTSP). It lets you hear
       the room, and see it while the app is open, and it watches the connection so that a camera
-      that has gone quiet is noticed.</p>
+      that has gone quiet is noticed. The app sends nothing out of your home network.</p>
     <ul>
       <li>It does not set up or control the camera. You do that once with the manufacturer's app.</li>
       <li>It does not detect crying or movement and does not analyse anything. You hear the room.</li>
@@ -61,10 +71,10 @@
 
     <h2 id="alarm">How the alarm works</h2>
     <p>While monitoring runs, the app checks all the time that data and sound arrive from the
-      camera. If they stop for 5 seconds, or the player reports an error, or the Wi-Fi is gone,
+      camera. If they stop for 5 seconds, or playback reports an error, or the Wi-Fi is gone,
       the connection counts as interrupted and the app reconnects on its own.</p>
     <ul>
-      <li>If the connection stays down longer than the grace period (in the app: “Time until the
+      <li>If the connection stays down longer than the waiting time (in the app: “Time until the
         alarm”; 30 seconds by default, adjustable from 10 to 120 seconds), the alarm starts.</li>
       <li>The alarm plays the alarm sound, at the alarm volume of the phone, independent of the
         media volume, and vibrates. It is played as an alarm, so “Do not disturb” does not silence
@@ -74,9 +84,9 @@
       <li>It runs until you confirm it. If the connection comes back first, the sound stops
         (adjustable) and a notice tells you how long it was gone. If the camera stays down after
         you confirmed, the alarm repeats after 5 minutes (adjustable).</li>
-      <li>If you walk out of the Wi-Fi with the phone, you get the same alarm after the grace period.</li>
-      <li>When the phone's battery drops below 15 % and it is not charging, the app warns with a
-        short sound.</li>
+      <li>If you walk out of the Wi-Fi with the phone, you get the same alarm after the waiting time.</li>
+      <li>When the phone's battery drops below 15&nbsp;% and it is not charging, the app warns with
+        a short sound.</li>
     </ul>
 
     <h3 id="limits">Limits</h3>
@@ -92,7 +102,7 @@
         you once the phone is unlocked.</li>
       <li>During a phone call the baby monitor sound pauses (adjustable). The alarm on connection
         loss stays on.</li>
-      <li>Test the alarm once after the set-up: pull the camera's plug and wait for the grace period.</li>
+      <li>Test the alarm once after the set-up: pull the camera's plug and wait for the waiting time.</li>
     </ul>
 
     <h2 id="cameras">Which cameras work</h2>
@@ -103,7 +113,7 @@
       stream and sound may work, but nobody has tried them with NapReceiver yet. Cloud-only
       cameras, battery cameras and the usual dedicated baby monitors do not work. The
       <a href="https://github.com/SanielDous/NapReceiver/blob/main/docs/cameras.md">camera list</a>
-      in the repository says what is known about common models.</p>
+      on GitHub says what is known about common models.</p>
 
     <h2 id="privacy">Privacy</h2>
     <ul>
@@ -122,14 +132,18 @@
         (see GitHub's privacy statement).</li>
     </ul>
 
-    <h2 id="get">Get the app</h2>
+    <h2 id="get">How to get the app</h2>
     <ul>
-      <li>No release yet. The app is in development; the first version will appear under
+      <li>Not available yet. The app is in development and still calls itself a prototype:
+        reconnecting and the alarm are new and hardly tested. The first version will appear under
         <a href="https://github.com/SanielDous/NapReceiver/releases">GitHub releases</a> (APK,
         Android 13 or newer).</li>
       <li>F-Droid: planned.</li>
       <li>Google Play: later.</li>
     </ul>
+    <p>Until then: read <a href="build-your-own.html">how to build the monitor</a>, or watch the
+      <a href="https://github.com/SanielDous/NapReceiver/releases">releases on GitHub</a> so you do
+      not miss the first version.</p>
     <p>NapReceiver is free and open source software under the GNU GPL v3 or later. The
       <a href="https://github.com/SanielDous/NapReceiver">source code</a> is on GitHub.</p>
   </main>

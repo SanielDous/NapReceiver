@@ -94,13 +94,42 @@ header {
   border-radius: 12px;
 }
 
+nav {
+  flex: 1 1 auto;
+}
+
 nav ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1rem;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem 0.75rem;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+nav a {
+  display: inline-block;
+  padding: 0.6rem 0.25rem;
+}
+
+nav a[aria-current="page"] {
+  color: var(--fg);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* The language switch, set apart and always at the far right. */
+nav .lang {
+  margin-left: 0.5rem;
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--border);
+}
+
+.status {
+  margin: 0 0 1rem;
+  font-weight: 700;
 }
 
 a {
@@ -179,12 +208,28 @@ code {
   overflow-wrap: anywhere;
 }
 
+th:last-child,
+td:last-child {
+  white-space: nowrap;
+}
+
+tfoot td,
+tfoot th {
+  font-weight: 700;
+  border-bottom: none;
+}
+
 ol.steps > li {
   margin-bottom: 1.5rem;
 }
 
 /* Narrow screens: less indent, so that the nested lists of the steps keep their width. */
 @media (max-width: 30rem) {
+  .brand img {
+    width: 40px;
+    height: 40px;
+  }
+
   ol.steps {
     padding-left: 1.25rem;
   }
@@ -202,4 +247,8 @@ footer {
   border-top: 1px solid var(--border);
   color: var(--muted);
   font-size: 0.95rem;
+}
+
+main:focus {
+  outline: none;
 }
