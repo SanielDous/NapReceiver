@@ -349,6 +349,14 @@ fun SettingsScreen(
                         onChange = { onChange { current -> current.copy(silenceHintMinutes = it) } },
                     )
                 }
+                SwitchSetting(
+                    tag = "settings_start_after_restart",
+                    title = R.string.setting_start_after_restart_title,
+                    description = R.string.setting_start_after_restart_text,
+                    checked = settings.startAfterBoot,
+                    default = default.startAfterBoot,
+                    onChange = { onChange { current -> current.copy(startAfterBoot = it) } },
+                )
             }
 
             HorizontalDivider()

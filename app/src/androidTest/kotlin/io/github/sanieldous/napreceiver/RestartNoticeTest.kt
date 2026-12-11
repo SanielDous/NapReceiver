@@ -1,0 +1,362 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.SystemClock
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.core.content.ContextCompat
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.MonitoringMarker
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.RestartNotice
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Section 14.3: the notification after a restart of the phone and the tap on it, against the test
+ * camera of `e2e/start-camera.sh`. The restart itself cannot be tested here: the receiver is
+ * called the way Android calls it once the phone has started.
+ */
+@RunWith(AndroidJUnit4::class)
+class RestartNoticeTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val cameraUrl: String =
+        InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+    private val notifications = context.getSystemService(NotificationManager::class.java)
+    private val marker = MonitoringMarker(context)
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    /** The tests open the activity themselves, some of them with the intent of the tap. */
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    @Before
+    fun setUp() {
+        val automation = instrumentation.uiAutomation
+        automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= ANDROID_17) {
+            automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
+        }
+        clear()
+        // The emulator is no phone on a bedside table: the tests say what the checks see.
+        DeviceChecks.fixedForTests = READY
+        MonitorMode.notice = ""
+    }
+
+    @After
+    fun tearDown() {
+        try {
+            if (MonitorMode.state != WatchdogState.OFF) {
+                context.startService(MonitorService.stopIntent(context))
+                waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+            }
+        } finally {
+            scenario?.close()
+            clear()
+            DeviceChecks.fixedForTests = null
+        }
+    }
+
+    /** The receiver shows the notification only if monitoring was running, the setting is on and a camera is stored. */
+    @Test
+    fun theNoticeNeedsTheMarkerTheSettingAndACamera() {
+        // Everything but the setting.
+        storeCamera()
+        marker.wasMonitoring = true
+        boot()
+        // Everything but the marker.
+        SettingsStore(context).save(AppSettings(startAfterBoot = true))
+        marker.wasMonitoring = false
+        boot()
+        // Everything but a camera.
+        marker.wasMonitoring = true
+        clearCameras()
+        boot()
+        // Everything, but not the broadcast of a restart.
+        storeCamera()
+        BootReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        settle(1_500)
+        assertFalse("nothing is shown while something is missing", noticeShown())
+
+        boot()
+        waitUntil("the notification is shown", 10_000) { noticeShown() }
+        // The receiver only reads: a second restart before anyone taps shows the hint again.
+        assertTrue(marker.wasMonitoring)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    /** A start sets the marker and takes the notification away, a stop by the user clears the marker. */
+    @Test
+    fun aStartSetsTheMarkerAndAStopClearsIt() {
+        open()
+        storeCamera()
+        SettingsStore(context).save(AppSettings(startAfterBoot = true))
+        marker.wasMonitoring = true
+        boot()
+        waitUntil("the notification is shown", 10_000) { noticeShown() }
+        marker.wasMonitoring = false
+
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertTrue("the marker is set while monitoring runs", marker.wasMonitoring)
+        waitUntil("the notification is gone", 10_000) { !noticeShown() }
+
+        // Android may tell late about the restart. Then monitoring runs, and nothing is "off".
+        DiagnosticLog.clear()
+        boot()
+        assertTrue(DiagnosticLog.text(), "monitoring already runs: no notice" in DiagnosticLog.text())
+        settle(1_500)
+        assertFalse("no notice while monitoring runs", noticeShown())
+
+        context.startService(MonitorService.stopIntent(context))
+        waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+        waitUntil("the marker is cleared", 5_000) { !marker.wasMonitoring }
+    }
+
+    /** F22a: a start that fails for good leaves nothing to offer after a restart. */
+    @Test
+    fun aStartThatFailsClearsTheMarker() {
+        open()
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
+        val address = RtspUrl.redacted(cameraUrl)
+        check("://" in address && "@" !in address) { "the address of the test camera is not understood" }
+        val wrong = address.replaceFirst("://", "://$user:not-$password@")
+        DiagnosticLog.clear()
+
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, wrong, ""))
+        waitUntil("the app reports the failed start", 20_000) { MonitorMode.notice.isNotEmpty() }
+        // The service reports first and ends monitoring right after.
+        waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+        waitUntil("the marker is cleared", 10_000) { !marker.wasMonitoring }
+        assertEquals("the marker was set by the start", 1, starts())
+    }
+
+    /** Opening the app with monitoring off ends the hint: the user sees the state. */
+    @Test
+    fun openingTheAppTakesTheNoticeAndTheMarkerAway() {
+        storeCamera()
+        SettingsStore(context).save(AppSettings(startAfterBoot = true))
+        marker.wasMonitoring = true
+        boot()
+        waitUntil("the notification is shown", 10_000) { noticeShown() }
+
+        open()
+        waitForTag("home_start")
+        waitUntil("the notification is gone", 10_000) { !noticeShown() }
+        assertFalse(marker.wasMonitoring)
+        // Opening is not tapping: nothing starts.
+        settle(2_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    /** A tap opens the app and starts monitoring of the stored camera, once. */
+    @Test
+    fun aTapStartsMonitoringOnce() {
+        storeCamera()
+        DiagnosticLog.clear()
+        scenario = ActivityScenario.launch(RestartNotice.tapIntent(context))
+
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        waitForTag("home_stop")
+        compose.onNodeWithTag("home_stop").performClick()
+        waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+
+        // Android builds the activity anew and hands over the same intent: no second start.
+        checkNotNull(scenario).recreate()
+        waitForTag("home_start")
+        settle(3_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertEquals(1, starts())
+        assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * Opened again from the list of recent apps, Android hands over the intent of the tap once
+     * more and marks it as coming from the history. That is no tap.
+     */
+    @Test
+    fun theIntentOfATapFromTheHistoryStartsNothing() {
+        storeCamera()
+        DiagnosticLog.clear()
+        scenario = ActivityScenario.launch(
+            RestartNotice.tapIntent(context).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY),
+        )
+        // The test only proves something if Android has left the mark on the intent.
+        checkNotNull(scenario).onActivity {
+            assertTrue(it.intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0)
+        }
+
+        waitForTag("home_start")
+        settle(3_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertEquals(0, starts())
+        assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
+    }
+
+    /** A tap while the app is open starts monitoring as well; one more while it runs changes nothing. */
+    @Test
+    fun aTapWhileTheAppIsOpenStartsMonitoring() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        DiagnosticLog.clear()
+
+        tap()
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+
+        tap()
+        settle(3_000)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        assertEquals(1, starts())
+    }
+
+    /** The tap does not go around the checks before a start (F27 to F29). */
+    @Test
+    fun aTapGoesThroughTheChecksBeforeAStart() {
+        storeCamera()
+        DeviceChecks.fixedForTests = READY.copy(localNetworkAllowed = false)
+        scenario = ActivityScenario.launch(RestartNotice.tapIntent(context))
+
+        waitForTag("start_check")
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        compose.onNodeWithTag("start_check_cancel").performClick()
+    }
+
+    /** Without a camera a tap opens the app, which offers to set one up. */
+    @Test
+    fun aTapWithoutACameraOnlyOpensTheApp() {
+        scenario = ActivityScenario.launch(RestartNotice.tapIntent(context))
+
+        waitForTag("home_setup_camera")
+        settle(2_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    /** S4: the switch is in the advanced settings and is stored. */
+    @Test
+    fun theSwitchIsInTheAdvancedSettings() {
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_advanced")
+        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
+        waitForTag("settings_start_after_restart")
+        assertFalse(SettingsStore(context).load().startAfterBoot)
+
+        compose.onNodeWithTag("settings_start_after_restart").performScrollTo().performClick()
+        waitUntil("the setting is stored", 10_000) { SettingsStore(context).load().startAfterBoot }
+    }
+
+    private fun open() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+    }
+
+    /** What Android sends once the phone has started and has been unlocked. */
+    private fun boot() {
+        BootReceiver().onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
+    }
+
+    /** What a tap on the notification does while the app is open. */
+    private fun tap() {
+        checkNotNull(scenario).onActivity { it.startActivity(RestartNotice.tapIntent(it)) }
+    }
+
+    private fun noticeShown(): Boolean = notifications.activeNotifications.any { it.id == RestartNotice.NOTIFICATION_ID }
+
+    private fun starts(): Int = DiagnosticLog.text().split("start monitoring,").size - 1
+
+    private fun storeCamera() {
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
+        val store = CameraStore(context)
+        val camera = Camera(
+            id = store.newId(),
+            settings = CameraSettings(name = "Test camera", mainUrl = RtspUrl.redacted(cameraUrl)),
+            credentials = Credentials(user, password),
+        )
+        store.save(camera)
+        store.selectedId = camera.id
+    }
+
+    private fun clear() {
+        clearCameras()
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
+        marker.wasMonitoring = false
+        // Also what a failed start leaves behind.
+        notifications.cancelAll()
+        MonitorMode.notice = ""
+    }
+
+    private fun clearCameras() {
+        context.getSharedPreferences("cameras", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    private fun waitForTag(tag: String) {
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /**
+     * Lets time pass. While the activity is open, the screens must keep working meanwhile: under
+     * the rule of the test they only do so while the test waits through the rule.
+     */
+    private fun settle(ms: Long) {
+        if (scenario == null) SystemClock.sleep(ms) else runCatching { compose.waitUntil(ms) { false } }
+    }
+
+    /** T6: waits against the clock of the device, with a generous limit for slow runners. */
+    private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return
+            settle(100)
+        }
+        throw AssertionError(
+            "Timed out after $timeoutMs ms waiting until $what. " +
+                "State ${MonitorMode.state}, watchdog \"${MonitorMode.watchdogText}\", notice \"${MonitorMode.notice}\"",
+        )
+    }
+
+    private companion object {
+        const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        val READY = DeviceState(
+            mediaVolumePercent = 80,
+            alarmVolumePercent = 70,
+            bluetoothOutput = false,
+            batteryOptimized = false,
+            batteryPercent = 90,
+            charging = true,
+            localNetworkAllowed = true,
+            notificationsAllowed = true,
+        )
+        const val ANDROID_17 = 37
+        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+    }
+}
