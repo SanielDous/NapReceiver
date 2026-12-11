@@ -13,7 +13,8 @@ import java.util.concurrent.CopyOnWriteArraySet
  * - The title is the state of the watchdog, not a fixed text. A card that says "monitoring is
  *   running" during an outage would be a lie.
  * - Play, pause, stop and seeking are not offered. Nobody should be able to silence the monitor
- *   from the lock screen by accident; monitoring ends in the app or with its own stop action.
+ *   from the lock screen by accident; the service offers its own "mute" and "stop" on the card,
+ *   and both ask before they act.
  *
  * The service itself keeps using the real player. Main thread only.
  */

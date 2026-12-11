@@ -140,7 +140,10 @@
     <string name="notification_level">Sound %1$s</string>
     <string name="notification_muted">muted</string>
     <string name="setting_keep_screen_on_title">Keep the screen on</string>
-    <string name="setting_keep_screen_on_text">While monitoring runs and the picture is on screen. Off: the screen switches off as usual, and monitoring continues.</string>
+    <string name="setting_keep_screen_on_text">While monitoring runs and the picture is on screen. Off: the screen switches off as usual, and monitoring continues. Applies at once.</string>
     <string name="setting_level_notification_title">Sound level in the notification</string>
     <string name="setting_level_notification_text">Shows at a glance that sound arrives. It is refreshed every few seconds.</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="card_confirm_mute">Mute? Tap the tick to confirm</string>
+    <string name="card_confirm_stop">Stop monitoring? Tap the tick to confirm</string>
 </resources>

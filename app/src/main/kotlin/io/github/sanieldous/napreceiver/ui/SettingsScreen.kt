@@ -92,14 +92,6 @@ fun SettingsScreen(
                 warning = R.string.setting_vibration_warning.takeIf { !settings.alarmVibration },
                 onChange = { onChange { current -> current.copy(alarmVibration = it) } },
             )
-            SwitchSetting(
-                tag = "settings_keep_screen_on",
-                title = R.string.setting_keep_screen_on_title,
-                description = R.string.setting_keep_screen_on_text,
-                checked = settings.keepScreenOnWithVideo,
-                default = default.keepScreenOnWithVideo,
-                onChange = { onChange { current -> current.copy(keepScreenOnWithVideo = it) } },
-            )
 
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -126,6 +118,14 @@ fun SettingsScreen(
                     warning = R.string.setting_detection_warning
                         .takeIf { settings.detectionTimeSeconds > SettingsSpec.detectionTimeSeconds.default },
                     onChange = { onChange { current -> current.copy(detectionTimeSeconds = it) } },
+                )
+                SwitchSetting(
+                    tag = "settings_keep_screen_on",
+                    title = R.string.setting_keep_screen_on_title,
+                    description = R.string.setting_keep_screen_on_text,
+                    checked = settings.keepScreenOnWithVideo,
+                    default = default.keepScreenOnWithVideo,
+                    onChange = { onChange { current -> current.copy(keepScreenOnWithVideo = it) } },
                 )
                 SwitchSetting(
                     tag = "settings_level_in_notification",
