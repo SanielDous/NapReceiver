@@ -146,4 +146,5 @@
     <string name="action_confirm">Confirm</string>
     <string name="card_confirm_mute">Mute? Tap the tick to confirm</string>
     <string name="card_confirm_stop">Stop monitoring? Tap the tick to confirm</string>
+    <string name="action_reset_zoom">Whole picture</string>
 </resources>
