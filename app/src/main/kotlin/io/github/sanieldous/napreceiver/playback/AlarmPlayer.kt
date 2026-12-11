@@ -18,7 +18,8 @@ import io.github.sanieldous.napreceiver.core.alarm.AlarmRamp
  * volume, plus vibration. Both run in the service and do not depend on a notification (G3).
  *
  * Not built yet: forcing the phone speaker while headphones or Bluetooth are connected, and an
- * own sound file. Until then the alarm sound configured on the device is used.
+ * own sound file. Until then the alarm sound set on the phone is used, or its ringtone or
+ * notification sound if no alarm sound is set.
  */
 class AlarmPlayer(private val context: Context) {
 
@@ -47,12 +48,14 @@ class AlarmPlayer(private val context: Context) {
     fun start(vibrate: Boolean, rampSeconds: Int? = null, alwaysMaximum: Boolean = false): Boolean {
         if (ringtone != null) return true
         if (alwaysMaximum) raiseAlarmVolume()
-        // The sound that is really set on the phone. The general address of "the default sound"
-        // exists even when the user has chosen "none"; playing it may give silence. It is still
-        // tried as the last resort, but then the phone vibrates as well, whatever the setting.
+        // Which kind of sound is really set on the phone: the general address of "the default
+        // sound" exists even when the user has chosen "none", and playing it gives silence.
+        // The sound itself is always played through that general address, because the system
+        // keeps a copy for it that plays even when the chosen file is gone. If no kind is set, the
+        // alarm sound is still tried, and the phone vibrates as well, whatever the setting.
         val chosen = listOf(RingtoneManager.TYPE_ALARM, RingtoneManager.TYPE_RINGTONE, RingtoneManager.TYPE_NOTIFICATION)
-            .firstNotNullOfOrNull { type -> runCatching { RingtoneManager.getActualDefaultRingtoneUri(context, type) }.getOrNull() }
-        val uri = chosen ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            .firstOrNull { type -> runCatching { RingtoneManager.getActualDefaultRingtoneUri(context, type) }.getOrNull() != null }
+        val uri = RingtoneManager.getDefaultUri(chosen ?: RingtoneManager.TYPE_ALARM)
         val tone = uri?.let { runCatching { RingtoneManager.getRingtone(context, it) }.getOrNull() }
         val playing = tone != null && runCatching {
             tone.audioAttributes = AudioAttributes.Builder()
@@ -73,10 +76,10 @@ class AlarmPlayer(private val context: Context) {
         }
         val audible = playing && chosen != null && audioManager.getStreamVolume(AudioManager.STREAM_ALARM) > 0
         if (vibrate || !audible) {
-            vibrator.vibrate(
-                VibrationEffect.createWaveform(longArrayOf(0, 700, 500), 0),
-                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM),
-            )
+            vibrate()
+        } else {
+            // Starting a sound does not tell whether it plays. A moment later the player knows.
+            handler.postDelayed(soundCheck, SOUND_CHECK_MS)
         }
         if (!audible) {
             DiagnosticLog.add("Alarm", "alarm sound may not be audible (playing=$playing, sound set on the phone=${chosen != null}), vibrating")
@@ -103,6 +106,21 @@ class AlarmPlayer(private val context: Context) {
                 play()
             }
         }
+    }
+
+    private fun vibrate() {
+        vibrator.vibrate(
+            VibrationEffect.createWaveform(longArrayOf(0, 700, 500), 0),
+            VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM),
+        )
+    }
+
+    /** S5: an alarm whose sound did not start vibrates, also with the vibration switched off. */
+    private val soundCheck = Runnable {
+        val tone = ringtone ?: return@Runnable
+        if (runCatching { tone.isPlaying }.getOrDefault(false)) return@Runnable
+        DiagnosticLog.add("Alarm", "alarm sound is not playing, vibrating instead")
+        vibrate()
     }
 
     /** Raises the volume of the tone step by step until it is full. */
@@ -148,6 +166,7 @@ class AlarmPlayer(private val context: Context) {
 
     fun stop() {
         handler.removeCallbacks(ramp)
+        handler.removeCallbacks(soundCheck)
         runCatching { warningTone?.stop() }
         warningTone = null
         vibrator.cancel()
@@ -159,5 +178,6 @@ class AlarmPlayer(private val context: Context) {
 
     private companion object {
         const val RAMP_STEP_MS = 250L
+        const val SOUND_CHECK_MS = 2_000L
     }
 }
