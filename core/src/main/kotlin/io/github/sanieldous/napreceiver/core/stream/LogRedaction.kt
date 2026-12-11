@@ -5,37 +5,54 @@ import java.util.Base64
 /**
  * F4: removes credentials from text before it is kept in a log or shown on screen.
  *
- * Two nets. First the user names and passwords the app knows ([KnownSecrets]) are replaced, in
- * every form the app puts them into an address or a request, wherever the camera or the player
- * repeats them. Then patterns catch what looks like a credential: the part before the `@` of an
- * address, the value of authorization headers, and values under names such as `user`, `password`
- * or `auth` in the path or the query. Hosts, ports and paths stay: they are what makes a log
- * useful. A secret the app does not know, in a form no pattern matches, stays.
+ * Two nets, both looking at the text as it came in; what either finds is removed. Patterns catch
+ * what looks like a credential: the part before the `@` of an address, the value of authorization
+ * headers (with the lines of Base64 that continue them), and values under names such as `user`,
+ * `password` or `auth`. The user names and passwords the app knows ([KnownSecrets]) are removed in
+ * every form the app puts them into an address or a request, also where no pattern reaches. Hosts,
+ * ports and paths stay: they are what makes a log useful. A secret the app does not know, in a form
+ * no pattern matches, stays.
+ *
+ * Every pattern runs in time linear in the length of the text, and lines longer than
+ * [MAX_LINE_CHARS] are cut first, so that a camera with a huge line cannot stall the player.
  */
 public object LogRedaction {
 
     public const val REMOVED: String = "<removed>"
 
+    /** Longer lines keep their start and say how much was left out. */
+    public const val MAX_LINE_CHARS: Int = 2_000
+
     private const val MAX_CAUSES = 8
 
+    private val keywords = listOf("user", "usr", "login", "pass", "pwd", "psw", "pw", "auth", "token", "key", "secret")
+
     // Up to the last `@` of the word: a password that was typed with a `/` or an `@` in it must
-    // not survive in part. A path with an `@` loses what stands before it, which is the safe side.
-    private val userInfo = Regex("""(?i)\b([a-z][a-z0-9+.-]*://)\S*@""")
-    private val authorization = Regex("""(?i)\b((?:proxy-)?authorization\s*:).*""")
+    // not survive in part. Possessive, so that no part of the text is read twice.
+    private val userInfo = Regex("""(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*+://((?:[^\s@]*+@)++)""")
 
-    // No word boundary, so that `_password=` and `loginName=` count too. The value runs to the
-    // next `&` or space, as a password may hold `;`, `,` or quotes; a quoted value to its quote.
-    private val namedValue = Regex(
-        """(?i)([a-z0-9_.-]*(?:user|usr|login|pass|pwd|psw|pw|auth|token|key|secret)[a-z0-9_.-]*=)""" +
-            """(?:"[^"]*"|'[^']*'|[^&\s]*)""",
-    )
+    // The value to the end of the line, and the following lines that are pure Base64: Android
+    // breaks long Base64 into lines of 76 characters.
+    private val authorization =
+        Regex("""(?i)(?<![a-z0-9-])(?:proxy-)?authorization[ \t]*+:([^\r\n]*+(?:\r?\n[A-Za-z0-9+/=]{4,}+(?=\r?\n|$))*+)""")
 
-    public fun redact(text: String, secrets: KnownSecrets = KnownSecrets.NONE): String =
-        secrets.removeFrom(text).lineSequence().joinToString("\n") { line ->
-            val withoutUserInfo = userInfo.replace(line, "$1")
-            val withoutHeader = authorization.replace(withoutUserInfo, "$1 $REMOVED")
-            namedValue.replace(withoutHeader) { it.groupValues[1] + REMOVED }
+    // A name of letters, digits, `_`, `.` or `-` before a `=`, read from its first character only.
+    // Whether it names a credential is decided in code, which keeps the search linear.
+    private val name = Regex("""(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]++=""")
+
+    public fun redact(text: String, secrets: KnownSecrets = KnownSecrets.NONE): String {
+        val capped = if (text.lineSequence().any { it.length > MAX_LINE_CHARS }) {
+            text.lineSequence().joinToString("\n") { capped(it, secrets.longest) }
+        } else {
+            text
         }
+        val cuts = ArrayList<Cut>()
+        userInfo.findAll(capped).forEach { match -> cuts += Cut(match.groups[1]!!.range, "") }
+        authorization.findAll(capped).forEach { match -> cuts += Cut(match.groups[1]!!.range, " $REMOVED") }
+        namedValues(capped, cuts)
+        secrets.ranges(capped).forEach { cuts += Cut(it, REMOVED) }
+        return applied(capped, cuts)
+    }
 
     /**
      * The text of a log entry: [message], then the class and message of each cause of [throwable].
@@ -51,13 +68,86 @@ public object LogRedaction {
             depth++
         }
     }
+
+    /**
+     * The start of an overlong line. A word cut in two is dropped whole, and so is room for the
+     * longest known secret: no part of an address or a secret is left at the cut.
+     */
+    private fun capped(line: String, longestSecret: Int): String {
+        if (line.length <= MAX_LINE_CHARS) return line
+        var keep = (MAX_LINE_CHARS - longestSecret).coerceAtLeast(0)
+        if (keep > 0 && !line[keep].isWhitespace()) {
+            keep = line.lastIndexOfAny(charArrayOf(' ', '\t'), keep - 1) + 1
+        }
+        return line.substring(0, keep) + "[${line.length - keep} characters left out]"
+    }
+
+    private fun namedValues(text: String, cuts: MutableList<Cut>) {
+        var from = 0
+        while (true) {
+            val match = name.find(text, from) ?: return
+            val valueStart = match.range.last + 1
+            val key = match.value.lowercase()
+            if (keywords.none { it in key }) {
+                from = valueStart
+                continue
+            }
+            val valueEnd = valueEnd(text, valueStart)
+            cuts += Cut(valueStart until valueEnd, REMOVED)
+            from = valueEnd.coerceAtLeast(valueStart)
+            if (from >= text.length) return
+        }
+    }
+
+    /** A quoted value to its quote, any other to the next `&` or space. */
+    private fun valueEnd(text: String, start: Int): Int {
+        val quote = text.getOrNull(start)
+        if (quote == '"' || quote == '\'') {
+            val close = text.indexOf(quote, start + 1)
+            val lineEnd = text.indexOf('\n', start).let { if (it < 0) text.length else it }
+            if (close in 0 until lineEnd) return close + 1
+        }
+        var end = start
+        while (end < text.length && text[end] != '&' && !text[end].isWhitespace()) end++
+        return end
+    }
+
+    private class Cut(val range: IntRange, val replacement: String)
+
+    /** Overlapping cuts become one; it keeps the replacement of a cut that covers it all. */
+    private fun applied(text: String, cuts: List<Cut>): String {
+        if (cuts.isEmpty()) return text
+        val sorted = cuts.filter { !it.range.isEmpty() }.sortedWith(compareBy({ it.range.first }, { -it.range.last }))
+        val result = StringBuilder(text.length)
+        var position = 0
+        var index = 0
+        while (index < sorted.size) {
+            val first = sorted[index]
+            var end = first.range.last
+            var widest = first
+            index++
+            while (index < sorted.size && sorted[index].range.first <= end) {
+                val next = sorted[index]
+                if (next.range.last > end) {
+                    end = next.range.last
+                    widest = next
+                }
+                index++
+            }
+            result.append(text, position, first.range.first)
+            val coversAll = widest.range.first == first.range.first && widest.range.last == end
+            result.append(if (coversAll) widest.replacement else REMOVED)
+            position = end + 1
+        }
+        return result.append(text, position, text.length).toString()
+    }
 }
 
 /**
  * F4: the user names and passwords the app has used, in every form in which they can show up in a
  * log: as typed, percent-encoded as in an address, as `user:password` and as its Base64 in a Basic
- * authorization. A new set comes from [plus]; a set never changes, so it can be shared between
- * threads. It never shows what it holds.
+ * authorization, whole and broken into lines of 76 as Android does. A new set comes from [plus]; a
+ * set never changes, so it can be shared between threads. It never shows what it holds.
  *
  * Short secrets must not shred the log, so:
  * - a password of [MIN_ANYWHERE] characters or more is removed wherever it stands, a shorter one
@@ -65,7 +155,8 @@ public object LogRedaction {
  *   every lone "1" in the log, which is the price of not leaking it;
  * - a user name is removed only as a whole token, however long: names like `admin` or `user` are
  *   parts of words the log needs (`username=`), and a user name alone opens nothing;
- * - `user:password` and its Base64 are removed wherever they stand.
+ * - `user:password` and its Base64 are removed wherever they stand;
+ * - nothing directly before `://` is removed: that is a scheme such as `rtsp`, never a secret.
  */
 public class KnownSecrets private constructor(private val forms: Map<String, Boolean>) {
 
@@ -75,12 +166,16 @@ public class KnownSecrets private constructor(private val forms: Map<String, Boo
         } else {
             // Longest first, so that `user:password` goes as a whole before its parts are looked at.
             forms.entries.sortedByDescending { it.key.length }.joinToString("|") { (form, anywhere) ->
-                if (anywhere) Regex.escape(form) else "(?<![\\p{L}\\p{N}])${Regex.escape(form)}(?![\\p{L}\\p{N}])"
+                val quoted = Regex.escape(form) + "(?!://)"
+                if (anywhere) quoted else "(?<![\\p{L}\\p{N}])$quoted(?![\\p{L}\\p{N}])"
             }.let(::Regex)
         }
     }
 
     public val isEmpty: Boolean get() = forms.isEmpty()
+
+    /** The length of the longest form, so that a cut line leaves no part of one behind. */
+    internal val longest: Int = forms.keys.maxOfOrNull { it.length } ?: 0
 
     /** This set and [user] and [password] in all their forms. Blank values are left out. */
     public fun plus(user: String, password: String): KnownSecrets {
@@ -98,18 +193,25 @@ public class KnownSecrets private constructor(private val forms: Map<String, Boo
                 val basic = Base64.getEncoder().encodeToString("$u:$p".toByteArray(Charsets.UTF_8))
                 add(basic, anywhere = true)
                 add(basic.trimEnd('='), anywhere = true)
+                // Media3 asks Android for Base64 with a line break after every 76 characters.
+                val chunks = basic.chunked(BASE64_LINE)
+                if (chunks.size > 1) {
+                    add(chunks.joinToString("\n"), anywhere = true)
+                    chunks.forEach { add(it, anywhere = it.length >= MIN_ANYWHERE) }
+                }
             }
         }
         if (added.keys.all { it in forms && forms[it] == added[it] }) return this
         return KnownSecrets(forms + added)
     }
 
-    internal fun removeFrom(text: String): String = pattern?.replace(text, LogRedaction.REMOVED) ?: text
+    internal fun ranges(text: String): Sequence<IntRange> = pattern?.findAll(text)?.map { it.range } ?: emptySequence()
 
     override fun toString(): String = "KnownSecrets(<removed>)"
 
     public companion object {
         public const val MIN_ANYWHERE: Int = 6
+        private const val BASE64_LINE = 76
         public val NONE: KnownSecrets = KnownSecrets(emptyMap())
     }
 }

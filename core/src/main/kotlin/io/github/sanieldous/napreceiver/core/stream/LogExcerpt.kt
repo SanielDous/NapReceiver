@@ -17,6 +17,25 @@ public object LogExcerpt {
 
     public const val CUT_NOTE: String = "[Older lines were left out to keep the text short enough to share.]"
 
+    /**
+     * The text to share: the newest lines as in [newest], and in front a line that says how many
+     * places were removed, so that a log full of `<removed>` explains itself. [lines] must already
+     * be redacted.
+     */
+    public fun shared(lines: List<LogLine>, maxChars: Int = MAX_SHARED_CHARS): String {
+        val excerpt = newest(lines, maxChars - removedNote(Int.MAX_VALUE).length - 1)
+        var removed = 0
+        var at = excerpt.indexOf(LogRedaction.REMOVED)
+        while (at >= 0) {
+            removed++
+            at = excerpt.indexOf(LogRedaction.REMOVED, at + LogRedaction.REMOVED.length)
+        }
+        return if (removed == 0) excerpt else removedNote(removed) + "\n" + excerpt
+    }
+
+    public fun removedNote(count: Int): String =
+        "[The app removed $count places that looked like credentials; each shows as ${LogRedaction.REMOVED}.]"
+
     public fun newest(lines: List<LogLine>, maxChars: Int = MAX_SHARED_CHARS): String {
         var length = lines.sumOf { it.text.length + 1 } - 1
         // Once something must go, the note needs its room as well.

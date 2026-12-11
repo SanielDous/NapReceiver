@@ -37,14 +37,15 @@ public data class Camera(
     /**
      * F4: the form in which a camera is stored. Credentials that were typed into an address move
      * into [credentials], so that the addresses never hold a password. Credentials entered in their
-     * own fields win over those in an address.
+     * own fields win over those in an address. An address with an `@` behind the host stays as it
+     * is, so that [problems] still names it.
      */
     public fun normalized(): Camera {
         val typed = RtspUrl.credentialsIn(settings.mainUrl) ?: RtspUrl.credentialsIn(settings.backgroundUrl)
         return copy(
             settings = settings.copy(
-                mainUrl = RtspUrl.redacted(settings.mainUrl),
-                backgroundUrl = RtspUrl.redacted(settings.backgroundUrl),
+                mainUrl = RtspUrl.withoutCredentials(settings.mainUrl),
+                backgroundUrl = RtspUrl.withoutCredentials(settings.backgroundUrl),
             ),
             credentials = if (credentials.user.isEmpty() && typed != null) {
                 Credentials(typed.first, typed.second)

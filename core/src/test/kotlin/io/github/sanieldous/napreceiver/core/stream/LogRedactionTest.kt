@@ -135,6 +135,70 @@ class LogRedactionTest {
     }
 
     @Test
+    fun `a long Basic authorization broken into lines by Android loses every line`() {
+        val password = "correct horse battery staple with many words 1234567890"
+        val long = KnownSecrets.NONE.plus("viewer", password)
+        // Media3 asks Android for Base64 with a line break after every 76 characters and at the end.
+        val basic = Base64.getMimeEncoder(76, "\n".toByteArray()).encodeToString("viewer:$password".toByteArray())
+        val lines = basic.lines()
+        assertTrue(lines.size == 2 && lines[1].length >= KnownSecrets.MIN_ANYWHERE, basic)
+        val request = "DESCRIBE rtsp://192.0.2.10/stream1 RTSP/1.0\nCSeq: 3\nAuthorization: Basic $basic\n\nUser-Agent: test"
+        val expected = "DESCRIBE rtsp://192.0.2.10/stream1 RTSP/1.0\nCSeq: 3\nAuthorization: <removed>\n\nUser-Agent: test"
+        // Both nets on their own: the header pattern, and the known secret under a name no pattern knows.
+        assertEquals(expected, LogRedaction.redact(request))
+        assertEquals(expected, LogRedaction.redact(request, long))
+        assertEquals("echo <removed>\nnext", LogRedaction.redact("echo $basic\nnext", long))
+        assertEquals("tail <removed>", LogRedaction.redact("tail ${lines[1]}", long))
+    }
+
+    @Test
+    fun `a user name like a scheme does not keep the address from being cleaned`() {
+        for (scheme in listOf("rtsp", "http")) {
+            val secrets = KnownSecrets.NONE.plus(scheme, "pw9")
+            assertEquals(
+                "DESCRIBE $scheme://192.0.2.5:554/stream1",
+                LogRedaction.redact("DESCRIBE $scheme://other:pw9@192.0.2.5:554/stream1", secrets),
+            )
+            assertEquals("user <removed> logged in", LogRedaction.redact("user $scheme logged in", secrets))
+        }
+    }
+
+    @Test
+    fun `an overlong line keeps its start and nothing of a cut address or secret`() {
+        val line = "x".repeat(1990) + " rtsp://user:secret@192.0.2.10/stream1 " + "y".repeat(5000)
+        val redacted = LogRedaction.redact(line)
+        assertTrue(redacted.startsWith("x".repeat(1990) + " ["), redacted.takeLast(80))
+        assertTrue(redacted.endsWith("characters left out]"), redacted.takeLast(80))
+        assertFalse("user" in redacted || "secret" in redacted)
+        val known = "z".repeat(1995) + " Se/cr#t pw and more " + "y".repeat(100)
+        assertFalse("Se/" in LogRedaction.redact(known, secrets))
+        assertEquals("short line", LogRedaction.redact("short line", secrets))
+    }
+
+    @Test
+    fun `redaction takes linear time even on huge lines`() {
+        val shapes = mapOf(
+            "alphanumerics" to "a1".repeat(100_000),
+            "names" to "a=".repeat(100_000),
+            "ampersands" to "&".repeat(200_000),
+            "credential names" to "pass=".repeat(40_000),
+            "schemes" to "a://".repeat(50_000),
+            "at signs" to "rtsp://u@".repeat(20_000),
+            "quotes" to "pw=\"".repeat(50_000),
+        )
+        for ((shape, text) in shapes) {
+            // One huge line, and many lines just under the limit, where only the patterns count.
+            val underLimit = (1..100).joinToString("\n") { text.take(LogRedaction.MAX_LINE_CHARS - 1) }
+            for (input in listOf(text, underLimit)) {
+                val start = System.nanoTime()
+                LogRedaction.redact(input, secrets)
+                val millis = (System.nanoTime() - start) / 1_000_000
+                assertTrue(millis < 2_000, "$shape took $millis ms")
+            }
+        }
+    }
+
+    @Test
     fun `other text stays untouched`() {
         val text = "RTSP/1.0 401 Unauthorized\nWWW-Authenticate: Digest realm=\"cam\", nonce=\"abc\""
         assertEquals(text, LogRedaction.redact(text, secrets))

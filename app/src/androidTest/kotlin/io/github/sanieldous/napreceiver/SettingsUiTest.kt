@@ -137,13 +137,24 @@ class SettingsUiTest {
      */
     @Test
     fun theDetailedLogOfAConnectionHoldsNoCredentials() {
-        SettingsStore(context).save(AppSettings(diagnosticLog = true))
+        // Through the switch, so that the screen cannot apply an older value after the start.
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_advanced")
+        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
+        waitForTag("settings_diagnostic_log")
+        compose.onNodeWithTag("settings_diagnostic_log").performScrollTo().performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load().diagnosticLog && DiagnosticLog.verbose }
         DiagnosticLog.clear()
 
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
         compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertTrue(DiagnosticLog.verbose)
 
         val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl))
+        // A form no pattern knows: only the credentials registered at the start can remove it.
+        DiagnosticLog.add("Test", "the camera repeats $password as $user")
+        assertTrue("the line itself is kept", "Test: the camera repeats <removed> as <removed>" in DiagnosticLog.text())
         val basic = Base64.encodeToString("$user:$password".toByteArray(), Base64.NO_WRAP).trimEnd('=')
         for (text in listOf(DiagnosticLog.text(), DiagnosticLog.sharedText())) {
             assertTrue("the RTSP exchange is in the detailed log: $text", "RtspClient" in text)

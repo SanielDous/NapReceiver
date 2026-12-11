@@ -148,7 +148,7 @@ fun PrototypeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(
                         onClick = { onStart(url, backgroundUrl, user, password) },
-                        enabled = RtspUrl.isRtsp(url),
+                        enabled = RtspUrl.isRtsp(url) && (backgroundUrl.isBlank() || RtspUrl.isRtsp(backgroundUrl)),
                     ) {
                         Text(stringResource(R.string.action_start))
                     }
@@ -183,7 +183,7 @@ private fun readStatus(player: Player): PlayerStatus = PlayerStatus(
     playbackState = player.playbackState,
     playing = player.isPlaying,
     // Error messages may quote the address, so strip credentials before showing them (F4).
-    error = player.playerError?.let { "${it.errorCodeName}: ${RtspUrl.redacted(it.message.orEmpty())}" },
+    error = player.playerError?.let { "${it.errorCodeName}: ${DiagnosticLog.redact(it.message.orEmpty())}" },
     tracks = player.currentTracks.groups.map { group ->
         val format = group.getTrackFormat(0)
         val selected = if (group.isSelected) "on" else "off"

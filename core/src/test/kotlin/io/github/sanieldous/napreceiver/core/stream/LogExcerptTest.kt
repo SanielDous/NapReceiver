@@ -52,6 +52,21 @@ class LogExcerptTest {
     }
 
     @Test
+    fun `the shared text says how many places were removed and keeps to the limit`() {
+        val lines = listOf(LogLine("user=<removed>&password=<removed>"), LogLine("plain"))
+        assertEquals(LogExcerpt.removedNote(2) + "\nuser=<removed>&password=<removed>\nplain", LogExcerpt.shared(lines))
+        assertEquals("plain", LogExcerpt.shared(listOf(LogLine("plain"))))
+        assertEquals("", LogExcerpt.shared(emptyList()))
+        val many = (1..10_000).map { LogLine("line $it <removed>") }
+        val shared = LogExcerpt.shared(many)
+        assertTrue(shared.length <= LogExcerpt.MAX_SHARED_CHARS)
+        val head = shared.lines()
+        assertTrue(head[0].startsWith("[The app removed "), head[0])
+        assertEquals(note, head[1])
+        assertEquals("line 10000 <removed>", head.last())
+    }
+
+    @Test
     fun `a full compact log of ordinary lines fits into the limit`() {
         val log = (1..1000).map { LogLine("12:00:00.000 Watchdog: reconnect attempt $it in 30 s") }
         assertEquals(log.joinToString("\n") { it.text }, LogExcerpt.newest(log))

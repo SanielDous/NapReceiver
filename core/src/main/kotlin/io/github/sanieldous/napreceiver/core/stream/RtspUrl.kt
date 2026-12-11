@@ -20,13 +20,26 @@ public object RtspUrl {
     }
 
     /**
-     * F4: the address without credentials, safe for logs and for the screen. An address with an `@`
-     * behind the host is cut up to its last `@`: it may hold a password with a `/`, `?` or `#`.
+     * F4: the address without credentials, safe for logs and for the screen, but not to be used:
+     * an address with an `@` behind the host is cut up to its last `@`, as it may hold a password
+     * with a `/`, `?` or `#`. What is stored or played comes from [withoutCredentials].
      */
     public fun redacted(url: String): String {
         val trimmed = url.trim()
         val (start, end) = authorityRange(trimmed) ?: return trimmed
         if (atBehindHost(trimmed, end)) return trimmed.substring(0, start) + trimmed.substringAfterLast('@')
+        return withoutCredentials(trimmed)
+    }
+
+    /**
+     * F4: the address with the credentials before its host taken out, the form in which it is
+     * stored. An address with an `@` behind the host stays as it is, so that [isRtsp] still refuses
+     * it: cutting it would turn it into a different address that looks valid.
+     */
+    public fun withoutCredentials(url: String): String {
+        val trimmed = url.trim()
+        val (start, end) = authorityRange(trimmed) ?: return trimmed
+        if (atBehindHost(trimmed, end)) return trimmed
         val authority = trimmed.substring(start, end)
         if ('@' !in authority) return trimmed
         return trimmed.substring(0, start) + authority.substringAfterLast('@') + trimmed.substring(end)
@@ -67,6 +80,16 @@ public object RtspUrl {
     internal fun encodings(text: String): Set<String> {
         val encoded = encode(text)
         return setOf(text, encoded, encoded.replace(Regex("%[0-9A-F]{2}")) { it.value.lowercase() })
+    }
+
+    /**
+     * F4: whether an `@` stands behind the host. Such an address may hide a password that was typed
+     * with a `/`, `?` or `#` in it; it is refused and never stored.
+     */
+    public fun hasAtBehindHost(url: String): Boolean {
+        val trimmed = url.trim()
+        val (_, end) = authorityRange(trimmed) ?: return false
+        return atBehindHost(trimmed, end)
     }
 
     private fun atBehindHost(url: String, authorityEnd: Int): Boolean = url.indexOf('@', authorityEnd) >= 0

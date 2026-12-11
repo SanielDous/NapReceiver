@@ -52,10 +52,14 @@ class RtspUrlTest {
             assertFalse(RtspUrl.isRtsp(url), url)
             assertEquals(null, RtspUrl.credentialsIn(url), url)
             assertEquals("rtsp://192.0.2.5/stream1", RtspUrl.redacted(url), url)
+            assertEquals(url, RtspUrl.withoutCredentials(url), url)
         }
         // Also a path with an `@`: rare in camera addresses, and refusing it costs less than guessing.
         assertFalse(RtspUrl.isRtsp("rtsp://192.0.2.10/a@b"))
         assertEquals("rtsp://b", RtspUrl.redacted("rtsp://192.0.2.10/a@b"))
+        assertEquals("rtsp://192.0.2.10/a@b", RtspUrl.withoutCredentials("rtsp://192.0.2.10/a@b"))
+        assertTrue(RtspUrl.isRtsp("rtsp://192.0.2.10/a%40b"))
+        assertEquals("rtsp://u:p@192.0.2.10/a%40b", RtspUrl.withCredentials("rtsp://192.0.2.10/a%40b", "u", "p"))
     }
 
     @Test
@@ -64,6 +68,7 @@ class RtspUrlTest {
         assertTrue(RtspUrl.isRtsp(url))
         assertEquals("admin" to "p@ss", RtspUrl.credentialsIn(url))
         assertEquals("rtsp://192.0.2.5/stream1", RtspUrl.redacted(url))
+        assertEquals("rtsp://192.0.2.5/stream1", RtspUrl.withoutCredentials(url))
         assertEquals("rtsp://admin:p%40ss@192.0.2.5/stream1", RtspUrl.withCredentials(RtspUrl.redacted(url), "admin", "p@ss"))
     }
 

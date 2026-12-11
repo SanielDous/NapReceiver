@@ -89,10 +89,10 @@ object DiagnosticLog {
     fun text(): String = lines().joinToString("\n") { it.text }
 
     /**
-     * N4: what leaves the phone when the user shares or copies the log: limited in length, and
-     * redacted once more with all credentials known by now.
+     * N4: what leaves the phone when the user shares or copies the log: redacted once more with all
+     * credentials known by now, then limited in length, and the notes in front are written last.
      */
-    fun sharedText(): String = redact(LogExcerpt.newest(lines()))
+    fun sharedText(): String = LogExcerpt.shared(lines().map { it.copy(text = redact(it.text)) })
 
     fun clear() = synchronized(events) {
         events.clear()

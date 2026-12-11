@@ -80,8 +80,8 @@
     <string name="camera_background_hint">Optional. Ein kleinerer Stream für den Hintergrund spart Daten und Akku. Leer: Es gilt die Adresse oben.</string>
     <string name="camera_password_hint">Wird verschlüsselt auf diesem Handy gespeichert.</string>
     <string name="camera_problem_name">Bitte gib der Kamera einen Namen.</string>
-    <string name="camera_problem_main_url">Die Adresse muss mit rtsp:// beginnen und die Kamera nennen. Ein Passwort mit /, ? oder # gehört in das Feld für das Passwort, nicht in die Adresse.</string>
-    <string name="camera_problem_background_url">Lass das Feld leer oder gib eine Adresse ein, die mit rtsp:// beginnt. Ein Passwort mit /, ? oder # gehört in das Feld für das Passwort, nicht in die Adresse.</string>
+    <string name="camera_problem_main_url" formatted="false">Die Adresse muss mit rtsp:// beginnen und die Kamera nennen. Ein Passwort mit /, ? oder # gehört in das Feld für das Passwort, nicht in die Adresse. Ein @ im Pfad schreibst du als %40.</string>
+    <string name="camera_problem_background_url" formatted="false">Lass das Feld leer oder gib eine Adresse ein, die mit rtsp:// beginnt. Ein Passwort mit /, ? oder # gehört in das Feld für das Passwort, nicht in die Adresse. Ein @ im Pfad schreibst du als %40.</string>
     <string name="camera_locked_while_monitoring">Beende die Überwachung, um die Kamera zu ändern.</string>
     <string name="camera_credentials_lost">Benutzername und Passwort der Kamera lassen sich nicht mehr lesen. Bitte gib sie neu ein.</string>
     <string name="camera_save_failed">Die Kamera konnte nicht gespeichert werden.</string>
