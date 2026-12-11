@@ -8,6 +8,7 @@ import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CallBehavior
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
 import io.github.sanieldous.napreceiver.core.settings.OtherAudioBehavior
 import io.github.sanieldous.napreceiver.core.settings.RtspTransport
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
@@ -78,7 +79,7 @@ class SettingsDefaultsTest {
         assertEquals(30, s.silenceHintMinutes)
         assertTrue(s.warnOnBluetoothOutput)
         assertEquals(CallBehavior.PAUSE_AND_RESUME, s.callBehavior)
-        assertTrue(s.vibrateOnNoiseWhenInaudible)
+        assertEquals(NoiseVibration.WHEN_INAUDIBLE, s.noiseVibration)
         assertTrue(s.keepScreenOnWithVideo)
         assertTrue(s.levelInNotification)
         assertFalse(s.startAfterBoot)

@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -37,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import io.github.sanieldous.napreceiver.R
@@ -44,6 +49,7 @@ import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CallBehavior
+import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.core.stream.LogExcerpt
@@ -262,14 +268,10 @@ fun SettingsScreen(
                         onChange { current -> current.copy(callBehavior = if (on) CallBehavior.DUCK else CallBehavior.PAUSE_AND_RESUME) }
                     },
                 )
-                SwitchSetting(
-                    tag = "settings_noise_vibration",
-                    title = R.string.setting_noise_vibration_title,
-                    description = R.string.setting_noise_vibration_text,
-                    checked = settings.vibrateOnNoiseWhenInaudible,
-                    default = default.vibrateOnNoiseWhenInaudible,
-                    warning = R.string.setting_noise_vibration_warning.takeIf { !settings.vibrateOnNoiseWhenInaudible },
-                    onChange = { onChange { current -> current.copy(vibrateOnNoiseWhenInaudible = it) } },
+                NoiseVibrationSetting(
+                    value = settings.noiseVibration,
+                    default = default.noiseVibration,
+                    onChange = { choice -> onChange { current -> current.copy(noiseVibration = choice) } },
                 )
                 val rampSpec = SettingsSpec.alarmRampSeconds
                 SwitchSetting(
@@ -568,6 +570,46 @@ private fun DiagnosticLogSetting(detailed: Boolean, default: Boolean, onChange: 
             Text(stringResource(it), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_share_log_note"))
         }
     }
+}
+
+/** F33a: three choices, each with what it means in words. */
+@Composable
+private fun NoiseVibrationSetting(value: NoiseVibration, default: NoiseVibration, onChange: (NoiseVibration) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.selectableGroup()) {
+        Text(stringResource(R.string.setting_noise_vibration_title), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.setting_noise_vibration_text), style = MaterialTheme.typography.bodySmall)
+        NoiseVibration.entries.forEach { choice ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .selectable(selected = value == choice, role = Role.RadioButton, onClick = { onChange(choice) })
+                    .testTag("settings_noise_vibration_" + choice.name.lowercase()),
+            ) {
+                RadioButton(selected = value == choice, onClick = null)
+                Text(stringResource(noiseVibrationLabel(choice)), modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp))
+            }
+        }
+        if (value == NoiseVibration.NEVER) {
+            Text(
+                stringResource(R.string.setting_noise_vibration_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        DefaultLine(
+            text = stringResource(R.string.setting_noise_vibration_default),
+            isDefault = value == default,
+            onReset = { onChange(default) },
+        )
+    }
+}
+
+private fun noiseVibrationLabel(choice: NoiseVibration): Int = when (choice) {
+    NoiseVibration.ALWAYS -> R.string.setting_noise_vibration_always
+    NoiseVibration.WHEN_INAUDIBLE -> R.string.setting_noise_vibration_inaudible
+    NoiseVibration.NEVER -> R.string.setting_noise_vibration_never
 }
 
 @Composable

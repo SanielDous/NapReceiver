@@ -73,7 +73,7 @@
     <string name="home_call_quieter">The sound is quieter during the call and gets loud again by itself. During a phone call Android may silence it completely. The alarm on connection loss stays on.</string>
     <string name="home_call_asked">The sound is switched on for this call. During a phone call Android may keep it silent all the same.</string>
     <string name="home_call_noise_on">A noise from the camera makes the phone vibrate.</string>
-    <string name="home_call_noise_off">Nothing tells you about a noise from the camera meanwhile.</string>
+    <string name="home_call_noise_off">Nothing tells you about a noise from the camera now.</string>
     <string name="home_muted_hint">Sound is muted on this phone. The alarm on connection loss stays on.</string>
     <string name="home_disclaimer">NapReceiver is not a medical device and does not replace supervision.</string>
     <string name="camera_title_new">Set up camera</string>
@@ -152,9 +152,13 @@
     <string name="notification_call_quieter">quieter during the call</string>
     <string name="setting_call_quieter_title">Quieter instead of paused during calls</string>
     <string name="setting_call_quieter_text">Off: during a call the sound of the monitor pauses and comes back by itself afterwards. On: it keeps playing quietly where Android allows it; during a phone call Android may silence it completely. The watchdog and the alarm work the same either way.</string>
-    <string name="setting_noise_vibration_title">Vibrate on a noise during calls</string>
-    <string name="setting_noise_vibration_text">During a call the phone vibrates briefly when the camera hears a noise.</string>
-    <string name="setting_noise_vibration_warning">Off: during a call nothing tells you about a noise from the camera.</string>
+    <string name="setting_noise_vibration_title">Vibrate on a noise from the camera</string>
+    <string name="setting_noise_vibration_text">A short double vibration when the camera hears a noise. If the noise lasts, the phone vibrates three times and then once a minute.</string>
+    <string name="setting_noise_vibration_always">Always</string>
+    <string name="setting_noise_vibration_inaudible">When you may not hear the monitor: during a call, while muted, or with the media volume at zero</string>
+    <string name="setting_noise_vibration_never">Never</string>
+    <string name="setting_noise_vibration_default">when you may not hear the monitor</string>
+    <string name="setting_noise_vibration_warning">Never: while you cannot hear the monitor, for example during a call, nothing tells you about a noise from the camera.</string>
     <string name="setting_repeat_title">Alarm returns after</string>
     <string name="setting_repeat_text">If the connection stays away after you acknowledged the alarm, it sounds again after this time.</string>
     <string name="setting_repeat_warning">Longer than the default: after acknowledging, a lasting outage stays quiet for longer.</string>
