@@ -1,0 +1,225 @@
+package io.github.sanieldous.napreceiver.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+
+/**
+ * F8: the screen for the night. Picture, state, sound level, and at the bottom, within reach of
+ * the thumb, mute and start or stop.
+ */
+@Composable
+fun HomeScreen(
+    controller: Player?,
+    camera: Camera?,
+    cameraLoaded: Boolean,
+    credentialsLost: Boolean,
+    ui: MonitorUi,
+    onStart: (Camera) -> Unit,
+    onStop: () -> Unit,
+    onAcknowledge: () -> Unit,
+    onDismissNotice: () -> Unit,
+    onOpenCamera: () -> Unit,
+    onOpenDebug: () -> Unit,
+) {
+    val muted = rememberMuted(controller)
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        bottomBar = {
+            BottomActions(
+                controller = controller,
+                camera = camera,
+                cameraLoaded = cameraLoaded,
+                ui = ui,
+                muted = muted,
+                onStart = onStart,
+                onStop = onStop,
+                onAcknowledge = onAcknowledge,
+                onOpenCamera = onOpenCamera,
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = camera?.settings?.name ?: stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("home_title"),
+                )
+                TextButton(onClick = onOpenCamera, modifier = Modifier.testTag("home_camera")) {
+                    Text(stringResource(R.string.action_camera))
+                }
+                TextButton(onClick = onOpenDebug, modifier = Modifier.testTag("home_debug")) {
+                    Text(stringResource(R.string.action_debug))
+                }
+            }
+
+            // State and warnings stand above the picture, so that they stay visible in landscape.
+            Text(
+                text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off),
+                style = MaterialTheme.typography.titleMedium,
+                color = if (ui.alarm || ui.state == WatchdogState.INTERRUPTED) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.testTag("home_state"),
+            )
+
+            if (ui.running && muted) {
+                Text(
+                    stringResource(R.string.home_muted_hint),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("home_muted_hint"),
+                )
+            }
+
+            // F30: only while sound really arrives. The last level of a dead stream would lie.
+            if (ui.state == WatchdogState.CONNECTED) SoundLevel(ui.levelDbfs)
+
+            VideoView(controller, keepScreenOn = ui.running)
+
+            // F29a: a quiet hint in the normal text colour, not a warning.
+            if (ui.silenceHint.isNotEmpty()) Text(ui.silenceHint)
+
+            if (ui.notice.isNotEmpty()) {
+                Text(
+                    text = ui.notice,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.testTag("home_notice"),
+                )
+                OutlinedButton(onClick = onDismissNotice) { Text(stringResource(R.string.action_dismiss)) }
+            }
+
+            if (credentialsLost) {
+                Text(stringResource(R.string.camera_credentials_lost), color = MaterialTheme.colorScheme.error)
+            }
+
+            Text(stringResource(R.string.home_disclaimer), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** F30: shows at a glance that sound arrives. */
+@Composable
+private fun SoundLevel(levelDbfs: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.audio_level, levelDbfs), style = MaterialTheme.typography.bodyMedium)
+        LinearProgressIndicator(
+            progress = { ((levelDbfs - QUIET_DBFS) / -QUIET_DBFS.toFloat()).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun BottomActions(
+    controller: Player?,
+    camera: Camera?,
+    cameraLoaded: Boolean,
+    ui: MonitorUi,
+    muted: Boolean,
+    onStart: (Camera) -> Unit,
+    onStop: () -> Unit,
+    onAcknowledge: () -> Unit,
+    onOpenCamera: () -> Unit,
+) {
+    val tall = Modifier.heightIn(min = 64.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (ui.alarmSounding) {
+            Button(
+                onClick = onAcknowledge,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                modifier = tall
+                    .fillMaxWidth()
+                    .testTag("home_acknowledge"),
+            ) {
+                Text(stringResource(R.string.action_acknowledge))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            when {
+                ui.running -> {
+                    OutlinedButton(
+                        onClick = { controller?.volume = if (muted) 1f else 0f },
+                        enabled = controller != null,
+                        modifier = tall
+                            .weight(1f)
+                            .testTag("home_mute"),
+                    ) {
+                        Text(stringResource(if (muted) R.string.action_unmute else R.string.action_mute))
+                    }
+                    Button(
+                        onClick = onStop,
+                        modifier = tall
+                            .weight(1f)
+                            .testTag("home_stop"),
+                    ) {
+                        Text(stringResource(R.string.action_stop))
+                    }
+                }
+
+                !cameraLoaded -> Unit
+
+                camera == null || camera.problems().isNotEmpty() -> Button(
+                    onClick = onOpenCamera,
+                    modifier = tall
+                        .weight(1f)
+                        .testTag("home_setup_camera"),
+                ) {
+                    Text(stringResource(R.string.action_setup_camera))
+                }
+
+                else -> Button(
+                    onClick = { onStart(camera) },
+                    modifier = tall
+                        .weight(1f)
+                        .testTag("home_start"),
+                ) {
+                    Text(stringResource(R.string.action_start))
+                }
+            }
+        }
+    }
+}
+
+/** Level at which the bar is empty. The resting level of a camera lies around -70 dBFS. */
+private const val QUIET_DBFS = -70

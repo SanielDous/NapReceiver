@@ -1,0 +1,178 @@
+package io.github.sanieldous.napreceiver.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.media3.common.Player
+import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class Screen { HOME, CAMERA, DEBUG }
+
+/** The camera as it was read from the store. `loaded` is false until the first read is done. */
+private data class StoredCamera(
+    val loaded: Boolean = false,
+    val camera: Camera? = null,
+    val credentialsLost: Boolean = false,
+)
+
+/**
+ * The screens of the app and the way between them. Three screens need no navigation library.
+ * The debug screen of the prototype stays reachable until the first public release.
+ */
+@Composable
+fun AppScreen(
+    controller: Player?,
+    cameras: CameraStore,
+    onStart: (Camera) -> Unit,
+    onStop: () -> Unit,
+    onVideoWanted: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
+    var stored by remember { mutableStateOf(StoredCamera()) }
+    var saveFailed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val ui = rememberMonitorUi()
+    val defaultName = stringResource(R.string.default_camera_name)
+
+    // The keystore is slow enough to stay off the main thread.
+    LaunchedEffect(Unit) {
+        stored = withContext(Dispatchers.IO) {
+            runCatching {
+                val camera = cameras.selected()
+                StoredCamera(true, camera, camera?.let { cameras.credentialsLost(it.id) } ?: false)
+            }.getOrElse {
+                DiagnosticLog.add("CameraStore", "camera not read: ${it.javaClass.simpleName}")
+                StoredCamera(loaded = true)
+            }
+        }
+    }
+
+    fun save(camera: Camera, then: () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    cameras.save(camera)
+                    cameras.selectedId = camera.id
+                }.onFailure {
+                    DiagnosticLog.add("CameraStore", "camera not saved: ${it.javaClass.simpleName}")
+                }.isSuccess
+            }
+            saveFailed = !saved
+            if (saved) {
+                // Show what was saved at once: the start button must never belong to the old camera.
+                stored = StoredCamera(loaded = true, camera = camera.normalized())
+                then()
+            }
+            busy = false
+        }
+    }
+
+    fun delete(camera: Camera) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val next = withContext(Dispatchers.IO) {
+                runCatching {
+                    cameras.delete(camera.id)
+                    val other = cameras.selected()
+                    StoredCamera(true, other, other?.let { cameras.credentialsLost(it.id) } ?: false)
+                }.getOrElse {
+                    DiagnosticLog.add("CameraStore", "camera not deleted: ${it.javaClass.simpleName}")
+                    null
+                }
+            }
+            if (next != null) {
+                stored = next
+                screen = Screen.HOME
+            }
+            busy = false
+        }
+    }
+
+    BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
+
+    NapTheme {
+        when (screen) {
+            Screen.HOME -> HomeScreen(
+                controller = controller,
+                camera = stored.camera,
+                cameraLoaded = stored.loaded,
+                credentialsLost = stored.credentialsLost,
+                ui = ui,
+                onStart = onStart,
+                onStop = onStop,
+                onAcknowledge = { context.startService(MonitorService.acknowledgeIntent(context)) },
+                onDismissNotice = { MonitorMode.notice = "" },
+                onOpenCamera = {
+                    saveFailed = false
+                    screen = Screen.CAMERA
+                },
+                onOpenDebug = { screen = Screen.DEBUG },
+            )
+
+            Screen.CAMERA -> if (stored.loaded) {
+                key(stored.camera?.id) {
+                    CameraScreen(
+                        camera = stored.camera,
+                        newId = cameras::newId,
+                        credentialsLost = stored.credentialsLost,
+                        monitoring = ui.running,
+                        busy = busy,
+                        saveFailed = saveFailed,
+                        onSave = { camera -> save(camera) { screen = Screen.HOME } },
+                        onDelete = ::delete,
+                        onBack = { screen = Screen.HOME },
+                    )
+                }
+            }
+
+            Screen.DEBUG -> if (stored.loaded) {
+                PrototypeScreen(
+                    controller = controller,
+                    initialUrl = stored.camera?.settings?.mainUrl.orEmpty(),
+                    initialBackgroundUrl = stored.camera?.settings?.backgroundUrl.orEmpty(),
+                    initialUser = stored.camera?.credentials?.user.orEmpty(),
+                    initialPassword = stored.camera?.credentials?.password.orEmpty(),
+                    onStart = { url, backgroundUrl, user, password ->
+                        // The debug screen edits the stored camera, like the camera screen does.
+                        val previous = stored.camera
+                        val camera = Camera(
+                            id = previous?.id ?: cameras.newId(),
+                            settings = (previous?.settings ?: CameraSettings(defaultName, url))
+                                .copy(mainUrl = url.trim(), backgroundUrl = backgroundUrl.trim()),
+                            credentials = Credentials(user, password),
+                        )
+                        // Start first: a failing keystore must not keep anyone from monitoring.
+                        onStart(camera)
+                        save(camera) { }
+                    },
+                    onStop = onStop,
+                    onVideoWanted = onVideoWanted,
+                )
+            }
+        }
+    }
+}

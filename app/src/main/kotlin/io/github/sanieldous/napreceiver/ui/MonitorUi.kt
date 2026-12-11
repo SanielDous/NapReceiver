@@ -1,0 +1,73 @@
+package io.github.sanieldous.napreceiver.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.media3.common.Player
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import kotlinx.coroutines.delay
+
+/** What the screens show of the running service. */
+data class MonitorUi(
+    val state: WatchdogState = WatchdogState.OFF,
+    val stateText: String = "",
+    val alarm: Boolean = false,
+    /** True while the alarm sound plays, that is until the user acknowledges it. */
+    val alarmSounding: Boolean = false,
+    val notice: String = "",
+    val silenceHint: String = "",
+    val levelDbfs: Int = SILENT_DBFS,
+) {
+    val running: Boolean get() = state != WatchdogState.OFF
+
+    companion object {
+        const val SILENT_DBFS = -96
+    }
+}
+
+/** Reads the state of the service a few times per second. Activity and service share a process. */
+@Composable
+fun rememberMonitorUi(): MonitorUi {
+    var ui by remember { mutableStateOf(readMonitorUi()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            ui = readMonitorUi()
+            delay(REFRESH_MS)
+        }
+    }
+    return ui
+}
+
+private fun readMonitorUi() = MonitorUi(
+    state = MonitorMode.state,
+    stateText = MonitorMode.watchdogText,
+    alarm = MonitorMode.alarm,
+    alarmSounding = MonitorMode.alarmSounding,
+    notice = MonitorMode.notice,
+    silenceHint = MonitorMode.silenceText,
+    levelDbfs = MonitorMode.levelMeter?.currentDbfs?.toInt() ?: MonitorUi.SILENT_DBFS,
+)
+
+/** True while the sound of the monitor is muted on this phone. */
+@Composable
+fun rememberMuted(player: Player?): Boolean {
+    var muted by remember { mutableStateOf(false) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onVolumeChanged(volume: Float) {
+                muted = volume == 0f
+            }
+        }
+        muted = player?.volume == 0f
+        player?.addListener(listener)
+        onDispose { player?.removeListener(listener) }
+    }
+    return muted
+}
+
+private const val REFRESH_MS = 250L
