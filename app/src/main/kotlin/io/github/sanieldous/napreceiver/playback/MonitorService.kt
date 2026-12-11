@@ -438,17 +438,26 @@ class MonitorService : MediaSessionService() {
     private var quietUntilMs = 0L
 
     /** An address the camera was found at, until sound has arrived from there. */
-    private class PendingMove(val oldMain: String, val oldBackground: String, val oldHost: String, val newHost: String, val atAttempt: Int)
+    private class PendingMove(
+        val oldMain: String,
+        val oldBackground: String,
+        val oldHost: String,
+        val newHost: String,
+        val atAttempt: Int,
+        val sinceMs: Long,
+    )
 
     private var pendingMove: PendingMove? = null
 
     /** Counts the runs, so that an answer that arrives after a stop or a new start is ignored. */
     private var runId = 0
     private val worker = Executors.newSingleThreadExecutor()
-    private val locator: CameraLocating by lazy {
-        val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        (if (debuggable) locatorForTests else null) ?: CameraLocator(this, HomeNetwork(this))
-    }
+    private val realLocator by lazy { CameraLocator(this, HomeNetwork(this)) }
+    private val locator: CameraLocating
+        get() {
+            val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            return (if (debuggable) locatorForTests else null) ?: realLocator
+        }
 
     /**
      * After several failed attempts the camera may simply have a new address, for example after
@@ -460,10 +469,11 @@ class MonitorService : MediaSessionService() {
         val oldHost = PickedAddress.hostOf(mainUrl) ?: return
         // A camera stored by name is found by its name.
         if (!PickedAddress.isIpv4(oldHost)) return
-        val cause = watchdog.snapshot.cause
+        // The stream that fails is one at another host (background stream): nothing to conclude.
+        if (PickedAddress.hostOf(activeUrl).let { it != null && it != oldHost }) return
         // Without a network there is nobody to ask; the look is kept for when it is back.
-        if (cause == OutageCause.NETWORK_LOST) return
-        val refused = cause == OutageCause.AUTHENTICATION_FAILED
+        if (getSystemService(ConnectivityManager::class.java).activeNetwork == null) return
+        val refused = watchdog.snapshot.cause == OutageCause.AUTHENTICATION_FAILED
         if (!relocation.due(deviceId.isNotEmpty(), attempt, refused, clock())) return
         looking = true
         quietUntilMs = clock() + LOOK_QUIET_MS
@@ -496,7 +506,7 @@ class MonitorService : MediaSessionService() {
         if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastAudioAtMs < RECOVERING_MS) return
         if (PickedAddress.hostOf(mainUrl) != oldHost) return
         DiagnosticLog.add(LOG_TAG, "camera answers at a new address, trying it")
-        pendingMove = PendingMove(mainUrl, backgroundUrl, oldHost, result.host, attempt)
+        pendingMove = PendingMove(mainUrl, backgroundUrl, oldHost, result.host, attempt, clock())
         mainUrl = PickedAddress.moved(mainUrl, result.host, emptyList())
         if (PickedAddress.hostOf(backgroundUrl) == oldHost) {
             backgroundUrl = PickedAddress.moved(backgroundUrl, result.host, emptyList())
@@ -506,9 +516,10 @@ class MonitorService : MediaSessionService() {
         applyMode()
     }
 
-    /** The new address has delivered: only now it is stored and the user is told. */
+    /** The new address has delivered sound: only now it is stored and the user is told. */
     private fun confirmMove() {
         val move = pendingMove ?: return
+        if (watchdog.snapshot.state != WatchdogState.CONNECTED || lastAudioAtMs < move.sinceMs) return
         pendingMove = null
         DiagnosticLog.add(LOG_TAG, "camera found again at a new address")
         val text = getString(R.string.notice_camera_moved, move.oldHost, move.newHost)
@@ -585,14 +596,6 @@ class MonitorService : MediaSessionService() {
         if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastAudioAtMs < RECOVERING_MS) {
             return@Runnable
         }
-        // F38: a new address that brings nothing within two attempts was not the camera.
-        pendingMove?.let { move ->
-            if (attempt >= move.atAttempt + MOVE_ATTEMPTS) {
-                reconnectsTotal++
-                revertMove(move)
-                return@Runnable
-            }
-        }
         lookForMovedCamera()
         reconnectsTotal++
         connect()
@@ -664,8 +667,14 @@ class MonitorService : MediaSessionService() {
             if (!monitoring || !isBroken()) return
             DiagnosticLog.add(LOG_WATCHDOG, "network available, reconnecting at once")
             attempt = 0
-            // F38: the camera may have a new address in the network that just came back.
+            // F38: the camera may have a new address in the network that just came back; an
+            // address that was only being tried belongs to the network before.
             relocation.reset()
+            pendingMove?.let { move ->
+                reconnectsTotal++
+                revertMove(move)
+                return
+            }
             reconnectsTotal++
             connect()
         }
@@ -692,11 +701,12 @@ class MonitorService : MediaSessionService() {
             if (after.state == WatchdogState.CONNECTED) {
                 attempt = 0
                 relocation.reset()
-                confirmMove()
             }
             publishState(after)
         }
         effects.forEach(::execute)
+        // After the effects: the notice of the move must not be replaced by "connection is back".
+        confirmMove()
     }
 
     private fun execute(effect: WatchdogEffect) {
@@ -820,6 +830,14 @@ class MonitorService : MediaSessionService() {
     private fun scheduleReconnect() {
         if (reconnectPending || !monitoring) return
         attempt++
+        // F38: a new address that brought nothing in two attempts was not the camera. Back at once.
+        pendingMove?.let { move ->
+            if (attempt >= move.atAttempt + MOVE_ATTEMPTS) {
+                reconnectsTotal++
+                revertMove(move)
+                return
+            }
+        }
         val delayMs = reconnectPolicy.delayBefore(attempt).inWholeMilliseconds
         reconnectPending = true
         DiagnosticLog.add(LOG_WATCHDOG, "reconnect attempt $attempt in ${delayMs / 1000} s")
@@ -997,7 +1015,11 @@ class MonitorService : MediaSessionService() {
                     DiagnosticLog.add(LOG_TAG, "tracks: $summary")
                     if (!monitoring || tracks.groups.isEmpty()) return
                     val audio = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
-                    if (audio == null) {
+                    val move = pendingMove
+                    if (audio == null && move != null) {
+                        // F38: a device without sound is not the camera.
+                        revertMove(move)
+                    } else if (audio == null) {
                         feed(WatchdogEvent.StreamRejected(RejectReason.NO_AUDIO_TRACK))
                     } else {
                         // G.711 sends during silence too, so missing audio alone is an outage (F19).
