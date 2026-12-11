@@ -54,8 +54,6 @@ public enum class NoiseVibration { ALWAYS, WHEN_INAUDIBLE, NEVER }
 
 public enum class Theme { DARK, FOLLOW_SYSTEM }
 
-public enum class RtspTransport { TCP, UDP }
-
 /** Settings that apply to the whole app (S6). */
 public data class AppSettings(
     val gracePeriodSeconds: Int = SettingsSpec.gracePeriodSeconds.default,
@@ -108,13 +106,15 @@ public data class AppSettings(
     }
 }
 
-/** Settings that belong to one camera (S6). Credentials are stored separately (F4, S7). */
+/**
+ * Settings that belong to one camera (S6). Credentials are stored separately (F4, S7). There is no
+ * choice of transport: the stream always comes over TCP (#67).
+ */
 public data class CameraSettings(
     val name: String,
     val mainUrl: String,
     /** F2: empty means the main URL is used in the background as well. */
     val backgroundUrl: String = "",
-    val transport: RtspTransport = RtspTransport.TCP,
     /** F10b: off by default, because not every camera delivers audio alone. */
     val audioOnlyInBackground: Boolean = false,
     val noiseGateDbfs: Int? = SettingsSpec.noiseGateDbfs.default,

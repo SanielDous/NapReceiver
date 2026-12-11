@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
-import io.github.sanieldous.napreceiver.core.settings.RtspTransport
 import java.util.UUID
 
 /**
@@ -40,9 +39,6 @@ class CameraStore(
             name = preferences.getString(key(id, NAME), "").orEmpty(),
             mainUrl = mainUrl,
             backgroundUrl = preferences.getString(key(id, BACKGROUND_URL), "").orEmpty(),
-            transport = preferences.getString(key(id, TRANSPORT), null)
-                ?.let { name -> RtspTransport.entries.firstOrNull { it.name == name } }
-                ?: RtspTransport.TCP,
             audioOnlyInBackground = preferences.getBoolean(key(id, AUDIO_ONLY), false),
             noiseGateDbfs = if (preferences.contains(key(id, NOISE_GATE))) {
                 preferences.getInt(key(id, NOISE_GATE), 0)
@@ -79,7 +75,7 @@ class CameraStore(
             putString(key(id, NAME), settings.name)
             putString(key(id, MAIN_URL), settings.mainUrl)
             putString(key(id, BACKGROUND_URL), settings.backgroundUrl)
-            putString(key(id, TRANSPORT), settings.transport.name)
+            remove(key(id, OLD_TRANSPORT))
             putBoolean(key(id, AUDIO_ONLY), settings.audioOnlyInBackground)
             settings.noiseGateDbfs?.let { putInt(key(id, NOISE_GATE), it) } ?: remove(key(id, NOISE_GATE))
             putInt(key(id, GAIN), settings.gainDb)
@@ -127,7 +123,8 @@ class CameraStore(
         const val NAME = "name"
         const val MAIN_URL = "mainUrl"
         const val BACKGROUND_URL = "backgroundUrl"
-        const val TRANSPORT = "transport"
+        /** Written by older versions; the stream always comes over TCP now (#67). Only removed. */
+        const val OLD_TRANSPORT = "transport"
         const val AUDIO_ONLY = "audioOnlyInBackground"
         const val NOISE_GATE = "noiseGateDbfs"
         const val GAIN = "gainDb"
@@ -136,7 +133,7 @@ class CameraStore(
         const val PASSWORD = "password"
         val LOCK = Any()
         val FIELDS = listOf(
-            NAME, MAIN_URL, BACKGROUND_URL, TRANSPORT, AUDIO_ONLY, NOISE_GATE, GAIN, DEVICE_ID, USER, PASSWORD,
+            NAME, MAIN_URL, BACKGROUND_URL, OLD_TRANSPORT, AUDIO_ONLY, NOISE_GATE, GAIN, DEVICE_ID, USER, PASSWORD,
         )
     }
 }

@@ -1059,7 +1059,7 @@ class MonitorService : MediaSessionService() {
             }
         }
         player = ExoPlayer.Builder(this, renderersFactory)
-            // Decision 5: RTP over TCP (interleaved) by default.
+            // Decision 5: RTP always over TCP (interleaved); UDP is not offered (E23, #67).
             .setMediaSourceFactory(
                 RtspMediaSource.Factory()
                     .setForceUseRtpTcp(true)
