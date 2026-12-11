@@ -49,6 +49,7 @@ class CameraSetupUiTest {
                 automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
             }
             clearCameras()
+            context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
             MonitorMode.notice = ""
         }
     }

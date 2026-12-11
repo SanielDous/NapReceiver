@@ -427,7 +427,7 @@ class MonitorService : MediaSessionService() {
         },
     )
 
-    /** F16: waits 1, 2, 4, 8 and then 10 seconds between attempts, without end. */
+    /** F16: waits 1, 2, 4, 8 seconds and then the longest wait of the settings, without end. */
     private fun scheduleReconnect() {
         if (reconnectPending || !monitoring) return
         attempt++

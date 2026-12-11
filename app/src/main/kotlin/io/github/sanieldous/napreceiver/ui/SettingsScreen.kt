@@ -46,7 +46,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     settings: AppSettings,
     monitoring: Boolean,
-    onChange: (AppSettings) -> Unit,
+    onChange: ((AppSettings) -> AppSettings) -> Unit,
     onBack: () -> Unit,
 ) {
     val default = remember { AppSettings() }
@@ -81,7 +81,7 @@ fun SettingsScreen(
                 max = SettingsSpec.gracePeriodSeconds.max,
                 warning = R.string.setting_grace_warning
                     .takeIf { settings.gracePeriodSeconds > SettingsSpec.gracePeriodSeconds.default },
-                onChange = { onChange(settings.copy(gracePeriodSeconds = it)) },
+                onChange = { onChange { current -> current.copy(gracePeriodSeconds = it) } },
             )
             SwitchSetting(
                 tag = "settings_vibration",
@@ -89,7 +89,8 @@ fun SettingsScreen(
                 description = R.string.setting_vibration_text,
                 checked = settings.alarmVibration,
                 default = default.alarmVibration,
-                onChange = { onChange(settings.copy(alarmVibration = it)) },
+                warning = R.string.setting_vibration_warning.takeIf { !settings.alarmVibration },
+                onChange = { onChange { current -> current.copy(alarmVibration = it) } },
             )
 
             HorizontalDivider()
@@ -116,7 +117,7 @@ fun SettingsScreen(
                     max = SettingsSpec.detectionTimeSeconds.max,
                     warning = R.string.setting_detection_warning
                         .takeIf { settings.detectionTimeSeconds > SettingsSpec.detectionTimeSeconds.default },
-                    onChange = { onChange(settings.copy(detectionTimeSeconds = it)) },
+                    onChange = { onChange { current -> current.copy(detectionTimeSeconds = it) } },
                 )
                 SwitchSetting(
                     tag = "settings_silence_on_reconnect",
@@ -124,7 +125,7 @@ fun SettingsScreen(
                     description = R.string.setting_silence_on_reconnect_text,
                     checked = settings.silenceAlarmOnReconnect,
                     default = default.silenceAlarmOnReconnect,
-                    onChange = { onChange(settings.copy(silenceAlarmOnReconnect = it)) },
+                    onChange = { onChange { current -> current.copy(silenceAlarmOnReconnect = it) } },
                 )
                 NumberSetting(
                     tag = "settings_repeat",
@@ -137,7 +138,7 @@ fun SettingsScreen(
                     max = SettingsSpec.alarmRepeatMinutes.max,
                     warning = R.string.setting_repeat_warning
                         .takeIf { settings.alarmRepeatMinutes > SettingsSpec.alarmRepeatMinutes.default },
-                    onChange = { onChange(settings.copy(alarmRepeatMinutes = it)) },
+                    onChange = { onChange { current -> current.copy(alarmRepeatMinutes = it) } },
                 )
                 NumberSetting(
                     tag = "settings_reconnect_delay",
@@ -150,7 +151,7 @@ fun SettingsScreen(
                     max = SettingsSpec.maxReconnectDelaySeconds.max,
                     warning = R.string.setting_reconnect_delay_warning
                         .takeIf { settings.maxReconnectDelaySeconds > SettingsSpec.maxReconnectDelaySeconds.default },
-                    onChange = { onChange(settings.copy(maxReconnectDelaySeconds = it)) },
+                    onChange = { onChange { current -> current.copy(maxReconnectDelaySeconds = it) } },
                 )
                 val hintSpec = SettingsSpec.silenceHintMinutes
                 SwitchSetting(
@@ -159,7 +160,7 @@ fun SettingsScreen(
                     description = R.string.setting_silence_hint_text,
                     checked = settings.silenceHintMinutes != null,
                     default = hintSpec.default != null,
-                    onChange = { on -> onChange(settings.copy(silenceHintMinutes = if (on) hintSpec.default else null)) },
+                    onChange = { on -> onChange { current -> current.copy(silenceHintMinutes = if (on) hintSpec.default else null) } },
                 )
                 settings.silenceHintMinutes?.let { minutes ->
                     NumberSetting(
@@ -172,7 +173,7 @@ fun SettingsScreen(
                         min = hintSpec.min,
                         max = hintSpec.max,
                         warning = null,
-                        onChange = { onChange(settings.copy(silenceHintMinutes = it)) },
+                        onChange = { onChange { current -> current.copy(silenceHintMinutes = it) } },
                     )
                 }
             }
@@ -202,7 +203,7 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         confirmReset = false
-                        onChange(default)
+                        onChange { default }
                     },
                     modifier = Modifier.testTag("settings_reset_confirm"),
                 ) {
@@ -224,6 +225,7 @@ private fun SwitchSetting(
     checked: Boolean,
     default: Boolean,
     onChange: (Boolean) -> Unit,
+    warning: Int? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -231,6 +233,9 @@ private fun SwitchSetting(
             Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.testTag(tag))
         }
         Text(stringResource(description), style = MaterialTheme.typography.bodySmall)
+        warning?.let {
+            Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
         DefaultLine(
             text = stringResource(if (default) R.string.value_on else R.string.value_off),
             isDefault = checked == default,
@@ -266,7 +271,8 @@ private fun NumberSetting(
         description?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
         Slider(
             value = position,
-            onValueChange = { position = it },
+            // Whole numbers only, so that the thumb always stands where the value is.
+            onValueChange = { position = it.roundToInt().toFloat() },
             onValueChangeFinished = { onChange(position.roundToInt().coerceIn(min, max)) },
             valueRange = min.toFloat()..max.toFloat(),
             modifier = Modifier

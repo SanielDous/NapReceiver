@@ -79,15 +79,23 @@ class SettingsUiTest {
 
     @Test
     fun monitoringWorksWithTheStoredSettings() {
-        SettingsStore(context).save(AppSettings(gracePeriodSeconds = 45, detectionTimeSeconds = 7))
+        SettingsStore(context).save(
+            AppSettings(
+                gracePeriodSeconds = 45,
+                detectionTimeSeconds = 7,
+                alarmRepeatMinutes = 12,
+                maxReconnectDelaySeconds = 40,
+            ),
+        )
         DiagnosticLog.clear()
 
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
         compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
 
         val log = DiagnosticLog.text()
-        assertTrue("the start line names the settings in use: $log", "detection 7 s, grace 45 s" in log)
-        assertEquals(5, MonitorMode.alarmRepeatMinutes)
+        val expected = "detection 7 s, grace 45 s, repeat 12 min, longest wait 40 s"
+        assertTrue("the start line names the settings in use: $log", expected in log)
+        assertEquals(12, MonitorMode.alarmRepeatMinutes)
     }
 
     private fun waitForTag(tag: String) {

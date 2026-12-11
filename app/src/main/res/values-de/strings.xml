@@ -102,8 +102,9 @@
     <string name="setting_grace_warning">Länger als der Standard: Du erfährst später, dass die Kamera weg ist.</string>
     <string name="setting_vibration_title">Vibration beim Alarm</string>
     <string name="setting_vibration_text">Das Handy vibriert zusätzlich zum Alarmton. Hat das Handy keinen Alarmton, vibriert es immer.</string>
+    <string name="setting_vibration_warning">Ohne Vibration hängt der Alarm allein an der Alarmlautstärke des Handys.</string>
     <string name="setting_detection_title">Erkennungszeit</string>
-    <string name="setting_detection_text">Wie lange keine Tondaten ankommen dürfen, bevor die Verbindung als unterbrochen gilt. Danach beginnt die Zeit bis zum Alarm.</string>
+    <string name="setting_detection_text">Wie lange von der Kamera nichts ankommen darf, bevor die Verbindung als unterbrochen gilt. Danach beginnt die Zeit bis zum Alarm.</string>
     <string name="setting_detection_warning">Länger als der Standard: Ein Ausfall wird später bemerkt.</string>
     <string name="setting_silence_on_reconnect_title">Alarmton verstummt, wenn die Verbindung zurückkommt</string>
     <string name="setting_silence_on_reconnect_text">Aus: Der Alarm ertönt, bis du ihn bestätigst, auch wenn die Kamera wieder da ist.</string>
@@ -111,7 +112,7 @@
     <string name="setting_repeat_text">Bleibt die Verbindung weg, nachdem du den Alarm bestätigt hast, ertönt er nach dieser Zeit erneut.</string>
     <string name="setting_repeat_warning">Länger als der Standard: Nach dem Bestätigen bleibt ein anhaltender Ausfall länger still.</string>
     <string name="setting_reconnect_delay_title">Längste Wartezeit zwischen Verbindungsversuchen</string>
-    <string name="setting_reconnect_delay_text">Die App versucht es nach 1, 2, 4 und 8 Sekunden erneut und danach in diesem Abstand, ohne Ende.</string>
+    <string name="setting_reconnect_delay_text">Die App wartet nach jedem Fehlversuch etwas länger, aber nie länger als diese Zeit, und sie gibt nie auf.</string>
     <string name="setting_reconnect_delay_warning">Länger als der Standard: Nach einem langen Ausfall kann der Ton später zurückkommen.</string>
     <string name="setting_silence_hint_title">Hinweis bei langer Stille</string>
     <string name="setting_silence_hint_text">Ein leiser Hinweis, wenn lange kein Geräusch von der Kamera kam, etwa weil ihr Mikrofon oder der Privatmodus ausgeschaltet ist. Er ist kein Alarm.</string>

@@ -104,8 +104,9 @@
     <string name="setting_grace_warning">Longer than the default: you learn later that the camera is gone.</string>
     <string name="setting_vibration_title">Vibrate on alarm</string>
     <string name="setting_vibration_text">The phone vibrates in addition to the alarm sound. If the phone has no alarm sound, it always vibrates.</string>
+    <string name="setting_vibration_warning">Without vibration the alarm relies on the alarm volume of the phone alone.</string>
     <string name="setting_detection_title">Detection time</string>
-    <string name="setting_detection_text">How long no sound data may arrive before the connection counts as interrupted. The time until the alarm starts after that.</string>
+    <string name="setting_detection_text">How long nothing may arrive from the camera before the connection counts as interrupted. The time until the alarm starts after that.</string>
     <string name="setting_detection_warning">Longer than the default: an outage is noticed later.</string>
     <string name="setting_silence_on_reconnect_title">Alarm sound stops when the connection returns</string>
     <string name="setting_silence_on_reconnect_text">Off: the alarm sounds until you acknowledge it, even if the camera is back.</string>
@@ -113,7 +114,7 @@
     <string name="setting_repeat_text">If the connection stays away after you acknowledged the alarm, it sounds again after this time.</string>
     <string name="setting_repeat_warning">Longer than the default: after acknowledging, a lasting outage stays quiet for longer.</string>
     <string name="setting_reconnect_delay_title">Longest wait between connection attempts</string>
-    <string name="setting_reconnect_delay_text">The app tries again after 1, 2, 4 and 8 seconds and then at this interval, without end.</string>
+    <string name="setting_reconnect_delay_text">The app waits a little longer after each failed attempt, but never longer than this, and it never gives up.</string>
     <string name="setting_reconnect_delay_warning">Longer than the default: after a long outage the sound can return later.</string>
     <string name="setting_silence_hint_title">Hint after long silence</string>
     <string name="setting_silence_hint_text">A quiet hint when no sound came from the camera for a long time, for example because its microphone or privacy mode is switched off. It is not an alarm.</string>

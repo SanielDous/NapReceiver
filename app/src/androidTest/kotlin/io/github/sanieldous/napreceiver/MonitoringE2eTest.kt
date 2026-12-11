@@ -39,6 +39,8 @@ class MonitoringE2eTest {
         if (Build.VERSION.SDK_INT >= ANDROID_17) {
             automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
         }
+        // The scenarios count on the default settings, whatever another test left behind.
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
         // The app must be on screen, otherwise Android does not let it start the service.
         scenario = ActivityScenario.launch(MainActivity::class.java)
         // Nothing of an earlier test may look like a result of this one.

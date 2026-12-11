@@ -95,10 +95,15 @@ fun AppScreen(
         }
     }
 
-    fun change(changed: AppSettings) {
-        val coerced = changed.coerced()
-        settings = coerced
-        scope.launch { withContext(Dispatchers.IO) { settingsStore.save(coerced) } }
+    /**
+     * Saved at once and in order: what the screen shows is what the next start of monitoring uses.
+     * The store updates its values in memory immediately and writes the file in the background.
+     */
+    fun change(transform: (AppSettings) -> AppSettings) {
+        val current = settings ?: return
+        val changed = transform(current).coerced()
+        settings = changed
+        settingsStore.save(changed)
     }
 
     fun delete(camera: Camera) {
