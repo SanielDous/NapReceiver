@@ -26,7 +26,8 @@ Please open an issue before starting larger work.
 3. Give the pull request a title in the
    [Conventional Commits](https://www.conventionalcommits.org/) format. Pull
    requests are squash-merged, so the title becomes the commit on `main`, and
-   the release tooling derives the version number and the changelog from it.
+   the release tooling derives the version number and the changelog from it
+   ([docs/releasing.md](docs/releasing.md)).
 
 ### Pull request titles
 
