@@ -235,6 +235,7 @@ class DiscoveryTest {
                     deviceId = "urn:uuid:3fa1fe68-b915-4053-a3e1-0123456789ab",
                     rtspPorts = listOf(554, 8554),
                     onvif = true,
+                    onvifAddresses = listOf("http://192.0.2.10:2020/onvif/device_service"),
                 ),
             ),
             found.list,

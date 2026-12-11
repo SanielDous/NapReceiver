@@ -1,14 +1,8 @@
 package io.github.sanieldous.napreceiver.discovery
 
 import android.content.Context
-import android.content.pm.PackageManager
-import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.wifi.WifiManager
-import android.os.Build
-import androidx.core.content.ContextCompat
 import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
 import io.github.sanieldous.napreceiver.core.discovery.FoundCameras
 import io.github.sanieldous.napreceiver.core.discovery.OnvifDevice
@@ -24,7 +18,6 @@ import java.io.Closeable
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -33,12 +26,10 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** Why a search could not run. */
 enum class SearchProblem { NO_WIFI, PERMISSION_MISSING }
@@ -56,21 +47,22 @@ data class SearchState(
  * of the own network (F35). Both go through the Wi-Fi network only (F36), run only when the user
  * asks (F40) and send no sign-in. Hits are reported at once; after ten seconds it is over (F39).
  */
-class CameraSearch(context: Context) {
+class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
 
     private val context = context.applicationContext
 
     fun search(): Flow<SearchState> = channelFlow {
-        if (!localNetworkAllowed()) {
+        if (!homeNetwork.localNetworkAllowed()) {
             send(SearchState(finished = true, problem = SearchProblem.PERMISSION_MISSING))
             return@channelFlow
         }
-        val network = wifiNetwork()
-        val own = network?.let(::ownAddress)
-        if (network == null || own == null) {
+        val home = homeNetwork.find()
+        if (home == null) {
             send(SearchState(finished = true, problem = SearchProblem.NO_WIFI))
             return@channelFlow
         }
+        val network = home.network
+        val own = home.address to home.prefixLength
         val found = FoundCameras()
         val lock = Mutex()
         suspend fun report(change: FoundCameras.() -> Unit) {
@@ -128,46 +120,6 @@ class CameraSearch(context: Context) {
             closed.set(true)
             open.forEach { runCatching { it.close() } }
             open.clear()
-        }
-    }
-
-    private fun localNetworkAllowed(): Boolean =
-        Build.VERSION.SDK_INT < ANDROID_17 ||
-            ContextCompat.checkSelfPermission(context, PERMISSION_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
-
-    /** F36: the Wi-Fi network, also when Android prefers another one for the internet. */
-    private suspend fun wifiNetwork(): Network? {
-        val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        val request = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            // A phone on a network cable is in the home network too.
-            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
-            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-        var registered: ConnectivityManager.NetworkCallback? = null
-        return try {
-            withTimeoutOrNull(NETWORK_WAIT_MS) {
-                suspendCancellableCoroutine { continuation ->
-                    val answered = AtomicBoolean(false)
-                    val callback = object : ConnectivityManager.NetworkCallback() {
-                        override fun onAvailable(network: Network) {
-                            if (answered.compareAndSet(false, true)) continuation.resume(network)
-                        }
-                    }
-                    registered = callback
-                    connectivity.registerNetworkCallback(request, callback)
-                }
-            }
-        } finally {
-            registered?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
-        }
-    }
-
-    /** The phone's IPv4 address in that network and the length of the network prefix. */
-    private fun ownAddress(network: Network): Pair<Inet4Address, Int>? {
-        val properties = context.getSystemService(ConnectivityManager::class.java).getLinkProperties(network) ?: return null
-        return properties.linkAddresses.firstNotNullOfOrNull { link ->
-            (link.address as? Inet4Address)?.let { it to link.prefixLength }
         }
     }
 
@@ -262,7 +214,6 @@ class CameraSearch(context: Context) {
 
     private companion object {
         const val SEARCH_MS = 10_000L
-        const val NETWORK_WAIT_MS = 1_000L
         const val RECEIVE_SLICE_MS = 250
         const val PROBE_REPEATS = 2
         const val PROBE_GAP_MS = 1_000L
@@ -271,7 +222,5 @@ class CameraSearch(context: Context) {
         const val CONNECT_MS = 400
         const val ANSWER_MS = 1_000
         const val MAX_STATUS_LINE = 64
-        const val ANDROID_17 = 37
-        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
 }

@@ -337,6 +337,22 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_main_url").assertTextContains("rtsp://10.0.2.2:8554/cam")
     }
 
+    /** F37: a camera without ONVIF, like the test camera, leaves the typed address as it is. */
+    @Test
+    fun aCameraWithoutOnvifSaysSoAndKeepsTheAddress() {
+        waitForTag("home_camera")
+        compose.onNodeWithTag("home_camera").performClick()
+        waitForTag("camera_main_url")
+        compose.onNodeWithTag("camera_main_url").performTextReplacement("rtsp://10.0.2.2:8554/cam")
+        compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
+        waitForTag("camera_streams")
+        compose.waitUntil(30_000) {
+            compose.onAllNodesWithTag("camera_streams_none").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("camera_streams_close").performClick()
+        compose.onNodeWithTag("camera_main_url").assertTextContains("rtsp://10.0.2.2:8554/cam")
+    }
+
     /** The code that really reads the phone runs without failing and answers with sensible values. */
     @Test
     fun thePhoneIsReadWithoutTheTestValues() {

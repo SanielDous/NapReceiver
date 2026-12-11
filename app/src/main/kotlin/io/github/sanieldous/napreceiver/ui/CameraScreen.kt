@@ -36,7 +36,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
+import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
 import io.github.sanieldous.napreceiver.discovery.SearchState
+import io.github.sanieldous.napreceiver.discovery.StreamsResult
 import kotlinx.coroutines.flow.Flow
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.CameraProblem
@@ -65,6 +67,7 @@ fun CameraScreen(
     onTestAudioOnly: suspend (String) -> ConnectionTestResult,
     onAllowLocalNetwork: () -> Unit,
     onSearch: () -> Flow<SearchState>,
+    onFindStreams: suspend (host: String, announced: List<String>, user: String, password: String) -> StreamsResult,
     onSave: (Camera) -> Unit,
     onDelete: (Camera) -> Unit,
     onBack: () -> Unit,
@@ -81,6 +84,9 @@ fun CameraScreen(
     var problems by remember { mutableStateOf(emptySet<CameraProblem>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
+    // F37: what the search knows about the camera that was picked, for the question about its streams.
+    var picked by remember { mutableStateOf<FoundCamera?>(null) }
+    var pickingStreams by remember { mutableStateOf(false) }
     var pickedNote by remember { mutableStateOf<Int?>(null) }
     var backgroundNote by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
@@ -118,6 +124,7 @@ fun CameraScreen(
             search = onSearch,
             onPick = { found ->
                 searching = false
+                picked = found
                 if (name.isBlank()) name = found.name
                 // The search knows where the camera is, not which stream it offers there:
                 // a path that is already typed stays.
@@ -137,6 +144,23 @@ fun CameraScreen(
             },
             onAllowLocalNetwork = onAllowLocalNetwork,
             onClose = { searching = false },
+        )
+    }
+
+    if (pickingStreams) {
+        val host = PickedAddress.hostOf(mainUrl).orEmpty()
+        StreamPickDialog(
+            load = { onFindStreams(host, picked?.takeIf { it.host == host }?.onvifAddresses.orEmpty(), user, password) },
+            onApply = { main, background ->
+                pickingStreams = false
+                mainUrl = main
+                backgroundUrl = background
+                pickedNote = null
+                backgroundNote = false
+                addressChanged()
+            },
+            onAllowLocalNetwork = onAllowLocalNetwork,
+            onClose = { pickingStreams = false },
         )
     }
 
@@ -243,6 +267,18 @@ fun CameraScreen(
                 secret = true,
                 hint = R.string.camera_password_hint,
             )
+
+            // F37: asks the camera at the typed address which streams it offers.
+            if (PickedAddress.hostOf(mainUrl) != null) {
+                OutlinedButton(
+                    onClick = { pickingStreams = true },
+                    enabled = !monitoring && !testing && !audioOnlyTesting && !busy,
+                    modifier = Modifier.testTag("camera_streams_start"),
+                ) {
+                    Text(stringResource(R.string.action_find_streams))
+                }
+                Text(stringResource(R.string.camera_streams_hint), style = MaterialTheme.typography.bodySmall)
+            }
 
             // F3: tests what is typed here, saved or not. F15: never beside a running monitoring.
             OutlinedButton(

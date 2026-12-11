@@ -207,4 +207,16 @@
     <string name="camera_search_picked">The address of the camera is filled in. Add the path of the stream behind the last slash, for example stream1 for Tapo cameras, and the user name and password.</string>
     <string name="camera_search_moved">The address now points to the camera you picked. The path of the stream was kept.</string>
     <string name="camera_search_background_check">The address of the background stream was not changed and points somewhere else. Check that it belongs to this camera.</string>
+    <string name="action_find_streams">Ask the camera for its streams</string>
+    <string name="action_use_streams">Use</string>
+    <string name="camera_streams_hint">With user name and password filled in, the camera can tell the addresses of its streams itself (ONVIF). The password is not sent as it is.</string>
+    <string name="camera_streams_title">Streams of the camera</string>
+    <string name="camera_streams_running">Asking the camera…</string>
+    <string name="camera_streams_main">Main stream: picture and sound in the app</string>
+    <string name="camera_streams_background">Background stream: sound while the app is not visible</string>
+    <string name="camera_streams_no_background">None, use the main stream</string>
+    <string name="camera_streams_size">%1$d × %2$d</string>
+    <string name="camera_streams_unnamed">Stream without a name</string>
+    <string name="camera_streams_refused">The camera did not accept the user name or the password. Many cameras want an account of their own for this, set up in the app of the manufacturer (Tapo: \"Camera account\").</string>
+    <string name="camera_streams_none">The camera did not answer this question (ONVIF). It may be switched off there or not offered. Enter the path of the stream by hand.</string>
 </resources>

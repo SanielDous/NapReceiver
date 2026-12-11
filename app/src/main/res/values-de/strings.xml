@@ -205,4 +205,16 @@
     <string name="camera_search_picked">Die Adresse der Kamera ist eingetragen. Ergänze hinter dem letzten Schrägstrich den Pfad des Streams, zum Beispiel stream1 bei Tapo-Kameras, sowie Benutzername und Passwort.</string>
     <string name="camera_search_moved">Die Adresse zeigt jetzt auf die gewählte Kamera. Der Pfad des Streams ist geblieben.</string>
     <string name="camera_search_background_check">Die Adresse des Hintergrund-Streams wurde nicht geändert und zeigt woandershin. Prüfe, ob sie zu dieser Kamera gehört.</string>
+    <string name="action_find_streams">Kamera nach ihren Streams fragen</string>
+    <string name="action_use_streams">Übernehmen</string>
+    <string name="camera_streams_hint">Sind Benutzername und Passwort eingetragen, kann die Kamera die Adressen ihrer Streams selbst nennen (ONVIF). Das Passwort wird dabei nicht im Klartext gesendet.</string>
+    <string name="camera_streams_title">Streams der Kamera</string>
+    <string name="camera_streams_running">Kamera wird gefragt …</string>
+    <string name="camera_streams_main">Haupt-Stream: Bild und Ton in der App</string>
+    <string name="camera_streams_background">Hintergrund-Stream: Ton, während die App nicht sichtbar ist</string>
+    <string name="camera_streams_no_background">Keiner, den Haupt-Stream verwenden</string>
+    <string name="camera_streams_size">%1$d × %2$d</string>
+    <string name="camera_streams_unnamed">Stream ohne Namen</string>
+    <string name="camera_streams_refused">Die Kamera hat Benutzername oder Passwort nicht angenommen. Viele Kameras wollen dafür ein eigenes Konto, das in der App des Herstellers eingerichtet wird (Tapo: „Kamerakonto“).</string>
+    <string name="camera_streams_none">Die Kamera hat auf diese Frage nicht geantwortet (ONVIF). Vielleicht ist es dort ausgeschaltet oder wird nicht angeboten. Trage den Pfad des Streams von Hand ein.</string>
 </resources>

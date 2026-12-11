@@ -11,6 +11,8 @@ public data class FoundCamera(
     /** RTSP ports that answered, smallest first. Empty until the port search has found one. */
     val rtspPorts: List<Int> = emptyList(),
     val onvif: Boolean = false,
+    /** F37: where the camera says its ONVIF service is. Only port and path of these are used. */
+    val onvifAddresses: List<String> = emptyList(),
 )
 
 /**
@@ -23,6 +25,7 @@ public class FoundCameras {
 
     public companion object {
         public const val MAX_ENTRIES: Int = 50
+        private const val MAX_ADDRESSES = 4
     }
 
     /** Devices with a name first, then by address, so that the list does not jump around much. */
@@ -37,6 +40,7 @@ public class FoundCameras {
             model = device.model.ifEmpty { known.model },
             deviceId = device.deviceId.ifEmpty { known.deviceId },
             onvif = true,
+            onvifAddresses = device.serviceAddresses.take(MAX_ADDRESSES),
         )
     }
 
