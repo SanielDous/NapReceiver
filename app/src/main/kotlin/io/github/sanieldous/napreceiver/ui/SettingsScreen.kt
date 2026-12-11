@@ -120,6 +120,22 @@ fun SettingsScreen(
                     onChange = { onChange { current -> current.copy(detectionTimeSeconds = it) } },
                 )
                 SwitchSetting(
+                    tag = "settings_keep_screen_on",
+                    title = R.string.setting_keep_screen_on_title,
+                    description = R.string.setting_keep_screen_on_text,
+                    checked = settings.keepScreenOnWithVideo,
+                    default = default.keepScreenOnWithVideo,
+                    onChange = { onChange { current -> current.copy(keepScreenOnWithVideo = it) } },
+                )
+                SwitchSetting(
+                    tag = "settings_level_in_notification",
+                    title = R.string.setting_level_notification_title,
+                    description = R.string.setting_level_notification_text,
+                    checked = settings.levelInNotification,
+                    default = default.levelInNotification,
+                    onChange = { onChange { current -> current.copy(levelInNotification = it) } },
+                )
+                SwitchSetting(
                     tag = "settings_silence_on_reconnect",
                     title = R.string.setting_silence_on_reconnect_title,
                     description = R.string.setting_silence_on_reconnect_text,

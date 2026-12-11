@@ -140,6 +140,7 @@ fun AppScreen(
                 cameraLoaded = stored.loaded,
                 credentialsLost = stored.credentialsLost,
                 ui = ui,
+                keepScreenOn = settings?.keepScreenOnWithVideo ?: true,
                 onStart = onStart,
                 onStop = onStop,
                 onAcknowledge = { context.startService(MonitorService.acknowledgeIntent(context)) },
