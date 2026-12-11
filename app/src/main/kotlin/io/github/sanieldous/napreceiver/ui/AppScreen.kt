@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -168,7 +169,9 @@ fun AppScreen(
 
     BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
 
-    NapTheme(followSystem = settings?.theme == Theme.FOLLOW_SYSTEM) {
+    val followSystem = settings?.theme == Theme.FOLLOW_SYSTEM
+    SideEffect { ThemeChoice.followSystem = followSystem }
+    NapTheme {
         pendingStart?.let { camera ->
             var problems by remember { mutableStateOf(startProblems()) }
             // The way out of a problem leads through Android; coming back, the list is current again.

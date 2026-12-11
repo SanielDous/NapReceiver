@@ -13,6 +13,7 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import io.github.sanieldous.napreceiver.core.alarm.AlarmRamp
+import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
 
 /**
  * F23, first part: alarm sound on the alarm stream of the device, independent of the media
@@ -34,6 +35,7 @@ class AlarmPlayer(private val context: Context) {
 
     /** The tone that plays is the one chosen in the app, not the one of the phone. */
     private var ownSoundInUse = false
+    private var defaultIsSet = false
 
     /** The alarm volume of the phone before this alarm raised it; null if it did not. */
     private var volumeBefore: Int? = null
@@ -63,9 +65,13 @@ class AlarmPlayer(private val context: Context) {
         defaultUri = RingtoneManager.getDefaultUri(chosen ?: RingtoneManager.TYPE_ALARM)
         // Section 14.2: a sound the user chose in the app comes first. Only sounds the phone itself
         // offers are played; anything else in the setting is ignored.
-        val own = soundUri?.let { runCatching { Uri.parse(it) }.getOrNull() }?.takeIf { it.scheme == "content" && it.authority in SOUND_SOURCES }
+        val own = soundUri?.takeIf(AlarmSound::isPlayable)?.let { runCatching { Uri.parse(it) }.getOrNull() }
         var tone = own?.let { play(it, rampSeconds) }
         ownSoundInUse = tone != null
+        // The sound chosen in the app is not the one that plays: the phone vibrates as well.
+        val ownFailed = soundUri != null && !ownSoundInUse
+        if (ownFailed) DiagnosticLog.add("Alarm", "the chosen alarm sound cannot be played, using the sound of the phone")
+        defaultIsSet = chosen != null
         if (tone == null) tone = defaultUri?.let { play(it, rampSeconds) }
         val playing = tone != null
         if (playing) ringtone = tone
@@ -75,7 +81,7 @@ class AlarmPlayer(private val context: Context) {
             handler.postDelayed(ramp, RAMP_STEP_MS)
         }
         val audible = playing && (ownSoundInUse || chosen != null) && audioManager.getStreamVolume(AudioManager.STREAM_ALARM) > 0
-        if (vibrate || !audible) vibrate()
+        if (vibrate || !audible || ownFailed) vibrate()
         // Starting a sound does not tell whether it plays. A moment later the player knows.
         if (playing) handler.postDelayed(soundCheck, SOUND_CHECK_MS)
         if (!audible) {
@@ -135,12 +141,19 @@ class AlarmPlayer(private val context: Context) {
         if (runCatching { tone.isPlaying }.getOrDefault(false)) return@Runnable
         DiagnosticLog.add("Alarm", "alarm sound is not playing (own sound=$ownSoundInUse), vibrating")
         vibrate()
-        if (ownSoundInUse) {
-            // The sound chosen in the app may be gone. The sound of the phone, at full volume.
-            ownSoundInUse = false
+        if (ownSoundInUse && defaultIsSet) {
+            // The sound chosen in the app may be gone. The sound of the phone, at full volume;
+            // the chosen one is only given up once the other has started.
             handler.removeCallbacks(ramp)
-            runCatching { tone.stop() }
-            ringtone = defaultUri?.let { play(it, rampSeconds = null) } ?: tone
+            val replacement = defaultUri?.let { play(it, rampSeconds = null) }
+            if (replacement != null) {
+                ownSoundInUse = false
+                runCatching { tone.stop() }
+                ringtone = replacement
+            } else {
+                runCatching { tone.volume = 1f }
+                runCatching { tone.play() }
+            }
         }
     }
 
@@ -200,8 +213,5 @@ class AlarmPlayer(private val context: Context) {
     private companion object {
         const val RAMP_STEP_MS = 250L
         const val SOUND_CHECK_MS = 2_000L
-
-        /** Where the sounds of a phone live: its media store and its settings. */
-        val SOUND_SOURCES = setOf("media", "settings")
     }
 }

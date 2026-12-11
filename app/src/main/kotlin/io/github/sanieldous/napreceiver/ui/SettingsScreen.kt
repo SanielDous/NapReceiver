@@ -38,7 +38,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.IntentCompat
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
@@ -426,18 +428,36 @@ enum class FileNote(val failed: Boolean = false) {
 @Composable
 private fun AlarmSoundSetting(soundUri: String?, onChange: (String?) -> Unit) {
     val context = LocalContext.current
+    var notUsable by rememberSaveable { mutableStateOf(false) }
     val title by produceState<String?>(initialValue = null, soundUri) {
         value = soundUri?.let { uri ->
             withContext(Dispatchers.IO) {
-                runCatching { RingtoneManager.getRingtone(context, Uri.parse(uri))?.getTitle(context) }.getOrNull()
+                runCatching {
+                    val tone = RingtoneManager.getRingtone(context, Uri.parse(uri))
+                    // Asking for the name prepares a player; it is given back at once.
+                    tone?.getTitle(context).also { tone?.stop() }
+                }.getOrNull()
             }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        val picked = result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
-        // "Default" in the picker means: whatever is set on the phone, also after it changes.
-        if (picked != null) onChange(picked.takeIf { it != Settings.System.DEFAULT_ALARM_ALERT_URI }?.toString())
+        val picked = runCatching {
+            result.data?.let { IntentCompat.getParcelableExtra(it, RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java) }
+        }.getOrNull() ?: return@rememberLauncherForActivityResult
+        when {
+            // "Default" in the picker means: whatever is set on the phone, also after it changes.
+            picked == Settings.System.DEFAULT_ALARM_ALERT_URI -> {
+                notUsable = false
+                onChange(null)
+            }
+            // A sound the alarm would not play is not stored: the screen must not promise it.
+            AlarmSound.isPlayable(picked.toString()) -> {
+                notUsable = false
+                onChange(picked.toString())
+            }
+            else -> notUsable = true
+        }
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.setting_alarm_sound_title), style = MaterialTheme.typography.titleMedium)
@@ -446,6 +466,13 @@ private fun AlarmSoundSetting(soundUri: String?, onChange: (String?) -> Unit) {
             modifier = Modifier.testTag("settings_alarm_sound_value"),
         )
         Text(stringResource(R.string.setting_alarm_sound_text), style = MaterialTheme.typography.bodySmall)
+        if (notUsable) {
+            Text(
+                stringResource(R.string.setting_alarm_sound_not_usable),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("settings_alarm_sound_not_usable"),
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(
                 onClick = {
@@ -457,7 +484,7 @@ private fun AlarmSoundSetting(soundUri: String?, onChange: (String?) -> Unit) {
                         .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
                         .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, soundUri?.let(Uri::parse) ?: Settings.System.DEFAULT_ALARM_ALERT_URI)
                     // Not every phone has a picker for sounds.
-                    runCatching { picker.launch(intent) }
+                    notUsable = runCatching { picker.launch(intent) }.isFailure
                 },
                 modifier = Modifier.testTag("settings_alarm_sound"),
             ) {

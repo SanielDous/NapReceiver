@@ -43,13 +43,19 @@ import androidx.media3.ui.PlayerView
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.view.Zoom
 
+/** Section 14.2, "Design": set from the settings as soon as they are read. */
+object ThemeChoice {
+    var followSystem by mutableStateOf(false)
+}
+
 /**
- * F8: the app is dark, the way a phone on a bedside table should be. With [followSystem] it is
- * light while the phone is (section 14.2, "Design").
+ * F8: the app is dark, the way a phone on a bedside table should be. With "follow the phone" it
+ * is light while the phone is (section 14.2, "Design"). The alarm screen stays dark in any case.
  */
 @Composable
-fun NapTheme(followSystem: Boolean = false, content: @Composable () -> Unit) {
-    val dark = !followSystem || isSystemInDarkTheme()
+fun NapTheme(content: @Composable () -> Unit) {
+    // One choice for every screen, so that no screen sets the status bar against another.
+    val dark = !ThemeChoice.followSystem || isSystemInDarkTheme()
     val view = LocalView.current
     if (!view.isInEditMode) {
         // The symbols of the status bar must stay readable on a light background.
