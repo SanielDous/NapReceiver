@@ -72,6 +72,10 @@ object MonitorMode {
     @Volatile
     var callText: String = ""
 
+    /** F33a: what happens on a noise from the camera while the sound is off, in words. */
+    @Volatile
+    var noiseText: String = ""
+
     /** How loud the monitor plays on this phone, from 0 to 1. */
     @Volatile
     var volume: Float = 1f

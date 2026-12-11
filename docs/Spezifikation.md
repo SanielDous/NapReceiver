@@ -132,8 +132,8 @@ Der Watchdog läuft im Service und bewertet laufend den Zustand.
 - **F30** Eine Pegelanzeige (RMS in dBFS) ist in der App und in der Benachrichtigung sichtbar. Sie zeigt nachts auf einen Blick, dass Ton ankommt.
 - **F31** Optionale Rauschsperre: Ton unter einer einstellbaren Schwelle wird stummgeschaltet. Der Watchdog arbeitet davon unabhängig auf den Rohdaten.
 - **F32** Optionale Verstärkung, da das Mikrofon der Kamera leise ist.
-- **F33** Die Überwachung endet nie durch andere Töne. Spielt eine andere App Ton ab (Musik, Video), läuft der Babyphone-Ton standardmäßig hörbar mit. Das Verhalten ist in den Grundeinstellungen mit einem Tipp umschaltbar und zusätzlich direkt aus der Benachrichtigung erreichbar. Bei einem Anruf wird er pausiert und danach von selbst fortgesetzt. Als Anruf gilt jeder Zustand, in dem das Handy klingelt oder telefoniert, auch über eine andere App. Tippt der Nutzer während der Pause auf „Ton an“, schaltet die App den Ton für diesen Anruf ein. Android selbst kann Medienton während eines Telefonats stumm halten; ob er dann hörbar ist, ist am Gerät zu prüfen. Deshalb verspricht die App es nicht und vibriert bei Geräusch weiter. Watchdog und Alarm hängen nie davon ab.
-- **F33a** Solange der Babyphone-Ton pausiert oder von anderem Ton überdeckt sein kann, meldet die App Geräusche über der Rauschsperren-Schwelle zusätzlich per Vibration. Das gilt besonders während eines Anrufs. Stand der Umsetzung: Die Vibration kommt während eines Anrufs, bei Pegeln ab −40 dBFS (erste Annahme, am Gerät zu prüfen) und höchstens alle 4 Sekunden; nicht, wenn der Nutzer selbst stumm geschaltet hat, und nicht während eines Alarms. Offen: Die Schwelle der Rauschsperre wird noch nicht verwendet, und eine Pause, die sehr lange dauert, wird nicht eigens gemeldet.
+- **F33** Die Überwachung endet nie durch andere Töne. Spielt eine andere App Ton ab (Musik, Video), läuft der Babyphone-Ton standardmäßig hörbar mit. Das Verhalten ist in den Grundeinstellungen mit einem Tipp umschaltbar und zusätzlich direkt aus der Benachrichtigung erreichbar. Bei einem Anruf wird er pausiert und danach von selbst fortgesetzt. Als Anruf gilt jeder Zustand, in dem das Handy klingelt oder telefoniert, auch über eine andere App. Tippt der Nutzer während der Pause auf „Ton an“, schaltet die App den Ton für diesen Anruf ein. Android selbst kann Medienton während eines Telefonats stumm halten; ob er dann hörbar ist, ist am Gerät zu prüfen. Deshalb verspricht die App es nicht und vibriert bei Geräusch je nach Einstellung weiter. Watchdog und Alarm hängen nie davon ab.
+- **F33a** Solange der Babyphone-Ton pausiert oder von anderem Ton überdeckt sein kann, meldet die App Geräusche über der Rauschsperren-Schwelle zusätzlich per Vibration. Das gilt besonders während eines Anrufs. Stand der Umsetzung: Die Vibration kommt je nach Einstellung immer, nie oder wenn der Ton aus ist (während eines Anrufs, wenn der Nutzer stumm geschaltet hat, bei Medienlautstärke null), bei Pegeln ab −40 dBFS (erste Annahme, am Gerät zu prüfen) und höchstens alle 4 Sekunden; hält das Geräusch an, nach drei Vibrationen nur noch einmal pro Minute, bis es 10 Sekunden still war. Nicht während eines Alarms. Nicht erkannt wird, wenn der Ton aus anderen Gründen nicht zu hören ist (eigener Lautstärkeregler an Kopfhörer oder Lautsprecher, sehr leise statt null, „Nicht stören“ ohne Medien). Offen: Die Schwelle der Rauschsperre wird noch nicht verwendet, und eine Pause, die sehr lange dauert, wird nicht eigens gemeldet.
 
 ### 5.8 Kamerasuche im Netz
 
@@ -239,7 +239,7 @@ Alle bisherigen Fragen sind entschieden. Wo eine Entscheidung eine Vorliebe des 
 | E3 | Start der Überwachung nach einem Neustart des Handys | Nein, nur Hinweis. Einstellbar. |
 | E4 | Herzschlag an Home Assistant in Version 1 | Nein, die Schnittstelle wird vorgesehen |
 | E5 | Stream im Vordergrund | Haupt-URL (`stream1`), umschaltbar |
-| E6 | Lautstärke-Alarm in der App | Nicht in Version 1. Die Vibration bei Geräusch, solange der Ton nicht hörbar ist (F33a), bleibt, weil sie zur Grundfunktion eines Babyphones gehört. |
+| E6 | Lautstärke-Alarm in der App | Nicht in Version 1. Die Vibration bei Geräusch (F33a) bleibt, weil sie zur Grundfunktion eines Babyphones gehört. Mit der Wahl „Immer“ meldet sie jedes Geräusch; einen Alarmton bei Lautstärke gibt es weiterhin nicht. |
 | E17 | Einnahmemodell | Version 1: kostenlos, keine Werbung, keine Bezahllogik, Spendenlink höchstens in der README. Später in der Play-Variante: 7 Tage testen, dann einmaliger Kauf in der App (12.5) |
 | E18 | Zusatzerlaubnis in der Lizenz | Ja, von Anfang an (M10) |
 | E20 | Name der App | NapReceiver. Der Anzeigename im Store kann später verfeinert werden. |
@@ -534,7 +534,7 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 | Warnung bei leiser Medienlautstärke | Unter 30 % | Aus, 10 bis 50 % |
 | Warnung bei Bluetooth-Ausgabe | An | An, Aus |
 | Verhalten bei Anrufen | Pausieren und fortsetzen | Pausieren, leiser stellen |
-| Vibration bei Geräusch, wenn der Ton nicht hörbar ist | An | An, Aus |
+| Vibration bei Geräusch von der Kamera | Wenn der Ton aus ist | Immer; wenn der Ton aus ist (Anruf, stummgeschaltet, Medienlautstärke null); nie (#67). Bei anhaltendem Geräusch dreimal, dann einmal pro Minute. |
 | Bildschirm bei sichtbarem Video anlassen | An | An, Aus |
 | Pegelanzeige in der Benachrichtigung | An | An, Aus |
 | Überwachung nach Neustart des Handys starten | Aus | An, Aus |

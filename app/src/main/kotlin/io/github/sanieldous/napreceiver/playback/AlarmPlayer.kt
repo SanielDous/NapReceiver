@@ -112,8 +112,9 @@ class AlarmPlayer(private val context: Context) {
     }
 
     /**
-     * F33a: a short double buzz for a noise from the camera while its sound cannot be heard. It is
-     * no alarm, and while the alarm itself runs it stays away.
+     * F33a: a short double buzz for a noise from the camera. It is no alarm, and while the alarm
+     * itself runs it stays away. It is sent as an alarm vibration all the same, so that the silent
+     * mode of the phone does not swallow it: a child that cries must get through.
      */
     fun noiseBuzz() {
         if (isActive) return
