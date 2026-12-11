@@ -344,6 +344,20 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("home_camera").performClick()
         waitForTag("camera_main_url")
         compose.onNodeWithTag("camera_main_url").performTextReplacement("rtsp://10.0.2.2:8554/cam")
+
+        // Without a user name nothing is asked.
+        compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
+        waitForTag("camera_streams_sign_in_missing")
+        compose.onNodeWithTag("camera_streams_close").performClick()
+
+        // The sign-in does not leave the home network.
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/cam")
+        compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
+        waitForTag("camera_streams_outside")
+        compose.onNodeWithTag("camera_streams_close").performClick()
+
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:8554/cam")
         compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
         waitForTag("camera_streams")
         compose.waitUntil(30_000) {

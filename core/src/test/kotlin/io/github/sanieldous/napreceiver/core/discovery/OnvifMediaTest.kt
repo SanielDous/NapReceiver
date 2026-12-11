@@ -99,6 +99,8 @@ class OnvifMediaTest {
         assertNull(OnvifMedia.streamUriOf(answer("http://192.0.2.10/stream1")))
         assertNull(OnvifMedia.streamUriOf(answer("rtsp://192.0.2.10/a b")))
         assertNull(OnvifMedia.streamUriOf("<Fault/>"))
+        assertNull(OnvifMedia.streamUriOf(answer("rtsp://192.0.2.10/" + "a".repeat(600))))
+        assertNull(OnvifMedia.streamUriOf(answer("rtsp://192.0.2.10/a\u202Eb")))
     }
 
     @Test

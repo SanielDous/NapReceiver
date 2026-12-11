@@ -64,7 +64,7 @@ public object OnvifMedia {
             digest()
         }
         val encoder = Base64.getEncoder()
-        return """<wsse:Security e:mustUnderstand="true" """ +
+        return """<wsse:Security e:mustUnderstand="1" """ +
             """xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" """ +
             """xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">""" +
             """<wsse:UsernameToken>""" +
@@ -109,7 +109,8 @@ public object OnvifMedia {
     public fun streamUriOf(answer: String): String? {
         if (answer.length > MAX_ANSWER_CHARS) return null
         return URI.find(answer)?.groupValues?.get(1)?.let(::unescaped)?.trim()
-            ?.takeIf { it.startsWith("rtsp://", ignoreCase = true) && it.none { c -> c.isWhitespace() || c < ' ' } }
+            ?.takeIf { it.length <= MAX_URI_CHARS && it.startsWith("rtsp://", ignoreCase = true) }
+            ?.takeIf { it.none { c -> c.isWhitespace() || c < ' ' || c.category == CharCategory.FORMAT } }
     }
 
     /** Whether the camera refused the sign-in: by HTTP status or by the fault it names. */
@@ -143,4 +144,5 @@ public object OnvifMedia {
     private val URI = Regex("<${PREFIX}Uri(?:\\s[^>]*)?>([^<]*)</")
     private val REFUSED = listOf("NotAuthorized", "FailedAuthentication", "Sender not Authorized")
     private const val MAX_NAME_CHARS = 60
+    private const val MAX_URI_CHARS = 512
 }

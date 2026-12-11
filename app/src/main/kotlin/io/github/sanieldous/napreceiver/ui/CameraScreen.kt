@@ -150,7 +150,9 @@ fun CameraScreen(
     if (pickingStreams) {
         val host = PickedAddress.hostOf(mainUrl).orEmpty()
         StreamPickDialog(
-            load = { onFindStreams(host, picked?.takeIf { it.host == host }?.onvifAddresses.orEmpty(), user, password) },
+            load = { onFindStreams(host, picked?.takeIf { it.host == host }?.onvifAddresses.orEmpty(), user.trim(), password) },
+            currentMain = mainUrl.trim(),
+            currentBackground = backgroundUrl.trim(),
             onApply = { main, background ->
                 pickingStreams = false
                 mainUrl = main

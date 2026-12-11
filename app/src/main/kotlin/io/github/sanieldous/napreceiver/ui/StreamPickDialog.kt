@@ -37,6 +37,8 @@ import io.github.sanieldous.napreceiver.discovery.StreamsResult
 @Composable
 fun StreamPickDialog(
     load: suspend () -> StreamsResult,
+    currentMain: String,
+    currentBackground: String,
     onApply: (main: String, background: String) -> Unit,
     onAllowLocalNetwork: () -> Unit,
     onClose: () -> Unit,
@@ -47,10 +49,17 @@ fun StreamPickDialog(
     LaunchedEffect(Unit) {
         val loaded = load()
         if (loaded is StreamsResult.Found) {
+            val urls = loaded.streams.map { it.url }
             // The largest picture for watching, the smallest for listening in the background.
-            val bySize = loaded.streams.sortedByDescending { it.width.toLong() * it.height }
-            main = bySize.first().url
-            background = bySize.last().url.takeIf { it != main }.orEmpty()
+            // A stream that does not tell its size is not chosen for the user.
+            val bySize = loaded.streams.filter { it.width > 0 && it.height > 0 }.sortedByDescending { it.width.toLong() * it.height }
+            // What is already typed stays chosen, also "no background stream" beside a main stream.
+            main = currentMain.takeIf { it in urls } ?: bySize.firstOrNull()?.url ?: urls.first()
+            background = when {
+                currentBackground in urls -> currentBackground
+                currentMain in urls -> ""
+                else -> bySize.lastOrNull()?.url?.takeIf { it != main }.orEmpty()
+            }
         }
         result = loaded
     }
@@ -97,6 +106,8 @@ fun StreamPickDialog(
 
                     StreamsResult.SignInRefused -> Problem(R.string.camera_streams_refused, "camera_streams_refused")
                     StreamsResult.NoAnswer -> Problem(R.string.camera_streams_none, "camera_streams_none")
+                    StreamsResult.OutsideHomeNetwork -> Problem(R.string.camera_streams_outside, "camera_streams_outside")
+                    StreamsResult.SignInMissing -> Problem(R.string.camera_streams_sign_in_missing, "camera_streams_sign_in_missing")
                     StreamsResult.NoWifi -> Problem(R.string.camera_search_no_wifi, "camera_streams_no_wifi")
                     StreamsResult.PermissionMissing -> {
                         Problem(R.string.cause_local_network_permission, "camera_streams_permission")

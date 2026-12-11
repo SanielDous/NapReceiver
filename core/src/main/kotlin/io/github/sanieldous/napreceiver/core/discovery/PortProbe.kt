@@ -24,11 +24,14 @@ public object PortProbe {
         return (1 until size - 1).map { network + it }.filter { it != own }.map(::toText)
     }
 
-    /** Whether [address] is one of the addresses [hosts] would ask. */
-    public fun inOwnNetwork(ownAddress: String, prefixLength: Int, address: String): Boolean {
+    /**
+     * Whether [address] is one of the addresses [hosts] would ask. With [wholeNetwork] a network
+     * larger than /24 counts as a whole, not only the part around the phone.
+     */
+    public fun inOwnNetwork(ownAddress: String, prefixLength: Int, address: String, wholeNetwork: Boolean = false): Boolean {
         val own = toInt(ownAddress) ?: return false
         val other = toInt(address) ?: return false
-        val prefix = prefixLength.coerceIn(MIN_PREFIX, 32)
+        val prefix = prefixLength.coerceIn(if (wholeNetwork) WIDEST_PREFIX else MIN_PREFIX, 32)
         val mask = if (prefix == 32) -1 else ((1 shl (32 - prefix)) - 1).inv()
         return other != own && (own and mask) == (other and mask)
     }
@@ -56,5 +59,8 @@ public object PortProbe {
         listOf(value ushr 24, value ushr 16, value ushr 8, value).joinToString(".") { (it and 0xFF).toString() }
 
     private const val MIN_PREFIX = 24
+
+    /** A home network is not wider than this; a wider prefix is somebody's mistake. */
+    private const val WIDEST_PREFIX = 16
     private const val MAX_PREFIX = 30
 }

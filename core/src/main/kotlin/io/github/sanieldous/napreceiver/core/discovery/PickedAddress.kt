@@ -30,6 +30,17 @@ public object PickedAddress {
         return groups[SCHEME] + groups[USER] + host + ":" + port + groups[REST].ifEmpty { "/" }
     }
 
+    /**
+     * The stream a camera names, at the place the user knows the camera at: port and path come
+     * from [uri], the host is [host], and a user name in it is dropped. Null if [uri] is no RTSP
+     * address the app can use.
+     */
+    public fun streamAt(uri: String, host: String): String? {
+        val groups = PATTERN.find(uri.trim())?.groupValues ?: return null
+        val port = groups[PORT].ifEmpty { DEFAULT_PORT.toString() }.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+        return groups[SCHEME].lowercase() + host + ":" + port + groups[REST].ifEmpty { "/" }
+    }
+
     private val PATTERN = Regex("^(rtsps?://)([^/@]*@)?([^/:?#\\[\\]@]+)(?::(\\d{1,5}))?([/?#].*)?$", RegexOption.IGNORE_CASE)
     private const val SCHEME = 1
     private const val USER = 2
