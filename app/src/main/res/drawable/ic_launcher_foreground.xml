@@ -5,8 +5,8 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <!-- App icon (issue #77, design 03 "Schlafgesicht"): a sleeping baby face with two signal arcs.
-         Source: docs/design/app-icon.svg. The closed eyes and the smile are holes in the face,
-         so the background shows through them. -->
+         Source: docs/design/app-icon.svg, which paints the eyes and the smile in the background
+         colour; here they are holes in the face, so the background shows through them. -->
     <!-- Face with the eyes and the mouth cut out -->
     <path
         android:fillColor="#FFE8EAF6"
