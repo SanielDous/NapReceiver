@@ -70,8 +70,8 @@ fun AppScreen(
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var stored by remember { mutableStateOf(StoredCamera()) }
     // S7: what the last saving or reading of a settings file did.
-    var fileNote by rememberSaveable { mutableStateOf<String?>(null) }
-    var fileFailed by rememberSaveable { mutableStateOf(false) }
+    var fileNote by rememberSaveable { mutableStateOf<FileNote?>(null) }
+    var fileNoteNames by rememberSaveable { mutableStateOf("") }
     var saveFailed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf<AppSettings?>(null) }
@@ -219,7 +219,7 @@ fun AppScreen(
                     monitoring = ui.running,
                     onChange = ::change,
                     fileNote = fileNote,
-                    fileFailed = fileFailed,
+                    fileNoteNames = fileNoteNames,
                     onExport = { uri ->
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
@@ -233,12 +233,11 @@ fun AppScreen(
                                     DiagnosticLog.add("Settings", "file not written: ${it.javaClass.simpleName}")
                                 }.getOrNull()
                             }
-                            fileFailed = result == null
+                            fileNoteNames = result?.leftOut.orEmpty().joinToString(", ")
                             fileNote = when {
-                                result == null -> context.getString(R.string.settings_file_not_saved)
-                                result.leftOut.isEmpty() -> context.getString(R.string.settings_file_saved)
-                                else -> context.getString(R.string.settings_file_saved) + " " +
-                                    context.getString(R.string.settings_file_left_out, result.leftOut.joinToString(", "))
+                                result == null -> FileNote.NOT_SAVED
+                                result.leftOut.isEmpty() -> FileNote.SAVED
+                                else -> FileNote.SAVED_SOME_LEFT_OUT
                             }
                         }
                     },
@@ -248,8 +247,7 @@ fun AppScreen(
                             // The service works with the stored camera while it runs; the file picker
                             // may have been open for a long time.
                             if (MonitorMode.state != WatchdogState.OFF) {
-                                fileFailed = true
-                                fileNote = context.getString(R.string.settings_file_not_while_monitoring)
+                                fileNote = FileNote.NOT_WHILE_MONITORING
                                 return@launch
                             }
                             val result = withContext(Dispatchers.IO) {
@@ -265,14 +263,13 @@ fun AppScreen(
                             // Whatever happened, the screens show what is stored now.
                             settings = withContext(Dispatchers.IO) { settingsStore.load() }
                             MonitorMode.storedCameraVersion++
-                            fileFailed = result == null || result.cameraFailed
+                            fileNoteNames = result?.camera.orEmpty()
                             fileNote = when {
-                                result == null -> context.getString(R.string.settings_file_not_read)
-                                result.cameraFailed -> context.getString(R.string.settings_file_camera_failed)
-                                result.camera == null -> context.getString(R.string.settings_file_read)
-                                else -> context.getString(R.string.settings_file_read) + " " +
-                                    context.getString(R.string.settings_file_camera, result.camera) +
-                                    if (result.passwordMissing) " " + context.getString(R.string.settings_file_password) else ""
+                                result == null -> FileNote.NOT_READ
+                                result.cameraFailed -> FileNote.CAMERA_FAILED
+                                result.camera == null -> FileNote.READ
+                                result.passwordMissing -> FileNote.READ_CAMERA_WITHOUT_PASSWORD
+                                else -> FileNote.READ_CAMERA
                             }
                         }
                     },

@@ -50,8 +50,8 @@ fun SettingsScreen(
     settings: AppSettings,
     monitoring: Boolean,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
-    fileNote: String?,
-    fileFailed: Boolean,
+    fileNote: FileNote?,
+    fileNoteNames: String,
     onExport: (Uri) -> Unit,
     onImport: (Uri) -> Unit,
     onBack: () -> Unit,
@@ -287,10 +287,25 @@ fun SettingsScreen(
                 }
             }
             if (monitoring) Text(stringResource(R.string.settings_file_not_while_monitoring), style = MaterialTheme.typography.bodySmall)
-            fileNote?.let {
+            fileNote?.let { note ->
+                val text = when (note) {
+                    FileNote.SAVED -> stringResource(R.string.settings_file_saved)
+                    FileNote.SAVED_SOME_LEFT_OUT ->
+                        stringResource(R.string.settings_file_saved) + " " + stringResource(R.string.settings_file_left_out, fileNoteNames)
+                    FileNote.NOT_SAVED -> stringResource(R.string.settings_file_not_saved)
+                    FileNote.NOT_READ -> stringResource(R.string.settings_file_not_read)
+                    FileNote.NOT_WHILE_MONITORING -> stringResource(R.string.settings_file_not_while_monitoring)
+                    FileNote.CAMERA_FAILED -> stringResource(R.string.settings_file_camera_failed)
+                    FileNote.READ -> stringResource(R.string.settings_file_read)
+                    FileNote.READ_CAMERA ->
+                        stringResource(R.string.settings_file_read) + " " + stringResource(R.string.settings_file_camera, fileNoteNames)
+                    FileNote.READ_CAMERA_WITHOUT_PASSWORD ->
+                        stringResource(R.string.settings_file_read) + " " + stringResource(R.string.settings_file_camera, fileNoteNames) +
+                            " " + stringResource(R.string.settings_file_password)
+                }
                 Text(
-                    it,
-                    color = if (fileFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    text,
+                    color = if (note.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag("settings_file_note"),
                 )
             }
@@ -335,6 +350,19 @@ fun SettingsScreen(
 }
 
 private const val EXPORT_FILE_NAME = "napreceiver-settings.txt"
+
+/** S7: what the last saving or reading of a settings file did. */
+enum class FileNote(val failed: Boolean = false) {
+    SAVED,
+    SAVED_SOME_LEFT_OUT,
+    NOT_SAVED(failed = true),
+    NOT_READ(failed = true),
+    NOT_WHILE_MONITORING(failed = true),
+    CAMERA_FAILED(failed = true),
+    READ,
+    READ_CAMERA,
+    READ_CAMERA_WITHOUT_PASSWORD,
+}
 
 @Composable
 private fun SwitchSetting(
