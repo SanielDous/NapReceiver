@@ -1311,7 +1311,7 @@ class MonitorService : MediaSessionService() {
         if (restarted) {
             resumeAfterDeath()
         } else {
-            when (action) {
+            when (intent?.action) {
                 ACTION_START -> intent.getStringExtra(EXTRA_URL)?.let { url ->
                     startMonitoring(
                         url,
