@@ -74,6 +74,7 @@ fun SettingsScreen(
     fileNoteNames: String,
     onExport: (Uri) -> Unit,
     onImport: (Uri) -> Unit,
+    onShowSetup: () -> Unit,
     onBack: () -> Unit,
 ) {
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -85,6 +86,7 @@ fun SettingsScreen(
     val default = remember { AppSettings() }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
+    var safetyNote by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
         Column(
@@ -404,6 +406,20 @@ fun SettingsScreen(
             }
 
             HorizontalDivider()
+            // O8, O13: the guided first start and the safety note stay within reach.
+            Text(stringResource(R.string.settings_setup_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.settings_setup_text), style = MaterialTheme.typography.bodySmall)
+            // One below the other: long words and large fonts must fit.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onShowSetup, modifier = Modifier.testTag("settings_show_setup")) {
+                    Text(stringResource(R.string.action_show_setup))
+                }
+                OutlinedButton(onClick = { safetyNote = true }, modifier = Modifier.testTag("settings_safety_note")) {
+                    Text(stringResource(R.string.action_safety_note))
+                }
+            }
+
+            HorizontalDivider()
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onBack, modifier = Modifier.testTag("settings_back")) {
                     Text(stringResource(R.string.action_back))
@@ -417,6 +433,19 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (safetyNote) {
+        AlertDialog(
+            onDismissRequest = { safetyNote = false },
+            title = { Text(stringResource(R.string.setup_safety_title)) },
+            text = { Column(modifier = Modifier.verticalScroll(rememberScrollState())) { SafetyNoteText() } },
+            confirmButton = {
+                TextButton(onClick = { safetyNote = false }, modifier = Modifier.testTag("settings_safety_note_close")) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
     }
 
     if (confirmReset) {

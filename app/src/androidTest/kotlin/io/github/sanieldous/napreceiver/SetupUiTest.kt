@@ -1,0 +1,398 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.content.Context
+import android.media.AudioManager
+import android.os.Build
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.core.content.ContextCompat
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.RestartNotice
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** O8, O13: the guided first start of a new install, against the test camera of `e2e/start-camera.sh`. */
+@RunWith(AndroidJUnit4::class)
+class SetupUiTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val cameraUrl: String =
+        InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    /** The tests open the activity themselves, after they have prepared what it finds. */
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    @Before
+    fun setUp() {
+        val automation = instrumentation.uiAutomation
+        automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= ANDROID_17) {
+            automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
+        }
+        clearCameras()
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
+        // A new install: the guided first start was never finished.
+        SetupMarker(context).finished = false
+        DeviceChecks.fixedForTests = READY
+        MonitorMode.notice = ""
+    }
+
+    @After
+    fun tearDown() {
+        try {
+            instrumentation.runOnMainSync { MonitorMode.alarmSounding = false }
+            if (MonitorMode.state != WatchdogState.OFF) {
+                context.startService(MonitorService.stopIntent(context))
+                compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
+            }
+            scenario?.close()
+        } finally {
+            clearCameras()
+            // The other tests begin on the home screen.
+            SetupMarker(context).finished = true
+            DeviceChecks.fixedForTests = null
+        }
+    }
+
+    /** O13: the first screen is the safety note, and there is no way past it but to acknowledge it. */
+    @Test
+    fun theFirstStartShowsTheSafetyNoteThatMustBeAcknowledged() {
+        open()
+        waitForTag("safety_note")
+        assertTrue(compose.onAllNodesWithTag("setup_next").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("setup_back").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("home_title").fetchSemanticsNodes().isEmpty())
+
+        compose.onNodeWithTag("setup_acknowledge").performClick()
+        waitForTag("setup_next")
+        assertTrue(compose.onAllNodesWithTag("safety_note").fetchSemanticsNodes().isEmpty())
+        // Back leads to the note again, which still has to be acknowledged.
+        compose.onNodeWithTag("setup_back").performClick()
+        waitForTag("setup_acknowledge")
+        assertFalse(SetupMarker(context).finished)
+    }
+
+    /** Every step but the note can be skipped; at the end the home screen follows, and it stays so. */
+    @Test
+    fun skippingEveryStepLeadsHomeAndTheSetupDoesNotComeBack() {
+        open()
+        waitForTag("setup_acknowledge")
+        compose.onNodeWithTag("setup_acknowledge").performClick()
+        skipToHome()
+        assertTrue(SetupMarker(context).finished)
+
+        // Built anew, the activity stays on the home screen.
+        checkNotNull(scenario).recreate()
+        waitForTag("home_setup_camera")
+
+        // And a new start of the app does not open the setup again.
+        checkNotNull(scenario).close()
+        open()
+        waitForTag("home_setup_camera")
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag("setup").fetchSemanticsNodes().isEmpty())
+    }
+
+    /** The step the user is on survives the activity being built anew. */
+    @Test
+    fun thePositionSurvivesARecreate() {
+        open()
+        waitForTag("setup_acknowledge")
+        compose.onNodeWithTag("setup_acknowledge").performClick()
+        compose.onNodeWithTag("setup_next").performClick()
+        waitForText(context.getString(R.string.setup_step_count, 3, stepCount()))
+
+        checkNotNull(scenario).recreate()
+        waitForText(context.getString(R.string.setup_step_count, 3, stepCount()))
+    }
+
+    /** O8 with the real camera screen: a camera is set up, and the next step tests it. */
+    @Test
+    fun theConnectionTestStepSucceedsWithTheTestCamera() {
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
+        open()
+        waitForTag("setup_acknowledge")
+        compose.onNodeWithTag("setup_acknowledge").performClick()
+        // Android 17 asks for the local network first; the rule has allowed it.
+        if (Build.VERSION.SDK_INT >= ANDROID_17) {
+            waitForTag("setup_next")
+            compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_continue))
+            compose.onNodeWithTag("setup_next").performClick()
+        }
+        waitForTag("setup_open_camera")
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
+        compose.onNodeWithTag("setup_open_camera").performClick()
+
+        waitForTag("camera_name")
+        compose.onNodeWithTag("camera_name").performTextReplacement("Test camera")
+        compose.onNodeWithTag("camera_main_url").performTextReplacement(RtspUrl.redacted(cameraUrl))
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
+        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+
+        // Back in the setup, one step further.
+        waitForTag("setup_test")
+        compose.onNodeWithTag("setup_test").performClick()
+        waitForText(context.getString(R.string.camera_test_ok))
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(context.getString(R.string.action_continue)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_continue))
+
+        // Back goes to the camera step, which now names the camera.
+        compose.onNodeWithTag("setup_back").performClick()
+        waitForText(context.getString(R.string.setup_camera_stored, "Test camera"))
+    }
+
+    /** An install that already has a camera is not sent through the setup. */
+    @Test
+    fun anInstallWithACameraDoesNotSeeTheSetup() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag("setup").fetchSemanticsNodes().isEmpty())
+        assertFalse(SetupMarker(context).finished)
+    }
+
+    /** The setup and the safety note can be opened again from the settings. */
+    @Test
+    fun theSetupAndTheNoteCanBeOpenedFromTheSettings() {
+        SetupMarker(context).finished = true
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+
+        waitForTag("settings_safety_note")
+        compose.onNodeWithTag("settings_safety_note").performScrollTo().performClick()
+        waitForTag("safety_note")
+        compose.onNodeWithTag("settings_safety_note_close").performClick()
+
+        compose.onNodeWithTag("settings_show_setup").performScrollTo().performClick()
+        waitForTag("setup_acknowledge")
+        compose.onNodeWithTag("setup_acknowledge").performClick()
+        skipToHome()
+    }
+
+    /** The test alarm sounds through the alarm of the app and ends with the button. */
+    @Test
+    fun theTestAlarmStartsAndIsAcknowledged() {
+        SetupMarker(context).finished = true
+        open()
+        toTestAlarmFromTheSettings()
+        compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
+        waitForTag("setup_alarm_sounding")
+        // It is no alarm of the service: nothing elsewhere may take it for one.
+        assertFalse(MonitorMode.alarmSounding)
+        compose.onNodeWithTag("setup_alarm_acknowledge").performScrollTo().performClick()
+        waitForText(context.getString(R.string.setup_alarm_acknowledged))
+        assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_done))
+    }
+
+    /** The test alarm ends when the step is left, and says so in the log. */
+    @Test
+    fun theTestAlarmEndsWhenTheStepIsLeft() {
+        SetupMarker(context).finished = true
+        open()
+        toTestAlarmFromTheSettings()
+        DiagnosticLog.clear()
+        compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
+        waitForTag("setup_alarm_sounding")
+        compose.onNodeWithTag("setup_back").performClick()
+        compose.waitUntil(10_000) { "test alarm ended" in DiagnosticLog.text() }
+        assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
+    }
+
+    /** A test alarm stops when monitoring starts, and cannot be started while it runs. */
+    @Test
+    fun theTestAlarmGivesWayToMonitoring() {
+        storeCamera()
+        SetupMarker(context).finished = true
+        open()
+        toTestAlarmFromTheSettings()
+        DiagnosticLog.clear()
+        compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
+        waitForTag("setup_alarm_sounding")
+
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
+        compose.waitUntil(10_000) { MonitorMode.state != WatchdogState.OFF }
+        waitForTag("setup_alarm_locked")
+        assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
+        assertTrue("test alarm ended" in DiagnosticLog.text())
+        compose.onNodeWithTag("setup_alarm_start").performScrollTo().assertIsNotEnabled()
+    }
+
+    /** With "always at full volume" the test raises the alarm volume and puts it back afterwards. */
+    @Test
+    fun theTestAlarmPutsTheAlarmVolumeBack() {
+        SettingsStore(context).save(AppSettings(alarmVolume = AlarmVolume.ALWAYS_MAXIMUM))
+        val audio = context.getSystemService(AudioManager::class.java)
+        val before = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        val low = audio.getStreamMinVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, low, 0)
+        try {
+            assertEquals(low, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+            SetupMarker(context).finished = true
+            open()
+            toTestAlarmFromTheSettings()
+            compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
+            waitForTag("setup_alarm_sounding")
+            compose.waitUntil(10_000) { audio.getStreamVolume(AudioManager.STREAM_ALARM) == maximum }
+            compose.onNodeWithTag("setup_alarm_acknowledge").performScrollTo().performClick()
+            compose.waitUntil(10_000) { audio.getStreamVolume(AudioManager.STREAM_ALARM) == low }
+        } finally {
+            audio.setStreamVolume(AudioManager.STREAM_ALARM, before, 0)
+        }
+    }
+
+    /** A tap on the notification after a restart does not lead past the note of a first start. */
+    @Test
+    fun aRestartTapDoesNotPassTheSafetyNote() {
+        scenario = ActivityScenario.launch(RestartNotice.tapIntent(context))
+        waitForTag("safety_note")
+        Thread.sleep(SETTLE_MS)
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag("safety_note").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodesWithTag("home_title").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * A real alarm while the setup is open brings the home screen with its acknowledge button. The
+     * alarm is the state the service shows; the service itself is not needed for this.
+     */
+    @Test
+    fun aRealAlarmDuringTheSetupShowsHome() {
+        SetupMarker(context).finished = true
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_show_setup")
+        compose.onNodeWithTag("settings_show_setup").performScrollTo().performClick()
+        waitForTag("safety_note")
+
+        instrumentation.runOnMainSync { MonitorMode.alarmSounding = true }
+        waitForTag("home_acknowledge")
+        assertTrue(compose.onAllNodesWithTag("setup").fetchSemanticsNodes().isEmpty())
+    }
+
+    private fun toTestAlarmFromTheSettings() {
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_show_setup")
+        compose.onNodeWithTag("settings_show_setup").performScrollTo().performClick()
+        waitForTag("setup_acknowledge")
+        compose.onNodeWithTag("setup_acknowledge").performClick()
+        repeat(MAX_STEPS) {
+            if (compose.onAllNodesWithTag("setup_alarm_start").fetchSemanticsNodes().isEmpty()) {
+                compose.onNodeWithTag("setup_next").performClick()
+                compose.waitForIdle()
+            }
+        }
+        waitForTag("setup_alarm_start")
+        // Until the test alarm was started once, the last button skips.
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
+    }
+
+    private fun skipToHome() {
+        repeat(MAX_STEPS) {
+            if (compose.onAllNodesWithTag("setup_next").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithTag("setup_next").performClick()
+                compose.waitForIdle()
+            }
+        }
+        waitForTag("home_title")
+        assertTrue(compose.onAllNodesWithTag("setup").fetchSemanticsNodes().isEmpty())
+    }
+
+    /** Safety note, camera, notifications, battery, test alarm, and the local network from Android 17. */
+    private fun stepCount(): Int = if (Build.VERSION.SDK_INT >= ANDROID_17) 6 else 5
+
+    private fun open() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+    }
+
+    private fun storeCamera() {
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
+        val store = CameraStore(context)
+        val camera = Camera(
+            id = store.newId(),
+            settings = CameraSettings(name = "Test camera", mainUrl = RtspUrl.redacted(cameraUrl)),
+            credentials = Credentials(user, password),
+        )
+        store.save(camera)
+        store.selectedId = camera.id
+    }
+
+    private fun clearCameras() {
+        context.getSharedPreferences("cameras", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    private fun waitForText(text: String) {
+        compose.waitUntil(30_000) {
+            runCatching {
+                compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false)
+        }
+    }
+
+    private fun waitForTag(tag: String) {
+        // While a system window covers the app for a moment there is no screen to look at.
+        compose.waitUntil(10_000) {
+            runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
+    }
+
+    private companion object {
+        const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        const val ANDROID_17 = 37
+        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+        const val MAX_STEPS = 8
+        const val SETTLE_MS = 2_000L
+        val READY = DeviceState(
+            mediaVolumePercent = 80,
+            alarmVolumePercent = 70,
+            bluetoothOutput = false,
+            batteryOptimized = false,
+            batteryPercent = 90,
+            charging = true,
+            localNetworkAllowed = true,
+            notificationsAllowed = true,
+        )
+    }
+}
