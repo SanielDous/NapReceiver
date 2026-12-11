@@ -27,6 +27,7 @@ class AlarmPlayer(private val context: Context) {
     private val handler = Handler(Looper.getMainLooper())
     private var rampStartedAtMs = 0L
     private var rampOverSeconds: Int? = null
+    private var ramping = false
 
     /** The alarm volume of the phone before this alarm raised it; null if it did not. */
     private var volumeBefore: Int? = null
@@ -56,11 +57,13 @@ class AlarmPlayer(private val context: Context) {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             tone.isLooping = true
-            // Section 14.3: the alarm grows to its full volume. It is audible from the start.
-            tone.volume = AlarmRamp.volumeAt(0, rampSeconds)
+            // Section 14.3: the alarm grows to its full volume. A phone that does not let the
+            // volume of the tone be set plays it at full volume, as it would without the ramp.
+            ramping = rampSeconds != null && runCatching { tone.volume = AlarmRamp.volumeAt(0, rampSeconds) }.isSuccess
             tone.play()
         }.isSuccess
-        if (playing && rampSeconds != null) {
+        if (playing) ringtone = tone
+        if (playing && ramping) {
             rampStartedAtMs = SystemClock.elapsedRealtime()
             rampOverSeconds = rampSeconds
             handler.postDelayed(ramp, RAMP_STEP_MS)
@@ -73,7 +76,6 @@ class AlarmPlayer(private val context: Context) {
             )
         }
         if (!audible) DiagnosticLog.add("Alarm", "alarm sound not audible (playing=$playing), vibrating instead")
-        if (playing) ringtone = tone
         return playing
     }
 
@@ -103,7 +105,12 @@ class AlarmPlayer(private val context: Context) {
         override fun run() {
             val tone = ringtone ?: return
             val volume = AlarmRamp.volumeAt(SystemClock.elapsedRealtime() - rampStartedAtMs, rampOverSeconds)
-            runCatching { tone.volume = volume }
+            if (runCatching { tone.volume = volume }.isFailure) {
+                // Never stay quiet: one try for the full volume, then the ramp ends.
+                DiagnosticLog.add("Alarm", "volume of the alarm sound could not be changed")
+                runCatching { tone.volume = 1f }
+                return
+            }
             if (volume < 1f) handler.postDelayed(this, RAMP_STEP_MS)
         }
     }
@@ -116,9 +123,9 @@ class AlarmPlayer(private val context: Context) {
         val before = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
         val maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
         if (before >= maximum) return
-        // Some phones do not let an app change a volume while "do not disturb" is on.
-        val raised = runCatching { audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maximum, 0) }.isSuccess
-        if (raised) {
+        runCatching { audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maximum, 0) }
+        // A phone may ignore the request, for example with a fixed volume or in "do not disturb".
+        if (audioManager.getStreamVolume(AudioManager.STREAM_ALARM) > before) {
             volumeBefore = before
         } else {
             DiagnosticLog.add("Alarm", "alarm volume could not be raised")
@@ -136,12 +143,13 @@ class AlarmPlayer(private val context: Context) {
 
     fun stop() {
         handler.removeCallbacks(ramp)
-        restoreAlarmVolume()
         runCatching { warningTone?.stop() }
         warningTone = null
         vibrator.cancel()
         ringtone?.stop()
         ringtone = null
+        // After the tone: putting the volume back must not be heard as a drop.
+        restoreAlarmVolume()
     }
 
     private companion object {

@@ -509,7 +509,7 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 |---|---|---|
 | Schonfrist bis zum Alarm | 30 s | 10 bis 120 s |
 | Alarmton | Standard-Alarmton des Systems | Auswahl aus Systemtönen |
-| Alarmlautstärke | Alarmlautstärke des Systems | System oder immer maximal |
+| Alarmlautstärke | Alarmlautstärke des Systems | System oder immer maximal. „Immer maximal“ stellt die Alarmlautstärke des Handys für die Dauer des Alarms aufs Maximum und danach zurück, außer der Nutzer hat sie währenddessen verändert. |
 | Vibration beim Alarm | An | An, Aus |
 | Rauschsperre | Aus | Aus, oder Schwelle von −60 bis −20 dBFS |
 | Verstärkung | 0 dB | 0 bis +20 dB |
@@ -523,7 +523,7 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 |---|---|---|
 | Erkennungszeit ohne Audiodaten | 5 s | 3 bis 15 s |
 | Alarmton verstummt bei Wiederverbindung | An | An, Aus (dann nur durch Bestätigen) |
-| Alarmton schwillt an | Über 5 s | Aus, 5 bis 30 s |
+| Alarmton schwillt an | Über 5 s | Aus, 5 bis 30 s. Der Ton beginnt bei 30 % seiner Lautstärke; die Vibration beginnt sofort. |
 | Wiederholung nach Bestätigen | 5 min | 1 bis 30 min |
 | Längste Wartezeit zwischen Verbindungsversuchen | 10 s | 5 bis 60 s |
 | Im Hintergrund nur Audio anfordern | Aus | An, Aus. Steht bei der Kamera. Lässt sich erst einschalten, wenn ein kurzer Test mit den eingetragenen Adressen gezeigt hat, dass die Kamera bei reiner Audio-Anforderung wirklich Ton sendet (F10b). |
