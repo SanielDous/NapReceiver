@@ -12,7 +12,6 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.TrafficStats
-import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -56,7 +55,9 @@ import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.start.BatteryWatch
 import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.device.BatteryReader
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
 import io.github.sanieldous.napreceiver.core.watchdog.Watchdog
@@ -217,6 +218,57 @@ class MonitorService : MediaSessionService() {
         player.volume = if (mute) 0f else 1f
     }
 
+    private var batteryWatch = BatteryWatch(null, 0)
+    private var batteryTicks = 0
+
+    /** Short form of a battery warning for the ongoing notification, empty if there is none. */
+    private var batteryShort = ""
+
+    /**
+     * F28: a warning with sound when the phone's own battery runs low off the charger. A phone
+     * that switches off cannot raise an alarm, so this has to come while there is time to plug in.
+     * The service plays the tone itself on the alarm stream; the notification is silent.
+     */
+    private fun checkBattery() {
+        if (!monitoring || ++batteryTicks < BATTERY_CHECK_SECONDS) return
+        batteryTicks = 0
+        val battery = BatteryReader.read(this)
+        val notifications = getSystemService(NotificationManager::class.java)
+        if (battery.onCharger && batteryShort.isNotEmpty()) {
+            // On the charger the warning has done its job.
+            DiagnosticLog.add(LOG_TAG, "battery warning ended, on the charger")
+            notifications.cancel(NOTIFICATION_BATTERY)
+            MonitorMode.batteryText = ""
+            batteryShort = ""
+            showState(watchdog.snapshot, MonitorMode.watchdogText)
+        }
+        val warning = batteryWatch.update(battery.percent, battery.onCharger, clock()) ?: return
+        val percent = battery.percent ?: 0
+        val text = getString(
+            if (warning == BatteryWatch.Warning.NEARLY_EMPTY) R.string.notice_battery_empty else R.string.notice_battery_low,
+            percent,
+        )
+        DiagnosticLog.add(LOG_TAG, "battery warning $warning at $percent %")
+        MonitorMode.batteryText = text
+        batteryShort = getString(R.string.notification_battery, percent)
+        alarmPlayer.warn()
+        notifications.notify(
+            NOTIFICATION_BATTERY,
+            Notification.Builder(this, CHANNEL_WARNING)
+                .setSmallIcon(R.drawable.ic_stat_monitor)
+                .setContentTitle(getString(R.string.notice_battery_title))
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setContentIntent(openApp())
+                .setCategory(Notification.CATEGORY_STATUS)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .build(),
+        )
+        showState(watchdog.snapshot, MonitorMode.watchdogText)
+    }
+
     /** Loudest level since the notification last showed one. */
     private var levelPeakDbfs = AudioLevel.SILENCE_DBFS
     private var levelTicks = 0
@@ -318,6 +370,7 @@ class MonitorService : MediaSessionService() {
             feed(WatchdogEvent.Tick)
             countVideoFrames()
             updateSilenceHint()
+            checkBattery()
             reconnectIfStuck()
             if (monitoring) handler.postDelayed(this, TICK_MS)
         }
@@ -537,13 +590,13 @@ class MonitorService : MediaSessionService() {
         // F11: muted is said in words, and the level only stands while sound really arrives.
         val muted = if (monitoring && isMuted()) getString(R.string.notification_muted) else ""
         val level = if (snapshot.state == WatchdogState.CONNECTED) levelShown else ""
-        val details = listOf(muted, hint, level).filter { it.isNotEmpty() }
+        val details = listOf(batteryShort, muted, hint, level).filter { it.isNotEmpty() }
         // The card shows icons only, so a question it asks stands in words below the title.
         val subtitle = when (cardQuestion) {
             CardQuestion.MUTE -> getString(R.string.card_confirm_mute)
             CardQuestion.STOP -> getString(R.string.card_confirm_stop)
             CardQuestion.NONE ->
-                (if (cause.isEmpty()) details else listOf(cause, muted).filter { it.isNotEmpty() })
+                (if (cause.isEmpty()) details else listOf(cause, batteryShort, muted).filter { it.isNotEmpty() })
                     .joinToString(" · ").ifEmpty { getString(R.string.app_name) }
         }
         sessionPlayer.show(title, subtitle)
@@ -644,8 +697,7 @@ class MonitorService : MediaSessionService() {
         }
     }
 
-    private fun batteryPercent(): Int =
-        getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+    private fun batteryPercent(): Int = BatteryReader.read(this).percent ?: -1
 
     override fun onCreate() {
         super.onCreate()
@@ -789,6 +841,14 @@ class MonitorService : MediaSessionService() {
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply { setSound(null, null) },
         )
+        notifications.createNotificationChannel(
+            // F28: the service plays the warning tone itself on the alarm stream.
+            NotificationChannel(
+                CHANNEL_WARNING,
+                getString(R.string.channel_warning),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply { setSound(null, null) },
+        )
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -828,6 +888,11 @@ class MonitorService : MediaSessionService() {
         levelPeakDbfs = AudioLevel.SILENCE_DBFS
         levelTicks = 0
         levelShown = ""
+        batteryWatch = BatteryWatch(settings.lowBatteryPercent, settings.alarmRepeatMinutes * 60_000L)
+        batteryShort = ""
+        MonitorMode.batteryText = ""
+        // The first look comes right after the start, the next ones at the usual pace.
+        batteryTicks = BATTERY_CHECK_SECONDS - BATTERY_FIRST_CHECK_SECONDS
         cardQuestion = CardQuestion.NONE
         cardLockedUntilMs = 0
         updateButtons()
@@ -905,6 +970,9 @@ class MonitorService : MediaSessionService() {
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BATTERY)
+        MonitorMode.batteryText = ""
+        batteryShort = ""
         MonitorMode.alarmSounding = false
         MonitorMode.causeText = ""
         MonitorMode.silenceText = ""
@@ -1123,6 +1191,10 @@ class MonitorService : MediaSessionService() {
         private const val LEVEL_EMPTY = "\u25AF"
         private const val CHANNEL_MONITORING = "monitoring"
         private const val CHANNEL_ALARM = "alarm"
+        private const val CHANNEL_WARNING = "warning"
+        private const val NOTIFICATION_BATTERY = 4
+        private const val BATTERY_CHECK_SECONDS = 30
+        private const val BATTERY_FIRST_CHECK_SECONDS = 5
         private const val NOTIFICATION_ID = 1
         private const val NOTIFICATION_ALARM = 2
         private const val NOTIFICATION_START_FAILURE = 3

@@ -118,6 +118,15 @@ fun HomeScreen(
             // F29a: a quiet hint in the normal text colour, not a warning.
             if (ui.silenceHint.isNotEmpty()) Text(ui.silenceHint)
 
+            // F28: stays until the phone is on the charger or monitoring ends.
+            if (ui.batteryWarning.isNotEmpty()) {
+                Text(
+                    text = ui.batteryWarning,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("home_battery_warning"),
+                )
+            }
+
             if (ui.notice.isNotEmpty()) {
                 Text(
                     text = ui.notice,

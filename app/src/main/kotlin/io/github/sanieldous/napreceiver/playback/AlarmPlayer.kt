@@ -19,6 +19,7 @@ import android.os.VibratorManager
 class AlarmPlayer(private val context: Context) {
 
     private var ringtone: Ringtone? = null
+    private var warningTone: Ringtone? = null
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val vibrator = context.getSystemService(VibratorManager::class.java).defaultVibrator
 
@@ -58,7 +59,30 @@ class AlarmPlayer(private val context: Context) {
         return playing
     }
 
+    /**
+     * F28: one short tone for a warning that is no alarm. It plays on the alarm stream, the one
+     * volume the checks before a start look at and that "do not disturb" lets through by default.
+     * It does not loop and does not vibrate. While the alarm itself sounds it stays silent.
+     */
+    fun warn() {
+        if (isActive) return
+        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
+        runCatching {
+            warningTone?.stop()
+            warningTone = RingtoneManager.getRingtone(context, uri)?.apply {
+                audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                isLooping = false
+                play()
+            }
+        }
+    }
+
     fun stop() {
+        runCatching { warningTone?.stop() }
+        warningTone = null
         vibrator.cancel()
         ringtone?.stop()
         ringtone = null

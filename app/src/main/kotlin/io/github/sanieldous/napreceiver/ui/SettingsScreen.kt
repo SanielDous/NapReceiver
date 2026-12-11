@@ -93,6 +93,32 @@ fun SettingsScreen(
                 onChange = { onChange { current -> current.copy(alarmVibration = it) } },
             )
 
+            val batterySpec = SettingsSpec.lowBatteryPercent
+            SwitchSetting(
+                tag = "settings_battery_warning",
+                title = R.string.setting_battery_warning_title,
+                description = R.string.setting_battery_warning_text,
+                checked = settings.lowBatteryPercent != null,
+                default = batterySpec.default != null,
+                warning = R.string.setting_battery_warning_off.takeIf { settings.lowBatteryPercent == null },
+                onChange = { on -> onChange { current -> current.copy(lowBatteryPercent = if (on) batterySpec.default else null) } },
+            )
+            settings.lowBatteryPercent?.let { percent ->
+                NumberSetting(
+                    tag = "settings_battery_warning_percent",
+                    title = R.string.setting_battery_warning_percent_title,
+                    description = null,
+                    unit = R.string.unit_percent,
+                    value = percent,
+                    default = batterySpec.default ?: batterySpec.min,
+                    min = batterySpec.min,
+                    max = batterySpec.max,
+                    warning = R.string.setting_battery_warning_lowered
+                        .takeIf { percent < (batterySpec.default ?: batterySpec.min) },
+                    onChange = { onChange { current -> current.copy(lowBatteryPercent = it) } },
+                )
+            }
+
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -126,6 +152,39 @@ fun SettingsScreen(
                     checked = settings.keepScreenOnWithVideo,
                     default = default.keepScreenOnWithVideo,
                     onChange = { onChange { current -> current.copy(keepScreenOnWithVideo = it) } },
+                )
+                val volumeSpec = SettingsSpec.lowMediaVolumePercent
+                SwitchSetting(
+                    tag = "settings_volume_warning",
+                    title = R.string.setting_volume_warning_title,
+                    description = R.string.setting_volume_warning_text,
+                    checked = settings.lowMediaVolumePercent != null,
+                    default = volumeSpec.default != null,
+                    warning = R.string.setting_volume_warning_off.takeIf { settings.lowMediaVolumePercent == null },
+                    onChange = { on -> onChange { current -> current.copy(lowMediaVolumePercent = if (on) volumeSpec.default else null) } },
+                )
+                settings.lowMediaVolumePercent?.let { percent ->
+                    NumberSetting(
+                        tag = "settings_volume_warning_percent",
+                        title = R.string.setting_volume_warning_percent_title,
+                        description = null,
+                        unit = R.string.unit_percent,
+                        value = percent,
+                        default = volumeSpec.default ?: volumeSpec.min,
+                        min = volumeSpec.min,
+                        max = volumeSpec.max,
+                        warning = null,
+                        onChange = { onChange { current -> current.copy(lowMediaVolumePercent = it) } },
+                    )
+                }
+                SwitchSetting(
+                    tag = "settings_bluetooth_warning",
+                    title = R.string.setting_bluetooth_warning_title,
+                    description = R.string.setting_bluetooth_warning_text,
+                    checked = settings.warnOnBluetoothOutput,
+                    default = default.warnOnBluetoothOutput,
+                    warning = R.string.setting_bluetooth_warning_off.takeIf { !settings.warnOnBluetoothOutput },
+                    onChange = { onChange { current -> current.copy(warnOnBluetoothOutput = it) } },
                 )
                 SwitchSetting(
                     tag = "settings_level_in_notification",
