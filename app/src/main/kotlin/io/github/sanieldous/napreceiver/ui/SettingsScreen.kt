@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -522,7 +524,7 @@ private fun AlarmSoundSetting(soundUri: String?, onChange: (String?) -> Unit) {
 /** F33a: three choices, each with what it means in words. */
 @Composable
 private fun NoiseVibrationSetting(value: NoiseVibration, default: NoiseVibration, onChange: (NoiseVibration) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.selectableGroup()) {
         Text(stringResource(R.string.setting_noise_vibration_title), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.setting_noise_vibration_text), style = MaterialTheme.typography.bodySmall)
         NoiseVibration.entries.forEach { choice ->
@@ -530,6 +532,7 @@ private fun NoiseVibrationSetting(value: NoiseVibration, default: NoiseVibration
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .selectable(selected = value == choice, role = Role.RadioButton, onClick = { onChange(choice) })
                     .testTag("settings_noise_vibration_" + choice.name.lowercase()),
             ) {
@@ -545,7 +548,7 @@ private fun NoiseVibrationSetting(value: NoiseVibration, default: NoiseVibration
             )
         }
         DefaultLine(
-            text = stringResource(noiseVibrationLabel(default)),
+            text = stringResource(R.string.setting_noise_vibration_default),
             isDefault = value == default,
             onReset = { onChange(default) },
         )

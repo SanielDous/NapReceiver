@@ -37,31 +37,45 @@ public object NoiseReport {
 }
 
 /**
- * F33a: while the sound of the monitor cannot be heard well, a noise from the camera is reported
- * by a vibration. Not thread-safe; the caller passes a monotonic time.
+ * F33a: a noise from the camera is reported by a vibration. A noise that lasts, such as a fan or
+ * a white-noise machine, must not make the phone buzz all night: after [burst] vibrations in a
+ * row the gap grows to [longGapMs], until the room has been quiet for [quietMs]. Not thread-safe;
+ * the caller passes a monotonic time.
  *
  * @param thresholdDbfs a level from this on counts as a noise
- * @param gapMs the shortest time between two vibrations, so that crying does not buzz without end
+ * @param gapMs the shortest time between two vibrations
  */
 public class NoiseAlert(
     private val thresholdDbfs: Double = DEFAULT_THRESHOLD_DBFS,
     private val gapMs: Long = 4_000,
+    private val burst: Int = 3,
+    private val longGapMs: Long = 60_000,
+    private val quietMs: Long = 10_000,
 ) {
     private var lastAtMs: Long? = null
+    private var lastNoiseAtMs: Long? = null
+    private var inARow = 0
 
     /**
      * [loudestDbfs] is the loudest level since the last call. Returns true if the phone should
-     * vibrate now. While [active] is false nothing is reported and the gap starts afresh.
+     * vibrate now. While [active] is false nothing is reported and everything starts afresh.
      */
     public fun update(nowMs: Long, active: Boolean, loudestDbfs: Double): Boolean {
         if (!active) {
             lastAtMs = null
+            lastNoiseAtMs = null
+            inARow = 0
             return false
         }
         if (loudestDbfs.isNaN() || loudestDbfs < thresholdDbfs) return false
+        val lastNoise = lastNoiseAtMs
+        if (lastNoise != null && nowMs - lastNoise >= quietMs) inARow = 0
+        lastNoiseAtMs = nowMs
         val last = lastAtMs
-        if (last != null && nowMs - last < gapMs) return false
+        val gap = if (inARow >= burst) longGapMs else gapMs
+        if (last != null && nowMs - last < gap) return false
         lastAtMs = nowMs
+        inARow++
         return true
     }
 

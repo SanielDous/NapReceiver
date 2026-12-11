@@ -286,6 +286,9 @@ class MonitorService : MediaSessionService() {
         val volume = MonitorVolume.of(mutedByUser, held, settings.callBehavior)
         player.volume = volume
         MonitorMode.volume = volume
+        // F33a: said wherever the app says that the sound is off.
+        MonitorMode.noiseText =
+            getString(if (settings.noiseVibration != NoiseVibration.NEVER) R.string.home_call_noise_on else R.string.home_call_noise_off)
         MonitorMode.callText = if (!inCall || mutedByUser) {
             ""
         } else {
@@ -305,7 +308,8 @@ class MonitorService : MediaSessionService() {
      * the monitor is not heard: during a call, while muted, or with the media volume at zero.
      */
     private fun reportNoise(loudestDbfs: Double?) {
-        val volumeZero = getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+        val audio = getSystemService(AudioManager::class.java)
+        val volumeZero = audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC)
         // A call counts also after the user asked for the sound: Android may keep it silent.
         val active = monitoring && NoiseReport.wanted(settings.noiseVibration, inCall, mutedByUser, volumeZero) &&
             watchdog.snapshot.state == WatchdogState.CONNECTED && !MonitorMode.alarm && !MonitorMode.alarmSounding
