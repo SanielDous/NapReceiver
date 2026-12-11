@@ -3,8 +3,11 @@ package io.github.sanieldous.napreceiver
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,8 +24,10 @@ import io.github.sanieldous.napreceiver.core.gate.MonitoringGate
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.ui.AppScreen
@@ -40,8 +45,20 @@ class MainActivity : ComponentActivity() {
     /** M9: the one place that decides whether monitoring may start. */
     private val gate: MonitoringGate = AlwaysAllowedGate
 
+    /** The permission a start check asked for, until Android answers. */
+    private var askedPermission: String? = null
+
     private val permissionRequest =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            val asked = askedPermission
+            askedPermission = null
+            // Android no longer asks after two refusals. Then only its settings can help.
+            if (asked != null && result[asked] == false && !shouldShowRequestPermissionRationale(asked)) {
+                openAppSettings()
+            }
+        }
+
+    private val deviceChecks by lazy { DeviceChecks(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,6 +69,8 @@ class MainActivity : ComponentActivity() {
                 controller = controller,
                 cameras = cameras,
                 settingsStore = SettingsStore(this),
+                deviceState = deviceChecks::state,
+                onFixStartProblem = ::fixStartProblem,
                 onStart = ::startMonitoring,
                 onStop = { startService(MonitorService.stopIntent(this)) },
                 onVideoWanted = { wanted ->
@@ -82,6 +101,35 @@ class MainActivity : ComponentActivity() {
         controllerFuture = null
         controller = null
         super.onDestroy()
+    }
+
+    /** F27, F29, N5a: opens the way out of a problem that the checks before a start found. */
+    private fun fixStartProblem(problem: StartProblem) {
+        when (problem) {
+            StartProblem.LOCAL_NETWORK_DENIED -> askFor(PERMISSION_LOCAL_NETWORK)
+            StartProblem.NOTIFICATIONS_DENIED -> askFor(Manifest.permission.POST_NOTIFICATIONS)
+            StartProblem.MEDIA_VOLUME_LOW ->
+                SettingsStore(this).load().lowMediaVolumePercent?.let(deviceChecks::raiseMediaVolumeTo)
+            // G4: the list of Android, without the permission that asks directly.
+            StartProblem.BATTERY_OPTIMIZED ->
+                open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW -> Unit
+        }
+    }
+
+    private fun askFor(permission: String) {
+        askedPermission = permission
+        permissionRequest.launch(arrayOf(permission))
+    }
+
+    private fun openAppSettings() {
+        open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
+    private fun open(intent: Intent) {
+        // Not every phone has every settings page.
+        runCatching { startActivity(intent) }
+            .onFailure { runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) } }
     }
 
     private fun startMonitoring(camera: Camera) {

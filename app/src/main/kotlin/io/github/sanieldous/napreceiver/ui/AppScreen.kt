@@ -20,11 +20,15 @@ import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.core.start.StartChecks
+import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.playback.ConnectionTester
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -46,6 +50,8 @@ fun AppScreen(
     controller: Player?,
     cameras: CameraStore,
     settingsStore: SettingsStore,
+    deviceState: () -> DeviceState,
+    onFixStartProblem: (StartProblem) -> Unit,
     onStart: (Camera) -> Unit,
     onStop: () -> Unit,
     onVideoWanted: (Boolean) -> Unit,
@@ -58,6 +64,14 @@ fun AppScreen(
     var busy by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf<AppSettings?>(null) }
     val ui = rememberMonitorUi()
+    // F27 to F29, N5a: the camera whose start is waiting for an answer to the checks.
+    var pendingStart by remember { mutableStateOf<Camera?>(null) }
+
+    fun startProblems(): List<StartProblem> = StartChecks.problems(deviceState(), settings ?: AppSettings())
+
+    fun startChecked(camera: Camera) {
+        if (startProblems().isEmpty()) onStart(camera) else pendingStart = camera
+    }
     val tester = remember { ConnectionTester(context) }
     val defaultName = stringResource(R.string.default_camera_name)
 
@@ -133,6 +147,26 @@ fun AppScreen(
     BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
 
     NapTheme {
+        pendingStart?.let { camera ->
+            var problems by remember { mutableStateOf(startProblems()) }
+            // The way out of a problem leads through Android; coming back, the list is current again.
+            LaunchedEffect(camera) {
+                while (true) {
+                    delay(START_CHECK_REFRESH_MS)
+                    problems = startProblems()
+                }
+            }
+            StartCheckDialog(
+                problems = problems,
+                onFix = onFixStartProblem,
+                onStart = {
+                    pendingStart = null
+                    // Checked again at the last moment: what blocks must never be started over.
+                    if (startProblems().none { it.blocking }) onStart(camera)
+                },
+                onCancel = { pendingStart = null },
+            )
+        }
         when (screen) {
             Screen.HOME -> HomeScreen(
                 controller = controller,
@@ -141,7 +175,7 @@ fun AppScreen(
                 credentialsLost = stored.credentialsLost,
                 ui = ui,
                 keepScreenOn = settings?.keepScreenOnWithVideo ?: true,
-                onStart = onStart,
+                onStart = ::startChecked,
                 onStop = onStop,
                 onAcknowledge = { context.startService(MonitorService.acknowledgeIntent(context)) },
                 onDismissNotice = { MonitorMode.notice = "" },
@@ -214,3 +248,5 @@ fun AppScreen(
         }
     }
 }
+
+private const val START_CHECK_REFRESH_MS = 500L
