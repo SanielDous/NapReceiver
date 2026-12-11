@@ -302,11 +302,11 @@ fun CameraScreen(
                         testResults = emptyList()
                         scope.launch {
                             try {
-                                val results = mutableListOf(R.string.camera_test_main to test(onTest, candidate.mainStreamUrl))
+                                val results = mutableListOf(R.string.camera_test_main to connectionTest(onTest, candidate.mainStreamUrl))
                                 val background = candidate.backgroundStreamUrl
                                 if (background.isNotEmpty() && background != candidate.mainStreamUrl) {
                                     // One after the other: many cameras allow few connections.
-                                    results += R.string.camera_test_background to test(onTest, background)
+                                    results += R.string.camera_test_background to connectionTest(onTest, background)
                                 }
                                 // What was typed during the test was not tested.
                                 if (sameStreams(edited().normalized(), candidate)) testResults = results
@@ -344,7 +344,7 @@ fun CameraScreen(
                                 scope.launch {
                                     try {
                                         val url = candidate.backgroundStreamUrl.ifEmpty { candidate.mainStreamUrl }
-                                        val result = test(onTestAudioOnly, url)
+                                        val result = connectionTest(onTestAudioOnly, url)
                                         // What was typed during the test was not tested.
                                         if (sameStreams(edited().normalized(), candidate)) {
                                             audioOnly = result is ConnectionTestResult.Reachable && result.hasAudio
@@ -429,7 +429,8 @@ fun CameraScreen(
     }
 }
 
-private suspend fun test(onTest: suspend (String) -> ConnectionTestResult, url: String): ConnectionTestResult =
+/** Runs a connection test; a test that breaks down is a stream that cannot be read. */
+internal suspend fun connectionTest(onTest: suspend (String) -> ConnectionTestResult, url: String): ConnectionTestResult =
     try {
         onTest(url)
     } catch (cancelled: CancellationException) {
@@ -474,7 +475,7 @@ private fun failureText(reason: ConnectionFailure): Int = when (reason) {
 
 /** F3: whether the connection works and which tracks and formats the stream offers. */
 @Composable
-private fun TestResult(label: Int, result: ConnectionTestResult, onAllowLocalNetwork: () -> Unit) {
+internal fun TestResult(label: Int, result: ConnectionTestResult, onAllowLocalNetwork: () -> Unit) {
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.testTag("camera_test_result"),
