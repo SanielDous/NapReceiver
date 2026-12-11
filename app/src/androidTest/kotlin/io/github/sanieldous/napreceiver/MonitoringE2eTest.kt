@@ -134,7 +134,8 @@ class MonitoringE2eTest {
 
             waitUntil("the camera is found at its new address", 60_000) { MonitorMode.state == WatchdogState.CONNECTED }
             assertEquals(1, asked.get())
-            assertTrue(DiagnosticLog.text(), "camera found again at a new address" in DiagnosticLog.text())
+            // The service confirms the move right after it has published the state.
+            waitUntil("the move is confirmed", 5_000) { "camera found again at a new address" in DiagnosticLog.text() }
             assertTrue("the notice names both addresses: ${MonitorMode.notice}", "127.0.0.1" in MonitorMode.notice && "10.0.2.2" in MonitorMode.notice)
             assertFalse(MonitorMode.alarm)
             val meter = checkNotNull(MonitorMode.levelMeter)
