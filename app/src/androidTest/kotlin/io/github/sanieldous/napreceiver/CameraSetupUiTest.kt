@@ -3,7 +3,9 @@ package io.github.sanieldous.napreceiver
 import android.Manifest
 import android.content.Context
 import android.os.Build
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -14,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
@@ -223,6 +227,30 @@ class CameraSetupUiTest {
         } finally {
             instrumentation.runOnMainSync { MonitorMode.set(true) }
         }
+    }
+
+    /** F6: two fingers zoom into the picture, and one tap brings the whole picture back. */
+    @Test
+    fun thePictureZoomsAndResets() {
+        waitForTag("video")
+        assertTrue(compose.onAllNodesWithTag("video_zoom_reset").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("video").performTouchInput {
+            pinch(
+                start0 = center - Offset(40f, 0f),
+                end0 = center - Offset(200f, 0f),
+                start1 = center + Offset(40f, 0f),
+                end1 = center + Offset(200f, 0f),
+            )
+        }
+        waitForTag("video_zoom_reset")
+        compose.onNodeWithTag("video_zoom_reset").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("video_zoom_reset").fetchSemanticsNodes().isEmpty() }
+
+        // F8: with one hand, a double tap zooms in and the next one shows the whole picture.
+        compose.onNodeWithTag("video").performTouchInput { doubleClick() }
+        waitForTag("video_zoom_reset")
+        compose.onNodeWithTag("video").performTouchInput { doubleClick() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("video_zoom_reset").fetchSemanticsNodes().isEmpty() }
     }
 
     private fun waitForText(text: String) {

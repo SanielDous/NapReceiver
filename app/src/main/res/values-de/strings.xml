@@ -144,4 +144,5 @@
     <string name="action_confirm">Bestätigen</string>
     <string name="card_confirm_mute">Stumm schalten? Zum Bestätigen den Haken antippen</string>
     <string name="card_confirm_stop">Überwachung beenden? Zum Bestätigen den Haken antippen</string>
+    <string name="action_reset_zoom">Ganzes Bild</string>
 </resources>
