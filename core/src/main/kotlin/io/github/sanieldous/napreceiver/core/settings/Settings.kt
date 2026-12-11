@@ -49,6 +49,9 @@ public enum class OtherAudioBehavior { PLAY_ALONGSIDE, DUCK_OTHER_AUDIO, PAUSE_M
 
 public enum class CallBehavior { PAUSE_AND_RESUME, DUCK }
 
+/** F33a: when a noise from the camera makes the phone vibrate. */
+public enum class NoiseVibration { ALWAYS, WHEN_INAUDIBLE, NEVER }
+
 public enum class Theme { DARK, FOLLOW_SYSTEM }
 
 public enum class RtspTransport { TCP, UDP }
@@ -73,7 +76,7 @@ public data class AppSettings(
     val silenceHintMinutes: Int? = SettingsSpec.silenceHintMinutes.default,
     val warnOnBluetoothOutput: Boolean = true,
     val callBehavior: CallBehavior = CallBehavior.PAUSE_AND_RESUME,
-    val vibrateOnNoiseWhenInaudible: Boolean = true,
+    val noiseVibration: NoiseVibration = NoiseVibration.WHEN_INAUDIBLE,
     val keepScreenOnWithVideo: Boolean = true,
     val levelInNotification: Boolean = true,
     val startAfterBoot: Boolean = false,

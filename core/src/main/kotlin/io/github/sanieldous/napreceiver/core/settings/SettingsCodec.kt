@@ -29,7 +29,7 @@ public object SettingsCodec {
         put(SILENCE_HINT, settings.silenceHintMinutes.orOff())
         put(WARN_BLUETOOTH, settings.warnOnBluetoothOutput.toString())
         put(CALL_BEHAVIOR, settings.callBehavior.name)
-        put(VIBRATE_ON_NOISE, settings.vibrateOnNoiseWhenInaudible.toString())
+        put(NOISE_VIBRATION, settings.noiseVibration.name)
         put(KEEP_SCREEN_ON, settings.keepScreenOnWithVideo.toString())
         put(LEVEL_IN_NOTIFICATION, settings.levelInNotification.toString())
         put(START_AFTER_BOOT, settings.startAfterBoot.toString())
@@ -55,7 +55,11 @@ public object SettingsCodec {
             silenceHintMinutes = map.optionalInt(SILENCE_HINT, default.silenceHintMinutes),
             warnOnBluetoothOutput = map.boolean(WARN_BLUETOOTH, default.warnOnBluetoothOutput),
             callBehavior = map.enum(CALL_BEHAVIOR, default.callBehavior),
-            vibrateOnNoiseWhenInaudible = map.boolean(VIBRATE_ON_NOISE, default.vibrateOnNoiseWhenInaudible),
+            // Until the three choices came, this was a switch; "off" there still means never.
+            noiseVibration = map.enum(
+                NOISE_VIBRATION,
+                if (map.boolean(VIBRATE_ON_NOISE, true)) default.noiseVibration else NoiseVibration.NEVER,
+            ),
             keepScreenOnWithVideo = map.boolean(KEEP_SCREEN_ON, default.keepScreenOnWithVideo),
             levelInNotification = map.boolean(LEVEL_IN_NOTIFICATION, default.levelInNotification),
             startAfterBoot = map.boolean(START_AFTER_BOOT, default.startAfterBoot),
@@ -101,6 +105,7 @@ public object SettingsCodec {
     private const val WARN_BLUETOOTH = "warnOnBluetoothOutput"
     private const val CALL_BEHAVIOR = "callBehavior"
     private const val VIBRATE_ON_NOISE = "vibrateOnNoiseWhenInaudible"
+    private const val NOISE_VIBRATION = "noiseVibration"
     private const val KEEP_SCREEN_ON = "keepScreenOnWithVideo"
     private const val LEVEL_IN_NOTIFICATION = "levelInNotification"
     private const val START_AFTER_BOOT = "startAfterBoot"
