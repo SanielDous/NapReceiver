@@ -86,6 +86,16 @@ class SettingsFileTest {
     }
 
     @Test
+    fun `a camera whose address has an at sign behind the host is left out, not cut into another address`() {
+        val text = "napreceiver-settings 1\n[camera]\nname=A\nmainUrl=rtsp://192.0.2.10/a@b\n" +
+            "[camera]\nname=B\nmainUrl=rtsp://192.0.2.10/s\nbackgroundUrl=rtsp://admin:pa/ss@192.0.2.10/s\n" +
+            "[camera]\nname=C\nmainUrl=rtsp://192.0.2.10/a%40b\n"
+        val read = assertNotNull(SettingsFile.read(text)).cameras
+        assertEquals(listOf("C"), read.map { it.settings.name })
+        assertEquals("rtsp://192.0.2.10/a%40b", read.single().settings.mainUrl)
+    }
+
+    @Test
     fun `audio only in the background is never read from a file`() {
         val text = "napreceiver-settings 1\n[camera]\nname=A\nmainUrl=rtsp://192.0.2.10/a\naudioOnlyInBackground=true\n"
         assertFalse(assertNotNull(SettingsFile.read(text)).cameras.single().settings.audioOnlyInBackground)

@@ -82,8 +82,8 @@
     <string name="camera_background_hint">Optional. A smaller stream for the background saves data and battery. Empty: the address above is used.</string>
     <string name="camera_password_hint">Stored encrypted on this phone.</string>
     <string name="camera_problem_name">Please give the camera a name.</string>
-    <string name="camera_problem_main_url">The address must start with rtsp:// and name the camera.</string>
-    <string name="camera_problem_background_url">Leave this empty or enter an address that starts with rtsp://.</string>
+    <string name="camera_problem_main_url" formatted="false">The address must start with rtsp:// and name the camera. A password with /, ? or # goes into the password field, not into the address. Write an @ in the path as %40.</string>
+    <string name="camera_problem_background_url" formatted="false">Leave this empty or enter an address that starts with rtsp://. A password with /, ? or # goes into the password field, not into the address. Write an @ in the path as %40.</string>
     <string name="camera_locked_while_monitoring">Stop monitoring to change the camera.</string>
     <string name="camera_credentials_lost">User name and password of the camera can no longer be read. Please enter them again.</string>
     <string name="camera_save_failed">The camera could not be saved.</string>
@@ -134,6 +134,12 @@
     <string name="setting_ramp_text">The alarm starts quietly and reaches its full volume after the time below. Off: full volume at once.</string>
     <string name="setting_ramp_seconds_title">Full volume after</string>
     <string name="setting_ramp_warning">Longer than the default: the alarm takes longer to reach its full volume.</string>
+    <string name="setting_diagnostic_log_title">Detailed diagnostic log</string>
+    <string name="setting_diagnostic_log_text">The app always keeps a short log of what happened, such as connections, outages and alarms. It lives only in the memory of the phone and is gone when the app ends. On: the log also holds every message between the app and the camera and every measurement of the data rate; these extra lines reach back about an hour at most. Applies at once. The log stays on this phone until you share it yourself. The app removes passwords and user names where it recognises them. Read the text before you pass it on: addresses in your home network and the models of your phone and camera stay in it.</string>
+    <string name="action_share_log">Share log</string>
+    <string name="setting_diagnostic_log_subject">NapReceiver log</string>
+    <string name="setting_diagnostic_log_empty">The log is still empty.</string>
+    <string name="setting_diagnostic_log_not_shared">The log could not be handed over.</string>
     <string name="setting_alarm_sound_title">Alarm sound</string>
     <string name="setting_alarm_sound_default">The alarm sound set on the phone</string>
     <string name="setting_alarm_sound_own">A sound chosen here</string>

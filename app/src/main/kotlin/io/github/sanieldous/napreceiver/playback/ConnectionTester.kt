@@ -17,7 +17,6 @@ import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.StreamTrack
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
-import io.github.sanieldous.napreceiver.core.stream.LogRedaction
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -57,8 +56,12 @@ class ConnectionTester(private val context: Context) {
         if (localNetworkPermissionMissing()) {
             return ConnectionTestResult.Failed(ConnectionFailure.PERMISSION_MISSING)
         }
+        // F4 before anything is logged; then the player logs like the one of monitoring, the RTSP
+        // exchange only into the detailed log (section 14.3).
+        DiagnosticLog.protectCredentialsIn(url)
+        DiagnosticLog.captureMedia3()
         val player = ExoPlayer.Builder(context.applicationContext)
-            .setMediaSourceFactory(RtspMediaSource.Factory().setForceUseRtpTcp(true))
+            .setMediaSourceFactory(RtspMediaSource.Factory().setForceUseRtpTcp(true).setDebugLoggingEnabled(true))
             .build()
         return try {
             player.volume = 0f
@@ -162,7 +165,7 @@ class ConnectionTester(private val context: Context) {
             else -> ConnectionFailure.STREAM_UNREADABLE
         }
         // Error texts may quote the address, so credentials are removed before anything is kept (F4).
-        val detail = LogRedaction.redact(error.cause?.message ?: error.message.orEmpty()).take(MAX_DETAIL)
+        val detail = DiagnosticLog.redact(error.cause?.message ?: error.message.orEmpty()).take(MAX_DETAIL)
         return ConnectionTestResult.Failed(reason, "${error.errorCodeName}: $detail")
     }
 

@@ -101,6 +101,12 @@ fun AppScreen(
     LaunchedEffect(Unit) {
         settings = withContext(Dispatchers.IO) { settingsStore.load() }
     }
+    // Section 14.3, "Diagnose-Log": the detailed log follows the stored setting at once, however
+    // it changed (switch, reset, settings file), so that a connection test is covered as well.
+    val detailedLog = settings?.diagnosticLog
+    LaunchedEffect(detailedLog) {
+        if (detailedLog != null) DiagnosticLog.verbose = detailedLog
+    }
     // F38: the service may have stored a new address or the id of the camera. Read again then, and
     // when monitoring ends, so that the next start and the camera screen use what is stored.
     LaunchedEffect(ui.storedCameraVersion, ui.running) {
@@ -313,6 +319,7 @@ fun AppScreen(
                         onAllowLocalNetwork = { onFixStartProblem(StartProblem.LOCAL_NETWORK_DENIED) },
                         onSearch = cameraSearch::search,
                         onFindStreams = { host, port, announced, user, password ->
+                            DiagnosticLog.protect(user, password)
                             // F37: ONVIF first; a camera without it is asked for the usual paths.
                             val named = onvifClient.streams(host, announced, user, password)
                             if (named == StreamsResult.NoAnswer) templateProbe.streams(host, port, user, password) else named
@@ -333,8 +340,10 @@ fun AppScreen(
                     initialPassword = stored.camera?.credentials?.password.orEmpty(),
                     onStart = { url, backgroundUrl, user, password ->
                         // The debug screen starts without the checks before a start; the service still
-                    // refuses without access to the local network.
-                    // The debug screen edits the stored camera, like the camera screen does.
+                        // refuses without access to the local network.
+                        // The debug screen edits the stored camera, like the camera screen does. F4: it
+                        // starts from the stored form, so that credentials typed into an address are
+                        // taken out of it, and an address that hides a password is not played as is.
                         val previous = stored.camera
                         val before = previous?.settings ?: CameraSettings(defaultName, url)
                         val sameAddresses = previous != null &&
@@ -351,13 +360,15 @@ fun AppScreen(
                                     .takeIf { PickedAddress.hostOf(url) == PickedAddress.hostOf(before.mainUrl) },
                             ),
                             credentials = Credentials(user, password),
-                        )
+                        ).normalized()
                         // Start first: a failing keystore must not keep anyone from monitoring.
                         onStart(camera)
                         save(camera) { }
                     },
                     onStop = onStop,
                     onVideoWanted = onVideoWanted,
+                    detailedLog = detailedLog ?: false,
+                    onDetailedLog = { on -> change { it.copy(diagnosticLog = on) } },
                 )
             }
         }
