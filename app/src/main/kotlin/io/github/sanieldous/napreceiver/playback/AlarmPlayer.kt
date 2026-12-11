@@ -5,9 +5,13 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import io.github.sanieldous.napreceiver.core.alarm.AlarmRamp
 
 /**
  * F23, first part: alarm sound on the alarm stream of the device, independent of the media
@@ -20,6 +24,12 @@ class AlarmPlayer(private val context: Context) {
 
     private var ringtone: Ringtone? = null
     private var warningTone: Ringtone? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var rampStartedAtMs = 0L
+    private var rampOverSeconds: Int? = null
+
+    /** The alarm volume of the phone before this alarm raised it; null if it did not. */
+    private var volumeBefore: Int? = null
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val vibrator = context.getSystemService(VibratorManager::class.java).defaultVibrator
 
@@ -33,8 +43,9 @@ class AlarmPlayer(private val context: Context) {
      * vibration switched off whenever the sound cannot be heard: there is no alarm sound, it
      * cannot be played, or the alarm volume of the phone is at zero.
      */
-    fun start(vibrate: Boolean): Boolean {
+    fun start(vibrate: Boolean, rampSeconds: Int? = null, alwaysMaximum: Boolean = false): Boolean {
         if (ringtone != null) return true
+        if (alwaysMaximum) raiseAlarmVolume()
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -45,8 +56,15 @@ class AlarmPlayer(private val context: Context) {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             tone.isLooping = true
+            // Section 14.3: the alarm grows to its full volume. It is audible from the start.
+            tone.volume = AlarmRamp.volumeAt(0, rampSeconds)
             tone.play()
         }.isSuccess
+        if (playing && rampSeconds != null) {
+            rampStartedAtMs = SystemClock.elapsedRealtime()
+            rampOverSeconds = rampSeconds
+            handler.postDelayed(ramp, RAMP_STEP_MS)
+        }
         val audible = playing && audioManager.getStreamVolume(AudioManager.STREAM_ALARM) > 0
         if (vibrate || !audible) {
             vibrator.vibrate(
@@ -80,11 +98,53 @@ class AlarmPlayer(private val context: Context) {
         }
     }
 
+    /** Raises the volume of the tone step by step until it is full. */
+    private val ramp = object : Runnable {
+        override fun run() {
+            val tone = ringtone ?: return
+            val volume = AlarmRamp.volumeAt(SystemClock.elapsedRealtime() - rampStartedAtMs, rampOverSeconds)
+            runCatching { tone.volume = volume }
+            if (volume < 1f) handler.postDelayed(this, RAMP_STEP_MS)
+        }
+    }
+
+    /**
+     * Section 14.2, "immer maximal": the alarm volume of the phone is set to its maximum for the
+     * time of the alarm and put back afterwards.
+     */
+    private fun raiseAlarmVolume() {
+        val before = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
+        val maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        if (before >= maximum) return
+        // Some phones do not let an app change a volume while "do not disturb" is on.
+        val raised = runCatching { audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maximum, 0) }.isSuccess
+        if (raised) {
+            volumeBefore = before
+        } else {
+            DiagnosticLog.add("Alarm", "alarm volume could not be raised")
+        }
+    }
+
+    private fun restoreAlarmVolume() {
+        val before = volumeBefore ?: return
+        volumeBefore = null
+        val maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        // A volume the user has set during the alarm stays.
+        if (audioManager.getStreamVolume(AudioManager.STREAM_ALARM) != maximum) return
+        runCatching { audioManager.setStreamVolume(AudioManager.STREAM_ALARM, before, 0) }
+    }
+
     fun stop() {
+        handler.removeCallbacks(ramp)
+        restoreAlarmVolume()
         runCatching { warningTone?.stop() }
         warningTone = null
         vibrator.cancel()
         ringtone?.stop()
         ringtone = null
+    }
+
+    private companion object {
+        const val RAMP_STEP_MS = 250L
     }
 }

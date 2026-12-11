@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import kotlin.math.roundToInt
@@ -104,6 +105,16 @@ fun SettingsScreen(
                 default = default.alarmVibration,
                 warning = R.string.setting_vibration_warning.takeIf { !settings.alarmVibration },
                 onChange = { onChange { current -> current.copy(alarmVibration = it) } },
+            )
+            SwitchSetting(
+                tag = "settings_alarm_maximum",
+                title = R.string.setting_alarm_maximum_title,
+                description = R.string.setting_alarm_maximum_text,
+                checked = settings.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
+                default = default.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
+                onChange = { on ->
+                    onChange { current -> current.copy(alarmVolume = if (on) AlarmVolume.ALWAYS_MAXIMUM else AlarmVolume.SYSTEM) }
+                },
             )
 
             val batterySpec = SettingsSpec.lowBatteryPercent
@@ -215,6 +226,29 @@ fun SettingsScreen(
                     default = default.silenceAlarmOnReconnect,
                     onChange = { onChange { current -> current.copy(silenceAlarmOnReconnect = it) } },
                 )
+                val rampSpec = SettingsSpec.alarmRampSeconds
+                SwitchSetting(
+                    tag = "settings_ramp",
+                    title = R.string.setting_ramp_title,
+                    description = R.string.setting_ramp_text,
+                    checked = settings.alarmRampSeconds != null,
+                    default = rampSpec.default != null,
+                    onChange = { on -> onChange { current -> current.copy(alarmRampSeconds = if (on) rampSpec.default else null) } },
+                )
+                settings.alarmRampSeconds?.let { seconds ->
+                    NumberSetting(
+                        tag = "settings_ramp_seconds",
+                        title = R.string.setting_ramp_seconds_title,
+                        description = null,
+                        unit = R.string.unit_seconds,
+                        value = seconds,
+                        default = rampSpec.default ?: rampSpec.min,
+                        min = rampSpec.min,
+                        max = rampSpec.max,
+                        warning = R.string.setting_ramp_warning.takeIf { seconds > (rampSpec.default ?: rampSpec.min) },
+                        onChange = { onChange { current -> current.copy(alarmRampSeconds = it) } },
+                    )
+                }
                 NumberSetting(
                     tag = "settings_repeat",
                     title = R.string.setting_repeat_title,

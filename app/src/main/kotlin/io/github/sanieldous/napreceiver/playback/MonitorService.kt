@@ -56,6 +56,7 @@ import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
+import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
@@ -714,7 +715,11 @@ class MonitorService : MediaSessionService() {
         when (effect) {
             is WatchdogEffect.StartAlarm -> {
                 alarmsTotal++
-                val sound = alarmPlayer.start(vibrate = settings.alarmVibration)
+                val sound = alarmPlayer.start(
+                    vibrate = settings.alarmVibration,
+                    rampSeconds = settings.alarmRampSeconds,
+                    alwaysMaximum = settings.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
+                )
                 MonitorMode.outageSinceMs = effect.outageSinceMs
                 MonitorMode.alarmSounding = true
                 showAcknowledgeButton(true)
