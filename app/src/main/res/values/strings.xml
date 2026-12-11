@@ -221,4 +221,5 @@
     <string name="camera_streams_none">The camera did not name any stream. ONVIF may be switched off in the camera, or the camera does not offer it. Enter the path of the stream by hand.</string>
     <string name="camera_streams_outside">This address is not in your home network. The app sends the sign-in for this question only to cameras in the network the phone is in.</string>
     <string name="camera_streams_sign_in_missing">Enter the user name and the password of the camera first.</string>
+    <string name="notice_camera_moved">The camera has a new address in your network. The app found it again and stored the new address.</string>
 </resources>

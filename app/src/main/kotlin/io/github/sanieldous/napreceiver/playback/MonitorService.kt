@@ -56,7 +56,14 @@ import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
+import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.discovery.CameraLocator
+import io.github.sanieldous.napreceiver.discovery.HomeNetwork
+import java.util.concurrent.Executors
 import io.github.sanieldous.napreceiver.device.BatteryReader
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
@@ -407,6 +414,99 @@ class MonitorService : MediaSessionService() {
     private fun silenceHintFor(snapshot: WatchdogSnapshot): String =
         if (snapshot.state == WatchdogState.CONNECTED) MonitorMode.silenceText else ""
 
+    // --- F38: finding the camera again after its address has changed ---------------------------
+
+    /** The stored camera this run belongs to, empty for a start without one (debug screen, tests). */
+    private var cameraId = ""
+
+    /** The id the camera gave in the search; it survives a change of address. Empty if unknown. */
+    private var deviceId = ""
+    private var relocation = RelocationPolicy()
+    private var deviceIdAsked = false
+
+    /** Counts the runs, so that an answer that arrives after a stop or a new start is ignored. */
+    private var runId = 0
+    private val worker = Executors.newSingleThreadExecutor()
+    private val locator by lazy { CameraLocator(this, HomeNetwork(this)) }
+
+    /**
+     * After several failed attempts the camera may simply have a new address, for example after
+     * the router restarted. One question to the devices of the home network tells; the attempts to
+     * connect and the watchdog go on meanwhile, and the alarm comes as it would without this.
+     */
+    private fun lookForMovedCamera() {
+        val refused = watchdog.snapshot.cause == OutageCause.AUTHENTICATION_FAILED
+        if (!relocation.due(deviceId.isNotEmpty(), attempt, refused, clock())) return
+        relocation.looked(clock())
+        val run = runId
+        val id = deviceId
+        DiagnosticLog.add(LOG_TAG, "looking for the camera in the home network")
+        worker.execute {
+            val host = runCatching { locator.locate(id) }.getOrNull()
+            handler.post { if (run == runId && monitoring) cameraLocated(host) }
+        }
+    }
+
+    private fun cameraLocated(host: String?) {
+        val old = PickedAddress.hostOf(mainUrl)
+        if (host == null || old == null || host == old) {
+            DiagnosticLog.add(LOG_TAG, "camera not found at another address")
+            return
+        }
+        // It came back at its old address while the question was out.
+        if (watchdog.snapshot.state == WatchdogState.CONNECTED) return
+        DiagnosticLog.add(LOG_TAG, "camera found at a new address, connecting there")
+        mainUrl = PickedAddress.moved(mainUrl, host, emptyList())
+        if (PickedAddress.hostOf(backgroundUrl) == old) backgroundUrl = PickedAddress.moved(backgroundUrl, host, emptyList())
+        updateStoredCamera(expectedHost = old) { stored ->
+            stored.copy(
+                mainUrl = PickedAddress.moved(stored.mainUrl, host, emptyList()),
+                backgroundUrl = if (PickedAddress.hostOf(stored.backgroundUrl) == old) {
+                    PickedAddress.moved(stored.backgroundUrl, host, emptyList())
+                } else {
+                    stored.backgroundUrl
+                },
+            )
+        }
+        MonitorMode.notice = getString(R.string.notice_camera_moved)
+        // A fresh session at the new address; the watchdog keeps counting until sound arrives.
+        activeUrl = ""
+        applyMode()
+    }
+
+    /**
+     * A camera that was set up by hand has no id yet. Once it plays, it is asked for it directly,
+     * without a question to other devices, so that it can be found again later.
+     */
+    private fun learnDeviceId() {
+        if (cameraId.isEmpty() || deviceId.isNotEmpty() || deviceIdAsked) return
+        deviceIdAsked = true
+        val host = PickedAddress.hostOf(mainUrl) ?: return
+        val run = runId
+        worker.execute {
+            val id = runCatching { locator.idAt(host) }.getOrNull()
+            handler.post {
+                if (run != runId || id == null) return@post
+                deviceId = id
+                DiagnosticLog.add(LOG_TAG, "camera id stored for finding it again")
+                updateStoredCamera(expectedHost = host) { it.copy(deviceId = id) }
+            }
+        }
+    }
+
+    /** Changes the stored camera of this run, if it still is at the address this run started with. */
+    private fun updateStoredCamera(expectedHost: String, change: (CameraSettings) -> CameraSettings) {
+        if (cameraId.isEmpty()) return
+        runCatching {
+            val store = CameraStore(this)
+            val stored = store.get(cameraId) ?: return
+            // Saving would write empty credentials over ones that only cannot be read right now.
+            if (store.credentialsLost(cameraId)) return
+            if (PickedAddress.hostOf(stored.settings.mainUrl) != expectedHost) return
+            store.save(stored.copy(settings = change(stored.settings)))
+        }.onFailure { DiagnosticLog.add(LOG_TAG, "stored camera not updated", it) }
+    }
+
     private val reconnect = Runnable {
         reconnectPending = false
         if (!monitoring) return@Runnable
@@ -414,6 +514,7 @@ class MonitorService : MediaSessionService() {
         if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastAudioAtMs < RECOVERING_MS) {
             return@Runnable
         }
+        lookForMovedCamera()
         reconnectsTotal++
         connect()
     }
@@ -787,7 +888,10 @@ class MonitorService : MediaSessionService() {
                         rebuffersTotal++
                     }
                     val routine = rebuffer || (playbackState == Player.STATE_READY && everReady)
-                    if (playbackState == Player.STATE_READY) everReady = true
+                    if (playbackState == Player.STATE_READY) {
+                        everReady = true
+                        if (monitoring) learnDeviceId()
+                    }
                     if (playbackState == Player.STATE_IDLE) everReady = false
                     if (DiagnosticLog.verbose || !routine) {
                         DiagnosticLog.add(LOG_TAG, "playback state $playbackState")
@@ -861,6 +965,8 @@ class MonitorService : MediaSessionService() {
                     url,
                     intent.getStringExtra(EXTRA_BACKGROUND_URL).orEmpty(),
                     intent.getBooleanExtra(EXTRA_AUDIO_ONLY, false),
+                    intent.getStringExtra(EXTRA_CAMERA_ID).orEmpty(),
+                    intent.getStringExtra(EXTRA_DEVICE_ID).orEmpty(),
                 )
             }
             ACTION_STOP -> stopMonitoring()
@@ -872,7 +978,7 @@ class MonitorService : MediaSessionService() {
 
     // Monitoring has no fixed end, so the lock has none either. It is released in stopWatching().
     @SuppressLint("WakelockTimeout")
-    private fun startMonitoring(url: String, background: String, audioOnly: Boolean) {
+    private fun startMonitoring(url: String, background: String, audioOnly: Boolean, camera: String, device: String) {
         // A mute from an earlier run must never carry over: monitoring always starts audible.
         player.volume = 1f
         if (monitoring) stopWatching()
@@ -906,6 +1012,11 @@ class MonitorService : MediaSessionService() {
         tickBuffers = levelMeter.totalBuffers
         tickRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_START_FAILURE)
+        runId++
+        cameraId = camera
+        deviceId = device
+        deviceIdAsked = false
+        relocation = RelocationPolicy()
         mainUrl = url
         backgroundUrl = background
         audioOnlyInBackground = audioOnly
@@ -962,6 +1073,8 @@ class MonitorService : MediaSessionService() {
         handler.removeCallbacks(delayedMode)
         handler.removeCallbacks(rateLogger)
         reconnectPending = false
+        // Answers to questions that are still out belong to the run that ends here.
+        runId++
         if (networkCallbackRegistered) {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
@@ -1082,6 +1195,7 @@ class MonitorService : MediaSessionService() {
         stopWatching()
         monitoring = false
         alarmPlayer.stop()
+        worker.shutdownNow()
         session?.release()
         session = null
         player.release()
@@ -1179,6 +1293,8 @@ class MonitorService : MediaSessionService() {
         private const val EXTRA_URL = "url"
         private const val EXTRA_BACKGROUND_URL = "backgroundUrl"
         private const val EXTRA_AUDIO_ONLY = "audioOnlyInBackground"
+        private const val EXTRA_CAMERA_ID = "cameraId"
+        private const val EXTRA_DEVICE_ID = "deviceId"
         private const val ACTION_ACKNOWLEDGE = "io.github.sanieldous.napreceiver.action.ACKNOWLEDGE"
         private const val ACTION_MUTE = "io.github.sanieldous.napreceiver.action.MUTE"
         private const val ACTION_CONFIRM = "io.github.sanieldous.napreceiver.action.CONFIRM"
@@ -1216,12 +1332,17 @@ class MonitorService : MediaSessionService() {
             url: String,
             backgroundUrl: String,
             audioOnlyInBackground: Boolean = false,
+            cameraId: String = "",
+            deviceId: String = "",
         ): Intent =
             Intent(context, MonitorService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_BACKGROUND_URL, backgroundUrl)
                 .putExtra(EXTRA_AUDIO_ONLY, audioOnlyInBackground)
+                // F38: the stored camera and the id it can be found again by.
+                .putExtra(EXTRA_CAMERA_ID, cameraId)
+                .putExtra(EXTRA_DEVICE_ID, deviceId)
 
         /** Mutes the sound of the monitor on this phone, or unmutes it. */
         fun muteIntent(context: Context): Intent =
