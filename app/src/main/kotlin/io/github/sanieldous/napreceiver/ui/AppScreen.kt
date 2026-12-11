@@ -98,6 +98,12 @@ fun AppScreen(
     LaunchedEffect(Unit) {
         settings = withContext(Dispatchers.IO) { settingsStore.load() }
     }
+    // Section 14.3, "Diagnose-Log": the detailed log follows the stored setting at once, however
+    // it changed (switch, reset, settings file), so that a connection test is covered as well.
+    val detailedLog = settings?.diagnosticLog
+    LaunchedEffect(detailedLog) {
+        if (detailedLog != null) DiagnosticLog.verbose = detailedLog
+    }
     // F38: the service may have stored a new address or the id of the camera. Read again then, and
     // when monitoring ends, so that the next start and the camera screen use what is stored.
     LaunchedEffect(ui.storedCameraVersion, ui.running) {
@@ -340,6 +346,8 @@ fun AppScreen(
                     },
                     onStop = onStop,
                     onVideoWanted = onVideoWanted,
+                    detailedLog = detailedLog ?: false,
+                    onDetailedLog = { on -> change { it.copy(diagnosticLog = on) } },
                 )
             }
         }

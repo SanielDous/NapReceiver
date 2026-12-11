@@ -1208,6 +1208,8 @@ class MonitorService : MediaSessionService() {
         )
         monitoring = true
         settings = SettingsStore(this).load()
+        // Section 14.3, "Diagnose-Log": the stored setting decides, also when no screen is open.
+        DiagnosticLog.verbose = settings.diagnosticLog
         // F33: a call that is already going on counts from the start.
         val audioManager = getSystemService(AudioManager::class.java)
         noiseAlert = NoiseAlert()

@@ -69,6 +69,8 @@ fun PrototypeScreen(
     onStart: (url: String, backgroundUrl: String, user: String, password: String) -> Unit,
     onStop: () -> Unit,
     onVideoWanted: (Boolean) -> Unit,
+    detailedLog: Boolean,
+    onDetailedLog: (Boolean) -> Unit,
 ) {
     var url by rememberSaveable { mutableStateOf(initialUrl) }
     var backgroundUrl by rememberSaveable { mutableStateOf(initialBackgroundUrl) }
@@ -160,7 +162,7 @@ fun PrototypeScreen(
                     style = MaterialTheme.typography.bodySmall,
                 )
 
-                DiagnosticSection()
+                DiagnosticSection(detailedLog, onDetailedLog)
             }
         }
     }
@@ -289,12 +291,14 @@ private fun rememberAudioLevelDbfs(): Int {
     return level
 }
 
-/** The in-memory diagnostic log with a button to copy it, e.g. into an issue. */
+/**
+ * The in-memory diagnostic log with a button to copy it, e.g. into an issue. The switch for the
+ * verbose log is the stored setting "Diagnose-Log" itself, so the two can never disagree.
+ */
 @Composable
-private fun DiagnosticSection() {
+private fun DiagnosticSection(detailedLog: Boolean, onDetailedLog: (Boolean) -> Unit) {
     val context = LocalContext.current
     var log by remember { mutableStateOf(DiagnosticLog.text()) }
-    var verbose by remember { mutableStateOf(DiagnosticLog.verbose) }
     LaunchedEffect(Unit) {
         var seen = -1
         while (true) {
@@ -321,13 +325,7 @@ private fun DiagnosticSection() {
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Switch(
-            checked = verbose,
-            onCheckedChange = {
-                verbose = it
-                DiagnosticLog.verbose = it
-            },
-        )
+        Switch(checked = detailedLog, onCheckedChange = onDetailedLog)
         Text(stringResource(R.string.verbose_log_switch), modifier = Modifier.padding(start = 12.dp))
     }
     var shortHint by remember { mutableStateOf(MonitorMode.shortSilenceHint) }

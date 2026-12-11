@@ -31,9 +31,34 @@ class LogRedactionTest {
     }
 
     @Test
+    fun `credentials typed with special characters do not survive in part`() {
+        assertEquals("open rtsp://192.0.2.10/stream1", LogRedaction.redact("open rtsp://user:se/cret@192.0.2.10/stream1"))
+        assertEquals("open rtsp://192.0.2.10/stream1", LogRedaction.redact("open rtsp://user:se@cret@192.0.2.10/stream1"))
+        assertEquals("GET http://192.0.2.10/onvif", LogRedaction.redact("GET http://user:secret@192.0.2.10/onvif"))
+    }
+
+    @Test
+    fun `credentials inside the path or the query are removed`() {
+        assertEquals(
+            "DESCRIBE rtsp://192.0.2.10:554/user=<removed>&password=<removed>&channel=1&stream=0.sdp RTSP/1.0",
+            LogRedaction.redact("DESCRIBE rtsp://192.0.2.10:554/user=admin&password=secret&channel=1&stream=0.sdp RTSP/1.0"),
+        )
+        assertEquals(
+            "rtsp://192.0.2.10/live?usr=<removed>&pwd=<removed>",
+            LogRedaction.redact("rtsp://192.0.2.10/live?usr=admin&pwd=secret"),
+        )
+        assertEquals(
+            "Digest username=<removed>, realm=\"cam\"",
+            LogRedaction.redact("Digest username=\"some one\", realm=\"cam\""),
+        )
+    }
+
+    @Test
     fun `other text stays untouched`() {
         val text = "RTSP/1.0 401 Unauthorized\nWWW-Authenticate: Digest realm=\"cam\", nonce=\"abc\""
         assertEquals(text, LogRedaction.redact(text))
         assertEquals("mail a@b.example", LogRedaction.redact("mail a@b.example"))
+        val transport = "Transport: RTP/AVP/TCP;unicast;interleaved=0-1;mode=play\nSession: 12345;timeout=60"
+        assertEquals(transport, LogRedaction.redact(transport))
     }
 }

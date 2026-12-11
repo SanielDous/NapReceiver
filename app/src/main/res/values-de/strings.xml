@@ -132,6 +132,12 @@
     <string name="setting_ramp_text">Der Alarm beginnt leise und erreicht nach der Zeit unten seine volle Lautstärke. Aus: sofort volle Lautstärke.</string>
     <string name="setting_ramp_seconds_title">Volle Lautstärke nach</string>
     <string name="setting_ramp_warning">Länger als der Standard: Der Alarm braucht länger bis zur vollen Lautstärke.</string>
+    <string name="setting_diagnostic_log_title">Ausführliches Diagnose-Log</string>
+    <string name="setting_diagnostic_log_text">Die App führt immer ein kurzes Log darüber, was passiert ist, zum Beispiel Verbindungen, Ausfälle und Alarme. Es liegt nur im Speicher des Handys und ist weg, sobald die App beendet wird. An: Das Log enthält zusätzlich jede Nachricht zwischen App und Kamera und jede Messung der Datenrate; es reicht dann weniger weit zurück. Gilt sofort. Das Log bleibt auf diesem Handy, bis du es selbst teilst. Passwörter und Benutzernamen werden entfernt; die Adresse der Kamera bleibt enthalten.</string>
+    <string name="action_share_log">Log teilen</string>
+    <string name="setting_diagnostic_log_subject">NapReceiver-Log</string>
+    <string name="setting_diagnostic_log_empty">Das Log ist noch leer.</string>
+    <string name="setting_diagnostic_log_not_shared">Das Log konnte nicht übergeben werden.</string>
     <string name="setting_alarm_sound_title">Alarmton</string>
     <string name="setting_alarm_sound_default">Der am Handy eingestellte Alarmton</string>
     <string name="setting_alarm_sound_own">Ein hier gewählter Ton</string>

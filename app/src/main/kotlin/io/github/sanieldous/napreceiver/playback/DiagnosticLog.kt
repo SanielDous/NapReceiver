@@ -9,7 +9,8 @@ import java.time.format.DateTimeFormatter
 
 /**
  * N4: diagnosis stays on the device. The log lives in memory only, holds the last lines of the
- * player and the RTSP exchange, and has credentials removed (F4). The user copies it by hand.
+ * player and the RTSP exchange, and has credentials removed (F4). It leaves the phone only when
+ * the user shares it from the settings.
  */
 object DiagnosticLog {
 
@@ -25,6 +26,9 @@ object DiagnosticLog {
     /**
      * Verbose keeps the whole RTSP exchange and every sample of the data rate. Compact, the
      * default, keeps events and one summary line per minute, so that hours fit into the log.
+     *
+     * It follows the setting "Diagnose-Log" (spec section 14.3) and nothing else: the app screen
+     * sets it when the setting is read or changed, the service when monitoring starts.
      */
     @Volatile
     var verbose: Boolean = false

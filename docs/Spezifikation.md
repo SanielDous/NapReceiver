@@ -152,7 +152,7 @@ Ziel: Eine Kamera wird ohne Kenntnis ihrer Adresse gefunden. Der Nutzer wählt s
 - **N1 Zuverlässigkeit:** 4 Stunden Dauerbetrieb im Hintergrund ohne Abbruch und ohne Fehlalarm, sowohl bei gesperrtem Bildschirm als auch während das Handy für anderes benutzt wird. Für die Veröffentlichung gilt zusätzlich der 8-Stunden-Test, weil fremde Nutzer die App nachts einsetzen werden.
 - **N2 Akku:** Im Hintergrund höchstens 3 % Akku pro Stunde als Richtwert. Der Wert wird im Prototyp gemessen und dann festgelegt.
 - **N3 Verzögerung:** Ton höchstens 2 Sekunden hinter der Wirklichkeit. Gerätetest (#28, Pixel mit Tapo C110, nach Gehör): keine spürbare Verzögerung, kein Rauschen, Lautstärke passt; nach etwa einer Stunde keine wahrnehmbare Zunahme. Eine Korrektur für wachsenden Rückstand ist deshalb nicht eingebaut.
-- **N4 Datenschutz:** Keine Verbindung ins Internet, keine Analyse-Bibliotheken, keine Absturzberichte an Dritte. Diagnose nur über ein lokales Log, das der Nutzer selbst exportiert.
+- **N4 Datenschutz:** Keine Verbindung ins Internet, keine Analyse-Bibliotheken, keine Absturzberichte an Dritte. Diagnose nur über ein lokales Log, das der Nutzer selbst exportiert: Ein kurzes Ereignis-Log läuft immer, liegt nur im Arbeitsspeicher (die letzten 1000 Zeilen) und enthält keine Zugangsdaten (F4); die Adresse der Kamera bleibt enthalten. Es verlässt das Handy erst, wenn der Nutzer es in den Einstellungen über das Teilen-Menü von Android weitergibt. Die App selbst sendet es nirgendwohin.
 - **N5 Berechtigungen:** Nur `INTERNET` (für das lokale Netz), `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, `VIBRATE`, `USE_FULL_SCREEN_INTENT`, `ACCESS_LOCAL_NETWORK` (ab Android 17, Laufzeitberechtigung), `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (für die Kamerasuche), `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
 - **N5a Zugriff auf das lokale Netz:** Ab Ziel-API 37 ist der Zugriff auf Adressen im lokalen Netz ohne die Laufzeitberechtigung `ACCESS_LOCAL_NETWORK` gesperrt. Die App fragt sie im Erststart ab, erklärt vorher den Grund und prüft sie vor jedem Start der Überwachung. Wird sie verweigert oder später entzogen, zeigt die App eine klare Meldung mit dem Weg in die Einstellung und meldet keinen Kameraausfall. Auf älteren Android-Versionen entfällt die Abfrage.
 - **N6 Wachhalten:** Der Player hält WLAN und CPU wach (`WAKE_MODE_NETWORK`), solange er spielt. Das reicht nicht: Bei einem Ausfall steht der Player, das Handy schläft bei ausgeschaltetem Bildschirm ein, und Watchdog und Verbindungsversuche laufen verspätet (Gerätetest, Abschnitt 8.1). Der Service hält deshalb zusätzlich eine eigene Wachsperre (`PARTIAL_WAKE_LOCK`) vom Start bis zum Ende der Überwachung.
@@ -538,7 +538,7 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 | Bildschirm bei sichtbarem Video anlassen | An | An, Aus |
 | Pegelanzeige in der Benachrichtigung | An | An, Aus |
 | Überwachung nach Neustart des Handys starten | Aus | An, Aus |
-| Diagnose-Log | Aus | An, Aus |
+| Ausführliches Diagnose-Log (An: zusätzlich jede Nachricht zwischen App und Kamera und jede Messung der Datenrate; gilt sofort. Das kurze Ereignis-Log nach N4 läuft unabhängig davon immer) | Aus | An, Aus |
 
 ### 14.4 Nicht einstellbar
 

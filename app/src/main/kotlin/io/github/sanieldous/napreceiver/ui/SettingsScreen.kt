@@ -46,6 +46,8 @@ import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CallBehavior
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.settings.Theme
+import io.github.sanieldous.napreceiver.core.stream.LogExcerpt
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -318,6 +320,11 @@ fun SettingsScreen(
                         .takeIf { settings.maxReconnectDelaySeconds > SettingsSpec.maxReconnectDelaySeconds.default },
                     onChange = { onChange { current -> current.copy(maxReconnectDelaySeconds = it) } },
                 )
+                DiagnosticLogSetting(
+                    detailed = settings.diagnosticLog,
+                    default = default.diagnosticLog,
+                    onChange = { onChange { current -> current.copy(diagnosticLog = it) } },
+                )
                 val hintSpec = SettingsSpec.silenceHintMinutes
                 SwitchSetting(
                     tag = "settings_silence_hint",
@@ -515,6 +522,50 @@ private fun AlarmSoundSetting(soundUri: String?, onChange: (String?) -> Unit) {
                     Text(stringResource(R.string.action_reset))
                 }
             }
+        }
+    }
+}
+
+/**
+ * Section 14.3, "Diagnose-Log", and N4: the switch for the detailed log, and the only way the log
+ * leaves the phone. The text goes to the share sheet of Android; where it goes from there is the
+ * choice of the user. Credentials were removed when the lines were written (F4).
+ */
+@Composable
+private fun DiagnosticLogSetting(detailed: Boolean, default: Boolean, onChange: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val subject = stringResource(R.string.setting_diagnostic_log_subject)
+    var note by remember { mutableStateOf<Int?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SwitchSetting(
+            tag = "settings_diagnostic_log",
+            title = R.string.setting_diagnostic_log_title,
+            description = R.string.setting_diagnostic_log_text,
+            checked = detailed,
+            default = default,
+            onChange = onChange,
+        )
+        OutlinedButton(
+            onClick = {
+                // Limited to what Android passes between apps in one piece.
+                val text = LogExcerpt.newest(DiagnosticLog.text())
+                note = if (text.isEmpty()) {
+                    R.string.setting_diagnostic_log_empty
+                } else {
+                    val send = Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, subject)
+                        .putExtra(Intent.EXTRA_TEXT, text)
+                    val shown = runCatching { context.startActivity(Intent.createChooser(send, null)) }.isSuccess
+                    R.string.setting_diagnostic_log_not_shared.takeIf { !shown }
+                }
+            },
+            modifier = Modifier.testTag("settings_share_log"),
+        ) {
+            Text(stringResource(R.string.action_share_log))
+        }
+        note?.let {
+            Text(stringResource(it), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_share_log_note"))
         }
     }
 }

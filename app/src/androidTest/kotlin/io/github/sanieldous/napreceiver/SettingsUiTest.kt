@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -20,6 +22,7 @@ import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -60,6 +63,7 @@ class SettingsUiTest {
             }
         } finally {
             clearSettings()
+            DiagnosticLog.verbose = false
         }
     }
 
@@ -76,6 +80,32 @@ class SettingsUiTest {
         waitForTag("settings_reset_confirm")
         compose.onNodeWithTag("settings_reset_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
+    }
+
+    /** Section 14.3, "Diagnose-Log": off by default, kept when changed, and the log follows it at once. */
+    @Test
+    fun theDetailedLogIsOffByDefaultAndFollowsTheSwitch() {
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_advanced")
+        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
+        waitForTag("settings_diagnostic_log")
+
+        compose.onNodeWithTag("settings_diagnostic_log").performScrollTo().assertIsOff()
+        compose.onNodeWithTag("settings_share_log").performScrollTo().assertExists()
+        assertFalse(AppSettings().diagnosticLog)
+        assertFalse(SettingsStore(context).load().diagnosticLog)
+        assertFalse(DiagnosticLog.verbose)
+
+        compose.onNodeWithTag("settings_diagnostic_log").performScrollTo().performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load().diagnosticLog && DiagnosticLog.verbose }
+        compose.onNodeWithTag("settings_diagnostic_log").assertIsOn()
+
+        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        waitForTag("settings_reset_confirm")
+        compose.onNodeWithTag("settings_reset_confirm").performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() && !DiagnosticLog.verbose }
+        compose.onNodeWithTag("settings_diagnostic_log").performScrollTo().assertIsOff()
     }
 
     @Test
