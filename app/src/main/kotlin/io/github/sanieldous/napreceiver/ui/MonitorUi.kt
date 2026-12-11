@@ -22,6 +22,7 @@ data class MonitorUi(
     val notice: String = "",
     val silenceHint: String = "",
     val batteryWarning: String = "",
+    val storedCameraVersion: Int = 0,
     val levelDbfs: Int = SILENT_DBFS,
 ) {
     val running: Boolean get() = state != WatchdogState.OFF
@@ -52,6 +53,7 @@ private fun readMonitorUi() = MonitorUi(
     notice = MonitorMode.notice,
     silenceHint = MonitorMode.silenceText,
     batteryWarning = MonitorMode.batteryText,
+    storedCameraVersion = MonitorMode.storedCameraVersion,
     levelDbfs = MonitorMode.levelMeter?.currentDbfs?.toInt() ?: MonitorUi.SILENT_DBFS,
 )
 

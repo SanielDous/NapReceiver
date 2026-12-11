@@ -26,12 +26,46 @@ class RelocationTest {
     }
 
     @Test
-    fun `after a look it waits before the next one`() {
+    fun `the gaps between looks grow, so that a long outage is no permanent search`() {
+        val policy = RelocationPolicy()
+        fun due(nowMs: Long) = policy.due(hasDeviceId = true, attempt = 9, refused = false, nowMs = nowMs)
+        policy.looked(10_000)
+        assertFalse(due(24_999))
+        assertTrue(due(25_000))
+        policy.looked(25_000)
+        assertFalse(due(54_999))
+        assertTrue(due(55_000))
+        policy.looked(55_000)
+        assertFalse(due(114_999))
+        assertTrue(due(115_000))
+        policy.looked(115_000)
+        assertFalse(due(414_999))
+        assertTrue(due(415_000))
+        policy.looked(415_000)
+        assertFalse(due(714_999))
+        assertTrue(due(715_000))
+    }
+
+    @Test
+    fun `a new outage or a network that came back starts fresh`() {
         val policy = RelocationPolicy()
         policy.looked(10_000)
-        assertFalse(policy.due(hasDeviceId = true, attempt = 4, refused = false, nowMs = 12_000))
-        assertFalse(policy.due(hasDeviceId = true, attempt = 8, refused = false, nowMs = 69_999))
-        assertTrue(policy.due(hasDeviceId = true, attempt = 9, refused = false, nowMs = 70_000))
+        policy.looked(25_000)
+        policy.reset()
+        assertTrue(policy.due(hasDeviceId = true, attempt = 3, refused = false, nowMs = 26_000))
+        policy.looked(26_000)
+        assertTrue(policy.due(hasDeviceId = true, attempt = 3, refused = false, nowMs = 41_000))
+    }
+
+    @Test
+    fun `port and kind of host are read from an address`() {
+        assertEquals(8554, PickedAddress.portOf("rtsp://user:pw@192.0.2.10:8554/cam"))
+        assertEquals(554, PickedAddress.portOf("rtsp://192.0.2.10/cam"))
+        assertEquals(554, PickedAddress.portOf("nonsense"))
+        assertTrue(PickedAddress.isIpv4("192.0.2.10"))
+        assertFalse(PickedAddress.isIpv4("camera.example.org"))
+        assertFalse(PickedAddress.isIpv4("192.0.2.256"))
+        assertFalse(PickedAddress.isIpv4("192.0.2"))
     }
 
     @Test

@@ -7,6 +7,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.annotation.VisibleForTesting
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
@@ -61,7 +63,9 @@ import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.discovery.CameraLocating
 import io.github.sanieldous.napreceiver.discovery.CameraLocator
+import io.github.sanieldous.napreceiver.discovery.Located
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import java.util.concurrent.Executors
 import io.github.sanieldous.napreceiver.device.BatteryReader
@@ -366,7 +370,8 @@ class MonitorService : MediaSessionService() {
         override fun run() {
             if (!monitoring) return
             val rx = TrafficStats.getUidRxBytes(Process.myUid())
-            if (rx > tickRxBytes) feed(WatchdogEvent.DataReceived)
+            // F38: not while a look for the camera is out; see quietUntilMs.
+            if (rx > tickRxBytes && clock() >= quietUntilMs) feed(WatchdogEvent.DataReceived)
             tickRxBytes = rx
             val buffers = levelMeter.totalBuffers
             if (buffers != tickBuffers) {
@@ -423,11 +428,27 @@ class MonitorService : MediaSessionService() {
     private var deviceId = ""
     private var relocation = RelocationPolicy()
     private var deviceIdAsked = false
+    private var looking = false
+
+    /**
+     * While a look is out, bytes that arrive do not count as stream data: the answers of other
+     * devices to the question are bytes too, and they must never look like a camera that is back.
+     * Decoded sound counts as always.
+     */
+    private var quietUntilMs = 0L
+
+    /** An address the camera was found at, until sound has arrived from there. */
+    private class PendingMove(val oldMain: String, val oldBackground: String, val oldHost: String, val newHost: String, val atAttempt: Int)
+
+    private var pendingMove: PendingMove? = null
 
     /** Counts the runs, so that an answer that arrives after a stop or a new start is ignored. */
     private var runId = 0
     private val worker = Executors.newSingleThreadExecutor()
-    private val locator by lazy { CameraLocator(this, HomeNetwork(this)) }
+    private val locator: CameraLocating by lazy {
+        val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        (if (debuggable) locatorForTests else null) ?: CameraLocator(this, HomeNetwork(this))
+    }
 
     /**
      * After several failed attempts the camera may simply have a new address, for example after
@@ -435,41 +456,83 @@ class MonitorService : MediaSessionService() {
      * connect and the watchdog go on meanwhile, and the alarm comes as it would without this.
      */
     private fun lookForMovedCamera() {
-        val refused = watchdog.snapshot.cause == OutageCause.AUTHENTICATION_FAILED
+        if (looking || pendingMove != null) return
+        val oldHost = PickedAddress.hostOf(mainUrl) ?: return
+        // A camera stored by name is found by its name.
+        if (!PickedAddress.isIpv4(oldHost)) return
+        val cause = watchdog.snapshot.cause
+        // Without a network there is nobody to ask; the look is kept for when it is back.
+        if (cause == OutageCause.NETWORK_LOST) return
+        val refused = cause == OutageCause.AUTHENTICATION_FAILED
         if (!relocation.due(deviceId.isNotEmpty(), attempt, refused, clock())) return
-        relocation.looked(clock())
+        looking = true
+        quietUntilMs = clock() + LOOK_QUIET_MS
         val run = runId
         val id = deviceId
+        val oldPort = PickedAddress.portOf(mainUrl)
         DiagnosticLog.add(LOG_TAG, "looking for the camera in the home network")
         worker.execute {
-            val host = runCatching { locator.locate(id) }.getOrNull()
-            handler.post { if (run == runId && monitoring) cameraLocated(host) }
+            val result = runCatching { locator.locate(id, oldHost, oldPort) }.getOrDefault(Located.NotAsked)
+            handler.post {
+                if (run != runId) return@post
+                looking = false
+                quietUntilMs = clock() + LOOK_SETTLE_MS
+                if (monitoring) cameraLocated(result, oldHost)
+            }
         }
     }
 
-    private fun cameraLocated(host: String?) {
-        val old = PickedAddress.hostOf(mainUrl)
-        if (host == null || old == null || host == old) {
-            DiagnosticLog.add(LOG_TAG, "camera not found at another address")
+    private fun cameraLocated(result: Located, oldHost: String) {
+        if (result == Located.NotAsked) {
+            DiagnosticLog.add(LOG_TAG, "no home network to look for the camera in")
             return
         }
-        // It came back at its old address while the question was out.
-        if (watchdog.snapshot.state == WatchdogState.CONNECTED) return
-        DiagnosticLog.add(LOG_TAG, "camera found at a new address, connecting there")
-        mainUrl = PickedAddress.moved(mainUrl, host, emptyList())
-        if (PickedAddress.hostOf(backgroundUrl) == old) backgroundUrl = PickedAddress.moved(backgroundUrl, host, emptyList())
-        updateStoredCamera(expectedHost = old) { stored ->
+        relocation.looked(clock())
+        if (result !is Located.At) {
+            DiagnosticLog.add(LOG_TAG, if (result == Located.StillThere) "camera still answers at its address" else "camera not found at another address")
+            return
+        }
+        // It came back at its old address while the question was out, or is just coming back.
+        if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastAudioAtMs < RECOVERING_MS) return
+        if (PickedAddress.hostOf(mainUrl) != oldHost) return
+        DiagnosticLog.add(LOG_TAG, "camera answers at a new address, trying it")
+        pendingMove = PendingMove(mainUrl, backgroundUrl, oldHost, result.host, attempt)
+        mainUrl = PickedAddress.moved(mainUrl, result.host, emptyList())
+        if (PickedAddress.hostOf(backgroundUrl) == oldHost) {
+            backgroundUrl = PickedAddress.moved(backgroundUrl, result.host, emptyList())
+        }
+        // A fresh session at the new address; the watchdog keeps counting until sound arrives.
+        activeUrl = ""
+        applyMode()
+    }
+
+    /** The new address has delivered: only now it is stored and the user is told. */
+    private fun confirmMove() {
+        val move = pendingMove ?: return
+        pendingMove = null
+        DiagnosticLog.add(LOG_TAG, "camera found again at a new address")
+        val text = getString(R.string.notice_camera_moved, move.oldHost, move.newHost)
+        MonitorMode.notice = text
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_MOVED, buildNoticeNotification(getString(R.string.notice_camera_moved_title), text))
+        updateStoredCamera(expectedHost = move.oldHost) { stored ->
             stored.copy(
-                mainUrl = PickedAddress.moved(stored.mainUrl, host, emptyList()),
-                backgroundUrl = if (PickedAddress.hostOf(stored.backgroundUrl) == old) {
-                    PickedAddress.moved(stored.backgroundUrl, host, emptyList())
+                mainUrl = PickedAddress.moved(stored.mainUrl, move.newHost, emptyList()),
+                backgroundUrl = if (PickedAddress.hostOf(stored.backgroundUrl) == move.oldHost) {
+                    PickedAddress.moved(stored.backgroundUrl, move.newHost, emptyList())
                 } else {
                     stored.backgroundUrl
                 },
             )
         }
-        MonitorMode.notice = getString(R.string.notice_camera_moved)
-        // A fresh session at the new address; the watchdog keeps counting until sound arrives.
+    }
+
+    /** The new address did not deliver: back to the address the user knows. Nothing was stored. */
+    private fun revertMove(move: PendingMove) {
+        pendingMove = null
+        DiagnosticLog.add(LOG_TAG, "no stream at the new address, back to the stored one")
+        mainUrl = move.oldMain
+        backgroundUrl = move.oldBackground
         activeUrl = ""
         applyMode()
     }
@@ -480,8 +543,8 @@ class MonitorService : MediaSessionService() {
      */
     private fun learnDeviceId() {
         if (cameraId.isEmpty() || deviceId.isNotEmpty() || deviceIdAsked) return
+        val host = PickedAddress.hostOf(mainUrl)?.takeIf(PickedAddress::isIpv4) ?: return
         deviceIdAsked = true
-        val host = PickedAddress.hostOf(mainUrl) ?: return
         val run = runId
         worker.execute {
             val id = runCatching { locator.idAt(host) }.getOrNull()
@@ -494,17 +557,25 @@ class MonitorService : MediaSessionService() {
         }
     }
 
-    /** Changes the stored camera of this run, if it still is at the address this run started with. */
+    /**
+     * Changes the stored camera of this run, if it still is at the address this run knows it at.
+     * The keystore is slow, so this happens beside the main thread.
+     */
     private fun updateStoredCamera(expectedHost: String, change: (CameraSettings) -> CameraSettings) {
-        if (cameraId.isEmpty()) return
-        runCatching {
-            val store = CameraStore(this)
-            val stored = store.get(cameraId) ?: return
-            // Saving would write empty credentials over ones that only cannot be read right now.
-            if (store.credentialsLost(cameraId)) return
-            if (PickedAddress.hostOf(stored.settings.mainUrl) != expectedHost) return
-            store.save(stored.copy(settings = change(stored.settings)))
-        }.onFailure { DiagnosticLog.add(LOG_TAG, "stored camera not updated", it) }
+        val id = cameraId
+        if (id.isEmpty()) return
+        worker.execute {
+            runCatching {
+                val store = CameraStore(this)
+                val stored = store.get(id) ?: return@runCatching
+                // Saving would write empty credentials over ones that only cannot be read right now.
+                if (store.credentialsLost(id)) return@runCatching
+                if (PickedAddress.hostOf(stored.settings.mainUrl) != expectedHost) return@runCatching
+                store.save(stored.copy(settings = change(stored.settings)))
+                // The screens read the camera again.
+                MonitorMode.storedCameraVersion++
+            }.onFailure { DiagnosticLog.add(LOG_TAG, "stored camera not updated", it) }
+        }
     }
 
     private val reconnect = Runnable {
@@ -513,6 +584,14 @@ class MonitorService : MediaSessionService() {
         // The stream came back by itself while we were waiting: leave it alone.
         if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastAudioAtMs < RECOVERING_MS) {
             return@Runnable
+        }
+        // F38: a new address that brings nothing within two attempts was not the camera.
+        pendingMove?.let { move ->
+            if (attempt >= move.atAttempt + MOVE_ATTEMPTS) {
+                reconnectsTotal++
+                revertMove(move)
+                return@Runnable
+            }
         }
         lookForMovedCamera()
         reconnectsTotal++
@@ -585,6 +664,8 @@ class MonitorService : MediaSessionService() {
             if (!monitoring || !isBroken()) return
             DiagnosticLog.add(LOG_WATCHDOG, "network available, reconnecting at once")
             attempt = 0
+            // F38: the camera may have a new address in the network that just came back.
+            relocation.reset()
             reconnectsTotal++
             connect()
         }
@@ -608,7 +689,11 @@ class MonitorService : MediaSessionService() {
         val after = watchdog.snapshot
         if (after.state != before.state || after.cause != before.cause) {
             DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause $it" } ?: ""))
-            if (after.state == WatchdogState.CONNECTED) attempt = 0
+            if (after.state == WatchdogState.CONNECTED) {
+                attempt = 0
+                relocation.reset()
+                confirmMove()
+            }
             publishState(after)
         }
         effects.forEach(::execute)
@@ -875,6 +960,13 @@ class MonitorService : MediaSessionService() {
                     DiagnosticLog.add(LOG_TAG, "player error ${error.errorCodeName}", error)
                     if (!monitoring) return
                     val reason = rejectReason(error)
+                    // F38: whatever refuses at a new address is not the camera. Back at once,
+                    // and the refusal does not count against the camera itself.
+                    val move = pendingMove
+                    if (reason != null && move != null) {
+                        revertMove(move)
+                        return
+                    }
                     feed(if (reason != null) WatchdogEvent.StreamRejected(reason) else WatchdogEvent.PlayerError)
                     // After an error the player stands still, so the next attempt is ours (F16).
                     scheduleReconnect()
@@ -1013,6 +1105,9 @@ class MonitorService : MediaSessionService() {
         tickRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_START_FAILURE)
         runId++
+        looking = false
+        quietUntilMs = 0
+        pendingMove = null
         cameraId = camera
         deviceId = device
         deviceIdAsked = false
@@ -1075,6 +1170,9 @@ class MonitorService : MediaSessionService() {
         reconnectPending = false
         // Answers to questions that are still out belong to the run that ends here.
         runId++
+        looking = false
+        pendingMove = null
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_MOVED)
         if (networkCallbackRegistered) {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
@@ -1309,6 +1407,10 @@ class MonitorService : MediaSessionService() {
         private const val CHANNEL_ALARM = "alarm"
         private const val CHANNEL_WARNING = "warning"
         private const val NOTIFICATION_BATTERY = 4
+        private const val NOTIFICATION_MOVED = 5
+        private const val LOOK_QUIET_MS = 8_000L
+        private const val LOOK_SETTLE_MS = 1_500L
+        private const val MOVE_ATTEMPTS = 2
         private const val BATTERY_CHECK_SECONDS = 30
         private const val BATTERY_FIRST_CHECK_SECONDS = 5
         private const val NOTIFICATION_ID = 1
@@ -1327,6 +1429,11 @@ class MonitorService : MediaSessionService() {
         private const val RATE_LOG_SECONDS = 5
 
         /** The addresses may contain credentials. They only travel inside the app and are never logged. */
+        /** F38: tests put their own answers in the place of the questions to the network. */
+        @Volatile
+        @VisibleForTesting
+        var locatorForTests: CameraLocating? = null
+
         fun startIntent(
             context: Context,
             url: String,

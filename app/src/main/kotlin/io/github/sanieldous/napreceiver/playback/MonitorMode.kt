@@ -60,6 +60,10 @@ object MonitorMode {
     @Volatile
     var alarmRepeatMinutes: Int = SettingsSpec.alarmRepeatMinutes.default
 
+    /** F38: counts the changes the service made to the stored camera; the screens read it again. */
+    @Volatile
+    var storedCameraVersion: Int = 0
+
     /** F28: warning that the phone's own battery is low, empty if there is none. */
     @Volatile
     var batteryText: String = ""

@@ -219,5 +219,6 @@
     <string name="camera_streams_none">Die Kamera hat keinen Stream genannt. Vielleicht ist ONVIF in der Kamera ausgeschaltet, oder sie bietet es nicht an. Trage den Pfad des Streams von Hand ein.</string>
     <string name="camera_streams_outside">Diese Adresse liegt nicht in deinem Heimnetz. Die App schickt die Anmeldung für diese Frage nur an Kameras in dem Netz, in dem das Handy ist.</string>
     <string name="camera_streams_sign_in_missing">Trage zuerst Benutzername und Passwort der Kamera ein.</string>
-    <string name="notice_camera_moved">Die Kamera hat eine neue Adresse in deinem Netz. Die App hat sie wiedergefunden und die neue Adresse gespeichert.</string>
+    <string name="notice_camera_moved_title">Kamera an neuer Adresse gefunden</string>
+    <string name="notice_camera_moved">Die Kamera hat unter %1$s nicht mehr geantwortet. Die App hat sie unter %2$s wiedergefunden und die neue Adresse gespeichert. Kommt der Ton nicht von deiner Kamera, prüfe die Adresse.</string>
 </resources>
