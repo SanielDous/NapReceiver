@@ -41,7 +41,7 @@ jobs:
         with:
           node-version: 26
       - name: Validate the HTML
-        run: npx --yes html-validate@latest --version && npx --yes html-validate@latest --config .github/site/htmlvalidate.json 'site/**/*.html'
+        run: npx --yes html-validate@11.28.0 --config .github/site/htmlvalidate.json 'site/**/*.html'
       - name: Validate the XML files
         run: |
           for f in site/sitemap.xml site/icon.svg; do
