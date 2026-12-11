@@ -10,7 +10,6 @@ import io.github.sanieldous.napreceiver.core.settings.CallBehavior
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
 import io.github.sanieldous.napreceiver.core.settings.OtherAudioBehavior
-import io.github.sanieldous.napreceiver.core.settings.RtspTransport
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogConfig
@@ -91,7 +90,6 @@ class SettingsDefaultsTest {
         val c = CameraSettings(name = "Camera", mainUrl = "rtsp://192.0.2.10:554/stream1")
         assertEquals("", c.backgroundUrl)
         assertEquals("rtsp://192.0.2.10:554/stream1", c.effectiveBackgroundUrl)
-        assertEquals(RtspTransport.TCP, c.transport)
         assertFalse(c.audioOnlyInBackground)
         assertNull(c.noiseGateDbfs)
         assertEquals(0, c.gainDb)

@@ -6,7 +6,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
-import io.github.sanieldous.napreceiver.core.settings.RtspTransport
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.CredentialCipher
 import org.junit.After
@@ -33,7 +32,6 @@ class CameraStoreTest {
             name = "Nursery",
             mainUrl = "rtsp://192.0.2.10:554/stream1",
             backgroundUrl = "rtsp://192.0.2.10:554/stream2",
-            transport = RtspTransport.UDP,
             audioOnlyInBackground = true,
             noiseGateDbfs = -40,
             gainDb = 6,
@@ -162,6 +160,16 @@ class CameraStoreTest {
         assertEquals(camera.settings, loaded?.settings)
         assertEquals(Credentials(), loaded?.credentials)
         assertTrue(store().credentialsLost(camera.id))
+    }
+
+    @Test
+    fun aTransportStoredByAnOlderVersionIsIgnoredAndRemoved() {
+        store().save(camera)
+        preferences.edit().putString("${camera.id}.transport", "UDP").commit()
+
+        assertEquals(camera, store().get(camera.id))
+        store().save(camera)
+        assertFalse(preferences.contains("${camera.id}.transport"))
     }
 
     @Test
