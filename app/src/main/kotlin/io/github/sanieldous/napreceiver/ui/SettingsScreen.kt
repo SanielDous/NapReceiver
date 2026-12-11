@@ -43,6 +43,7 @@ import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CallBehavior
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.settings.Theme
 import kotlin.math.roundToInt
@@ -248,6 +249,25 @@ fun SettingsScreen(
                     checked = settings.silenceAlarmOnReconnect,
                     default = default.silenceAlarmOnReconnect,
                     onChange = { onChange { current -> current.copy(silenceAlarmOnReconnect = it) } },
+                )
+                SwitchSetting(
+                    tag = "settings_call_quieter",
+                    title = R.string.setting_call_quieter_title,
+                    description = R.string.setting_call_quieter_text,
+                    checked = settings.callBehavior == CallBehavior.DUCK,
+                    default = default.callBehavior == CallBehavior.DUCK,
+                    onChange = { on ->
+                        onChange { current -> current.copy(callBehavior = if (on) CallBehavior.DUCK else CallBehavior.PAUSE_AND_RESUME) }
+                    },
+                )
+                SwitchSetting(
+                    tag = "settings_noise_vibration",
+                    title = R.string.setting_noise_vibration_title,
+                    description = R.string.setting_noise_vibration_text,
+                    checked = settings.vibrateOnNoiseWhenInaudible,
+                    default = default.vibrateOnNoiseWhenInaudible,
+                    warning = R.string.setting_noise_vibration_warning.takeIf { !settings.vibrateOnNoiseWhenInaudible },
+                    onChange = { onChange { current -> current.copy(vibrateOnNoiseWhenInaudible = it) } },
                 )
                 val rampSpec = SettingsSpec.alarmRampSeconds
                 SwitchSetting(

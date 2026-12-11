@@ -68,6 +68,14 @@ object MonitorMode {
     @Volatile
     var batteryText: String = ""
 
+    /** F33: says that a call pauses the monitor or turns it down, empty if none does. */
+    @Volatile
+    var callText: String = ""
+
+    /** How loud the monitor plays on this phone, from 0 to 1. */
+    @Volatile
+    var volume: Float = 1f
+
     /** F29a: hint that the camera has been silent for a long time, empty if there is none. */
     @Volatile
     var silenceText: String = ""

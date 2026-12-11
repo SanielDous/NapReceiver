@@ -132,8 +132,8 @@ Der Watchdog läuft im Service und bewertet laufend den Zustand.
 - **F30** Eine Pegelanzeige (RMS in dBFS) ist in der App und in der Benachrichtigung sichtbar. Sie zeigt nachts auf einen Blick, dass Ton ankommt.
 - **F31** Optionale Rauschsperre: Ton unter einer einstellbaren Schwelle wird stummgeschaltet. Der Watchdog arbeitet davon unabhängig auf den Rohdaten.
 - **F32** Optionale Verstärkung, da das Mikrofon der Kamera leise ist.
-- **F33** Die Überwachung endet nie durch andere Töne. Spielt eine andere App Ton ab (Musik, Video), läuft der Babyphone-Ton standardmäßig hörbar mit. Das Verhalten ist in den Grundeinstellungen mit einem Tipp umschaltbar und zusätzlich direkt aus der Benachrichtigung erreichbar. Bei einem Anruf wird er pausiert und danach von selbst fortgesetzt.
-- **F33a** Solange der Babyphone-Ton pausiert oder von anderem Ton überdeckt sein kann, meldet die App Geräusche über der Rauschsperren-Schwelle zusätzlich per Vibration. Das gilt besonders während eines Anrufs.
+- **F33** Die Überwachung endet nie durch andere Töne. Spielt eine andere App Ton ab (Musik, Video), läuft der Babyphone-Ton standardmäßig hörbar mit. Das Verhalten ist in den Grundeinstellungen mit einem Tipp umschaltbar und zusätzlich direkt aus der Benachrichtigung erreichbar. Bei einem Anruf wird er pausiert und danach von selbst fortgesetzt. Als Anruf gilt jeder Zustand, in dem das Handy klingelt oder telefoniert, auch über eine andere App. Tippt der Nutzer währenddessen auf „Ton an“, hört er das Babyphone für diesen Anruf trotzdem. Watchdog und Alarm hängen nie davon ab.
+- **F33a** Solange der Babyphone-Ton pausiert oder von anderem Ton überdeckt sein kann, meldet die App Geräusche über der Rauschsperren-Schwelle zusätzlich per Vibration. Das gilt besonders während eines Anrufs. Stand der Umsetzung: Die Vibration kommt während eines Anrufs, bei Pegeln ab −40 dBFS (erste Annahme, am Gerät zu prüfen) und höchstens alle 4 Sekunden; nicht, wenn der Nutzer selbst stumm geschaltet hat.
 
 ### 5.8 Kamerasuche im Netz
 

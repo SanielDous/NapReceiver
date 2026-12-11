@@ -111,6 +111,18 @@ class AlarmPlayer(private val context: Context) {
         }
     }
 
+    /**
+     * F33a: a short double buzz for a noise from the camera while its sound cannot be heard. It is
+     * no alarm, and while the alarm itself runs it stays away.
+     */
+    fun noiseBuzz() {
+        if (isActive) return
+        vibrator.vibrate(
+            VibrationEffect.createWaveform(longArrayOf(0, 250, 150, 250), -1),
+            VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM),
+        )
+    }
+
     /** Starts [uri] as the looping alarm sound. Null if it cannot be played. */
     private fun play(uri: Uri, rampSeconds: Int?): Ringtone? {
         val tone = runCatching { RingtoneManager.getRingtone(context, uri) }.getOrNull() ?: return null

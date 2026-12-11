@@ -67,6 +67,8 @@
     <string name="action_cancel">Abbrechen</string>
     <string name="action_delete_camera">Kamera löschen</string>
     <string name="home_monitoring_off">Überwachung ist aus</string>
+    <string name="home_call_paused">Der Ton pausiert während des Anrufs und kommt von selbst zurück. Bei einem Geräusch von der Kamera vibriert das Handy, wenn das eingeschaltet ist. Der Alarm bei Verbindungsverlust bleibt an.</string>
+    <string name="home_call_quieter">Der Ton ist während des Anrufs leiser und wird von selbst wieder laut. Der Alarm bei Verbindungsverlust bleibt an.</string>
     <string name="home_muted_hint">Der Ton ist auf diesem Handy stummgeschaltet. Der Alarm bei Verbindungsverlust bleibt an.</string>
     <string name="home_disclaimer">NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.</string>
     <string name="camera_title_new">Kamera einrichten</string>
@@ -135,6 +137,13 @@
     <string name="action_choose_alarm_sound">Ton wählen</string>
     <string name="setting_theme_title">Helles Design, wenn das Handy hell ist</string>
     <string name="setting_theme_text">Aus: Die App ist immer dunkel, das schont nachts die Augen. An: Sie folgt dem Design des Handys.</string>
+    <string name="notification_call_paused">pausiert während des Anrufs</string>
+    <string name="notification_call_quieter">leiser während des Anrufs</string>
+    <string name="setting_call_quieter_title">Bei Anrufen leiser statt pausiert</string>
+    <string name="setting_call_quieter_text">Aus: Während eines Anrufs pausiert der Ton des Babyphones und kommt danach von selbst zurück. An: Er läuft leise weiter. Watchdog und Alarm arbeiten in beiden Fällen gleich.</string>
+    <string name="setting_noise_vibration_title">Bei Geräusch während Anrufen vibrieren</string>
+    <string name="setting_noise_vibration_text">Solange ein Anruf das Babyphone pausiert oder leiser stellt, vibriert das Handy kurz, wenn die Kamera ein Geräusch hört.</string>
+    <string name="setting_noise_vibration_warning">Aus: Während eines Anrufs meldet nichts ein Geräusch von der Kamera.</string>
     <string name="setting_repeat_title">Alarm kommt wieder nach</string>
     <string name="setting_repeat_text">Bleibt die Verbindung weg, nachdem du den Alarm bestätigt hast, ertönt er nach dieser Zeit erneut.</string>
     <string name="setting_repeat_warning">Länger als der Standard: Nach dem Bestätigen bleibt ein anhaltender Ausfall länger still.</string>

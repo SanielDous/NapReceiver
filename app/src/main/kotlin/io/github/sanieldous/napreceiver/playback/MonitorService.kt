@@ -7,10 +7,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import androidx.annotation.VisibleForTesting
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.TrafficStats
@@ -22,6 +22,7 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.annotation.VisibleForTesting
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -54,22 +55,16 @@ import io.github.sanieldous.napreceiver.AlarmActivity
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
+import io.github.sanieldous.napreceiver.core.audio.MonitorVolume
+import io.github.sanieldous.napreceiver.core.audio.NoiseAlert
 import io.github.sanieldous.napreceiver.core.audio.SilenceHint
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
+import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
-import io.github.sanieldous.napreceiver.core.start.BatteryWatch
-import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
-import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
-import io.github.sanieldous.napreceiver.data.CameraStore
-import io.github.sanieldous.napreceiver.data.SettingsStore
-import io.github.sanieldous.napreceiver.discovery.CameraLocating
-import io.github.sanieldous.napreceiver.discovery.CameraLocator
-import io.github.sanieldous.napreceiver.discovery.Located
-import io.github.sanieldous.napreceiver.discovery.HomeNetwork
-import java.util.concurrent.Executors
-import io.github.sanieldous.napreceiver.device.BatteryReader
+import io.github.sanieldous.napreceiver.core.start.BatteryWatch
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
 import io.github.sanieldous.napreceiver.core.watchdog.Watchdog
@@ -77,6 +72,14 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEffect
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogSnapshot
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.device.BatteryReader
+import io.github.sanieldous.napreceiver.discovery.CameraLocating
+import io.github.sanieldous.napreceiver.discovery.CameraLocator
+import io.github.sanieldous.napreceiver.discovery.HomeNetwork
+import io.github.sanieldous.napreceiver.discovery.Located
+import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -222,12 +225,83 @@ class MonitorService : MediaSessionService() {
 
     private fun isMuted(): Boolean = player.volume == 0f
 
+    /** F11: the user has muted the monitor on this phone. */
+    private var mutedByUser = false
+
     /** F11: mutes the sound of the monitor on this phone. The alarm is not affected. */
-    private fun toggleMute() {
+    private fun toggleMute() = askSound(on = isMuted())
+
+    /** The user asks for the sound of the monitor or for silence, on the card or in the app. */
+    private fun askSound(on: Boolean) {
         if (!monitoring) return
-        val mute = !isMuted()
-        DiagnosticLog.add(LOG_TAG, if (mute) "muted" else "unmuted")
-        player.volume = if (mute) 0f else 1f
+        when {
+            !on -> {
+                if (!mutedByUser) DiagnosticLog.add(LOG_TAG, "muted")
+                mutedByUser = true
+            }
+            mutedByUser -> {
+                DiagnosticLog.add(LOG_TAG, "unmuted")
+                mutedByUser = false
+            }
+            // Silent because of a call, and the user asks for the sound: they get it for this call.
+            inCall && !heardDespiteCall -> {
+                DiagnosticLog.add(LOG_TAG, "sound switched on during a call")
+                heardDespiteCall = true
+            }
+        }
+        applyVolume()
+        showState(watchdog.snapshot, MonitorMode.watchdogText)
+    }
+
+    // --- F33, F33a: calls -----------------------------------------------------------------------
+
+    private var inCall = false
+    private var heardDespiteCall = false
+    private var noiseAlert = NoiseAlert()
+    private var modeListenerRegistered = false
+
+    /** A call, also one that is still ringing or one of another app, is seen in the audio mode. */
+    private val modeListener = AudioManager.OnModeChangedListener { callChanged(callNow()) }
+
+    private fun callNow(): Boolean {
+        val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        return (if (debuggable) callForTests else null)
+            ?: (getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL)
+    }
+
+    private fun callChanged(now: Boolean) {
+        if (!monitoring || now == inCall) return
+        inCall = now
+        heardDespiteCall = false
+        DiagnosticLog.add(LOG_TAG, if (now) "call: sound of the monitor ${settings.callBehavior}" else "call ended, sound back")
+        applyVolume()
+        showState(watchdog.snapshot, MonitorMode.watchdogText)
+    }
+
+    /** Sets the volume of the monitor. The watchdog listens to the decoded sound, not to this. */
+    private fun applyVolume() {
+        val held = inCall && !heardDespiteCall
+        val volume = MonitorVolume.of(mutedByUser, held, settings.callBehavior)
+        player.volume = volume
+        MonitorMode.volume = volume
+        MonitorMode.callText = when {
+            !held || mutedByUser -> ""
+            volume == 0f -> getString(R.string.home_call_paused)
+            else -> getString(R.string.home_call_quieter)
+        }
+    }
+
+    /**
+     * F33a: while a call keeps the monitor from being heard, a noise from the camera makes the
+     * phone vibrate. A mute by the user is their own decision and does not vibrate.
+     */
+    private fun reportNoiseDuringCall(loudestDbfs: Double?) {
+        val active = monitoring && inCall && !heardDespiteCall && !mutedByUser && settings.vibrateOnNoiseWhenInaudible &&
+            watchdog.snapshot.state == WatchdogState.CONNECTED
+        if (noiseAlert.update(clock(), active, loudestDbfs ?: Double.NEGATIVE_INFINITY)) {
+            DiagnosticLog.add(LOG_TAG, "noise from the camera during a call, vibrating")
+            alarmPlayer.noiseBuzz()
+        }
     }
 
     private var batteryWatch = BatteryWatch(null, 0)
@@ -373,6 +447,8 @@ class MonitorService : MediaSessionService() {
             val rx = TrafficStats.getUidRxBytes(Process.myUid())
             // F38: not while a look for the camera is out; see quietUntilMs.
             if (rx > tickRxBytes && clock() >= quietUntilMs) feed(WatchdogEvent.DataReceived)
+            // F33: the end of a call must never be missed, so it is also asked for, not only awaited.
+            callChanged(callNow())
             tickRxBytes = rx
             val buffers = levelMeter.totalBuffers
             if (buffers != tickBuffers) {
@@ -400,6 +476,7 @@ class MonitorService : MediaSessionService() {
         if (!monitoring) return
         val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
         val loudest = levelMeter.takeLoudestDbfs()
+        reportNoiseDuringCall(loudest)
         updateNotificationLevel(loudest)
         if (!monitoring) return
         // Without a measurable level nothing can be said about silence.
@@ -790,7 +867,13 @@ class MonitorService : MediaSessionService() {
             WatchdogState.ALARM -> getString(R.string.card_alarm)
         }
         // F11: muted is said in words, and the level only stands while sound really arrives.
-        val muted = if (monitoring && isMuted()) getString(R.string.notification_muted) else ""
+        val muted = when {
+            !monitoring -> ""
+            mutedByUser -> getString(R.string.notification_muted)
+            inCall && !heardDespiteCall ->
+                getString(if (isMuted()) R.string.notification_call_paused else R.string.notification_call_quieter)
+            else -> ""
+        }
         val level = if (snapshot.state == WatchdogState.CONNECTED) levelShown else ""
         val details = listOf(batteryShort, muted, hint, level).filter { it.isNotEmpty() }
         // The card shows icons only, so a question it asks stands in words below the title.
@@ -1037,6 +1120,8 @@ class MonitorService : MediaSessionService() {
             },
         )
         sessionPlayer = SessionPlayer(player)
+        // The app mutes through the session. It must come by here, or a call would undo it.
+        sessionPlayer.onVolumeAsked = { volume -> askSound(on = volume > 0f) }
         session = MediaSession.Builder(this, sessionPlayer).setCallback(sessionCallback).build()
         MonitorMode.listener = {
             handler.removeCallbacks(delayedMode)
@@ -1100,6 +1185,8 @@ class MonitorService : MediaSessionService() {
     @SuppressLint("WakelockTimeout")
     private fun startMonitoring(url: String, background: String, audioOnly: Boolean, camera: String, device: String) {
         // A mute from an earlier run must never carry over: monitoring always starts audible.
+        mutedByUser = false
+        heardDespiteCall = false
         player.volume = 1f
         if (monitoring) stopWatching()
         wakeLock.acquire()
@@ -1111,6 +1198,13 @@ class MonitorService : MediaSessionService() {
         )
         monitoring = true
         settings = SettingsStore(this).load()
+        // F33: a call that is already going on counts from the start.
+        val audioManager = getSystemService(AudioManager::class.java)
+        noiseAlert = NoiseAlert()
+        inCall = callNow()
+        audioManager.addOnModeChangedListener({ handler.post(it) }, modeListener)
+        modeListenerRegistered = true
+        applyVolume()
         levelPeakDbfs = AudioLevel.SILENCE_DBFS
         levelTicks = 0
         levelShown = ""
@@ -1191,6 +1285,13 @@ class MonitorService : MediaSessionService() {
 
     /** Ends everything that belongs to a monitoring run, but leaves the service running. */
     private fun stopWatching() {
+        if (modeListenerRegistered) {
+            getSystemService(AudioManager::class.java).removeOnModeChangedListener(modeListener)
+            modeListenerRegistered = false
+        }
+        inCall = false
+        MonitorMode.callText = ""
+        MonitorMode.volume = 1f
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(reconnect)
         handler.removeCallbacks(delayedMode)
@@ -1457,6 +1558,11 @@ class MonitorService : MediaSessionService() {
         private const val RATE_LOG_SECONDS = 5
 
         /** The addresses may contain credentials. They only travel inside the app and are never logged. */
+        /** F33: tests say whether a call is going on, in the place of the phone. */
+        @Volatile
+        @VisibleForTesting
+        var callForTests: Boolean? = null
+
         /** F38: tests put their own answers in the place of the questions to the network. */
         @Volatile
         @VisibleForTesting

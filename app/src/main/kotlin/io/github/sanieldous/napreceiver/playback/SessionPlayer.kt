@@ -42,6 +42,16 @@ class SessionPlayer(player: Player) : ForwardingPlayer(player) {
 
     override fun getMediaMetadata(): MediaMetadata = metadata
 
+    /**
+     * F11, F33: a controller only asks for sound or silence. How loud the monitor then plays is
+     * for the service to say, because a call has a word in it as well.
+     */
+    var onVolumeAsked: ((Float) -> Unit)? = null
+
+    override fun setVolume(volume: Float) {
+        onVolumeAsked?.invoke(volume) ?: super.setVolume(volume)
+    }
+
     override fun getAvailableCommands(): Player.Commands =
         super.getAvailableCommands().buildUpon().removeAll(*BLOCKED).build()
 
