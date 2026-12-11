@@ -93,6 +93,16 @@
     <string name="settings_advanced">Advanced</string>
     <string name="settings_default">Default: %1$s</string>
     <string name="settings_apply_on_next_start">Monitoring is running. Changes apply from the next start.</string>
+    <string name="settings_file_title">Keep settings as a file</string>
+    <string name="settings_file_hint">The file holds the settings and the cameras with their addresses and user names, but no password. Reading a file replaces the settings; cameras of the file are added or replace the same camera, and their passwords have to be entered on this phone.</string>
+    <string name="action_save_settings_file">Save to file</string>
+    <string name="action_read_settings_file">Read from file</string>
+    <string name="settings_file_not_while_monitoring">Reading a file is possible while monitoring is off.</string>
+    <string name="settings_file_saved">The file was saved.</string>
+    <string name="settings_file_not_saved">The file could not be saved.</string>
+    <string name="settings_file_not_read">This is not a settings file of this app, or it could not be read. Nothing was changed.</string>
+    <string name="settings_file_read">Settings read, cameras from the file: %1$d.</string>
+    <string name="settings_file_passwords">Enter the password again for: %1$s.</string>
     <string name="settings_reset_title">Reset all settings?</string>
     <string name="settings_reset_text">All settings go back to their defaults. The camera stays as it is.</string>
     <string name="value_on">On</string>

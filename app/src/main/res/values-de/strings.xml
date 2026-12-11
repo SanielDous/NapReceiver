@@ -91,6 +91,16 @@
     <string name="settings_advanced">Erweitert</string>
     <string name="settings_default">Standard: %1$s</string>
     <string name="settings_apply_on_next_start">Die Überwachung läuft. Änderungen gelten ab dem nächsten Start.</string>
+    <string name="settings_file_title">Einstellungen als Datei sichern</string>
+    <string name="settings_file_hint">Die Datei enthält die Einstellungen und die Kameras mit Adressen und Benutzernamen, aber kein Passwort. Beim Einlesen werden die Einstellungen ersetzt; Kameras aus der Datei kommen hinzu oder ersetzen dieselbe Kamera, ihre Passwörter müssen auf diesem Handy eingetragen werden.</string>
+    <string name="action_save_settings_file">In Datei sichern</string>
+    <string name="action_read_settings_file">Aus Datei einlesen</string>
+    <string name="settings_file_not_while_monitoring">Einlesen geht, solange die Überwachung aus ist.</string>
+    <string name="settings_file_saved">Die Datei wurde gesichert.</string>
+    <string name="settings_file_not_saved">Die Datei konnte nicht gesichert werden.</string>
+    <string name="settings_file_not_read">Das ist keine Einstellungsdatei dieser App, oder sie ließ sich nicht lesen. Es wurde nichts geändert.</string>
+    <string name="settings_file_read">Einstellungen eingelesen, Kameras aus der Datei: %1$d.</string>
+    <string name="settings_file_passwords">Passwort neu eintragen für: %1$s.</string>
     <string name="settings_reset_title">Alle Einstellungen zurücksetzen?</string>
     <string name="settings_reset_text">Alle Einstellungen gehen auf ihren Standard zurück. Die Kamera bleibt, wie sie ist.</string>
     <string name="value_on">An</string>

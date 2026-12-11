@@ -500,7 +500,7 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 - **S4** Jede Einstellung zeigt einen kurzen Erklärtext und ihren Standardwert. Einzelne Werte und alle Werte zusammen lassen sich auf den Standard zurücksetzen.
 - **S5** Einstellungen, die die Sicherheit betreffen, haben feste Grenzen. Wer einen Wert in Richtung „weniger sicher" verändert, sieht einen Hinweis auf die Folge. Ton und Vibration des Alarms lassen sich nicht beide abschalten.
 - **S6** Kamerabezogene Werte (URLs, Transport, Verstärkung, Rauschsperre, „Im Hintergrund nur Audio anfordern") gelten je Kamera. Sie stehen in der Oberfläche bei der Kamera, nicht verstreut zwischen den Einstellungen der App, damit klar ist, wofür sie gelten. Alarm und Warnungen gelten für die ganze App.
-- **S7** Einstellungen lassen sich als Datei sichern und wieder einlesen. Passwörter sind in der Datei nicht enthalten.
+- **S7** Einstellungen lassen sich als Datei sichern und wieder einlesen. Passwörter sind in der Datei nicht enthalten. Die Datei ist eine Textdatei mit den Einstellungen der App und den Kameras (Name, Adressen ohne Zugangsdaten, Benutzername, Kennung nach F38). Beim Einlesen werden die Einstellungen der App ersetzt und Werte in ihre Grenzen gezwungen (S5); Kameras aus der Datei ersetzen dieselbe Kamera oder kommen hinzu, andere Kameras bleiben. Ein gespeichertes Passwort bleibt nur erhalten, wenn Kamera und Benutzername übereinstimmen. „Im Hintergrund nur Audio anfordern“ steht nicht in der Datei (F10b). Einlesen geht nur, solange die Überwachung aus ist.
 - **S8** Die Voreinstellungen stehen an einer Stelle im Quelltext und sind durch Unit-Tests abgesichert. Die Ende-zu-Ende-Tests nutzen dieselben Einstellungen mit verkürzten Werten (T3).
 
 ### 14.2 Grundeinstellungen

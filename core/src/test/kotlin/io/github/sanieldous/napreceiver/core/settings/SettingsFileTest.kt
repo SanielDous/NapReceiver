@@ -1,0 +1,101 @@
+package io.github.sanieldous.napreceiver.core.settings
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SettingsFileTest {
+
+    private val camera = FileCamera(
+        id = "camera-1",
+        settings = CameraSettings(
+            name = "Nursery",
+            mainUrl = "rtsp://192.0.2.10:554/stream1",
+            backgroundUrl = "rtsp://192.0.2.10:554/stream2",
+            transport = RtspTransport.UDP,
+            noiseGateDbfs = -40,
+            gainDb = 6,
+            deviceId = "urn:uuid:test-device",
+        ),
+        user = "viewer",
+        selected = true,
+    )
+    private val app = AppSettings(gracePeriodSeconds = 45, lowBatteryPercent = null, theme = Theme.FOLLOW_SYSTEM, alarmVibration = false)
+
+    @Test
+    fun `what is written comes back unchanged`() {
+        val content = SettingsFileContent(app, listOf(camera, camera.copy(id = "camera-2", selected = false, settings = camera.settings.copy(name = "Hall", backgroundUrl = "", noiseGateDbfs = null, deviceId = null))))
+        assertEquals(content, SettingsFile.read(SettingsFile.write(content)))
+    }
+
+    @Test
+    fun `a password typed into an address never reaches the file`() {
+        val typed = camera.copy(settings = camera.settings.copy(mainUrl = "rtsp://viewer:s3cret@192.0.2.10:554/stream1", backgroundUrl = "rtsp://viewer:s3cret@192.0.2.10:554/stream2"))
+        val text = SettingsFile.write(SettingsFileContent(app, listOf(typed)))
+        assertFalse("s3cret" in text, text)
+        assertFalse("password" in text.lowercase())
+    }
+
+    @Test
+    fun `a password in an address of the file is not taken over`() {
+        val text = "napreceiver-settings 1\n[camera]\nname=A\nmainUrl=rtsp://u:pw@192.0.2.10/stream1\n"
+        val read = assertNotNull(SettingsFile.read(text)).cameras.single()
+        assertEquals("rtsp://192.0.2.10/stream1", read.settings.mainUrl)
+    }
+
+    @Test
+    fun `what is no settings file is refused`() {
+        assertNull(SettingsFile.read(""))
+        assertNull(SettingsFile.read("{\"gracePeriodSeconds\": 45}"))
+        assertNull(SettingsFile.read("napreceiver-settings 2\n[app]\n"))
+        assertNull(SettingsFile.read(SettingsFile.HEADER + "\n" + "x".repeat(SettingsFile.MAX_CHARS)))
+    }
+
+    @Test
+    fun `values out of range are forced into the limits and nonsense becomes the default`() {
+        val text = "\uFEFFnapreceiver-settings 1\r\n[app]\r\ngracePeriodSeconds=1\r\ndetectionTimeSeconds=abc\r\nunknown=1\r\n" +
+            "[camera]\r\nname=A\r\nmainUrl=rtsp://192.0.2.10/stream1\r\ngainDb=99\r\nnoiseGateDbfs=-5\r\ntransport=CARRIER_PIGEON\r\nid=../../x\r\n"
+        val read = assertNotNull(SettingsFile.read(text))
+        assertEquals(SettingsSpec.gracePeriodSeconds.min, read.app.gracePeriodSeconds)
+        assertEquals(SettingsSpec.detectionTimeSeconds.default, read.app.detectionTimeSeconds)
+        val camera = read.cameras.single()
+        assertEquals(SettingsSpec.gainDb.max, camera.settings.gainDb)
+        assertEquals(SettingsSpec.noiseGateDbfs.max, camera.settings.noiseGateDbfs)
+        assertEquals(RtspTransport.TCP, camera.settings.transport)
+        assertEquals("", camera.id)
+        assertFalse(camera.selected)
+    }
+
+    @Test
+    fun `a camera without a usable name or address is left out`() {
+        val text = "napreceiver-settings 1\n[camera]\nname=\nmainUrl=rtsp://192.0.2.10/a\n[camera]\nname=B\nmainUrl=http://192.0.2.10/a\n" +
+            "[camera]\nname=C\nmainUrl=rtsp://192.0.2.10/a\nbackgroundUrl=nonsense\n[camera]\nname=D\nmainUrl=rtsp://192.0.2.11/a\n"
+        assertEquals(listOf("D"), assertNotNull(SettingsFile.read(text)).cameras.map { it.settings.name })
+    }
+
+    @Test
+    fun `audio only in the background is never read from a file`() {
+        val text = "napreceiver-settings 1\n[camera]\nname=A\nmainUrl=rtsp://192.0.2.10/a\naudioOnlyInBackground=true\n"
+        assertFalse(assertNotNull(SettingsFile.read(text)).cameras.single().settings.audioOnlyInBackground)
+        assertFalse("audioOnly" in SettingsFile.write(SettingsFileContent(app, listOf(camera.copy(settings = camera.settings.copy(audioOnlyInBackground = true))))))
+    }
+
+    @Test
+    fun `names with line breaks and backslashes survive and cannot add entries`() {
+        val odd = camera.copy(settings = camera.settings.copy(name = "A\\n\nselected=false\r[app]"), user = "x\\y")
+        val read = assertNotNull(SettingsFile.read(SettingsFile.write(SettingsFileContent(app, listOf(odd)))))
+        assertEquals(listOf(odd), read.cameras)
+        assertEquals(app, read.app)
+    }
+
+    @Test
+    fun `no more cameras than the limit are read`() {
+        val many = (1..SettingsFile.MAX_CAMERAS + 5).joinToString("") { "[camera]\nname=C$it\nmainUrl=rtsp://192.0.2.10/s$it\n" }
+        val read = assertNotNull(SettingsFile.read("napreceiver-settings 1\n$many"))
+        assertEquals(SettingsFile.MAX_CAMERAS, read.cameras.size)
+        assertTrue(read.cameras.none { it.settings.name == "C${SettingsFile.MAX_CAMERAS + 1}" })
+    }
+}

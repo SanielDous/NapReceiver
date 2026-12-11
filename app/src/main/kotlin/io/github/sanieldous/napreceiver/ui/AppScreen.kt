@@ -16,14 +16,16 @@ import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
-import io.github.sanieldous.napreceiver.data.CameraStore
-import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.core.settings.SettingsFile
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.StartChecks
-import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SettingsTransfer
 import io.github.sanieldous.napreceiver.discovery.CameraSearch
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import io.github.sanieldous.napreceiver.discovery.OnvifClient
@@ -83,6 +85,7 @@ fun AppScreen(
     val cameraSearch = remember { CameraSearch(context, homeNetwork) }
     val onvifClient = remember { OnvifClient(homeNetwork) }
     val templateProbe = remember { TemplateProbe(homeNetwork) }
+    val transfer = remember { SettingsTransfer(settingsStore, cameras) }
     val defaultName = stringResource(R.string.default_camera_name)
 
     // The keystore is slow enough to stay off the main thread.
@@ -211,6 +214,36 @@ fun AppScreen(
                     settings = current,
                     monitoring = ui.running,
                     onChange = ::change,
+                    onExport = { uri ->
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val text = transfer.export()
+                                checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
+                                    it.write(text.toByteArray(Charsets.UTF_8))
+                                }
+                            }.onFailure {
+                                DiagnosticLog.add("Settings", "file not written: ${it.javaClass.simpleName}")
+                            }.isSuccess
+                        }
+                    },
+                    onImport = { uri ->
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use {
+                                    it.readNBytes(SettingsFile.MAX_CHARS * 4 + 1)
+                                }
+                                transfer.import(String(bytes, Charsets.UTF_8))
+                            }.onFailure {
+                                DiagnosticLog.add("Settings", "file not read: ${it.javaClass.simpleName}")
+                            }.getOrNull()
+                        }
+                        if (result != null) {
+                            settings = withContext(Dispatchers.IO) { settingsStore.load() }
+                            // The screens read the cameras again.
+                            MonitorMode.storedCameraVersion++
+                        }
+                        result
+                    },
                     onBack = { screen = Screen.HOME },
                 )
             }
