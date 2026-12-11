@@ -186,4 +186,12 @@
     <string name="setting_battery_warning_lowered">The later the warning, the less time is left to plug the phone in.</string>
     <string name="setting_volume_warning_off">Without this warning you may start a night in which you cannot hear the baby.</string>
     <string name="setting_bluetooth_warning_off">Without this warning you may not notice that the sound goes to a device you are not wearing.</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_not_now">Not now</string>
+    <string name="permission_intro_title">Before you begin</string>
+    <string name="permission_intro_text">Android will ask for permission next. This is what the app uses it for:</string>
+    <string name="permission_intro_network_title">Devices in the local network</string>
+    <string name="permission_intro_network_text">The camera is a device in your home network. Without this access the app cannot reach it and monitoring cannot start. The app connects only to the camera address you enter and sends nothing to anyone else.</string>
+    <string name="permission_intro_notifications_title">Notifications</string>
+    <string name="permission_intro_notifications_text">The alarm for a lost connection shows as a notification, and so does the note that monitoring runs. Without them the alarm still sounds, but the alarm screen does not open and the screen stays dark.</string>
 </resources>

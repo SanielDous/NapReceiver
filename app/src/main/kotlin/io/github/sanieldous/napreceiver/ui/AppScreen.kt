@@ -212,6 +212,7 @@ fun AppScreen(
                         saveFailed = saveFailed,
                         onTest = tester::test,
                         onTestAudioOnly = tester::testAudioOnly,
+                        onAllowLocalNetwork = { onFixStartProblem(StartProblem.LOCAL_NETWORK_DENIED) },
                         onSave = { camera -> save(camera) { screen = Screen.HOME } },
                         onDelete = ::delete,
                         onBack = { screen = Screen.HOME },

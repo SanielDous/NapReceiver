@@ -60,6 +60,7 @@ fun CameraScreen(
     saveFailed: Boolean,
     onTest: suspend (String) -> ConnectionTestResult,
     onTestAudioOnly: suspend (String) -> ConnectionTestResult,
+    onAllowLocalNetwork: () -> Unit,
     onSave: (Camera) -> Unit,
     onDelete: (Camera) -> Unit,
     onBack: () -> Unit,
@@ -215,7 +216,7 @@ fun CameraScreen(
             ) {
                 Text(stringResource(if (testing) R.string.camera_test_running else R.string.action_test_connection))
             }
-            testResults.forEach { (label, result) -> TestResult(label, result) }
+            testResults.forEach { (label, result) -> TestResult(label, result, onAllowLocalNetwork) }
 
             // S6: what holds for this camera stands with the camera.
             Text(stringResource(R.string.camera_section_behaviour), style = MaterialTheme.typography.titleMedium)
@@ -368,7 +369,7 @@ private fun failureText(reason: ConnectionFailure): Int = when (reason) {
 
 /** F3: whether the connection works and which tracks and formats the stream offers. */
 @Composable
-private fun TestResult(label: Int, result: ConnectionTestResult) {
+private fun TestResult(label: Int, result: ConnectionTestResult, onAllowLocalNetwork: () -> Unit) {
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.testTag("camera_test_result"),
@@ -393,6 +394,15 @@ private fun TestResult(label: Int, result: ConnectionTestResult) {
 
             is ConnectionTestResult.Failed -> {
                 Text(stringResource(failureText(result.reason)), color = MaterialTheme.colorScheme.error)
+                if (result.reason == ConnectionFailure.PERMISSION_MISSING) {
+                    // N5a: the message comes with the way to the permission.
+                    OutlinedButton(
+                        onClick = onAllowLocalNetwork,
+                        modifier = Modifier.testTag("camera_allow_local_network"),
+                    ) {
+                        Text(stringResource(R.string.action_allow))
+                    }
+                }
                 if (result.technical.isNotEmpty()) {
                     Text(result.technical, style = MaterialTheme.typography.bodySmall)
                 }
