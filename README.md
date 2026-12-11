@@ -50,6 +50,7 @@ Build variants:
 | `app/` | Android app: service, player, user interface |
 | `docs/` | Specification (German), camera setup guide and camera list |
 | `e2e/` | Test camera for the end-to-end tests |
+| `site/` | Project site in English and German (prepared, not published yet) |
 
 ## Licence
 

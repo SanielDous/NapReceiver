@@ -1,0 +1,83 @@
+name: Site
+
+# The project site in site/ (spec W1 to W5): plain hand-written HTML and CSS, no generator, no
+# scripts. Pull requests that touch it check the HTML and all links inside the site.
+#
+# Publishing to GitHub Pages is switched OFF. Pages is not available for a private repository on
+# the free plan. To switch it on once the repository is public:
+#   1. Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+#   2. Settings -> Secrets and variables -> Actions -> Variables: add PAGES_ENABLED = true.
+#   3. Run this workflow by hand (Actions -> Site -> Run workflow) or merge a change under site/.
+# The site then lives at https://sanieldous.github.io/NapReceiver/.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - .github/site/**
+      - .github/workflows/site.yml
+  pull_request:
+    paths:
+      - site/**
+      - .github/site/**
+      - .github/workflows/site.yml
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    name: Check the site
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Validate the HTML
+        run: npx --yes html-validate@latest --version && npx --yes html-validate@latest --config .github/site/htmlvalidate.json 'site/**/*.html'
+      - name: Validate the XML files
+        run: |
+          for f in site/sitemap.xml site/icon.svg; do
+            python3 -c 'import sys, xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])' "$f"
+          done
+      # Only links inside the site, including #anchors; links to other sites are not fetched.
+      - name: Check the links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: --offline --include-fragments --no-progress 'site/**/*.html'
+          fail: true
+
+  deploy:
+    name: Publish to GitHub Pages
+    needs: check
+    # The switch: the repository variable PAGES_ENABLED (see the top of this file).
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.PAGES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v5

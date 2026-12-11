@@ -1,0 +1,6 @@
+{
+  "extends": ["html-validate:recommended", "html-validate:a11y"],
+  "rules": {
+    "no-trailing-whitespace": "error"
+  }
+}

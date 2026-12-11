@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Build your own local video baby monitor for about €30 | NapReceiver</title>
+  <meta name="description" content="A video baby monitor from a Wi-Fi camera and your Android phone: local, without a cloud, for about €30. What you need, what it costs and how to set it up, with the Tapo C110 as the example.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/build-your-own.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/selbst-zusammenstellen.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/build-your-own.html">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header>
+    <a class="brand" href="index.html"><img src="icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Site">
+      <ul>
+        <li><a href="index.html">About the app</a></li>
+        <li><a href="de/selbst-zusammenstellen.html" hreflang="de" lang="de">Deutsch</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content">
+    <h1>Build your own local video baby monitor for about €30</h1>
+    <p class="lead">A Wi-Fi camera in the child's room and the Android phone you already have make a
+      video baby monitor. Picture and sound stay in your home network: no cloud, no account,
+      no subscription.</p>
+    <p>The example on this page is the camera NapReceiver was tested with, the TP-Link Tapo C110.
+      The steps are the same for other cameras; only the names of the settings differ.</p>
+
+    <div class="note" role="note">
+      <p><strong>Before you start:</strong> this is not a medical device and does not replace
+        supervision. The camera's stream travels unencrypted through your home network, so it is
+        protected only by your Wi-Fi and the camera's password.</p>
+    </div>
+
+    <h2 id="need">What you need</h2>
+    <table>
+      <caption>Parts and approximate prices, as of December 2026</caption>
+      <thead>
+        <tr><th scope="col">Part</th><th scope="col">Approximate price</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>A camera with a local stream (RTSP) and sound, on mains power. Example: TP-Link Tapo C110</td><td>about €25 to €30</td></tr>
+        <tr><td>The NapReceiver app</td><td>free</td></tr>
+        <tr><td>An Android phone with Android 13 or newer as the receiver</td><td>the one you have</td></tr>
+        <tr><td>Wi-Fi at home that reaches the child's room and the places where you are</td><td>the one you have</td></tr>
+        <tr><td>A socket near the cot for the camera</td><td>–</td></tr>
+      </tbody>
+    </table>
+    <p>Prices change often; the figures are a rough guide from December 2026, not a promise.
+      Buy from a shop that takes the camera back, and test picture, sound and the alarm before
+      you rely on it.</p>
+
+    <h2 id="setup">Set it up in five steps</h2>
+    <ol class="steps">
+      <li>
+        <h3 id="step-camera">Set the camera up and update it</h3>
+        <p>Connect the camera to your Wi-Fi with the manufacturer's app and install all firmware
+          updates it offers. Updates close security holes, and some cameras only offer the local
+          stream after an update.</p>
+        <p>Place the camera so that its microphone is close to the bed and nothing covers it. The
+          app watches the sound, so the microphone matters more than the picture.</p>
+        <div class="example">
+          <p><strong>Tapo C110:</strong> set it up in the Tapo app and run the firmware update
+            there.</p>
+        </div>
+      </li>
+      <li>
+        <h3 id="step-stream">Switch on the local stream with a strong password</h3>
+        <p>Most cameras offer the local stream only after you switch it on. Look in the
+          manufacturer's app for “RTSP”, “ONVIF”, “camera account”, “third-party” or
+          “local access”.</p>
+        <ul>
+          <li>Create the separate user name and password the camera asks for. This is not the
+            account of the manufacturer's app.</li>
+          <li>Use a long password that you use nowhere else; a password manager helps. If the
+            camera has trouble with them, avoid the characters <code>@ : / ? #</code>.</li>
+        </ul>
+        <div class="example">
+          <p><strong>Tapo C110:</strong> create the camera account in the Tapo app under the
+            advanced settings of the camera. The camera then streams in two qualities:
+            <code>stream1</code> (high) and <code>stream2</code> (low). The sound is G.711.</p>
+        </div>
+      </li>
+      <li>
+        <h3 id="step-address">Give the camera a fixed address</h3>
+        <p>Tell your router to always give the camera the same address in your network (often
+          called “always assign the same IP address” or “DHCP reservation”). Otherwise the
+          address can change after the router restarts.</p>
+      </li>
+      <li>
+        <h3 id="step-internet">Optional: block the camera's internet access</h3>
+        <p>For NapReceiver the camera does not need the internet. Many routers can block single
+          devices from the internet while they stay reachable at home. Know the consequences
+          first:</p>
+        <ul>
+          <li>The manufacturer's app stops working away from home, and often at home too.</li>
+          <li>The camera gets no more updates. Lift the block from time to time and update it.</li>
+          <li>Some cameras need the internet for their clock. If the time in the picture is wrong,
+            allow the camera to reach a time server (NTP).</li>
+          <li>A few cameras stop streaming without their cloud. Watch the camera for a day after the
+            block.</li>
+        </ul>
+        <p>Whatever you choose: never forward a port of the camera in your router, and keep the
+          camera out of guest networks that others use.</p>
+      </li>
+      <li>
+        <h3 id="step-app">Add the camera in NapReceiver and test the alarm</h3>
+        <ol>
+          <li>Open NapReceiver and allow access to devices in your local network when Android asks.</li>
+          <li>Search for the camera, or enter its address, user name and password.</li>
+          <li>Start monitoring. You should see the picture and hear the room.</li>
+          <li>Exempt NapReceiver from battery optimisation when the app asks. Otherwise Android may
+            end it during the night.</li>
+          <li>Test the alarm once: pull the camera's plug. After the grace period (30 seconds by
+            default) the phone must sound the alarm, even when it is muted.</li>
+        </ol>
+        <div class="example">
+          <p><strong>Tapo C110:</strong> if the search does not show the camera, enter the address
+            by hand, for example <code>rtsp://192.0.2.10:554/stream1</code> with the address of your
+            camera instead of 192.0.2.10. For the background, when the app is not on screen,
+            <code>stream2</code> saves data and battery.</p>
+        </div>
+      </li>
+    </ol>
+
+    <h2 id="tapo">Good to know about the Tapo C110</h2>
+    <ul>
+      <li>It allows only a few viewers at the same time. If the connection is refused now and
+        then, close other apps that watch the camera.</li>
+      <li>It always sends the picture as well, even when the app only plays the sound in the
+        background.</li>
+      <li>It cuts off quiet sound itself, and its privacy mode cannot be told apart from a quiet
+        room. NapReceiver shows a hint when no sound came from the camera for 30 minutes.</li>
+    </ul>
+
+    <h2 id="more">More</h2>
+    <ul>
+      <li><a href="index.html#alarm">How the alarm works and its limits</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver/blob/main/docs/cameras.md">What is known about other cameras</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver/blob/main/docs/camera-setup.md">Help if it does not work</a></li>
+    </ul>
+  </main>
+
+  <footer>
+    <p>NapReceiver · <a href="https://github.com/SanielDous/NapReceiver">Source code</a> ·
+      <a href="de/selbst-zusammenstellen.html" hreflang="de" lang="de">Deutsch</a></p>
+  </footer>
+</body>
+</html>
