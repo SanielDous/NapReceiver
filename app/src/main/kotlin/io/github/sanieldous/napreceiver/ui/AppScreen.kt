@@ -171,6 +171,7 @@ fun AppScreen(
                         busy = busy,
                         saveFailed = saveFailed,
                         onTest = tester::test,
+                        onTestAudioOnly = tester::testAudioOnly,
                         onSave = { camera -> save(camera) { screen = Screen.HOME } },
                         onDelete = ::delete,
                         onBack = { screen = Screen.HOME },

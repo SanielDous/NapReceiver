@@ -88,7 +88,12 @@ class MainActivity : ComponentActivity() {
         if (gate.mayStartMonitoring() != GateDecision.Allowed) return
         ContextCompat.startForegroundService(
             this,
-            MonitorService.startIntent(this, camera.mainStreamUrl, camera.backgroundStreamUrl),
+            MonitorService.startIntent(
+                this,
+                camera.mainStreamUrl,
+                camera.backgroundStreamUrl,
+                camera.settings.audioOnlyInBackground,
+            ),
         )
     }
 

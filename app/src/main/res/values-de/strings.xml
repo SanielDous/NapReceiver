@@ -128,4 +128,11 @@
     <string name="track_video">Video</string>
     <string name="track_audio">Ton</string>
     <string name="track_other">Sonstiges</string>
+    <string name="camera_section_behaviour">Für diese Kamera</string>
+    <string name="camera_audio_only_title">Im Hintergrund nur Ton anfordern</string>
+    <string name="camera_audio_only_text">Spart Daten und Akku, solange die App nicht zu sehen ist. Das kann nicht jede Kamera, deshalb testet die App es beim Einschalten.</string>
+    <string name="camera_audio_only_testing">Teste, ob die Kamera den Ton allein sendet…</string>
+    <string name="camera_audio_only_passed">Test bestanden, die Kamera sendet den Ton allein. Die App wiederholt den Test nicht von selbst. Ändert die Kamera später ihr Verhalten, etwa nach einem Firmware-Update, und es kommt kein Ton, meldet der Alarm das.</string>
+    <string name="camera_audio_only_failed">Diese Kamera sendet nichts, wenn nur der Ton angefordert wird. Die Einstellung bleibt aus.</string>
+    <string name="camera_audio_only_address_changed">Die Adresse wurde geändert, deshalb ist das wieder aus. Schalte es ein, um die neue Adresse zu testen.</string>
 </resources>

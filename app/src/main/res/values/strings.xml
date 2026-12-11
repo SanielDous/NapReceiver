@@ -130,4 +130,11 @@
     <string name="track_video">Video</string>
     <string name="track_audio">Sound</string>
     <string name="track_other">Other</string>
+    <string name="camera_section_behaviour">For this camera</string>
+    <string name="camera_audio_only_title">Request only sound in the background</string>
+    <string name="camera_audio_only_text">Saves data and battery while the app is not on screen. Not every camera can do this, so the app tests it when you switch it on.</string>
+    <string name="camera_audio_only_testing">Testing whether the camera sends sound alone…</string>
+    <string name="camera_audio_only_passed">Test passed, the camera sends sound alone. The app does not repeat the test by itself. If the camera changes its behaviour later, for example after a firmware update, and no sound arrives, the alarm reports it.</string>
+    <string name="camera_audio_only_failed">This camera sends nothing when only the sound is requested. The setting stays off.</string>
+    <string name="camera_audio_only_address_changed">The address changed, so this is off again. Switch it on to test the new address.</string>
 </resources>

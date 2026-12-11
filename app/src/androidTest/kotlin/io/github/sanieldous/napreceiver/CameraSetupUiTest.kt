@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -17,6 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import org.junit.After
@@ -162,6 +165,54 @@ class CameraSetupUiTest {
         waitForText(context.getString(R.string.cause_connect_timeout))
     }
 
+    /** F10b: the switch tests the camera, is stored with it, and the background then asks for sound alone. */
+    @Test
+    fun audioOnlyInTheBackgroundIsTestedStoredAndUsed() {
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
+        waitForTag("home_setup_camera")
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_name")
+        compose.onNodeWithTag("camera_name").performTextReplacement("Test camera")
+        compose.onNodeWithTag("camera_main_url").performTextReplacement(RtspUrl.redacted(cameraUrl))
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
+
+        // With a wrong password the test fails, and the switch stays off.
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("wrong")
+        compose.onNodeWithTag("camera_audio_only").performScrollTo().performClick()
+        waitForText(context.getString(R.string.cause_authentication_failed))
+        compose.onNodeWithTag("camera_audio_only").assertIsOff()
+
+        // The test camera sends sound alone: the switch goes on and says what the limit is.
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
+        compose.onNodeWithTag("camera_audio_only").performScrollTo().performClick()
+        waitForText(context.getString(R.string.camera_audio_only_passed))
+        compose.onNodeWithTag("camera_audio_only").assertIsOn()
+
+        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        waitForTag("home_start")
+        assertTrue(checkNotNull(CameraStore(context).selected()).settings.audioOnlyInBackground)
+
+        DiagnosticLog.clear()
+        compose.onNodeWithTag("home_start").performClick()
+        compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertFalse("in the foreground both tracks are requested", "(audio only)" in DiagnosticLog.text())
+
+        // The app leaves the screen: after the delay the service reconnects for the sound alone,
+        // and the sound keeps coming, so the watchdog stays content.
+        instrumentation.runOnMainSync { MonitorMode.set(false) }
+        try {
+            compose.waitUntil(30_000) { "stream (audio only)" in DiagnosticLog.text() }
+            // The change of mode connects anew; then the sound has to stay for longer than the
+            // watchdog needs to notice that it is missing.
+            compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+            Thread.sleep(AUDIO_ONLY_SETTLE_MS)
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+            assertFalse(MonitorMode.alarmSounding)
+        } finally {
+            instrumentation.runOnMainSync { MonitorMode.set(true) }
+        }
+    }
+
     private fun waitForText(text: String) {
         compose.waitUntil(30_000) {
             compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -181,6 +232,7 @@ class CameraSetupUiTest {
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val CAMERA_PREFERENCES = "cameras"
+        const val AUDIO_ONLY_SETTLE_MS = 8_000L
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }

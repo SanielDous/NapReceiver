@@ -126,6 +126,10 @@ class MonitorService : MediaSessionService() {
     private var mainUrl = ""
     private var backgroundUrl = ""
     private var activeUrl = ""
+
+    /** F10b: set for cameras that passed the test for audio alone. */
+    private var audioOnlyInBackground = false
+    private var activeAudioOnly = false
     private val handler = Handler(Looper.getMainLooper())
     private var lastRxBytes = 0L
 
@@ -641,7 +645,11 @@ class MonitorService : MediaSessionService() {
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
             ACTION_START -> intent.getStringExtra(EXTRA_URL)?.let { url ->
-                startMonitoring(url, intent.getStringExtra(EXTRA_BACKGROUND_URL).orEmpty())
+                startMonitoring(
+                    url,
+                    intent.getStringExtra(EXTRA_BACKGROUND_URL).orEmpty(),
+                    intent.getBooleanExtra(EXTRA_AUDIO_ONLY, false),
+                )
             }
             ACTION_STOP -> stopMonitoring()
             ACTION_ACKNOWLEDGE -> acknowledgeAlarm()
@@ -651,7 +659,7 @@ class MonitorService : MediaSessionService() {
 
     // Monitoring has no fixed end, so the lock has none either. It is released in stopWatching().
     @SuppressLint("WakelockTimeout")
-    private fun startMonitoring(url: String, background: String) {
+    private fun startMonitoring(url: String, background: String, audioOnly: Boolean) {
         // A mute from an earlier run must never carry over: monitoring always starts audible.
         player.volume = 1f
         if (monitoring) stopWatching()
@@ -676,6 +684,7 @@ class MonitorService : MediaSessionService() {
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_START_FAILURE)
         mainUrl = url
         backgroundUrl = background
+        audioOnlyInBackground = audioOnly
         activeUrl = ""
         startedAtMs = SystemClock.elapsedRealtime()
         batteryAtStart = batteryPercent()
@@ -694,6 +703,7 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(
             LOG_TAG,
             "start monitoring, own background stream=${background.isNotBlank()}, " +
+                "audio only in background=$audioOnly, " +
                 "skip video decoding in background=${MonitorMode.skipVideoDecodeInBackground}, battery $batteryAtStart %, " +
                 "detection ${settings.detectionTimeSeconds} s, grace ${settings.gracePeriodSeconds} s, " +
                 "repeat ${settings.alarmRepeatMinutes} min, longest wait ${settings.maxReconnectDelaySeconds} s",
@@ -753,9 +763,16 @@ class MonitorService : MediaSessionService() {
     private fun applyMode() {
         val foreground = MonitorMode.foreground
         val target = if (foreground) mainUrl else backgroundUrl.ifBlank { mainUrl }
-        if (target == activeUrl) return
+        // F10b: the track selection is only changed together with a fresh session. Cameras refuse
+        // to drop or add a track in a running one (F10a).
+        val audioOnly = !foreground && audioOnlyInBackground
+        if (target == activeUrl && audioOnly == activeAudioOnly) return
         val first = activeUrl.isEmpty()
         activeUrl = target
+        activeAudioOnly = audioOnly
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly)
+            .build()
         currentItem = MediaItem.Builder()
             .setUri(target)
             .setMediaMetadata(
@@ -765,8 +782,8 @@ class MonitorService : MediaSessionService() {
                     .build(),
             )
             .build()
-        val stream = if (target == mainUrl) "main" else "background"
-        DiagnosticLog.add(LOG_TAG, (if (first) "connecting to " else "mode change, reconnecting to ") + "$stream stream")
+        val stream = (if (target == mainUrl) "main" else "background") + if (audioOnly) " stream (audio only)" else " stream"
+        DiagnosticLog.add(LOG_TAG, (if (first) "connecting to " else "mode change, reconnecting to ") + stream)
         // F22c: a mode change is no outage, but it must deliver audio again in time.
         if (!first) feed(WatchdogEvent.ModeSwitchStarted)
         connect()
@@ -921,6 +938,7 @@ class MonitorService : MediaSessionService() {
         private const val ACTION_STOP = "io.github.sanieldous.napreceiver.action.STOP"
         private const val EXTRA_URL = "url"
         private const val EXTRA_BACKGROUND_URL = "backgroundUrl"
+        private const val EXTRA_AUDIO_ONLY = "audioOnlyInBackground"
         private const val ACTION_ACKNOWLEDGE = "io.github.sanieldous.napreceiver.action.ACKNOWLEDGE"
         private const val CHANNEL_MONITORING = "monitoring"
         private const val CHANNEL_ALARM = "alarm"
@@ -940,11 +958,17 @@ class MonitorService : MediaSessionService() {
         private const val RATE_LOG_SECONDS = 5
 
         /** The addresses may contain credentials. They only travel inside the app and are never logged. */
-        fun startIntent(context: Context, url: String, backgroundUrl: String): Intent =
+        fun startIntent(
+            context: Context,
+            url: String,
+            backgroundUrl: String,
+            audioOnlyInBackground: Boolean = false,
+        ): Intent =
             Intent(context, MonitorService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_BACKGROUND_URL, backgroundUrl)
+                .putExtra(EXTRA_AUDIO_ONLY, audioOnlyInBackground)
 
         fun stopIntent(context: Context): Intent =
             Intent(context, MonitorService::class.java).setAction(ACTION_STOP)

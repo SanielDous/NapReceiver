@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -57,6 +59,7 @@ fun CameraScreen(
     busy: Boolean,
     saveFailed: Boolean,
     onTest: suspend (String) -> ConnectionTestResult,
+    onTestAudioOnly: suspend (String) -> ConnectionTestResult,
     onSave: (Camera) -> Unit,
     onDelete: (Camera) -> Unit,
     onBack: () -> Unit,
@@ -74,7 +77,19 @@ fun CameraScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var testResults by remember { mutableStateOf(emptyList<Pair<Int, ConnectionTestResult>>()) }
+    var audioOnly by rememberSaveable { mutableStateOf(camera?.settings?.audioOnlyInBackground ?: false) }
+    var audioOnlyTesting by remember { mutableStateOf(false) }
+    var audioOnlyNote by remember { mutableStateOf<AudioOnlyNote?>(null) }
     val scope = rememberCoroutineScope()
+
+    // F10b: the test result belongs to the addresses it was made with.
+    fun addressChanged() {
+        testResults = emptyList()
+        if (audioOnly) {
+            audioOnly = false
+            audioOnlyNote = AudioOnlyNote(R.string.camera_audio_only_address_changed, error = false)
+        }
+    }
 
     fun edited(): Camera = Camera(
         id = id,
@@ -82,6 +97,7 @@ fun CameraScreen(
             name = name.trim(),
             mainUrl = mainUrl.trim(),
             backgroundUrl = backgroundUrl.trim(),
+            audioOnlyInBackground = audioOnly,
         ),
         credentials = Credentials(user, password),
     )
@@ -116,7 +132,7 @@ fun CameraScreen(
                 value = mainUrl,
                 onChange = {
                     mainUrl = it
-                    testResults = emptyList()
+                    addressChanged()
                 },
                 label = R.string.field_url,
                 tag = "camera_main_url",
@@ -128,7 +144,7 @@ fun CameraScreen(
                 value = backgroundUrl,
                 onChange = {
                     backgroundUrl = it
-                    testResults = emptyList()
+                    addressChanged()
                 },
                 label = R.string.field_background_url,
                 tag = "camera_background_url",
@@ -188,12 +204,60 @@ fun CameraScreen(
                         }
                     }
                 },
-                enabled = !monitoring && !testing && !busy,
+                enabled = !monitoring && !testing && !audioOnlyTesting && !busy,
                 modifier = Modifier.testTag("camera_test"),
             ) {
                 Text(stringResource(if (testing) R.string.camera_test_running else R.string.action_test_connection))
             }
             testResults.forEach { (label, result) -> TestResult(label, result) }
+
+            // S6: what holds for this camera stands with the camera.
+            Text(stringResource(R.string.camera_section_behaviour), style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.camera_audio_only_title), modifier = Modifier.weight(1f))
+                Switch(
+                    checked = audioOnly,
+                    onCheckedChange = { on ->
+                        if (!on) {
+                            audioOnly = false
+                            audioOnlyNote = null
+                        } else {
+                            // F10b: it is only switched on after a test showed that the camera plays along.
+                            val candidate = edited().normalized()
+                            val addressProblems = candidate.problems() - CameraProblem.NAME_MISSING
+                            problems = addressProblems + problems.intersect(setOf(CameraProblem.NAME_MISSING))
+                            if (addressProblems.isEmpty()) {
+                                audioOnlyTesting = true
+                                audioOnlyNote = null
+                                scope.launch {
+                                    try {
+                                        val url = candidate.backgroundStreamUrl.ifEmpty { candidate.mainStreamUrl }
+                                        val result = test(onTestAudioOnly, url)
+                                        audioOnly = result is ConnectionTestResult.Reachable && result.hasAudio
+                                        audioOnlyNote = audioOnlyNote(result)
+                                    } finally {
+                                        audioOnlyTesting = false
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    enabled = !monitoring && !testing && !audioOnlyTesting && !busy,
+                    modifier = Modifier.testTag("camera_audio_only"),
+                )
+            }
+            Text(stringResource(R.string.camera_audio_only_text), style = MaterialTheme.typography.bodySmall)
+            if (audioOnlyTesting) {
+                Text(stringResource(R.string.camera_audio_only_testing), style = MaterialTheme.typography.bodySmall)
+            }
+            audioOnlyNote?.let { note ->
+                Text(
+                    stringResource(note.text),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (note.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.testTag("camera_audio_only_note"),
+                )
+            }
 
             if (saveFailed) {
                 Text(stringResource(R.string.camera_save_failed), color = MaterialTheme.colorScheme.error)
@@ -206,7 +270,7 @@ fun CameraScreen(
                         problems = result.problems()
                         if (problems.isEmpty()) onSave(result)
                     },
-                    enabled = !monitoring && !busy && !testing,
+                    enabled = !monitoring && !busy && !testing && !audioOnlyTesting,
                     modifier = Modifier.testTag("camera_save"),
                 ) {
                     Text(stringResource(R.string.action_save))
@@ -259,6 +323,36 @@ private suspend fun test(onTest: suspend (String) -> ConnectionTestResult, url: 
         ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE, failure.javaClass.simpleName)
     }
 
+private data class AudioOnlyNote(val text: Int, val error: Boolean)
+
+/** F10b: why the switch is on now, or why it stays off. */
+private fun audioOnlyNote(result: ConnectionTestResult): AudioOnlyNote = when (result) {
+    is ConnectionTestResult.Reachable ->
+        if (result.hasAudio) {
+            AudioOnlyNote(R.string.camera_audio_only_passed, error = false)
+        } else {
+            AudioOnlyNote(R.string.camera_test_no_audio, error = true)
+        }
+
+    is ConnectionTestResult.Failed -> AudioOnlyNote(
+        // The camera answered and then sent no sound: the very case this test is for.
+        if (result.reason == ConnectionFailure.STREAM_UNREADABLE) {
+            R.string.camera_audio_only_failed
+        } else {
+            failureText(result.reason)
+        },
+        error = true,
+    )
+}
+
+private fun failureText(reason: ConnectionFailure): Int = when (reason) {
+    ConnectionFailure.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed
+    ConnectionFailure.NO_ANSWER -> R.string.cause_connect_timeout
+    ConnectionFailure.PERMISSION_MISSING -> R.string.cause_local_network_permission
+    ConnectionFailure.STREAM_UNREADABLE -> R.string.camera_test_unreadable
+    ConnectionFailure.MONITORING_RUNNING -> R.string.camera_locked_while_monitoring
+}
+
 /** F3: whether the connection works and which tracks and formats the stream offers. */
 @Composable
 private fun TestResult(label: Int, result: ConnectionTestResult) {
@@ -285,14 +379,7 @@ private fun TestResult(label: Int, result: ConnectionTestResult) {
             }
 
             is ConnectionTestResult.Failed -> {
-                val text = when (result.reason) {
-                    ConnectionFailure.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed
-                    ConnectionFailure.NO_ANSWER -> R.string.cause_connect_timeout
-                    ConnectionFailure.PERMISSION_MISSING -> R.string.cause_local_network_permission
-                    ConnectionFailure.STREAM_UNREADABLE -> R.string.camera_test_unreadable
-                    ConnectionFailure.MONITORING_RUNNING -> R.string.camera_locked_while_monitoring
-                }
-                Text(stringResource(text), color = MaterialTheme.colorScheme.error)
+                Text(stringResource(failureText(result.reason)), color = MaterialTheme.colorScheme.error)
                 if (result.technical.isNotEmpty()) {
                     Text(result.technical, style = MaterialTheme.typography.bodySmall)
                 }
