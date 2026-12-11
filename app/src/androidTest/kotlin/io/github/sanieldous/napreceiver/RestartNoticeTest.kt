@@ -25,6 +25,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -70,6 +71,8 @@ class RestartNoticeTest {
         // The emulator is no phone on a bedside table: the tests say what the checks see.
         DeviceChecks.fixedForTests = READY
         MonitorMode.notice = ""
+        // O8: these tests begin on the home screen, past the guided first start.
+        SetupMarker(context).finished = true
     }
 
     @After

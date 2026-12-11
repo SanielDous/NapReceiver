@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.ui
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,13 +24,17 @@ import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsFile
 import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.core.start.FirstStart
 import io.github.sanieldous.napreceiver.core.start.RestartOffer
+import io.github.sanieldous.napreceiver.core.start.SetupSituation
+import io.github.sanieldous.napreceiver.core.start.SetupStep
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SettingsTransfer
+import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.discovery.CameraSearch
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import io.github.sanieldous.napreceiver.discovery.OnvifClient
@@ -44,7 +49,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { HOME, CAMERA, SETTINGS, DEBUG }
+enum class Screen { HOME, CAMERA, SETTINGS, DEBUG, SETUP }
 
 /** The camera as it was read from the store. `loaded` is false until the first read is done. */
 private data class StoredCamera(
@@ -54,8 +59,9 @@ private data class StoredCamera(
 )
 
 /**
- * The screens of the app and the way between them. Three screens need no navigation library.
+ * The screens of the app and the way between them. A few screens need no navigation library.
  * The debug screen of the prototype stays reachable until the first public release.
+ * O8: the guided first start opens by itself at the first start of a new install.
  */
 @Composable
 fun AppScreen(
@@ -83,6 +89,18 @@ fun AppScreen(
     val ui = rememberMonitorUi()
     // F27 to F29, N5a: the camera whose start is waiting for an answer to the checks.
     var pendingStart by remember { mutableStateOf<Camera?>(null) }
+    // O8: where the guided first start stands, and where its first step and the camera screen lead back to.
+    val setupMarker = remember { SetupMarker(context) }
+    var setupChecked by rememberSaveable { mutableStateOf(false) }
+    val setupFinishedAtStart = remember { setupMarker.finished }
+    var setupStepName by rememberSaveable { mutableStateOf(FirstStart.first.name) }
+    var setupFromSettings by rememberSaveable { mutableStateOf(false) }
+    var cameraReturn by rememberSaveable { mutableStateOf(Screen.HOME) }
+    val setupSituation = SetupSituation(
+        localNetworkPermission = Build.VERSION.SDK_INT >= ANDROID_17,
+        hasCamera = stored.camera != null,
+    )
+    val setupStep = FirstStart.resume(SetupStep.valueOf(setupStepName), setupSituation)
 
     fun startProblems(): List<StartProblem> = StartChecks.problems(deviceState(), settings ?: AppSettings())
 
@@ -121,11 +139,29 @@ fun AppScreen(
         }
     }
 
+    // O8: once per start of the app, as soon as it is known whether a camera is stored. A camera
+    // that cannot be read (F4) is still a camera: such an install is not sent through the setup.
+    LaunchedEffect(stored.loaded) {
+        if (!stored.loaded || setupChecked) return@LaunchedEffect
+        val hasCamera = stored.camera != null ||
+            withContext(Dispatchers.IO) { runCatching { !cameras.isEmpty() }.getOrDefault(true) }
+        if (FirstStart.opensByItself(finished = setupMarker.finished, hasCamera = hasCamera)) {
+            setupStepName = FirstStart.first.name
+            setupFromSettings = false
+            screen = Screen.SETUP
+        }
+        setupChecked = true
+    }
+
     // 14.3: a tap on the notification after a restart of the phone goes the way of the start
     // button, with the same checks. It waits until the camera and the settings are read.
-    LaunchedEffect(startRequested, stored, settings) {
-        if (!startRequested || !stored.loaded || settings == null) return@LaunchedEffect
+    LaunchedEffect(startRequested, stored, settings, setupChecked) {
+        if (!startRequested || !stored.loaded || settings == null || !setupChecked) return@LaunchedEffect
         onStartRequestTaken()
+        // O13: nothing leads past the safety note of a first start that is not finished.
+        val inFirstStart = !setupFromSettings &&
+            (screen == Screen.SETUP || (screen == Screen.CAMERA && cameraReturn == Screen.SETUP))
+        if (inFirstStart) return@LaunchedEffect
         val camera = stored.camera
         val tap = RestartOffer.onTap(
             monitoring = MonitorMode.state != WatchdogState.OFF,
@@ -185,13 +221,34 @@ fun AppScreen(
             }
             if (next != null) {
                 stored = next
-                screen = Screen.HOME
+                screen = cameraReturn
             }
             busy = false
         }
     }
 
-    BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
+    // A real alarm is answered on the home screen; the setup must not stand in front of it.
+    LaunchedEffect(ui.alarmSounding) {
+        if (ui.alarmSounding && screen == Screen.SETUP) screen = Screen.HOME
+    }
+
+    fun openSetup() {
+        setupStepName = FirstStart.first.name
+        setupFromSettings = true
+        screen = Screen.SETUP
+    }
+
+    // Back goes one step back. At the first start nothing leads past the safety note (O13):
+    // there Android's back leaves the app.
+    val setupBack: (() -> Unit)? = FirstStart.previous(setupStep, setupSituation)?.let { previous -> { setupStepName = previous.name } }
+        ?: if (setupFromSettings) ({ screen = Screen.SETTINGS }) else null
+    BackHandler(enabled = screen != Screen.HOME && (screen != Screen.SETUP || setupBack != null)) {
+        when (screen) {
+            Screen.SETUP -> setupBack?.invoke()
+            Screen.CAMERA -> screen = cameraReturn
+            else -> screen = Screen.HOME
+        }
+    }
 
     val followSystem = settings?.theme == Theme.FOLLOW_SYSTEM
     SideEffect { ThemeChoice.followSystem = followSystem }
@@ -222,7 +279,9 @@ fun AppScreen(
             )
         }
         when (screen) {
-            Screen.HOME -> HomeScreen(
+            // O8: not before it is known whether the setup opens instead, so that it does not flash past.
+            // At once where it cannot: the button to acknowledge an alarm must never wait.
+            Screen.HOME -> if (setupChecked || setupFinishedAtStart || ui.running) HomeScreen(
                 controller = controller,
                 camera = stored.camera,
                 cameraLoaded = stored.loaded,
@@ -235,6 +294,7 @@ fun AppScreen(
                 onDismissNotice = { MonitorMode.notice = "" },
                 onOpenCamera = {
                     saveFailed = false
+                    cameraReturn = Screen.HOME
                     screen = Screen.CAMERA
                 },
                 onOpenSettings = { screen = Screen.SETTINGS },
@@ -301,8 +361,39 @@ fun AppScreen(
                             }
                         }
                     },
+                    onShowSetup = ::openSetup,
                     onBack = { screen = Screen.HOME },
                 )
+            }
+
+            Screen.SETUP -> settings?.let { current ->
+                if (stored.loaded) {
+                    SetupScreen(
+                        step = setupStep,
+                        situation = setupSituation,
+                        camera = stored.camera,
+                        settings = current,
+                        monitoring = ui.running,
+                        deviceState = deviceState,
+                        onTest = tester::test,
+                        onFixStartProblem = onFixStartProblem,
+                        onOpenCamera = {
+                            saveFailed = false
+                            cameraReturn = Screen.SETUP
+                            screen = Screen.CAMERA
+                        },
+                        onNext = {
+                            val next = FirstStart.next(setupStep, setupSituation)
+                            if (next != null) {
+                                setupStepName = next.name
+                            } else {
+                                setupMarker.finished = true
+                                screen = Screen.HOME
+                            }
+                        },
+                        onBack = setupBack,
+                    )
+                }
             }
 
             Screen.CAMERA -> if (stored.loaded) {
@@ -324,9 +415,15 @@ fun AppScreen(
                             val named = onvifClient.streams(host, announced, user, password)
                             if (named == StreamsResult.NoAnswer) templateProbe.streams(host, port, user, password) else named
                         },
-                        onSave = { camera -> save(camera) { screen = Screen.HOME } },
+                        onSave = { camera ->
+                            save(camera) {
+                                // O8: on to the test of the camera just saved.
+                                if (cameraReturn == Screen.SETUP) setupStepName = SetupStep.CONNECTION_TEST.name
+                                screen = cameraReturn
+                            }
+                        },
                         onDelete = ::delete,
-                        onBack = { screen = Screen.HOME },
+                        onBack = { screen = cameraReturn },
                     )
                 }
             }
@@ -376,3 +473,4 @@ fun AppScreen(
 }
 
 private const val START_CHECK_REFRESH_MS = 500L
+private const val ANDROID_17 = 37
