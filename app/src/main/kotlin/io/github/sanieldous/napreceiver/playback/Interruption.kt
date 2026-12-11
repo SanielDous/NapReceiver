@@ -27,6 +27,7 @@ object Interruption {
 
     private const val CHANNEL = "interruption"
     private const val LOG_TAG = "Interruption"
+    private const val SILENT_GROUP = "interruption_silent"
 
     /** 0 to 4 are taken by the service and the notice after a restart of the phone. */
     private const val REQUEST_TAP = 5
@@ -54,7 +55,11 @@ object Interruption {
                 .setContentIntent(openApp(context))
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setOnlyAlertOnce(true)
-                .apply { if (alarm) setSilent(true) },
+                .apply {
+                    // The way of the support library to post without sound: a member of a group
+                    // that only lets its summary alert, and there is no summary.
+                    if (alarm) setGroup(SILENT_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+                },
         )
     }
 
