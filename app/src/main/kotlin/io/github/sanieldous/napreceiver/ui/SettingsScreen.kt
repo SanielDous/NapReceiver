@@ -1,0 +1,300 @@
+package io.github.sanieldous.napreceiver.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
+import kotlin.math.roundToInt
+
+/**
+ * Spec section 14: few basic settings, the rest under "Advanced" (S3). Each setting explains
+ * itself, shows its default and can be put back to it (S4). A value that makes monitoring less
+ * safe shows what follows from it (S5).
+ *
+ * Only settings that already do something are shown. The others of section 14 appear together
+ * with the function they belong to.
+ */
+@Composable
+fun SettingsScreen(
+    settings: AppSettings,
+    monitoring: Boolean,
+    onChange: (AppSettings) -> Unit,
+    onBack: () -> Unit,
+) {
+    val default = remember { AppSettings() }
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
+
+    Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleLarge)
+            if (monitoring) {
+                Text(
+                    stringResource(R.string.settings_apply_on_next_start),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("settings_next_start"),
+                )
+            }
+
+            NumberSetting(
+                tag = "settings_grace",
+                title = R.string.setting_grace_title,
+                description = R.string.setting_grace_text,
+                unit = R.string.unit_seconds,
+                value = settings.gracePeriodSeconds,
+                default = SettingsSpec.gracePeriodSeconds.default,
+                min = SettingsSpec.gracePeriodSeconds.min,
+                max = SettingsSpec.gracePeriodSeconds.max,
+                warning = R.string.setting_grace_warning
+                    .takeIf { settings.gracePeriodSeconds > SettingsSpec.gracePeriodSeconds.default },
+                onChange = { onChange(settings.copy(gracePeriodSeconds = it)) },
+            )
+            SwitchSetting(
+                tag = "settings_vibration",
+                title = R.string.setting_vibration_title,
+                description = R.string.setting_vibration_text,
+                checked = settings.alarmVibration,
+                default = default.alarmVibration,
+                onChange = { onChange(settings.copy(alarmVibration = it)) },
+            )
+
+            HorizontalDivider()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.settings_advanced),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { advanced = !advanced }, modifier = Modifier.testTag("settings_advanced")) {
+                    Text(stringResource(if (advanced) R.string.action_hide else R.string.action_show))
+                }
+            }
+
+            if (advanced) {
+                NumberSetting(
+                    tag = "settings_detection",
+                    title = R.string.setting_detection_title,
+                    description = R.string.setting_detection_text,
+                    unit = R.string.unit_seconds,
+                    value = settings.detectionTimeSeconds,
+                    default = SettingsSpec.detectionTimeSeconds.default,
+                    min = SettingsSpec.detectionTimeSeconds.min,
+                    max = SettingsSpec.detectionTimeSeconds.max,
+                    warning = R.string.setting_detection_warning
+                        .takeIf { settings.detectionTimeSeconds > SettingsSpec.detectionTimeSeconds.default },
+                    onChange = { onChange(settings.copy(detectionTimeSeconds = it)) },
+                )
+                SwitchSetting(
+                    tag = "settings_silence_on_reconnect",
+                    title = R.string.setting_silence_on_reconnect_title,
+                    description = R.string.setting_silence_on_reconnect_text,
+                    checked = settings.silenceAlarmOnReconnect,
+                    default = default.silenceAlarmOnReconnect,
+                    onChange = { onChange(settings.copy(silenceAlarmOnReconnect = it)) },
+                )
+                NumberSetting(
+                    tag = "settings_repeat",
+                    title = R.string.setting_repeat_title,
+                    description = R.string.setting_repeat_text,
+                    unit = R.string.unit_minutes,
+                    value = settings.alarmRepeatMinutes,
+                    default = SettingsSpec.alarmRepeatMinutes.default,
+                    min = SettingsSpec.alarmRepeatMinutes.min,
+                    max = SettingsSpec.alarmRepeatMinutes.max,
+                    warning = R.string.setting_repeat_warning
+                        .takeIf { settings.alarmRepeatMinutes > SettingsSpec.alarmRepeatMinutes.default },
+                    onChange = { onChange(settings.copy(alarmRepeatMinutes = it)) },
+                )
+                NumberSetting(
+                    tag = "settings_reconnect_delay",
+                    title = R.string.setting_reconnect_delay_title,
+                    description = R.string.setting_reconnect_delay_text,
+                    unit = R.string.unit_seconds,
+                    value = settings.maxReconnectDelaySeconds,
+                    default = SettingsSpec.maxReconnectDelaySeconds.default,
+                    min = SettingsSpec.maxReconnectDelaySeconds.min,
+                    max = SettingsSpec.maxReconnectDelaySeconds.max,
+                    warning = R.string.setting_reconnect_delay_warning
+                        .takeIf { settings.maxReconnectDelaySeconds > SettingsSpec.maxReconnectDelaySeconds.default },
+                    onChange = { onChange(settings.copy(maxReconnectDelaySeconds = it)) },
+                )
+                val hintSpec = SettingsSpec.silenceHintMinutes
+                SwitchSetting(
+                    tag = "settings_silence_hint",
+                    title = R.string.setting_silence_hint_title,
+                    description = R.string.setting_silence_hint_text,
+                    checked = settings.silenceHintMinutes != null,
+                    default = hintSpec.default != null,
+                    onChange = { on -> onChange(settings.copy(silenceHintMinutes = if (on) hintSpec.default else null)) },
+                )
+                settings.silenceHintMinutes?.let { minutes ->
+                    NumberSetting(
+                        tag = "settings_silence_hint_minutes",
+                        title = R.string.setting_silence_hint_minutes_title,
+                        description = null,
+                        unit = R.string.unit_minutes,
+                        value = minutes,
+                        default = hintSpec.default ?: hintSpec.min,
+                        min = hintSpec.min,
+                        max = hintSpec.max,
+                        warning = null,
+                        onChange = { onChange(settings.copy(silenceHintMinutes = it)) },
+                    )
+                }
+            }
+
+            HorizontalDivider()
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onBack, modifier = Modifier.testTag("settings_back")) {
+                    Text(stringResource(R.string.action_back))
+                }
+                TextButton(
+                    onClick = { confirmReset = true },
+                    enabled = settings != default,
+                    modifier = Modifier.testTag("settings_reset_all"),
+                ) {
+                    Text(stringResource(R.string.action_reset_all))
+                }
+            }
+        }
+    }
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text(stringResource(R.string.settings_reset_title)) },
+            text = { Text(stringResource(R.string.settings_reset_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmReset = false
+                        onChange(default)
+                    },
+                    modifier = Modifier.testTag("settings_reset_confirm"),
+                ) {
+                    Text(stringResource(R.string.action_reset_all))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SwitchSetting(
+    tag: String,
+    title: Int,
+    description: Int,
+    checked: Boolean,
+    default: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.testTag(tag))
+        }
+        Text(stringResource(description), style = MaterialTheme.typography.bodySmall)
+        DefaultLine(
+            text = stringResource(if (default) R.string.value_on else R.string.value_off),
+            isDefault = checked == default,
+            onReset = { onChange(default) },
+        )
+    }
+}
+
+@Composable
+private fun NumberSetting(
+    tag: String,
+    title: Int,
+    description: Int?,
+    unit: Int,
+    value: Int,
+    default: Int,
+    min: Int,
+    max: Int,
+    warning: Int?,
+    onChange: (Int) -> Unit,
+) {
+    // The slider moves freely; the setting changes when the finger lifts.
+    var position by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(
+                stringResource(unit, position.roundToInt()),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.testTag(tag + "_value"),
+            )
+        }
+        description?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+        Slider(
+            value = position,
+            onValueChange = { position = it },
+            onValueChangeFinished = { onChange(position.roundToInt().coerceIn(min, max)) },
+            valueRange = min.toFloat()..max.toFloat(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(tag),
+        )
+        warning?.let {
+            Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        DefaultLine(
+            text = stringResource(unit, default),
+            isDefault = value == default,
+            onReset = { onChange(default) },
+        )
+    }
+}
+
+/** S4: the default of a setting and the way back to it. */
+@Composable
+private fun DefaultLine(text: String, isDefault: Boolean, onReset: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.settings_default, text),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        if (!isDefault) {
+            TextButton(onClick = onReset) { Text(stringResource(R.string.action_reset)) }
+        }
+    }
+}

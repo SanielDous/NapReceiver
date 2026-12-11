@@ -22,6 +22,7 @@ import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.ui.AppScreen
@@ -50,6 +51,7 @@ class MainActivity : ComponentActivity() {
             AppScreen(
                 controller = controller,
                 cameras = cameras,
+                settingsStore = SettingsStore(this),
                 onStart = ::startMonitoring,
                 onStop = { startService(MonitorService.stopIntent(this)) },
                 onVideoWanted = { wanted ->

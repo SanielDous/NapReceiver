@@ -16,8 +16,10 @@ import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
@@ -25,7 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { HOME, CAMERA, DEBUG }
+enum class Screen { HOME, CAMERA, SETTINGS, DEBUG }
 
 /** The camera as it was read from the store. `loaded` is false until the first read is done. */
 private data class StoredCamera(
@@ -42,6 +44,7 @@ private data class StoredCamera(
 fun AppScreen(
     controller: Player?,
     cameras: CameraStore,
+    settingsStore: SettingsStore,
     onStart: (Camera) -> Unit,
     onStop: () -> Unit,
     onVideoWanted: (Boolean) -> Unit,
@@ -52,11 +55,13 @@ fun AppScreen(
     var stored by remember { mutableStateOf(StoredCamera()) }
     var saveFailed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf<AppSettings?>(null) }
     val ui = rememberMonitorUi()
     val defaultName = stringResource(R.string.default_camera_name)
 
     // The keystore is slow enough to stay off the main thread.
     LaunchedEffect(Unit) {
+        settings = withContext(Dispatchers.IO) { settingsStore.load() }
         stored = withContext(Dispatchers.IO) {
             runCatching {
                 val camera = cameras.selected()
@@ -88,6 +93,12 @@ fun AppScreen(
             }
             busy = false
         }
+    }
+
+    fun change(changed: AppSettings) {
+        val coerced = changed.coerced()
+        settings = coerced
+        scope.launch { withContext(Dispatchers.IO) { settingsStore.save(coerced) } }
     }
 
     fun delete(camera: Camera) {
@@ -130,8 +141,18 @@ fun AppScreen(
                     saveFailed = false
                     screen = Screen.CAMERA
                 },
+                onOpenSettings = { screen = Screen.SETTINGS },
                 onOpenDebug = { screen = Screen.DEBUG },
             )
+
+            Screen.SETTINGS -> settings?.let { current ->
+                SettingsScreen(
+                    settings = current,
+                    monitoring = ui.running,
+                    onChange = ::change,
+                    onBack = { screen = Screen.HOME },
+                )
+            }
 
             Screen.CAMERA -> if (stored.loaded) {
                 key(stored.camera?.id) {

@@ -23,17 +23,23 @@ class AlarmPlayer(private val context: Context) {
     val isActive: Boolean
         get() = ringtone != null
 
-    /** Returns false if the device offers no sound to play. The vibration starts in any case. */
-    fun start(): Boolean {
+    /**
+     * Returns false if the device offers no sound to play. S5: sound and vibration are never both
+     * off, so without a sound the phone vibrates even if the vibration is switched off.
+     */
+    fun start(vibrate: Boolean): Boolean {
         if (ringtone != null) return true
-        vibrator.vibrate(
-            VibrationEffect.createWaveform(longArrayOf(0, 700, 500), 0),
-            VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM),
-        )
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        val tone = uri?.let { RingtoneManager.getRingtone(context, it) } ?: return false
+        val tone = uri?.let { RingtoneManager.getRingtone(context, it) }
+        if (vibrate || tone == null) {
+            vibrator.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0, 700, 500), 0),
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM),
+            )
+        }
+        if (tone == null) return false
         tone.audioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)

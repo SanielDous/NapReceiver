@@ -1,0 +1,107 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.content.Context
+import android.os.Build
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.core.content.ContextCompat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+
+/** Spec section 14: settings are kept, can be reset, and the service works with them. */
+@RunWith(AndroidJUnit4::class)
+class SettingsUiTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val cameraUrl: String =
+        InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+
+    /** Runs before the activity starts: no permission dialog and no settings of an earlier test. */
+    @get:Rule(order = 0)
+    val prepared = object : ExternalResource() {
+        override fun before() {
+            val automation = instrumentation.uiAutomation
+            automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+            if (Build.VERSION.SDK_INT >= ANDROID_17) {
+                automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
+            }
+            clearSettings()
+        }
+    }
+
+    @get:Rule(order = 1)
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @After
+    fun tearDown() {
+        try {
+            if (MonitorMode.state != WatchdogState.OFF) {
+                context.startService(MonitorService.stopIntent(context))
+                compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
+            }
+        } finally {
+            clearSettings()
+        }
+    }
+
+    @Test
+    fun aChangedSettingIsKeptAndCanBeReset() {
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_vibration")
+
+        compose.onNodeWithTag("settings_vibration").performClick()
+        compose.waitUntil(10_000) { !SettingsStore(context).load().alarmVibration }
+
+        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        waitForTag("settings_reset_confirm")
+        compose.onNodeWithTag("settings_reset_confirm").performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
+    }
+
+    @Test
+    fun monitoringWorksWithTheStoredSettings() {
+        SettingsStore(context).save(AppSettings(gracePeriodSeconds = 45, detectionTimeSeconds = 7))
+        DiagnosticLog.clear()
+
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
+        compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+
+        val log = DiagnosticLog.text()
+        assertTrue("the start line names the settings in use: $log", "detection 7 s, grace 45 s" in log)
+        assertEquals(5, MonitorMode.alarmRepeatMinutes)
+    }
+
+    private fun waitForTag(tag: String) {
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun clearSettings() {
+        context.getSharedPreferences(SETTINGS_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    private companion object {
+        const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        const val SETTINGS_PREFERENCES = "settings"
+        const val ANDROID_17 = 37
+        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+    }
+}

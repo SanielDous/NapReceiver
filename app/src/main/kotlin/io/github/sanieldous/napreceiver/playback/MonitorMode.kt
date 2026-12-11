@@ -55,6 +55,10 @@ object MonitorMode {
     @Volatile
     var skipVideoDecodeInBackground: Boolean = true
 
+    /** F26: minutes until an acknowledged alarm returns, as set for the running monitoring. */
+    @Volatile
+    var alarmRepeatMinutes: Int = 5
+
     /** F29a: hint that the camera has been silent for a long time, empty if there is none. */
     @Volatile
     var silenceText: String = ""

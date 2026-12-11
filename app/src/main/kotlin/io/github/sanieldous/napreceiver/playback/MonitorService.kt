@@ -55,6 +55,7 @@ import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
 import io.github.sanieldous.napreceiver.core.watchdog.Watchdog
@@ -63,6 +64,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogSnapshot
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The monitoring service (spec section 4, decision 4).
@@ -136,7 +138,10 @@ class MonitorService : MediaSessionService() {
     private val levelMeter = LevelMeter().also { MonitorMode.levelMeter = it }
 
     private var watchdog = Watchdog()
-    private val reconnectPolicy = ReconnectPolicy()
+    private var reconnectPolicy = ReconnectPolicy()
+
+    /** The settings as they were when monitoring started. Changes apply from the next start. */
+    private var settings = AppSettings()
     private lateinit var alarmPlayer: AlarmPlayer
     private var attempt = 0
     private var reconnectPending = false
@@ -322,7 +327,7 @@ class MonitorService : MediaSessionService() {
         when (effect) {
             is WatchdogEffect.StartAlarm -> {
                 alarmsTotal++
-                val sound = alarmPlayer.start()
+                val sound = alarmPlayer.start(vibrate = settings.alarmVibration)
                 MonitorMode.outageSinceMs = effect.outageSinceMs
                 MonitorMode.alarmSounding = true
                 showAcknowledgeButton(true)
@@ -658,7 +663,10 @@ class MonitorService : MediaSessionService() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
         monitoring = true
-        watchdog = Watchdog()
+        settings = SettingsStore(this).load()
+        watchdog = Watchdog(settings.toWatchdogConfig())
+        reconnectPolicy = ReconnectPolicy(settings.maxReconnectDelaySeconds.seconds)
+        MonitorMode.alarmRepeatMinutes = settings.alarmRepeatMinutes
         attempt = 0
         reconnectsTotal = 0
         alarmsTotal = 0
@@ -678,7 +686,7 @@ class MonitorService : MediaSessionService() {
         lastVideoFrames = 0
         videoFramesInPeriod = 0
         silenceHint = SilenceHint(
-            after = if (MonitorMode.shortSilenceHint) SHORT_SILENCE_HINT else AppSettings().silenceHintAfter,
+            after = if (MonitorMode.shortSilenceHint) SHORT_SILENCE_HINT else settings.silenceHintAfter,
         )
         silenceMinutesShown = 0
         MonitorMode.silenceText = ""
@@ -686,7 +694,9 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(
             LOG_TAG,
             "start monitoring, own background stream=${background.isNotBlank()}, " +
-                "skip video decoding in background=${MonitorMode.skipVideoDecodeInBackground}, battery $batteryAtStart %",
+                "skip video decoding in background=${MonitorMode.skipVideoDecodeInBackground}, battery $batteryAtStart %, " +
+                "detection ${settings.detectionTimeSeconds} s, grace ${settings.gracePeriodSeconds} s, " +
+                "repeat ${settings.alarmRepeatMinutes} min, longest wait ${settings.maxReconnectDelaySeconds} s",
         )
         updateVideoDecoding()
         feed(WatchdogEvent.Start)
