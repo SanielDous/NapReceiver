@@ -19,6 +19,7 @@ import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
@@ -50,6 +51,8 @@ class SettingsUiTest {
                 automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
             }
             clearSettings()
+            // O8: these tests begin on the home screen, past the guided first start.
+            SetupMarker(context).finished = true
         }
     }
 
