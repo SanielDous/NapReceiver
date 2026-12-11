@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -83,7 +84,9 @@ class AlarmActivity : ComponentActivity() {
                                 modifier = Modifier
                                     .size(72.dp)
                                     .clip(CircleShape)
-                                    .background(colorResource(R.color.launcher_background)),
+                                    .background(colorResource(R.color.launcher_background))
+                                    // A launcher shows the inner two thirds of the drawing; so does this.
+                                    .scale(1.5f),
                             )
                             Text(
                                 text = stringResource(R.string.app_name),
