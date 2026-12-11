@@ -189,9 +189,9 @@
     <string name="action_continue">Continue</string>
     <string name="action_not_now">Not now</string>
     <string name="permission_intro_title">Before you begin</string>
-    <string name="permission_intro_text">Android will now ask you to allow the following. The app needs it for this and nothing else.</string>
+    <string name="permission_intro_text">Android will ask for permission next. This is what the app uses it for:</string>
     <string name="permission_intro_network_title">Devices in the local network</string>
-    <string name="permission_intro_network_text">The camera is a device in your home network. Without this access the app cannot reach it and monitoring cannot start. The app talks to your camera only; nothing leaves your network.</string>
+    <string name="permission_intro_network_text">The camera is a device in your home network. Without this access the app cannot reach it and monitoring cannot start. The app connects only to the camera address you enter and sends nothing to anyone else.</string>
     <string name="permission_intro_notifications_title">Notifications</string>
-    <string name="permission_intro_notifications_text">The alarm for a lost connection shows as a notification, and so does the note that monitoring runs. Without them you hear the alarm but see nothing on the lock screen.</string>
+    <string name="permission_intro_notifications_text">The alarm for a lost connection shows as a notification, and so does the note that monitoring runs. Without them the alarm still sounds, but the alarm screen does not open and the screen stays dark.</string>
 </resources>

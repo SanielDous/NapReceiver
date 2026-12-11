@@ -98,6 +98,8 @@ class MainActivity : ComponentActivity() {
                             permissionRequest.launch(asked.toTypedArray())
                         },
                         onLater = ::closeIntro,
+                        // Not answered: it comes back at the next start.
+                        onDismiss = { introPermissions = emptyList() },
                     )
                 }
             }

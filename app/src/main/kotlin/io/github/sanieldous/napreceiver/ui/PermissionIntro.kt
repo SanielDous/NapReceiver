@@ -27,9 +27,11 @@ fun PermissionIntro(
     permissions: List<IntroPermission>,
     onContinue: () -> Unit,
     onLater: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
     AlertDialog(
-        onDismissRequest = onLater,
+        // Only the two buttons are an answer; a stray tap beside the dialog is none.
+        onDismissRequest = onDismiss,
         modifier = Modifier.testTag("permission_intro"),
         title = { Text(stringResource(R.string.permission_intro_title)) },
         text = {
