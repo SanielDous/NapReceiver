@@ -146,6 +146,35 @@ class MonitoringE2eTest {
         }
     }
 
+    /**
+     * F33, F33a: a call pauses the sound of the monitor, a noise from the camera makes the phone
+     * vibrate, and after the call the sound is back by itself. The watchdog stays connected.
+     */
+    @Test
+    fun aCallPausesTheSoundAndItComesBack() {
+        try {
+            DiagnosticLog.clear()
+            start(cameraUrl)
+            waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+            assertEquals(1f, MonitorMode.volume)
+
+            MonitorService.callForTests = true
+            waitUntil("the sound is paused", 5_000) { MonitorMode.volume == 0f }
+            assertTrue(MonitorMode.callText.isNotEmpty())
+            // The test tone is a noise as loud as a crying child.
+            waitUntil("the noise is reported by a vibration", 10_000) { "noise from the camera during a call" in DiagnosticLog.text() }
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+            assertTrue("the hint names the vibration: ${MonitorMode.callText}", MonitorMode.callText.isNotEmpty())
+
+            MonitorService.callForTests = false
+            waitUntil("the sound is back", 5_000) { MonitorMode.volume == 1f }
+            assertEquals("", MonitorMode.callText)
+            assertFalse(MonitorMode.alarm)
+        } finally {
+            MonitorService.callForTests = null
+        }
+    }
+
     private fun start(url: String) {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, url, ""))
     }
