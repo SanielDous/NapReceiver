@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.core.stream
 /** String handling for RTSP addresses. Deliberately free of platform URI classes. */
 public object RtspUrl {
 
+    private const val HEX_DIGITS = "0123456789abcdefABCDEF"
     private const val UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 
     /**
@@ -27,6 +28,19 @@ public object RtspUrl {
         return trimmed.substring(0, start) + authority.substringAfterLast('@') + trimmed.substring(end)
     }
 
+    /**
+     * User name and password that were typed into the address itself, decoded, or `null` if the
+     * address carries none.
+     */
+    public fun credentialsIn(url: String): Pair<String, String>? {
+        val trimmed = url.trim()
+        val (start, end) = authorityRange(trimmed) ?: return null
+        val authority = trimmed.substring(start, end)
+        if ('@' !in authority) return null
+        val userInfo = authority.substringBeforeLast('@')
+        return decode(userInfo.substringBefore(':')) to decode(userInfo.substringAfter(':', ""))
+    }
+
     public fun isRtsp(url: String): Boolean {
         val trimmed = url.trim()
         val range = authorityRange(trimmed) ?: return false
@@ -41,6 +55,24 @@ public object RtspUrl {
         val start = schemeEnd + 3
         val end = url.indexOfAny(charArrayOf('/', '?', '#'), start).let { if (it < 0) url.length else it }
         return start to end
+    }
+
+    /** Percent-decoding that leaves anything malformed as it is. */
+    private fun decode(text: String): String {
+        val bytes = java.io.ByteArrayOutputStream()
+        var index = 0
+        while (index < text.length) {
+            val hex = if (text[index] == '%' && index + 2 < text.length) text.substring(index + 1, index + 3) else ""
+            if (hex.length == 2 && hex.all { it in HEX_DIGITS }) {
+                bytes.write(hex.toInt(16))
+                index += 3
+            } else {
+                val end = text.indexOf('%', index + 1).let { if (it < 0) text.length else it }
+                bytes.write(text.substring(index, end).toByteArray(Charsets.UTF_8))
+                index = end
+            }
+        }
+        return String(bytes.toByteArray(), Charsets.UTF_8)
     }
 
     private fun encode(text: String): String = buildString {
