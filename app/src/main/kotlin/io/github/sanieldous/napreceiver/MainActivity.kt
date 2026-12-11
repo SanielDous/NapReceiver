@@ -231,7 +231,9 @@ class MainActivity : ComponentActivity() {
                 ),
                 credentials = Credentials(old.getString(KEY_USER, "").orEmpty(), ""),
             )
-            if (runCatching { cameras.save(camera) }.isFailure) return
+            // A keystore that fails may work next time; an address the store refuses never will.
+            val failure = runCatching { cameras.save(camera) }.exceptionOrNull()
+            if (failure != null && failure !is IllegalArgumentException) return
         }
         deleteSharedPreferences(PROTOTYPE_PREFERENCES)
     }

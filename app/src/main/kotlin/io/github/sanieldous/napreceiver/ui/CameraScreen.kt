@@ -81,7 +81,8 @@ fun CameraScreen(
     var backgroundUrl by remember { mutableStateOf(camera?.settings?.backgroundUrl.orEmpty()) }
     var user by remember { mutableStateOf(camera?.credentials?.user.orEmpty()) }
     var password by remember { mutableStateOf(camera?.credentials?.password.orEmpty()) }
-    var problems by remember { mutableStateOf(emptySet<CameraProblem>()) }
+    // A stored camera that cannot be used says why at once, e.g. an address refused since it was saved.
+    var problems by remember { mutableStateOf(camera?.problems().orEmpty()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     // F37: what the search knows about the camera that was picked, for the question about its streams.

@@ -69,6 +69,8 @@ fun PrototypeScreen(
     onStart: (url: String, backgroundUrl: String, user: String, password: String) -> Unit,
     onStop: () -> Unit,
     onVideoWanted: (Boolean) -> Unit,
+    detailedLog: Boolean,
+    onDetailedLog: (Boolean) -> Unit,
 ) {
     var url by rememberSaveable { mutableStateOf(initialUrl) }
     var backgroundUrl by rememberSaveable { mutableStateOf(initialBackgroundUrl) }
@@ -146,7 +148,7 @@ fun PrototypeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(
                         onClick = { onStart(url, backgroundUrl, user, password) },
-                        enabled = RtspUrl.isRtsp(url),
+                        enabled = RtspUrl.isRtsp(url) && (backgroundUrl.isBlank() || RtspUrl.isRtsp(backgroundUrl)),
                     ) {
                         Text(stringResource(R.string.action_start))
                     }
@@ -160,7 +162,7 @@ fun PrototypeScreen(
                     style = MaterialTheme.typography.bodySmall,
                 )
 
-                DiagnosticSection()
+                DiagnosticSection(detailedLog, onDetailedLog)
             }
         }
     }
@@ -181,7 +183,7 @@ private fun readStatus(player: Player): PlayerStatus = PlayerStatus(
     playbackState = player.playbackState,
     playing = player.isPlaying,
     // Error messages may quote the address, so strip credentials before showing them (F4).
-    error = player.playerError?.let { "${it.errorCodeName}: ${RtspUrl.redacted(it.message.orEmpty())}" },
+    error = player.playerError?.let { "${it.errorCodeName}: ${DiagnosticLog.redact(it.message.orEmpty())}" },
     tracks = player.currentTracks.groups.map { group ->
         val format = group.getTrackFormat(0)
         val selected = if (group.isSelected) "on" else "off"
@@ -289,12 +291,15 @@ private fun rememberAudioLevelDbfs(): Int {
     return level
 }
 
-/** The in-memory diagnostic log with a button to copy it, e.g. into an issue. */
+/**
+ * The in-memory diagnostic log with a button to copy it, e.g. into an issue. N4: what is copied is
+ * the same limited and redacted text as the share action in the settings. The switch for the
+ * verbose log is the stored setting "Diagnose-Log" itself, so the two can never disagree.
+ */
 @Composable
-private fun DiagnosticSection() {
+private fun DiagnosticSection(detailedLog: Boolean, onDetailedLog: (Boolean) -> Unit) {
     val context = LocalContext.current
     var log by remember { mutableStateOf(DiagnosticLog.text()) }
-    var verbose by remember { mutableStateOf(DiagnosticLog.verbose) }
     LaunchedEffect(Unit) {
         var seen = -1
         while (true) {
@@ -311,7 +316,7 @@ private fun DiagnosticSection() {
         OutlinedButton(
             onClick = {
                 val clipboard = context.getSystemService(ClipboardManager::class.java)
-                clipboard.setPrimaryClip(ClipData.newPlainText("NapReceiver log", DiagnosticLog.text()))
+                clipboard.setPrimaryClip(ClipData.newPlainText("NapReceiver log", DiagnosticLog.sharedText()))
             },
         ) {
             Text(stringResource(R.string.action_copy_log))
@@ -321,13 +326,7 @@ private fun DiagnosticSection() {
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Switch(
-            checked = verbose,
-            onCheckedChange = {
-                verbose = it
-                DiagnosticLog.verbose = it
-            },
-        )
+        Switch(checked = detailedLog, onCheckedChange = onDetailedLog)
         Text(stringResource(R.string.verbose_log_switch), modifier = Modifier.padding(start = 12.dp))
     }
     var shortHint by remember { mutableStateOf(MonitorMode.shortSilenceHint) }

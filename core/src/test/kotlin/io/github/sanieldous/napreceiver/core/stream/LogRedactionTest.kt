@@ -1,10 +1,17 @@
 package io.github.sanieldous.napreceiver.core.stream
 
+import java.io.IOException
+import java.net.UnknownHostException
+import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class LogRedactionTest {
+
+    private val secrets = KnownSecrets.NONE.plus("viewer", "Se/cr#t pw")
 
     @Test
     fun `credentials in addresses are removed`() {
@@ -31,9 +38,239 @@ class LogRedactionTest {
     }
 
     @Test
+    fun `credentials typed with special characters do not survive in part`() {
+        assertEquals("open rtsp://192.0.2.10/stream1", LogRedaction.redact("open rtsp://user:se/cret@192.0.2.10/stream1"))
+        assertEquals("open rtsp://192.0.2.10/stream1", LogRedaction.redact("open rtsp://user:se@cret@192.0.2.10/stream1"))
+        assertEquals("GET http://192.0.2.10/onvif", LogRedaction.redact("GET http://user:secret@192.0.2.10/onvif"))
+    }
+
+    @Test
+    fun `credentials inside the path or the query are removed`() {
+        assertEquals(
+            "DESCRIBE rtsp://192.0.2.10:554/user=<removed>&password=<removed>&channel=1&stream=0.sdp RTSP/1.0",
+            LogRedaction.redact("DESCRIBE rtsp://192.0.2.10:554/user=admin&password=secret&channel=1&stream=0.sdp RTSP/1.0"),
+        )
+        assertEquals(
+            "rtsp://192.0.2.10/live?usr=<removed>&pwd=<removed>",
+            LogRedaction.redact("rtsp://192.0.2.10/live?usr=admin&pwd=secret"),
+        )
+        assertEquals(
+            "Digest username=<removed>, realm=\"cam\"",
+            LogRedaction.redact("Digest username=\"some one\", realm=\"cam\""),
+        )
+    }
+
+    @Test
+    fun `names that are only part of a word or end in an underscore count as well`() {
+        val cases = mapOf(
+            "DESCRIBE rtsp://192.0.2.10:554/channel=1_user=admin_password=secret.sdp RTSP/1.0" to
+                "DESCRIBE rtsp://192.0.2.10:554/channel=1_user=<removed> RTSP/1.0",
+            "/live?loginName=admin&loginPassword=secret" to "/live?loginName=<removed>&loginPassword=<removed>",
+            "/live?userid=admin&passwd=secret&psw=x&pw=y&key=z" to
+                "/live?userid=<removed>&passwd=<removed>&psw=<removed>&pw=<removed>&key=<removed>",
+            "/live?auth=YWRtaW46c2VjcmV0" to "/live?auth=<removed>",
+            "/live?user=admin&password=se;cret,more" to "/live?user=<removed>&password=<removed>",
+            "/live?password='se cret'" to "/live?password=<removed>",
+            "/live?token=abc&channel=2" to "/live?token=<removed>&channel=2",
+        )
+        for ((text, expected) in cases) assertEquals(expected, LogRedaction.redact(text), text)
+    }
+
+    @Test
+    fun `known secrets are removed wherever the patterns do not reach`() {
+        val cases = mapOf(
+            "GET rtsp://192.0.2.10/viewer/Se/cr#t pw/ch1" to "GET rtsp://192.0.2.10/<removed>/<removed>/ch1",
+            "/live?password='Se/cr#t pw' x" to "/live?password=<removed> x",
+            "PLAY rtsp://192.0.2.10/Se%2Fcr%23t%20pw/ch1" to "PLAY rtsp://192.0.2.10/<removed>/ch1",
+            "lower rtsp://192.0.2.10/Se%2fcr%23t%20pw" to "lower rtsp://192.0.2.10/<removed>",
+            "x viewer:Se/cr#t pw y" to "x <removed> y",
+            "glued abcSe/cr#t pwdef" to "glued abc<removed>def",
+        )
+        for ((text, expected) in cases) assertEquals(expected, LogRedaction.redact(text, secrets), text)
+        val basic = Base64.getEncoder().encodeToString("viewer:Se/cr#t pw".toByteArray())
+        assertEquals("seen <removed>", LogRedaction.redact("seen $basic", secrets))
+        assertEquals("seen <removed>", LogRedaction.redact("seen ${basic.trimEnd('=')}", secrets))
+    }
+
+    @Test
+    fun `short secrets and user names are only removed as whole tokens`() {
+        val short = KnownSecrets.NONE.plus("admin", "1")
+        assertEquals(
+            "<removed> wants /<removed>/<removed>/ch1; administrator, ch1x, 12:01, viewer1",
+            LogRedaction.redact("admin wants /admin/1/ch1; administrator, ch1x, 12:01, viewer1", short),
+        )
+        // A short password costs every lone "1", which is the price of not leaking it.
+        assertEquals("CSeq: <removed>", LogRedaction.redact("CSeq: 1", short))
+        assertEquals("a user named <removed>", LogRedaction.redact("a user named viewer", secrets))
+        assertEquals("username=<removed>", LogRedaction.redact("username=\"viewer\"", secrets))
+    }
+
+    @Test
+    fun `known secrets never show and stay the same set when nothing is new`() {
+        assertEquals("KnownSecrets(<removed>)", secrets.toString())
+        assertSame(secrets, secrets.plus("viewer", "Se/cr#t pw"))
+        assertSame(KnownSecrets.NONE, KnownSecrets.NONE.plus("", " "))
+        assertTrue(KnownSecrets.NONE.isEmpty)
+        assertFalse(secrets.isEmpty)
+        val both = secrets.plus("other", "another pw")
+        assertEquals("<removed> <removed>", LogRedaction.redact("Se/cr#t pw another pw", both))
+    }
+
+    @Test
+    fun `messages in the cause chain are kept and redacted`() {
+        val error = IOException(
+            "DESCRIBE failed for rtsp://viewer:Se%2Fcr%23t%20pw@192.0.2.10/stream1",
+            UnknownHostException("Unable to resolve host \"viewer\""),
+        )
+        val text = LogRedaction.redact(LogRedaction.withCauses("player error", RuntimeException("outer", error)), secrets)
+        assertEquals(
+            listOf(
+                "player error",
+                "  caused by RuntimeException: outer",
+                "  caused by IOException: DESCRIBE failed for rtsp://192.0.2.10/stream1",
+                "  caused by UnknownHostException: Unable to resolve host \"<removed>\"",
+            ),
+            text.lines(),
+        )
+    }
+
+    @Test
+    fun `a long Basic authorization broken into lines by Android loses every line`() {
+        val password = "correct horse battery staple with many words 1234567890"
+        val long = KnownSecrets.NONE.plus("viewer", password)
+        // Media3 asks Android for Base64 with a line break after every 76 characters and at the end.
+        val basic = Base64.getMimeEncoder(76, "\n".toByteArray()).encodeToString("viewer:$password".toByteArray())
+        val lines = basic.lines()
+        assertTrue(lines.size == 2 && lines[1].length >= KnownSecrets.MIN_ANYWHERE, basic)
+        val request = "DESCRIBE rtsp://192.0.2.10/stream1 RTSP/1.0\nCSeq: 3\nAuthorization: Basic $basic\n\nUser-Agent: test"
+        val expected = "DESCRIBE rtsp://192.0.2.10/stream1 RTSP/1.0\nCSeq: 3\nAuthorization: <removed>\n\nUser-Agent: test"
+        // Both nets on their own: the header pattern, and the known secret under a name no pattern knows.
+        assertEquals(expected, LogRedaction.redact(request))
+        assertEquals(expected, LogRedaction.redact(request, long))
+        assertEquals("echo <removed>\nnext", LogRedaction.redact("echo $basic\nnext", long))
+        assertEquals("tail <removed>", LogRedaction.redact("tail ${lines[1]}", long))
+    }
+
+    @Test
+    fun `a user name like a scheme does not keep the address from being cleaned`() {
+        for (scheme in listOf("rtsp", "http")) {
+            val secrets = KnownSecrets.NONE.plus(scheme, "pw9")
+            assertEquals(
+                "DESCRIBE $scheme://192.0.2.5:554/stream1",
+                LogRedaction.redact("DESCRIBE $scheme://other:pw9@192.0.2.5:554/stream1", secrets),
+            )
+            assertEquals("user <removed> logged in", LogRedaction.redact("user $scheme logged in", secrets))
+        }
+    }
+
+    @Test
+    fun `an overlong line keeps its start and nothing of a cut address or secret`() {
+        val line = "x".repeat(1990) + " rtsp://user:secret@192.0.2.10/stream1 " + "y".repeat(5000)
+        val redacted = LogRedaction.redact(line)
+        assertTrue(redacted.startsWith("x".repeat(1990) + " ["), redacted.takeLast(80))
+        assertTrue(redacted.endsWith("characters left out]"), redacted.takeLast(80))
+        assertFalse("user" in redacted || "secret" in redacted)
+        val known = "z".repeat(1995) + " Se/cr#t pw and more " + "y".repeat(100)
+        assertFalse("Se/" in LogRedaction.redact(known, secrets))
+        assertEquals("short line", LogRedaction.redact("short line", secrets))
+    }
+
+    @Test
+    fun `no part of a known secret with spaces is left at the cut, wherever it stands`() {
+        val password = "correct horse battery staple"
+        val known = KnownSecrets.NONE.plus("admin", password)
+        val words = password.split(' ')
+        val limit = LogRedaction.MAX_LINE_CHARS
+        val forms = listOf(password, "admin:$password", "password=\"$password\"", "password='$password'")
+        for (form in forms) {
+            for (offset in limit - form.length - 2..limit + 2) {
+                val line = "x".repeat(offset) + form + " " + "y".repeat(300)
+                val redacted = LogRedaction.redact(line, known)
+                for (word in words) assertFalse(word in redacted, "$form at $offset: ${redacted.takeLast(60)}")
+            }
+        }
+    }
+
+    @Test
+    fun `a quoted credential cut before its closing quote is removed to the end of the line`() {
+        assertEquals("password=<removed>", LogRedaction.redact("password=\"open cret"))
+        assertEquals("password=<removed>\nnext", LogRedaction.redact("password='open cret\nnext"))
+        // Without knowing the password: the pattern still takes the cut value.
+        for (offset in 1890..1999) {
+            val line = "x".repeat(offset) + " password=\"correct horse battery staple\" " + "y".repeat(300)
+            val redacted = LogRedaction.redact(line)
+            assertFalse("horse" in redacted || "battery" in redacted || "correct" in redacted, "at $offset")
+        }
+    }
+
+    @Test
+    fun `a line cut when written loses a password that became known later when it is shared`() {
+        val password = "correct horse battery staple"
+        val known = KnownSecrets.NONE.plus("admin", password)
+        val limit = LogRedaction.MAX_LINE_CHARS
+        for (offset in limit - password.length - 40..limit + 2) {
+            val line = "x".repeat(offset) + " " + password + " " + "y".repeat(300)
+            // Written before the password was known, then shared with it known.
+            val stored = "12:00:00.000 Test: " + LogRedaction.redact(line)
+            val shared = LogRedaction.redact(stored, known, maxLineChars = 2 * limit)
+            if (password in stored) {
+                for (word in password.split(' ')) assertFalse(word in shared, "at $offset: ${shared.takeLast(60)}")
+            }
+            assertFalse(password in shared, "at $offset")
+        }
+    }
+
+    @Test
+    fun `a long password or user and password before a scheme sign is still removed`() {
+        val known = KnownSecrets.NONE.plus("viewer", "longpassword")
+        assertEquals("<removed>://x", LogRedaction.redact("longpassword://x", known))
+        assertEquals("<removed>://x", LogRedaction.redact("viewer:longpassword://x", known))
+    }
+
+    @Test
+    fun `an address glued to a dot, a dash, a plus or a digit is cleaned too`() {
+        for (prefix in listOf("...", "-", "+", "2", "")) {
+            assertEquals("${prefix}rtsp://h/x", LogRedaction.redact("${prefix}rtsp://u:p@h/x"), prefix)
+        }
+    }
+
+    @Test
+    fun `redaction takes linear time even on huge lines`() {
+        val shapes = mapOf(
+            "alphanumerics" to "a1".repeat(100_000),
+            "names" to "a=".repeat(100_000),
+            "ampersands" to "&".repeat(200_000),
+            "credential names" to "pass=".repeat(40_000),
+            "schemes" to "a://".repeat(50_000),
+            "at signs" to "rtsp://u@".repeat(20_000),
+            "quotes" to "pw=\"".repeat(50_000),
+        )
+        for ((shape, text) in shapes) {
+            // One huge line, and many lines just under the limit, where only the patterns count.
+            val underLimit = (1..100).joinToString("\n") { text.take(LogRedaction.MAX_LINE_CHARS - 1) }
+            for (input in listOf(text, underLimit)) {
+                val start = System.nanoTime()
+                LogRedaction.redact(input, secrets)
+                val millis = (System.nanoTime() - start) / 1_000_000
+                assertTrue(millis < 2_000, "$shape took $millis ms")
+            }
+        }
+    }
+
+    @Test
     fun `other text stays untouched`() {
         val text = "RTSP/1.0 401 Unauthorized\nWWW-Authenticate: Digest realm=\"cam\", nonce=\"abc\""
-        assertEquals(text, LogRedaction.redact(text))
-        assertEquals("mail a@b.example", LogRedaction.redact("mail a@b.example"))
+        assertEquals(text, LogRedaction.redact(text, secrets))
+        assertEquals("mail a@b.example", LogRedaction.redact("mail a@b.example", secrets))
+        val exchange = listOf(
+            "RTSP/1.0 200 OK",
+            "CSeq: 4",
+            "Transport: RTP/AVP/TCP;unicast;interleaved=0-1;mode=play;ssrc=1A2B3C4D",
+            "Session: 12345;timeout=60",
+            "RTP-Info: url=rtsp://192.0.2.10:554/stream1/track1;seq=7;rtptime=1234",
+            "a=fmtp:96 packetization-mode=1;profile-level-id=42001f;sprop-parameter-sets=Z0IAH5WoFAFuQA==,aM48gA==",
+            "12:00:00.000 Monitor: 1 min: 512 kbit/s (480 to 560), rebuffers 0, state 3, battery 80 %",
+        ).joinToString("\n")
+        assertEquals(exchange, LogRedaction.redact(exchange, secrets))
     }
 }

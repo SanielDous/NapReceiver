@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import java.util.UUID
 
 /**
@@ -64,6 +65,10 @@ class CameraStore(
     fun save(camera: Camera): Unit = synchronized(LOCK) {
         val id = camera.id
         require(id.isNotEmpty() && SEPARATOR !in id && '.' !in id) { "unusable camera id" }
+        // F4: such an address may hide a password, which would then be stored in the clear.
+        require(!RtspUrl.hasAtBehindHost(camera.settings.mainUrl) && !RtspUrl.hasAtBehindHost(camera.settings.backgroundUrl)) {
+            "address with an @ behind the host"
+        }
         val normalized = camera.normalized()
         val settings = normalized.settings.coerced()
         // Encrypt first: if the keystore fails, nothing half-written is left behind.

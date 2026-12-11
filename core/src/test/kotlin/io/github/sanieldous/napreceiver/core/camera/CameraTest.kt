@@ -88,6 +88,47 @@ class CameraTest {
     }
 
     @Test
+    fun `an address with an at sign behind the host is refused and stays refused when stored`() {
+        val refused = listOf(
+            "rtsp://admin:pa/ss@192.0.2.5/stream1",
+            "rtsp://admin:pa?ss@192.0.2.5/stream1",
+            "rtsp://192.0.2.10:8554/baby@night?x=1",
+            "rtsp://192.0.2.10/a@b",
+        )
+        for (typed in refused) {
+            val camera = Camera("a", CameraSettings(name = "Nursery", mainUrl = typed, backgroundUrl = typed))
+            val problems = setOf(CameraProblem.MAIN_URL_INVALID, CameraProblem.BACKGROUND_URL_INVALID)
+            assertEquals(problems, camera.problems(), typed)
+            // Normalizing must not turn it into a different address that looks valid.
+            val stored = camera.normalized()
+            assertEquals(camera, stored, typed)
+            assertEquals(problems, stored.problems(), typed)
+            assertEquals("", stored.backgroundStreamUrl, typed)
+        }
+        val typed = Camera("a", CameraSettings(name = "Nursery", mainUrl = refused[0]))
+        assertFalse("admin" in typed.toString(), typed.toString())
+        assertFalse("ss@" in typed.toString(), typed.toString())
+    }
+
+    @Test
+    fun `an at sign in the path written as percent 40 is accepted and kept`() {
+        val camera = Camera("a", CameraSettings(name = "Nursery", mainUrl = "rtsp://192.0.2.10/a%40b"), Credentials("viewer", "pw"))
+        assertEquals(emptySet(), camera.problems())
+        assertEquals("rtsp://192.0.2.10/a%40b", camera.normalized().settings.mainUrl)
+        assertEquals("rtsp://viewer:pw@192.0.2.10/a%40b", camera.mainStreamUrl)
+    }
+
+    @Test
+    fun `a password with two at signs in the address moves out whole`() {
+        val camera = Camera("a", CameraSettings(name = "Nursery", mainUrl = "rtsp://admin:p@ss@192.0.2.5/stream1"))
+        assertEquals(emptySet(), camera.problems())
+        val stored = camera.normalized()
+        assertEquals("rtsp://192.0.2.5/stream1", stored.settings.mainUrl)
+        assertEquals(Credentials("admin", "p@ss"), stored.credentials)
+        assertEquals("rtsp://admin:p%40ss@192.0.2.5/stream1", stored.mainStreamUrl)
+    }
+
+    @Test
     fun `a complete camera has no problems`() {
         assertEquals(emptySet(), camera.problems())
     }

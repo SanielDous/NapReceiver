@@ -101,6 +101,17 @@ class CameraStoreTest {
         assertEquals(typed.backgroundStreamUrl, loaded.backgroundStreamUrl)
     }
 
+    /** F4: an address that may hide a password is refused, never stored as it is or cut into another. */
+    @Test
+    fun anAddressWithAnAtSignBehindTheHostIsNotStored() {
+        for (address in listOf("rtsp://other:pa/ss@192.0.2.10/stream1", "rtsp://192.0.2.10/a@b")) {
+            val refused = camera.copy(settings = camera.settings.copy(backgroundUrl = address))
+            assertTrue(address, runCatching { store().save(refused) }.isFailure)
+            assertTrue(address, store().isEmpty())
+            assertTrue(address, preferences.all.isEmpty())
+        }
+    }
+
     @Test
     fun theSameTextIsEncryptedDifferentlyEachTime() {
         assertNotEquals(cipher.encrypt("same"), cipher.encrypt("same"))

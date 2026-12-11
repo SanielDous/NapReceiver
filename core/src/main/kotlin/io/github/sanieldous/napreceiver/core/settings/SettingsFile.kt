@@ -39,8 +39,8 @@ public object SettingsFile {
             append(CAMERA).append('\n')
             line(ID, camera.id)
             line(NAME, settings.name)
-            line(MAIN_URL, RtspUrl.redacted(settings.mainUrl))
-            line(BACKGROUND_URL, RtspUrl.redacted(settings.backgroundUrl))
+            line(MAIN_URL, RtspUrl.withoutCredentials(settings.mainUrl))
+            line(BACKGROUND_URL, RtspUrl.withoutCredentials(settings.backgroundUrl))
             line(NOISE_GATE, settings.noiseGateDbfs?.toString() ?: SettingsCodec.OFF)
             line(GAIN, settings.gainDb.toString())
             settings.deviceId?.let { line(DEVICE_ID, it) }
@@ -81,16 +81,17 @@ public object SettingsFile {
      * slash typed into an address is not recognised as one. Such an address is not written.
      */
     public fun holdsSecret(url: String): Boolean {
-        val redacted = RtspUrl.redacted(url)
-        return '@' in redacted || SECRET_WORD.containsMatchIn(redacted)
+        val typedBehindHost = '@' in url && RtspUrl.credentialsIn(url) == null
+        return typedBehindHost || SECRET_WORD.containsMatchIn(RtspUrl.withoutCredentials(url))
     }
 
     private fun cameraOf(map: Map<String, String>): FileCamera? {
         // Nothing that ends a line belongs into an address or a name.
         if (listOf(MAIN_URL, BACKGROUND_URL, DEVICE_ID, USER).any { key -> map[key].orEmpty().any { it < ' ' } }) return null
         val name = map[NAME].orEmpty().map { if (it < ' ') ' ' else it }.joinToString("").trim()
-        val mainUrl = RtspUrl.redacted(map[MAIN_URL]?.trim().orEmpty())
-        val backgroundUrl = RtspUrl.redacted(map[BACKGROUND_URL]?.trim().orEmpty())
+        // An address with an `@` behind the host stays as it is and is refused below.
+        val mainUrl = RtspUrl.withoutCredentials(map[MAIN_URL]?.trim().orEmpty())
+        val backgroundUrl = RtspUrl.withoutCredentials(map[BACKGROUND_URL]?.trim().orEmpty())
         if (name.isEmpty() || name.length > MAX_VALUE || !RtspUrl.isRtsp(mainUrl) || mainUrl.length > MAX_VALUE) return null
         if (backgroundUrl.isNotEmpty() && (!RtspUrl.isRtsp(backgroundUrl) || backgroundUrl.length > MAX_VALUE)) return null
         val gate = map[NOISE_GATE]?.trim()
