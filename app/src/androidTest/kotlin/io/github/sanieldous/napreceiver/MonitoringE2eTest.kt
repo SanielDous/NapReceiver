@@ -177,7 +177,8 @@ class MonitoringE2eTest {
 
             MonitorService.callForTests = false
             waitUntil("the sound is back", 5_000) { MonitorMode.volume == 1f }
-            assertEquals("", MonitorMode.callText)
+            // The service writes the volume first and the hint right after it.
+            waitUntil("the hint about the call is gone", 5_000) { MonitorMode.callText.isEmpty() }
             assertFalse(MonitorMode.alarm)
         } finally {
             MonitorService.callForTests = null
@@ -248,6 +249,49 @@ class MonitoringE2eTest {
             waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
         } finally {
             instrumentation.runOnMainSync { card.release() }
+        }
+    }
+
+    /**
+     * F11, F33: a confirmed "mute" mutes, also when a call has paused the sound between the two
+     * taps. An answer without a question does nothing and leaves the card working.
+     */
+    @Test
+    fun aConfirmedMuteStaysAMuteAcrossACall() {
+        try {
+            DiagnosticLog.clear()
+            start(cameraUrl)
+            waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+            val card = connectLikeTheCard()
+            try {
+                tap(card, MonitorService.ACTION_CONFIRM)
+                tap(card, MonitorService.ACTION_CANCEL)
+                assertEquals("an answer without a question does nothing", 1f, MonitorMode.volume)
+                assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+
+                tap(card, MonitorService.ACTION_MUTE)
+                MonitorService.callForTests = true
+                waitUntil("the call pauses the sound", 5_000) { MonitorMode.volume == 0f }
+                tap(card, MonitorService.ACTION_CONFIRM)
+                assertEquals("the sound stays off during the call", 0f, MonitorMode.volume)
+
+                MonitorService.callForTests = false
+                waitUntil("the end of the call is seen", 5_000) { "call ended" in DiagnosticLog.text() }
+                // The log line comes before the new volume, both on the main thread.
+                instrumentation.runOnMainSync {}
+                assertEquals("the monitor is still muted after the call", 0f, MonitorMode.volume)
+
+                tap(card, MonitorService.ACTION_MUTE)
+                waitUntil("the sound is back", 5_000) { MonitorMode.volume == 1f }
+                tap(card, MonitorService.ACTION_STOP)
+                tap(card, MonitorService.ACTION_CONFIRM)
+                waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+                assertFalse(MonitorMode.alarm)
+            } finally {
+                instrumentation.runOnMainSync { card.release() }
+            }
+        } finally {
+            MonitorService.callForTests = null
         }
     }
 
