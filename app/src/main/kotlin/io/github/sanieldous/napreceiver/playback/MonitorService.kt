@@ -113,21 +113,20 @@ class MonitorService : MediaSessionService() {
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
             // The card of Android connects through the app's own media notification controller.
-            // System UI itself only gets here while that one is not connected.
+            // System UI itself only gets here while that one is not connected. It draws the card
+            // from the state of the platform session, which does not depend on what it gets here.
             val rights = SessionAccess.rights(controller.uid, Process.myUid())
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
             if (SessionRight.ACKNOWLEDGE_ALARM in rights) commands.add(acknowledgeCommand)
             if (SessionRight.MUTE_AND_STOP in rights) {
                 commands.add(muteCommand).add(stopCommand).add(confirmCommand).add(cancelCommand)
             }
-            // COMMAND_SET_VOLUME also covers mute() and unmute(). The player offers no device volume
-            // commands, so the volume of the phone cannot be changed through the session at all.
-            val playerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
-            if (SessionRight.CHANGE_VOLUME !in rights) playerCommands.remove(Player.COMMAND_SET_VOLUME)
-            if (rights.isEmpty()) DiagnosticLog.add(LOG_TAG, "media session: ${controller.packageName} may only watch")
+            if (SessionRight.CHANGE_PLAYBACK !in rights) {
+                DiagnosticLog.add(LOG_TAG, "media session: ${controller.packageName} may only watch and acknowledge")
+            }
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands.build())
-                .setAvailablePlayerCommands(playerCommands.build())
+                .setAvailablePlayerCommands(playerCommandsFor(rights))
                 .build()
         }
 
@@ -1250,6 +1249,8 @@ class MonitorService : MediaSessionService() {
         batteryTicks = BATTERY_CHECK_SECONDS - BATTERY_FIRST_CHECK_SECONDS
         cardQuestion = CardQuestion.NONE
         cardLockedUntilMs = 0
+        // A timer of the earlier run would cut short a question asked in this one.
+        handler.removeCallbacks(resetCard)
         updateButtons()
         watchdog = Watchdog(settings.toWatchdogConfig())
         reconnectPolicy = ReconnectPolicy(settings.maxReconnectDelaySeconds.seconds)
@@ -1456,6 +1457,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.listener = null
         stopWatching()
         monitoring = false
+        handler.removeCallbacks(resetCard)
         alarmPlayer.stop()
         worker.shutdownNow()
         session?.release()
@@ -1615,6 +1617,19 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var locatorForTests: CameraLocating? = null
+
+        /**
+         * The player commands a controller of the media session gets. Without the right to change
+         * the playback only the commands that read: COMMAND_SET_VOLUME also covers mute() and
+         * unmute(), and the player offers no device volume commands at all.
+         */
+        @VisibleForTesting
+        fun playerCommandsFor(rights: Set<SessionRight>): Player.Commands =
+            if (SessionRight.CHANGE_PLAYBACK in rights) {
+                MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+            } else {
+                MediaSession.ConnectionResult.DEFAULT_UNTRUSTED_PLAYER_COMMANDS
+            }
 
         /** The addresses may contain credentials. They only travel inside the app and are never logged. */
         fun startIntent(

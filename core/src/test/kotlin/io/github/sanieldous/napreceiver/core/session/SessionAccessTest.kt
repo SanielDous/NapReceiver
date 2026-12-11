@@ -2,7 +2,6 @@ package io.github.sanieldous.napreceiver.core.session
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class SessionAccessTest {
 
@@ -12,10 +11,9 @@ class SessionAccessTest {
     }
 
     @Test
-    fun `another app may neither change the volume nor mute, stop or acknowledge`() {
+    fun `another app may only acknowledge the alarm`() {
         for (uid in listOf(SYSTEM_UID, OTHER_APP_UID, UNKNOWN_UID)) {
-            val rights = SessionAccess.rights(callerUid = uid, ownUid = OWN_UID)
-            assertTrue(rights.isEmpty(), "uid $uid got $rights")
+            assertEquals(setOf(SessionRight.ACKNOWLEDGE_ALARM), SessionAccess.rights(callerUid = uid, ownUid = OWN_UID), "uid $uid")
         }
     }
 

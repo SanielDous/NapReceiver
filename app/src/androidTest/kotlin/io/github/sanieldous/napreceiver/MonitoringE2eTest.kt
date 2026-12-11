@@ -276,6 +276,8 @@ class MonitoringE2eTest {
 
                 MonitorService.callForTests = false
                 waitUntil("the end of the call is seen", 5_000) { "call ended" in DiagnosticLog.text() }
+                // The log line comes before the new volume, both on the main thread.
+                instrumentation.runOnMainSync {}
                 assertEquals("the monitor is still muted after the call", 0f, MonitorMode.volume)
 
                 tap(card, MonitorService.ACTION_MUTE)

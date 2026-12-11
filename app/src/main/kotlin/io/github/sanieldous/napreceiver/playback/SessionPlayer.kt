@@ -15,7 +15,9 @@ import java.util.concurrent.CopyOnWriteArraySet
  * - Play, pause, stop and seeking are not offered. Nobody should be able to silence the monitor
  *   from the lock screen by accident; the service offers its own "mute" and "stop" on the card,
  *   and both ask before they act.
+ * - Audio attributes, track selection and speed cannot be changed through the session either.
  *
+
  * The service itself keeps using the real player. Main thread only.
  */
 @OptIn(UnstableApi::class)
@@ -79,6 +81,11 @@ class SessionPlayer(player: Player) : ForwardingPlayer(player) {
             Player.COMMAND_SEEK_FORWARD,
             Player.COMMAND_SET_MEDIA_ITEM,
             Player.COMMAND_CHANGE_MEDIA_ITEMS,
+            // Each of these could silence the monitor, or let it fall behind, while the watchdog
+            // still sees decoded audio. The service sets them on the real player.
+            Player.COMMAND_SET_AUDIO_ATTRIBUTES,
+            Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS,
+            Player.COMMAND_SET_SPEED_AND_PITCH,
         )
     }
 }
