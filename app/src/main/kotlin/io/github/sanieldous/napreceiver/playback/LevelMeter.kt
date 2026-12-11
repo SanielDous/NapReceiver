@@ -1,10 +1,13 @@
 package io.github.sanieldous.napreceiver.playback
 
 import androidx.annotation.OptIn
+import androidx.annotation.StringRes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
+import io.github.sanieldous.napreceiver.core.audio.Loudness
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -149,4 +152,13 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
         max = AudioLevel.SILENCE_DBFS
         summary
     }
+}
+
+/** F30: the word for a level, the same in the notification and in the app. */
+@StringRes
+fun loudnessText(loudness: Loudness): Int = when (loudness) {
+    Loudness.QUIET -> R.string.level_quiet
+    Loudness.SOFT -> R.string.level_soft
+    Loudness.MEDIUM -> R.string.level_medium
+    Loudness.LOUD -> R.string.level_loud
 }

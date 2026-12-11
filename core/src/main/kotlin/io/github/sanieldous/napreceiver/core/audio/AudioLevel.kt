@@ -16,18 +16,29 @@ public object AudioLevel {
     private const val FULL_SCALE = 32768.0
     private val SQRT2 = sqrt(2.0)
 
-    /** Below this a room counts as quiet; the level bars start here. */
+    /** Below this a room counts as quiet; the level bar starts here. */
     public const val QUIET_DBFS: Double = -60.0
 
+    /** From here on a sound counts as medium. */
+    public const val MEDIUM_DBFS: Double = -40.0
+
+    /** From here on a sound counts as loud. */
+    public const val LOUD_DBFS: Double = -20.0
+
     /**
-     * F30: how many of [steps] steps of a level bar are filled, from [QUIET_DBFS] up to full scale.
-     * Sound above the quiet level always fills at least one step, so that "sound arrives" is visible.
+     * F30: the level in a word, for the notification, where a few words read better at night
+     * than a number or a row of characters that some fonts draw as empty boxes.
      */
-    public fun barSteps(dbfs: Double, steps: Int): Int {
-        if (steps <= 0 || dbfs <= QUIET_DBFS) return 0
-        val filled = ((dbfs - QUIET_DBFS) / -QUIET_DBFS * steps).roundToInt()
-        return filled.coerceIn(1, steps)
+    public fun loudness(dbfs: Double): Loudness = when {
+        dbfs.isNaN() || dbfs <= QUIET_DBFS -> Loudness.QUIET
+        dbfs < MEDIUM_DBFS -> Loudness.SOFT
+        dbfs < LOUD_DBFS -> Loudness.MEDIUM
+        else -> Loudness.LOUD
     }
+
+    /** F30: how full the level bar in the app is, from 0 at [QUIET_DBFS] to 1 at full scale. */
+    public fun barFraction(dbfs: Double): Float =
+        if (dbfs.isNaN()) 0f else ((dbfs - QUIET_DBFS) / -QUIET_DBFS).coerceIn(0.0, 1.0).toFloat()
 
     /** F30: RMS level in dBFS, referenced to a full-scale sine. */
     public fun rmsDbfs(samples: ShortArray, offset: Int = 0, length: Int = samples.size - offset): Double {
@@ -88,3 +99,6 @@ public object AudioLevel {
             (20.0 * log10(amplitude / FULL_SCALE)).coerceAtLeast(SILENCE_DBFS)
         }
 }
+
+/** F30: how loud it is where the camera is, in four words. */
+public enum class Loudness { QUIET, SOFT, MEDIUM, LOUD }

@@ -37,6 +37,9 @@
     <string name="watchdog_line">Watchdog: %1$s</string>
     <string name="watchdog_connecting">Connecting</string>
     <string name="watchdog_connected">Connected, sound is running</string>
+    <string name="watchdog_connected_muted">Connected, muted</string>
+    <string name="watchdog_connected_paused">Connected, sound paused</string>
+    <string name="watchdog_connected_quieter">Connected, sound quieter</string>
     <string name="watchdog_interrupted">Interrupted: %1$s</string>
     <string name="watchdog_alarm">Alarm: %1$s</string>
     <string name="cause_connect_timeout">The camera does not answer</string>
@@ -144,6 +147,7 @@
     <string name="setting_theme_text">Off: the app is always dark, which is easier on the eyes at night. On: it follows the design of the phone.</string>
     <string name="notification_call_paused">paused during the call</string>
     <string name="notification_call_quieter">quieter during the call</string>
+    <string name="notification_during_call">during the call</string>
     <string name="setting_call_quieter_title">Quieter instead of paused during calls</string>
     <string name="setting_call_quieter_text">Off: during a call the sound of the monitor pauses and comes back by itself afterwards. On: it keeps playing quietly where Android allows it; during a phone call Android may silence it completely. The watchdog and the alarm work the same either way.</string>
     <string name="setting_noise_vibration_title">Vibrate on a noise from the camera</string>
@@ -180,7 +184,11 @@
     <string name="camera_audio_only_passed">Test passed, the camera sends sound alone. The app does not repeat the test by itself. If the camera changes its behaviour later, for example after a firmware update, and no sound arrives, the alarm reports it.</string>
     <string name="camera_audio_only_failed">This camera sends nothing when only the sound is requested. The setting stays off.</string>
     <string name="camera_audio_only_address_changed">The address changed, so this is off again. Switch it on to test the new address.</string>
-    <string name="notification_level">Sound %1$s</string>
+    <string name="level_in_room">In the room: %1$s</string>
+    <string name="level_quiet">quiet</string>
+    <string name="level_soft">soft</string>
+    <string name="level_medium">medium</string>
+    <string name="level_loud">loud</string>
     <string name="notification_muted">muted</string>
     <string name="setting_keep_screen_on_title">Keep the screen on</string>
     <string name="setting_keep_screen_on_text">While monitoring runs and the picture is on screen. Off: the screen switches off as usual, and monitoring continues. Applies at once.</string>

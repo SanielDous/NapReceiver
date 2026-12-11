@@ -20,6 +20,23 @@ class NoiseAlertTest {
     }
 
     @Test
+    fun `the state says whether the monitor is heard, and the user's mute wins over a call`() {
+        assertEquals(Hearing.HEARD, Hearing.of(mutedByUser = false, callHolds = false, volume = 1f))
+        assertEquals(Hearing.MUTED, Hearing.of(mutedByUser = true, callHolds = false, volume = 0f))
+        assertEquals(Hearing.MUTED, Hearing.of(mutedByUser = true, callHolds = true, volume = 0f))
+        assertEquals(Hearing.PAUSED_FOR_CALL, Hearing.of(mutedByUser = false, callHolds = true, volume = 0f))
+        assertEquals(Hearing.QUIETER_FOR_CALL, Hearing.of(mutedByUser = false, callHolds = true, volume = MonitorVolume.DUCKED))
+    }
+
+    @Test
+    fun `a silent player is never called heard`() {
+        // Whatever made the player silent, it is said.
+        assertEquals(Hearing.MUTED, Hearing.of(mutedByUser = false, callHolds = false, volume = 0f))
+        // The user asked for the sound during a call: the monitor plays.
+        assertEquals(Hearing.HEARD, Hearing.of(mutedByUser = false, callHolds = false, volume = 1f))
+    }
+
+    @Test
     fun `the three choices decide when a noise is reported`() {
         for (call in listOf(false, true)) for (muted in listOf(false, true)) for (zero in listOf(false, true)) {
             assertTrue(NoiseReport.wanted(NoiseVibration.ALWAYS, call, muted, zero))

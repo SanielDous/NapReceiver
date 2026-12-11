@@ -35,6 +35,9 @@
     <string name="watchdog_line">Watchdog: %1$s</string>
     <string name="watchdog_connecting">Verbinde</string>
     <string name="watchdog_connected">Verbunden, Ton läuft</string>
+    <string name="watchdog_connected_muted">Verbunden, stumm</string>
+    <string name="watchdog_connected_paused">Verbunden, Ton pausiert</string>
+    <string name="watchdog_connected_quieter">Verbunden, Ton leiser</string>
     <string name="watchdog_interrupted">Unterbrochen: %1$s</string>
     <string name="watchdog_alarm">Alarm: %1$s</string>
     <string name="cause_connect_timeout">Die Kamera antwortet nicht</string>
@@ -142,6 +145,7 @@
     <string name="setting_theme_text">Aus: Die App ist immer dunkel, das schont nachts die Augen. An: Sie folgt dem Design des Handys.</string>
     <string name="notification_call_paused">pausiert während des Anrufs</string>
     <string name="notification_call_quieter">leiser während des Anrufs</string>
+    <string name="notification_during_call">während des Anrufs</string>
     <string name="setting_call_quieter_title">Bei Anrufen leiser statt pausiert</string>
     <string name="setting_call_quieter_text">Aus: Während eines Anrufs pausiert der Ton des Babyphones und kommt danach von selbst zurück. An: Er läuft leise weiter, soweit Android das zulässt; bei einem Telefonat kann Android ihn ganz stumm schalten. Watchdog und Alarm arbeiten in beiden Fällen gleich.</string>
     <string name="setting_noise_vibration_title">Bei Geräusch von der Kamera vibrieren</string>
@@ -178,7 +182,11 @@
     <string name="camera_audio_only_passed">Test bestanden, die Kamera sendet den Ton allein. Die App wiederholt den Test nicht von selbst. Ändert die Kamera später ihr Verhalten, etwa nach einem Firmware-Update, und es kommt kein Ton, meldet der Alarm das.</string>
     <string name="camera_audio_only_failed">Diese Kamera sendet nichts, wenn nur der Ton angefordert wird. Die Einstellung bleibt aus.</string>
     <string name="camera_audio_only_address_changed">Die Adresse wurde geändert, deshalb ist das wieder aus. Schalte es ein, um die neue Adresse zu testen.</string>
-    <string name="notification_level">Ton %1$s</string>
+    <string name="level_in_room">Im Zimmer: %1$s</string>
+    <string name="level_quiet">still</string>
+    <string name="level_soft">leise</string>
+    <string name="level_medium">mittel</string>
+    <string name="level_loud">laut</string>
     <string name="notification_muted">stumm</string>
     <string name="setting_keep_screen_on_title">Bildschirm anlassen</string>
     <string name="setting_keep_screen_on_text">Solange die Überwachung läuft und das Bild zu sehen ist. Aus: Der Bildschirm geht wie gewohnt aus, die Überwachung läuft weiter. Gilt sofort.</string>

@@ -25,8 +25,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.playback.loudnessText
 
 /**
  * F8: the screen for the night. Picture, state, sound level, and at the bottom, within reach of
@@ -150,13 +152,21 @@ fun HomeScreen(
     }
 }
 
-/** F30: shows at a glance that sound arrives. */
+/**
+ * F30: shows at a glance that sound arrives. The same words as in the notification, and the bar
+ * is empty where they say "quiet".
+ */
 @Composable
 private fun SoundLevel(levelDbfs: Int) {
+    val dbfs = levelDbfs.toDouble()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.audio_level, levelDbfs), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            stringResource(R.string.level_in_room, stringResource(loudnessText(AudioLevel.loudness(dbfs)))),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag("home_level"),
+        )
         LinearProgressIndicator(
-            progress = { ((levelDbfs - QUIET_DBFS) / -QUIET_DBFS.toFloat()).coerceIn(0f, 1f) },
+            progress = { AudioLevel.barFraction(dbfs) },
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -237,6 +247,3 @@ private fun BottomActions(
         }
     }
 }
-
-/** Level at which the bar is empty. The resting level of a camera lies around -70 dBFS. */
-private const val QUIET_DBFS = -70
