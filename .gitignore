@@ -25,3 +25,6 @@ Thumbs.db
 
 # Working copies of the coding assistant
 .claude/
+
+# Release tooling (.github/release)
+node_modules/
