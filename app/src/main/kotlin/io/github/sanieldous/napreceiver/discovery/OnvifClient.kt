@@ -24,7 +24,11 @@ data class FoundStream(
     val height: Int,
     /** RTSP address without user name and password. */
     val url: String,
+    /** For a stream that does not tell its size: which of the two streams of a camera it is. */
+    val kind: StreamKind? = null,
 )
+
+enum class StreamKind { LARGE, SMALL }
 
 sealed interface StreamsResult {
     data class Found(val streams: List<FoundStream>) : StreamsResult
@@ -32,7 +36,7 @@ sealed interface StreamsResult {
     /** The camera answered and refused user name or password. */
     data object SignInRefused : StreamsResult
 
-    /** No ONVIF service answered, or it offered no stream. */
+    /** No ONVIF service answered or offered a stream, and none of the usual paths led to one. */
     data object NoAnswer : StreamsResult
 
     /** The address is not one of the home network; the sign-in is not sent anywhere else. */

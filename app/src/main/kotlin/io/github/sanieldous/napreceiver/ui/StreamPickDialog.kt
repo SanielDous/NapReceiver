@@ -28,10 +28,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.discovery.FoundStream
+import io.github.sanieldous.napreceiver.discovery.StreamKind
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
 
 /**
- * F37: the streams a camera offers, asked through ONVIF with the user name and password typed on
+ * F37: the streams a camera offers, asked through ONVIF or the usual paths with the user name and password typed on
  * the camera screen. The user picks the main stream and, if wanted, the background stream.
  */
 @Composable
@@ -58,7 +59,7 @@ fun StreamPickDialog(
             background = when {
                 currentBackground in urls -> currentBackground
                 currentMain in urls -> ""
-                else -> bySize.lastOrNull()?.url?.takeIf { it != main }.orEmpty()
+                else -> (bySize.lastOrNull() ?: loaded.streams.firstOrNull { it.kind == StreamKind.SMALL })?.url?.takeIf { it != main }.orEmpty()
             }
         }
         result = loaded
@@ -138,7 +139,12 @@ fun StreamPickDialog(
 @Composable
 private fun FoundStream.label(): String {
     val size = if (width > 0 && height > 0) stringResource(R.string.camera_streams_size, width, height) else ""
-    return listOf(name, size).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { stringResource(R.string.camera_streams_unnamed) }
+    val kind = when (kind) {
+        StreamKind.LARGE -> stringResource(R.string.camera_streams_kind_large)
+        StreamKind.SMALL -> stringResource(R.string.camera_streams_kind_small)
+        null -> ""
+    }
+    return listOf(name, size, kind).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { stringResource(R.string.camera_streams_unnamed) }
 }
 
 @Composable

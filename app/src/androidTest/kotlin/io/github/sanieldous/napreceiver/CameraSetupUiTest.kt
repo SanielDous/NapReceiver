@@ -358,8 +358,10 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_streams_close").performClick()
 
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:8554/cam")
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
         compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
         waitForTag("camera_streams")
+        // The test camera has no ONVIF, and it wants the password itself: it is not asked further.
         compose.waitUntil(30_000) {
             compose.onAllNodesWithTag("camera_streams_none").fetchSemanticsNodes().isNotEmpty()
         }

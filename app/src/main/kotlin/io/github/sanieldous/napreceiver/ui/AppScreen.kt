@@ -27,6 +27,8 @@ import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.discovery.CameraSearch
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import io.github.sanieldous.napreceiver.discovery.OnvifClient
+import io.github.sanieldous.napreceiver.discovery.StreamsResult
+import io.github.sanieldous.napreceiver.discovery.TemplateProbe
 import io.github.sanieldous.napreceiver.playback.ConnectionTester
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -80,6 +82,7 @@ fun AppScreen(
     val homeNetwork = remember { HomeNetwork(context) }
     val cameraSearch = remember { CameraSearch(context, homeNetwork) }
     val onvifClient = remember { OnvifClient(homeNetwork) }
+    val templateProbe = remember { TemplateProbe(homeNetwork) }
     val defaultName = stringResource(R.string.default_camera_name)
 
     // The keystore is slow enough to stay off the main thread.
@@ -225,7 +228,11 @@ fun AppScreen(
                         onTestAudioOnly = tester::testAudioOnly,
                         onAllowLocalNetwork = { onFixStartProblem(StartProblem.LOCAL_NETWORK_DENIED) },
                         onSearch = cameraSearch::search,
-                        onFindStreams = onvifClient::streams,
+                        onFindStreams = { host, port, announced, user, password ->
+                            // F37: ONVIF first; a camera without it is asked for the usual paths.
+                            val named = onvifClient.streams(host, announced, user, password)
+                            if (named == StreamsResult.NoAnswer) templateProbe.streams(host, port, user, password) else named
+                        },
                         onSave = { camera -> save(camera) { screen = Screen.HOME } },
                         onDelete = ::delete,
                         onBack = { screen = Screen.HOME },
