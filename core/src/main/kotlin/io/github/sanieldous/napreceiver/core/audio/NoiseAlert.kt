@@ -20,6 +20,32 @@ public object MonitorVolume {
     }
 }
 
+/**
+ * F11, F33: whether the user hears the monitor on this phone, and if not, why. The state on the
+ * media card only says that sound arrives from the camera; below it stands what the user hears.
+ */
+public enum class Hearing {
+    HEARD,
+    MUTED,
+    PAUSED_FOR_CALL,
+    QUIETER_FOR_CALL,
+    ;
+
+    public companion object {
+        /**
+         * [callHolds] is true while a call keeps the monitor paused or turned down, that is during
+         * a call unless the user asked for the sound. [volume] is the volume the player has now.
+         */
+        public fun of(mutedByUser: Boolean, callHolds: Boolean, volume: Float): Hearing = when {
+            mutedByUser -> MUTED
+            callHolds -> if (volume == 0f) PAUSED_FOR_CALL else QUIETER_FOR_CALL
+            // Whatever else made the player silent: silence is always said.
+            volume == 0f -> MUTED
+            else -> HEARD
+        }
+    }
+}
+
 /** F33a: whether a noise from the camera is to be reported by a vibration right now. */
 public object NoiseReport {
 
@@ -34,6 +60,22 @@ public object NoiseReport {
             NoiseVibration.WHEN_INAUDIBLE -> inCall || mutedByUser || mediaVolumeZero
             NoiseVibration.NEVER -> false
         }
+
+    /**
+     * Whether a noise from the camera would make the phone vibrate right now. Besides [wanted]
+     * this needs sound from the camera whose level can be measured, and no alarm: while the alarm
+     * is on or its sound still plays, the vibration of a noise is left out. The app and the media
+     * card say this to the user, so it must be the same check that decides the vibration.
+     */
+    public fun active(
+        mode: NoiseVibration,
+        inCall: Boolean,
+        mutedByUser: Boolean,
+        mediaVolumeZero: Boolean,
+        connected: Boolean,
+        measurable: Boolean,
+        alarm: Boolean,
+    ): Boolean = connected && measurable && !alarm && wanted(mode, inCall, mutedByUser, mediaVolumeZero)
 }
 
 /**

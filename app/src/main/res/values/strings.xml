@@ -36,7 +36,7 @@
     <string name="channel_alarm">Alarm and connection notices</string>
     <string name="watchdog_line">Watchdog: %1$s</string>
     <string name="watchdog_connecting">Connecting</string>
-    <string name="watchdog_connected">Connected, sound is running</string>
+    <string name="watchdog_connected">Connected, receiving sound</string>
     <string name="watchdog_interrupted">Interrupted: %1$s</string>
     <string name="watchdog_alarm">Alarm: %1$s</string>
     <string name="cause_connect_timeout">The camera does not answer</string>
@@ -148,8 +148,9 @@
     <string name="action_choose_alarm_sound">Choose sound</string>
     <string name="setting_theme_title">Light design while the phone is light</string>
     <string name="setting_theme_text">Off: the app is always dark, which is easier on the eyes at night. On: it follows the design of the phone.</string>
-    <string name="notification_call_paused">paused during the call</string>
-    <string name="notification_call_quieter">quieter during the call</string>
+    <string name="notification_call_paused">Call: paused</string>
+    <string name="notification_call_quieter">Call: quieter</string>
+    <string name="notification_noise_vibrates">vibrates on a noise</string>
     <string name="setting_call_quieter_title">Quieter instead of paused during calls</string>
     <string name="setting_call_quieter_text">Off: during a call the sound of the monitor pauses and comes back by itself afterwards. On: it keeps playing quietly where Android allows it; during a phone call Android may silence it completely. The watchdog and the alarm work the same either way.</string>
     <string name="setting_noise_vibration_title">Vibrate on a noise from the camera</string>

@@ -19,14 +19,26 @@ public object AudioLevel {
     /** Below this a room counts as quiet; the level bars start here. */
     public const val QUIET_DBFS: Double = -60.0
 
+    /** A filled step of the level bar in the notification. */
+    public const val BAR_FULL: String = "\u25AE"
+
+    /** An empty step of the level bar in the notification. */
+    public const val BAR_EMPTY: String = "\u25AF"
+
     /**
      * F30: how many of [steps] steps of a level bar are filled, from [QUIET_DBFS] up to full scale.
      * Sound above the quiet level always fills at least one step, so that "sound arrives" is visible.
      */
     public fun barSteps(dbfs: Double, steps: Int): Int {
-        if (steps <= 0 || dbfs <= QUIET_DBFS) return 0
+        if (steps <= 0 || dbfs.isNaN() || dbfs <= QUIET_DBFS) return 0
         val filled = ((dbfs - QUIET_DBFS) / -QUIET_DBFS * steps).roundToInt()
         return filled.coerceIn(1, steps)
+    }
+
+    /** F30: the level bar of the notification, [steps] characters long. */
+    public fun bar(dbfs: Double, steps: Int): String {
+        val filled = barSteps(dbfs, steps)
+        return BAR_FULL.repeat(filled) + BAR_EMPTY.repeat(steps.coerceAtLeast(0) - filled)
     }
 
     /** F30: RMS level in dBFS, referenced to a full-scale sine. */

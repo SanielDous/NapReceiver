@@ -26,8 +26,12 @@ class SessionPlayer(player: Player) : ForwardingPlayer(player) {
     private val listeners = CopyOnWriteArraySet<Player.Listener>()
     private var metadata: MediaMetadata = MediaMetadata.EMPTY
 
-    /** Sets title and subtitle of the media card. */
+    /**
+     * Sets title and subtitle of the media card. The same text again is not sent on, so that the
+     * card is only redrawn when something changed.
+     */
     fun show(title: String, subtitle: String) {
+        if (title == metadata.title?.toString() && subtitle == metadata.artist?.toString()) return
         metadata = MediaMetadata.Builder().setTitle(title).setArtist(subtitle).build()
         listeners.forEach { it.onMediaMetadataChanged(metadata) }
     }

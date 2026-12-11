@@ -34,7 +34,7 @@
     <string name="channel_alarm">Alarm und Verbindungsmeldungen</string>
     <string name="watchdog_line">Watchdog: %1$s</string>
     <string name="watchdog_connecting">Verbinde</string>
-    <string name="watchdog_connected">Verbunden, Ton läuft</string>
+    <string name="watchdog_connected">Verbunden, Ton kommt an</string>
     <string name="watchdog_interrupted">Unterbrochen: %1$s</string>
     <string name="watchdog_alarm">Alarm: %1$s</string>
     <string name="cause_connect_timeout">Die Kamera antwortet nicht</string>
@@ -146,8 +146,9 @@
     <string name="action_choose_alarm_sound">Ton wählen</string>
     <string name="setting_theme_title">Helles Design, wenn das Handy hell ist</string>
     <string name="setting_theme_text">Aus: Die App ist immer dunkel, das schont nachts die Augen. An: Sie folgt dem Design des Handys.</string>
-    <string name="notification_call_paused">pausiert während des Anrufs</string>
-    <string name="notification_call_quieter">leiser während des Anrufs</string>
+    <string name="notification_call_paused">Anruf: pausiert</string>
+    <string name="notification_call_quieter">Anruf: leiser</string>
+    <string name="notification_noise_vibrates">vibriert bei Geräuschen</string>
     <string name="setting_call_quieter_title">Bei Anrufen leiser statt pausiert</string>
     <string name="setting_call_quieter_text">Aus: Während eines Anrufs pausiert der Ton des Babyphones und kommt danach von selbst zurück. An: Er läuft leise weiter, soweit Android das zulässt; bei einem Telefonat kann Android ihn ganz stumm schalten. Watchdog und Alarm arbeiten in beiden Fällen gleich.</string>
     <string name="setting_noise_vibration_title">Bei Geräusch von der Kamera vibrieren</string>
