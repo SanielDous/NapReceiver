@@ -32,6 +32,9 @@ import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.ui.AppScreen
+import io.github.sanieldous.napreceiver.ui.IntroPermission
+import io.github.sanieldous.napreceiver.ui.NapTheme
+import io.github.sanieldous.napreceiver.ui.PermissionIntro
 
 /** The single activity (spec section 4, decision 1). It shows the picture; the service plays. */
 class MainActivity : ComponentActivity() {
@@ -62,6 +65,9 @@ class MainActivity : ComponentActivity() {
 
     private val deviceChecks by lazy { DeviceChecks(this) }
 
+    /** N5a: the permissions the explanation is shown for, empty when there is nothing to explain. */
+    private var introPermissions by mutableStateOf(emptyList<String>())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val cameras = CameraStore(this)
@@ -80,8 +86,23 @@ class MainActivity : ComponentActivity() {
                     applyVideoSelection()
                 },
             )
+            if (introPermissions.isNotEmpty()) {
+                NapTheme {
+                    PermissionIntro(
+                        permissions = introPermissions.map {
+                            if (it == PERMISSION_LOCAL_NETWORK) IntroPermission.LOCAL_NETWORK else IntroPermission.NOTIFICATIONS
+                        },
+                        onContinue = {
+                            val asked = introPermissions
+                            closeIntro()
+                            permissionRequest.launch(asked.toTypedArray())
+                        },
+                        onLater = ::closeIntro,
+                    )
+                }
+            }
         }
-        requestRuntimePermissions()
+        explainPermissionsOnce()
         connectController()
     }
 
@@ -186,20 +207,31 @@ class MainActivity : ComponentActivity() {
         MonitorMode.set(visible && videoWanted)
     }
 
-    private fun requestRuntimePermissions() {
+    /**
+     * N5a: at the first start the app says why it asks, then Android asks. This happens once.
+     * Whatever is still missing later shows up in the checks before a start, with the way out.
+     */
+    private fun explainPermissionsOnce() {
+        if (getSharedPreferences(APP_PREFERENCES, Context.MODE_PRIVATE).getBoolean(KEY_INTRO_DONE, false)) return
         val permissions = buildList {
-            add(Manifest.permission.POST_NOTIFICATIONS)
             // N5a: from Android 17 the local network needs a runtime permission.
             if (Build.VERSION.SDK_INT >= ANDROID_17) add(PERMISSION_LOCAL_NETWORK)
+            add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        val missing = permissions.filter {
+        introPermissions = permissions.filter {
             ContextCompat.checkSelfPermission(this, it) != android.content.pm.PackageManager.PERMISSION_GRANTED
         }
-        if (missing.isNotEmpty()) permissionRequest.launch(missing.toTypedArray())
+    }
+
+    private fun closeIntro() {
+        introPermissions = emptyList()
+        getSharedPreferences(APP_PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(KEY_INTRO_DONE, true).apply()
     }
 
     private companion object {
         const val PROTOTYPE_PREFERENCES = "prototype"
+        const val APP_PREFERENCES = "app"
+        const val KEY_INTRO_DONE = "permissionIntroDone"
         const val KEY_URL = "url"
         const val KEY_USER = "user"
         const val KEY_BACKGROUND_URL = "backgroundUrl"

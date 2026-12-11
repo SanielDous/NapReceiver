@@ -184,4 +184,12 @@
     <string name="setting_battery_warning_lowered">Je später die Warnung kommt, desto weniger Zeit bleibt, das Handy anzuschließen.</string>
     <string name="setting_volume_warning_off">Ohne diese Warnung beginnst du vielleicht eine Nacht, in der du das Baby nicht hörst.</string>
     <string name="setting_bluetooth_warning_off">Ohne diese Warnung merkst du vielleicht nicht, dass der Ton an ein Gerät geht, das du nicht trägst.</string>
+    <string name="action_continue">Weiter</string>
+    <string name="action_not_now">Nicht jetzt</string>
+    <string name="permission_intro_title">Bevor es losgeht</string>
+    <string name="permission_intro_text">Android fragt dich gleich nach den folgenden Erlaubnissen. Die App braucht sie nur dafür.</string>
+    <string name="permission_intro_network_title">Geräte im lokalen Netzwerk</string>
+    <string name="permission_intro_network_text">Die Kamera ist ein Gerät in deinem Heimnetz. Ohne diesen Zugriff erreicht die App sie nicht und die Überwachung kann nicht starten. Die App spricht nur mit deiner Kamera; nichts verlässt dein Netz.</string>
+    <string name="permission_intro_notifications_title">Benachrichtigungen</string>
+    <string name="permission_intro_notifications_text">Der Alarm bei verlorener Verbindung erscheint als Benachrichtigung, ebenso der Hinweis, dass die Überwachung läuft. Ohne sie hörst du den Alarm, siehst aber nichts auf dem Sperrbildschirm.</string>
 </resources>
