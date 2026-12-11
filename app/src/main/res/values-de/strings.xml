@@ -145,4 +145,25 @@
     <string name="card_confirm_mute">Stumm schalten? Zum Bestätigen den Haken antippen</string>
     <string name="card_confirm_stop">Überwachung beenden? Zum Bestätigen den Haken antippen</string>
     <string name="action_reset_zoom">Ganzes Bild</string>
+    <string name="action_start_anyway">Trotzdem starten</string>
+    <string name="action_allow">Erlauben</string>
+    <string name="action_raise_volume">Lauter stellen</string>
+    <string name="action_open_setting">Einstellung öffnen</string>
+    <string name="start_check_title">Bevor du startest</string>
+    <string name="start_check_title_fine">Alles bereit</string>
+    <string name="start_check_fine">Es steht nichts mehr im Weg.</string>
+    <string name="start_problem_local_network_title">Kein Zugriff auf das lokale Netz</string>
+    <string name="start_problem_local_network_text">Ohne diese Berechtigung erreicht die App die Kamera nicht. Die Überwachung kann nicht starten.</string>
+    <string name="start_problem_alarm_volume_title">Die Alarmlautstärke ist aus</string>
+    <string name="start_problem_alarm_volume_text">Geht die Verbindung zur Kamera verloren, vibriert das Handy nur. Das weckt dich vielleicht nicht.</string>
+    <string name="start_problem_notifications_title">Benachrichtigungen sind aus</string>
+    <string name="start_problem_notifications_text">Die App kann weder ihren Zustand noch den Alarmbildschirm zeigen. Der Alarmton ertönt trotzdem.</string>
+    <string name="start_problem_optimized_title">Android darf die App schlafen legen</string>
+    <string name="start_problem_optimized_text">Die Akkuoptimierung ist für diese App an. Android könnte die Überwachung in der Nacht beenden, ohne dass ein Alarm kommt. Suche in der Liste diese App (falls nötig unter „Alle Apps“) und schalte die Optimierung für sie aus.</string>
+    <string name="start_problem_volume_title">Die Medienlautstärke ist niedrig</string>
+    <string name="start_problem_volume_text">Du könntest das Baby überhören. Der Alarm bei Verbindungsverlust nutzt die Alarmlautstärke des Handys.</string>
+    <string name="start_problem_bluetooth_title">Der Ton geht an ein Bluetooth-Gerät</string>
+    <string name="start_problem_bluetooth_text">Du hörst das Baby nur dort. Schaltet sich das Gerät aus oder verliert es die Verbindung, kommt der Ton wieder aus dem Handy, in der Lautstärke, die für den Handy-Lautsprecher eingestellt ist. Die kann leiser oder aus sein. Bleibt das Gerät verbunden, ohne dass du es trägst, hörst du nichts.</string>
+    <string name="start_problem_battery_title">Der Akku ist fast leer</string>
+    <string name="start_problem_battery_text">Das Handy lädt nicht und hält die Nacht vielleicht nicht durch. Geht es aus, gibt es keinen Alarm.</string>
 </resources>

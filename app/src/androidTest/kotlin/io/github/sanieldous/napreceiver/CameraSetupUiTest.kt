@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -23,7 +25,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
@@ -59,6 +63,8 @@ class CameraSetupUiTest {
             }
             clearCameras()
             context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
+            // The emulator is no phone on a bedside table: the tests say what the checks see.
+            DeviceChecks.fixedForTests = READY
             MonitorMode.notice = ""
         }
     }
@@ -75,6 +81,7 @@ class CameraSetupUiTest {
             }
         } finally {
             clearCameras()
+            DeviceChecks.fixedForTests = null
         }
     }
 
@@ -253,6 +260,65 @@ class CameraSetupUiTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("video_zoom_reset").fetchSemanticsNodes().isEmpty() }
     }
 
+    /** F27, F29, N5a: the checks before a start warn, offer the way out and block only where they must. */
+    @Test
+    fun theChecksBeforeAStartWarnAndBlock() {
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
+        waitForTag("home_setup_camera")
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_name")
+        compose.onNodeWithTag("camera_name").performTextReplacement("Test camera")
+        compose.onNodeWithTag("camera_main_url").performTextReplacement(RtspUrl.redacted(cameraUrl))
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
+        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        waitForTag("home_start")
+
+        // Without access to the local network there is no way to start.
+        DeviceChecks.fixedForTests = READY.copy(localNetworkAllowed = false, batteryOptimized = true)
+        compose.onNodeWithTag("home_start").performClick()
+        waitForTag("start_check")
+        waitForText(context.getString(R.string.start_problem_local_network_title))
+        waitForText(context.getString(R.string.start_problem_optimized_title))
+        compose.onNodeWithTag("start_check_start").assertIsNotEnabled()
+        compose.onNodeWithTag("start_check_start").performClick()
+        compose.waitForIdle()
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+
+        // The permission arrives while the dialog is open: the list follows, and the rest only warns.
+        DeviceChecks.fixedForTests = READY.copy(batteryOptimized = true, mediaVolumePercent = 5)
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(context.getString(R.string.start_problem_local_network_title))
+                .fetchSemanticsNodes().isEmpty()
+        }
+        waitForText(context.getString(R.string.start_problem_volume_title))
+        compose.onNodeWithTag("start_check_start").assertIsEnabled()
+        compose.onNodeWithTag("start_check_cancel").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty() }
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+
+        // "Start anyway" starts.
+        compose.onNodeWithTag("home_start").performClick()
+        waitForTag("start_check")
+        compose.onNodeWithTag("start_check_start").performClick()
+        compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+    }
+
+    /** The code that really reads the phone runs without failing and answers with sensible values. */
+    @Test
+    fun thePhoneIsReadWithoutTheTestValues() {
+        DeviceChecks.fixedForTests = null
+        val checks = DeviceChecks(context)
+        val state = checks.state()
+        assertTrue("media volume ${state.mediaVolumePercent}", state.mediaVolumePercent in 0..100)
+        assertTrue("alarm volume ${state.alarmVolumePercent}", state.alarmVolumePercent in 0..100)
+        assertTrue("battery ${state.batteryPercent}", state.batteryPercent?.let { it in 0..100 } ?: true)
+        assertTrue("the permissions of the rule are seen", state.notificationsAllowed && state.localNetworkAllowed)
+        checks.raiseMediaVolumeTo(30)
+        checks.raiseAlarmVolume()
+        assertTrue(checks.state().alarmVolumePercent > 0)
+    }
+
     private fun waitForText(text: String) {
         compose.waitUntil(30_000) {
             compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -272,6 +338,16 @@ class CameraSetupUiTest {
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val CAMERA_PREFERENCES = "cameras"
+        val READY = DeviceState(
+            mediaVolumePercent = 80,
+            alarmVolumePercent = 70,
+            bluetoothOutput = false,
+            batteryOptimized = false,
+            batteryPercent = 90,
+            charging = true,
+            localNetworkAllowed = true,
+            notificationsAllowed = true,
+        )
         // Longer than the watchdog needs to notice missing sound.
         val AUDIO_ONLY_SETTLE_MS = (SettingsSpec.detectionTimeSeconds.default + 3) * 1_000L
         const val ANDROID_17 = 37

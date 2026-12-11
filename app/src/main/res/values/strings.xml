@@ -147,4 +147,25 @@
     <string name="card_confirm_mute">Mute? Tap the tick to confirm</string>
     <string name="card_confirm_stop">Stop monitoring? Tap the tick to confirm</string>
     <string name="action_reset_zoom">Whole picture</string>
+    <string name="action_start_anyway">Start anyway</string>
+    <string name="action_allow">Allow</string>
+    <string name="action_raise_volume">Turn up</string>
+    <string name="action_open_setting">Open setting</string>
+    <string name="start_check_title">Before you start</string>
+    <string name="start_check_title_fine">All set</string>
+    <string name="start_check_fine">Nothing stands in the way any more.</string>
+    <string name="start_problem_local_network_title">No access to the local network</string>
+    <string name="start_problem_local_network_text">Without this permission the app cannot reach the camera. Monitoring cannot start.</string>
+    <string name="start_problem_alarm_volume_title">The alarm volume is off</string>
+    <string name="start_problem_alarm_volume_text">If the connection to the camera is lost, the phone only vibrates. That may not wake you.</string>
+    <string name="start_problem_notifications_title">Notifications are off</string>
+    <string name="start_problem_notifications_text">The app cannot show its state or the alarm screen. The alarm sound still plays.</string>
+    <string name="start_problem_optimized_title">Android may put the app to sleep</string>
+    <string name="start_problem_optimized_text">Battery optimisation is on for this app. Android could end monitoring during the night without an alarm. In the list, find this app (under \"All apps\" if needed) and switch optimisation off for it.</string>
+    <string name="start_problem_volume_title">Media volume is low</string>
+    <string name="start_problem_volume_text">You might not hear the baby. The alarm on connection loss uses the alarm volume of the phone.</string>
+    <string name="start_problem_bluetooth_title">Sound goes to a Bluetooth device</string>
+    <string name="start_problem_bluetooth_text">You only hear the baby on that device. If it switches off or loses its connection, the sound moves back to the phone, at the volume set for the phone speaker, which may be lower or off. If the device stays connected but you are not wearing it, you hear nothing.</string>
+    <string name="start_problem_battery_title">The battery is low</string>
+    <string name="start_problem_battery_text">The phone is not charging and might not last the night. If it switches off, there is no alarm.</string>
 </resources>
