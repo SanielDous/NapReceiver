@@ -23,6 +23,9 @@ network for cameras. The details are under
 
 **Works today** in the code on `main`:
 
+- A guided first start: the safety note, the permissions with a sentence on
+  why, the camera, a connection test, battery optimisation and a test alarm. It
+  can be opened again from the settings.
 - Setting up a camera: name, stream address, user name and password, an
   optional smaller stream for the background, and a connection test that shows
   the tracks of the stream.
@@ -43,10 +46,10 @@ network for cameras. The details are under
   passwords), a reminder after a restart of the phone, and a diagnostic log
   you can share.
 
-**Missing** before a first release, among others: a guided first start, a test
-alarm, hints for phone makers that stop background apps, picture-in-picture, a
-restart of monitoring after Android ended the app, and long tests through whole
-nights. A debug screen from the prototype is still reachable in the app.
+**Missing** before a first release, among others: hints for phone makers that
+stop background apps, picture-in-picture, a restart of monitoring after Android
+ended the app, a test alarm outside the guided setup, and long tests through
+whole nights. A debug screen from the prototype is still reachable in the app.
 
 **Tried on:** one Pixel 10 with Android 17 and a TP-Link Tapo C110 camera, and
 in the automated tests on an Android 16 emulator with a test camera. No other
