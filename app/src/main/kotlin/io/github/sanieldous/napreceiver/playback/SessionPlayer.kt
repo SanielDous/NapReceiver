@@ -52,6 +52,11 @@ class SessionPlayer(player: Player) : ForwardingPlayer(player) {
         onVolumeAsked?.invoke(volume) ?: super.setVolume(volume)
     }
 
+    // The player would mute itself here, past the service.
+    override fun mute() = setVolume(0f)
+
+    override fun unmute() = setVolume(1f)
+
     override fun getAvailableCommands(): Player.Commands =
         super.getAvailableCommands().buildUpon().removeAll(*BLOCKED).build()
 
