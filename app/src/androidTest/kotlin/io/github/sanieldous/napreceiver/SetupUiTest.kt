@@ -2,7 +2,9 @@ package io.github.sanieldous.napreceiver
 
 import android.Manifest
 import android.content.Context
+import android.media.AudioManager
 import android.os.Build
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -11,19 +13,28 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.RestartNotice
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -63,6 +74,11 @@ class SetupUiTest {
     @After
     fun tearDown() {
         try {
+            instrumentation.runOnMainSync { MonitorMode.alarmSounding = false }
+            if (MonitorMode.state != WatchdogState.OFF) {
+                context.startService(MonitorService.stopIntent(context))
+                compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
+            }
             scenario?.close()
         } finally {
             clearCameras()
@@ -197,6 +213,105 @@ class SetupUiTest {
     fun theTestAlarmStartsAndIsAcknowledged() {
         SetupMarker(context).finished = true
         open()
+        toTestAlarmFromTheSettings()
+        compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
+        waitForTag("setup_alarm_sounding")
+        // It is no alarm of the service: nothing elsewhere may take it for one.
+        assertFalse(MonitorMode.alarmSounding)
+        compose.onNodeWithTag("setup_alarm_acknowledge").performScrollTo().performClick()
+        waitForText(context.getString(R.string.setup_alarm_acknowledged))
+        assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_done))
+    }
+
+    /** The test alarm ends when the step is left, and says so in the log. */
+    @Test
+    fun theTestAlarmEndsWhenTheStepIsLeft() {
+        SetupMarker(context).finished = true
+        open()
+        toTestAlarmFromTheSettings()
+        DiagnosticLog.clear()
+        compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
+        waitForTag("setup_alarm_sounding")
+        compose.onNodeWithTag("setup_back").performClick()
+        compose.waitUntil(10_000) { "test alarm ended" in DiagnosticLog.text() }
+        assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
+    }
+
+    /** A test alarm stops when monitoring starts, and cannot be started while it runs. */
+    @Test
+    fun theTestAlarmGivesWayToMonitoring() {
+        storeCamera()
+        SetupMarker(context).finished = true
+        open()
+        toTestAlarmFromTheSettings()
+        DiagnosticLog.clear()
+        compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
+        waitForTag("setup_alarm_sounding")
+
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
+        compose.waitUntil(10_000) { MonitorMode.state != WatchdogState.OFF }
+        waitForTag("setup_alarm_locked")
+        assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
+        assertTrue("test alarm ended" in DiagnosticLog.text())
+        compose.onNodeWithTag("setup_alarm_start").performScrollTo().assertIsNotEnabled()
+    }
+
+    /** With "always at full volume" the test raises the alarm volume and puts it back afterwards. */
+    @Test
+    fun theTestAlarmPutsTheAlarmVolumeBack() {
+        SettingsStore(context).save(AppSettings(alarmVolume = AlarmVolume.ALWAYS_MAXIMUM))
+        val audio = context.getSystemService(AudioManager::class.java)
+        val before = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+        val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        val low = audio.getStreamMinVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
+        audio.setStreamVolume(AudioManager.STREAM_ALARM, low, 0)
+        try {
+            assertEquals(low, audio.getStreamVolume(AudioManager.STREAM_ALARM))
+            SetupMarker(context).finished = true
+            open()
+            toTestAlarmFromTheSettings()
+            compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
+            waitForTag("setup_alarm_sounding")
+            compose.waitUntil(10_000) { audio.getStreamVolume(AudioManager.STREAM_ALARM) == maximum }
+            compose.onNodeWithTag("setup_alarm_acknowledge").performScrollTo().performClick()
+            compose.waitUntil(10_000) { audio.getStreamVolume(AudioManager.STREAM_ALARM) == low }
+        } finally {
+            audio.setStreamVolume(AudioManager.STREAM_ALARM, before, 0)
+        }
+    }
+
+    /** A tap on the notification after a restart does not lead past the note of a first start. */
+    @Test
+    fun aRestartTapDoesNotPassTheSafetyNote() {
+        scenario = ActivityScenario.launch(RestartNotice.tapIntent(context))
+        waitForTag("safety_note")
+        Thread.sleep(SETTLE_MS)
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag("safety_note").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodesWithTag("home_title").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * A real alarm while the setup is open brings the home screen with its acknowledge button. The
+     * alarm is the state the service shows; the service itself is not needed for this.
+     */
+    @Test
+    fun aRealAlarmDuringTheSetupShowsHome() {
+        SetupMarker(context).finished = true
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_show_setup")
+        compose.onNodeWithTag("settings_show_setup").performScrollTo().performClick()
+        waitForTag("safety_note")
+
+        instrumentation.runOnMainSync { MonitorMode.alarmSounding = true }
+        waitForTag("home_acknowledge")
+        assertTrue(compose.onAllNodesWithTag("setup").fetchSemanticsNodes().isEmpty())
+    }
+
+    private fun toTestAlarmFromTheSettings() {
         waitForTag("home_settings")
         compose.onNodeWithTag("home_settings").performClick()
         waitForTag("settings_show_setup")
@@ -210,13 +325,8 @@ class SetupUiTest {
             }
         }
         waitForTag("setup_alarm_start")
-        compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
-        waitForTag("setup_alarm_sounding")
-        // It is no alarm of the service: nothing elsewhere may take it for one.
-        assertFalse(MonitorMode.alarmSounding)
-        compose.onNodeWithTag("setup_alarm_acknowledge").performScrollTo().performClick()
-        waitForText(context.getString(R.string.setup_alarm_acknowledged))
-        assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
+        // Until the test alarm was started once, the last button skips.
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
     }
 
     private fun skipToHome() {
@@ -273,6 +383,7 @@ class SetupUiTest {
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
         const val MAX_STEPS = 8
+        const val SETTLE_MS = 2_000L
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

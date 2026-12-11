@@ -92,6 +92,7 @@ fun AppScreen(
     // O8: where the guided first start stands, and where its first step and the camera screen lead back to.
     val setupMarker = remember { SetupMarker(context) }
     var setupChecked by rememberSaveable { mutableStateOf(false) }
+    val setupFinishedAtStart = remember { setupMarker.finished }
     var setupStepName by rememberSaveable { mutableStateOf(FirstStart.first.name) }
     var setupFromSettings by rememberSaveable { mutableStateOf(false) }
     var cameraReturn by rememberSaveable { mutableStateOf(Screen.HOME) }
@@ -154,9 +155,13 @@ fun AppScreen(
 
     // 14.3: a tap on the notification after a restart of the phone goes the way of the start
     // button, with the same checks. It waits until the camera and the settings are read.
-    LaunchedEffect(startRequested, stored, settings) {
-        if (!startRequested || !stored.loaded || settings == null) return@LaunchedEffect
+    LaunchedEffect(startRequested, stored, settings, setupChecked) {
+        if (!startRequested || !stored.loaded || settings == null || !setupChecked) return@LaunchedEffect
         onStartRequestTaken()
+        // O13: nothing leads past the safety note of a first start that is not finished.
+        val inFirstStart = !setupFromSettings &&
+            (screen == Screen.SETUP || (screen == Screen.CAMERA && cameraReturn == Screen.SETUP))
+        if (inFirstStart) return@LaunchedEffect
         val camera = stored.camera
         val tap = RestartOffer.onTap(
             monitoring = MonitorMode.state != WatchdogState.OFF,
@@ -222,6 +227,11 @@ fun AppScreen(
         }
     }
 
+    // A real alarm is answered on the home screen; the setup must not stand in front of it.
+    LaunchedEffect(ui.alarmSounding) {
+        if (ui.alarmSounding && screen == Screen.SETUP) screen = Screen.HOME
+    }
+
     fun openSetup() {
         setupStepName = FirstStart.first.name
         setupFromSettings = true
@@ -270,7 +280,8 @@ fun AppScreen(
         }
         when (screen) {
             // O8: not before it is known whether the setup opens instead, so that it does not flash past.
-            Screen.HOME -> if (setupChecked) HomeScreen(
+            // At once where it cannot: the button to acknowledge an alarm must never wait.
+            Screen.HOME -> if (setupChecked || setupFinishedAtStart || ui.running) HomeScreen(
                 controller = controller,
                 camera = stored.camera,
                 cameraLoaded = stored.loaded,
@@ -362,6 +373,7 @@ fun AppScreen(
                         situation = setupSituation,
                         camera = stored.camera,
                         settings = current,
+                        monitoring = ui.running,
                         deviceState = deviceState,
                         onTest = tester::test,
                         onFixStartProblem = onFixStartProblem,

@@ -1,13 +1,6 @@
 package io.github.sanieldous.napreceiver.ui
 
-import android.Manifest
-import android.app.Activity
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,9 +27,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -52,7 +48,6 @@ import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
 import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
-import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.AlarmPlayer
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -70,6 +65,7 @@ fun SetupScreen(
     situation: SetupSituation,
     camera: Camera?,
     settings: AppSettings,
+    monitoring: Boolean,
     deviceState: () -> DeviceState,
     onTest: suspend (String) -> ConnectionTestResult,
     onFixStartProblem: (StartProblem) -> Unit,
@@ -85,65 +81,46 @@ fun SetupScreen(
             device = deviceState()
         }
     }
-    var tested by remember(camera) { mutableStateOf(false) }
-    // Whether the thing of the step is done; then the button says "Next" instead of "Skip".
+    var tested by rememberSaveable(camera) { mutableStateOf(false) }
+    var alarmTried by rememberSaveable { mutableStateOf(false) }
+    // Whether the thing of the step is done; until then the button says "Skip".
     val done = when (step) {
-        SetupStep.SAFETY_NOTE, SetupStep.TEST_ALARM -> true
+        SetupStep.SAFETY_NOTE -> true
         SetupStep.LOCAL_NETWORK -> device.localNetworkAllowed
         SetupStep.CAMERA -> camera != null
         SetupStep.CONNECTION_TEST -> tested
         SetupStep.NOTIFICATIONS -> device.notificationsAllowed
         SetupStep.BATTERY -> !device.batteryOptimized
+        SetupStep.TEST_ALARM -> alarmTried
     }
     val last = FirstStart.next(step, situation) == null
+    // Large fonts: the buttons go one below the other, so that no word breaks in two.
+    val stacked = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
 
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .testTag("setup"),
         bottomBar = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-            ) {
+            BottomButtons(stacked) { modifier ->
                 if (step == SetupStep.SAFETY_NOTE) {
                     // O13: the one step that cannot be skipped.
-                    Button(
-                        onClick = onNext,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("setup_acknowledge"),
-                    ) {
+                    Button(onClick = onNext, modifier = modifier.testTag("setup_acknowledge")) {
                         Text(stringResource(R.string.action_understood))
                     }
                 } else {
                     if (onBack != null) {
-                        OutlinedButton(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("setup_back"),
-                        ) {
+                        OutlinedButton(onClick = onBack, modifier = modifier.testTag("setup_back")) {
                             Text(stringResource(R.string.action_back))
                         }
                     }
-                    Button(
-                        onClick = onNext,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("setup_next"),
-                    ) {
+                    Button(onClick = onNext, modifier = modifier.testTag("setup_next")) {
                         Text(
                             stringResource(
                                 when {
+                                    !done -> R.string.action_skip
                                     last -> R.string.action_done
-                                    done -> R.string.action_continue
-                                    else -> R.string.action_skip
+                                    else -> R.string.action_continue
                                 },
                             ),
                         )
@@ -170,16 +147,14 @@ fun SetupScreen(
                     SafetyNoteText()
                 }
 
-                SetupStep.LOCAL_NETWORK -> {
-                    PermissionStep(
-                        title = R.string.setup_network_title,
-                        why = R.string.setup_network_why,
-                        detail = R.string.setup_network_detail,
-                        permission = DeviceChecks.PERMISSION_LOCAL_NETWORK,
-                        allowed = device.localNetworkAllowed,
-                        whereInSettings = R.string.setup_refused_for_good_network,
-                    )
-                }
+                SetupStep.LOCAL_NETWORK -> PermissionStep(
+                    title = R.string.setup_network_title,
+                    why = R.string.setup_network_why,
+                    detail = R.string.setup_network_detail,
+                    allowed = device.localNetworkAllowed,
+                    ifRefused = R.string.setup_network_if_refused,
+                    onAllow = { onFixStartProblem(StartProblem.LOCAL_NETWORK_DENIED) },
+                )
 
                 SetupStep.CAMERA -> {
                     Heading(R.string.setup_camera_title)
@@ -206,21 +181,20 @@ fun SetupScreen(
 
                 SetupStep.CONNECTION_TEST -> ConnectionTestStep(
                     camera = camera,
+                    monitoring = monitoring,
                     onTest = onTest,
                     onAllowLocalNetwork = { onFixStartProblem(StartProblem.LOCAL_NETWORK_DENIED) },
                     onPassed = { tested = true },
                 )
 
-                SetupStep.NOTIFICATIONS -> {
-                    PermissionStep(
-                        title = R.string.setup_notifications_title,
-                        why = R.string.setup_notifications_why,
-                        detail = null,
-                        permission = Manifest.permission.POST_NOTIFICATIONS,
-                        allowed = device.notificationsAllowed,
-                        whereInSettings = R.string.setup_refused_for_good_notifications,
-                    )
-                }
+                SetupStep.NOTIFICATIONS -> PermissionStep(
+                    title = R.string.setup_notifications_title,
+                    why = R.string.setup_notifications_why,
+                    detail = null,
+                    allowed = device.notificationsAllowed,
+                    ifRefused = R.string.setup_notifications_if_refused,
+                    onAllow = { onFixStartProblem(StartProblem.NOTIFICATIONS_DENIED) },
+                )
 
                 SetupStep.BATTERY -> {
                     Heading(R.string.setup_battery_title)
@@ -246,8 +220,33 @@ fun SetupScreen(
                     settings = settings,
                     alarmVolumeOff = device.alarmVolumePercent <= 0,
                     onRaiseAlarmVolume = { onFixStartProblem(StartProblem.ALARM_VOLUME_OFF) },
+                    onStarted = { alarmTried = true },
                 )
             }
+        }
+    }
+}
+
+/** Side by side, or one below the other with large fonts. */
+@Composable
+private fun BottomButtons(stacked: Boolean, content: @Composable (Modifier) -> Unit) {
+    if (stacked) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+        ) {
+            content(Modifier.fillMaxWidth().heightIn(min = 48.dp))
+        }
+    } else {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+        ) {
+            content(Modifier.weight(1f).heightIn(min = 48.dp))
         }
     }
 }
@@ -258,94 +257,71 @@ fun SafetyNoteText() {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("safety_note")) {
         Text(stringResource(R.string.setup_safety_medical), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.setup_safety_supervision))
+        Text(stringResource(R.string.setup_safety_alarm_meaning))
         Text(stringResource(R.string.setup_safety_unencrypted))
         Text(stringResource(R.string.setup_safety_no_alarm))
     }
 }
 
+/** The title of a step. It is announced when the step changes, so that TalkBack users notice. */
 @Composable
 private fun Heading(text: Int) {
     Text(
         stringResource(text),
         style = MaterialTheme.typography.titleLarge,
-        modifier = Modifier.semantics { heading() },
+        modifier = Modifier.semantics {
+            heading()
+            liveRegion = LiveRegionMode.Polite
+        },
     )
 }
 
-/** The state of a step in words, never by colour alone. */
+/** The state of a step in words, never by colour alone, and announced when it changes. */
 @Composable
 private fun StateLine(text: Int) {
     Text(
         stringResource(text),
         style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.testTag("setup_state"),
+        modifier = Modifier
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag("setup_state"),
     )
 }
 
-/** What Android answered when the app asked for a permission. */
-private enum class Refusal { NONE, ONCE, FOR_GOOD }
-
 /**
- * N5a and notifications: says why, then lets Android ask. A refusal is taken as an answer. Once
- * Android no longer asks, the step says where the setting is.
+ * N5a and notifications: says why, then lets Android ask, the same way the checks before a start
+ * do. Once Android no longer asks, that way opens the settings of the app instead.
  */
 @Composable
 private fun PermissionStep(
     title: Int,
     why: Int,
     detail: Int?,
-    permission: String,
     allowed: Boolean,
-    whereInSettings: Int,
+    ifRefused: Int,
+    onAllow: () -> Unit,
 ) {
-    val context = LocalContext.current
-    var refusal by rememberSaveable(permission) { mutableStateOf(Refusal.NONE) }
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        // Android shows no reason any more after the second refusal and answers at once from then on.
-        refusal = when {
-            granted -> Refusal.NONE
-            (context as? Activity)?.shouldShowRequestPermissionRationale(permission) == true -> Refusal.ONCE
-            else -> Refusal.FOR_GOOD
-        }
-    }
     Heading(title)
     Text(stringResource(why))
     detail?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
     StateLine(if (allowed) R.string.setup_allowed else R.string.setup_not_allowed)
     if (allowed) return
-    when (refusal) {
-        Refusal.NONE -> Unit
-        Refusal.ONCE -> Text(stringResource(R.string.setup_refused), modifier = Modifier.testTag("setup_refused"))
-        Refusal.FOR_GOOD -> Text(stringResource(whereInSettings), modifier = Modifier.testTag("setup_refused_for_good"))
+    Button(
+        onClick = onAllow,
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag("setup_allow"),
+    ) {
+        Text(stringResource(R.string.action_allow))
     }
-    if (refusal == Refusal.FOR_GOOD) {
-        Button(
-            onClick = {
-                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                runCatching { context.startActivity(intent) }
-            },
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("setup_open_android_settings"),
-        ) {
-            Text(stringResource(R.string.action_open_android_settings))
-        }
-    } else {
-        Button(
-            onClick = { request.launch(permission) },
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("setup_allow"),
-        ) {
-            Text(stringResource(R.string.action_allow))
-        }
-    }
+    Text(stringResource(ifRefused), style = MaterialTheme.typography.bodySmall)
 }
 
 /** F3 for the camera just set up, with the result view of the camera screen. */
 @Composable
 private fun ConnectionTestStep(
     camera: Camera?,
+    monitoring: Boolean,
     onTest: suspend (String) -> ConnectionTestResult,
     onAllowLocalNetwork: () -> Unit,
     onPassed: () -> Unit,
@@ -374,12 +350,17 @@ private fun ConnectionTestStep(
                 }
             }
         },
-        enabled = !testing,
+        // F15: never a second connection beside monitoring.
+        enabled = !testing && !monitoring,
         modifier = Modifier
             .heightIn(min = 48.dp)
             .testTag("setup_test"),
     ) {
         Text(stringResource(if (testing) R.string.camera_test_running else R.string.action_test_connection))
+    }
+    if (monitoring) {
+        Text(stringResource(R.string.setup_test_not_while_monitoring), modifier = Modifier.testTag("setup_test_locked"))
+        return
     }
     results.forEach { (label, result) -> TestResult(label, result, onAllowLocalNetwork) }
     val passed = results.isNotEmpty() &&
@@ -402,6 +383,7 @@ private fun TestAlarmStep(
     settings: AppSettings,
     alarmVolumeOff: Boolean,
     onRaiseAlarmVolume: () -> Unit,
+    onStarted: () -> Unit,
 ) {
     val context = LocalContext.current
     val player = remember { AlarmPlayer(context.applicationContext) }
@@ -426,8 +408,12 @@ private fun TestAlarmStep(
         lifecycle?.addObserver(observer)
         onDispose {
             lifecycle?.removeObserver(observer)
-            if (sounding) DiagnosticLog.add(LOG_TAG, "test alarm ended")
-            player.stop()
+            // Only a test that sounds is stopped: stopping cancels every vibration of the app,
+            // the one of a real alarm included.
+            if (sounding) {
+                player.stop()
+                DiagnosticLog.add(LOG_TAG, "test alarm ended")
+            }
         }
     }
     LaunchedEffect(sounding) {
@@ -462,7 +448,9 @@ private fun TestAlarmStep(
         Text(
             stringResource(R.string.setup_alarm_sounding),
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.testTag("setup_alarm_sounding"),
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("setup_alarm_sounding"),
         )
         // The button of the home screen during a real alarm, with the same words.
         Button(
@@ -475,7 +463,7 @@ private fun TestAlarmStep(
         ) {
             Text(stringResource(R.string.action_acknowledge))
         }
-        Text(stringResource(R.string.setup_alarm_how_to_stop))
+        Text(stringResource(R.string.setup_alarm_how_to_stop, settings.alarmRepeatMinutes))
     } else {
         Button(
             onClick = {
@@ -489,6 +477,7 @@ private fun TestAlarmStep(
                 )
                 // Without a sound the phone still vibrates (S5); the button to stop it is needed then too.
                 sounding = true
+                onStarted()
             },
             enabled = !monitoring,
             modifier = Modifier
@@ -501,7 +490,12 @@ private fun TestAlarmStep(
             Text(stringResource(R.string.setup_alarm_not_while_monitoring), modifier = Modifier.testTag("setup_alarm_locked"))
         }
         note?.takeIf { !monitoring || it != R.string.setup_alarm_not_while_monitoring }?.let {
-            Text(stringResource(it), modifier = Modifier.testTag("setup_alarm_note"))
+            Text(
+                stringResource(it),
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("setup_alarm_note"),
+            )
         }
         Text(stringResource(R.string.setup_alarm_settings_hint), style = MaterialTheme.typography.bodySmall)
     }
@@ -509,4 +503,5 @@ private fun TestAlarmStep(
 
 private const val DEVICE_REFRESH_MS = 500L
 private const val TEST_ALARM_MS = 60_000L
+private const val LARGE_FONT_SCALE = 1.3f
 private const val LOG_TAG = "Alarm"
