@@ -119,4 +119,15 @@
     <string name="setting_silence_hint_title">Hint after long silence</string>
     <string name="setting_silence_hint_text">A quiet hint when no sound came from the camera for a long time, for example because its microphone or privacy mode is switched off. It is not an alarm.</string>
     <string name="setting_silence_hint_minutes_title">Hint after</string>
+    <string name="action_test_connection">Test connection</string>
+    <string name="camera_test_running">Testing…</string>
+    <string name="camera_test_main">Stream</string>
+    <string name="camera_test_background">Background stream</string>
+    <string name="camera_test_ok">The connection works.</string>
+    <string name="camera_test_track">%1$s: %2$s</string>
+    <string name="camera_test_no_audio">This stream has no sound. Monitoring needs sound.</string>
+    <string name="camera_test_unreadable">The camera answers, but the stream cannot be read.</string>
+    <string name="track_video">Video</string>
+    <string name="track_audio">Sound</string>
+    <string name="track_other">Other</string>
 </resources>

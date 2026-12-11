@@ -20,6 +20,7 @@ import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.playback.ConnectionTester
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
@@ -57,6 +58,7 @@ fun AppScreen(
     var busy by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf<AppSettings?>(null) }
     val ui = rememberMonitorUi()
+    val tester = remember { ConnectionTester(context) }
     val defaultName = stringResource(R.string.default_camera_name)
 
     // The keystore is slow enough to stay off the main thread.
@@ -168,6 +170,7 @@ fun AppScreen(
                         monitoring = ui.running,
                         busy = busy,
                         saveFailed = saveFailed,
+                        onTest = tester::test,
                         onSave = { camera -> save(camera) { screen = Screen.HOME } },
                         onDelete = ::delete,
                         onBack = { screen = Screen.HOME },
