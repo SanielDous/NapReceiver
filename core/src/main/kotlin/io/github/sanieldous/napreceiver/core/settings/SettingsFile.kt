@@ -41,7 +41,6 @@ public object SettingsFile {
             line(NAME, settings.name)
             line(MAIN_URL, RtspUrl.redacted(settings.mainUrl))
             line(BACKGROUND_URL, RtspUrl.redacted(settings.backgroundUrl))
-            line(TRANSPORT, settings.transport.name)
             line(NOISE_GATE, settings.noiseGateDbfs?.toString() ?: SettingsCodec.OFF)
             line(GAIN, settings.gainDb.toString())
             settings.deviceId?.let { line(DEVICE_ID, it) }
@@ -99,7 +98,7 @@ public object SettingsFile {
             name = name,
             mainUrl = mainUrl,
             backgroundUrl = backgroundUrl,
-            transport = RtspTransport.entries.firstOrNull { it.name == map[TRANSPORT]?.trim() } ?: RtspTransport.TCP,
+            // The transport of older files ("transport=UDP") is skipped: the stream always comes over TCP (#67).
             // F10b: "audio only" belongs to a test that was passed on this phone; it is not in the file.
             audioOnlyInBackground = false,
             noiseGateDbfs = if (gate == null || gate == SettingsCodec.OFF) null else gate.toIntOrNull(),
@@ -145,7 +144,6 @@ public object SettingsFile {
     private const val NAME = "name"
     private const val MAIN_URL = "mainUrl"
     private const val BACKGROUND_URL = "backgroundUrl"
-    private const val TRANSPORT = "transport"
     private const val NOISE_GATE = "noiseGateDbfs"
     private const val GAIN = "gainDb"
     private const val DEVICE_ID = "deviceId"

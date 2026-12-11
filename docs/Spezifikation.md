@@ -41,7 +41,7 @@ Der dritte Punkt ist der Grund, die App selbst zu bauen. Er hat bei allen Abwäg
 2. **Player:** AndroidX Media3 (ExoPlayer) mit dem RTSP-Modul.
 3. **Kapselung:** Der Player liegt hinter einer eigenen Schnittstelle (`StreamPlayer`). So bleibt libVLC als Ersatz möglich, falls ein Format oder eine Kamera mit Media3 nicht läuft.
 4. **Hintergrundbetrieb:** Ein `MediaSessionService` als Foreground-Service vom Typ `mediaPlayback` besitzt den Player. Die Activity verbindet sich nur mit ihm und zeigt das Bild an.
-5. **Transport:** RTP über TCP (interleaved) als Standard. UDP ist in den Einstellungen wählbar.
+5. **Transport:** RTP immer über TCP (interleaved). UDP ist nicht wählbar (E23).
 6. **Android-Versionen:** Unterstützt und automatisch getestet werden immer die letzten drei Hauptversionen, derzeit Android 15, 16 und 17 (API 35, 36, 37). Die Ziel-API ist die jeweils aktuelle. Die technische Mindestversion liegt bei Android 13 (API 33): Dort ist die App installierbar und soll laufen, wird aber nicht automatisch geprüft. Mit jeder neuen Android-Version rückt die Matrix nach.
 7. **Referenzgeräte:** Zwei Pixel 10 mit Android 17. Pixel-Geräte beenden Hintergrund-Apps vergleichsweise zurückhaltend. Die Hersteller-Hinweise (O9) lassen sich daran nicht prüfen und brauchen Rückmeldungen fremder Nutzer.
 
@@ -226,7 +226,7 @@ Weitere Befunde:
 2. **Watchdog:** Zustände, Wiederverbindung, Alarm. Abnahmetests 1 bis 5 und 8.
 3. **Oberfläche:** Videoansicht mit Zoom, Einstellungen, Benachrichtigung mit Pegel, Kamerasuche (5.8).
 4. **Härtung:** Nachttests auf beiden Handys, Akkumessung, restliche Abnahmetests.
-5. **Später:** Bezahlmodell in der Play-Variante (12.5), Pause-Funktion (E10), Herzschlag an Home Assistant, mehrere Kameras.
+5. **Später:** Bezahlmodell in der Play-Variante (12.5), Pause-Funktion (E10), Herzschlag an Home Assistant, mehrere Kameras, RTP über UDP (E23).
 
 ## 11. Entscheidungen
 
@@ -256,6 +256,7 @@ Alle bisherigen Fragen sind entschieden. Wo eine Entscheidung eine Vorliebe des 
 | E13 | Alarm bei Kopfhörern und Bluetooth | Immer zusätzlich über den Lautsprecher (F23) |
 | E14 | Unterstützte Android-Versionen | Die letzten drei, als Testmatrix (Abschnitt 4 und 13.4) |
 | E15 | Betrieb über Handy-Hotspot | Nicht verfolgt |
+| E23 | RTP über UDP wählbar | Nicht in Version 1, die App nutzt immer TCP (#67). Kommt über UDP nichts an, wechselt der Player erst nach etwa 8 s auf TCP, der Watchdog wertet einen Verbindungsversuch aber schon nach 5 s als gescheitert, sodass die Verbindung in einem solchen Netz nie zustande käme. Der Nutzen ist klein, weil TCP stabil läuft. |
 
 ## 12. Veröffentlichung und Open Source
 
@@ -499,8 +500,8 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 - **S3** Die Einstellungen sind zweigeteilt: wenige Grundeinstellungen sichtbar, der Rest unter „Erweitert".
 - **S4** Jede Einstellung zeigt einen kurzen Erklärtext und ihren Standardwert. Einzelne Werte und alle Werte zusammen lassen sich auf den Standard zurücksetzen.
 - **S5** Einstellungen, die die Sicherheit betreffen, haben feste Grenzen. Wer einen Wert in Richtung „weniger sicher" verändert, sieht einen Hinweis auf die Folge. Ton und Vibration des Alarms lassen sich nicht beide abschalten.
-- **S6** Kamerabezogene Werte (URLs, Transport, Verstärkung, Rauschsperre, „Im Hintergrund nur Audio anfordern") gelten je Kamera. Sie stehen in der Oberfläche bei der Kamera, nicht verstreut zwischen den Einstellungen der App, damit klar ist, wofür sie gelten. Alarm und Warnungen gelten für die ganze App.
-- **S7** Einstellungen lassen sich als Datei sichern und wieder einlesen. Passwörter sind in der Datei nicht enthalten. Die Datei ist eine Textdatei mit den Einstellungen der App und den Kameras (Name, Adressen ohne Zugangsdaten, Transport, Verstärkung, Rauschsperre, Benutzername, Kennung nach F38, Markierung der benutzten Kamera). Eine Kamera, deren Adresse ein Passwort an anderer Stelle enthalten kann (etwa im Pfad), wird nicht in die Datei geschrieben; die App nennt sie beim Sichern. Der gewählte Alarmton steht nicht in der Datei. Beim Einlesen werden die Einstellungen der App ersetzt und Werte in ihre Grenzen gezwungen (S5). Version 1 arbeitet mit einer Kamera: Eingelesen wird die Kamera, die beim Sichern benutzt wurde. Sie ersetzt dieselbe Kamera oder kommt hinzu und wird die benutzte Kamera; die bisherige bleibt gespeichert. Ein gespeichertes Passwort bleibt nur erhalten, wenn Kamera, Adresse des Geräts und Benutzername übereinstimmen. „Im Hintergrund nur Audio anfordern“ steht nicht in der Datei (F10b). Einlesen geht nur, solange die Überwachung aus ist.
+- **S6** Kamerabezogene Werte (URLs, Verstärkung, Rauschsperre, „Im Hintergrund nur Audio anfordern") gelten je Kamera. Sie stehen in der Oberfläche bei der Kamera, nicht verstreut zwischen den Einstellungen der App, damit klar ist, wofür sie gelten. Alarm und Warnungen gelten für die ganze App.
+- **S7** Einstellungen lassen sich als Datei sichern und wieder einlesen. Passwörter sind in der Datei nicht enthalten. Die Datei ist eine Textdatei mit den Einstellungen der App und den Kameras (Name, Adressen ohne Zugangsdaten, Verstärkung, Rauschsperre, Benutzername, Kennung nach F38, Markierung der benutzten Kamera). Eine Kamera, deren Adresse ein Passwort an anderer Stelle enthalten kann (etwa im Pfad), wird nicht in die Datei geschrieben; die App nennt sie beim Sichern. Der gewählte Alarmton steht nicht in der Datei. Beim Einlesen werden die Einstellungen der App ersetzt und Werte in ihre Grenzen gezwungen (S5). Version 1 arbeitet mit einer Kamera: Eingelesen wird die Kamera, die beim Sichern benutzt wurde. Sie ersetzt dieselbe Kamera oder kommt hinzu und wird die benutzte Kamera; die bisherige bleibt gespeichert. Ein gespeichertes Passwort bleibt nur erhalten, wenn Kamera, Adresse des Geräts und Benutzername übereinstimmen. „Im Hintergrund nur Audio anfordern“ steht nicht in der Datei (F10b). Einlesen geht nur, solange die Überwachung aus ist.
 - **S8** Die Voreinstellungen stehen an einer Stelle im Quelltext und sind durch Unit-Tests abgesichert. Die Ende-zu-Ende-Tests nutzen dieselben Einstellungen mit verkürzten Werten (T3).
 
 ### 14.2 Grundeinstellungen
@@ -530,7 +531,6 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 | Hinweis bei langer Stille (F29a) | Nach 30 min | Aus, 10 bis 240 min |
 | Bild in der Benachrichtigung, etwa einmal pro Minute (F11a) | Aus | An, Aus |
 | Eigene URL für den Hintergrund | Leer (Haupt-URL) | Beliebige RTSP-URL |
-| Transport | TCP | TCP, UDP |
 | Warnung bei leiser Medienlautstärke | Unter 30 % | Aus, 10 bis 50 % |
 | Warnung bei Bluetooth-Ausgabe | An | An, Aus |
 | Verhalten bei Anrufen | Pausieren und fortsetzen | Pausieren, leiser stellen |
@@ -565,7 +565,7 @@ Die Punkte sind nach Verlässlichkeit gekennzeichnet: **[geprüft]** am eigenen 
 ### 16.2 Media3 und RTSP
 
 - **[belegt]** Der Media3-Leitfaden nennt für RTSP nur H264, AAC und AC3. Die API-Referenz (`RtpPayloadFormat`) führt zusätzlich unter anderem H265, PCMA, PCMU, Opus, VP8, L8 und L16. Der Leitfaden ist vermutlich veraltet. Maßgeblich ist der Test P3.
-- **[belegt]** Zugangsdaten werden in der URL übergeben, Basic und Digest werden unterstützt. Standard ist RTP über UDP, bei ausbleibenden Paketen wechselt der Player vor Wiedergabebeginn selbst auf TCP.
+- **[belegt]** Zugangsdaten werden in der URL übergeben, Basic und Digest werden unterstützt. Standard ist RTP über UDP, bei ausbleibenden Paketen wechselt der Player vor Wiedergabebeginn selbst auf TCP. Die App fordert immer TCP an (E23).
 - **[Annahme]** Bei deaktivierter Videospur fordert Media3 per SETUP nur die Audiospur an. Das ist der Kern von F10 und wird in P1 und im Ende-zu-Ende-Szenario 3 geprüft.
 - **[Annahme]** Ein Wechsel der Spurauswahl während der Wiedergabe erfordert einen Neuaufbau der RTSP-Sitzung (P2).
 - **[belegt]** G.711 hat eine feste Datenrate von 64 kbit/s und sendet auch bei Stille. Darauf beruht die Ausfallerkennung F19. Bei Formaten mit Sprechpausen-Unterdrückung (möglich bei Opus und AAC aus anderen Quellen) gilt das nicht zwingend. **Offen:** Die Erkennung braucht dafür eine zweite Grundlage, etwa RTCP-Berichte oder RTSP-Keepalive.
