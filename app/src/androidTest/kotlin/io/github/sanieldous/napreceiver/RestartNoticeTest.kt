@@ -130,6 +130,13 @@ class RestartNoticeTest {
         assertTrue("the marker is set while monitoring runs", marker.wasMonitoring)
         waitUntil("the notification is gone", 10_000) { !noticeShown() }
 
+        // Android may tell late about the restart. Then monitoring runs, and nothing is "off".
+        DiagnosticLog.clear()
+        boot()
+        assertTrue(DiagnosticLog.text(), "monitoring already runs: no notice" in DiagnosticLog.text())
+        SystemClock.sleep(1_500)
+        assertFalse("no notice while monitoring runs", noticeShown())
+
         context.startService(MonitorService.stopIntent(context))
         waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
         waitUntil("the marker is cleared", 5_000) { !marker.wasMonitoring }
@@ -139,13 +146,18 @@ class RestartNoticeTest {
     @Test
     fun aStartThatFailsClearsTheMarker() {
         open()
-        ContextCompat.startForegroundService(
-            context,
-            MonitorService.startIntent(context, cameraUrl.replace(":secret@", ":wrong@"), ""),
-        )
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
+        val address = RtspUrl.redacted(cameraUrl)
+        check("://" in address && "@" !in address) { "the address of the test camera is not understood" }
+        val wrong = address.replaceFirst("://", "://$user:not-$password@")
+        DiagnosticLog.clear()
+
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, wrong, ""))
         waitUntil("the app reports the failed start", 20_000) { MonitorMode.notice.isNotEmpty() }
-        assertEquals(WatchdogState.OFF, MonitorMode.state)
-        assertFalse(marker.wasMonitoring)
+        // The service reports first and ends monitoring right after.
+        waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+        waitUntil("the marker is cleared", 10_000) { !marker.wasMonitoring }
+        assertEquals("the marker was set by the start", 1, starts())
     }
 
     /** Opening the app with monitoring off ends the hint: the user sees the state. */
@@ -184,6 +196,29 @@ class RestartNoticeTest {
         SystemClock.sleep(3_000)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertEquals(1, starts())
+        assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * Opened again from the list of recent apps, Android hands over the intent of the tap once
+     * more and marks it as coming from the history. That is no tap.
+     */
+    @Test
+    fun theIntentOfATapFromTheHistoryStartsNothing() {
+        storeCamera()
+        DiagnosticLog.clear()
+        scenario = ActivityScenario.launch(
+            RestartNotice.tapIntent(context).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY),
+        )
+        // The test only proves something if Android has left the mark on the intent.
+        checkNotNull(scenario).onActivity {
+            assertTrue(it.intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0)
+        }
+
+        waitForTag("home_start")
+        SystemClock.sleep(3_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertEquals(0, starts())
         assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
     }
 
@@ -275,7 +310,9 @@ class RestartNoticeTest {
         clearCameras()
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
         marker.wasMonitoring = false
-        RestartNotice.cancel(context)
+        // Also what a failed start leaves behind.
+        notifications.cancelAll()
+        MonitorMode.notice = ""
     }
 
     private fun clearCameras() {

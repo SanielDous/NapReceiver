@@ -9,6 +9,7 @@ import android.content.Intent
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.start.RestartOffer
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.SettingsStore
@@ -27,6 +28,7 @@ object RestartNotice {
     const val EXTRA_START = "io.github.sanieldous.napreceiver.extra.START_AFTER_RESTART"
 
     private const val CHANNEL = "restart"
+    private const val LOG_TAG = "Restart"
 
     /** The service uses 0 for opening the app; with the same number the extra would get lost. */
     private const val REQUEST_TAP = 4
@@ -37,14 +39,27 @@ object RestartNotice {
      * the permission for notifications Android shows nothing.
      */
     fun showIfDue(context: Context) {
+        // Android may tell late about the restart: the user can have started monitoring by then.
+        if (MonitorMode.state != WatchdogState.OFF) {
+            DiagnosticLog.add(LOG_TAG, "phone restarted, monitoring already runs: no notice")
+            return
+        }
         val due = runCatching {
-            RestartOffer.dueAfterBoot(
-                wasMonitoring = MonitoringMarker(context).wasMonitoring,
-                settings = SettingsStore(context).load(),
-                // Asks for the list alone; the keystore is not needed for it.
-                cameraStored = !CameraStore(context).isEmpty(),
+            val wasMonitoring = MonitoringMarker(context).wasMonitoring
+            val settings = SettingsStore(context).load()
+            // Asks for the list alone; the keystore is not needed for it.
+            val cameraStored = !CameraStore(context).isEmpty()
+            DiagnosticLog.add(
+                LOG_TAG,
+                "phone restarted, was monitoring=$wasMonitoring, " +
+                    "setting=${settings.startAfterBoot}, camera stored=$cameraStored",
             )
-        }.getOrDefault(false)
+            RestartOffer.dueAfterBoot(wasMonitoring, settings, cameraStored)
+        }.getOrElse {
+            // The class alone: a message could name what is stored.
+            DiagnosticLog.add(LOG_TAG, "phone restarted, stored state not read: ${it.javaClass.simpleName}")
+            false
+        }
         if (!due) return
         val notifications = context.getSystemService(NotificationManager::class.java)
         notifications.createNotificationChannel(
