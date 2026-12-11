@@ -26,6 +26,9 @@ public enum class ConnectionFailure {
 
     /** The camera answers, but the stream cannot be read. */
     STREAM_UNREADABLE,
+
+    /** F15: monitoring is running, and a test would open a second connection to the camera. */
+    MONITORING_RUNNING,
 }
 
 /** F3: what "Test connection" found out. */

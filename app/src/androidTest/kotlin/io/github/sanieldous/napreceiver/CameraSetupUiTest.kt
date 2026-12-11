@@ -154,7 +154,12 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("wrong")
         compose.onNodeWithTag("camera_test").performScrollTo().performClick()
         waitForText(context.getString(R.string.cause_authentication_failed))
-        assertEquals(WatchdogState.OFF, MonitorMode.state)
+
+        // An address where nothing listens is "no answer", not an unreadable stream.
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:1/cam")
+        assertTrue(compose.onAllNodesWithTag("camera_test_result").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("camera_test").performScrollTo().performClick()
+        waitForText(context.getString(R.string.cause_connect_timeout))
     }
 
     private fun waitForText(text: String) {

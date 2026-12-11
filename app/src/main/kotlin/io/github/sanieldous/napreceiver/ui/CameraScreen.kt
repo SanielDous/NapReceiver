@@ -114,7 +114,10 @@ fun CameraScreen(
             )
             Field(
                 value = mainUrl,
-                onChange = { mainUrl = it },
+                onChange = {
+                    mainUrl = it
+                    testResults = emptyList()
+                },
                 label = R.string.field_url,
                 tag = "camera_main_url",
                 placeholder = "rtsp://192.0.2.10:554/stream1",
@@ -123,7 +126,10 @@ fun CameraScreen(
             )
             Field(
                 value = backgroundUrl,
-                onChange = { backgroundUrl = it },
+                onChange = {
+                    backgroundUrl = it
+                    testResults = emptyList()
+                },
                 label = R.string.field_background_url,
                 tag = "camera_background_url",
                 placeholder = "rtsp://192.0.2.10:554/stream2",
@@ -134,14 +140,21 @@ fun CameraScreen(
             )
             Field(
                 value = user,
-                onChange = { user = it },
+                onChange = {
+                    user = it
+                    testResults = emptyList()
+                },
                 label = R.string.field_user,
                 tag = "camera_user",
                 keyboard = KeyboardType.Email,
             )
             Field(
                 value = password,
-                onChange = { password = it },
+                // A result only stands as long as what was tested is still what is typed.
+                onChange = {
+                    password = it
+                    testResults = emptyList()
+                },
                 label = R.string.field_password,
                 tag = "camera_password",
                 keyboard = KeyboardType.Password,
@@ -152,9 +165,12 @@ fun CameraScreen(
             // F3: tests what is typed here, saved or not. F15: never beside a running monitoring.
             OutlinedButton(
                 onClick = {
-                    val candidate = edited()
-                    problems = candidate.problems() - CameraProblem.NAME_MISSING
-                    if (problems.isEmpty()) {
+                    // The same form of the camera that saving and monitoring use.
+                    val candidate = edited().normalized()
+                    val addressProblems = candidate.problems() - CameraProblem.NAME_MISSING
+                    // A name is not needed for a test, but a name error that is shown stays shown.
+                    problems = addressProblems + problems.intersect(setOf(CameraProblem.NAME_MISSING))
+                    if (addressProblems.isEmpty()) {
                         testing = true
                         testResults = emptyList()
                         scope.launch {
@@ -274,6 +290,7 @@ private fun TestResult(label: Int, result: ConnectionTestResult) {
                     ConnectionFailure.NO_ANSWER -> R.string.cause_connect_timeout
                     ConnectionFailure.PERMISSION_MISSING -> R.string.cause_local_network_permission
                     ConnectionFailure.STREAM_UNREADABLE -> R.string.camera_test_unreadable
+                    ConnectionFailure.MONITORING_RUNNING -> R.string.camera_locked_while_monitoring
                 }
                 Text(stringResource(text), color = MaterialTheme.colorScheme.error)
                 if (result.technical.isNotEmpty()) {

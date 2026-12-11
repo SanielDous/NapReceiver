@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.playback
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -17,15 +18,22 @@ import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.StreamTrack
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
 import io.github.sanieldous.napreceiver.core.stream.LogRedaction
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.PortUnreachableException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * F3: "Test connection". Connects once with the same player and the same transport as monitoring,
- * reads which tracks the stream offers and disconnects again. Nothing is played.
+ * waits until the stream really delivers data, reads which tracks it offers and disconnects again.
+ * The sound stays muted.
  *
- * F15: the caller must not run this while monitoring is on; many cameras allow few connections.
+ * F15: many cameras allow few connections, so the test refuses to run beside monitoring.
  * Main thread only.
  */
 @OptIn(UnstableApi::class)
@@ -33,6 +41,10 @@ class ConnectionTester(private val context: Context) {
 
     /** [url] carries the credentials. They never reach the result or the log. */
     suspend fun test(url: String): ConnectionTestResult {
+        check(Looper.myLooper() == Looper.getMainLooper()) { "the connection test runs on the main thread" }
+        if (MonitorMode.state != WatchdogState.OFF) {
+            return ConnectionTestResult.Failed(ConnectionFailure.MONITORING_RUNNING)
+        }
         if (localNetworkPermissionMissing()) {
             return ConnectionTestResult.Failed(ConnectionFailure.PERMISSION_MISSING)
         }
@@ -45,8 +57,12 @@ class ConnectionTester(private val context: Context) {
                 suspendCancellableCoroutine<ConnectionTestResult> { continuation ->
                     player.addListener(
                         object : Player.Listener {
-                            override fun onTracksChanged(tracks: Tracks) {
-                                if (tracks.groups.isNotEmpty() && continuation.isActive) {
+                            // The tracks are known after the first answer of the camera. The test only
+                            // passes once the stream is ready to play: then the camera has also accepted
+                            // the transport and started to send.
+                            override fun onPlaybackStateChanged(playbackState: Int) {
+                                val tracks = player.currentTracks
+                                if (playbackState == Player.STATE_READY && continuation.isActive) {
                                     continuation.resume(ConnectionTestResult.Reachable(read(tracks)))
                                 }
                             }
@@ -57,9 +73,15 @@ class ConnectionTester(private val context: Context) {
                         },
                     )
                     player.setMediaItem(MediaItem.fromUri(url))
+                    player.playWhenReady = true
                     player.prepare()
                 }
-            } ?: ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER, "no answer within ${TIMEOUT_MS / 1000} s")
+            } ?: if (player.currentTracks.groups.isEmpty()) {
+                ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER)
+            } else {
+                // The camera described its stream but then sent nothing in time.
+                ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
+            }
             DiagnosticLog.add(LOG_TAG, "connection test: ${describe(result)}")
             result
         } finally {
@@ -95,11 +117,17 @@ class ConnectionTester(private val context: Context) {
             }
             current = current.cause
         }
-        val reason = when (error.errorCode) {
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-            PlaybackException.ERROR_CODE_TIMEOUT,
-            -> ConnectionFailure.NO_ANSWER
+        // The RTSP source reports a refused or unreachable address as a plain I/O error, so the
+        // kind of exception decides, not only the error code.
+        val unreachable = generateSequence<Throwable>(error) { it.cause }.any {
+            it is ConnectException || it is NoRouteToHostException || it is UnknownHostException ||
+                it is SocketTimeoutException || it is PortUnreachableException
+        }
+        val reason = when {
+            unreachable -> ConnectionFailure.NO_ANSWER
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT -> ConnectionFailure.NO_ANSWER
 
             else -> ConnectionFailure.STREAM_UNREADABLE
         }
@@ -121,7 +149,7 @@ class ConnectionTester(private val context: Context) {
 
     private companion object {
         const val LOG_TAG = "ConnectionTest"
-        const val TIMEOUT_MS = 10_000L
+        const val TIMEOUT_MS = 15_000L
         const val MAX_DETAIL = 200
         const val SDK_LOCAL_NETWORK = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
