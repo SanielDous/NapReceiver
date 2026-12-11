@@ -104,7 +104,7 @@ class RestartNoticeTest {
         // Everything, but not the broadcast of a restart.
         storeCamera()
         BootReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
-        SystemClock.sleep(1_500)
+        settle(1_500)
         assertFalse("nothing is shown while something is missing", noticeShown())
 
         boot()
@@ -134,7 +134,7 @@ class RestartNoticeTest {
         DiagnosticLog.clear()
         boot()
         assertTrue(DiagnosticLog.text(), "monitoring already runs: no notice" in DiagnosticLog.text())
-        SystemClock.sleep(1_500)
+        settle(1_500)
         assertFalse("no notice while monitoring runs", noticeShown())
 
         context.startService(MonitorService.stopIntent(context))
@@ -174,7 +174,7 @@ class RestartNoticeTest {
         waitUntil("the notification is gone", 10_000) { !noticeShown() }
         assertFalse(marker.wasMonitoring)
         // Opening is not tapping: nothing starts.
-        SystemClock.sleep(2_000)
+        settle(2_000)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
     }
 
@@ -193,7 +193,7 @@ class RestartNoticeTest {
         // Android builds the activity anew and hands over the same intent: no second start.
         checkNotNull(scenario).recreate()
         waitForTag("home_start")
-        SystemClock.sleep(3_000)
+        settle(3_000)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertEquals(1, starts())
         assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
@@ -216,7 +216,7 @@ class RestartNoticeTest {
         }
 
         waitForTag("home_start")
-        SystemClock.sleep(3_000)
+        settle(3_000)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertEquals(0, starts())
         assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
@@ -234,7 +234,7 @@ class RestartNoticeTest {
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
 
         tap()
-        SystemClock.sleep(3_000)
+        settle(3_000)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         assertEquals(1, starts())
     }
@@ -257,7 +257,7 @@ class RestartNoticeTest {
         scenario = ActivityScenario.launch(RestartNotice.tapIntent(context))
 
         waitForTag("home_setup_camera")
-        SystemClock.sleep(2_000)
+        settle(2_000)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
     }
 
@@ -323,12 +323,20 @@ class RestartNoticeTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    /**
+     * Lets time pass. While the activity is open, the screens must keep working meanwhile: under
+     * the rule of the test they only do so while the test waits through the rule.
+     */
+    private fun settle(ms: Long) {
+        if (scenario == null) SystemClock.sleep(ms) else runCatching { compose.waitUntil(ms) { false } }
+    }
+
     /** T6: waits against the clock of the device, with a generous limit for slow runners. */
     private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             if (condition()) return
-            SystemClock.sleep(100)
+            settle(100)
         }
         throw AssertionError(
             "Timed out after $timeoutMs ms waiting until $what. " +
