@@ -15,7 +15,6 @@ class SettingsFileTest {
             name = "Nursery",
             mainUrl = "rtsp://192.0.2.10:554/stream1",
             backgroundUrl = "rtsp://192.0.2.10:554/stream2",
-            transport = RtspTransport.UDP,
             noiseGateDbfs = -40,
             gainDb = 6,
             deviceId = "urn:uuid:test-device",
@@ -64,9 +63,19 @@ class SettingsFileTest {
         val camera = read.cameras.single()
         assertEquals(SettingsSpec.gainDb.max, camera.settings.gainDb)
         assertEquals(SettingsSpec.noiseGateDbfs.max, camera.settings.noiseGateDbfs)
-        assertEquals(RtspTransport.TCP, camera.settings.transport)
         assertEquals("", camera.id)
         assertFalse(camera.selected)
+    }
+
+    @Test
+    fun `a transport from a file of an older version is skipped and not written again`() {
+        val entry = "[camera]\nid=camera-1\nname=Nursery\nmainUrl=rtsp://192.0.2.10:554/stream1\n"
+        val withoutTransport = assertNotNull(SettingsFile.read("napreceiver-settings 1\n$entry")).cameras.single()
+        for (value in listOf("UDP", "TCP", "CARRIER_PIGEON", "")) {
+            val read = assertNotNull(SettingsFile.read("napreceiver-settings 1\n${entry}transport=$value\n"))
+            assertEquals(listOf(withoutTransport), read.cameras, value)
+        }
+        assertFalse("transport" in SettingsFile.write(SettingsFileContent(app, listOf(camera))))
     }
 
     @Test
