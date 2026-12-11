@@ -24,12 +24,14 @@ public object LogRedaction {
     public const val MAX_LINE_CHARS: Int = 2_000
 
     private const val MAX_CAUSES = 8
+    private const val MAX_SCHEME = 60
 
     private val keywords = listOf("user", "usr", "login", "pass", "pwd", "psw", "pw", "auth", "token", "key", "secret")
 
     // Up to the last `@` of the word: a password that was typed with a `/` or an `@` in it must
-    // not survive in part. Possessive, so that no part of the text is read twice.
-    private val userInfo = Regex("""(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*+://((?:[^\s@]*+@)++)""")
+    // not survive in part. A scheme may follow anything but a letter (`...rtsp://`, `2rtsp://`);
+    // its length is bounded and the rest is possessive, so that no part of the text is read twice.
+    private val userInfo = Regex("""(?i)(?<![a-z])[a-z][a-z0-9+.-]{0,$MAX_SCHEME}+://((?:[^\s@]*+@)++)""")
 
     // The value to the end of the line, and the following lines that are pure Base64: Android
     // breaks long Base64 into lines of 76 characters.
@@ -40,9 +42,13 @@ public object LogRedaction {
     // Whether it names a credential is decided in code, which keeps the search linear.
     private val name = Regex("""(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]++=""")
 
-    public fun redact(text: String, secrets: KnownSecrets = KnownSecrets.NONE): String {
-        val capped = if (text.lineSequence().any { it.length > MAX_LINE_CHARS }) {
-            text.lineSequence().joinToString("\n") { capped(it, secrets.longest) }
+    /**
+     * [text] without credentials. Lines longer than [maxLineChars] are cut first; text that was cut
+     * when it was written passes a larger limit, so that it is not cut a second time.
+     */
+    public fun redact(text: String, secrets: KnownSecrets = KnownSecrets.NONE, maxLineChars: Int = MAX_LINE_CHARS): String {
+        val capped = if (text.lineSequence().any { it.length > maxLineChars }) {
+            text.lineSequence().joinToString("\n") { capped(it, secrets, maxLineChars) }
         } else {
             text
         }
@@ -70,14 +76,20 @@ public object LogRedaction {
     }
 
     /**
-     * The start of an overlong line. A word cut in two is dropped whole, and so is room for the
-     * longest known secret: no part of an address or a secret is left at the cut.
+     * The start of an overlong line. A word cut in two is dropped whole, and so is a known secret
+     * the cut would fall into, found on the whole line: a secret may hold spaces. No part of an
+     * address or a known secret is left at the cut.
      */
-    private fun capped(line: String, longestSecret: Int): String {
-        if (line.length <= MAX_LINE_CHARS) return line
-        var keep = (MAX_LINE_CHARS - longestSecret).coerceAtLeast(0)
-        if (keep > 0 && !line[keep].isWhitespace()) {
-            keep = line.lastIndexOfAny(charArrayOf(' ', '\t'), keep - 1) + 1
+    private fun capped(line: String, secrets: KnownSecrets, maxLineChars: Int): String {
+        if (line.length <= maxLineChars) return line
+        val known = secrets.ranges(line).toList()
+        var keep = maxLineChars
+        while (true) {
+            if (keep > 0 && !line[keep].isWhitespace()) {
+                keep = line.lastIndexOfAny(charArrayOf(' ', '\t'), keep - 1) + 1
+            }
+            val split = known.filter { it.first < keep && it.last >= keep }.minOfOrNull { it.first } ?: break
+            keep = split
         }
         return line.substring(0, keep) + "[${line.length - keep} characters left out]"
     }
@@ -99,13 +111,16 @@ public object LogRedaction {
         }
     }
 
-    /** A quoted value to its quote, any other to the next `&` or space. */
+    /**
+     * A quoted value to its quote, or to the end of the line if the quote is not closed (it may
+     * have been cut); any other value to the next `&` or space.
+     */
     private fun valueEnd(text: String, start: Int): Int {
         val quote = text.getOrNull(start)
         if (quote == '"' || quote == '\'') {
-            val close = text.indexOf(quote, start + 1)
             val lineEnd = text.indexOf('\n', start).let { if (it < 0) text.length else it }
-            if (close in 0 until lineEnd) return close + 1
+            val close = text.indexOf(quote, start + 1)
+            return if (close in 0 until lineEnd) close + 1 else lineEnd
         }
         var end = start
         while (end < text.length && text[end] != '&' && !text[end].isWhitespace()) end++
@@ -156,7 +171,9 @@ public object LogRedaction {
  * - a user name is removed only as a whole token, however long: names like `admin` or `user` are
  *   parts of words the log needs (`username=`), and a user name alone opens nothing;
  * - `user:password` and its Base64 are removed wherever they stand;
- * - nothing directly before `://` is removed: that is a scheme such as `rtsp`, never a secret.
+ * - a user name or short password directly before `://` is not removed: that is a scheme such as
+ *   `rtsp`, and the patterns, which look at the same original text, still clean the address. A
+ *   long password or `user:password` goes wherever it stands.
  */
 public class KnownSecrets private constructor(private val forms: Map<String, Boolean>) {
 
@@ -166,16 +183,13 @@ public class KnownSecrets private constructor(private val forms: Map<String, Boo
         } else {
             // Longest first, so that `user:password` goes as a whole before its parts are looked at.
             forms.entries.sortedByDescending { it.key.length }.joinToString("|") { (form, anywhere) ->
-                val quoted = Regex.escape(form) + "(?!://)"
-                if (anywhere) quoted else "(?<![\\p{L}\\p{N}])$quoted(?![\\p{L}\\p{N}])"
+                val quoted = Regex.escape(form)
+                if (anywhere) quoted else "(?<![\\p{L}\\p{N}])$quoted(?![\\p{L}\\p{N}]|://)"
             }.let(::Regex)
         }
     }
 
     public val isEmpty: Boolean get() = forms.isEmpty()
-
-    /** The length of the longest form, so that a cut line leaves no part of one behind. */
-    internal val longest: Int = forms.keys.maxOfOrNull { it.length } ?: 0
 
     /** This set and [user] and [password] in all their forms. Blank values are left out. */
     public fun plus(user: String, password: String): KnownSecrets {

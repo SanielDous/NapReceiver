@@ -176,6 +176,65 @@ class LogRedactionTest {
     }
 
     @Test
+    fun `no part of a known secret with spaces is left at the cut, wherever it stands`() {
+        val password = "correct horse battery staple"
+        val known = KnownSecrets.NONE.plus("admin", password)
+        val words = password.split(' ')
+        val limit = LogRedaction.MAX_LINE_CHARS
+        val forms = listOf(password, "admin:$password", "password=\"$password\"", "password='$password'")
+        for (form in forms) {
+            for (offset in limit - form.length - 2..limit + 2) {
+                val line = "x".repeat(offset) + form + " " + "y".repeat(300)
+                val redacted = LogRedaction.redact(line, known)
+                for (word in words) assertFalse(word in redacted, "$form at $offset: ${redacted.takeLast(60)}")
+            }
+        }
+    }
+
+    @Test
+    fun `a quoted credential cut before its closing quote is removed to the end of the line`() {
+        assertEquals("password=<removed>", LogRedaction.redact("password=\"open cret"))
+        assertEquals("password=<removed>\nnext", LogRedaction.redact("password='open cret\nnext"))
+        // Without knowing the password: the pattern still takes the cut value.
+        for (offset in 1890..1999) {
+            val line = "x".repeat(offset) + " password=\"correct horse battery staple\" " + "y".repeat(300)
+            val redacted = LogRedaction.redact(line)
+            assertFalse("horse" in redacted || "battery" in redacted || "correct" in redacted, "at $offset")
+        }
+    }
+
+    @Test
+    fun `a line cut when written loses a password that became known later when it is shared`() {
+        val password = "correct horse battery staple"
+        val known = KnownSecrets.NONE.plus("admin", password)
+        val limit = LogRedaction.MAX_LINE_CHARS
+        for (offset in limit - password.length - 40..limit + 2) {
+            val line = "x".repeat(offset) + " " + password + " " + "y".repeat(300)
+            // Written before the password was known, then shared with it known.
+            val stored = "12:00:00.000 Test: " + LogRedaction.redact(line)
+            val shared = LogRedaction.redact(stored, known, maxLineChars = 2 * limit)
+            if (password in stored) {
+                for (word in password.split(' ')) assertFalse(word in shared, "at $offset: ${shared.takeLast(60)}")
+            }
+            assertFalse(password in shared, "at $offset")
+        }
+    }
+
+    @Test
+    fun `a long password or user and password before a scheme sign is still removed`() {
+        val known = KnownSecrets.NONE.plus("viewer", "longpassword")
+        assertEquals("<removed>://x", LogRedaction.redact("longpassword://x", known))
+        assertEquals("<removed>://x", LogRedaction.redact("viewer:longpassword://x", known))
+    }
+
+    @Test
+    fun `an address glued to a dot, a dash, a plus or a digit is cleaned too`() {
+        for (prefix in listOf("...", "-", "+", "2", "")) {
+            assertEquals("${prefix}rtsp://h/x", LogRedaction.redact("${prefix}rtsp://u:p@h/x"), prefix)
+        }
+    }
+
+    @Test
     fun `redaction takes linear time even on huge lines`() {
         val shapes = mapOf(
             "alphanumerics" to "a1".repeat(100_000),

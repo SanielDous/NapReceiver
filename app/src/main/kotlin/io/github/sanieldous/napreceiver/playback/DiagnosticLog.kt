@@ -20,6 +20,7 @@ object DiagnosticLog {
 
     private const val MAX_LINES = 1000
     private const val TAG_RTSP = "RtspClient"
+    private const val SHARED_LINE_CHARS = 2 * LogRedaction.MAX_LINE_CHARS
     private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
 
     /**
@@ -92,7 +93,10 @@ object DiagnosticLog {
      * N4: what leaves the phone when the user shares or copies the log: redacted once more with all
      * credentials known by now, then limited in length, and the notes in front are written last.
      */
-    fun sharedText(): String = LogExcerpt.shared(lines().map { it.copy(text = redact(it.text)) })
+    fun sharedText(): String = LogExcerpt.shared(
+        // The lines were cut when they were written; cutting again could split a secret known by now.
+        lines().map { it.copy(text = LogRedaction.redact(it.text, secrets, maxLineChars = SHARED_LINE_CHARS)) },
+    )
 
     fun clear() = synchronized(events) {
         events.clear()
