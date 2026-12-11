@@ -99,23 +99,27 @@ class SettingsUiTest {
         assertEquals(12, MonitorMode.alarmRepeatMinutes)
     }
 
-    /** F28: a low battery off the charger is reported while monitoring runs, and only once. */
+    /** F28: a low battery off the charger is reported once while monitoring runs, until it is plugged in. */
     @Test
     fun aLowBatteryIsReportedWhileMonitoring() {
         try {
             shell("dumpsys battery unplug")
             shell("dumpsys battery set level 12")
-            MonitorMode.notice = ""
             DiagnosticLog.clear()
 
             ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
-            compose.waitUntil(30_000) { "12" in MonitorMode.notice }
+            compose.waitUntil(30_000) { "12 %" in MonitorMode.batteryText }
             assertTrue(DiagnosticLog.text(), "battery warning LOW at 12 %" in DiagnosticLog.text())
+            waitForTag("home_battery_warning")
             // A battery warning is no outage.
             compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+
+            // On the charger the warning goes away by itself.
+            shell("dumpsys battery set ac 1")
+            compose.waitUntil(60_000) { MonitorMode.batteryText.isEmpty() }
+            assertEquals(1, DiagnosticLog.text().split("battery warning LOW").size - 1)
         } finally {
             shell("dumpsys battery reset")
-            MonitorMode.notice = ""
         }
     }
 

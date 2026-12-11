@@ -60,6 +60,10 @@ object MonitorMode {
     @Volatile
     var alarmRepeatMinutes: Int = SettingsSpec.alarmRepeatMinutes.default
 
+    /** F28: warning that the phone's own battery is low, empty if there is none. */
+    @Volatile
+    var batteryText: String = ""
+
     /** F29a: hint that the camera has been silent for a long time, empty if there is none. */
     @Volatile
     var silenceText: String = ""

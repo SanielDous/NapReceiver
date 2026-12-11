@@ -172,7 +172,7 @@
     <string name="notice_battery_low">Der Akku dieses Handys ist bei %1$d %% und es lädt nicht. Geht das Handy aus, gibt es keinen Alarm.</string>
     <string name="notice_battery_empty">Der Akku dieses Handys ist fast leer (%1$d %%). Schließe es jetzt an. Geht das Handy aus, gibt es keinen Alarm.</string>
     <string name="setting_battery_warning_title">Warnen, wenn der Akku des Handys fast leer ist</string>
-    <string name="setting_battery_warning_text">Vor dem Start und, mit dem Benachrichtigungston des Handys, während die Überwachung läuft. Nicht, solange das Handy lädt.</string>
+    <string name="setting_battery_warning_text">Vor dem Start und, mit einem kurzen Ton in Alarmlautstärke, während die Überwachung läuft. Ist der Akku fast leer, wiederholt sich der Ton so oft wie der Alarm. Nicht, solange das Handy am Ladegerät hängt.</string>
     <string name="setting_battery_warning_off">Ohne diese Warnung kann das Handy in der Nacht unbemerkt ausgehen. Dann gibt es keinen Alarm.</string>
     <string name="setting_battery_warning_percent_title">Warnen unter</string>
     <string name="setting_volume_warning_title">Warnen, wenn die Medienlautstärke niedrig ist</string>
@@ -180,4 +180,8 @@
     <string name="setting_volume_warning_percent_title">Warnen unter</string>
     <string name="setting_bluetooth_warning_title">Warnen, wenn der Ton an Bluetooth geht</string>
     <string name="setting_bluetooth_warning_text">Vor dem Start der Überwachung. Schalte es aus, wenn du immer über ein Bluetooth-Gerät hörst.</string>
+    <string name="notification_battery">Akku %1$d %%</string>
+    <string name="setting_battery_warning_lowered">Je später die Warnung kommt, desto weniger Zeit bleibt, das Handy anzuschließen.</string>
+    <string name="setting_volume_warning_off">Ohne diese Warnung beginnst du vielleicht eine Nacht, in der du das Baby nicht hörst.</string>
+    <string name="setting_bluetooth_warning_off">Ohne diese Warnung merkst du vielleicht nicht, dass der Ton an ein Gerät geht, das du nicht trägst.</string>
 </resources>

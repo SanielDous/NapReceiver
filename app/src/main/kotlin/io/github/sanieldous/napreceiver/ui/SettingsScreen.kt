@@ -113,7 +113,8 @@ fun SettingsScreen(
                     default = batterySpec.default ?: batterySpec.min,
                     min = batterySpec.min,
                     max = batterySpec.max,
-                    warning = null,
+                    warning = R.string.setting_battery_warning_lowered
+                        .takeIf { percent < (batterySpec.default ?: batterySpec.min) },
                     onChange = { onChange { current -> current.copy(lowBatteryPercent = it) } },
                 )
             }
@@ -159,6 +160,7 @@ fun SettingsScreen(
                     description = R.string.setting_volume_warning_text,
                     checked = settings.lowMediaVolumePercent != null,
                     default = volumeSpec.default != null,
+                    warning = R.string.setting_volume_warning_off.takeIf { settings.lowMediaVolumePercent == null },
                     onChange = { on -> onChange { current -> current.copy(lowMediaVolumePercent = if (on) volumeSpec.default else null) } },
                 )
                 settings.lowMediaVolumePercent?.let { percent ->
@@ -181,6 +183,7 @@ fun SettingsScreen(
                     description = R.string.setting_bluetooth_warning_text,
                     checked = settings.warnOnBluetoothOutput,
                     default = default.warnOnBluetoothOutput,
+                    warning = R.string.setting_bluetooth_warning_off.takeIf { !settings.warnOnBluetoothOutput },
                     onChange = { onChange { current -> current.copy(warnOnBluetoothOutput = it) } },
                 )
                 SwitchSetting(

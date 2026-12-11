@@ -174,7 +174,7 @@
     <string name="notice_battery_low">The battery of this phone is at %1$d %% and it is not charging. If the phone switches off, there is no alarm.</string>
     <string name="notice_battery_empty">The battery of this phone is nearly empty (%1$d %%). Plug it in now. If the phone switches off, there is no alarm.</string>
     <string name="setting_battery_warning_title">Warn when the phone battery is low</string>
-    <string name="setting_battery_warning_text">Before the start and, with the notification sound of the phone, while monitoring runs. Not while the phone is charging.</string>
+    <string name="setting_battery_warning_text">Before the start and, with a short tone at the alarm volume, while monitoring runs. Nearly empty, the tone repeats as often as the alarm. Not while the phone is on the charger.</string>
     <string name="setting_battery_warning_off">Without this warning the phone can switch off during the night unnoticed. Then there is no alarm.</string>
     <string name="setting_battery_warning_percent_title">Warn below</string>
     <string name="setting_volume_warning_title">Warn when the media volume is low</string>
@@ -182,4 +182,8 @@
     <string name="setting_volume_warning_percent_title">Warn below</string>
     <string name="setting_bluetooth_warning_title">Warn when the sound goes to Bluetooth</string>
     <string name="setting_bluetooth_warning_text">Before the start of monitoring. Switch it off if you always listen through a Bluetooth device.</string>
+    <string name="notification_battery">Battery %1$d %%</string>
+    <string name="setting_battery_warning_lowered">The later the warning, the less time is left to plug the phone in.</string>
+    <string name="setting_volume_warning_off">Without this warning you may start a night in which you cannot hear the baby.</string>
+    <string name="setting_bluetooth_warning_off">Without this warning you may not notice that the sound goes to a device you are not wearing.</string>
 </resources>
