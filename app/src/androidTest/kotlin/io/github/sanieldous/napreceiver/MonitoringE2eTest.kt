@@ -9,8 +9,12 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.discovery.CameraLocating
+import io.github.sanieldous.napreceiver.discovery.Located
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -102,6 +106,43 @@ class MonitoringE2eTest {
         // No endless retries: it stays off.
         SystemClock.sleep(5_000)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    /**
+     * F38: the camera no longer answers at its address, the look finds it at another one. The app
+     * connects there, the tone arrives, and it says so.
+     */
+    @Test
+    fun aCameraAtANewAddressIsFoundAgain() {
+        val asked = AtomicInteger()
+        MonitorService.locatorForTests = object : CameraLocating {
+            override fun locate(deviceId: String, oldHost: String, oldPort: Int): Located {
+                asked.incrementAndGet()
+                return if (deviceId == "urn:uuid:test-camera" && oldHost == "127.0.0.1") Located.At("10.0.2.2") else Located.NotFound
+            }
+
+            override fun idAt(host: String): String? = null
+        }
+        try {
+            DiagnosticLog.clear()
+            // Nothing listens on the phone itself: every attempt fails at once.
+            val moved = cameraUrl.replace("10.0.2.2", "127.0.0.1")
+            ContextCompat.startForegroundService(
+                context,
+                MonitorService.startIntent(context, moved, "", deviceId = "urn:uuid:test-camera"),
+            )
+
+            waitUntil("the camera is found at its new address", 60_000) { MonitorMode.state == WatchdogState.CONNECTED }
+            assertEquals(1, asked.get())
+            assertTrue(DiagnosticLog.text(), "camera found again at a new address" in DiagnosticLog.text())
+            assertTrue("the notice names both addresses: ${MonitorMode.notice}", "127.0.0.1" in MonitorMode.notice && "10.0.2.2" in MonitorMode.notice)
+            assertFalse(MonitorMode.alarm)
+            val meter = checkNotNull(MonitorMode.levelMeter)
+            meter.probeHz = TEST_TONE_HZ
+            waitUntil("the test tone arrives from the new address", 10_000) { meter.probeDbfs in TONE_LEVEL_DBFS }
+        } finally {
+            MonitorService.locatorForTests = null
+        }
     }
 
     private fun start(url: String) {

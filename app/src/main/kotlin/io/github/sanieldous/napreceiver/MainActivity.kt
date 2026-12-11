@@ -168,6 +168,8 @@ class MainActivity : ComponentActivity() {
                 camera.mainStreamUrl,
                 camera.backgroundStreamUrl,
                 camera.settings.audioOnlyInBackground,
+                cameraId = camera.id,
+                deviceId = camera.settings.deviceId.orEmpty(),
             ),
         )
     }

@@ -22,6 +22,7 @@ import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.StartChecks
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.discovery.CameraSearch
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
@@ -84,6 +85,10 @@ fun AppScreen(
     // The keystore is slow enough to stay off the main thread.
     LaunchedEffect(Unit) {
         settings = withContext(Dispatchers.IO) { settingsStore.load() }
+    }
+    // F38: the service may have stored a new address or the id of the camera. Read again then, and
+    // when monitoring ends, so that the next start and the camera screen use what is stored.
+    LaunchedEffect(ui.storedCameraVersion, ui.running) {
         stored = withContext(Dispatchers.IO) {
             runCatching {
                 val camera = cameras.selected()
@@ -250,6 +255,9 @@ fun AppScreen(
                                 backgroundUrl = backgroundUrl.trim(),
                                 // F10b: the passed test belongs to the addresses it was made with.
                                 audioOnlyInBackground = sameAddresses && before.audioOnlyInBackground,
+                                // F38: the id belongs to the camera at the address it was read at.
+                                deviceId = before.deviceId
+                                    .takeIf { PickedAddress.hostOf(url) == PickedAddress.hostOf(before.mainUrl) },
                             ),
                             credentials = Credentials(user, password),
                         )

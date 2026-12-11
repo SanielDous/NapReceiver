@@ -86,6 +86,8 @@ fun CameraScreen(
     var searching by remember { mutableStateOf(false) }
     // F37: what the search knows about the camera that was picked, for the question about its streams.
     var picked by remember { mutableStateOf<FoundCamera?>(null) }
+    // F38: the id the camera can be found again by. It belongs to the address it was read at.
+    var deviceId by remember { mutableStateOf(camera?.settings?.deviceId) }
     var pickingStreams by remember { mutableStateOf(false) }
     var pickedNote by remember { mutableStateOf<Int?>(null) }
     var backgroundNote by remember { mutableStateOf(false) }
@@ -115,6 +117,7 @@ fun CameraScreen(
             mainUrl = mainUrl.trim(),
             backgroundUrl = backgroundUrl.trim(),
             audioOnlyInBackground = audioOnly,
+            deviceId = deviceId,
         ),
         credentials = Credentials(user, password),
     )
@@ -125,6 +128,7 @@ fun CameraScreen(
             onPick = { found ->
                 searching = false
                 picked = found
+                deviceId = found.deviceId.ifEmpty { null }
                 if (name.isBlank()) name = found.name
                 // The search knows where the camera is, not which stream it offers there:
                 // a path that is already typed stays.
@@ -219,6 +223,8 @@ fun CameraScreen(
             Field(
                 value = mainUrl,
                 onChange = {
+                    // Another address may be another camera; the service asks the new one for its id.
+                    if (PickedAddress.hostOf(it) != PickedAddress.hostOf(mainUrl)) deviceId = null
                     mainUrl = it
                     pickedNote = null
                     addressChanged()

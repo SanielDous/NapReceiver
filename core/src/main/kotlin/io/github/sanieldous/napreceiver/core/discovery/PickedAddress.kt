@@ -12,6 +12,14 @@ public object PickedAddress {
     /** Host of an RTSP address, null if the text is none. */
     public fun hostOf(url: String): String? = PATTERN.find(url.trim())?.groupValues?.get(HOST)
 
+    /** Port of an RTSP address, the usual one if it names none. */
+    public fun portOf(url: String): Int =
+        PATTERN.find(url.trim())?.groupValues?.get(PORT)?.toIntOrNull()?.takeIf { it in 1..65535 } ?: DEFAULT_PORT
+
+    /** Whether [host] is written as an IPv4 address and not as a name. */
+    public fun isIpv4(host: String): Boolean =
+        host.split('.').let { parts -> parts.size == 4 && parts.all { it.length in 1..3 && it.all(Char::isDigit) && it.toInt() <= 255 } }
+
     /** Whether the address names a stream, that is more than the place of the camera. */
     public fun hasPath(url: String): Boolean =
         PATTERN.find(url.trim())?.groupValues?.get(REST).orEmpty().trimStart('/').isNotEmpty()
