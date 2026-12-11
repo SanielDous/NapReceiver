@@ -164,6 +164,7 @@ class MonitoringE2eTest {
             // The test tone is a noise as loud as a crying child.
             waitUntil("the noise is reported by a vibration", 10_000) { "noise from the camera during a call" in DiagnosticLog.text() }
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+            assertTrue("the hint names the vibration: ${MonitorMode.callText}", MonitorMode.callText.isNotEmpty())
 
             MonitorService.callForTests = false
             waitUntil("the sound is back", 5_000) { MonitorMode.volume == 1f }

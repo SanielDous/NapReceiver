@@ -284,10 +284,17 @@ class MonitorService : MediaSessionService() {
         val volume = MonitorVolume.of(mutedByUser, held, settings.callBehavior)
         player.volume = volume
         MonitorMode.volume = volume
-        MonitorMode.callText = when {
-            !held || mutedByUser -> ""
-            volume == 0f -> getString(R.string.home_call_paused)
-            else -> getString(R.string.home_call_quieter)
+        MonitorMode.callText = if (!inCall || mutedByUser) {
+            ""
+        } else {
+            val sound = when {
+                // Android itself may keep media silent during a phone call, whatever the app sets.
+                !held -> R.string.home_call_asked
+                volume == 0f -> R.string.home_call_paused
+                else -> R.string.home_call_quieter
+            }
+            val noise = if (settings.vibrateOnNoiseWhenInaudible) R.string.home_call_noise_on else R.string.home_call_noise_off
+            getString(sound) + " " + getString(noise)
         }
     }
 
@@ -296,8 +303,9 @@ class MonitorService : MediaSessionService() {
      * phone vibrate. A mute by the user is their own decision and does not vibrate.
      */
     private fun reportNoiseDuringCall(loudestDbfs: Double?) {
-        val active = monitoring && inCall && !heardDespiteCall && !mutedByUser && settings.vibrateOnNoiseWhenInaudible &&
-            watchdog.snapshot.state == WatchdogState.CONNECTED
+        // Also after the user asked for the sound: during a phone call Android may keep it silent.
+        val active = monitoring && inCall && !mutedByUser && settings.vibrateOnNoiseWhenInaudible &&
+            watchdog.snapshot.state == WatchdogState.CONNECTED && !MonitorMode.alarm && !MonitorMode.alarmSounding
         if (noiseAlert.update(clock(), active, loudestDbfs ?: Double.NEGATIVE_INFINITY)) {
             DiagnosticLog.add(LOG_TAG, "noise from the camera during a call, vibrating")
             alarmPlayer.noiseBuzz()
@@ -872,6 +880,8 @@ class MonitorService : MediaSessionService() {
             mutedByUser -> getString(R.string.notification_muted)
             inCall && !heardDespiteCall ->
                 getString(if (isMuted()) R.string.notification_call_paused else R.string.notification_call_quieter)
+            // Whatever made the player silent: silence is always said.
+            isMuted() -> getString(R.string.notification_muted)
             else -> ""
         }
         val level = if (snapshot.state == WatchdogState.CONNECTED) levelShown else ""

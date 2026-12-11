@@ -69,8 +69,11 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_delete_camera">Delete camera</string>
     <string name="home_monitoring_off">Monitoring is off</string>
-    <string name="home_call_paused">The sound is paused during the call and comes back by itself. A noise from the camera makes the phone vibrate if that is switched on. The alarm on connection loss stays on.</string>
-    <string name="home_call_quieter">The sound is quieter during the call and gets loud again by itself. The alarm on connection loss stays on.</string>
+    <string name="home_call_paused">The sound is paused during the call and comes back by itself. The alarm on connection loss stays on.</string>
+    <string name="home_call_quieter">The sound is quieter during the call and gets loud again by itself. During a phone call Android may silence it completely. The alarm on connection loss stays on.</string>
+    <string name="home_call_asked">The sound is switched on for this call. During a phone call Android may keep it silent all the same.</string>
+    <string name="home_call_noise_on">A noise from the camera makes the phone vibrate.</string>
+    <string name="home_call_noise_off">Nothing tells you about a noise from the camera meanwhile.</string>
     <string name="home_muted_hint">Sound is muted on this phone. The alarm on connection loss stays on.</string>
     <string name="home_disclaimer">NapReceiver is not a medical device and does not replace supervision.</string>
     <string name="camera_title_new">Set up camera</string>
@@ -142,9 +145,9 @@
     <string name="notification_call_paused">paused during the call</string>
     <string name="notification_call_quieter">quieter during the call</string>
     <string name="setting_call_quieter_title">Quieter instead of paused during calls</string>
-    <string name="setting_call_quieter_text">Off: during a call the sound of the monitor pauses and comes back by itself afterwards. On: it keeps playing quietly. The watchdog and the alarm work the same either way.</string>
+    <string name="setting_call_quieter_text">Off: during a call the sound of the monitor pauses and comes back by itself afterwards. On: it keeps playing quietly where Android allows it; during a phone call Android may silence it completely. The watchdog and the alarm work the same either way.</string>
     <string name="setting_noise_vibration_title">Vibrate on a noise during calls</string>
-    <string name="setting_noise_vibration_text">While a call pauses the monitor or turns it down, the phone vibrates briefly when the camera hears a noise.</string>
+    <string name="setting_noise_vibration_text">During a call the phone vibrates briefly when the camera hears a noise.</string>
     <string name="setting_noise_vibration_warning">Off: during a call nothing tells you about a noise from the camera.</string>
     <string name="setting_repeat_title">Alarm returns after</string>
     <string name="setting_repeat_text">If the connection stays away after you acknowledged the alarm, it sounds again after this time.</string>

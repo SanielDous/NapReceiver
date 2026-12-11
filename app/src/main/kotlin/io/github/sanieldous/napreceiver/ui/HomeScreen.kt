@@ -48,7 +48,8 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenDebug: () -> Unit,
 ) {
-    val muted = rememberMuted(controller)
+    // What the service says, not what the controller believes: a call has a word in it (F33).
+    val muted = ui.silent
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
