@@ -268,4 +268,9 @@
     <string name="camera_streams_sign_in_missing">Enter the user name and the password of the camera first.</string>
     <string name="notice_camera_moved_title">Camera found at a new address</string>
     <string name="notice_camera_moved">The camera no longer answered at %1$s. The app found it again at %2$s and stored the new address. If the sound is not from your camera, check the address.</string>
+    <string name="channel_restart">After a restart of the phone</string>
+    <string name="notice_restart_title">Monitoring is off since the restart</string>
+    <string name="notice_restart_text">It was running before the phone restarted. Tap to start it again.</string>
+    <string name="setting_start_after_restart_title">Remind me to start after a restart of the phone</string>
+    <string name="setting_start_after_restart_text">If monitoring was running when the phone restarted, the app shows a notification afterwards. A tap on it starts monitoring again. Nothing starts by itself, Android does not allow that: after a restart at night, for example for a system update, the phone stays silent until someone unlocks it and taps the notification. Needs the permission for notifications. No reminder comes if the app was force-stopped, if its battery use is set to \"restricted\", or on phones that keep apps from starting by themselves (Xiaomi, Huawei and similar) until the app has been opened once.</string>
 </resources>

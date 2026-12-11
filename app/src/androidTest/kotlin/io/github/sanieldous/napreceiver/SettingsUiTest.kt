@@ -4,7 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -48,6 +48,11 @@ class SettingsUiTest {
         }
     }
 
+    /**
+     * The v2 rule runs the composition on a queued test dispatcher. The old rule ran it on an
+     * unconfined one: after a `withContext(Dispatchers.IO)` in a `LaunchedEffect` the recomposer
+     * went on on the IO thread, which broke the slot table and crashed the process now and then.
+     */
     @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 

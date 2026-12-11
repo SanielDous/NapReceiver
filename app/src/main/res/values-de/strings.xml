@@ -266,4 +266,9 @@
     <string name="camera_streams_sign_in_missing">Trage zuerst Benutzername und Passwort der Kamera ein.</string>
     <string name="notice_camera_moved_title">Kamera an neuer Adresse gefunden</string>
     <string name="notice_camera_moved">Die Kamera hat unter %1$s nicht mehr geantwortet. Die App hat sie unter %2$s wiedergefunden und die neue Adresse gespeichert. Kommt der Ton nicht von deiner Kamera, prüfe die Adresse.</string>
+    <string name="channel_restart">Nach einem Neustart des Handys</string>
+    <string name="notice_restart_title">Überwachung ist seit dem Neustart aus</string>
+    <string name="notice_restart_text">Sie lief, bevor das Handy neu gestartet ist. Tippe, um sie wieder zu starten.</string>
+    <string name="setting_start_after_restart_title">Nach Neustart des Handys an den Start erinnern</string>
+    <string name="setting_start_after_restart_text">Lief die Überwachung, als das Handy neu gestartet ist, zeigt die App danach eine Benachrichtigung. Ein Tipp darauf startet die Überwachung wieder. Von selbst startet nichts, Android erlaubt das nicht: Nach einem Neustart in der Nacht, etwa für ein Systemupdate, bleibt das Handy still, bis jemand es entsperrt und auf die Benachrichtigung tippt. Braucht die Erlaubnis für Benachrichtigungen. Keine Erinnerung kommt, wenn die App zwangsweise beendet wurde, wenn ihre Akkunutzung auf „Eingeschränkt“ steht oder auf Handys, die Apps den Autostart sperren (Xiaomi, Huawei und ähnliche), bis die App einmal geöffnet wurde.</string>
 </resources>
