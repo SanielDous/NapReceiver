@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -130,6 +131,36 @@ class CameraSetupUiTest {
             .performScrollTo()
             .assertIsDisplayed()
         assertTrue(CameraStore(context).isEmpty())
+    }
+
+    /** F3: the connection test names the tracks of the stream, or the reason why it failed. */
+    @Test
+    fun theConnectionTestShowsTracksOrTheReasonForAFailure() {
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
+        waitForTag("home_setup_camera")
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_main_url")
+        compose.onNodeWithTag("camera_main_url").performTextReplacement(RtspUrl.redacted(cameraUrl))
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
+
+        // It tests what is typed, without a name and without saving.
+        compose.onNodeWithTag("camera_test").performScrollTo().performClick()
+        waitForText("H.264")
+        waitForText("G.711 A-law")
+        waitForText(context.getString(R.string.camera_test_ok))
+        assertTrue(CameraStore(context).isEmpty())
+
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("wrong")
+        compose.onNodeWithTag("camera_test").performScrollTo().performClick()
+        waitForText(context.getString(R.string.cause_authentication_failed))
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    private fun waitForText(text: String) {
+        compose.waitUntil(30_000) {
+            compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun waitForTag(tag: String) {

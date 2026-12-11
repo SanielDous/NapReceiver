@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -34,8 +35,13 @@ import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.CameraProblem
+import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
+import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.camera.TrackKind
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
  * F1, F2: set up or change the camera. Everything that belongs to the camera is on this screen
@@ -50,6 +56,7 @@ fun CameraScreen(
     monitoring: Boolean,
     busy: Boolean,
     saveFailed: Boolean,
+    onTest: suspend (String) -> ConnectionTestResult,
     onSave: (Camera) -> Unit,
     onDelete: (Camera) -> Unit,
     onBack: () -> Unit,
@@ -65,6 +72,9 @@ fun CameraScreen(
     var password by remember { mutableStateOf(camera?.credentials?.password.orEmpty()) }
     var problems by remember { mutableStateOf(emptySet<CameraProblem>()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
+    var testResults by remember { mutableStateOf(emptyList<Pair<Int, ConnectionTestResult>>()) }
+    val scope = rememberCoroutineScope()
 
     fun edited(): Camera = Camera(
         id = id,
@@ -139,6 +149,36 @@ fun CameraScreen(
                 hint = R.string.camera_password_hint,
             )
 
+            // F3: tests what is typed here, saved or not. F15: never beside a running monitoring.
+            OutlinedButton(
+                onClick = {
+                    val candidate = edited()
+                    problems = candidate.problems() - CameraProblem.NAME_MISSING
+                    if (problems.isEmpty()) {
+                        testing = true
+                        testResults = emptyList()
+                        scope.launch {
+                            try {
+                                val results = mutableListOf(R.string.camera_test_main to test(onTest, candidate.mainStreamUrl))
+                                val background = candidate.backgroundStreamUrl
+                                if (background.isNotEmpty() && background != candidate.mainStreamUrl) {
+                                    // One after the other: many cameras allow few connections.
+                                    results += R.string.camera_test_background to test(onTest, background)
+                                }
+                                testResults = results
+                            } finally {
+                                testing = false
+                            }
+                        }
+                    }
+                },
+                enabled = !monitoring && !testing && !busy,
+                modifier = Modifier.testTag("camera_test"),
+            ) {
+                Text(stringResource(if (testing) R.string.camera_test_running else R.string.action_test_connection))
+            }
+            testResults.forEach { (label, result) -> TestResult(label, result) }
+
             if (saveFailed) {
                 Text(stringResource(R.string.camera_save_failed), color = MaterialTheme.colorScheme.error)
             }
@@ -150,7 +190,7 @@ fun CameraScreen(
                         problems = result.problems()
                         if (problems.isEmpty()) onSave(result)
                     },
-                    enabled = !monitoring && !busy,
+                    enabled = !monitoring && !busy && !testing,
                     modifier = Modifier.testTag("camera_save"),
                 ) {
                     Text(stringResource(R.string.action_save))
@@ -191,6 +231,56 @@ fun CameraScreen(
                 TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
+    }
+}
+
+private suspend fun test(onTest: suspend (String) -> ConnectionTestResult, url: String): ConnectionTestResult =
+    try {
+        onTest(url)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE, failure.javaClass.simpleName)
+    }
+
+/** F3: whether the connection works and which tracks and formats the stream offers. */
+@Composable
+private fun TestResult(label: Int, result: ConnectionTestResult) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.testTag("camera_test_result"),
+    ) {
+        Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+        when (result) {
+            is ConnectionTestResult.Reachable -> {
+                Text(stringResource(R.string.camera_test_ok))
+                result.tracks.forEach { track ->
+                    val kind = when (track.kind) {
+                        TrackKind.VIDEO -> R.string.track_video
+                        TrackKind.AUDIO -> R.string.track_audio
+                        TrackKind.OTHER -> R.string.track_other
+                    }
+                    val format = listOf(track.formatName, track.detail).filter { it.isNotEmpty() }.joinToString(", ")
+                    Text(stringResource(R.string.camera_test_track, stringResource(kind), format))
+                }
+                if (!result.hasAudio) {
+                    Text(stringResource(R.string.camera_test_no_audio), color = MaterialTheme.colorScheme.error)
+                }
+            }
+
+            is ConnectionTestResult.Failed -> {
+                val text = when (result.reason) {
+                    ConnectionFailure.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed
+                    ConnectionFailure.NO_ANSWER -> R.string.cause_connect_timeout
+                    ConnectionFailure.PERMISSION_MISSING -> R.string.cause_local_network_permission
+                    ConnectionFailure.STREAM_UNREADABLE -> R.string.camera_test_unreadable
+                }
+                Text(stringResource(text), color = MaterialTheme.colorScheme.error)
+                if (result.technical.isNotEmpty()) {
+                    Text(result.technical, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
 }
 

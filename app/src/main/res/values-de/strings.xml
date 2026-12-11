@@ -117,4 +117,15 @@
     <string name="setting_silence_hint_title">Hinweis bei langer Stille</string>
     <string name="setting_silence_hint_text">Ein leiser Hinweis, wenn lange kein Geräusch von der Kamera kam, etwa weil ihr Mikrofon oder der Privatmodus ausgeschaltet ist. Er ist kein Alarm.</string>
     <string name="setting_silence_hint_minutes_title">Hinweis nach</string>
+    <string name="action_test_connection">Verbindung testen</string>
+    <string name="camera_test_running">Teste…</string>
+    <string name="camera_test_main">Stream</string>
+    <string name="camera_test_background">Hintergrund-Stream</string>
+    <string name="camera_test_ok">Die Verbindung klappt.</string>
+    <string name="camera_test_track">%1$s: %2$s</string>
+    <string name="camera_test_no_audio">Dieser Stream hat keinen Ton. Die Überwachung braucht Ton.</string>
+    <string name="camera_test_unreadable">Die Kamera antwortet, aber der Stream lässt sich nicht lesen.</string>
+    <string name="track_video">Video</string>
+    <string name="track_audio">Ton</string>
+    <string name="track_other">Sonstiges</string>
 </resources>
