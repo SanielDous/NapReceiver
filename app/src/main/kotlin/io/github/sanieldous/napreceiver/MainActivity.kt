@@ -28,9 +28,10 @@ import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
-import io.github.sanieldous.napreceiver.data.MonitoringMarker
+import io.github.sanieldous.napreceiver.data.CrashNote
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.RestartNotice
@@ -79,6 +80,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // F43: a crash leaves one line behind, also one of the screens while monitoring runs.
+        CrashNote.install(this)
         // A tap counts once: not again when Android builds the activity anew from what it kept.
         if (savedInstanceState == null) takeRestartTap(intent)
         val cameras = CameraStore(this)
@@ -131,10 +134,10 @@ class MainActivity : ComponentActivity() {
         visible = true
         applyVideoSelection()
         // 14.3: whoever has the app in front of them sees that monitoring is off. The hint after a
-        // restart has done its job, and a marker left behind by a process that Android ended or
-        // that crashed must not lead to a hint after some later restart.
+        // restart has done its job. F42: a run of this start of the phone that nobody ended is
+        // said on the home screen; a marker of an earlier start goes.
         if (MonitorMode.state == WatchdogState.OFF) {
-            MonitoringMarker(this).wasMonitoring = false
+            Interruption.checkOnOpen(this)
             RestartNotice.cancel(this)
         }
     }

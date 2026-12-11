@@ -276,6 +276,17 @@
     <string name="channel_restart">Nach einem Neustart des Handys</string>
     <string name="notice_restart_title">Überwachung ist seit dem Neustart aus</string>
     <string name="notice_restart_text">Sie lief, bevor das Handy neu gestartet ist. Tippe, um sie wieder zu starten.</string>
+    <string name="channel_interruption">Unterbrochene Überwachung</string>
+    <string name="notice_resumed_title">Überwachung läuft wieder</string>
+    <string name="notice_resumed_seconds">Die Überwachung war etwa %1$d s unterbrochen und läuft wieder.</string>
+    <string name="notice_resumed_minutes">Die Überwachung war etwa %1$d min unterbrochen und läuft wieder.</string>
+    <string name="notice_after_error">Die App war nach einem Fehler beendet.</string>
+    <string name="notice_ended_title">Überwachung unerwartet beendet</string>
+    <string name="notice_ended_text">Gerade wird nichts überwacht. Tippe, um sie wieder zu starten.</string>
+    <string name="notice_ended_repeated">Die App ist mehrmals hintereinander beendet worden und startet die Überwachung deshalb nicht mehr von selbst. Gerade wird nichts überwacht. Tippe, um sie wieder zu starten.</string>
+    <string name="home_ended_hint">Die Überwachung wurde unerwartet beendet und läuft nicht.</string>
+    <string name="alarm_title_interrupted">Überwachung war unterbrochen</string>
+    <string name="cause_monitoring_interrupted">Eine Zeit lang wurde nichts überwacht. Sieh nach deinem Kind.</string>
     <string name="setting_start_after_restart_title">Nach Neustart des Handys an den Start erinnern</string>
     <string name="setting_start_after_restart_text">Lief die Überwachung, als das Handy neu gestartet ist, zeigt die App danach eine Benachrichtigung. Ein Tipp darauf startet die Überwachung wieder. Von selbst startet nichts, Android erlaubt das nicht: Nach einem Neustart in der Nacht, etwa für ein Systemupdate, bleibt das Handy still, bis jemand es entsperrt und auf die Benachrichtigung tippt. Braucht die Erlaubnis für Benachrichtigungen. Keine Erinnerung kommt, wenn die App zwangsweise beendet wurde, wenn ihre Akkunutzung auf „Eingeschränkt“ steht oder auf Handys, die Apps den Autostart sperren (Xiaomi, Huawei und ähnliche), bis die App einmal geöffnet wurde.</string>
 </resources>

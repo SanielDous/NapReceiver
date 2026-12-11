@@ -44,6 +44,7 @@ fun HomeScreen(
     onStop: () -> Unit,
     onAcknowledge: () -> Unit,
     onDismissNotice: () -> Unit,
+    onDismissEnded: () -> Unit,
     onOpenCamera: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDebug: () -> Unit,
@@ -129,6 +130,19 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("home_battery_warning"),
                 )
+            }
+
+            // F42: the app's process died while monitoring ran, and it was not resumed.
+            if (!ui.running && ui.endedUnexpectedly) {
+                Text(
+                    text = stringResource(R.string.home_ended_hint),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.testTag("home_ended_hint"),
+                )
+                OutlinedButton(onClick = onDismissEnded, modifier = Modifier.testTag("home_ended_dismiss")) {
+                    Text(stringResource(R.string.action_dismiss))
+                }
             }
 
             if (ui.notice.isNotEmpty()) {

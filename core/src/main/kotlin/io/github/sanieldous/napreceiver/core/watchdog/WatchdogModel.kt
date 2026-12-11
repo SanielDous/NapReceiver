@@ -18,6 +18,12 @@ public enum class OutageCause {
     AUTHENTICATION_FAILED,
     NO_AUDIO_TRACK,
     LOCAL_NETWORK_PERMISSION_MISSING,
+
+    /**
+     * F41: not the camera, the app itself: its process died while monitoring was running, and
+     * nothing listened until Android started the service again.
+     */
+    MONITORING_INTERRUPTED,
 }
 
 /** Reasons for which a stream cannot be monitored at all, as opposed to a transient failure. */
@@ -45,6 +51,13 @@ public data class WatchdogConfig(
 public sealed interface WatchdogEvent {
     /** The user switched monitoring on. */
     public data object Start : WatchdogEvent
+
+    /**
+     * F41: Android started the service again after the app's process died while monitoring was
+     * running. Nothing listened since [outageSinceMs], the last moment the dead process was known
+     * to be alive. It counts as an outage that began then, after a stream that worked.
+     */
+    public data class Resume(val outageSinceMs: Long) : WatchdogEvent
 
     /** The user switched monitoring off. */
     public data object Stop : WatchdogEvent

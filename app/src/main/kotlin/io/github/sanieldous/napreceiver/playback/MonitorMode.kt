@@ -41,6 +41,17 @@ object MonitorMode {
     @Volatile
     var alarmSounding: Boolean = false
 
+    /** Title of the alarm that sounds, empty for the usual one (no connection to the camera). */
+    @Volatile
+    var alarmTitle: String = ""
+
+    /**
+     * F42: monitoring ended without anybody ending it, and nothing runs now. The home screen says
+     * so until the user has seen it or starts monitoring again.
+     */
+    @Volatile
+    var endedUnexpectedly: Boolean = false
+
     /** Start of the current outage on the clock of SystemClock.elapsedRealtime(). */
     @Volatile
     var outageSinceMs: Long = 0

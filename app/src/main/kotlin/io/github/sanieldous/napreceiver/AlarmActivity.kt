@@ -94,7 +94,8 @@ class AlarmActivity : ComponentActivity() {
                             )
                         }
                         Text(
-                            text = stringResource(R.string.alarm_title),
+                            // F41: an interruption of monitoring itself has a title of its own.
+                            text = MonitorMode.alarmTitle.ifEmpty { stringResource(R.string.alarm_title) },
                             style = MaterialTheme.typography.headlineLarge,
                             textAlign = TextAlign.Center,
                         )

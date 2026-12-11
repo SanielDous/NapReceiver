@@ -37,6 +37,7 @@ import io.github.sanieldous.napreceiver.discovery.StreamsResult
 import io.github.sanieldous.napreceiver.discovery.TemplateProbe
 import io.github.sanieldous.napreceiver.playback.ConnectionTester
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import kotlinx.coroutines.Dispatchers
@@ -233,6 +234,7 @@ fun AppScreen(
                 onStop = onStop,
                 onAcknowledge = { context.startService(MonitorService.acknowledgeIntent(context)) },
                 onDismissNotice = { MonitorMode.notice = "" },
+                onDismissEnded = { Interruption.seen(context) },
                 onOpenCamera = {
                     saveFailed = false
                     screen = Screen.CAMERA

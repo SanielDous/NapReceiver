@@ -12,6 +12,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.KeepaliveTim
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.ModeSwitchStarted
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.NetworkLost
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.PlayerError
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Resume
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Start
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Stop
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.StreamRejected
@@ -432,5 +433,87 @@ class WatchdogTest {
         assertEquals(WatchdogState.INTERRUPTED, h.state)
         h.silence(2)
         assertEquals(WatchdogState.ALARM, h.state)
+    }
+
+    // --- F41: resuming after the death of the process --------------------------------------------
+
+    @Test
+    fun `F41 a gap longer than detection and grace alarms at once on resume`() {
+        val h = Harness()
+        val since = h.nowMs - 36_000
+        val effects = h.send(Resume(since))
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertEquals(OutageCause.MONITORING_INTERRUPTED, h.watchdog.snapshot.cause)
+        assertEquals(listOf<WatchdogEffect>(StartAlarm(OutageCause.MONITORING_INTERRUPTED, since)), effects)
+    }
+
+    @Test
+    fun `F41 a short gap resumes without alarm when the stream comes back in time`() {
+        val h = Harness()
+        h.send(Resume(h.nowMs - 10_000))
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.send(AudioFormatDetected(continuous = true))
+        h.healthy(4)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `F41 the grace period counts from the last sign of life, not from the resume`() {
+        val h = Harness()
+        h.send(Resume(h.nowMs - 20_000))
+        // 5 s detection and 30 s grace after the last sign of life: 15 s more.
+        h.silence(14)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.silence(1)
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertEquals(StartAlarm(OutageCause.MONITORING_INTERRUPTED, h.nowMs - 35_000), h.effects.single())
+    }
+
+    @Test
+    fun `F41 a resumed run that cannot connect is an outage, not a failed start`() {
+        val h = Harness()
+        h.send(Resume(h.nowMs - 1_000))
+        h.send(StreamRejected(RejectReason.AUTHENTICATION_FAILED))
+        h.silence(40)
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertTrue(h.effects.none { it is ReportStartFailure })
+        // The interruption of monitoring itself stays the cause the user is told.
+        assertEquals(OutageCause.MONITORING_INTERRUPTED, h.watchdog.snapshot.cause)
+    }
+
+    @Test
+    fun `F41 the alarm of a resume keeps sounding when the stream is back, until acknowledged`() {
+        val h = Harness()
+        h.send(Resume(h.nowMs - 60_000))
+        h.effects.clear()
+        h.send(AudioFormatDetected(continuous = true))
+        h.healthy(10)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.watchdog.snapshot.alarmSounding)
+        // The gap was already told when monitoring resumed.
+        assertTrue(h.effects.isEmpty())
+        h.send(AlarmAcknowledged)
+        assertFalse(h.watchdog.snapshot.alarmSounding)
+        assertEquals(listOf<WatchdogEffect>(StopAlarmSound), h.effects)
+    }
+
+    @Test
+    fun `F41 resume is ignored while monitoring runs`() {
+        val h = Harness()
+        h.connectG711()
+        h.send(Resume(h.nowMs - 60_000))
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `F41 a stop after a resume ends the alarm`() {
+        val h = Harness()
+        h.send(Resume(h.nowMs - 60_000))
+        h.effects.clear()
+        h.send(Stop)
+        assertEquals(WatchdogState.OFF, h.state)
+        assertEquals(listOf<WatchdogEffect>(StopAlarmSound), h.effects)
     }
 }
