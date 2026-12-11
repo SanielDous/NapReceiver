@@ -171,6 +171,7 @@ fun AppScreen(
                         busy = busy,
                         saveFailed = saveFailed,
                         onTest = tester::test,
+                        onTestAudioOnly = tester::testAudioOnly,
                         onSave = { camera -> save(camera) { screen = Screen.HOME } },
                         onDelete = ::delete,
                         onBack = { screen = Screen.HOME },
@@ -188,10 +189,17 @@ fun AppScreen(
                     onStart = { url, backgroundUrl, user, password ->
                         // The debug screen edits the stored camera, like the camera screen does.
                         val previous = stored.camera
+                        val before = previous?.settings ?: CameraSettings(defaultName, url)
+                        val sameAddresses = previous != null &&
+                            before.mainUrl == url.trim() && before.backgroundUrl == backgroundUrl.trim()
                         val camera = Camera(
                             id = previous?.id ?: cameras.newId(),
-                            settings = (previous?.settings ?: CameraSettings(defaultName, url))
-                                .copy(mainUrl = url.trim(), backgroundUrl = backgroundUrl.trim()),
+                            settings = before.copy(
+                                mainUrl = url.trim(),
+                                backgroundUrl = backgroundUrl.trim(),
+                                // F10b: the passed test belongs to the addresses it was made with.
+                                audioOnlyInBackground = sameAddresses && before.audioOnlyInBackground,
+                            ),
                             credentials = Credentials(user, password),
                         )
                         // Start first: a failing keystore must not keep anyone from monitoring.

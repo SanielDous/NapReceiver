@@ -25,6 +25,7 @@ import java.net.PortUnreachableException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import kotlin.coroutines.resume
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -40,7 +41,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 class ConnectionTester(private val context: Context) {
 
     /** [url] carries the credentials. They never reach the result or the log. */
-    suspend fun test(url: String): ConnectionTestResult {
+    suspend fun test(url: String): ConnectionTestResult = run(url, audioOnly = false)
+
+    /**
+     * F10b: asks the camera for the audio track alone and passes only if sound really plays for a
+     * few seconds. Some cameras confirm such a request and then send nothing (F10a).
+     */
+    suspend fun testAudioOnly(url: String): ConnectionTestResult = run(url, audioOnly = true)
+
+    private suspend fun run(url: String, audioOnly: Boolean): ConnectionTestResult {
         check(Looper.myLooper() == Looper.getMainLooper()) { "the connection test runs on the main thread" }
         if (MonitorMode.state != WatchdogState.OFF) {
             return ConnectionTestResult.Failed(ConnectionFailure.MONITORING_RUNNING)
@@ -53,8 +62,13 @@ class ConnectionTester(private val context: Context) {
             .build()
         return try {
             player.volume = 0f
-            val result = withTimeoutOrNull(TIMEOUT_MS) {
-                suspendCancellableCoroutine<ConnectionTestResult> { continuation ->
+            if (audioOnly) {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                    .build()
+            }
+            val result = withTimeoutOrNull<ConnectionTestResult>(TIMEOUT_MS) {
+                val first = suspendCancellableCoroutine<ConnectionTestResult> { continuation ->
                     player.addListener(
                         object : Player.Listener {
                             // The tracks are known after the first answer of the camera. The test only
@@ -76,13 +90,29 @@ class ConnectionTester(private val context: Context) {
                     player.playWhenReady = true
                     player.prepare()
                 }
+                if (audioOnly && first is ConnectionTestResult.Reachable && first.hasAudio) {
+                    val selected = player.currentTracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+                    if (!selected) {
+                        // The stream names a sound track, but this phone cannot play its format.
+                        return@withTimeoutOrNull ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
+                    }
+                    // Ready is not enough here: the first buffer alone gets the player that far. The
+                    // sound has to keep coming for longer than that buffer lasts, counted from here.
+                    val startMs = player.currentPosition
+                    while (player.currentPosition - startMs < MIN_PLAYED_MS || player.playbackState != Player.STATE_READY) {
+                        player.playerError?.let { return@withTimeoutOrNull failure(it) }
+                        delay(POLL_MS)
+                    }
+                }
+                first
             } ?: if (player.currentTracks.groups.isEmpty()) {
                 ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER)
             } else {
                 // The camera described its stream but then sent nothing in time.
                 ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
             }
-            DiagnosticLog.add(LOG_TAG, "connection test: ${describe(result)}")
+            val kind = if (audioOnly) "audio only test" else "connection test"
+            DiagnosticLog.add(LOG_TAG, "$kind: ${describe(result)}")
             result
         } finally {
             player.release()
@@ -150,6 +180,8 @@ class ConnectionTester(private val context: Context) {
     private companion object {
         const val LOG_TAG = "ConnectionTest"
         const val TIMEOUT_MS = 15_000L
+        const val MIN_PLAYED_MS = 3_000L
+        const val POLL_MS = 100L
         const val MAX_DETAIL = 200
         const val SDK_LOCAL_NETWORK = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
