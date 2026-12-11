@@ -1,6 +1,10 @@
 package io.github.sanieldous.napreceiver.ui
 
+import android.app.Activity
+import android.content.Intent
+import android.media.RingtoneManager
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -24,11 +28,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -36,7 +42,10 @@ import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
+import io.github.sanieldous.napreceiver.core.settings.Theme
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Spec section 14: few basic settings, the rest under "Advanced" (S3). Each setting explains
@@ -106,6 +115,10 @@ fun SettingsScreen(
                 warning = R.string.setting_vibration_warning.takeIf { !settings.alarmVibration },
                 onChange = { onChange { current -> current.copy(alarmVibration = it) } },
             )
+            AlarmSoundSetting(
+                soundUri = settings.alarmSoundUri,
+                onChange = { uri -> onChange { current -> current.copy(alarmSoundUri = uri) } },
+            )
             SwitchSetting(
                 tag = "settings_alarm_maximum",
                 title = R.string.setting_alarm_maximum_title,
@@ -115,6 +128,14 @@ fun SettingsScreen(
                 onChange = { on ->
                     onChange { current -> current.copy(alarmVolume = if (on) AlarmVolume.ALWAYS_MAXIMUM else AlarmVolume.SYSTEM) }
                 },
+            )
+            SwitchSetting(
+                tag = "settings_theme_system",
+                title = R.string.setting_theme_title,
+                description = R.string.setting_theme_text,
+                checked = settings.theme == Theme.FOLLOW_SYSTEM,
+                default = default.theme == Theme.FOLLOW_SYSTEM,
+                onChange = { on -> onChange { current -> current.copy(theme = if (on) Theme.FOLLOW_SYSTEM else Theme.DARK) } },
             )
 
             val batterySpec = SettingsSpec.lowBatteryPercent
@@ -396,6 +417,59 @@ enum class FileNote(val failed: Boolean = false) {
     READ,
     READ_CAMERA,
     READ_CAMERA_WITHOUT_PASSWORD,
+}
+
+/**
+ * Section 14.2, "Alarmton": the sound of the alarm, chosen from the sounds of the phone with the
+ * picker of the system. Without a choice the alarm sound set on the phone is used.
+ */
+@Composable
+private fun AlarmSoundSetting(soundUri: String?, onChange: (String?) -> Unit) {
+    val context = LocalContext.current
+    val title by produceState<String?>(initialValue = null, soundUri) {
+        value = soundUri?.let { uri ->
+            withContext(Dispatchers.IO) {
+                runCatching { RingtoneManager.getRingtone(context, Uri.parse(uri))?.getTitle(context) }.getOrNull()
+            }
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val picked = result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+        // "Default" in the picker means: whatever is set on the phone, also after it changes.
+        if (picked != null) onChange(picked.takeIf { it != Settings.System.DEFAULT_ALARM_ALERT_URI }?.toString())
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.setting_alarm_sound_title), style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (soundUri == null) stringResource(R.string.setting_alarm_sound_default) else title ?: stringResource(R.string.setting_alarm_sound_own),
+            modifier = Modifier.testTag("settings_alarm_sound_value"),
+        )
+        Text(stringResource(R.string.setting_alarm_sound_text), style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, Settings.System.DEFAULT_ALARM_ALERT_URI)
+                        // S5: an alarm without a sound cannot be chosen.
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, soundUri?.let(Uri::parse) ?: Settings.System.DEFAULT_ALARM_ALERT_URI)
+                    // Not every phone has a picker for sounds.
+                    runCatching { picker.launch(intent) }
+                },
+                modifier = Modifier.testTag("settings_alarm_sound"),
+            ) {
+                Text(stringResource(R.string.action_choose_alarm_sound))
+            }
+            if (soundUri != null) {
+                TextButton(onClick = { onChange(null) }, modifier = Modifier.testTag("settings_alarm_sound_reset")) {
+                    Text(stringResource(R.string.action_reset))
+                }
+            }
+        }
+    }
 }
 
 @Composable

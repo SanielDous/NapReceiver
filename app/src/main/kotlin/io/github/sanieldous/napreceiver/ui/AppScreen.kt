@@ -20,6 +20,7 @@ import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsFile
+import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
@@ -167,7 +168,7 @@ fun AppScreen(
 
     BackHandler(enabled = screen != Screen.HOME) { screen = Screen.HOME }
 
-    NapTheme {
+    NapTheme(followSystem = settings?.theme == Theme.FOLLOW_SYSTEM) {
         pendingStart?.let { camera ->
             var problems by remember { mutableStateOf(startProblems()) }
             // The way out of a problem leads through Android; coming back, the list is current again.

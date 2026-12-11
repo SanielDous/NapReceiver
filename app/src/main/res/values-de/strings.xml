@@ -127,6 +127,13 @@
     <string name="setting_ramp_text">Der Alarm beginnt leise und erreicht nach der Zeit unten seine volle Lautstärke. Aus: sofort volle Lautstärke.</string>
     <string name="setting_ramp_seconds_title">Volle Lautstärke nach</string>
     <string name="setting_ramp_warning">Länger als der Standard: Der Alarm braucht länger bis zur vollen Lautstärke.</string>
+    <string name="setting_alarm_sound_title">Alarmton</string>
+    <string name="setting_alarm_sound_default">Der am Handy eingestellte Alarmton</string>
+    <string name="setting_alarm_sound_own">Ein hier gewählter Ton</string>
+    <string name="setting_alarm_sound_text">Wähle aus den Tönen des Handys. Lässt sich der gewählte Ton nicht abspielen, nutzt der Alarm den am Handy eingestellten Ton und vibriert.</string>
+    <string name="action_choose_alarm_sound">Ton wählen</string>
+    <string name="setting_theme_title">Helles Design, wenn das Handy hell ist</string>
+    <string name="setting_theme_text">Aus: Die App ist immer dunkel, das schont nachts die Augen. An: Sie folgt dem Design des Handys.</string>
     <string name="setting_repeat_title">Alarm kommt wieder nach</string>
     <string name="setting_repeat_text">Bleibt die Verbindung weg, nachdem du den Alarm bestätigt hast, ertönt er nach dieser Zeit erneut.</string>
     <string name="setting_repeat_warning">Länger als der Standard: Nach dem Bestätigen bleibt ein anhaltender Ausfall länger still.</string>
