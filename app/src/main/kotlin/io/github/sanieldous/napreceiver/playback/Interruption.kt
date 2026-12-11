@@ -18,14 +18,19 @@ import io.github.sanieldous.napreceiver.data.MonitoringMarker
  * F41 to F43: what the user is told when the app's process died while monitoring was running.
  * Either monitoring runs again and the notice says how long it was interrupted, or it could not be
  * resumed and the notice says that nothing is monitored, with a tap that starts it again the way
- * of the start button. The home screen says the same when the app is opened (F42).
+ * of the start button. The home screen says that monitoring is not running any more when the app
+ * is opened (F42).
  */
 object Interruption {
 
     /** The service uses 1 to 5, the notice after a restart of the phone 6. */
     const val NOTIFICATION_ID = 7
 
-    private const val CHANNEL = "interruption"
+    /** "Was interrupted and runs again": worth seeing, but the user may silence it. */
+    private const val CHANNEL_RESUMED = "resumed"
+
+    /** "Ended unexpectedly": nothing is monitored, so it is shown on top with sound. */
+    private const val CHANNEL_ENDED = "ended"
     private const val LOG_TAG = "Interruption"
     private const val SILENT_GROUP = "interruption_silent"
 
@@ -38,11 +43,11 @@ object Interruption {
         /** The process died again and again shortly after resuming (F41). */
         REPEATED,
 
-        /** Android did not let the service show itself as a service in front, or no camera was there. */
+        /** Android did not let the service go in front again, or no stored camera was there. */
         NOT_RESUMED,
     }
 
-    /** F41: monitoring runs again. Silent when the alarm sounds anyway. */
+    /** F41: monitoring runs again; said once the stream is back. Silent when the alarm sounds anyway. */
     fun notifyResumed(context: Context, gapMs: Long, afterError: Boolean, alarm: Boolean) {
         val gap = GapLength.of(gapMs)
         val text = context.getString(
@@ -51,10 +56,9 @@ object Interruption {
         ) + if (afterError) " " + context.getString(R.string.notice_after_error) else ""
         notify(
             context,
-            builder(context, context.getString(R.string.notice_resumed_title), text)
+            builder(context, CHANNEL_RESUMED, context.getString(R.string.notice_resumed_title), text)
                 .setContentIntent(openApp(context))
                 .setCategory(Notification.CATEGORY_STATUS)
-                .setOnlyAlertOnce(true)
                 .apply {
                     // The way of the support library to post without sound: a member of a group
                     // that only lets its summary alert, and there is no summary.
@@ -70,7 +74,7 @@ object Interruption {
         ) + if (afterError) " " + context.getString(R.string.notice_after_error) else ""
         notify(
             context,
-            builder(context, context.getString(R.string.notice_ended_title), text)
+            builder(context, CHANNEL_ENDED, context.getString(R.string.notice_ended_title), text)
                 .setContentIntent(
                     PendingIntent.getActivity(
                         context,
@@ -95,7 +99,7 @@ object Interruption {
             ResumePolicy.endedUnexpectedly(marker.record(), marker.bootCount(), SystemClock.elapsedRealtime())
         }.getOrDefault(false)
         if (ended) {
-            if (!MonitorMode.endedUnexpectedly) DiagnosticLog.add(LOG_TAG, "app opened: monitoring ended unexpectedly")
+            if (!MonitorMode.endedUnexpectedly) DiagnosticLog.add(LOG_TAG, "app opened: monitoring ended without a stop in the app")
             MonitorMode.endedUnexpectedly = true
         } else {
             marker.wasMonitoring = false
@@ -114,12 +118,16 @@ object Interruption {
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
 
-    private fun builder(context: Context, title: String, text: String): Notification.Builder {
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            // To be seen and heard at night, but no alarm: the alarm has its own channel and sound.
-            NotificationChannel(CHANNEL, context.getString(R.string.channel_interruption), NotificationManager.IMPORTANCE_HIGH),
+    private fun builder(context: Context, channel: String, title: String, text: String): Notification.Builder {
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        notifications.createNotificationChannel(
+            NotificationChannel(CHANNEL_RESUMED, context.getString(R.string.channel_resumed), NotificationManager.IMPORTANCE_DEFAULT),
         )
-        return Notification.Builder(context, CHANNEL)
+        notifications.createNotificationChannel(
+            // No alarm: the alarm has its own channel and sound, and the service sounds it on top.
+            NotificationChannel(CHANNEL_ENDED, context.getString(R.string.channel_ended), NotificationManager.IMPORTANCE_HIGH),
+        )
+        return Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setContentTitle(title)
             .setContentText(text)

@@ -17,8 +17,12 @@ public data class RunRecord(
     val bootCount: Int? = null,
     /** The last sign of life of the process that monitored. Zero: the record has no run data. */
     val heartbeatMs: Long = 0,
-    /** When the run was resumed after its process had died, the oldest first. */
-    val resumesMs: List<Long> = emptyList(),
+    /** When the process that monitored last started monitoring, by the user or by a resume. */
+    val startedMs: Long = 0,
+    /** Deaths in a row of runs that lived only briefly; see [ResumePolicy.QUICK_LIFE]. */
+    val deathsInRow: Int = 0,
+    /** Of these, the ones after a crash the app noted. */
+    val crashesInRow: Int = 0,
 )
 
 /** What a service that Android started again after the death of its process does (F41). */
@@ -33,27 +37,51 @@ public sealed interface ResumeDecision {
      */
     public data object OtherBoot : ResumeDecision
 
-    /** Monitoring resumes. Nothing listened from [outageSinceMs] on, [gapMs] long. */
-    public data class Resume(val outageSinceMs: Long, val gapMs: Long) : ResumeDecision
-
     /**
-     * The process died [deaths] times within [ResumePolicy.DEATH_WINDOW]: resuming again would
-     * likely only loop. Monitoring stays off, and the user is told.
+     * Monitoring resumes. Nothing listened from [outageSinceMs] on, [gapMs] long. The counts are
+     * those of the record after this death; the resumed run keeps them.
      */
-    public data class GiveUp(val outageSinceMs: Long, val gapMs: Long, val deaths: Int) : ResumeDecision
+    public data class Resume(
+        val outageSinceMs: Long,
+        val gapMs: Long,
+        val deathsInRow: Int,
+        val crashesInRow: Int,
+    ) : ResumeDecision
+
+    /** The run died too often in a row shortly after it started: resuming again would only loop. */
+    public data class GiveUp(
+        val outageSinceMs: Long,
+        val gapMs: Long,
+        val deathsInRow: Int,
+        val crashesInRow: Int,
+    ) : ResumeDecision
 }
 
 /** F41: decides what happens after the death of the process, from what the run left behind. */
 public object ResumePolicy {
 
-    /** How many deaths within [DEATH_WINDOW] end the resuming. */
-    public const val MAX_DEATHS: Int = 3
+    /**
+     * A run that died before it had lived this long counts towards a loop, however long Android
+     * waited before it started the service again: after repeated crashes that wait grows to half an
+     * hour and more, so the time between deaths says nothing.
+     */
+    public val QUICK_LIFE: Duration = 3.minutes
 
-    /** The time within which [MAX_DEATHS] deaths count as a loop. */
-    public val DEATH_WINDOW: Duration = 10.minutes
+    /** Crashes in a row, each soon after its start, after which the service stops resuming. */
+    public const val MAX_CRASHES_IN_ROW: Int = 3
 
-    /** How often the running service writes its sign of life. */
-    public val HEARTBEAT_INTERVAL: Duration = 15.seconds
+    /**
+     * Deaths in a row of any kind after which the service stops resuming. Without a crash Android
+     * ended the process, for example for memory; it waits longer each time by itself, and a
+     * resumed run may well work, so these count less.
+     */
+    public const val MAX_DEATHS_IN_ROW: Int = 6
+
+    /** How often the running service writes its sign of life, measured by time. */
+    public val HEARTBEAT_INTERVAL: Duration = 5.seconds
+
+    /** How late a sign of life may come: the service looks once per tick of one second. */
+    public val HEARTBEAT_SLACK: Duration = 1.seconds
 
     /**
      * Whether a record with run data was written since the phone last started. A start of the
@@ -68,33 +96,38 @@ public object ResumePolicy {
     }
 
     /**
-     * Whether the app finds monitoring ended without anybody ending it, with nothing running now:
-     * the process died within this start of the phone and was not started again (F42).
+     * Whether the app finds monitoring ended without anybody ending it in the app, with nothing
+     * running now: the process ended within this start of the phone and was not started again (F42).
      */
     public fun endedUnexpectedly(record: RunRecord, currentBootCount: Int?, nowMs: Long): Boolean =
         record.running && sameBoot(record, currentBootCount, nowMs)
 
     /**
-     * What a service started again by Android does. [crashAtMs] is the time of the last crash the
-     * app noted, if any; it tells the moment of death more exactly than the sign of life, but only
-     * if it lies between the last sign of life and now.
+     * What a service started again by Android does. [crashAtMs] is the time of a crash the app
+     * noted, if any; it counts only if it lies between the last sign of life and now.
+     *
+     * Without a crash the moment of death is only known to lie between the last sign of life and
+     * the next one that did not come. The gap is taken from the latest possible moment, so that
+     * no alarm comes for a gap that cannot have been longer than the time to the alarm; at worst
+     * the gap is said up to [HEARTBEAT_INTERVAL] plus [HEARTBEAT_SLACK] too short.
      */
     public fun decide(record: RunRecord, currentBootCount: Int?, nowMs: Long, crashAtMs: Long? = null): ResumeDecision {
         if (!record.running) return ResumeDecision.NotRunning
         if (!sameBoot(record, currentBootCount, nowMs)) return ResumeDecision.OtherBoot
-        val since = crashAtMs?.takeIf { it in record.heartbeatMs..nowMs } ?: record.heartbeatMs
+        val crashed = crashAtMs != null && crashAtMs in record.heartbeatMs..nowMs
+        val latestDeath = record.heartbeatMs + (HEARTBEAT_INTERVAL + HEARTBEAT_SLACK).inWholeMilliseconds
+        val since = if (crashed) checkNotNull(crashAtMs) else minOf(latestDeath, nowMs)
         val gap = nowMs - since
-        val deaths = recentResumes(record, nowMs).size + 1
-        return if (deaths >= MAX_DEATHS) {
-            ResumeDecision.GiveUp(since, gap, deaths)
+        val quick = record.heartbeatMs - record.startedMs < QUICK_LIFE.inWholeMilliseconds
+        val crash = if (crashed) 1 else 0
+        val deaths = if (quick) record.deathsInRow + 1 else 1
+        val crashes = if (quick) record.crashesInRow + crash else crash
+        return if (crashes >= MAX_CRASHES_IN_ROW || deaths >= MAX_DEATHS_IN_ROW) {
+            ResumeDecision.GiveUp(since, gap, deaths, crashes)
         } else {
-            ResumeDecision.Resume(since, gap)
+            ResumeDecision.Resume(since, gap, deaths, crashes)
         }
     }
-
-    /** The resumes of the record that still count for a loop at [nowMs]. */
-    public fun recentResumes(record: RunRecord, nowMs: Long): List<Long> =
-        record.resumesMs.filter { it <= nowMs && nowMs - it < DEATH_WINDOW.inWholeMilliseconds }
 }
 
 /** F41: the length of a gap as the user is told it, "about 40 seconds" or "about 3 minutes". */

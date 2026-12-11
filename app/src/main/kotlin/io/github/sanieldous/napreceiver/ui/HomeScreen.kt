@@ -95,7 +95,8 @@ fun HomeScreen(
             Text(
                 text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off),
                 style = MaterialTheme.typography.titleMedium,
-                color = if (ui.alarm || ui.state == WatchdogState.INTERRUPTED) {
+                // F41: a resume before any alarm is said calmly.
+                color = if (ui.alarm || ui.alarmSounding || (ui.state == WatchdogState.INTERRUPTED && !ui.resuming)) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurface
@@ -132,7 +133,7 @@ fun HomeScreen(
                 )
             }
 
-            // F42: the app's process died while monitoring ran, and it was not resumed.
+            // F42: monitoring ended without a stop in the app (process died, force stop) and was not resumed.
             if (!ui.running && ui.endedUnexpectedly) {
                 Text(
                     text = stringResource(R.string.home_ended_hint),

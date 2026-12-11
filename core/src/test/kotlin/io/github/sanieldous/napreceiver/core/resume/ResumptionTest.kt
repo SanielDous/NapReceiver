@@ -8,7 +8,12 @@ import kotlin.test.assertTrue
 class ResumptionTest {
 
     private val minute = 60_000L
-    private val run = RunRecord(running = true, bootCount = 7, heartbeatMs = 1_000_000)
+
+    /** One heartbeat interval plus the slack of one tick: how late the death may have been. */
+    private val late = 6_000L
+
+    /** A run started an hour before its last sign of life, so it lived long. */
+    private val run = RunRecord(running = true, bootCount = 7, heartbeatMs = 1_000_000, startedMs = 1_000_000 - 60 * minute)
 
     @Test
     fun `nothing resumes when monitoring was not running`() {
@@ -16,19 +21,25 @@ class ResumptionTest {
     }
 
     @Test
-    fun `a death in this start of the phone resumes, with the gap since the last sign of life`() {
-        assertEquals(ResumeDecision.Resume(1_000_000, 40_000), ResumePolicy.decide(run, 7, 1_040_000))
+    fun `a death in this start of the phone resumes, with the gap since the latest possible moment of death`() {
+        assertEquals(ResumeDecision.Resume(1_000_000 + late, 40_000 - late, 1, 0), ResumePolicy.decide(run, 7, 1_040_000))
+    }
+
+    @Test
+    fun `a gap shorter than the heartbeat interval counts as none`() {
+        assertEquals(ResumeDecision.Resume(1_003_000, 0, 1, 0), ResumePolicy.decide(run, 7, 1_003_000))
     }
 
     @Test
     fun `a noted crash after the last sign of life tells the moment of death`() {
-        assertEquals(ResumeDecision.Resume(1_009_000, 31_000), ResumePolicy.decide(run, 7, 1_040_000, crashAtMs = 1_009_000))
+        assertEquals(ResumeDecision.Resume(1_002_000, 38_000, 1, 1), ResumePolicy.decide(run, 7, 1_040_000, crashAtMs = 1_002_000))
     }
 
     @Test
     fun `a noted crash from before the run or from the future is not believed`() {
-        assertEquals(ResumeDecision.Resume(1_000_000, 40_000), ResumePolicy.decide(run, 7, 1_040_000, crashAtMs = 999_000))
-        assertEquals(ResumeDecision.Resume(1_000_000, 40_000), ResumePolicy.decide(run, 7, 1_040_000, crashAtMs = 1_050_000))
+        val expected = ResumeDecision.Resume(1_000_000 + late, 40_000 - late, 1, 0)
+        assertEquals(expected, ResumePolicy.decide(run, 7, 1_040_000, crashAtMs = 999_000))
+        assertEquals(expected, ResumePolicy.decide(run, 7, 1_040_000, crashAtMs = 1_050_000))
     }
 
     @Test
@@ -61,23 +72,58 @@ class ResumptionTest {
         assertFalse(ResumePolicy.endedUnexpectedly(run.copy(running = false), 7, 1_100_000))
     }
 
-    @Test
-    fun `the third death within the window gives up`() {
-        val now = 1_000_000L + 5 * minute
-        val once = run.copy(resumesMs = listOf(now - 4 * minute))
-        assertEquals(ResumeDecision.Resume(1_000_000, 5 * minute), ResumePolicy.decide(once, 7, now))
-        val twice = once.copy(resumesMs = listOf(now - 4 * minute, now - 1 * minute))
-        assertEquals(ResumeDecision.GiveUp(1_000_000, 5 * minute, 3), ResumePolicy.decide(twice, 7, now))
+    /** Follows a run through deaths: each resumed run lives [lived] ms, Android waits [wait] ms. */
+    private fun deaths(count: Int, lived: Long, wait: Long, crash: Boolean): List<ResumeDecision> {
+        var record = run.copy(startedMs = 0, heartbeatMs = lived)
+        val decisions = mutableListOf<ResumeDecision>()
+        repeat(count) {
+            val now = record.heartbeatMs + wait
+            val decision = ResumePolicy.decide(record, 7, now, crashAtMs = if (crash) record.heartbeatMs + 1 else null)
+            decisions += decision
+            if (decision is ResumeDecision.Resume) {
+                record = record.copy(
+                    startedMs = now,
+                    heartbeatMs = now + lived,
+                    deathsInRow = decision.deathsInRow,
+                    crashesInRow = decision.crashesInRow,
+                )
+            }
+        }
+        return decisions
     }
 
     @Test
-    fun `deaths that lie further back than the window do not count`() {
-        val now = 100 * minute
-        val old = run.copy(heartbeatMs = now - minute, resumesMs = listOf(now - 30 * minute, now - 11 * minute))
-        assertEquals(ResumeDecision.Resume(now - minute, minute), ResumePolicy.decide(old, 7, now))
-        assertEquals(emptyList(), ResumePolicy.recentResumes(old, now))
-        val edge = old.copy(resumesMs = listOf(now - ResumePolicy.DEATH_WINDOW.inWholeMilliseconds, now - minute))
-        assertEquals(listOf(now - minute), ResumePolicy.recentResumes(edge, now))
+    fun `the third crash in a row soon after each start gives up, however long Android waited in between`() {
+        // After two crashes within two minutes Android waits half an hour and more.
+        val decisions = deaths(3, lived = 20_000, wait = 30 * minute, crash = true)
+        assertTrue(decisions[0] is ResumeDecision.Resume)
+        assertTrue(decisions[1] is ResumeDecision.Resume)
+        assertEquals(ResumeDecision.GiveUp(decisions[2].let { (it as ResumeDecision.GiveUp).outageSinceMs }, 30 * minute - 1, 3, 3), decisions[2])
+    }
+
+    @Test
+    fun `quick deaths without a crash give up only after six`() {
+        val decisions = deaths(6, lived = 20_000, wait = 4_000, crash = false)
+        assertTrue(decisions.take(5).all { it is ResumeDecision.Resume })
+        assertTrue(decisions[5] is ResumeDecision.GiveUp)
+        assertEquals(6, (decisions[5] as ResumeDecision.GiveUp).deathsInRow)
+        assertEquals(0, (decisions[5] as ResumeDecision.GiveUp).crashesInRow)
+    }
+
+    @Test
+    fun `a resumed run that lived long starts the count again`() {
+        val crashes = deaths(10, lived = 10 * minute, wait = 30 * minute, crash = true)
+        assertTrue(crashes.all { it is ResumeDecision.Resume })
+        assertTrue(crashes.all { (it as ResumeDecision.Resume).crashesInRow == 1 && it.deathsInRow == 1 })
+    }
+
+    @Test
+    fun `a run that lived long between quick crashes breaks the row`() {
+        val record = run.copy(startedMs = 1_000_000 - 20_000, deathsInRow = 2, crashesInRow = 2)
+        val quick = ResumePolicy.decide(record, 7, 1_010_000, crashAtMs = 1_000_500)
+        assertTrue(quick is ResumeDecision.GiveUp)
+        val long = ResumePolicy.decide(record.copy(startedMs = 1_000_000 - 4 * minute), 7, 1_010_000, crashAtMs = 1_000_500)
+        assertEquals(ResumeDecision.Resume(1_000_500, 9_500, 1, 1), long)
     }
 
     @Test

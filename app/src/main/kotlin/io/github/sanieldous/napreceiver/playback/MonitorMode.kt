@@ -46,6 +46,17 @@ object MonitorMode {
     var alarmTitle: String = ""
 
     /**
+     * F41: the alarm is about an interruption of monitoring, not about an outage going on now: the
+     * alarm screen neither counts the time nor promises another attempt.
+     */
+    @Volatile
+    var alarmOfInterruption: Boolean = false
+
+    /** F41: monitoring is being resumed after an interruption and no alarm is due yet. */
+    @Volatile
+    var resuming: Boolean = false
+
+    /**
      * F42: monitoring ended without anybody ending it, and nothing runs now. The home screen says
      * so until the user has seen it or starts monitoring again.
      */

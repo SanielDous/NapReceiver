@@ -61,9 +61,10 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
 
     /**
      * F41: the time without monitoring counts like an outage that was detected the usual
-     * detection time after the last sign of life. If that outage is already longer than the
-     * grace period, the alarm starts at once; otherwise it comes when the grace period ends, unless
-     * the stream is back by then.
+     * detection time after the moment of death. If that outage is already longer than the grace
+     * period, the alarm of the interruption starts at once and needs acknowledging
+     * ([WatchdogSnapshot.resumeAlarm]); otherwise an ordinary alarm comes when the grace period
+     * ends, unless the stream is back by then.
      */
     private fun resume(outageSinceMs: Long, nowMs: Long, effects: MutableList<WatchdogEffect>) {
         start(nowMs)
@@ -77,7 +78,18 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         )
         if (nowMs - interruptedSinceMs >= graceMs) {
             transition(WatchdogState.ALARM, nowMs)
+            snapshot = snapshot.copy(resumeAlarm = true)
             startAlarm(effects)
+        }
+    }
+
+    /**
+     * F41: the interruption of monitoring is a cause for the time it lasted. Once the alarm of a
+     * later outage is due or the user has acknowledged, what is said is what happens now.
+     */
+    private fun presentCause() {
+        if (snapshot.cause == OutageCause.MONITORING_INTERRUPTED) {
+            snapshot = snapshot.copy(cause = OutageCause.CONNECT_TIMEOUT)
         }
     }
 
@@ -126,6 +138,8 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     effects += WatchdogEffect.StopAlarmSound
                     snapshot = snapshot.copy(alarmSounding = false)
                 }
+                snapshot = snapshot.copy(resumeAlarm = false)
+                presentCause()
                 acknowledgedAtMs = nowMs
             }
             WatchdogEvent.Tick -> tick(nowMs, effects)
@@ -147,6 +161,8 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 if (nowMs - interruptedSinceMs >= graceMs && !isRecovering(nowMs)) {
                     if (everConnected) {
                         transition(WatchdogState.ALARM, nowMs)
+                        // F41: the gap alone was too short for the alarm; this one is about now.
+                        presentCause()
                         startAlarm(effects)
                     } else {
                         effects += WatchdogEffect.ReportStartFailure(checkNotNull(snapshot.cause))
@@ -184,14 +200,16 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         recoverySinceMs = null
         everConnected = true
         if (previous.state == WatchdogState.ALARM) {
-            // F41: a stream that is back does not undo the time nobody listened. That alarm sounds
-            // until it is acknowledged, and the service has already said how long the gap was.
-            val resumed = previous.cause == OutageCause.MONITORING_INTERRUPTED
-            if (previous.alarmSounding && config.silenceAlarmOnReconnect && !resumed) {
+            // F41: a stream that is back does not undo the time nobody listened. The alarm of the
+            // interruption sounds until it is acknowledged, also through later outages, and the
+            // service tells the gap itself when the stream is back.
+            if (previous.alarmSounding && config.silenceAlarmOnReconnect && !previous.resumeAlarm) {
                 effects += WatchdogEffect.StopAlarmSound
                 snapshot = snapshot.copy(alarmSounding = false)
             }
-            if (!resumed) effects += WatchdogEffect.ShowOutageNotice(backSinceMs - checkNotNull(previous.outageSinceMs))
+            if (previous.cause != OutageCause.MONITORING_INTERRUPTED) {
+                effects += WatchdogEffect.ShowOutageNotice(backSinceMs - checkNotNull(previous.outageSinceMs))
+            }
         }
         // A fresh connection gets a full detection window for audio, whatever arrived first.
         lastAudioAtMs = nowMs
@@ -230,11 +248,14 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     lastTransitionAtMs = nowMs,
                 )
             }
-            WatchdogState.INTERRUPTED, WatchdogState.ALARM ->
-                // Keep the clock running; only replace a generic cause by a more telling one.
-                if (cause.isSpecific && snapshot.cause?.isSpecific != true) {
+            WatchdogState.INTERRUPTED, WatchdogState.ALARM -> {
+                // Keep the clock running; only replace a generic cause by a more telling one. The
+                // interruption of monitoring (F41) gives way to any cause of now.
+                val current = snapshot.cause
+                if (current == OutageCause.MONITORING_INTERRUPTED || (cause.isSpecific && current?.isSpecific != true)) {
                     snapshot = snapshot.copy(cause = cause)
                 }
+            }
             WatchdogState.OFF -> Unit
         }
     }
@@ -248,8 +269,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             OutageCause.NETWORK_LOST,
             OutageCause.AUTHENTICATION_FAILED,
             OutageCause.NO_AUDIO_TRACK,
-            OutageCause.LOCAL_NETWORK_PERMISSION_MISSING,
-            OutageCause.MONITORING_INTERRUPTED -> true
+            OutageCause.LOCAL_NETWORK_PERMISSION_MISSING -> true
             else -> false
         }
 }

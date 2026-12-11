@@ -531,17 +531,19 @@ class MonitorService : MediaSessionService() {
     }
 
     private val marker by lazy { MonitoringMarker(this) }
-    private var heartbeatTicks = 0
+    private var lastHeartbeatMs = 0L
 
     /**
-     * F41: the sign of life that tells, after the death of the process, since when nothing
-     * listened. Every 15 seconds one small file: cheap next to the stream, which keeps the phone
-     * awake anyway, and exact enough for a gap that is told in seconds or minutes.
+     * F41, N7: the sign of life that tells, after the death of the process, since when nothing
+     * listened. Every 5 seconds by the clock, so that a late tick cannot stretch it; see
+     * [MonitoringMarker.heartbeat] for what a write costs.
      */
     private fun writeHeartbeat() {
-        if (!monitoring || ++heartbeatTicks < ResumePolicy.HEARTBEAT_INTERVAL.inWholeSeconds) return
-        heartbeatTicks = 0
-        marker.heartbeat(clock())
+        if (!monitoring) return
+        val now = clock()
+        if (now - lastHeartbeatMs < ResumePolicy.HEARTBEAT_INTERVAL.inWholeMilliseconds) return
+        lastHeartbeatMs = now
+        marker.heartbeat(now)
     }
 
     private var silenceHint = SilenceHint(after = null)
@@ -853,7 +855,7 @@ class MonitorService : MediaSessionService() {
         val before = watchdog.snapshot
         val effects = watchdog.handle(event, clock())
         val after = watchdog.snapshot
-        if (after.state != before.state || after.cause != before.cause) {
+        if (after.state != before.state || after.cause != before.cause || after.resumeAlarm != before.resumeAlarm) {
             DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause $it" } ?: ""))
             if (after.state == WatchdogState.CONNECTED) {
                 attempt = 0
@@ -862,6 +864,13 @@ class MonitorService : MediaSessionService() {
             publishState(after)
         }
         effects.forEach(::execute)
+        // F41: "runs again" is said once it is true, at the first connection after the resume.
+        if (after.state == WatchdogState.CONNECTED) {
+            pendingResumeNotice?.let { gapMs ->
+                pendingResumeNotice = null
+                Interruption.notifyResumed(this, gapMs, resumedAfterError, alarm = watchdog.snapshot.alarmSounding)
+            }
+        }
         // After the effects: the notice of the move must not be replaced by "connection is back".
         confirmMove()
     }
@@ -871,6 +880,8 @@ class MonitorService : MediaSessionService() {
         when (effect) {
             is WatchdogEffect.StartAlarm -> {
                 alarmsTotal++
+                // F41: the alarm of an interruption that was longer than the time to the alarm.
+                val interruption = watchdog.snapshot.resumeAlarm
                 val sound = alarmPlayer.start(
                     vibrate = settings.alarmVibration,
                     rampSeconds = settings.alarmRampSeconds,
@@ -878,7 +889,8 @@ class MonitorService : MediaSessionService() {
                     soundUri = settings.alarmSoundUri,
                 )
                 MonitorMode.outageSinceMs = effect.outageSinceMs
-                MonitorMode.alarmTitle = alarmTitle(effect.cause)
+                MonitorMode.alarmTitle = getString(if (interruption) R.string.alarm_title_interrupted else R.string.alarm_title)
+                MonitorMode.alarmOfInterruption = interruption
                 MonitorMode.alarmSounding = true
                 showAcknowledgeButton(true)
                 DiagnosticLog.add(
@@ -886,11 +898,20 @@ class MonitorService : MediaSessionService() {
                     "alarm, cause ${effect.cause}, sound available=$sound, " +
                         "full screen allowed=${fullScreenAllowed(notifications)}",
                 )
-                notifications.notify(NOTIFICATION_ALARM, buildAlarmNotification(effect))
+                notifications.notify(
+                    NOTIFICATION_ALARM,
+                    buildAlarmNotification(
+                        MonitorMode.alarmTitle,
+                        if (interruption) getString(R.string.resume_alarm_cause) else causeText(effect.cause),
+                        // The time of an interruption lies in the past; nothing to count on.
+                        outageSinceMs = if (interruption) null else effect.outageSinceMs,
+                    ),
+                )
             }
             WatchdogEffect.StopAlarmSound -> {
                 DiagnosticLog.add(LOG_WATCHDOG, "alarm sound stopped")
                 MonitorMode.alarmSounding = false
+                MonitorMode.alarmOfInterruption = false
                 showAcknowledgeButton(false)
                 alarmPlayer.stop()
                 // A noise vibrates again from now on, and the app and the card say so again.
@@ -900,7 +921,8 @@ class MonitorService : MediaSessionService() {
                 val seconds = (effect.outageDurationMs / 1000).toInt()
                 DiagnosticLog.add(LOG_WATCHDOG, "connection back after $seconds s")
                 MonitorMode.notice = getString(R.string.notice_back_text, seconds)
-                notifications.notify(
+                // F41: an alarm that goes on keeps its notification with the button to acknowledge.
+                if (!watchdog.snapshot.alarmSounding) notifications.notify(
                     NOTIFICATION_ALARM,
                     buildNoticeNotification(
                         getString(R.string.notice_back_title),
@@ -927,10 +949,17 @@ class MonitorService : MediaSessionService() {
 
     private fun publishState(snapshot: WatchdogSnapshot) {
         val text = stateText(snapshot)
+        // F41: while the alarm of an interruption sounds, every surface keeps its reason.
+        val interruption = snapshot.resumeAlarm && snapshot.alarmSounding
         MonitorMode.watchdogText = text
         MonitorMode.state = snapshot.state
-        MonitorMode.alarm = snapshot.state == WatchdogState.ALARM
-        MonitorMode.causeText = snapshot.cause?.let(::causeText).orEmpty()
+        MonitorMode.alarm = snapshot.state == WatchdogState.ALARM || interruption
+        MonitorMode.resuming = snapshot.state == WatchdogState.INTERRUPTED && snapshot.cause == OutageCause.MONITORING_INTERRUPTED
+        MonitorMode.causeText = if (interruption) {
+            getString(R.string.resume_alarm_cause)
+        } else {
+            snapshot.cause?.let(::causeText).orEmpty()
+        }
         // A hint that is still set belongs to the state before this one.
         if (snapshot.state != WatchdogState.CONNECTED) MonitorMode.silenceText = ""
         showState(snapshot, text)
@@ -944,7 +973,8 @@ class MonitorService : MediaSessionService() {
         val title = when (snapshot.state) {
             WatchdogState.OFF -> getString(R.string.app_name)
             WatchdogState.CONNECTING -> getString(R.string.watchdog_connecting)
-            WatchdogState.CONNECTED -> getString(R.string.watchdog_connected)
+            WatchdogState.CONNECTED ->
+                getString(if (snapshot.resumeAlarm && snapshot.alarmSounding) R.string.card_alarm else R.string.watchdog_connected)
             WatchdogState.INTERRUPTED -> getString(R.string.card_interrupted)
             WatchdogState.ALARM -> getString(R.string.card_alarm)
         }
@@ -986,11 +1016,23 @@ class MonitorService : MediaSessionService() {
         WatchdogState.OFF -> ""
         WatchdogState.CONNECTING -> getString(R.string.watchdog_connecting)
         // Says that sound arrives from the camera, not that it is heard (issue #82).
-        WatchdogState.CONNECTED -> getString(R.string.watchdog_connected)
-        WatchdogState.INTERRUPTED ->
+        WatchdogState.CONNECTED -> getString(
+            if (snapshot.resumeAlarm && snapshot.alarmSounding) R.string.watchdog_connected_resume_alarm else R.string.watchdog_connected,
+        )
+        // F41: before any alarm a resume is said calmly.
+        WatchdogState.INTERRUPTED -> if (snapshot.cause == OutageCause.MONITORING_INTERRUPTED) {
+            getString(R.string.watchdog_resuming)
+        } else {
             getString(R.string.watchdog_interrupted, causeText(snapshot.cause ?: OutageCause.NO_DATA))
-        WatchdogState.ALARM ->
-            getString(R.string.watchdog_alarm, causeText(snapshot.cause ?: OutageCause.NO_DATA))
+        }
+        WatchdogState.ALARM -> getString(
+            R.string.watchdog_alarm,
+            if (snapshot.resumeAlarm && snapshot.alarmSounding) {
+                getString(R.string.resume_alarm_cause)
+            } else {
+                causeText(snapshot.cause ?: OutageCause.NO_DATA)
+            },
+        )
     }
 
     private fun causeText(cause: OutageCause): String = getString(
@@ -1007,10 +1049,6 @@ class MonitorService : MediaSessionService() {
             OutageCause.MONITORING_INTERRUPTED -> R.string.cause_monitoring_interrupted
         },
     )
-
-    /** F41: an interruption of monitoring itself is no lost connection to the camera. */
-    private fun alarmTitle(cause: OutageCause): String =
-        getString(if (cause == OutageCause.MONITORING_INTERRUPTED) R.string.alarm_title_interrupted else R.string.alarm_title)
 
     /** F16: waits 1, 2, 4, 8 seconds and then the longest wait of the settings, without end. */
     private fun scheduleReconnect() {
@@ -1261,34 +1299,48 @@ class MonitorService : MediaSessionService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        // F41: Android starts a sticky service again after its process died, without an intent.
-        // Tests cannot let the process die under them; they send what stands for that restart.
-        if (intent == null || (intent.action == ACTION_RESTARTED_FOR_TESTS && debuggable())) resumeAfterDeath()
-        when (intent?.action) {
-            ACTION_START -> intent.getStringExtra(EXTRA_URL)?.let { url ->
-                startMonitoring(
-                    url,
-                    intent.getStringExtra(EXTRA_BACKGROUND_URL).orEmpty(),
-                    intent.getBooleanExtra(EXTRA_AUDIO_ONLY, false),
-                    intent.getStringExtra(EXTRA_CAMERA_ID).orEmpty(),
-                    intent.getStringExtra(EXTRA_DEVICE_ID).orEmpty(),
-                )
+        val action = intent?.action
+        // F41: Android starts a sticky service again after its process died without an intent, or
+        // hands over once more a command that was not finished when the process died
+        // (START_FLAG_RETRY). A command of the app that finds monitoring off goes to the marker;
+        // the old command itself is not carried out. Tests cannot let the process die under them;
+        // they send what stands for the restart.
+        val restarted = !monitoring && endedAlarm == null &&
+            (action == null || action == ACTION_ACKNOWLEDGE || action == ACTION_MUTE ||
+                (action == ACTION_RESTARTED_FOR_TESTS && debuggable()))
+        if (restarted) {
+            resumeAfterDeath()
+        } else {
+            when (action) {
+                ACTION_START -> intent.getStringExtra(EXTRA_URL)?.let { url ->
+                    startMonitoring(
+                        url,
+                        intent.getStringExtra(EXTRA_BACKGROUND_URL).orEmpty(),
+                        intent.getBooleanExtra(EXTRA_AUDIO_ONLY, false),
+                        intent.getStringExtra(EXTRA_CAMERA_ID).orEmpty(),
+                        intent.getStringExtra(EXTRA_DEVICE_ID).orEmpty(),
+                    )
+                }
+                ACTION_STOP -> stopMonitoring()
+                ACTION_ACKNOWLEDGE -> acknowledgeAlarm()
+                ACTION_MUTE -> toggleMute()
             }
-            ACTION_STOP -> stopMonitoring()
-            ACTION_ACKNOWLEDGE -> acknowledgeAlarm()
-            ACTION_MUTE -> toggleMute()
         }
         // F41: while monitoring runs, Android is asked to start the service again if the process
-        // dies. Otherwise, as before, nothing is restarted.
-        return if (monitoring) START_STICKY else START_NOT_STICKY
+        // dies. Android keeps the value of the last command, so every command while monitoring
+        // runs answers the same. Otherwise, as before, nothing is restarted.
+        val result = if (monitoring) START_STICKY else START_NOT_STICKY
+        if (debuggable()) startResultForTests = result
+        return result
     }
 
     /**
      * F41: the process died while monitoring was running, and Android started the service again.
-     * Monitoring of the same camera resumes, with the settings as stored; the gap is told, and if
-     * it was longer than the time after which an outage alarms, the alarm sounds at once. A start
-     * by the user or a run of another start of the phone is left alone, and after several deaths
-     * in a row monitoring stays off and the user is told.
+     * Monitoring of the same camera resumes, with the settings as stored; the gap is told once the
+     * stream is back, and if it was longer than the time after which an outage alarms, the alarm
+     * sounds at once. A start by the user or a run of another start of the phone is left alone.
+     * After too many deaths in a row, or without a camera to resume, monitoring stays off and the
+     * alarm says so.
      */
     private fun resumeAfterDeath() {
         // A start of the user came first: nothing to resume.
@@ -1310,9 +1362,12 @@ class MonitorService : MediaSessionService() {
             // Nothing that was running belongs here: the restart has no job.
             ResumeDecision.NotRunning, ResumeDecision.OtherBoot -> stopSelf()
             is ResumeDecision.GiveUp -> {
-                DiagnosticLog.add(LOG_TAG, "process ended ${decision.deaths} times in a row, monitoring stays off")
-                Interruption.notifyEnded(this, Interruption.Ended.REPEATED, afterError)
-                stopSelf()
+                DiagnosticLog.add(
+                    LOG_TAG,
+                    "process ended ${decision.deathsInRow} times in a row soon after a start " +
+                        "(${decision.crashesInRow} after a crash), monitoring stays off",
+                )
+                soundEndedAlarm(Interruption.Ended.REPEATED, afterError)
             }
             is ResumeDecision.Resume -> resume(decision, afterError)
         }
@@ -1326,26 +1381,16 @@ class MonitorService : MediaSessionService() {
         }
         if (camera == null || camera.problems().isNotEmpty()) {
             DiagnosticLog.add(LOG_TAG, "no stored camera to resume")
-            Interruption.notifyEnded(this, Interruption.Ended.NOT_RESUMED, afterError)
-            stopSelf()
+            soundEndedAlarm(Interruption.Ended.NOT_RESUMED, afterError)
             return
         }
-        // Android lets a sticky service that was in front go in front again; if it does not on
-        // some phone, the user is told instead of a service that plays without being seen.
-        val inFront = runCatching {
-            startForeground(
-                NOTIFICATION_ID,
-                buildNotification(getString(R.string.watchdog_connecting)),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-            )
-        }
-        if (inFront.isFailure) {
-            DiagnosticLog.add(LOG_TAG, "not allowed to resume in front: ${inFront.exceptionOrNull()?.javaClass?.simpleName}")
+        if (!goInFront(NOTIFICATION_ID, buildNotification(getString(R.string.watchdog_resuming)))) {
             Interruption.notifyEnded(this, Interruption.Ended.NOT_RESUMED, afterError)
             stopSelf()
             return
         }
         DiagnosticLog.add(LOG_TAG, "resuming monitoring after ${decision.gapMs / 1000} s without it")
+        resumedAfterError = afterError
         startMonitoring(
             camera.mainStreamUrl,
             camera.backgroundStreamUrl,
@@ -1354,9 +1399,85 @@ class MonitorService : MediaSessionService() {
             camera.settings.deviceId.orEmpty(),
             resume = decision,
         )
-        if (monitoring) {
-            Interruption.notifyResumed(this, decision.gapMs, afterError, alarm = MonitorMode.alarmSounding)
+    }
+
+    /**
+     * Android lets a sticky service that was in front go in front again after its restart. If it
+     * does not on some phone, the caller tells the user instead of running without being seen.
+     */
+    private fun goInFront(id: Int, notification: Notification): Boolean {
+        val result = runCatching {
+            if (debuggable() && refuseForegroundForTests) throw IllegalStateException("refused for tests")
+            startForeground(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         }
+        result.exceptionOrNull()?.let { DiagnosticLog.add(LOG_TAG, "not allowed to go in front: ${it.javaClass.simpleName}") }
+        return result.isSuccess
+    }
+
+    /** F41: why the alarm sounds that says monitoring could not be resumed; null while none does. */
+    private var endedAlarm: Interruption.Ended? = null
+    private var endedAfterError = false
+
+    /** F41: said at the first connection after a resume: the gap, and whether a crash caused it. */
+    private var pendingResumeNotice: Long? = null
+    private var resumedAfterError = false
+
+    /**
+     * F41: monitoring could not be resumed and is off for the rest of the night unless somebody
+     * notices. A notification alone could be swallowed by "do not disturb" or a silent phone, so
+     * the real alarm sounds, without a stream, until the user acknowledges it. Only if Android
+     * does not let the service go in front, the notification is all that is left.
+     */
+    // The alarm has no fixed end; the lock is released when it is acknowledged.
+    @SuppressLint("WakelockTimeout")
+    private fun soundEndedAlarm(ended: Interruption.Ended, afterError: Boolean) {
+        val title = getString(R.string.alarm_title_ended)
+        val cause = getString(
+            if (ended == Interruption.Ended.REPEATED) R.string.cause_ended_repeated else R.string.cause_ended_not_resumed,
+        )
+        if (!goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))) {
+            Interruption.notifyEnded(this, ended, afterError)
+            stopSelf()
+            return
+        }
+        endedAlarm = ended
+        endedAfterError = afterError
+        wakeLock.acquire()
+        val stored = SettingsStore(this).load()
+        val sound = alarmPlayer.start(
+            vibrate = stored.alarmVibration,
+            rampSeconds = stored.alarmRampSeconds,
+            alwaysMaximum = stored.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
+            soundUri = stored.alarmSoundUri,
+        )
+        DiagnosticLog.add(LOG_WATCHDOG, "alarm, monitoring ended ($ended), sound available=$sound")
+        MonitorMode.alarmTitle = title
+        MonitorMode.causeText = cause
+        MonitorMode.outageSinceMs = clock()
+        MonitorMode.alarmOfInterruption = true
+        MonitorMode.alarmSounding = true
+        showAcknowledgeButton(true)
+    }
+
+    /** The user acknowledged the alarm of [soundEndedAlarm], or started monitoring meanwhile. */
+    private fun endEndedAlarm(acknowledged: Boolean) {
+        val ended = endedAlarm ?: return
+        endedAlarm = null
+        alarmPlayer.stop()
+        if (wakeLock.isHeld) wakeLock.release()
+        MonitorMode.alarmSounding = false
+        MonitorMode.alarmOfInterruption = false
+        MonitorMode.alarmTitle = ""
+        MonitorMode.causeText = ""
+        showAcknowledgeButton(false)
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        if (!acknowledged) return
+        DiagnosticLog.add(LOG_WATCHDOG, "alarm acknowledged, monitoring stays off")
+        // What stays is the notification with the way back to monitoring; the marker stays too, for
+        // the hint on the home screen (F42).
+        Interruption.notifyEnded(this, ended, endedAfterError)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     // Monitoring has no fixed end, so the lock has none either. It is released in stopWatching().
@@ -1377,6 +1498,8 @@ class MonitorService : MediaSessionService() {
         heardDespiteCall = false
         player.volume = 1f
         if (monitoring) stopWatching()
+        // F41: a start of the user ends the alarm that said monitoring had ended.
+        endEndedAlarm(acknowledged = false)
         wakeLock.acquire()
         MonitorMode.notice = ""
         startForeground(
@@ -1390,9 +1513,10 @@ class MonitorService : MediaSessionService() {
         if (resume == null) {
             marker.startRun(camera, clock())
         } else {
-            marker.resumed(ResumePolicy.recentResumes(marker.record(), clock()), clock())
+            marker.resumed(resume.deathsInRow, resume.crashesInRow, clock())
         }
-        heartbeatTicks = 0
+        lastHeartbeatMs = clock()
+        pendingResumeNotice = resume?.gapMs
         RestartNotice.cancel(this)
         // F42: monitoring runs again, the hint that it ended has done its job.
         MonitorMode.endedUnexpectedly = false
@@ -1483,6 +1607,10 @@ class MonitorService : MediaSessionService() {
     }
 
     private fun acknowledgeAlarm() {
+        if (endedAlarm != null) {
+            endEndedAlarm(acknowledged = true)
+            return
+        }
         if (!monitoring) return
         DiagnosticLog.add(LOG_WATCHDOG, "alarm acknowledged")
         feed(WatchdogEvent.AlarmAcknowledged)
@@ -1521,6 +1649,9 @@ class MonitorService : MediaSessionService() {
         batteryShort = ""
         MonitorMode.alarmSounding = false
         MonitorMode.alarmTitle = ""
+        MonitorMode.alarmOfInterruption = false
+        MonitorMode.resuming = false
+        pendingResumeNotice = null
         MonitorMode.causeText = ""
         MonitorMode.silenceText = ""
         MonitorMode.state = WatchdogState.OFF
@@ -1652,7 +1783,7 @@ class MonitorService : MediaSessionService() {
      * Android shows the notification at the top of the screen instead. The sound does not depend
      * on this notification (G3).
      */
-    private fun buildAlarmNotification(alarm: WatchdogEffect.StartAlarm): Notification {
+    private fun buildAlarmNotification(title: String, text: String, outageSinceMs: Long?): Notification {
         val acknowledge = PendingIntent.getService(
             this,
             2,
@@ -1661,8 +1792,9 @@ class MonitorService : MediaSessionService() {
         )
         return Notification.Builder(this, CHANNEL_ALARM)
             .setSmallIcon(R.drawable.ic_stat_monitor)
-            .setContentTitle(alarmTitle(alarm.cause))
-            .setContentText(causeText(alarm.cause))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(openApp())
             .setCategory(Notification.CATEGORY_ALARM)
             .setFullScreenIntent(
@@ -1676,9 +1808,14 @@ class MonitorService : MediaSessionService() {
             )
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
-            .setShowWhen(true)
-            .setUsesChronometer(true)
-            .setWhen(System.currentTimeMillis() - (clock() - alarm.outageSinceMs))
+            .apply {
+                // Counts the time since the stream was last healthy, where there is such a time.
+                if (outageSinceMs != null) {
+                    setShowWhen(true)
+                    setUsesChronometer(true)
+                    setWhen(System.currentTimeMillis() - (clock() - outageSinceMs))
+                }
+            }
             .addAction(
                 Notification.Action.Builder(null, getString(R.string.action_acknowledge), acknowledge).build(),
             )
@@ -1782,6 +1919,16 @@ class MonitorService : MediaSessionService() {
         private const val SDK_LOCAL_NETWORK = 37
         private const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
         private const val RATE_LOG_SECONDS = 5
+
+        /** F41: the value the last command returned to Android. Debug builds only. */
+        @Volatile
+        @VisibleForTesting
+        var startResultForTests: Int? = null
+
+        /** F41: tests let the service be refused going in front, as Android may do after a restart. */
+        @Volatile
+        @VisibleForTesting
+        var refuseForegroundForTests: Boolean = false
 
         /** F33: tests say whether a call is going on, in the place of the phone. */
         @Volatile

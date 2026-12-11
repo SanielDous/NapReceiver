@@ -55,6 +55,7 @@ class AlarmActivity : ComponentActivity() {
         setContent {
             var cause by remember { mutableStateOf(MonitorMode.causeText) }
             var seconds by remember { mutableLongStateOf(0L) }
+            var interruption by remember { mutableStateOf(MonitorMode.alarmOfInterruption) }
             LaunchedEffect(Unit) {
                 while (true) {
                     if (!MonitorMode.alarmSounding) {
@@ -62,6 +63,7 @@ class AlarmActivity : ComponentActivity() {
                         break
                     }
                     cause = MonitorMode.causeText
+                    interruption = MonitorMode.alarmOfInterruption
                     seconds = (SystemClock.elapsedRealtime() - MonitorMode.outageSinceMs) / 1000
                     delay(250)
                 }
@@ -100,10 +102,13 @@ class AlarmActivity : ComponentActivity() {
                             textAlign = TextAlign.Center,
                         )
                         Text(text = cause, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-                        Text(
-                            text = stringResource(R.string.alarm_since, seconds),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
+                        // F41: an interruption lies in the past; there is no outage to count.
+                        if (!interruption) {
+                            Text(
+                                text = stringResource(R.string.alarm_since, seconds),
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        }
                         Button(
                             onClick = {
                                 startService(MonitorService.acknowledgeIntent(this@AlarmActivity))
@@ -125,11 +130,13 @@ class AlarmActivity : ComponentActivity() {
                         ) {
                             Text(stringResource(R.string.action_open_app))
                         }
-                        Text(
-                            text = stringResource(R.string.alarm_hint, MonitorMode.alarmRepeatMinutes),
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                        )
+                        if (!interruption) {
+                            Text(
+                                text = stringResource(R.string.alarm_hint, MonitorMode.alarmRepeatMinutes),
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
                 }
             }

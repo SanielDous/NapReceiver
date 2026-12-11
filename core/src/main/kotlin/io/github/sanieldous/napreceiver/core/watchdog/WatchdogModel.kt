@@ -120,5 +120,11 @@ public data class WatchdogSnapshot(
     /** Last moment the stream was healthy, while it is not. */
     val outageSinceMs: Long? = null,
     val alarmSounding: Boolean = false,
+    /**
+     * F41: the alarm sounds because nothing listened after the death of the process for longer
+     * than detection time and grace period. It does not stop when the stream is back, only when
+     * the user acknowledges it.
+     */
+    val resumeAlarm: Boolean = false,
     val lastTransitionAtMs: Long = 0,
 )
