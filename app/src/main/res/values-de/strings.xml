@@ -166,4 +166,18 @@
     <string name="start_problem_bluetooth_text">Du hörst das Baby nur dort. Schaltet sich das Gerät aus oder verliert es die Verbindung, kommt der Ton wieder aus dem Handy, in der Lautstärke, die für den Handy-Lautsprecher eingestellt ist. Die kann leiser oder aus sein. Bleibt das Gerät verbunden, ohne dass du es trägst, hörst du nichts.</string>
     <string name="start_problem_battery_title">Der Akku ist fast leer</string>
     <string name="start_problem_battery_text">Das Handy lädt nicht und hält die Nacht vielleicht nicht durch. Geht es aus, gibt es keinen Alarm.</string>
+    <string name="channel_warning">Warnungen</string>
+    <string name="unit_percent">%1$d %%</string>
+    <string name="notice_battery_title">Akku des Handys ist fast leer</string>
+    <string name="notice_battery_low">Der Akku dieses Handys ist bei %1$d %% und es lädt nicht. Geht das Handy aus, gibt es keinen Alarm.</string>
+    <string name="notice_battery_empty">Der Akku dieses Handys ist fast leer (%1$d %%). Schließe es jetzt an. Geht das Handy aus, gibt es keinen Alarm.</string>
+    <string name="setting_battery_warning_title">Warnen, wenn der Akku des Handys fast leer ist</string>
+    <string name="setting_battery_warning_text">Vor dem Start und, mit dem Benachrichtigungston des Handys, während die Überwachung läuft. Nicht, solange das Handy lädt.</string>
+    <string name="setting_battery_warning_off">Ohne diese Warnung kann das Handy in der Nacht unbemerkt ausgehen. Dann gibt es keinen Alarm.</string>
+    <string name="setting_battery_warning_percent_title">Warnen unter</string>
+    <string name="setting_volume_warning_title">Warnen, wenn die Medienlautstärke niedrig ist</string>
+    <string name="setting_volume_warning_text">Vor dem Start der Überwachung.</string>
+    <string name="setting_volume_warning_percent_title">Warnen unter</string>
+    <string name="setting_bluetooth_warning_title">Warnen, wenn der Ton an Bluetooth geht</string>
+    <string name="setting_bluetooth_warning_text">Vor dem Start der Überwachung. Schalte es aus, wenn du immer über ein Bluetooth-Gerät hörst.</string>
 </resources>

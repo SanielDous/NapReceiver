@@ -56,6 +56,7 @@ import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.start.BatteryWatch
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
@@ -217,6 +218,43 @@ class MonitorService : MediaSessionService() {
         player.volume = if (mute) 0f else 1f
     }
 
+    private var batteryWatch = BatteryWatch(null)
+    private var batteryTicks = 0
+
+    /**
+     * F28: a warning with sound when the phone's own battery runs low off the charger. A phone
+     * that switches off cannot raise an alarm, so this has to come while there is time to plug in.
+     */
+    private fun checkBattery() {
+        if (!monitoring || ++batteryTicks < BATTERY_CHECK_SECONDS) return
+        batteryTicks = 0
+        val manager = getSystemService(BatteryManager::class.java)
+        val percent = batteryPercent().takeIf { it in 0..100 }
+        val charging = manager.isCharging
+        val notifications = getSystemService(NotificationManager::class.java)
+        // On the charger the warning has done its job.
+        if (charging) notifications.cancel(NOTIFICATION_BATTERY)
+        val warning = batteryWatch.update(percent, charging) ?: return
+        val text = getString(
+            if (warning == BatteryWatch.Warning.NEARLY_EMPTY) R.string.notice_battery_empty else R.string.notice_battery_low,
+            percent ?: 0,
+        )
+        DiagnosticLog.add(LOG_TAG, "battery warning $warning at $percent %")
+        MonitorMode.notice = text
+        notifications.notify(
+            NOTIFICATION_BATTERY,
+            Notification.Builder(this, CHANNEL_WARNING)
+                .setSmallIcon(R.drawable.ic_stat_monitor)
+                .setContentTitle(getString(R.string.notice_battery_title))
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setContentIntent(openApp())
+                .setCategory(Notification.CATEGORY_SYSTEM)
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
     /** Loudest level since the notification last showed one. */
     private var levelPeakDbfs = AudioLevel.SILENCE_DBFS
     private var levelTicks = 0
@@ -318,6 +356,7 @@ class MonitorService : MediaSessionService() {
             feed(WatchdogEvent.Tick)
             countVideoFrames()
             updateSilenceHint()
+            checkBattery()
             reconnectIfStuck()
             if (monitoring) handler.postDelayed(this, TICK_MS)
         }
@@ -789,6 +828,14 @@ class MonitorService : MediaSessionService() {
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply { setSound(null, null) },
         )
+        notifications.createNotificationChannel(
+            // F28: these come with the notification sound of the phone.
+            NotificationChannel(
+                CHANNEL_WARNING,
+                getString(R.string.channel_warning),
+                NotificationManager.IMPORTANCE_HIGH,
+            ),
+        )
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -828,6 +875,9 @@ class MonitorService : MediaSessionService() {
         levelPeakDbfs = AudioLevel.SILENCE_DBFS
         levelTicks = 0
         levelShown = ""
+        batteryWatch = BatteryWatch(settings.lowBatteryPercent)
+        // The first look comes right after the start, the next ones at the usual pace.
+        batteryTicks = BATTERY_CHECK_SECONDS - BATTERY_FIRST_CHECK_SECONDS
         cardQuestion = CardQuestion.NONE
         cardLockedUntilMs = 0
         updateButtons()
@@ -905,6 +955,7 @@ class MonitorService : MediaSessionService() {
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BATTERY)
         MonitorMode.alarmSounding = false
         MonitorMode.causeText = ""
         MonitorMode.silenceText = ""
@@ -1123,6 +1174,10 @@ class MonitorService : MediaSessionService() {
         private const val LEVEL_EMPTY = "\u25AF"
         private const val CHANNEL_MONITORING = "monitoring"
         private const val CHANNEL_ALARM = "alarm"
+        private const val CHANNEL_WARNING = "warning"
+        private const val NOTIFICATION_BATTERY = 4
+        private const val BATTERY_CHECK_SECONDS = 30
+        private const val BATTERY_FIRST_CHECK_SECONDS = 5
         private const val NOTIFICATION_ID = 1
         private const val NOTIFICATION_ALARM = 2
         private const val NOTIFICATION_START_FAILURE = 3

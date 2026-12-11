@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver
 import android.Manifest
 import android.content.Context
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -96,6 +97,32 @@ class SettingsUiTest {
         val expected = "detection 7 s, grace 45 s, repeat 12 min, longest wait 40 s"
         assertTrue("the start line names the settings in use: $log", expected in log)
         assertEquals(12, MonitorMode.alarmRepeatMinutes)
+    }
+
+    /** F28: a low battery off the charger is reported while monitoring runs, and only once. */
+    @Test
+    fun aLowBatteryIsReportedWhileMonitoring() {
+        try {
+            shell("dumpsys battery unplug")
+            shell("dumpsys battery set level 12")
+            MonitorMode.notice = ""
+            DiagnosticLog.clear()
+
+            ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
+            compose.waitUntil(30_000) { "12" in MonitorMode.notice }
+            assertTrue(DiagnosticLog.text(), "battery warning LOW at 12 %" in DiagnosticLog.text())
+            // A battery warning is no outage.
+            compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        } finally {
+            shell("dumpsys battery reset")
+            MonitorMode.notice = ""
+        }
+    }
+
+    private fun shell(command: String) {
+        // Reading to the end waits until the command has run.
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
+            .use { it.readBytes() }
     }
 
     private fun waitForTag(tag: String) {
