@@ -1,0 +1,134 @@
+package io.github.sanieldous.napreceiver.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.settings.RtspTransport
+import java.util.UUID
+
+/**
+ * F1, F2, F4: the cameras of the user, kept on the device. User name and password are stored
+ * encrypted, everything else as plain preference values. The app has no backup
+ * (`allowBackup="false"`), so nothing of this leaves the device.
+ */
+class CameraStore(
+    context: Context,
+    preferencesName: String = DEFAULT_PREFERENCES,
+    private val cipher: CredentialCipher = CredentialCipher(),
+) {
+
+    private val preferences: SharedPreferences =
+        context.applicationContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+
+    fun newId(): String = UUID.randomUUID().toString()
+
+    /** All cameras in the order they were added. */
+    fun all(): List<Camera> = ids().mapNotNull(::get)
+
+    fun get(id: String): Camera? {
+        if (id !in ids()) return null
+        val mainUrl = preferences.getString(key(id, MAIN_URL), null) ?: return null
+        val settings = CameraSettings(
+            name = preferences.getString(key(id, NAME), "").orEmpty(),
+            mainUrl = mainUrl,
+            backgroundUrl = preferences.getString(key(id, BACKGROUND_URL), "").orEmpty(),
+            transport = preferences.getString(key(id, TRANSPORT), null)
+                ?.let { name -> RtspTransport.entries.firstOrNull { it.name == name } }
+                ?: RtspTransport.TCP,
+            audioOnlyInBackground = preferences.getBoolean(key(id, AUDIO_ONLY), false),
+            noiseGateDbfs = if (preferences.contains(key(id, NOISE_GATE))) {
+                preferences.getInt(key(id, NOISE_GATE), 0)
+            } else {
+                null
+            },
+            gainDb = preferences.getInt(key(id, GAIN), 0),
+            deviceId = preferences.getString(key(id, DEVICE_ID), null),
+        ).coerced()
+        return Camera(id, settings, Credentials(readSecret(id, USER).orEmpty(), readSecret(id, PASSWORD).orEmpty()))
+    }
+
+    /**
+     * True if credentials were stored for this camera but can no longer be read. The user then has
+     * to enter them again; the camera itself is still there.
+     */
+    fun credentialsLost(id: String): Boolean =
+        listOf(USER, PASSWORD).any { field ->
+            preferences.getString(key(id, field), null)?.let { cipher.decrypt(it) == null } ?: false
+        }
+
+    /** Adds the camera or replaces the one with the same id. */
+    fun save(camera: Camera) {
+        val id = camera.id
+        require(id.isNotEmpty() && SEPARATOR !in id && '.' !in id) { "unusable camera id" }
+        val settings = camera.settings.coerced()
+        // Encrypt first: if the keystore fails, nothing half-written is left behind.
+        val user = cipher.encrypt(camera.credentials.user)
+        val password = cipher.encrypt(camera.credentials.password)
+        val ids = ids()
+        preferences.edit().apply {
+            if (id !in ids) putString(IDS, (ids + id).joinToString(SEPARATOR))
+            putString(key(id, NAME), settings.name)
+            putString(key(id, MAIN_URL), settings.mainUrl)
+            putString(key(id, BACKGROUND_URL), settings.backgroundUrl)
+            putString(key(id, TRANSPORT), settings.transport.name)
+            putBoolean(key(id, AUDIO_ONLY), settings.audioOnlyInBackground)
+            settings.noiseGateDbfs?.let { putInt(key(id, NOISE_GATE), it) } ?: remove(key(id, NOISE_GATE))
+            putInt(key(id, GAIN), settings.gainDb)
+            settings.deviceId?.let { putString(key(id, DEVICE_ID), it) } ?: remove(key(id, DEVICE_ID))
+            putString(key(id, USER), user)
+            putString(key(id, PASSWORD), password)
+        }.apply()
+    }
+
+    fun delete(id: String) {
+        val ids = ids()
+        if (id !in ids) return
+        preferences.edit().apply {
+            putString(IDS, (ids - id).joinToString(SEPARATOR))
+            FIELDS.forEach { remove(key(id, it)) }
+            if (preferences.getString(SELECTED, null) == id) remove(SELECTED)
+        }.apply()
+    }
+
+    /** The camera that monitoring uses. Version 1 monitors one camera at a time. */
+    var selectedId: String?
+        get() = preferences.getString(SELECTED, null)?.takeIf { it in ids() }
+        set(value) {
+            preferences.edit().apply {
+                if (value != null && value in ids()) putString(SELECTED, value) else remove(SELECTED)
+            }.apply()
+        }
+
+    /** The selected camera, or the first one if none is selected. */
+    fun selected(): Camera? = (selectedId ?: ids().firstOrNull())?.let(::get)
+
+    private fun readSecret(id: String, field: String): String? =
+        preferences.getString(key(id, field), null)?.let(cipher::decrypt)
+
+    private fun ids(): List<String> =
+        preferences.getString(IDS, "").orEmpty().split(SEPARATOR).filter { it.isNotEmpty() }
+
+    private fun key(id: String, field: String): String = "$id.$field"
+
+    private companion object {
+        const val DEFAULT_PREFERENCES = "cameras"
+        const val SEPARATOR = ","
+        const val IDS = "ids"
+        const val SELECTED = "selected"
+        const val NAME = "name"
+        const val MAIN_URL = "mainUrl"
+        const val BACKGROUND_URL = "backgroundUrl"
+        const val TRANSPORT = "transport"
+        const val AUDIO_ONLY = "audioOnlyInBackground"
+        const val NOISE_GATE = "noiseGateDbfs"
+        const val GAIN = "gainDb"
+        const val DEVICE_ID = "deviceId"
+        const val USER = "user"
+        const val PASSWORD = "password"
+        val FIELDS = listOf(
+            NAME, MAIN_URL, BACKGROUND_URL, TRANSPORT, AUDIO_ONLY, NOISE_GATE, GAIN, DEVICE_ID, USER, PASSWORD,
+        )
+    }
+}

@@ -69,6 +69,7 @@ fun PrototypeScreen(
     initialUrl: String,
     initialBackgroundUrl: String,
     initialUser: String,
+    initialPassword: String,
     onStart: (url: String, backgroundUrl: String, user: String, password: String) -> Unit,
     onStop: () -> Unit,
     onVideoWanted: (Boolean) -> Unit,
@@ -76,7 +77,7 @@ fun PrototypeScreen(
     var url by rememberSaveable { mutableStateOf(initialUrl) }
     var backgroundUrl by rememberSaveable { mutableStateOf(initialBackgroundUrl) }
     var user by rememberSaveable { mutableStateOf(initialUser) }
-    var password by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf(initialPassword) }
     var videoWanted by rememberSaveable { mutableStateOf(true) }
     val status = rememberPlayerStatus(controller)
     val receiveRate = rememberReceiveRateKbit()

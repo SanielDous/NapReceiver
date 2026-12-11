@@ -58,4 +58,5 @@
     <string name="action_dismiss">OK</string>
     <string name="card_interrupted">Interrupted</string>
     <string name="card_alarm">Alarm</string>
+    <string name="default_camera_name">Camera</string>
 </resources>

@@ -18,7 +18,10 @@ import com.google.common.util.concurrent.ListenableFuture
 import io.github.sanieldous.napreceiver.core.gate.AlwaysAllowedGate
 import io.github.sanieldous.napreceiver.core.gate.GateDecision
 import io.github.sanieldous.napreceiver.core.gate.MonitoringGate
-import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.ui.PrototypeScreen
@@ -41,21 +44,31 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val preferences = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        val cameras = CameraStore(this)
+        migratePrototypeCamera(cameras)
+        val stored = cameras.selected()
         setContent {
             PrototypeScreen(
                 controller = controller,
-                initialUrl = preferences.getString(KEY_URL, "").orEmpty(),
-                initialBackgroundUrl = preferences.getString(KEY_BACKGROUND_URL, "").orEmpty(),
-                initialUser = preferences.getString(KEY_USER, "").orEmpty(),
+                initialUrl = stored?.settings?.mainUrl.orEmpty(),
+                initialBackgroundUrl = stored?.settings?.backgroundUrl.orEmpty(),
+                initialUser = stored?.credentials?.user.orEmpty(),
+                initialPassword = stored?.credentials?.password.orEmpty(),
                 onStart = { url, backgroundUrl, user, password ->
-                    // The password is deliberately not stored in the prototype (F4 comes later).
-                    preferences.edit()
-                        .putString(KEY_URL, url)
-                        .putString(KEY_BACKGROUND_URL, backgroundUrl)
-                        .putString(KEY_USER, user)
-                        .apply()
-                    startMonitoring(url, backgroundUrl, user, password)
+                    // The debug screen edits the one stored camera; the real camera screen follows.
+                    val previous = cameras.selected()
+                    val camera = Camera(
+                        id = previous?.id ?: cameras.newId(),
+                        settings = (previous?.settings ?: CameraSettings(getString(R.string.default_camera_name), url))
+                            .copy(mainUrl = url.trim(), backgroundUrl = backgroundUrl.trim()),
+                        credentials = Credentials(user, password),
+                    )
+                    // Never let a failing keystore keep the user from monitoring.
+                    runCatching {
+                        cameras.save(camera)
+                        cameras.selectedId = camera.id
+                    }
+                    startMonitoring(camera)
                 },
                 onStop = { startService(MonitorService.stopIntent(this)) },
                 onVideoWanted = { wanted ->
@@ -88,11 +101,31 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun startMonitoring(url: String, backgroundUrl: String, user: String, password: String) {
+    private fun startMonitoring(camera: Camera) {
         if (gate.mayStartMonitoring() != GateDecision.Allowed) return
-        val main = RtspUrl.withCredentials(url, user, password)
-        val background = if (RtspUrl.isRtsp(backgroundUrl)) RtspUrl.withCredentials(backgroundUrl, user, password) else ""
-        ContextCompat.startForegroundService(this, MonitorService.startIntent(this, main, background))
+        ContextCompat.startForegroundService(
+            this,
+            MonitorService.startIntent(this, camera.mainStreamUrl, camera.backgroundStreamUrl),
+        )
+    }
+
+    /** Takes over the addresses and user name that the prototype kept, once. It never kept a password. */
+    private fun migratePrototypeCamera(cameras: CameraStore) {
+        val old = getSharedPreferences(PROTOTYPE_PREFERENCES, Context.MODE_PRIVATE)
+        val url = old.getString(KEY_URL, null) ?: return
+        if (cameras.all().isEmpty() && url.isNotBlank()) {
+            val camera = Camera(
+                id = cameras.newId(),
+                settings = CameraSettings(
+                    name = getString(R.string.default_camera_name),
+                    mainUrl = url,
+                    backgroundUrl = old.getString(KEY_BACKGROUND_URL, "").orEmpty(),
+                ),
+                credentials = Credentials(old.getString(KEY_USER, "").orEmpty(), ""),
+            )
+            if (runCatching { cameras.save(camera) }.isFailure) return
+        }
+        old.edit().clear().apply()
     }
 
     private fun connectController() {
@@ -126,7 +159,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val PREFERENCES = "prototype"
+        const val PROTOTYPE_PREFERENCES = "prototype"
         const val KEY_URL = "url"
         const val KEY_USER = "user"
         const val KEY_BACKGROUND_URL = "backgroundUrl"
