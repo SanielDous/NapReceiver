@@ -360,8 +360,11 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:8554/cam")
         compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
         waitForTag("camera_streams")
+        // The test camera has no ONVIF and none of the manufacturers' paths. Depending on how it
+        // asks for the sign-in, it tells that as "nothing found" or as "not accepted".
         compose.waitUntil(30_000) {
-            compose.onAllNodesWithTag("camera_streams_none").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("camera_streams_none").fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithTag("camera_streams_refused").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("camera_streams_close").performClick()
         compose.onNodeWithTag("camera_main_url").assertTextContains("rtsp://10.0.2.2:8554/cam")
