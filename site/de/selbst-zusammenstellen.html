@@ -27,8 +27,10 @@
   <main id="content">
     <h1>Video-Babyphone selbst zusammenstellen: lokal, ohne Cloud, für rund 30 €</h1>
     <p class="lead">Eine WLAN-Kamera im Kinderzimmer und das Android-Handy, das du schon hast,
-      ergeben ein Video-Babyphone. Bild und Ton bleiben in deinem Heimnetz: keine Cloud, kein
-      Konto, kein Abo.</p>
+      ergeben ein Video-Babyphone. NapReceiver holt Bild und Ton direkt von der Kamera in deinem
+      Heimnetz und braucht selbst keine Cloud, kein Konto und kein Abo. Die App der Kamera
+      verlangt für die Einrichtung ein Konto beim Hersteller, und die Kamera bleibt mit ihrem
+      Hersteller verbunden, solange du sie nicht sperrst (Schritt 4).</p>
     <p>Das Beispiel auf dieser Seite ist die Kamera, mit der NapReceiver getestet wurde: die
       TP-Link Tapo C110. Bei anderen Kameras sind die Schritte dieselben, nur die Einstellungen
       heißen anders.</p>
@@ -46,14 +48,14 @@
         <tr><th scope="col">Teil</th><th scope="col">Ungefährer Preis</th></tr>
       </thead>
       <tbody>
-        <tr><td>Eine Kamera mit lokalem Stream (RTSP) und Ton, mit Netzteil. Beispiel: TP-Link Tapo C110</td><td>rund 25 bis 30 €</td></tr>
+        <tr><td>Eine Kamera mit lokalem Stream (RTSP) und Ton, am Stromnetz (kein Akkubetrieb). Beispiel: TP-Link Tapo C110</td><td>rund 25 bis 30 €</td></tr>
         <tr><td>Die App NapReceiver</td><td>kostenlos</td></tr>
         <tr><td>Ein Android-Handy ab Android 13 als Empfänger</td><td>dein vorhandenes</td></tr>
         <tr><td>WLAN zu Hause, das Kinderzimmer und die Orte erreicht, an denen du bist</td><td>dein vorhandenes</td></tr>
         <tr><td>Eine Steckdose in der Nähe des Bettchens für die Kamera</td><td>–</td></tr>
       </tbody>
     </table>
-    <p>Preise ändern sich oft; die Angaben sind ein grober Anhalt vom Dezember 2026, kein
+    <p>Preise ändern sich oft; die Angaben sind ein grober Anhaltspunkt vom Dezember 2026, kein
       Versprechen. Kauf die Kamera bei einem Händler, der sie zurücknimmt, und prüfe Bild, Ton
       und Alarm, bevor du dich darauf verlässt.</p>
 
@@ -84,7 +86,7 @@
         </ul>
         <div class="example">
           <p><strong>Tapo C110:</strong> Leg in der Tapo-App in den erweiterten Einstellungen der
-            Kamera das Kamerakonto an. Die Kamera streamt dann in zwei Qualitäten:
+            Kamera das Kamerakonto an (der Weg dorthin kann je nach Version der App abweichen). Die Kamera streamt dann in zwei Qualitäten:
             <code>stream1</code> (hoch) und <code>stream2</code> (niedrig). Der Ton ist G.711.</p>
         </div>
       </li>
@@ -97,7 +99,7 @@
       <li>
         <h3 id="schritt-internet">Optional: der Kamera das Internet sperren</h3>
         <p>Für NapReceiver braucht die Kamera kein Internet. Viele Router können einzelnen Geräten
-          das Internet sperren, während sie zu Hause erreichbar bleiben. Kenne vorher die Folgen:</p>
+          das Internet sperren, während sie zu Hause erreichbar bleiben. Das hat Folgen, die du vorher kennen solltest:</p>
         <ul>
           <li>Die App des Herstellers funktioniert unterwegs nicht mehr, oft auch zu Hause nicht.</li>
           <li>Die Kamera bekommt keine Updates mehr. Heb die Sperre ab und zu auf und aktualisiere
@@ -114,13 +116,14 @@
         <h3 id="schritt-app">Kamera in NapReceiver hinzufügen und den Alarm testen</h3>
         <ol>
           <li>Öffne NapReceiver und erlaube den Zugriff auf Geräte im lokalen Netz, wenn Android
-            fragt.</li>
+            fragt (ab Android 17).</li>
           <li>Such die Kamera oder gib Adresse, Benutzernamen und Passwort ein.</li>
           <li>Starte die Überwachung. Du solltest das Bild sehen und den Raum hören.</li>
           <li>Nimm NapReceiver von der Akkuoptimierung aus, wenn die App danach fragt. Sonst kann
             Android sie in der Nacht beenden.</li>
-          <li>Teste den Alarm einmal: Zieh den Stecker der Kamera. Nach der Schonfrist (30 Sekunden
-            in der Voreinstellung) muss das Handy Alarm geben, auch wenn es stumm ist.</li>
+          <li>Teste den Alarm einmal: Zieh den Stecker der Kamera. Nach der Schonfrist (in der App: „Zeit bis zum
+            Alarm“, standardmäßig 30 Sekunden) muss das Handy Alarm schlagen, auch wenn es lautlos
+            gestellt ist.</li>
         </ol>
         <div class="example">
           <p><strong>Tapo C110:</strong> Zeigt die Suche die Kamera nicht, gib die Adresse von Hand

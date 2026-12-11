@@ -183,6 +183,18 @@ ol.steps > li {
   margin-bottom: 1.5rem;
 }
 
+/* Narrow screens: less indent, so that the nested lists of the steps keep their width. */
+@media (max-width: 30rem) {
+  ol.steps {
+    padding-left: 1.25rem;
+  }
+
+  ol.steps ol,
+  ol.steps ul {
+    padding-left: 1.1rem;
+  }
+}
+
 footer {
   margin-top: 3rem;
   padding-top: 1rem;

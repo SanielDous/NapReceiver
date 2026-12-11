@@ -27,8 +27,10 @@
   <main id="content">
     <h1>Build your own local video baby monitor for about €30</h1>
     <p class="lead">A Wi-Fi camera in the child's room and the Android phone you already have make a
-      video baby monitor. Picture and sound stay in your home network: no cloud, no account,
-      no subscription.</p>
+      video baby monitor. NapReceiver fetches picture and sound directly from the camera in your
+      home network and needs no cloud, account or subscription of its own. The camera's own app
+      needs the manufacturer's account for the set-up, and the camera stays connected to its
+      manufacturer unless you block it (step 4).</p>
     <p>The example on this page is the camera NapReceiver was tested with, the TP-Link Tapo C110.
       The steps are the same for other cameras; only the names of the settings differ.</p>
 
@@ -83,7 +85,7 @@
         </ul>
         <div class="example">
           <p><strong>Tapo C110:</strong> create the camera account in the Tapo app under the
-            advanced settings of the camera. The camera then streams in two qualities:
+            advanced settings of the camera (the path may differ by app version). The camera then streams in two qualities:
             <code>stream1</code> (high) and <code>stream2</code> (low). The sound is G.711.</p>
         </div>
       </li>
@@ -112,13 +114,15 @@
       <li>
         <h3 id="step-app">Add the camera in NapReceiver and test the alarm</h3>
         <ol>
-          <li>Open NapReceiver and allow access to devices in your local network when Android asks.</li>
+          <li>Open NapReceiver and allow access to devices in your local network when Android asks
+            (Android 17 and newer).</li>
           <li>Search for the camera, or enter its address, user name and password.</li>
           <li>Start monitoring. You should see the picture and hear the room.</li>
           <li>Exempt NapReceiver from battery optimisation when the app asks. Otherwise Android may
-            end it during the night.</li>
-          <li>Test the alarm once: pull the camera's plug. After the grace period (30 seconds by
-            default) the phone must sound the alarm, even when it is muted.</li>
+            stop it during the night.</li>
+          <li>Test the alarm once: pull the camera's plug. After the grace period (in the app:
+            “Time until the alarm”, 30 seconds by default) the phone must sound the alarm, also when
+            it is set to silent.</li>
         </ol>
         <div class="example">
           <p><strong>Tapo C110:</strong> if the search does not show the camera, enter the address

@@ -26,29 +26,33 @@
 
   <main id="content">
     <h1>A baby monitor app for your own camera</h1>
-    <p class="lead">NapReceiver turns an Android phone into the parent unit of a baby monitor. It plays
-      the camera in your home network and raises an alarm when the connection is lost. No cloud, no
-      account, nothing leaves your home network.</p>
+    <p class="lead">NapReceiver turns an Android phone into the parent unit of a baby monitor. It
+      plays picture and sound of a camera in your home network and raises an alarm when the
+      connection is lost. The app uses no cloud and no account and sends nothing out of your home
+      network.</p>
+
+    <div class="note" role="note">
+      <p><strong>Important:</strong> NapReceiver is not a medical device and does not replace
+        supervision. The camera's stream (RTSP) travels unencrypted through your home network.
+        Android may stop any app without warning, and an app that was stopped cannot warn you.</p>
+      <p><strong>Status:</strong> in development, there is no release yet. The app still calls
+        itself a prototype: reconnecting and the alarm are new and hardly tested. Do not rely on
+        it yet.</p>
+    </div>
 
     <ul>
       <li><strong>App open:</strong> picture and sound.</li>
-      <li><strong>App closed or screen locked:</strong> sound only, continuously in the background.</li>
-      <li><strong>Connection lost:</strong> never silent. After a grace period the phone sounds an alarm.</li>
+      <li><strong>App in the background or screen locked:</strong> sound only, continuously.</li>
+      <li><strong>Connection lost:</strong> after a grace period the phone sounds an alarm.</li>
     </ul>
 
     <p><a href="build-your-own.html">Build your own local video baby monitor for about €30</a>:
       a complete example with a camera, what it costs and how to set it up.</p>
 
-    <div class="note" role="note">
-      <p><strong>Important:</strong> NapReceiver is not a medical device and does not replace
-        supervision. The camera's stream (RTSP) travels unencrypted through your home network.
-        Android may stop any app without warning, and an app cannot report its own end.</p>
-    </div>
-
     <h2 id="what">What the app does and what it does not</h2>
-    <p>NapReceiver is a pure receiver for a camera with a local stream (RTSP). It does what a
-      usual baby monitor does, and it watches the connection so that a camera that has gone quiet
-      is noticed.</p>
+    <p>NapReceiver is a pure receiver for a camera with a local stream (RTSP). It lets you hear
+      the room, and see it while the app is open, and it watches the connection so that a camera
+      that has gone quiet is noticed.</p>
     <ul>
       <li>It does not set up or control the camera. You do that once with the manufacturer's app.</li>
       <li>It does not detect crying or movement and does not analyse anything. You hear the room.</li>
@@ -60,14 +64,16 @@
       camera. If they stop for 5 seconds, or the player reports an error, or the Wi-Fi is gone,
       the connection counts as interrupted and the app reconnects on its own.</p>
     <ul>
-      <li>If the connection stays away longer than the grace period (30 seconds by default,
-        adjustable from 10 to 120 seconds), the alarm starts.</li>
-      <li>The alarm plays a loud sound on the alarm channel of the phone, independent of the media
-        volume, vibrates and breaks through “Do not disturb”. It always sounds from the phone's
-        speaker, also when headphones or a Bluetooth device are connected.</li>
-      <li>It runs until you confirm it. If the connection comes back first, the sound stops (adjustable) and a
-        notice tells you how long it was gone. If the camera stays away after you confirmed, the
-        alarm repeats after 5 minutes (adjustable).</li>
+      <li>If the connection stays down longer than the grace period (in the app: “Time until the
+        alarm”; 30 seconds by default, adjustable from 10 to 120 seconds), the alarm starts.</li>
+      <li>The alarm plays the alarm sound, at the alarm volume of the phone, independent of the
+        media volume, and vibrates. It is played as an alarm, so “Do not disturb” does not silence
+        it as long as alarms are allowed there (the default). With headphones or Bluetooth
+        connected, where it sounds depends on Android; the app does not yet force it to the
+        phone's speaker.</li>
+      <li>It runs until you confirm it. If the connection comes back first, the sound stops
+        (adjustable) and a notice tells you how long it was gone. If the camera stays down after
+        you confirmed, the alarm repeats after 5 minutes (adjustable).</li>
       <li>If you walk out of the Wi-Fi with the phone, you get the same alarm after the grace period.</li>
       <li>When the phone's battery drops below 15 % and it is not charging, the app warns with a
         short sound.</li>
@@ -80,14 +86,19 @@
       <li>A muted or broken microphone, or the privacy mode of a camera, cannot be told apart from
         a quiet room: the stream keeps running. The app shows a hint (no alarm) when no sound
         came from the camera for 30 minutes.</li>
-      <li>Android may end the app, for example to save battery. Exempt it from battery
-        optimisation when the app asks. If the app is ended, it cannot warn you.</li>
+      <li>Android may stop the app, for example to save battery. Exempt it from battery
+        optimisation when the app asks. If the app was stopped, it cannot warn you.</li>
+      <li>After a restart of the phone monitoring does not start by itself; the app can only remind
+        you once the phone is unlocked.</li>
+      <li>During a phone call the baby monitor sound pauses (adjustable). The alarm on connection
+        loss stays on.</li>
       <li>Test the alarm once after the set-up: pull the camera's plug and wait for the grace period.</li>
     </ul>
 
     <h2 id="cameras">Which cameras work</h2>
     <p>NapReceiver needs a camera with a local RTSP stream that carries sound, on mains power.
-      Supported sound formats are G.711, AAC and Opus; video as H.264.</p>
+      Supported sound formats are G.711, AAC and Opus; video as H.264. H.265 is supported by the
+      player but less tested.</p>
     <p>Tested with the app so far: <strong>TP-Link Tapo C110</strong>. Other cameras with a local
       stream and sound may work, but nobody has tried them with NapReceiver yet. Cloud-only
       cameras, battery cameras and the usual dedicated baby monitors do not work. The
@@ -96,10 +107,14 @@
 
     <h2 id="privacy">Privacy</h2>
     <ul>
-      <li>The app connects only to the camera in your local network. It sends nothing to the
-        internet: no analytics, no crash reports, no advertising, no account.</li>
-      <li>The camera's user name and password are stored encrypted on the phone and are not written
-        to logs.</li>
+      <li>The app has no server of its own and contains no analytics, crash reporting or
+        advertising. It connects only to the camera address you enter and, when you tap the camera
+        search, asks the devices in your Wi-Fi whether they are a camera. Android has no
+        permission for local-only connections, so the app's permission list shows “full network
+        access”.</li>
+      <li>The camera's user name and password are stored encrypted on the phone. They are removed
+        from the diagnostic log wherever the app recognises them; the log leaves the phone only
+        when you share it.</li>
       <li>Because the stream is unencrypted, use a strong password of its own for the camera and
         never make the camera reachable from the internet.</li>
       <li>This site sets no cookies and loads no trackers, fonts or scripts from elsewhere. It is
@@ -109,8 +124,9 @@
 
     <h2 id="get">Get the app</h2>
     <ul>
-      <li><a href="https://github.com/SanielDous/NapReceiver/releases">GitHub releases</a>: the APK
-        to install directly. Android 13 or newer.</li>
+      <li>No release yet. The app is in development; the first version will appear under
+        <a href="https://github.com/SanielDous/NapReceiver/releases">GitHub releases</a> (APK,
+        Android 13 or newer).</li>
       <li>F-Droid: planned.</li>
       <li>Google Play: later.</li>
     </ul>
