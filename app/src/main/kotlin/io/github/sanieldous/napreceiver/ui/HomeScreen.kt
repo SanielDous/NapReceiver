@@ -44,6 +44,7 @@ fun HomeScreen(
     onAcknowledge: () -> Unit,
     onDismissNotice: () -> Unit,
     onOpenCamera: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenDebug: () -> Unit,
 ) {
     val muted = rememberMuted(controller)
@@ -70,16 +71,17 @@ fun HomeScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Text(
+                text = camera?.settings?.name ?: stringResource(R.string.app_name),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.testTag("home_title"),
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = camera?.settings?.name ?: stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("home_title"),
-                )
                 TextButton(onClick = onOpenCamera, modifier = Modifier.testTag("home_camera")) {
                     Text(stringResource(R.string.action_camera))
+                }
+                TextButton(onClick = onOpenSettings, modifier = Modifier.testTag("home_settings")) {
+                    Text(stringResource(R.string.action_settings))
                 }
                 TextButton(onClick = onOpenDebug, modifier = Modifier.testTag("home_debug")) {
                     Text(stringResource(R.string.action_debug))

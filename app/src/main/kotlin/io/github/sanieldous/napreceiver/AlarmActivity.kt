@@ -122,7 +122,7 @@ class AlarmActivity : ComponentActivity() {
                             Text(stringResource(R.string.action_open_app))
                         }
                         Text(
-                            text = stringResource(R.string.alarm_hint),
+                            text = stringResource(R.string.alarm_hint, MonitorMode.alarmRepeatMinutes),
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center,
                         )

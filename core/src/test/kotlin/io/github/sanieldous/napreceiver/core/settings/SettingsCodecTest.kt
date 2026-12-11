@@ -1,0 +1,106 @@
+package io.github.sanieldous.napreceiver.core.settings
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+
+class SettingsCodecTest {
+
+    /** Every value differs from its default, so a forgotten field shows up. */
+    private val changed = AppSettings(
+        gracePeriodSeconds = 45,
+        alarmSoundUri = "content://media/internal/audio/media/7",
+        alarmVolume = AlarmVolume.ALWAYS_MAXIMUM,
+        alarmVibration = false,
+        otherAudioBehavior = OtherAudioBehavior.DUCK_OTHER_AUDIO,
+        lowBatteryPercent = null,
+        theme = Theme.FOLLOW_SYSTEM,
+        detectionTimeSeconds = 9,
+        silenceAlarmOnReconnect = false,
+        alarmRampSeconds = null,
+        alarmRepeatMinutes = 12,
+        maxReconnectDelaySeconds = 40,
+        lowMediaVolumePercent = 20,
+        silenceHintMinutes = null,
+        warnOnBluetoothOutput = false,
+        callBehavior = CallBehavior.DUCK,
+        vibrateOnNoiseWhenInaudible = false,
+        keepScreenOnWithVideo = false,
+        levelInNotification = false,
+        startAfterBoot = true,
+        diagnosticLog = true,
+    )
+
+    @Test
+    fun `defaults survive the way there and back`() {
+        assertEquals(AppSettings(), SettingsCodec.fromMap(SettingsCodec.toMap(AppSettings())))
+    }
+
+    @Test
+    fun `changed values survive the way there and back`() {
+        assertEquals(changed, SettingsCodec.fromMap(SettingsCodec.toMap(changed)))
+    }
+
+    @Test
+    fun `every setting has its own entry`() {
+        // A new field in AppSettings without an entry here would silently fall back to its default.
+        val fields = AppSettings::class.java.declaredFields.count { !it.isSynthetic && !it.name.startsWith("$") }
+        assertEquals(fields, SettingsCodec.toMap(changed).size)
+        val default = SettingsCodec.toMap(AppSettings())
+        val other = SettingsCodec.toMap(changed)
+        for (key in other.keys - "alarmSoundUri") {
+            assertFalse(default[key] == other[key], "the test value of $key equals its default")
+        }
+    }
+
+    @Test
+    fun `an empty map gives the defaults`() {
+        assertEquals(AppSettings(), SettingsCodec.fromMap(emptyMap()))
+    }
+
+    @Test
+    fun `unreadable values fall back to the default`() {
+        val read = SettingsCodec.fromMap(
+            mapOf(
+                "gracePeriodSeconds" to "soon",
+                "alarmVibration" to "maybe",
+                "theme" to "PINK",
+                "silenceHintMinutes" to "never",
+                "lowBatteryPercent" to "",
+                "alarmSoundUri" to " ",
+                "fromANewerVersion" to "42",
+            ),
+        )
+        assertEquals(AppSettings(), read)
+    }
+
+    @Test
+    fun `numbers outside the limits are forced back`() {
+        val read = SettingsCodec.fromMap(
+            mapOf(
+                "gracePeriodSeconds" to "1",
+                "detectionTimeSeconds" to "999",
+                "silenceHintMinutes" to "5",
+                "alarmRepeatMinutes" to " 31 ",
+            ),
+        )
+        assertEquals(10, read.gracePeriodSeconds)
+        assertEquals(15, read.detectionTimeSeconds)
+        assertEquals(10, read.silenceHintMinutes)
+        assertEquals(30, read.alarmRepeatMinutes)
+    }
+
+    @Test
+    fun `off switches an optional number off`() {
+        val read = SettingsCodec.fromMap(mapOf("silenceHintMinutes" to "off", "lowBatteryPercent" to " off "))
+        assertNull(read.silenceHintMinutes)
+        assertNull(read.lowBatteryPercent)
+    }
+
+    @Test
+    fun `the map holds nothing but settings`() {
+        val keys = SettingsCodec.toMap(changed).keys
+        assertFalse(keys.any { "password" in it.lowercase() || "user" in it.lowercase() })
+    }
+}

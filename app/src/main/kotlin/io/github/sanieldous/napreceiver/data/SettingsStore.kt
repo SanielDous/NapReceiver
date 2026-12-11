@@ -1,0 +1,30 @@
+package io.github.sanieldous.napreceiver.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.SettingsCodec
+
+/**
+ * The settings of the app (spec section 14), kept on the device. Reading never fails: whatever
+ * cannot be read becomes the default, and numbers are forced into their limits (S2, S5).
+ */
+class SettingsStore(context: Context, preferencesName: String = DEFAULT_PREFERENCES) {
+
+    private val preferences: SharedPreferences =
+        context.applicationContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+
+    fun load(): AppSettings =
+        SettingsCodec.fromMap(preferences.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap())
+
+    fun save(settings: AppSettings) {
+        preferences.edit().apply {
+            clear()
+            SettingsCodec.toMap(settings.coerced()).forEach { (key, value) -> putString(key, value) }
+        }.apply()
+    }
+
+    private companion object {
+        const val DEFAULT_PREFERENCES = "settings"
+    }
+}

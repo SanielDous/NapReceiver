@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.playback
 
+import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 
 /**
@@ -54,6 +55,10 @@ object MonitorMode {
      */
     @Volatile
     var skipVideoDecodeInBackground: Boolean = true
+
+    /** F26: minutes until an acknowledged alarm returns, as set for the running monitoring. */
+    @Volatile
+    var alarmRepeatMinutes: Int = SettingsSpec.alarmRepeatMinutes.default
 
     /** F29a: hint that the camera has been silent for a long time, empty if there is none. */
     @Volatile
