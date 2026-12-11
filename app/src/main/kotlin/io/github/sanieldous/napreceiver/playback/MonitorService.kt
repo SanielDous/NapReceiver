@@ -1533,17 +1533,31 @@ class MonitorService : MediaSessionService() {
 
     companion object {
         private const val ACTION_START = "io.github.sanieldous.napreceiver.action.START"
-        private const val ACTION_STOP = "io.github.sanieldous.napreceiver.action.STOP"
+
+        /** The commands of the media card. The tests send them the way the card does. */
+        @VisibleForTesting
+        const val ACTION_STOP = "io.github.sanieldous.napreceiver.action.STOP"
+
         private const val EXTRA_URL = "url"
         private const val EXTRA_BACKGROUND_URL = "backgroundUrl"
         private const val EXTRA_AUDIO_ONLY = "audioOnlyInBackground"
         private const val EXTRA_CAMERA_ID = "cameraId"
         private const val EXTRA_DEVICE_ID = "deviceId"
         private const val ACTION_ACKNOWLEDGE = "io.github.sanieldous.napreceiver.action.ACKNOWLEDGE"
-        private const val ACTION_MUTE = "io.github.sanieldous.napreceiver.action.MUTE"
-        private const val ACTION_CONFIRM = "io.github.sanieldous.napreceiver.action.CONFIRM"
-        private const val ACTION_CANCEL = "io.github.sanieldous.napreceiver.action.CANCEL"
-        private const val CARD_QUESTION_MS = 5_000L
+
+        @VisibleForTesting
+        const val ACTION_MUTE = "io.github.sanieldous.napreceiver.action.MUTE"
+
+        @VisibleForTesting
+        const val ACTION_CONFIRM = "io.github.sanieldous.napreceiver.action.CONFIRM"
+
+        @VisibleForTesting
+        const val ACTION_CANCEL = "io.github.sanieldous.napreceiver.action.CANCEL"
+
+        /** How long the card waits for the second tap. */
+        @VisibleForTesting
+        const val CARD_QUESTION_MS = 5_000L
+
         private const val CARD_LOCK_MS = 8_000L
         private const val LEVEL_SECONDS = 5
         private const val LEVEL_STEPS = 5
