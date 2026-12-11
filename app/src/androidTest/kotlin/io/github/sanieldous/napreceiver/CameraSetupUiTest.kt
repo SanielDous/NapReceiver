@@ -109,6 +109,13 @@ class CameraSetupUiTest {
         waitForTag("home_muted_hint")
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
 
+        // F11: "mute" of the notification and the button in the app are the same switch.
+        context.startService(MonitorService.muteIntent(context))
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("home_muted_hint").fetchSemanticsNodes().isEmpty() }
+        context.startService(MonitorService.muteIntent(context))
+        waitForTag("home_muted_hint")
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+
         compose.onNodeWithTag("home_stop").performClick()
         compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
         waitForTag("home_start")

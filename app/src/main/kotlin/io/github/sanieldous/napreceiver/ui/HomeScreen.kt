@@ -39,6 +39,7 @@ fun HomeScreen(
     cameraLoaded: Boolean,
     credentialsLost: Boolean,
     ui: MonitorUi,
+    keepScreenOn: Boolean,
     onStart: (Camera) -> Unit,
     onStop: () -> Unit,
     onAcknowledge: () -> Unit,
@@ -111,7 +112,8 @@ fun HomeScreen(
             // F30: only while sound really arrives. The last level of a dead stream would lie.
             if (ui.state == WatchdogState.CONNECTED) SoundLevel(ui.levelDbfs)
 
-            VideoView(controller, keepScreenOn = ui.running)
+            // F7: while the picture is on screen, unless switched off in the settings.
+            VideoView(controller, keepScreenOn = ui.running && keepScreenOn)
 
             // F29a: a quiet hint in the normal text colour, not a warning.
             if (ui.silenceHint.isNotEmpty()) Text(ui.silenceHint)

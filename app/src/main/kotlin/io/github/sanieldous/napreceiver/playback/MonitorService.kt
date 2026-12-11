@@ -52,6 +52,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import io.github.sanieldous.napreceiver.AlarmActivity
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
@@ -80,6 +81,8 @@ class MonitorService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var sessionPlayer: SessionPlayer
     private val acknowledgeCommand = SessionCommand(ACTION_ACKNOWLEDGE, Bundle.EMPTY)
+    private val muteCommand = SessionCommand(ACTION_MUTE, Bundle.EMPTY)
+    private val stopCommand = SessionCommand(ACTION_STOP, Bundle.EMPTY)
 
     /** Lets the media card of Android send "acknowledge alarm" to the service. */
     private val sessionCallback = object : MediaSession.Callback {
@@ -91,6 +94,8 @@ class MonitorService : MediaSessionService() {
                 .setAvailableSessionCommands(
                     MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                         .add(acknowledgeCommand)
+                        .add(muteCommand)
+                        .add(stopCommand)
                         .build(),
                 )
                 .build()
@@ -101,24 +106,91 @@ class MonitorService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
-            if (customCommand.customAction == ACTION_ACKNOWLEDGE) acknowledgeAlarm()
+            when (customCommand.customAction) {
+                ACTION_ACKNOWLEDGE -> acknowledgeAlarm()
+                ACTION_MUTE -> toggleMute()
+                ACTION_STOP -> stopMonitoring()
+            }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
     }
 
+    private var acknowledgeOffered = false
+
     /** While the alarm sounds, the media card offers a button to acknowledge it. */
     private fun showAcknowledgeButton(show: Boolean) {
-        val buttons = if (show) {
-            ImmutableList.of(
+        acknowledgeOffered = show
+        updateButtons()
+    }
+
+    /**
+     * F11: the media card offers "mute" and "stop" while monitoring runs. While the alarm sounds
+     * "acknowledge" takes the place of "mute", so that the two cannot be mixed up in a hurry.
+     */
+    private fun updateButtons() {
+        val buttons = ImmutableList.builder<CommandButton>()
+        if (acknowledgeOffered) {
+            buttons.add(
                 CommandButton.Builder(CommandButton.ICON_VOLUME_OFF)
                     .setDisplayName(getString(R.string.action_acknowledge))
                     .setSessionCommand(acknowledgeCommand)
                     .build(),
             )
-        } else {
-            ImmutableList.of()
+        } else if (monitoring) {
+            val muted = isMuted()
+            buttons.add(
+                CommandButton.Builder(if (muted) CommandButton.ICON_VOLUME_UP else CommandButton.ICON_VOLUME_OFF)
+                    .setDisplayName(getString(if (muted) R.string.action_unmute else R.string.action_mute))
+                    .setSessionCommand(muteCommand)
+                    .build(),
+            )
         }
-        session?.setMediaButtonPreferences(buttons)
+        if (monitoring) {
+            buttons.add(
+                CommandButton.Builder(CommandButton.ICON_STOP)
+                    .setDisplayName(getString(R.string.action_stop))
+                    .setSessionCommand(stopCommand)
+                    .build(),
+            )
+        }
+        session?.setMediaButtonPreferences(buttons.build())
+    }
+
+    private fun isMuted(): Boolean = player.volume == 0f
+
+    /** F11: mutes the sound of the monitor on this phone. The alarm is not affected. */
+    private fun toggleMute() {
+        if (!monitoring) return
+        val mute = !isMuted()
+        DiagnosticLog.add(LOG_TAG, if (mute) "muted" else "unmuted")
+        player.volume = if (mute) 0f else 1f
+    }
+
+    /** Loudest level since the notification last showed one, sampled once a second. */
+    private var levelPeakDbfs = AudioLevel.SILENCE_DBFS
+    private var levelTicks = 0
+    private var levelShown = ""
+
+    /**
+     * F30: the level in the notification. It is rewritten every few seconds and only if the text
+     * changed, so that a quiet night does not keep the notification busy.
+     */
+    private fun updateNotificationLevel() {
+        levelPeakDbfs = maxOf(levelPeakDbfs, levelMeter.currentDbfs)
+        if (++levelTicks < LEVEL_SECONDS) return
+        levelTicks = 0
+        val peak = levelPeakDbfs
+        levelPeakDbfs = AudioLevel.SILENCE_DBFS
+        val snapshot = watchdog.snapshot
+        val text = if (settings.levelInNotification && snapshot.state == WatchdogState.CONNECTED) {
+            val steps = AudioLevel.barSteps(peak, LEVEL_STEPS)
+            getString(R.string.notification_level, LEVEL_FULL.repeat(steps) + LEVEL_EMPTY.repeat(LEVEL_STEPS - steps))
+        } else {
+            ""
+        }
+        if (text == levelShown) return
+        levelShown = text
+        showState(snapshot, MonitorMode.watchdogText)
     }
     private var session: MediaSession? = null
     private var monitoring = false
@@ -186,6 +258,7 @@ class MonitorService : MediaSessionService() {
             feed(WatchdogEvent.Tick)
             countVideoFrames()
             updateSilenceHint()
+            updateNotificationLevel()
             reconnectIfStuck()
             if (monitoring) handler.postDelayed(this, TICK_MS)
         }
@@ -400,10 +473,14 @@ class MonitorService : MediaSessionService() {
             WatchdogState.INTERRUPTED -> getString(R.string.card_interrupted)
             WatchdogState.ALARM -> getString(R.string.card_alarm)
         }
-        sessionPlayer.show(title, cause.ifEmpty { hint.ifEmpty { getString(R.string.app_name) } })
+        // F11: muted is said in words, and the level only stands while sound really arrives.
+        val muted = if (monitoring && isMuted()) getString(R.string.notification_muted) else ""
+        val level = if (snapshot.state == WatchdogState.CONNECTED) levelShown else ""
+        val details = listOf(muted, hint, level).filter { it.isNotEmpty() }
+        sessionPlayer.show(title, cause.ifEmpty { details.joinToString(" · ").ifEmpty { getString(R.string.app_name) } })
         if (monitoring) {
             getSystemService(NotificationManager::class.java)
-                .notify(NOTIFICATION_ID, buildNotification(if (hint.isEmpty()) text else "$text · $hint"))
+                .notify(NOTIFICATION_ID, buildNotification((listOf(text) + details).joinToString(" · ")))
         }
     }
 
@@ -566,6 +643,12 @@ class MonitorService : MediaSessionService() {
             .build()
         player.addListener(
             object : Player.Listener {
+                override fun onVolumeChanged(volume: Float) {
+                    // The app mutes through the media session, the card through the service.
+                    updateButtons()
+                    if (monitoring) showState(watchdog.snapshot, MonitorMode.watchdogText)
+                }
+
                 override fun onPlayerError(error: PlaybackException) {
                     DiagnosticLog.add(LOG_TAG, "player error ${error.errorCodeName}", error)
                     if (!monitoring) return
@@ -653,6 +736,7 @@ class MonitorService : MediaSessionService() {
             }
             ACTION_STOP -> stopMonitoring()
             ACTION_ACKNOWLEDGE -> acknowledgeAlarm()
+            ACTION_MUTE -> toggleMute()
         }
         return START_NOT_STICKY
     }
@@ -672,6 +756,10 @@ class MonitorService : MediaSessionService() {
         )
         monitoring = true
         settings = SettingsStore(this).load()
+        levelPeakDbfs = AudioLevel.SILENCE_DBFS
+        levelTicks = 0
+        levelShown = ""
+        updateButtons()
         watchdog = Watchdog(settings.toWatchdogConfig())
         reconnectPolicy = ReconnectPolicy(settings.maxReconnectDelaySeconds.seconds)
         MonitorMode.alarmRepeatMinutes = settings.alarmRepeatMinutes
@@ -818,6 +906,8 @@ class MonitorService : MediaSessionService() {
     private fun stopMonitoring() {
         stopWatching()
         monitoring = false
+        acknowledgeOffered = false
+        updateButtons()
         if (monitoringWasOn()) {
             val minutes = (SystemClock.elapsedRealtime() - startedAtMs) / 60_000
             DiagnosticLog.add(
@@ -920,6 +1010,13 @@ class MonitorService : MediaSessionService() {
             Intent(this, MonitorService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
+        val mute = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, MonitorService::class.java).setAction(ACTION_MUTE),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val muteLabel = getString(if (isMuted()) R.string.action_unmute else R.string.action_mute)
         val builder = Notification.Builder(this, CHANNEL_MONITORING)
         // Shows the monitor like a music player, so it is obvious where the sound comes from.
         session?.let { builder.setStyle(Notification.MediaStyle().setMediaSession(it.platformToken)) }
@@ -933,6 +1030,9 @@ class MonitorService : MediaSessionService() {
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            // Android takes the buttons of a media card from the session (updateButtons). These
+            // are for places that show the plain notification.
+            .addAction(Notification.Action.Builder(null, muteLabel, mute).build())
             .addAction(
                 Notification.Action.Builder(null, getString(R.string.action_stop), stop).build(),
             )
@@ -946,6 +1046,11 @@ class MonitorService : MediaSessionService() {
         private const val EXTRA_BACKGROUND_URL = "backgroundUrl"
         private const val EXTRA_AUDIO_ONLY = "audioOnlyInBackground"
         private const val ACTION_ACKNOWLEDGE = "io.github.sanieldous.napreceiver.action.ACKNOWLEDGE"
+        private const val ACTION_MUTE = "io.github.sanieldous.napreceiver.action.MUTE"
+        private const val LEVEL_SECONDS = 5
+        private const val LEVEL_STEPS = 5
+        private const val LEVEL_FULL = "\u25AE"
+        private const val LEVEL_EMPTY = "\u25AF"
         private const val CHANNEL_MONITORING = "monitoring"
         private const val CHANNEL_ALARM = "alarm"
         private const val NOTIFICATION_ID = 1
@@ -975,6 +1080,10 @@ class MonitorService : MediaSessionService() {
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_BACKGROUND_URL, backgroundUrl)
                 .putExtra(EXTRA_AUDIO_ONLY, audioOnlyInBackground)
+
+        /** Mutes the sound of the monitor on this phone, or unmutes it. */
+        fun muteIntent(context: Context): Intent =
+            Intent(context, MonitorService::class.java).setAction(ACTION_MUTE)
 
         fun stopIntent(context: Context): Intent =
             Intent(context, MonitorService::class.java).setAction(ACTION_STOP)
