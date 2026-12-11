@@ -121,6 +121,12 @@
     <string name="setting_detection_warning">Länger als der Standard: Ein Ausfall wird später bemerkt.</string>
     <string name="setting_silence_on_reconnect_title">Alarmton verstummt, wenn die Verbindung zurückkommt</string>
     <string name="setting_silence_on_reconnect_text">Aus: Der Alarm ertönt, bis du ihn bestätigst, auch wenn die Kamera wieder da ist.</string>
+    <string name="setting_alarm_maximum_title">Alarm immer in voller Lautstärke</string>
+    <string name="setting_alarm_maximum_text">An: Für die Dauer eines Alarms stellt die App die Alarmlautstärke des Handys auf das Maximum und danach zurück. Aus: Der Alarm nutzt die am Handy eingestellte Alarmlautstärke.</string>
+    <string name="setting_ramp_title">Alarmton schwillt an</string>
+    <string name="setting_ramp_text">Der Alarm beginnt leise und erreicht nach der Zeit unten seine volle Lautstärke. Aus: sofort volle Lautstärke.</string>
+    <string name="setting_ramp_seconds_title">Volle Lautstärke nach</string>
+    <string name="setting_ramp_warning">Länger als der Standard: Der Alarm braucht länger bis zur vollen Lautstärke.</string>
     <string name="setting_repeat_title">Alarm kommt wieder nach</string>
     <string name="setting_repeat_text">Bleibt die Verbindung weg, nachdem du den Alarm bestätigt hast, ertönt er nach dieser Zeit erneut.</string>
     <string name="setting_repeat_warning">Länger als der Standard: Nach dem Bestätigen bleibt ein anhaltender Ausfall länger still.</string>
