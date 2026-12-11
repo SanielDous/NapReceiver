@@ -1,5 +1,9 @@
 name: CI
 
+# Issue #71: the tests run on pull requests only. A pull request is merged only when it holds the
+# current main and all its checks are green there, so main needs no second run of the same tests.
+# On main only the app is built: that gives the APK of the merged state and keeps the Gradle cache
+# fresh, which pull requests read but do not write.
 on:
   push:
     branches: [main]
@@ -15,6 +19,7 @@ permissions:
 jobs:
   fast:
     name: Unit tests
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -47,7 +52,12 @@ jobs:
       - name: Assemble both variants
         run: ./gradlew :app:assembleFossDebug :app:assemblePlayDebug --console=plain
       - name: Lint
+        if: github.event_name == 'pull_request'
         run: ./gradlew :app:lintFossDebug --console=plain
+      # Not run here, only built: what the test jobs of the pull requests need lands in the cache.
+      - name: Build the tests for the cache
+        if: github.event_name != 'pull_request'
+        run: ./gradlew :core:testClasses :app:assembleFossDebugAndroidTest --console=plain
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:
@@ -63,6 +73,7 @@ jobs:
 
   e2e:
     name: End-to-end tests
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -77,6 +88,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # A change that does not compile fails here, before the emulator is started.
+      - name: Build the app and its tests
+        run: ./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest --console=plain
       - name: Start the test camera
         run: bash e2e/start-camera.sh
       # Decision in issue #7: pull requests run one Android version. T4a: the version stands here.
