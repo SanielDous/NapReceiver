@@ -22,10 +22,9 @@ import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.data.CameraStore
-import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
-import io.github.sanieldous.napreceiver.ui.PrototypeScreen
+import io.github.sanieldous.napreceiver.ui.AppScreen
 
 /** The single activity (spec section 4, decision 1). It shows the picture; the service plays. */
 class MainActivity : ComponentActivity() {
@@ -47,30 +46,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val cameras = CameraStore(this)
         migratePrototypeCamera(cameras)
-        val stored = cameras.selected()
         setContent {
-            PrototypeScreen(
+            AppScreen(
                 controller = controller,
-                initialUrl = stored?.settings?.mainUrl.orEmpty(),
-                initialBackgroundUrl = stored?.settings?.backgroundUrl.orEmpty(),
-                initialUser = stored?.credentials?.user.orEmpty(),
-                initialPassword = stored?.credentials?.password.orEmpty(),
-                onStart = { url, backgroundUrl, user, password ->
-                    // The debug screen edits the one stored camera; the real camera screen follows.
-                    val previous = cameras.selected()
-                    val camera = Camera(
-                        id = previous?.id ?: cameras.newId(),
-                        settings = (previous?.settings ?: CameraSettings(getString(R.string.default_camera_name), url))
-                            .copy(mainUrl = url.trim(), backgroundUrl = backgroundUrl.trim()),
-                        credentials = Credentials(user, password),
-                    )
-                    // Never let a failing keystore keep the user from monitoring.
-                    runCatching {
-                        cameras.save(camera)
-                        cameras.selectedId = camera.id
-                    }.onFailure { DiagnosticLog.add("CameraStore", "camera not saved: ${it.javaClass.simpleName}") }
-                    startMonitoring(camera)
-                },
+                cameras = cameras,
+                onStart = ::startMonitoring,
                 onStop = { startService(MonitorService.stopIntent(this)) },
                 onVideoWanted = { wanted ->
                     videoWanted = wanted

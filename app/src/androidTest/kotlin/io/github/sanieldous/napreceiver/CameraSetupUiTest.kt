@@ -1,0 +1,136 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.content.Context
+import android.os.Build
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+
+/**
+ * F1, F4, F8: a camera is set up on the screens of the app and monitoring starts from the home
+ * screen, against the test camera of `e2e/start-camera.sh`.
+ */
+@RunWith(AndroidJUnit4::class)
+class CameraSetupUiTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val cameraUrl: String =
+        InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+
+    /** Runs before the activity starts: no permission dialog and no camera of an earlier test. */
+    @get:Rule(order = 0)
+    val prepared = object : ExternalResource() {
+        override fun before() {
+            val automation = instrumentation.uiAutomation
+            automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+            if (Build.VERSION.SDK_INT >= ANDROID_17) {
+                automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
+            }
+            clearCameras()
+            MonitorMode.notice = ""
+        }
+    }
+
+    @get:Rule(order = 1)
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @After
+    fun tearDown() {
+        if (MonitorMode.state != WatchdogState.OFF) {
+            context.startService(MonitorService.stopIntent(context))
+            compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
+        }
+        clearCameras()
+    }
+
+    @Test
+    fun aCameraIsSetUpAndMonitoringStartsFromTheHomeScreen() {
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
+        val address = RtspUrl.redacted(cameraUrl)
+
+        waitForTag("home_setup_camera")
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_name")
+        compose.onNodeWithTag("camera_name").performTextReplacement("Test camera")
+        compose.onNodeWithTag("camera_main_url").performTextReplacement(address)
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
+        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+
+        // Back on the home screen, with the name of the camera and the start button.
+        waitForTag("home_start")
+        compose.onNodeWithText("Test camera").assertIsDisplayed()
+
+        // F4: the camera is stored, and the password is not in the clear.
+        val stored = checkNotNull(CameraStore(context).selected())
+        assertEquals(address, stored.settings.mainUrl)
+        assertEquals(password, stored.credentials.password)
+        val raw = preferences().all.values.joinToString("\n") { it.toString() }
+        assertFalse(password in raw)
+
+        compose.onNodeWithTag("home_start").performClick()
+        compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        waitForTag("home_stop")
+
+        // Mute is shown clearly and does not end monitoring.
+        compose.onNodeWithTag("home_mute").performClick()
+        waitForTag("home_muted_hint")
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+
+        compose.onNodeWithTag("home_stop").performClick()
+        compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
+        waitForTag("home_start")
+    }
+
+    @Test
+    fun aCameraWithoutNameOrWithAWrongAddressIsNotSaved() {
+        waitForTag("home_setup_camera")
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_main_url")
+        compose.onNodeWithTag("camera_main_url").performTextReplacement("http://192.0.2.10/")
+        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+
+        compose.onNodeWithText(context.getString(R.string.camera_problem_name)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.camera_problem_main_url)).assertIsDisplayed()
+        assertTrue(CameraStore(context).isEmpty())
+    }
+
+    private fun waitForTag(tag: String) {
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun preferences() = context.getSharedPreferences(CAMERA_PREFERENCES, Context.MODE_PRIVATE)
+
+    private fun clearCameras() {
+        preferences().edit().clear().commit()
+    }
+
+    private companion object {
+        const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        const val CAMERA_PREFERENCES = "cameras"
+        const val ANDROID_17 = 37
+        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+    }
+}

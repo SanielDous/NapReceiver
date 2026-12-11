@@ -647,6 +647,8 @@ class MonitorService : MediaSessionService() {
     // Monitoring has no fixed end, so the lock has none either. It is released in stopWatching().
     @SuppressLint("WakelockTimeout")
     private fun startMonitoring(url: String, background: String) {
+        // A mute from an earlier run must never carry over: monitoring always starts audible.
+        player.volume = 1f
         if (monitoring) stopWatching()
         wakeLock.acquire()
         MonitorMode.notice = ""

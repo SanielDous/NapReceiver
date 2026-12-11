@@ -8,7 +8,6 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,7 +21,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,11 +38,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.PlayerView
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
@@ -60,7 +56,7 @@ private data class PlayerStatus(
 )
 
 /**
- * Milestone 1 screen. It is a measuring tool for spec questions P1 to P3, not the final design:
+ * The debug screen, kept from the prototype until the first public release. It is a measuring tool:
  * enter a stream, start it, watch state, tracks and the received data rate.
  */
 @Composable
@@ -83,7 +79,7 @@ fun PrototypeScreen(
     val status = rememberPlayerStatus(controller)
     val receiveRate = rememberReceiveRateKbit()
 
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    NapTheme {
         Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
             Column(
                 modifier = Modifier
@@ -168,25 +164,6 @@ fun PrototypeScreen(
             }
         }
     }
-}
-
-@OptIn(UnstableApi::class)
-@Composable
-private fun VideoView(player: Player?) {
-    AndroidView(
-        factory = { context ->
-            PlayerView(context).apply {
-                useController = false
-                // F7: the screen stays on while the video is visible.
-                keepScreenOn = true
-            }
-        },
-        update = { it.player = player },
-        onRelease = { it.player = null },
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f),
-    )
 }
 
 @Composable
