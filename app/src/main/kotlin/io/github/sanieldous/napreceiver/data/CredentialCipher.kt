@@ -32,7 +32,9 @@ class CredentialCipher(private val keyAlias: String = DEFAULT_KEY_ALIAS) {
         val parts = stored.split(SEPARATOR)
         require(parts.size == 2)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, decode(parts[0])))
+        // Without a key nothing can be read; do not create one just to fail with it.
+        val key = existingKey() ?: return null
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, decode(parts[0])))
         String(cipher.doFinal(decode(parts[1])), Charsets.UTF_8)
     }.getOrNull()
 
@@ -43,8 +45,10 @@ class CredentialCipher(private val keyAlias: String = DEFAULT_KEY_ALIAS) {
         }
     }
 
-    private fun key(): SecretKey = synchronized(LOCK) {
-        (keyStore().getKey(keyAlias, null) as? SecretKey) ?: createKey()
+    private fun key(): SecretKey = synchronized(LOCK) { existingKey() ?: createKey() }
+
+    private fun existingKey(): SecretKey? = synchronized(LOCK) {
+        keyStore().getKey(keyAlias, null) as? SecretKey
     }
 
     private fun createKey(): SecretKey {

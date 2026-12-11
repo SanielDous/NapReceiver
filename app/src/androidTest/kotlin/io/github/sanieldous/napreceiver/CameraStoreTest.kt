@@ -53,15 +53,20 @@ class CameraStoreTest {
         cipher.deleteKey()
     }
 
-    /** A new object each time, like after a restart of the app. */
+    /** A new object each time: nothing may depend on what an earlier object remembered. */
     private fun store() = CameraStore(context, PREFERENCES, cipher)
 
     @Test
     fun aSavedCameraComesBackUnchanged() {
         store().save(camera)
 
-        assertEquals(camera, store().get(camera.id))
+        val loaded = store().get(camera.id)
+        assertEquals(camera, loaded)
+        // The text of a camera hides its credentials, so compare them on their own as well.
+        assertEquals(camera.credentials.user, loaded?.credentials?.user)
+        assertEquals(camera.credentials.password, loaded?.credentials?.password)
         assertEquals(listOf(camera), store().all())
+        assertFalse(store().isEmpty())
         assertFalse(store().credentialsLost(camera.id))
     }
 
@@ -73,6 +78,29 @@ class CameraStoreTest {
         assertFalse(camera.credentials.user in stored)
         assertFalse(camera.credentials.password in stored)
         assertTrue(camera.settings.mainUrl in stored)
+    }
+
+    @Test
+    fun credentialsTypedIntoTheAddressAreNotStoredInTheClear() {
+        val typed = Camera(
+            id = "camera-3",
+            settings = CameraSettings(
+                name = "Typed",
+                mainUrl = "rtsp://other:hidden@192.0.2.10:554/stream1",
+                backgroundUrl = "rtsp://other:hidden@192.0.2.10:554/stream2",
+            ),
+        )
+        store().save(typed)
+
+        val stored = preferences.all.values.joinToString("\n") { it.toString() }
+        assertFalse("hidden" in stored)
+        assertFalse("other" in stored)
+        val loaded = store().get(typed.id)!!
+        assertEquals("rtsp://192.0.2.10:554/stream1", loaded.settings.mainUrl)
+        assertEquals("other", loaded.credentials.user)
+        assertEquals("hidden", loaded.credentials.password)
+        assertEquals(typed.mainStreamUrl, loaded.mainStreamUrl)
+        assertEquals(typed.backgroundStreamUrl, loaded.backgroundStreamUrl)
     }
 
     @Test
@@ -143,6 +171,15 @@ class CameraStoreTest {
         val loaded = store().get(camera.id)!!.settings
         assertEquals(20, loaded.gainDb)
         assertEquals(-20, loaded.noiseGateDbfs)
+
+        // Values that were written past the store are brought back when reading as well.
+        preferences.edit()
+            .putInt("${camera.id}.gainDb", -7)
+            .putInt("${camera.id}.noiseGateDbfs", -90)
+            .commit()
+        val read = store().get(camera.id)!!.settings
+        assertEquals(0, read.gainDb)
+        assertEquals(-60, read.noiseGateDbfs)
     }
 
     private companion object {

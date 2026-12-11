@@ -22,6 +22,7 @@ import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.ui.PrototypeScreen
@@ -67,7 +68,7 @@ class MainActivity : ComponentActivity() {
                     runCatching {
                         cameras.save(camera)
                         cameras.selectedId = camera.id
-                    }
+                    }.onFailure { DiagnosticLog.add("CameraStore", "camera not saved: ${it.javaClass.simpleName}") }
                     startMonitoring(camera)
                 },
                 onStop = { startService(MonitorService.stopIntent(this)) },
@@ -113,7 +114,7 @@ class MainActivity : ComponentActivity() {
     private fun migratePrototypeCamera(cameras: CameraStore) {
         val old = getSharedPreferences(PROTOTYPE_PREFERENCES, Context.MODE_PRIVATE)
         val url = old.getString(KEY_URL, null) ?: return
-        if (cameras.all().isEmpty() && url.isNotBlank()) {
+        if (cameras.isEmpty() && url.isNotBlank()) {
             val camera = Camera(
                 id = cameras.newId(),
                 settings = CameraSettings(
@@ -125,7 +126,7 @@ class MainActivity : ComponentActivity() {
             )
             if (runCatching { cameras.save(camera) }.isFailure) return
         }
-        old.edit().clear().apply()
+        deleteSharedPreferences(PROTOTYPE_PREFERENCES)
     }
 
     private fun connectController() {

@@ -34,6 +34,26 @@ public data class Camera(
         "Camera(id=$id, name=${settings.name}, mainUrl=${RtspUrl.redacted(settings.mainUrl)}, " +
             "backgroundUrl=${RtspUrl.redacted(settings.backgroundUrl)})"
 
+    /**
+     * F4: the form in which a camera is stored. Credentials that were typed into an address move
+     * into [credentials], so that the addresses never hold a password. Credentials entered in their
+     * own fields win over those in an address.
+     */
+    public fun normalized(): Camera {
+        val typed = RtspUrl.credentialsIn(settings.mainUrl) ?: RtspUrl.credentialsIn(settings.backgroundUrl)
+        return copy(
+            settings = settings.copy(
+                mainUrl = RtspUrl.redacted(settings.mainUrl),
+                backgroundUrl = RtspUrl.redacted(settings.backgroundUrl),
+            ),
+            credentials = if (credentials.user.isEmpty() && typed != null) {
+                Credentials(typed.first, typed.second)
+            } else {
+                credentials
+            },
+        )
+    }
+
     /** What keeps this camera from being saved or used. Empty if it is fine. */
     public fun problems(): Set<CameraProblem> = buildSet {
         if (settings.name.isBlank()) add(CameraProblem.NAME_MISSING)

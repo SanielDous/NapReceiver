@@ -50,6 +50,44 @@ class CameraTest {
     }
 
     @Test
+    fun `credentials typed into the address move out of it`() {
+        val typed = Camera(
+            id = "a",
+            settings = CameraSettings(
+                name = "Nursery",
+                mainUrl = " rtsp://other:hid%40den@192.0.2.10/stream1 ",
+                backgroundUrl = "rtsp://other:hid%40den@192.0.2.10/stream2",
+            ),
+        )
+        val stored = typed.normalized()
+
+        assertEquals("rtsp://192.0.2.10/stream1", stored.settings.mainUrl)
+        assertEquals("rtsp://192.0.2.10/stream2", stored.settings.backgroundUrl)
+        assertEquals("other", stored.credentials.user)
+        assertEquals("hid@den", stored.credentials.password)
+        assertEquals(typed.mainStreamUrl.trim(), stored.mainStreamUrl)
+        assertEquals(typed.backgroundStreamUrl, stored.backgroundStreamUrl)
+        assertFalse("hid" in stored.settings.toString())
+    }
+
+    @Test
+    fun `credentials in their own fields win over those in the address`() {
+        val both = camera.copy(settings = camera.settings.copy(mainUrl = "rtsp://other:hidden@192.0.2.10/stream1"))
+        val stored = both.normalized()
+
+        assertEquals(camera.credentials, stored.credentials)
+        assertEquals("rtsp://192.0.2.10/stream1", stored.settings.mainUrl)
+        assertEquals(both.mainStreamUrl, stored.mainStreamUrl)
+    }
+
+    @Test
+    fun `a camera without credentials in the address stays as it is`() {
+        assertEquals(camera, camera.normalized())
+        val open = camera.copy(credentials = Credentials())
+        assertEquals(open, open.normalized())
+    }
+
+    @Test
     fun `a complete camera has no problems`() {
         assertEquals(emptySet(), camera.problems())
     }

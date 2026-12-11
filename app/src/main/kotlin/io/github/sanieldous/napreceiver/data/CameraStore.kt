@@ -10,8 +10,12 @@ import java.util.UUID
 
 /**
  * F1, F2, F4: the cameras of the user, kept on the device. User name and password are stored
- * encrypted, everything else as plain preference values. The app has no backup
- * (`allowBackup="false"`), so nothing of this leaves the device.
+ * encrypted, everything else as plain preference values. Credentials typed into an address are
+ * moved out of it before saving, so the addresses hold no password.
+ *
+ * The app has no cloud backup (`allowBackup="false"`). Some phones still copy app data when the
+ * user moves to a new device; names and addresses can arrive there, the credentials cannot be read
+ * without the key and have to be entered again ([credentialsLost]).
  */
 class CameraStore(
     context: Context,
@@ -26,6 +30,8 @@ class CameraStore(
 
     /** All cameras in the order they were added. */
     fun all(): List<Camera> = ids().mapNotNull(::get)
+
+    fun isEmpty(): Boolean = ids().isEmpty()
 
     fun get(id: String): Camera? {
         if (id !in ids()) return null
@@ -59,13 +65,14 @@ class CameraStore(
         }
 
     /** Adds the camera or replaces the one with the same id. */
-    fun save(camera: Camera) {
+    fun save(camera: Camera): Unit = synchronized(LOCK) {
         val id = camera.id
         require(id.isNotEmpty() && SEPARATOR !in id && '.' !in id) { "unusable camera id" }
-        val settings = camera.settings.coerced()
+        val normalized = camera.normalized()
+        val settings = normalized.settings.coerced()
         // Encrypt first: if the keystore fails, nothing half-written is left behind.
-        val user = cipher.encrypt(camera.credentials.user)
-        val password = cipher.encrypt(camera.credentials.password)
+        val user = cipher.encrypt(normalized.credentials.user)
+        val password = cipher.encrypt(normalized.credentials.password)
         val ids = ids()
         preferences.edit().apply {
             if (id !in ids) putString(IDS, (ids + id).joinToString(SEPARATOR))
@@ -82,7 +89,7 @@ class CameraStore(
         }.apply()
     }
 
-    fun delete(id: String) {
+    fun delete(id: String): Unit = synchronized(LOCK) {
         val ids = ids()
         if (id !in ids) return
         preferences.edit().apply {
@@ -127,6 +134,7 @@ class CameraStore(
         const val DEVICE_ID = "deviceId"
         const val USER = "user"
         const val PASSWORD = "password"
+        val LOCK = Any()
         val FIELDS = listOf(
             NAME, MAIN_URL, BACKGROUND_URL, TRANSPORT, AUDIO_ONLY, NOISE_GATE, GAIN, DEVICE_ID, USER, PASSWORD,
         )

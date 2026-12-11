@@ -76,7 +76,8 @@ fun PrototypeScreen(
 ) {
     var url by rememberSaveable { mutableStateOf(initialUrl) }
     var backgroundUrl by rememberSaveable { mutableStateOf(initialBackgroundUrl) }
-    var user by rememberSaveable { mutableStateOf(initialUser) }
+    // F4: credentials do not go into the saved state of the screen.
+    var user by remember { mutableStateOf(initialUser) }
     var password by remember { mutableStateOf(initialPassword) }
     var videoWanted by rememberSaveable { mutableStateOf(true) }
     val status = rememberPlayerStatus(controller)

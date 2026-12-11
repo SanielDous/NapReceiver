@@ -53,4 +53,15 @@ class RtspUrlTest {
         assertFalse(RtspUrl.isRtsp("rtsp://"))
         assertFalse(RtspUrl.isRtsp("192.0.2.10"))
     }
+
+    @Test
+    fun `credentials in an address are found and decoded`() {
+        assertEquals("user" to "p@ss word", RtspUrl.credentialsIn("rtsp://user:p%40ss%20word@192.0.2.10/s"))
+        assertEquals("user" to "", RtspUrl.credentialsIn("rtsp://user@192.0.2.10/s"))
+        assertEquals("user" to "a:b", RtspUrl.credentialsIn("rtsp://user:a:b@192.0.2.10"))
+        assertEquals("user" to "50%", RtspUrl.credentialsIn("rtsp://user:50%@192.0.2.10/s"))
+        assertEquals("user" to "pä", RtspUrl.credentialsIn("rtsp://user:p%C3%A4@192.0.2.10/s"))
+        assertEquals(null, RtspUrl.credentialsIn("rtsp://192.0.2.10/s?x=a@b"))
+        assertEquals(null, RtspUrl.credentialsIn("not an address"))
+    }
 }
