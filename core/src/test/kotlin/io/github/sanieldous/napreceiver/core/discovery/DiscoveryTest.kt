@@ -125,6 +125,27 @@ class DiscoveryTest {
     }
 
     @Test
+    fun `for a sign-in the whole home network counts, and nothing beyond`() {
+        assertTrue(PortProbe.inOwnNetwork("10.20.30.40", 16, "10.20.31.7", wholeNetwork = true))
+        assertFalse(PortProbe.inOwnNetwork("10.20.30.40", 16, "10.21.31.7", wholeNetwork = true))
+        assertFalse(PortProbe.inOwnNetwork("10.20.30.40", 8, "10.99.0.1", wholeNetwork = true))
+        assertFalse(PortProbe.inOwnNetwork("192.0.2.57", 24, "203.0.113.5", wholeNetwork = true))
+        assertFalse(PortProbe.inOwnNetwork("192.0.2.57", 0, "203.0.113.5", wholeNetwork = true))
+    }
+
+    @Test
+    fun `a stream the camera names is put at the place the user knows`() {
+        assertEquals("rtsp://192.0.2.10:554/stream1", PickedAddress.streamAt("rtsp://10.0.0.5:554/stream1", "192.0.2.10"))
+        assertEquals("rtsp://192.0.2.10:554/stream2", PickedAddress.streamAt("RTSP://10.0.0.5/stream2", "192.0.2.10"))
+        assertEquals("rtsp://192.0.2.10:8554/a?b=1", PickedAddress.streamAt("rtsp://user:pw@10.0.0.5:8554/a?b=1", "192.0.2.10"))
+        assertEquals("rtsp://192.0.2.10:554/", PickedAddress.streamAt("rtsp://10.0.0.5", "192.0.2.10"))
+        assertNull(PickedAddress.streamAt("rtsp://a:b@c@elsewhere.example/x", "192.0.2.10"))
+        assertNull(PickedAddress.streamAt("rtsp://[fe80::1]/x", "192.0.2.10"))
+        assertNull(PickedAddress.streamAt("rtsp://10.0.0.5:99999/x", "192.0.2.10"))
+        assertNull(PickedAddress.streamAt("http://10.0.0.5/x", "192.0.2.10"))
+    }
+
+    @Test
     fun `the list does not grow without end`() {
         val found = FoundCameras()
         repeat(300) { found.addRtspPort("192.0.2.$it", 554) }
@@ -235,6 +256,7 @@ class DiscoveryTest {
                     deviceId = "urn:uuid:3fa1fe68-b915-4053-a3e1-0123456789ab",
                     rtspPorts = listOf(554, 8554),
                     onvif = true,
+                    onvifAddresses = listOf("http://192.0.2.10:2020/onvif/device_service"),
                 ),
             ),
             found.list,
