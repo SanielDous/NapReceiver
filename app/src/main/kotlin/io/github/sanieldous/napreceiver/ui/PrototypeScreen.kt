@@ -292,7 +292,8 @@ private fun rememberAudioLevelDbfs(): Int {
 }
 
 /**
- * The in-memory diagnostic log with a button to copy it, e.g. into an issue. The switch for the
+ * The in-memory diagnostic log with a button to copy it, e.g. into an issue. N4: what is copied is
+ * the same limited and redacted text as the share action in the settings. The switch for the
  * verbose log is the stored setting "Diagnose-Log" itself, so the two can never disagree.
  */
 @Composable
@@ -315,7 +316,7 @@ private fun DiagnosticSection(detailedLog: Boolean, onDetailedLog: (Boolean) -> 
         OutlinedButton(
             onClick = {
                 val clipboard = context.getSystemService(ClipboardManager::class.java)
-                clipboard.setPrimaryClip(ClipData.newPlainText("NapReceiver log", DiagnosticLog.text()))
+                clipboard.setPrimaryClip(ClipData.newPlainText("NapReceiver log", DiagnosticLog.sharedText()))
             },
         ) {
             Text(stringResource(R.string.action_copy_log))

@@ -41,8 +41,30 @@ class RtspUrlTest {
     @Test
     fun `F4 redaction removes credentials and nothing else`() {
         assertEquals("rtsp://192.0.2.10:554/stream1", RtspUrl.redacted("rtsp://user:se@cret@192.0.2.10:554/stream1"))
-        assertEquals("rtsp://192.0.2.10/a@b", RtspUrl.redacted("rtsp://192.0.2.10/a@b"))
         assertEquals("nonsense", RtspUrl.redacted("nonsense"))
+    }
+
+    @Test
+    fun `an at sign behind the host makes the address unusable and is cut away in redaction`() {
+        // A password with a `/`, `?` or `#` typed into the address: the host would be `admin:pa`.
+        for (typed in listOf("pa/ss", "pa?ss", "pa#ss", "p/a@ss")) {
+            val url = "rtsp://admin:$typed@192.0.2.5/stream1"
+            assertFalse(RtspUrl.isRtsp(url), url)
+            assertEquals(null, RtspUrl.credentialsIn(url), url)
+            assertEquals("rtsp://192.0.2.5/stream1", RtspUrl.redacted(url), url)
+        }
+        // Also a path with an `@`: rare in camera addresses, and refusing it costs less than guessing.
+        assertFalse(RtspUrl.isRtsp("rtsp://192.0.2.10/a@b"))
+        assertEquals("rtsp://b", RtspUrl.redacted("rtsp://192.0.2.10/a@b"))
+    }
+
+    @Test
+    fun `a password with an at sign in it is read up to the last one`() {
+        val url = "rtsp://admin:p@ss@192.0.2.5/stream1"
+        assertTrue(RtspUrl.isRtsp(url))
+        assertEquals("admin" to "p@ss", RtspUrl.credentialsIn(url))
+        assertEquals("rtsp://192.0.2.5/stream1", RtspUrl.redacted(url))
+        assertEquals("rtsp://admin:p%40ss@192.0.2.5/stream1", RtspUrl.withCredentials(RtspUrl.redacted(url), "admin", "p@ss"))
     }
 
     @Test

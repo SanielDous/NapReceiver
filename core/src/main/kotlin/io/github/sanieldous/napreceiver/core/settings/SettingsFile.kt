@@ -82,8 +82,8 @@ public object SettingsFile {
      * slash typed into an address is not recognised as one. Such an address is not written.
      */
     public fun holdsSecret(url: String): Boolean {
-        val redacted = RtspUrl.redacted(url)
-        return '@' in redacted || SECRET_WORD.containsMatchIn(redacted)
+        val typedBehindHost = '@' in url && RtspUrl.credentialsIn(url) == null
+        return typedBehindHost || SECRET_WORD.containsMatchIn(RtspUrl.redacted(url))
     }
 
     private fun cameraOf(map: Map<String, String>): FileCamera? {

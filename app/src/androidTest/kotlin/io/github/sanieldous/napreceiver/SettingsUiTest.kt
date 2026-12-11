@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver
 import android.Manifest
 import android.content.Context
 import android.os.Build
+import android.util.Base64
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -15,6 +16,7 @@ import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
@@ -127,6 +129,28 @@ class SettingsUiTest {
         val expected = "detection 7 s, grace 45 s, repeat 12 min, longest wait 40 s"
         assertTrue("the start line names the settings in use: $log", expected in log)
         assertEquals(12, MonitorMode.alarmRepeatMinutes)
+    }
+
+    /**
+     * F4, N4: with the detailed log on, a real connection writes the RTSP exchange, and neither the
+     * log nor the text that is shared holds the user name or the password of the camera.
+     */
+    @Test
+    fun theDetailedLogOfAConnectionHoldsNoCredentials() {
+        SettingsStore(context).save(AppSettings(diagnosticLog = true))
+        DiagnosticLog.clear()
+
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
+        compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl))
+        val basic = Base64.encodeToString("$user:$password".toByteArray(), Base64.NO_WRAP).trimEnd('=')
+        for (text in listOf(DiagnosticLog.text(), DiagnosticLog.sharedText())) {
+            assertTrue("the RTSP exchange is in the detailed log: $text", "RtspClient" in text)
+            assertFalse("no password", password in text)
+            assertFalse("no Basic authorization", basic in text)
+            assertFalse("no user name", Regex("(?<![\\p{L}\\p{N}])${Regex.escape(user)}(?![\\p{L}\\p{N}])").containsMatchIn(text))
+        }
     }
 
     /** F28: a low battery off the charger is reported once while monitoring runs, until it is plugged in. */

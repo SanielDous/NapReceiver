@@ -3,21 +3,39 @@ package io.github.sanieldous.napreceiver.playback
 import androidx.annotation.OptIn
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
+import io.github.sanieldous.napreceiver.core.stream.KnownSecrets
+import io.github.sanieldous.napreceiver.core.stream.LogExcerpt
+import io.github.sanieldous.napreceiver.core.stream.LogLine
 import io.github.sanieldous.napreceiver.core.stream.LogRedaction
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 /**
  * N4: diagnosis stays on the device. The log lives in memory only, holds the last lines of the
- * player and the RTSP exchange, and has credentials removed (F4). It leaves the phone only when
- * the user shares it from the settings.
+ * player and the RTSP exchange, and has credentials removed where they are recognised (F4). It
+ * leaves the phone only when the user shares it from the settings or copies it on the debug screen.
  */
 object DiagnosticLog {
 
     private const val MAX_LINES = 1000
     private const val TAG_RTSP = "RtspClient"
     private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
-    private val lines = ArrayDeque<String>()
+
+    /**
+     * Events and details have a ring each, so that the details of the detailed log cannot push the
+     * events out, which reach back many hours. [text] merges both in the order they were written.
+     */
+    private val events = ArrayDeque<Entry>()
+    private val details = ArrayDeque<Entry>()
+    private var written = 0L
+
+    /** F4: never shown. Replaced as a whole under [secretsLock], read without a lock. */
+    @Volatile
+    private var secrets = KnownSecrets.NONE
+    private val secretsLock = Any()
+
+    private class Entry(val number: Long, val line: LogLine)
 
     @Volatile
     var version: Int = 0
@@ -33,34 +51,57 @@ object DiagnosticLog {
     @Volatile
     var verbose: Boolean = false
 
-    fun add(tag: String, message: String, throwable: Throwable? = null) {
-        if (!verbose && tag == TAG_RTSP) return
+    /**
+     * F4: [user] and [password] are removed from every line written from now on, in all the forms
+     * the app puts them into an address or a request, also where no pattern would find them. They
+     * stay known until the app ends. Call it before credentials are used, from any thread.
+     */
+    fun protect(user: String, password: String) {
+        synchronized(secretsLock) { secrets = secrets.plus(user, password) }
+    }
+
+    /** F4: like [protect], for the credentials inside an address the player is given. */
+    fun protectCredentialsIn(url: String) {
+        RtspUrl.credentialsIn(url)?.let { (user, password) -> protect(user, password) }
+    }
+
+    /** F4: [text] without credentials, for anything that is shown or kept beside this log. */
+    fun redact(text: String): String = LogRedaction.redact(text, secrets)
+
+    /**
+     * A [detail] is only kept in the detailed log. Lines of the RTSP exchange always are details.
+     */
+    fun add(tag: String, message: String, throwable: Throwable? = null, detail: Boolean = false) {
+        val isDetail = detail || tag == TAG_RTSP
+        if (!verbose && isDetail) return
         val time = LocalTime.now().format(timeFormat)
-        val text = buildString {
-            append(message)
-            var cause = throwable
-            var depth = 0
-            while (cause != null && depth < 8) {
-                append("\n  caused by ").append(cause.javaClass.simpleName).append(": ").append(cause.message)
-                cause = cause.cause
-                depth++
-            }
-        }
-        val redacted = LogRedaction.redact(text)
-        synchronized(lines) {
+        val redacted = redact(LogRedaction.withCauses(message, throwable))
+        synchronized(events) {
+            val ring = if (isDetail) details else events
             redacted.lineSequence().forEach { line ->
-                lines.addLast("$time $tag: $line")
-                if (lines.size > MAX_LINES) lines.removeFirst()
+                ring.addLast(Entry(written++, LogLine("$time $tag: $line", isDetail)))
+                if (ring.size > MAX_LINES) ring.removeFirst()
             }
             version++
         }
     }
 
-    fun text(): String = synchronized(lines) { lines.joinToString("\n") }
+    fun text(): String = lines().joinToString("\n") { it.text }
 
-    fun clear() = synchronized(lines) {
-        lines.clear()
+    /**
+     * N4: what leaves the phone when the user shares or copies the log: limited in length, and
+     * redacted once more with all credentials known by now.
+     */
+    fun sharedText(): String = redact(LogExcerpt.newest(lines()))
+
+    fun clear() = synchronized(events) {
+        events.clear()
+        details.clear()
         version++
+    }
+
+    private fun lines(): List<LogLine> = synchronized(events) {
+        (events + details).sortedBy { it.number }.map { it.line }
     }
 
     /** Routes everything Media3 logs into this log instead of logcat. */

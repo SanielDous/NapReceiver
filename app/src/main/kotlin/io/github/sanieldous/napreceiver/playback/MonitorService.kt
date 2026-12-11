@@ -980,7 +980,7 @@ class MonitorService : MediaSessionService() {
             val kbit = (now - lastRxBytes) * 8 / 1000 / RATE_LOG_SECONDS
             lastRxBytes = now
             if (DiagnosticLog.verbose) {
-                DiagnosticLog.add(LOG_TAG, "receiving $kbit kbit/s, playback state ${player.playbackState}")
+                DiagnosticLog.add(LOG_TAG, "receiving $kbit kbit/s, playback state ${player.playbackState}", detail = true)
             }
             minuteRates += kbit
             if (minuteRates.size >= 60 / RATE_LOG_SECONDS) {
@@ -1109,9 +1109,7 @@ class MonitorService : MediaSessionService() {
                         if (monitoring) learnDeviceId()
                     }
                     if (playbackState == Player.STATE_IDLE) everReady = false
-                    if (DiagnosticLog.verbose || !routine) {
-                        DiagnosticLog.add(LOG_TAG, "playback state $playbackState")
-                    }
+                    DiagnosticLog.add(LOG_TAG, "playback state $playbackState", detail = routine)
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
@@ -1201,6 +1199,9 @@ class MonitorService : MediaSessionService() {
     // Monitoring has no fixed end, so the lock has none either. It is released in stopWatching().
     @SuppressLint("WakelockTimeout")
     private fun startMonitoring(url: String, background: String, audioOnly: Boolean, camera: String, device: String) {
+        // F4: the credentials of this camera leave the log in every form, before anything is logged.
+        DiagnosticLog.protectCredentialsIn(url)
+        DiagnosticLog.protectCredentialsIn(background)
         // A mute from an earlier run must never carry over: monitoring always starts audible.
         mutedByUser = false
         heardDespiteCall = false

@@ -52,7 +52,6 @@ import io.github.sanieldous.napreceiver.core.settings.CallBehavior
 import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.settings.Theme
-import io.github.sanieldous.napreceiver.core.stream.LogExcerpt
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -531,7 +530,7 @@ private fun AlarmSoundSetting(soundUri: String?, onChange: (String?) -> Unit) {
 /**
  * Section 14.3, "Diagnose-Log", and N4: the switch for the detailed log, and the only way the log
  * leaves the phone. The text goes to the share sheet of Android; where it goes from there is the
- * choice of the user. Credentials were removed when the lines were written (F4).
+ * choice of the user. Credentials were removed where they were recognised (F4).
  */
 @Composable
 private fun DiagnosticLogSetting(detailed: Boolean, default: Boolean, onChange: (Boolean) -> Unit) {
@@ -550,7 +549,7 @@ private fun DiagnosticLogSetting(detailed: Boolean, default: Boolean, onChange: 
         OutlinedButton(
             onClick = {
                 // Limited to what Android passes between apps in one piece.
-                val text = LogExcerpt.newest(DiagnosticLog.text())
+                val text = DiagnosticLog.sharedText()
                 note = if (text.isEmpty()) {
                     R.string.setting_diagnostic_log_empty
                 } else {

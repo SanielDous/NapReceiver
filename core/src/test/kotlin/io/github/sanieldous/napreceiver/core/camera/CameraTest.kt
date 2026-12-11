@@ -88,6 +88,34 @@ class CameraTest {
     }
 
     @Test
+    fun `a password with a slash, question mark or hash in the address is refused, not taken for the host`() {
+        for (typed in listOf("rtsp://admin:pa/ss@192.0.2.5/stream1", "rtsp://admin:pa?ss@192.0.2.5/stream1")) {
+            val camera = Camera("a", CameraSettings(name = "Nursery", mainUrl = typed, backgroundUrl = typed))
+            assertEquals(
+                setOf(CameraProblem.MAIN_URL_INVALID, CameraProblem.BACKGROUND_URL_INVALID),
+                camera.problems(),
+                typed,
+            )
+            val stored = camera.normalized()
+            assertEquals("rtsp://192.0.2.5/stream1", stored.settings.mainUrl)
+            for (text in listOf(stored.settings.toString(), camera.toString(), stored.mainStreamUrl)) {
+                assertFalse("admin" in text, text)
+                assertFalse("ss@" in text, text)
+            }
+        }
+    }
+
+    @Test
+    fun `a password with two at signs in the address moves out whole`() {
+        val camera = Camera("a", CameraSettings(name = "Nursery", mainUrl = "rtsp://admin:p@ss@192.0.2.5/stream1"))
+        assertEquals(emptySet(), camera.problems())
+        val stored = camera.normalized()
+        assertEquals("rtsp://192.0.2.5/stream1", stored.settings.mainUrl)
+        assertEquals(Credentials("admin", "p@ss"), stored.credentials)
+        assertEquals("rtsp://admin:p%40ss@192.0.2.5/stream1", stored.mainStreamUrl)
+    }
+
+    @Test
     fun `a complete camera has no problems`() {
         assertEquals(emptySet(), camera.problems())
     }
