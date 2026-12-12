@@ -1,0 +1,810 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.SystemClock
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.resume.ResumePolicy
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
+import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.CrashNote
+import io.github.sanieldous.napreceiver.data.MonitoringMarker
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.Interruption
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * F41 to F43: monitoring after the death of the app's process, against the test camera of
+ * `e2e/start-camera.sh`. The process cannot die under the instrumentation, and Android's own
+ * restart of the service cannot be had here. The tests leave behind what a dead run leaves (the
+ * marker with an old sign of life, a noted crash) and start the service the way the restart does,
+ * with what stands for the missing intent. What they do not prove: that Android really restarts
+ * the service, when, and that it lets it go in front from the background.
+ */
+@RunWith(AndroidJUnit4::class)
+class ResumeAfterDeathTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val cameraUrl: String =
+        InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+    private val notifications = context.getSystemService(NotificationManager::class.java)
+    private val marker = MonitoringMarker(context)
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    @Before
+    fun setUp() {
+        val automation = instrumentation.uiAutomation
+        automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= ANDROID_17) {
+            automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
+        }
+        clear()
+        // O8: these tests begin on the home screen, past the guided first start.
+        SetupMarker(context).finished = true
+        DeviceChecks.fixedForTests = READY
+    }
+
+    @After
+    fun tearDown() {
+        try {
+            // An alarm that says monitoring ended has no monitoring to stop.
+            if (MonitorMode.alarmSounding && MonitorMode.state == WatchdogState.OFF) {
+                context.startService(MonitorService.acknowledgeIntent(context))
+                waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+            }
+            if (MonitorMode.state != WatchdogState.OFF) {
+                context.startService(MonitorService.stopIntent(context))
+                waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+            }
+        } finally {
+            scenario?.close()
+            clear()
+            DeviceChecks.fixedForTests = null
+            MonitorService.refuseForegroundForTests = false
+        }
+    }
+
+    /** A short gap: monitoring of the same camera resumes, connects, says so once connected, and does not alarm. */
+    @Test
+    fun aShortGapResumesWithoutAlarm() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        // Written right before the restart, so that a slow runner cannot stretch the gap.
+        val now = SystemClock.elapsedRealtime()
+        marker.startRun(id, now - 3_000)
+        noteCrash(now - 2_000)
+
+        restart()
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertFalse("no alarm for a gap shorter than the grace period", MonitorMode.alarmSounding)
+        val notice = notice()
+        assertEquals(context.getString(R.string.notice_resumed_title), notice.extras.getString(Notification.EXTRA_TITLE))
+        val text = notice.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue(text, context.getString(R.string.notice_after_error) in text)
+        // Also in the app, for when notifications are not allowed.
+        assertEquals(text, MonitorMode.notice)
+        val log = DiagnosticLog.text()
+        assertTrue(log, "last crash: IllegalStateException at MonitorService.connect:1450" in log)
+        assertEquals("the death is counted against a loop", 1, marker.record().crashesInRow)
+        assertTrue(marker.wasMonitoring)
+        // The sign of life follows the running service, every few seconds.
+        val resumedAt = marker.record().heartbeatMs
+        waitUntil("a new sign of life", 15_000) { marker.record().heartbeatMs > resumedAt }
+    }
+
+    /** A gap longer than detection and grace period: the alarm sounds at once, keeps its reason, needs acknowledging. */
+    @Test
+    fun aLongGapAlarmsAtOnce() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        marker.startRun(id, SystemClock.elapsedRealtime() - 180_000)
+
+        restart()
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        assertEquals(context.getString(R.string.alarm_title_interrupted), MonitorMode.alarmTitle)
+        assertEquals(context.getString(R.string.resume_alarm_cause), MonitorMode.causeText)
+        assertTrue(MonitorMode.alarmOfInterruption)
+        // Nothing says "runs again" before it is true: the notice comes with the connection.
+        if (noticeShown()) assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+
+        // The camera is back, but nobody listened for three minutes: the alarm and its reason stay.
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        settle(2_000)
+        assertTrue(MonitorMode.alarmSounding)
+        assertEquals(context.getString(R.string.watchdog_connected_resume_alarm), MonitorMode.watchdogText)
+        assertEquals(context.getString(R.string.resume_alarm_cause), MonitorMode.causeText)
+        val text = notice().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        // Counted from the latest possible death, 6 s after the last sign of life: 174 s and the time
+        // the runner took, about 3 min; a slow runner may need some seconds more to get here.
+        assertTrue(text, text in listOf(3, 4).map { context.getString(R.string.notice_resumed_minutes, it) })
+
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+        waitUntil("the state is said as usual", 5_000) {
+            MonitorMode.watchdogText == context.getString(R.string.watchdog_connected) && MonitorMode.causeText.isEmpty()
+        }
+    }
+
+    /** After a short gap a resumed run that never connects alarms as an ordinary outage, with the cause of now. */
+    @Test
+    fun aResumedRunThatNeverConnectsAlarmsWithTheCauseOfNow() {
+        SettingsStore(context).save(AppSettings(gracePeriodSeconds = 10, detectionTimeSeconds = 3))
+        val id = storeCamera(cameraUrl.replace(":8554/", ":1/"))
+        open()
+        waitForTag("home_start")
+        marker.startRun(id, SystemClock.elapsedRealtime() - 2_000)
+
+        restart()
+        waitUntil("the alarm sounds", 30_000) { MonitorMode.alarmSounding }
+        assertEquals(context.getString(R.string.alarm_title), MonitorMode.alarmTitle)
+        assertFalse(MonitorMode.alarmOfInterruption)
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+        assertEquals(WatchdogState.ALARM, MonitorMode.state)
+        val cause = MonitorMode.causeText
+        assertTrue(cause, cause.isNotEmpty())
+        assertFalse(cause, cause == context.getString(R.string.resume_alarm_cause))
+        assertFalse(cause, cause == context.getString(R.string.cause_monitoring_interrupted))
+    }
+
+    /** F41: an acknowledge that Android hands over again after the death resumes monitoring as well. */
+    @Test
+    fun aRedeliveredCommandResumes() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        marker.startRun(id, SystemClock.elapsedRealtime() - 2_000)
+
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertFalse(MonitorMode.alarmSounding)
+    }
+
+    /** Crashes in a row soon after each start: monitoring stays off, the real alarm says so until acknowledged. */
+    @Test
+    fun repeatedCrashesStopResumingAndAlarm() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        val now = SystemClock.elapsedRealtime()
+        marker.startRun(id, now - 20_000)
+        marker.counted(deathsInRow = 2, crashesInRow = 2, nowMs = now - 20_000)
+        marker.resumed(now - 20_000)
+        marker.heartbeat(now - 10_000)
+        noteCrash(now - 5_000)
+
+        restart()
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        assertEquals(context.getString(R.string.alarm_title_ended), MonitorMode.alarmTitle)
+        assertEquals(context.getString(R.string.cause_ended_repeated), MonitorMode.causeText)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertEquals(0, starts())
+        // The notice is there from the start, whatever happens to the alarm.
+        assertEquals(context.getString(R.string.notice_ended_title), notice().extras.getString(Notification.EXTRA_TITLE))
+        // The counts are on the disk: a death now would find the loop again.
+        assertEquals(3, marker.record().crashesInRow)
+        // A death under the alarm starts it again: sticky until acknowledged.
+        assertEquals(Service.START_STICKY, MonitorService.startResultForTests)
+
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+        assertEquals(Service.START_NOT_STICKY, MonitorService.startResultForTests)
+        // A second tap, or the command handed over again, does not ring once more.
+        MonitorService.startResultForTests = null
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the command is answered", 5_000) { MonitorService.startResultForTests != null }
+        settle(1_000)
+        assertFalse(MonitorMode.alarmSounding)
+        assertTrue(DiagnosticLog.text(), "nothing to do" in DiagnosticLog.text())
+        val ended = notice()
+        assertEquals(context.getString(R.string.notice_ended_title), ended.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertTrue("the marker stays for the hint", marker.wasMonitoring)
+
+        // A tap on the notice goes through the checks before a start.
+        DeviceChecks.fixedForTests = READY.copy(localNetworkAllowed = false)
+        ended.contentIntent.send()
+        waitForTag("start_check")
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        compose.onNodeWithTag("start_check_cancel").performClick()
+        // Whoever opens the app sees that monitoring is not running.
+        reopen()
+        waitForTag("home_ended_hint")
+    }
+
+    /** No stored camera to resume: the alarm says that monitoring ended. */
+    @Test
+    fun withoutTheCameraTheAlarmSaysMonitoringEnded() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        // The camera of the run has been deleted meanwhile.
+        marker.startRun("deleted", SystemClock.elapsedRealtime() - 2_000)
+
+        restart()
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        assertEquals(context.getString(R.string.cause_ended_not_resumed), MonitorMode.causeText)
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+        assertEquals(context.getString(R.string.notice_ended_title), notice().extras.getString(Notification.EXTRA_TITLE))
+    }
+
+    /** Android does not let the restarted service go in front: only the notice is left. */
+    @Test
+    fun aRefusedForegroundLeavesTheNotice() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        MonitorService.refuseForegroundForTests = true
+        marker.startRun(id, SystemClock.elapsedRealtime() - 2_000)
+
+        restart()
+        val ended = notice()
+        assertEquals(context.getString(R.string.notice_ended_title), ended.extras.getString(Notification.EXTRA_TITLE))
+        // With no service to sound the alarm, the notice rings by itself until it is seen.
+        assertTrue(ended.flags and Notification.FLAG_INSISTENT != 0)
+        assertEquals(Notification.CATEGORY_ALARM, ended.category)
+        settle(2_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertFalse(MonitorMode.alarmSounding)
+        assertEquals(0, starts())
+        // The death was counted before the attempt, without a sign of life of the attempt.
+        val record = marker.record()
+        assertEquals(1, record.deathsInRow)
+        assertTrue(record.startedMs > record.heartbeatMs)
+    }
+
+    /** A death under the alarm that said monitoring ended, after a crash: the notice rings by itself from the start. */
+    @Test
+    fun aCrashUnderTheEndedAlarmRingsTheNoticeFirst() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        val now = SystemClock.elapsedRealtime()
+        marker.startRun(id, now - 20_000)
+        // The record was already over the limit: the alarm that said it was what died.
+        marker.counted(deathsInRow = 3, crashesInRow = 3, nowMs = now - 10_000)
+        noteCrash(now - 5_000)
+
+        restart()
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        assertTrue(notice().flags and Notification.FLAG_INSISTENT != 0)
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+        // Acknowledged: the notice stays, without ringing.
+        waitUntil("the notice is quiet", 5_000) { notice().flags and Notification.FLAG_INSISTENT == 0 }
+    }
+
+    /** F25, E1 switched off: "connection is back" keeps the button to acknowledge while the alarm goes on. */
+    @Test
+    fun withoutSilencingTheBackNoticeKeepsTheAcknowledgeButton() {
+        SettingsStore(context).save(AppSettings(silenceAlarmOnReconnect = false))
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        val now = SystemClock.elapsedRealtime()
+        marker.startRun(id, now - 60 * 60_000L)
+        marker.heartbeat(now - 2_000)
+        marker.outage(EarlierOutage(now - 42_000, now - 37_000, OutageCause.NO_DATA))
+
+        restart()
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertTrue("the alarm goes on", MonitorMode.alarmSounding)
+        waitUntil("the alarm notification says the connection is back", 5_000) {
+            alarmNotification()?.extras?.getString(Notification.EXTRA_TITLE) == context.getString(R.string.notice_back_title)
+        }
+        assertEquals(1, alarmNotification()?.actions?.size)
+
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+        // The sound stops a moment before the notice takes the place of the alarm notification.
+        waitUntil("the notice without a button is posted", 5_000) { alarmNotification()?.actions.isNullOrEmpty() }
+        val back = checkNotNull(alarmNotification())
+        assertEquals(context.getString(R.string.notice_back_title), back.extras.getString(Notification.EXTRA_TITLE))
+    }
+
+    /** Brings the alarm of an outage that was going on at the death back, with E1 off, until the stream is back. */
+    private fun alarmWithTheStreamBack(id: String) {
+        val now = SystemClock.elapsedRealtime()
+        marker.startRun(id, now - 60 * 60_000L)
+        marker.heartbeat(now - 2_000)
+        marker.outage(EarlierOutage(now - 42_000, now - 37_000, OutageCause.NO_DATA))
+        restart()
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        waitUntil("the alarm notification says the connection is back", 5_000) { backShownWithButton() }
+    }
+
+    private fun backShownWithButton(): Boolean {
+        val alarm = alarmNotification() ?: return false
+        return alarm.extras.getString(Notification.EXTRA_TITLE) == context.getString(R.string.notice_back_title) &&
+            alarm.actions?.size == 1
+    }
+
+    /** E1 off: a change of mode while the alarm goes on after the stream is back is no outage and no crash. */
+    @Test
+    fun aChangeOfModeWhileTheAlarmGoesOnKeepsTheBackNotice() {
+        SettingsStore(context).save(AppSettings(silenceAlarmOnReconnect = false))
+        val id = storeCamera(audioOnlyInBackground = true)
+        open()
+        waitForTag("home_start")
+        alarmWithTheStreamBack(id)
+
+        // The app goes to the background: after a delay the service changes to sound alone.
+        DiagnosticLog.clear()
+        instrumentation.runOnMainSync { MonitorMode.set(false) }
+        try {
+            waitUntil("the mode changes", 30_000) { "stream (audio only)" in DiagnosticLog.text() }
+            settle(1_000)
+            assertTrue("the service runs on", MonitorMode.state != WatchdogState.OFF)
+            assertTrue("the alarm goes on", MonitorMode.alarmSounding)
+            assertTrue("the notice keeps its button", backShownWithButton())
+            waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+            assertTrue(backShownWithButton())
+
+            context.startService(MonitorService.acknowledgeIntent(context))
+            waitUntil("the notice without a button is posted", 10_000) { alarmNotification()?.actions.isNullOrEmpty() }
+            assertEquals(context.getString(R.string.notice_back_title), alarmNotification()?.extras?.getString(Notification.EXTRA_TITLE))
+        } finally {
+            instrumentation.runOnMainSync { MonitorMode.set(true) }
+        }
+    }
+
+    /** E1 off: an outage while the alarm goes on says its cause; the stream back in time says so again. */
+    @Test
+    fun aShortOutageWhileTheAlarmGoesOnIsToldBothWays() {
+        SettingsStore(context).save(AppSettings(silenceAlarmOnReconnect = false))
+        // The background stream does not answer: a change of mode becomes an outage.
+        val id = storeCamera(background = cameraUrl.replace(":8554/", ":1/"))
+        open()
+        waitForTag("home_start")
+        alarmWithTheStreamBack(id)
+
+        instrumentation.runOnMainSync { MonitorMode.set(false) }
+        try {
+            waitUntil("state is INTERRUPTED", 30_000) { MonitorMode.state == WatchdogState.INTERRUPTED }
+            waitUntil("the alarm notification says the outage", 5_000) {
+                alarmNotification()?.extras?.getString(Notification.EXTRA_TITLE) == context.getString(R.string.alarm_title)
+            }
+            assertTrue(MonitorMode.alarmSounding)
+        } finally {
+            // Back to the main stream within the grace period: no notice from the watchdog, but the
+            // notification says that the connection is back.
+            instrumentation.runOnMainSync { MonitorMode.set(true) }
+        }
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        waitUntil("the alarm notification says the connection is back", 5_000) { backShownWithButton() }
+        assertTrue(MonitorMode.alarmSounding)
+    }
+
+    /** F42: opened on another screen, the app goes to the home screen to say that monitoring ended. */
+    @Test
+    fun theHintIsShownAlsoWhenTheAppWasOnTheSettings() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_advanced")
+
+        // Meanwhile monitoring ended without a restart, and the notice rings.
+        marker.startRun(id, SystemClock.elapsedRealtime() - 30_000)
+        Interruption.notifyEnded(context, Interruption.Ended.NOT_RESUMED, afterError = false, ringing = true)
+        scenario?.moveToState(Lifecycle.State.CREATED)
+        scenario?.moveToState(Lifecycle.State.RESUMED)
+
+        waitForTag("home_ended_hint")
+        waitUntil("the notice is gone", 5_000) { !noticeShown() }
+    }
+
+    /** A start of the user begins anew: an acknowledged end of monitoring is forgotten. */
+    @Test
+    fun aStartForgetsTheAcknowledgedEnd() {
+        val id = storeCamera()
+        open()
+        marker.startRun(id, SystemClock.elapsedRealtime() - 30_000)
+        marker.endedAcknowledged = true
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, "", cameraId = id))
+        waitUntil("monitoring runs", 10_000) { MonitorMode.state != WatchdogState.OFF }
+        assertFalse(marker.endedAcknowledged)
+    }
+
+    /** F41: the alarm of an interruption keeps its own notification when the stream is back. */
+    @Test
+    fun theAlarmOfAnInterruptionKeepsItsNotificationWhenTheStreamIsBack() {
+        SettingsStore(context).save(AppSettings(silenceAlarmOnReconnect = false))
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        marker.startRun(id, SystemClock.elapsedRealtime() - 120_000)
+
+        restart()
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        settle(2_000)
+        assertEquals(context.getString(R.string.alarm_title_interrupted), alarmNotification()?.extras?.getString(Notification.EXTRA_TITLE))
+        // And an unacknowledged one is remembered for another death.
+        assertTrue(marker.interruptionAlarm)
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+        assertFalse(marker.interruptionAlarm)
+    }
+
+    /** F42: the app opened on a screen without the hint quietens a notice that rings; the hint takes it away. */
+    @Test
+    fun openingTheAppQuietensTheRingingNoticeAndTheHintTakesItAway() {
+        val id = storeCamera()
+        marker.startRun(id, SystemClock.elapsedRealtime() - 30_000)
+        Interruption.notifyEnded(context, Interruption.Ended.NOT_RESUMED, afterError = false, ringing = true)
+        assertTrue(notice().flags and Notification.FLAG_INSISTENT != 0)
+
+        // What the app does when it comes to the front, before any screen shows.
+        Interruption.checkOnOpen(context)
+        // Posting is handed to Android; the quiet notice arrives a moment later.
+        waitUntil("the notice is quiet", 5_000) { notice().flags and Notification.FLAG_INSISTENT == 0 }
+        assertNull(notice().fullScreenIntent)
+        assertTrue(MonitorMode.endedUnexpectedly)
+
+        open()
+        waitForTag("home_ended_hint")
+        waitUntil("the notice is gone", 5_000) { !noticeShown() }
+    }
+
+    /** F41: the screen for the notice that monitoring ended, and its switch to a real alarm. */
+    @Test
+    fun theEndedScreenAcknowledgesTheNoticeAndGivesWayToARealAlarm() {
+        Interruption.notifyEnded(context, Interruption.Ended.REPEATED, afterError = false, ringing = true)
+        val endedIntent = AlarmActivity.endedIntent(
+            context,
+            context.getString(R.string.alarm_title_ended),
+            context.getString(R.string.cause_ended_repeated),
+        )
+        var alarm = ActivityScenario.launch<AlarmActivity>(endedIntent)
+        waitForText(context.getString(R.string.cause_ended_repeated))
+        assertTrue(compose.onAllNodesWithText(context.getString(R.string.notice_ended_repeated)).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("alarm_acknowledge").performClick()
+        waitUntil("the notice is gone", 5_000) { !noticeShown() }
+        // The rule lets the screen draw its frames while it waits; without the main screen the
+        // helpers of this test only sleep.
+        compose.waitUntil(5_000) { alarm.state == Lifecycle.State.DESTROYED }
+
+        // Left via Home, the "ended" screen is brought forward by a later alarm: it follows that one.
+        Interruption.notifyEnded(context, Interruption.Ended.REPEATED, afterError = false, ringing = true)
+        alarm = ActivityScenario.launch(endedIntent)
+        waitForText(context.getString(R.string.cause_ended_repeated))
+        // What onNewIntent does with the intent of the alarm notification of the service.
+        alarm.onActivity { it.follow(Intent(context, AlarmActivity::class.java)) }
+        // No alarm of the service sounds: the screen in its alarm mode closes by itself, and the
+        // notice, which it no longer stands for, stays.
+        compose.waitUntil(5_000) { alarm.state == Lifecycle.State.DESTROYED }
+        assertTrue(noticeShown())
+
+        // The service sounds an alarm while the "ended" screen is shown: the screen follows the
+        // alarm, whichever full screen intent came first, and its Acknowledge goes to the service.
+        alarm = ActivityScenario.launch(endedIntent)
+        waitForText(context.getString(R.string.cause_ended_repeated))
+        MonitorMode.causeText = "test cause"
+        MonitorMode.alarmTitle = ""
+        MonitorMode.alarmSounding = true
+        try {
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("test cause").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(compose.onAllNodesWithText(context.getString(R.string.alarm_title)).fetchSemanticsNodes().isNotEmpty())
+            alarm.onActivity { it.follow(Intent(context, AlarmActivity::class.java)) }
+            MonitorService.startResultForTests = null
+            compose.onNodeWithTag("alarm_acknowledge").performClick()
+            waitUntil("the service is reached", 5_000) { MonitorService.startResultForTests != null }
+            // The notice is the service's business, not that of this screen.
+            assertTrue(noticeShown())
+        } finally {
+            MonitorMode.alarmSounding = false
+            MonitorMode.causeText = ""
+        }
+    }
+
+    /** M2: swiping the app away does not silence the alarm that says monitoring ended. */
+    @Test
+    fun swipingTheAppAwayKeepsTheEndedAlarm() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        marker.startRun("deleted", SystemClock.elapsedRealtime() - 2_000)
+
+        restart()
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        scenario?.onActivity { it.finishAndRemoveTask() }
+        // The activity is gone with its task; nothing is left to close.
+        scenario = null
+        settle(3_000)
+        assertTrue("the alarm goes on", MonitorMode.alarmSounding)
+        assertTrue(noticeShown())
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+    }
+
+    /** S1: a death during an alarm of a real outage keeps its clock: the alarm sounds again at once. */
+    @Test
+    fun aDeathDuringAnOutageKeepsItsClock() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        val now = SystemClock.elapsedRealtime()
+        marker.startRun(id, now - 60 * 60_000L)
+        marker.heartbeat(now - 2_000)
+        // The camera was gone 40 s before the death and the alarm sounded.
+        marker.outage(EarlierOutage(now - 42_000, now - 37_000, OutageCause.NO_DATA))
+
+        restart()
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        // An ordinary alarm about that outage, not the one of the interruption.
+        assertEquals(context.getString(R.string.alarm_title), MonitorMode.alarmTitle)
+        assertFalse(MonitorMode.alarmOfInterruption)
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertNull("the outage is over", marker.record().outage)
+        // The gap is told until sound was back, from the start of the outage: 40 s and more.
+        val text = notice().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        val seconds = Regex("\\d+").find(text)?.value?.toInt() ?: 0
+        assertTrue(text, seconds >= 42)
+    }
+
+    /** F42: the marker stands and nothing runs, without any restart: the home screen says so until seen. */
+    @Test
+    fun aRunThatEndedWithoutRestartIsShownOnTheHomeScreen() {
+        val id = storeCamera()
+        marker.startRun(id, SystemClock.elapsedRealtime() - 30_000)
+        open()
+
+        waitForTag("home_ended_hint")
+        assertTrue("the marker stays until the hint is seen", marker.wasMonitoring)
+        compose.onNodeWithTag("home_ended_dismiss").performClick()
+        waitUntil("the hint is gone", 10_000) {
+            compose.onAllNodesWithTag("home_ended_hint").fetchSemanticsNodes().isEmpty()
+        }
+        assertFalse(marker.wasMonitoring)
+        // Seen is seen: a restart of the service now finds nothing to resume.
+        restart()
+        settle(3_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    /** F42: a start takes the hint away and begins a new run. */
+    @Test
+    fun aStartEndsTheHint() {
+        val id = storeCamera()
+        marker.startRun(id, SystemClock.elapsedRealtime() - 30_000)
+        marker.counted(deathsInRow = 2, crashesInRow = 1, nowMs = SystemClock.elapsedRealtime() - 30_000)
+        open()
+        waitForTag("home_ended_hint")
+
+        compose.onNodeWithTag("home_start").performClick()
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertTrue(compose.onAllNodesWithTag("home_ended_hint").fetchSemanticsNodes().isEmpty())
+        assertFalse(MonitorMode.endedUnexpectedly)
+        assertEquals("a new run without deaths", 0, marker.record().deathsInRow)
+    }
+
+    /**
+     * A stop by the user is never an interruption: no resume, no notice, no hint, no sign of life
+     * after it. While monitoring runs, every command keeps the service sticky.
+     */
+    @Test
+    fun aDeliberateStopLeavesNothingToResume() {
+        val id = storeCamera()
+        open()
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, "", cameraId = id))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertEquals(Service.START_STICKY, MonitorService.startResultForTests)
+        for (command in listOf(MonitorService.muteIntent(context), MonitorService.muteIntent(context), MonitorService.acknowledgeIntent(context))) {
+            MonitorService.startResultForTests = null
+            context.startService(command)
+            waitUntil("the command is answered", 5_000) { MonitorService.startResultForTests != null }
+            assertEquals(Service.START_STICKY, MonitorService.startResultForTests)
+        }
+        waitForTag("home_stop")
+        compose.onNodeWithTag("home_stop").performClick()
+        waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+        assertEquals(Service.START_NOT_STICKY, MonitorService.startResultForTests)
+        DiagnosticLog.clear()
+
+        // No sign of life after the stop.
+        settle(ResumePolicy.HEARTBEAT_INTERVAL.inWholeMilliseconds + 2_000)
+        assertEquals(0L, marker.record().heartbeatMs)
+
+        restart()
+        settle(3_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertTrue(DiagnosticLog.text(), "NotRunning" in DiagnosticLog.text())
+        assertEquals(Service.START_NOT_STICKY, MonitorService.startResultForTests)
+        assertFalse(noticeShown())
+        reopen()
+        waitForTag("home_start")
+        assertTrue(compose.onAllNodesWithTag("home_ended_hint").fetchSemanticsNodes().isEmpty())
+    }
+
+    /** A marker of an earlier start of the phone belongs to the notice after a restart (14.3). */
+    @Test
+    fun aMarkerOfAnEarlierStartOfThePhoneIsNotResumed() {
+        storeCamera()
+        // Only the flag, as before this change or after a restart of the phone.
+        marker.wasMonitoring = true
+        open()
+        waitForTag("home_start")
+        assertTrue(compose.onAllNodesWithTag("home_ended_hint").fetchSemanticsNodes().isEmpty())
+        assertFalse("opening the app takes such a marker away, as before", marker.wasMonitoring)
+
+        marker.wasMonitoring = true
+        DiagnosticLog.clear()
+        restart()
+        settle(3_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertTrue(DiagnosticLog.text(), "OtherBoot" in DiagnosticLog.text())
+        assertFalse(noticeShown())
+    }
+
+    /** F43: the handler hands the crash on to the one before it, also when its own note fails. */
+    @Test
+    fun theCrashHandlerKeepsTheChain() {
+        val handed = mutableListOf<Throwable>()
+        val previous = Thread.UncaughtExceptionHandler { _, error -> handed += error }
+        val error = IllegalStateException("test")
+        CrashNote.handler(previous) { throw IllegalArgumentException("note failed") }
+            .uncaughtException(Thread.currentThread(), error)
+        assertEquals(listOf<Throwable>(error), handed)
+
+        var noted: Throwable? = null
+        CrashNote.handler(previous) { noted = it }.uncaughtException(Thread.currentThread(), error)
+        assertEquals(error, noted)
+        assertEquals(2, handed.size)
+    }
+
+    private fun open() {
+        DiagnosticLog.clear()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+    }
+
+    private fun reopen() {
+        scenario?.close()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+    }
+
+    /** What stands for Android's start of a sticky service after the death of its process. */
+    private fun restart() {
+        context.startService(
+            Intent(context, MonitorService::class.java).setAction(MonitorService.ACTION_RESTARTED_FOR_TESTS),
+        )
+    }
+
+    /** What the handler of uncaught exceptions leaves behind; the crash itself would end the tests. */
+    private fun noteCrash(atMs: Long) {
+        context.getSharedPreferences("crash", Context.MODE_PRIVATE).edit()
+            .putString("line", "IllegalStateException at MonitorService.connect:1450")
+            .putLong("atMs", atMs)
+            .putInt("bootCount", marker.bootCount() ?: -1)
+            .commit()
+    }
+
+    private fun alarmNotification(): Notification? =
+        notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ALARM }?.notification
+
+    private fun waitForText(text: String) {
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun noticeShown(): Boolean = notifications.activeNotifications.any { it.id == Interruption.NOTIFICATION_ID }
+
+    private fun notice(): Notification {
+        waitUntil("the notice is shown", 10_000) { noticeShown() }
+        return notifications.activeNotifications.first { it.id == Interruption.NOTIFICATION_ID }.notification
+    }
+
+    private fun starts(): Int = DiagnosticLog.text().split("start monitoring,").size - 1
+
+    private fun storeCamera(url: String = cameraUrl, background: String = "", audioOnlyInBackground: Boolean = false): String {
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(url)) { "the test camera has credentials" }
+        val store = CameraStore(context)
+        val camera = Camera(
+            id = store.newId(),
+            settings = CameraSettings(
+                name = "Test camera",
+                mainUrl = RtspUrl.redacted(url),
+                backgroundUrl = if (background.isEmpty()) "" else RtspUrl.redacted(background),
+                audioOnlyInBackground = audioOnlyInBackground,
+            ),
+            credentials = Credentials(user, password),
+        )
+        store.save(camera)
+        store.selectedId = camera.id
+        return camera.id
+    }
+
+    private fun clear() {
+        context.getSharedPreferences("cameras", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("crash", Context.MODE_PRIVATE).edit().clear().commit()
+        marker.wasMonitoring = false
+        notifications.cancelAll()
+        MonitorMode.notice = ""
+        MonitorMode.endedUnexpectedly = false
+    }
+
+    private fun waitForTag(tag: String) {
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** Lets time pass; with the activity open the screens keep working only while the rule waits. */
+    private fun settle(ms: Long) {
+        if (scenario == null) SystemClock.sleep(ms) else runCatching { compose.waitUntil(ms) { false } }
+    }
+
+    /** T6: waits against the clock of the device, with a generous limit for slow runners. */
+    private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return
+            settle(100)
+        }
+        throw AssertionError(
+            "Timed out after $timeoutMs ms waiting until $what. " +
+                "State ${MonitorMode.state}, watchdog \"${MonitorMode.watchdogText}\", notice \"${MonitorMode.notice}\"",
+        )
+    }
+
+    private companion object {
+        const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+
+        /** The id of the alarm notification of the service. */
+        const val NOTIFICATION_ALARM = 2
+        val READY = DeviceState(
+            mediaVolumePercent = 80,
+            alarmVolumePercent = 70,
+            bluetoothOutput = false,
+            batteryOptimized = false,
+            batteryPercent = 90,
+            charging = true,
+            localNetworkAllowed = true,
+            notificationsAllowed = true,
+        )
+        const val ANDROID_17 = 37
+        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+    }
+}

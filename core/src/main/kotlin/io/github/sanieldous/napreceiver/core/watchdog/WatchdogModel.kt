@@ -18,6 +18,12 @@ public enum class OutageCause {
     AUTHENTICATION_FAILED,
     NO_AUDIO_TRACK,
     LOCAL_NETWORK_PERMISSION_MISSING,
+
+    /**
+     * F41: not the camera, the app itself: its process died while monitoring was running, and
+     * nothing listened until Android started the service again.
+     */
+    MONITORING_INTERRUPTED,
 }
 
 /** Reasons for which a stream cannot be monitored at all, as opposed to a transient failure. */
@@ -45,6 +51,19 @@ public data class WatchdogConfig(
 public sealed interface WatchdogEvent {
     /** The user switched monitoring on. */
     public data object Start : WatchdogEvent
+
+    /**
+     * F41: Android started the service again after the app's process died while monitoring was
+     * running. Nothing listened since [outageSinceMs], the last moment the dead process was known
+     * to be alive. It counts as an outage that began then, after a stream that worked. An outage
+     * that was going on when the process died ([earlier]) keeps its clock. [interruptionAlarm]: the
+     * alarm of an earlier interruption was sounding and nobody acknowledged it; it sounds again.
+     */
+    public data class Resume(
+        val outageSinceMs: Long,
+        val earlier: EarlierOutage? = null,
+        val interruptionAlarm: Boolean = false,
+    ) : WatchdogEvent
 
     /** The user switched monitoring off. */
     public data object Stop : WatchdogEvent
@@ -101,11 +120,29 @@ public sealed interface WatchdogEffect {
 }
 
 /** Readable state for the UI, the notification and the tests (T1). */
+/**
+ * F41: an outage that was going on when the process died, as the dead process stored it: the last
+ * healthy moment, the moment it was detected (the grace period counts from there) and its cause.
+ */
+public data class EarlierOutage(
+    val outageSinceMs: Long,
+    val interruptedSinceMs: Long,
+    val cause: OutageCause,
+)
+
 public data class WatchdogSnapshot(
     val state: WatchdogState = WatchdogState.OFF,
     val cause: OutageCause? = null,
     /** Last moment the stream was healthy, while it is not. */
     val outageSinceMs: Long? = null,
+    /** When the outage was detected, while there is one: the grace period counts from here. */
+    val interruptedSinceMs: Long? = null,
     val alarmSounding: Boolean = false,
+    /**
+     * F41: the alarm sounds because nothing listened after the death of the process for longer
+     * than detection time and grace period. It does not stop when the stream is back, only when
+     * the user acknowledges it.
+     */
+    val resumeAlarm: Boolean = false,
     val lastTransitionAtMs: Long = 0,
 )

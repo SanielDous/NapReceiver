@@ -28,6 +28,10 @@ data class MonitorUi(
     val batteryWarning: String = "",
     val storedCameraVersion: Int = 0,
     val levelDbfs: Int = SILENT_DBFS,
+    /** F42: monitoring ended without anybody ending it, and nothing runs. */
+    val endedUnexpectedly: Boolean = false,
+    /** F41: monitoring is being resumed after an interruption, no alarm due yet. */
+    val resuming: Boolean = false,
 ) {
     val running: Boolean get() = state != WatchdogState.OFF
 
@@ -62,6 +66,8 @@ private fun readMonitorUi() = MonitorUi(
     batteryWarning = MonitorMode.batteryText,
     storedCameraVersion = MonitorMode.storedCameraVersion,
     levelDbfs = MonitorMode.levelMeter?.currentDbfs?.toInt() ?: MonitorUi.SILENT_DBFS,
+    endedUnexpectedly = MonitorMode.endedUnexpectedly,
+    resuming = MonitorMode.resuming,
 )
 
 /** True while the sound of the monitor is muted on this phone. */

@@ -18,6 +18,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -48,9 +49,12 @@ fun HomeScreen(
     onStop: () -> Unit,
     onAcknowledge: () -> Unit,
     onDismissNotice: () -> Unit,
+    onDismissEnded: () -> Unit,
     onOpenCamera: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDebug: () -> Unit,
+    // F42: the hint is on the screen; a notice that rings has done its job.
+    onEndedHintShown: () -> Unit = {},
 ) {
     // What the service says, not what the controller believes: a call has a word in it (F33).
     val muted = ui.silent
@@ -98,7 +102,8 @@ fun HomeScreen(
             Text(
                 text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off),
                 style = MaterialTheme.typography.titleMedium,
-                color = if (ui.alarm || ui.state == WatchdogState.INTERRUPTED) {
+                // F41: a resume before any alarm is said calmly.
+                color = if (ui.alarm || ui.alarmSounding || (ui.state == WatchdogState.INTERRUPTED && !ui.resuming)) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurface
@@ -136,6 +141,20 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("home_battery_warning"),
                 )
+            }
+
+            // F42: monitoring ended without a stop in the app (process died, force stop) and was not resumed.
+            if (!ui.running && ui.endedUnexpectedly) {
+                LaunchedEffect(Unit) { onEndedHintShown() }
+                Text(
+                    text = stringResource(R.string.home_ended_hint),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.testTag("home_ended_hint"),
+                )
+                OutlinedButton(onClick = onDismissEnded, modifier = Modifier.testTag("home_ended_dismiss")) {
+                    Text(stringResource(R.string.action_dismiss))
+                }
             }
 
             if (ui.notice.isNotEmpty()) {
