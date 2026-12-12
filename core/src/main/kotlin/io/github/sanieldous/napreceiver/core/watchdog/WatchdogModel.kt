@@ -71,10 +71,16 @@ public sealed interface WatchdogEvent {
     /** Periodic clock signal. Timeouts are only evaluated on ticks. */
     public data object Tick : WatchdogEvent
 
-    /** Media data arrived on the connection (any track, F19 "Datenfluss"). */
+    /**
+     * Data arrived on the connection (any track, F19 "Datenfluss"). The RTSP exchange counts too,
+     * so before the first connection of a run this only says that the camera answers (F22a).
+     */
     public data object DataReceived : WatchdogEvent
 
-    /** Decoded audio arrived, measured before noise gate and mute (F19 "Audiofortschritt", 14.4). */
+    /**
+     * Decoded audio arrived, measured before noise gate and mute (F19 "Audiofortschritt", 14.4).
+     * For every format, the only proof that the first connection of a run stands (F22a).
+     */
     public data object AudioDecoded : WatchdogEvent
 
     /**

@@ -13,6 +13,10 @@ package io.github.sanieldous.napreceiver.core.watchdog
  *   outage: monitoring ends without an alarm and the user is told clearly that it did not start.
  *   Problems retrying cannot fix (wrong password, no audio track, missing permission) end it at
  *   once, everything else after the grace period.
+ * - The stream worked once decoded audio arrived, whatever the format. Before that, data on the
+ *   connection is only the camera answering (the RTSP exchange, or a picture without sound), so
+ *   the first connection of a run never counts from data alone (issue #102). A run resumed after
+ *   the death of the process (F41) had a working stream already; it recovers like any outage.
  * - Once the stream worked, every failure is an outage that leads to the alarm.
  * - After an outage the stream only counts as connected again when it stayed healthy for the
  *   stabilisation time. A single packet now and then cannot keep postponing the alarm.
@@ -25,6 +29,9 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         private set
 
     private var everConnected = false
+
+    /** Data arrived since the start, but no sound yet: the camera answers (F22a). */
+    private var dataBeforeFirstConnection = false
     private var continuousAudio = false
     private var lastDataAtMs = 0L
     private var lastAudioAtMs = 0L
@@ -53,6 +60,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
 
     private fun start(nowMs: Long) {
         everConnected = false
+        dataBeforeFirstConnection = false
         continuousAudio = false
         recoverySinceMs = null
         connectingSinceMs = nowMs
@@ -121,7 +129,16 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         when (event) {
             WatchdogEvent.DataReceived -> {
                 lastDataAtMs = nowMs
-                if (!continuousAudio) healthy(nowMs, effects)
+                if (everConnected) {
+                    if (!continuousAudio) healthy(nowMs, effects)
+                } else {
+                    // F22a: the camera answers, but that is no sound yet (issue #102). If it answers
+                    // only after the attempt timed out, the failed start says so too.
+                    dataBeforeFirstConnection = true
+                    if (snapshot.cause == OutageCause.CONNECT_TIMEOUT) {
+                        snapshot = snapshot.copy(cause = OutageCause.NO_AUDIO)
+                    }
+                }
             }
             WatchdogEvent.AudioDecoded -> {
                 lastDataAtMs = nowMs
@@ -164,7 +181,11 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     private fun tick(nowMs: Long, effects: MutableList<WatchdogEffect>) {
         when (snapshot.state) {
             WatchdogState.CONNECTING ->
-                if (nowMs - connectingSinceMs >= detectionMs) broken(OutageCause.CONNECT_TIMEOUT, nowMs)
+                if (nowMs - connectingSinceMs >= detectionMs) {
+                    // F22a: a camera that answered but never sent sound is told as such.
+                    val answered = !everConnected && dataBeforeFirstConnection
+                    broken(if (answered) OutageCause.NO_AUDIO else OutageCause.CONNECT_TIMEOUT, nowMs)
+                }
             WatchdogState.CONNECTED ->
                 if (nowMs - lastDataAtMs >= detectionMs) {
                     broken(OutageCause.NO_DATA, nowMs)
