@@ -1,6 +1,9 @@
 package io.github.sanieldous.napreceiver
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
@@ -67,13 +70,12 @@ class MonitoringE2eTest {
     @After
     fun tearDown() {
         try {
-            if (MonitorMode.state != WatchdogState.OFF) {
-                context.startService(MonitorService.stopIntent(context))
-                waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
-            }
+            Cleanup.stopMonitoring(context)
         } finally {
             scenario.close()
+            context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
         }
+        Cleanup.waitUntilServiceIsGone(context)
     }
 
     /** Scenario 1: monitoring starts, the state is connected and the test tone is recognised. */
@@ -101,6 +103,41 @@ class MonitoringE2eTest {
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         assertTrue("audio was decoded during the wait", meter.totalBuffers != buffersBefore)
         assertTrue("the tone still arrives, level ${meter.probeDbfs}", meter.probeDbfs in TONE_LEVEL_DBFS)
+        assertFalse(MonitorMode.alarm)
+    }
+
+    /**
+     * Scenario 4, acceptance test 5, F12: the app is swiped away from the recent apps. Its task is
+     * removed, the process stays, and monitoring goes on: the tone still arrives.
+     */
+    @Test
+    fun swipingTheAppAwayKeepsMonitoring() {
+        start(cameraUrl)
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+
+        // What the recent apps screen does on a swipe: the task goes, and the service is told.
+        val activities = context.getSystemService(ActivityManager::class.java)
+        activities.appTasks.forEach { it.finishAndRemoveTask() }
+        waitUntil("the task is gone", 10_000) { activities.appTasks.isEmpty() }
+
+        val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
+        val buffersBefore = meter.totalBuffers
+        DiagnosticLog.clear()
+        // The service has seen that the app is gone: after its delay it stops decoding the picture
+        // (F10c). That is past the detection time as well, so an outage would have been seen.
+        waitUntil("the service runs on in the background", BACKGROUND_SEEN_MS) {
+            "video decoder switched off" in DiagnosticLog.text()
+        }
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        assertFalse("no outage after the swipe: ${DiagnosticLog.text()}", "-> INTERRUPTED" in DiagnosticLog.text())
+        assertTrue("audio was decoded after the swipe", meter.totalBuffers != buffersBefore)
+        meter.probeHz = TEST_TONE_HZ
+        waitUntil("the tone still arrives", 10_000) { meter.probeDbfs in TONE_LEVEL_DBFS }
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        assertTrue(
+            "the notification of the running monitoring stays",
+            notifications.activeNotifications.any { it.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 },
+        )
         assertFalse(MonitorMode.alarm)
     }
 
@@ -380,6 +417,9 @@ class MonitoringE2eTest {
         const val TEST_TONE_HZ = 1000.0
 
         const val OTHER_HZ = 1500.0
+
+        /** The service waits ten seconds before it treats the app as gone; with room for a slow runner. */
+        const val BACKGROUND_SEEN_MS = 30_000L
 
         /** ffmpeg's sine source has an amplitude of 1/8, which is -18 dBFS. */
         val TONE_LEVEL_DBFS = -24.0..-12.0

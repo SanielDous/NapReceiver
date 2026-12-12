@@ -5,8 +5,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CallBehavior
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
+import io.github.sanieldous.napreceiver.core.settings.OtherAudioBehavior
+import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.CredentialCipher
 import io.github.sanieldous.napreceiver.data.SettingsStore
@@ -78,6 +83,51 @@ class SettingsTransferTest {
         assertFalse(settings().load().alarmVibration)
         assertEquals(camera, cameras().get(camera.id))
         assertEquals(1, cameras().all().size)
+    }
+
+    /**
+     * S7 through the stores of the phone: every setting of the app comes back on another phone,
+     * and so do the noise gate and the gain of the camera. Only the alarm sound stays the phone's.
+     */
+    @Test
+    fun everySettingButTheAlarmSoundComesBackOnAnotherPhone() {
+        val changed = AppSettings(
+            gracePeriodSeconds = 45,
+            alarmSoundUri = "content://media/internal/audio/media/7",
+            alarmVolume = AlarmVolume.ALWAYS_MAXIMUM,
+            alarmVibration = false,
+            otherAudioBehavior = OtherAudioBehavior.DUCK_OTHER_AUDIO,
+            lowBatteryPercent = null,
+            theme = Theme.FOLLOW_SYSTEM,
+            detectionTimeSeconds = 9,
+            silenceAlarmOnReconnect = false,
+            alarmRampSeconds = null,
+            alarmRepeatMinutes = 12,
+            maxReconnectDelaySeconds = 40,
+            lowMediaVolumePercent = 20,
+            silenceHintMinutes = null,
+            warnOnBluetoothOutput = false,
+            callBehavior = CallBehavior.DUCK,
+            noiseVibration = NoiseVibration.ALWAYS,
+            keepScreenOnWithVideo = false,
+            levelInNotification = false,
+            startAfterBoot = true,
+            diagnosticLog = true,
+        )
+        val gated = camera.copy(settings = camera.settings.copy(noiseGateDbfs = -35))
+        settings().save(changed)
+        assertEquals("the store keeps every field", changed, settings().load())
+        cameras().save(gated)
+        cameras().selectedId = gated.id
+        val text = transfer().export().text
+        clear()
+
+        checkNotNull(transfer().import(text))
+        assertEquals(changed.copy(alarmSoundUri = null), settings().load())
+        val arrived = checkNotNull(cameras().selected())
+        assertEquals(-35, arrived.settings.noiseGateDbfs)
+        assertEquals(gated.settings.gainDb, arrived.settings.gainDb)
+        assertEquals(gated.settings.deviceId, arrived.settings.deviceId)
     }
 
     @Test

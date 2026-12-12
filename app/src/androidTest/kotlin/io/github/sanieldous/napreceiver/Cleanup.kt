@@ -1,0 +1,55 @@
+package io.github.sanieldous.napreceiver
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.SystemClock
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.MonitoringMarker
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+
+/** What the tests of a monitoring run leave behind is taken away before the next test. */
+internal object Cleanup {
+
+    /** Stops monitoring, if it runs, and waits until the state says so. */
+    fun stopMonitoring(context: Context) {
+        if (MonitorMode.state == WatchdogState.OFF) return
+        context.startService(MonitorService.stopIntent(context))
+        waitFor("monitoring is off") { MonitorMode.state == WatchdogState.OFF }
+    }
+
+    /**
+     * Waits until the service is destroyed. Call it after every media controller of the test and
+     * the activity are released: a bound controller keeps the service alive.
+     */
+    // getRunningServices is deprecated for the services of other apps; an app still gets its own.
+    @Suppress("DEPRECATION")
+    fun waitUntilServiceIsGone(context: Context) {
+        val activities = context.getSystemService(ActivityManager::class.java)
+        waitFor("the service is gone") {
+            activities.getRunningServices(Int.MAX_VALUE).none { it.service.className == MonitorService::class.java.name }
+        }
+    }
+
+    /**
+     * Clears the stored settings and cameras, and the mark of a running monitoring (F41), so that
+     * nothing of an earlier test looks like a run to resume.
+     */
+    fun clearStores(context: Context) {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("cameras", Context.MODE_PRIVATE).edit().clear().commit()
+        MonitoringMarker(context).wasMonitoring = false
+    }
+
+    private fun waitFor(what: String, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return
+            SystemClock.sleep(POLL_MS)
+        }
+        throw AssertionError("Timed out after $TIMEOUT_MS ms waiting until $what. State ${MonitorMode.state}")
+    }
+
+    private const val TIMEOUT_MS = 20_000L
+    private const val POLL_MS = 100L
+}
