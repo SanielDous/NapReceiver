@@ -399,7 +399,9 @@ class ResumeAfterDeathTest {
         assertTrue(compose.onAllNodesWithText(context.getString(R.string.notice_ended_repeated)).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("alarm_acknowledge").performClick()
         waitUntil("the notice is gone", 5_000) { !noticeShown() }
-        waitUntil("the screen is closed", 5_000) { alarm.state == Lifecycle.State.DESTROYED }
+        // The rule lets the screen draw its frames while it waits; without the main screen the
+        // helpers of this test only sleep.
+        compose.waitUntil(5_000) { alarm.state == Lifecycle.State.DESTROYED }
 
         // Left via Home, the "ended" screen is brought forward by a later alarm: it follows that one.
         Interruption.notifyEnded(context, Interruption.Ended.REPEATED, afterError = false, ringing = true)
@@ -409,7 +411,7 @@ class ResumeAfterDeathTest {
         alarm.onActivity { it.follow(Intent(context, AlarmActivity::class.java)) }
         // No alarm of the service sounds: the screen in its alarm mode closes by itself, and the
         // notice, which it no longer stands for, stays.
-        waitUntil("the screen follows the new intent and closes", 5_000) { alarm.state == Lifecycle.State.DESTROYED }
+        compose.waitUntil(5_000) { alarm.state == Lifecycle.State.DESTROYED }
         assertTrue(noticeShown())
     }
 
