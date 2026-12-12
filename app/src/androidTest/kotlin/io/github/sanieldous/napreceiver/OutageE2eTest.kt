@@ -279,11 +279,18 @@ class OutageE2eTest {
     }
 
     /** "The connection was interrupted for N s", whatever the words. */
+    /** F24, F25: the notice names the time as the alarm screen counts it, "42 s" or "1 min 5 s". */
     private fun isBackNotice(text: String): Boolean {
-        val marker = 98_765
-        val (before, after) = context.getString(R.string.notice_back_text, marker).split(marker.toString())
-        val seconds = text.removePrefix(before).removeSuffix(after)
-        return text.startsWith(before) && text.endsWith(after) && seconds.toIntOrNull() != null
+        val marker = "98765"
+        val (before, after) = context.getString(R.string.notice_back_text, marker).split(marker)
+        val time = text.removePrefix(before).removeSuffix(after)
+        val times = listOf(R.string.duration_seconds, R.string.duration_minutes, R.string.duration_hours).map { format ->
+            Regex(
+                context.getString(format, NUMBER_MARKER, NUMBER_MARKER).split(NUMBER_MARKER.toString())
+                    .joinToString("\\d+") { Regex.escape(it) },
+            )
+        }
+        return text.startsWith(before) && text.endsWith(after) && times.any { it.matches(time) }
     }
 
     /** T6: waits against the clock of the device, with a generous limit for slow runners. */
@@ -301,6 +308,8 @@ class OutageE2eTest {
     }
 
     private companion object {
+        /** Stands for any number in the formats of a duration. */
+        const val NUMBER_MARKER = 97_531
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
         const val TEST_TONE_HZ = 1000.0
