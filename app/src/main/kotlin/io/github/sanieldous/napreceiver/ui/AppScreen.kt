@@ -286,9 +286,17 @@ fun AppScreen(
         if (ui.endedUnexpectedly && !ui.running && screen != Screen.HOME && screen != Screen.CAMERA) screen = Screen.HOME
     }
 
-    /** Acknowledges what sounds: an alarm of the service, or its test alarm (O12). */
+    /** Acknowledges an alarm of the service. */
     fun acknowledge() {
         context.startService(MonitorService.acknowledgeIntent(context))
+    }
+
+    /**
+     * O12: acknowledges the test alarm only. A tap that comes after the test ended must not count
+     * as a command that Android hands over again after a death, which would resume monitoring.
+     */
+    fun acknowledgeTestAlarm() {
+        context.startService(MonitorService.acknowledgeTestIntent(context))
     }
 
     /**
@@ -365,7 +373,8 @@ fun AppScreen(
                 keepScreenOn = settings?.keepScreenOnWithVideo ?: true,
                 onStart = ::startChecked,
                 onStop = onStop,
-                onAcknowledge = ::acknowledge,
+                // The home screen shows the same button for the test alarm (O12); a real alarm comes first.
+                onAcknowledge = { if (!ui.alarmSounding && ui.testAlarmSounding) acknowledgeTestAlarm() else acknowledge() },
                 onDismissNotice = { MonitorMode.notice = "" },
                 onDismissEnded = { Interruption.seen(context) },
                 onEndedHintShown = { Interruption.hintShown(context) },
@@ -444,7 +453,7 @@ fun AppScreen(
                     testAlarmSounding = ui.testAlarmSounding,
                     testAlarmEnded = ui.testAlarmEnded,
                     onTestAlarm = ::startTestAlarm,
-                    onAcknowledgeTestAlarm = ::acknowledge,
+                    onAcknowledgeTestAlarm = ::acknowledgeTestAlarm,
                 )
             }
 
@@ -477,7 +486,7 @@ fun AppScreen(
                         testAlarmSounding = ui.testAlarmSounding,
                         testAlarmEnded = ui.testAlarmEnded,
                         onTestAlarm = ::startTestAlarm,
-                        onAcknowledgeTestAlarm = ::acknowledge,
+                        onAcknowledgeTestAlarm = ::acknowledgeTestAlarm,
                     )
                 }
             }

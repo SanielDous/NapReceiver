@@ -361,7 +361,7 @@
     <string name="setup_notifications_if_refused">If Android no longer asks, Allow opens the settings of the app in Android. Switch notifications on there.</string>
     <string name="setup_test_not_while_monitoring">The test is only possible while monitoring is off, because the camera allows only a few connections.</string>
     <string name="setup_battery_how">In the list, find NapReceiver (under \"All apps\" if needed) and switch optimisation off for it. Then come back here.</string>
-    <string name="setup_alarm_why">So you know how the alarm sounds on this phone and how to stop it. The test goes the way of a real alarm, with its notification and, on the lock screen, the alarm screen; both say that it is a test. It stops after a minute by itself.</string>
+    <string name="setup_alarm_why">So you know how the alarm sounds on this phone and how to stop it. The test goes the way of a real alarm, with its notification, and on the lock screen with the alarm screen where Android allows it; both say that it is a test. It stops after a minute by itself.</string>
     <string name="setup_alarm_sounding">Test alarm. A real alarm uses the same sound and vibration, at the alarm volume the phone has at that moment.</string>
     <string name="setup_alarm_how_to_stop">You acknowledge a real alarm with the same button: on the home screen of the app, on the alarm screen or in the notification. If the connection does not come back, the alarm returns after %1$d min.</string>
     <string name="duration_seconds">%1$d s</string>
@@ -415,7 +415,7 @@
 
     <!-- Issue #93: every channel says in Android's settings what it is for. -->
     <string name="channel_monitoring_text">The quiet notification while monitoring runs, with the buttons to mute and stop.</string>
-    <string name="channel_alarm_text">The alarm when the connection to the camera is lost, and the test alarm. Opens the alarm screen over the lock screen. The sound comes from the app at the alarm volume. Switched off, the alarm still sounds, but no alarm screen appears.</string>
+    <string name="channel_alarm_text">Every alarm of the app: when the connection to the camera is lost, when monitoring was interrupted or has ended, and the test alarm. Opens the alarm screen over the lock screen. The sound comes from the app at the alarm volume. Switched off or turned down, the alarm still sounds, but no alarm screen appears.</string>
     <string name="channel_notices">Notices</string>
     <string name="channel_notices_text">Notices that only inform, without a sound of their own: the connection is back, monitoring did not start, the camera has a new address.</string>
     <string name="channel_warning_text">Warnings during monitoring, such as a low battery. The app plays a short tone itself.</string>
@@ -429,6 +429,9 @@
     <string name="test_alarm_text">This is only a test. Monitoring is off. A real alarm sounds the same way.</string>
     <string name="test_alarm_ended_monitoring">The test alarm stopped because monitoring started.</string>
     <string name="test_alarm_not_started">The test alarm could not start. A test alarm is only possible while monitoring is off and no alarm sounds.</string>
-    <string name="start_problem_alarm_channel_title">The alarm notifications are switched off</string>
-    <string name="start_problem_alarm_channel_text">In Android\'s settings, the notifications of the alarm are switched off. The alarm still sounds, but neither the alarm screen nor its notification appears.</string>
+    <string name="start_problem_alarm_channel_title">The alarm screen cannot appear</string>
+    <string name="start_problem_alarm_channel_text">In Android\'s settings, the notifications of the alarm are switched off or turned down. The alarm still sounds, but the alarm screen does not appear.</string>
+    <string name="start_problem_notice_channels_title">Important notifications are switched off</string>
+    <string name="start_problem_notice_channels_text">In Android\'s settings, notifications of this app are switched off or silenced that matter for safety: the notice that monitoring did not start, or the notice that rings when monitoring has ended and the app cannot sound the alarm. You would miss them.</string>
+    <string name="notice_after_update_late">Monitoring had already ended before and was started again after the update of the app.</string>
 </resources>

@@ -179,11 +179,11 @@ class MainActivity : ComponentActivity() {
                 open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", packageName, null)))
             }
             // The page of the alarm channel in Android's settings, where it is switched on again.
-            StartProblem.ALARM_CHANNEL_BLOCKED -> open(
-                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                    .putExtra(Settings.EXTRA_CHANNEL_ID, NotificationChannels.ALARM),
-            )
+            StartProblem.ALARM_CHANNEL_BLOCKED -> openChannel(NotificationChannels.ALARM)
+            // One channel off: its page. Both: the list of the app's channels, where both are.
+            StartProblem.NOTICE_CHANNELS_BLOCKED -> NotificationChannels.blockedNoticeChannels(this).singleOrNull()
+                ?.let { openChannel(it) }
+                ?: open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW, StartProblem.ALARM_VOLUME_FIXED -> Unit
         }
     }
@@ -196,6 +196,15 @@ class MainActivity : ComponentActivity() {
 
     private fun openAppSettings() {
         open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
+    /** The page of one notification channel of the app in Android's settings. */
+    private fun openChannel(id: String) {
+        open(
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, id),
+        )
     }
 
     private fun open(intent: Intent) {

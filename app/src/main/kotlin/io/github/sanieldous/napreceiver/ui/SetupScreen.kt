@@ -93,7 +93,8 @@ fun SetupScreen(
         SetupStep.CAMERA -> camera != null
         SetupStep.CONNECTION_TEST -> tested
         SetupStep.NOTIFICATIONS ->
-            device.notificationsAllowed && !StartChecks.fullScreenMissing(device) && !StartChecks.alarmChannelOff(device)
+            device.notificationsAllowed && !StartChecks.fullScreenMissing(device) && !StartChecks.alarmChannelOff(device) &&
+                !device.noticeChannelsBlocked
         SetupStep.BATTERY -> !device.batteryOptimized
         SetupStep.TEST_ALARM -> alarmTried
     }
@@ -232,6 +233,22 @@ fun SetupScreen(
                             primary = true,
                             onClick = { onFixStartProblem(StartProblem.ALARM_CHANNEL_BLOCKED) },
                             tag = "setup_alarm_channel_open",
+                            text = R.string.action_open_setting,
+                        )
+                    }
+                    // A channel of safety notices that is switched off, said like the alarm channel.
+                    if (device.notificationsAllowed && device.noticeChannelsBlocked) {
+                        Text(
+                            stringResource(R.string.start_problem_notice_channels_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.testTag("setup_notice_channels"),
+                        )
+                        Text(stringResource(R.string.start_problem_notice_channels_text), style = MaterialTheme.typography.bodySmall)
+                        StepAction(
+                            // Issue #93: one filled button; the alarm screen comes first.
+                            primary = !StartChecks.alarmChannelOff(device) && !StartChecks.fullScreenMissing(device),
+                            onClick = { onFixStartProblem(StartProblem.NOTICE_CHANNELS_BLOCKED) },
+                            tag = "setup_notice_channels_open",
                             text = R.string.action_open_setting,
                         )
                     }

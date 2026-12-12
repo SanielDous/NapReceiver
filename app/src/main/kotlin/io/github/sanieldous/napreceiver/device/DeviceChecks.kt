@@ -38,6 +38,7 @@ class DeviceChecks(private val context: Context) {
             notificationsAllowed = notifications.areNotificationsEnabled(),
             // Issue #93: the alarm has a channel of its own, which can be switched off alone.
             alarmChannelBlocked = NotificationChannels.alarmBlocked(context),
+            noticeChannelsBlocked = NotificationChannels.blockedNoticeChannels(context).isNotEmpty(),
             // G3: the Play Store may take it away from apps without a call or alarm clock function.
             fullScreenAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
                 notifications.canUseFullScreenIntent(),

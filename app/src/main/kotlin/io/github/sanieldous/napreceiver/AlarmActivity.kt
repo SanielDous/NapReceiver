@@ -118,6 +118,9 @@ class AlarmActivity : ComponentActivity() {
                     if (endedNow != null) {
                         // No service rings; the notice does, and goes. The home screen still tells.
                         Interruption.cancel(this@AlarmActivity)
+                    } else if (testNow) {
+                        // O12: the test has an acknowledge of its own, which never resumes anything.
+                        startService(MonitorService.acknowledgeTestIntent(this@AlarmActivity))
                     } else {
                         startService(MonitorService.acknowledgeIntent(this@AlarmActivity))
                     }

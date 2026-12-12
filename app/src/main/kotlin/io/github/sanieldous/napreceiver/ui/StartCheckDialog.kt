@@ -98,6 +98,7 @@ internal fun startProblemTitle(problem: StartProblem): Int = when (problem) {
     StartProblem.ALARM_VOLUME_FIXED -> R.string.start_problem_alarm_volume_fixed_title
     StartProblem.NOTIFICATIONS_DENIED -> R.string.start_problem_notifications_title
     StartProblem.ALARM_CHANNEL_BLOCKED -> R.string.start_problem_alarm_channel_title
+    StartProblem.NOTICE_CHANNELS_BLOCKED -> R.string.start_problem_notice_channels_title
     StartProblem.FULL_SCREEN_DENIED -> R.string.start_problem_full_screen_title
     StartProblem.MEDIA_VOLUME_LOW -> R.string.start_problem_volume_title
     StartProblem.BLUETOOTH_OUTPUT -> R.string.start_problem_bluetooth_title
@@ -117,6 +118,7 @@ internal fun startProblemText(problem: StartProblem, alarmAlwaysMaximum: Boolean
     StartProblem.ALARM_VOLUME_FIXED -> R.string.start_problem_alarm_volume_fixed_text
     StartProblem.NOTIFICATIONS_DENIED -> R.string.start_problem_notifications_text
     StartProblem.ALARM_CHANNEL_BLOCKED -> R.string.start_problem_alarm_channel_text
+    StartProblem.NOTICE_CHANNELS_BLOCKED -> R.string.start_problem_notice_channels_text
     StartProblem.FULL_SCREEN_DENIED -> R.string.start_problem_full_screen_text
     StartProblem.MEDIA_VOLUME_LOW -> R.string.start_problem_volume_text
     StartProblem.BLUETOOTH_OUTPUT -> R.string.start_problem_bluetooth_text
@@ -127,6 +129,10 @@ internal fun startProblemText(problem: StartProblem, alarmAlwaysMaximum: Boolean
 private fun fixLabel(problem: StartProblem): Int? = when (problem) {
     StartProblem.LOCAL_NETWORK_DENIED, StartProblem.NOTIFICATIONS_DENIED -> R.string.action_allow
     StartProblem.MEDIA_VOLUME_LOW, StartProblem.ALARM_VOLUME_OFF, StartProblem.ALARM_VOLUME_LOW -> R.string.action_raise_volume
-    StartProblem.BATTERY_OPTIMIZED, StartProblem.FULL_SCREEN_DENIED, StartProblem.ALARM_CHANNEL_BLOCKED -> R.string.action_open_setting
+    StartProblem.BATTERY_OPTIMIZED,
+    StartProblem.FULL_SCREEN_DENIED,
+    StartProblem.ALARM_CHANNEL_BLOCKED,
+    StartProblem.NOTICE_CHANNELS_BLOCKED,
+    -> R.string.action_open_setting
     StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW, StartProblem.ALARM_VOLUME_FIXED -> null
 }

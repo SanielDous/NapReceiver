@@ -365,9 +365,11 @@ class ResumeAfterDeathTest {
 
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
-        // The sound stops a moment before the notice takes the place of the alarm notification.
-        waitUntil("the notice without a button is posted", 5_000) { alarmNotification()?.actions.isNullOrEmpty() }
-        val back = checkNotNull(alarmNotification())
+        // The sound stops a moment before the notice takes the place of the alarm notification,
+        // under an id of its own; the alarm notification is cancelled.
+        waitUntil("the notice without a button is posted", 5_000) { backNotification() != null && alarmNotification() == null }
+        val back = checkNotNull(backNotification())
+        assertTrue(back.actions.isNullOrEmpty())
         assertEquals(context.getString(R.string.notice_back_title), back.extras.getString(Notification.EXTRA_TITLE))
     }
 
@@ -411,8 +413,8 @@ class ResumeAfterDeathTest {
             assertTrue(backShownWithButton())
 
             context.startService(MonitorService.acknowledgeIntent(context))
-            waitUntil("the notice without a button is posted", 10_000) { alarmNotification()?.actions.isNullOrEmpty() }
-            assertEquals(context.getString(R.string.notice_back_title), alarmNotification()?.extras?.getString(Notification.EXTRA_TITLE))
+            waitUntil("the notice without a button is posted", 10_000) { backNotification() != null && alarmNotification() == null }
+            assertEquals(context.getString(R.string.notice_back_title), backNotification()?.extras?.getString(Notification.EXTRA_TITLE))
         } finally {
             instrumentation.runOnMainSync { MonitorMode.set(true) }
         }
@@ -826,6 +828,48 @@ class ResumeAfterDeathTest {
         assertTrue(DiagnosticLog.text(), "not allowed to start monitoring again" in DiagnosticLog.text())
     }
 
+    /**
+     * O12: an acknowledge of the test alarm that comes after the test ended (a second tap, or after
+     * the minute) never counts as a command handed over after a death. With a run that looks dead
+     * (F42), nothing resumes.
+     */
+    @Test
+    fun aLateAcknowledgeOfTheTestAlarmResumesNothing() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        marker.startRun(id, SystemClock.elapsedRealtime() - 3_000)
+        context.startService(MonitorService.acknowledgeTestIntent(context))
+        waitUntil("the acknowledge is taken", 10_000) { "test alarm acknowledged after it ended" in DiagnosticLog.text() }
+        settle(2_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertFalse(DiagnosticLog.text(), "started again by Android" in DiagnosticLog.text())
+    }
+
+    /**
+     * Issue #98: a run that fell silent long before the update (stopped from outside, F42) is
+     * resumed all the same, but the notice does not blame the update.
+     */
+    @Test
+    fun anUpdateLongAfterTheRunEndedSaysItHadEndedBefore() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        val now = SystemClock.elapsedRealtime()
+        marker.startRun(id, now - 60 * 60_000L)
+        marker.heartbeat(now - ResumePolicy.UPDATE_TAKES_AT_MOST.inWholeMilliseconds - 60_000)
+
+        update()
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        // Longer than the time to the alarm: the alarm of the interruption sounds at once.
+        assertTrue(MonitorMode.alarmSounding)
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+        val text = notice().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue(text, context.getString(R.string.notice_after_update_late) in text)
+        assertFalse(text, context.getString(R.string.notice_after_update) in text)
+    }
+
     private fun open() {
         DiagnosticLog.clear()
         scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -859,6 +903,9 @@ class ResumeAfterDeathTest {
             .putInt("bootCount", marker.bootCount() ?: -1)
             .commit()
     }
+
+    private fun backNotification(): Notification? =
+        notifications.activeNotifications.firstOrNull { it.id == MonitorService.NOTIFICATION_BACK }?.notification
 
     private fun alarmNotification(): Notification? =
         notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ALARM }?.notification

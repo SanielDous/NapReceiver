@@ -85,7 +85,7 @@ class SetupUiTest {
         try {
             instrumentation.runOnMainSync { MonitorMode.alarmSounding = false }
             if (MonitorMode.testAlarmSounding) {
-                context.startService(MonitorService.acknowledgeIntent(context))
+                context.startService(MonitorService.acknowledgeTestIntent(context))
                 compose.waitUntil(10_000) { !MonitorMode.testAlarmSounding }
             }
             MonitorService.testAlarmLimitForTestsMs = null
@@ -590,7 +590,7 @@ class SetupUiTest {
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
         const val MAX_STEPS = 8
         const val SETTLE_MS = 2_000L
-        const val TEST_ALARM_LIMIT_MS = 4_000L
+        const val TEST_ALARM_LIMIT_MS = 8_000L
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

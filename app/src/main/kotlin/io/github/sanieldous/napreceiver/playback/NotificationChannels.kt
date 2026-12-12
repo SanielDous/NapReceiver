@@ -98,11 +98,26 @@ object NotificationChannels {
         migrate(context, notifications)
     }
 
-    /** Whether the user switched off the alarm channel in Android's settings (the check before a start). */
+    /**
+     * Whether the user switched off the alarm channel in Android's settings, or turned it below
+     * high importance (silent, no pop-up): then the alarm screen does not appear. The sound comes
+     * from the app and is not touched (the check before a start).
+     */
     fun alarmBlocked(context: Context): Boolean =
-        context.getSystemService(NotificationManager::class.java)
-            .getNotificationChannel(ALARM)
-            ?.importance == NotificationManager.IMPORTANCE_NONE
+        importance(context, ALARM)?.let { it < NotificationManager.IMPORTANCE_HIGH } ?: false
+
+    /**
+     * The channels of safety notices that are switched off: the notices, which carry "monitoring
+     * did not start" (F22a), and the end of monitoring, which rings when the app cannot sound the
+     * alarm (F41); that one counts as off once it no longer makes a sound.
+     */
+    fun blockedNoticeChannels(context: Context): List<String> = buildList {
+        if (importance(context, NOTICES) == NotificationManager.IMPORTANCE_NONE) add(NOTICES)
+        if (importance(context, ENDED)?.let { it < NotificationManager.IMPORTANCE_DEFAULT } == true) add(ENDED)
+    }
+
+    private fun importance(context: Context, id: String): Int? =
+        context.getSystemService(NotificationManager::class.java).getNotificationChannel(id)?.importance
 
     /**
      * The channel the alarm shared with the notices goes. What stands on it is posted again first,

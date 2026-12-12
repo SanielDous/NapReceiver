@@ -359,7 +359,7 @@
     <string name="setup_notifications_if_refused">Fragt Android nicht mehr, öffnet „Erlauben“ die Einstellungen der App in Android. Du kannst Benachrichtigungen dort erlauben.</string>
     <string name="setup_test_not_while_monitoring">Der Test geht nur, solange die Überwachung aus ist, weil die Kamera nur wenige Verbindungen erlaubt.</string>
     <string name="setup_battery_how">Suche in der Liste NapReceiver (falls nötig unter „Alle Apps“) und schalte die Optimierung für die App aus. Komm danach hierher zurück.</string>
-    <string name="setup_alarm_why">So weißt du, wie der Alarm auf diesem Handy klingt und wie du ihn beendest. Der Test geht den Weg eines echten Alarms, mit seiner Benachrichtigung und auf dem Sperrbildschirm mit dem Alarmbildschirm; beide sagen, dass es ein Test ist. Nach einer Minute hört er von selbst auf.</string>
+    <string name="setup_alarm_why">So weißt du, wie der Alarm auf diesem Handy klingt und wie du ihn beendest. Der Test geht den Weg eines echten Alarms, mit seiner Benachrichtigung und auf dem Sperrbildschirm mit dem Alarmbildschirm, wo Android das erlaubt; beide sagen, dass es ein Test ist. Nach einer Minute hört er von selbst auf.</string>
     <string name="setup_alarm_sounding">Probealarm. Ein echter Alarm nutzt denselben Ton und dieselbe Vibration, in der Alarmlautstärke, die das Handy dann hat.</string>
     <string name="setup_alarm_how_to_stop">Einen echten Alarm bestätigst du mit demselben Knopf: auf der Startseite der App, auf dem Alarmbildschirm oder in der Benachrichtigung. Bleibt die Verbindung weg, kommt der Alarm nach %1$d min wieder.</string>
     <string name="duration_seconds">%1$d s</string>
@@ -413,7 +413,7 @@
 
     <!-- Issue #93: every channel says in Android's settings what it is for. -->
     <string name="channel_monitoring_text">Die ruhige Benachrichtigung, solange die Überwachung läuft, mit den Knöpfen zum Stummschalten und Beenden.</string>
-    <string name="channel_alarm_text">Der Alarm, wenn die Verbindung zur Kamera weg ist, und der Probealarm. Öffnet den Alarmbildschirm über dem Sperrbildschirm. Der Ton kommt von der App in der Alarmlautstärke. Ausgeschaltet ertönt der Alarm trotzdem, aber kein Alarmbildschirm erscheint.</string>
+    <string name="channel_alarm_text">Jeder Alarm der App: wenn die Verbindung zur Kamera weg ist, wenn die Überwachung unterbrochen war oder beendet ist, und der Probealarm. Öffnet den Alarmbildschirm über dem Sperrbildschirm. Der Ton kommt von der App in der Alarmlautstärke. Ausgeschaltet oder gedämpft ertönt der Alarm trotzdem, aber kein Alarmbildschirm erscheint.</string>
     <string name="channel_notices">Hinweise</string>
     <string name="channel_notices_text">Hinweise, die nur informieren, ohne eigenen Ton: Die Verbindung ist wieder da, die Überwachung ist nicht gestartet, die Kamera hat eine neue Adresse.</string>
     <string name="channel_warning_text">Warnungen während der Überwachung, etwa ein schwacher Akku. Einen kurzen Ton spielt die App selbst.</string>
@@ -427,6 +427,9 @@
     <string name="test_alarm_text">Das ist nur ein Test. Die Überwachung ist aus. Ein echter Alarm klingt genauso.</string>
     <string name="test_alarm_ended_monitoring">Der Probealarm hat aufgehört, weil die Überwachung gestartet ist.</string>
     <string name="test_alarm_not_started">Der Probealarm konnte nicht starten. Ein Probealarm geht nur, solange die Überwachung aus ist und kein Alarm ertönt.</string>
-    <string name="start_problem_alarm_channel_title">Die Benachrichtigungen des Alarms sind ausgeschaltet</string>
-    <string name="start_problem_alarm_channel_text">In den Einstellungen von Android sind die Benachrichtigungen des Alarms ausgeschaltet. Der Alarm ertönt trotzdem, aber weder der Alarmbildschirm noch seine Benachrichtigung erscheint.</string>
+    <string name="start_problem_alarm_channel_title">Der Alarmbildschirm kann nicht erscheinen</string>
+    <string name="start_problem_alarm_channel_text">In den Einstellungen von Android sind die Benachrichtigungen des Alarms ausgeschaltet oder gedämpft. Der Alarm ertönt trotzdem, aber der Alarmbildschirm erscheint nicht.</string>
+    <string name="start_problem_notice_channels_title">Wichtige Benachrichtigungen sind ausgeschaltet</string>
+    <string name="start_problem_notice_channels_text">In den Einstellungen von Android sind Benachrichtigungen dieser App aus- oder stummgeschaltet, die für die Sicherheit zählen: der Hinweis, dass die Überwachung nicht gestartet ist, oder die Benachrichtigung, die klingelt, wenn die Überwachung beendet ist und die App den Alarm nicht ertönen lassen kann. Du würdest sie verpassen.</string>
+    <string name="notice_after_update_late">Die Überwachung war schon vorher beendet und wurde nach dem Update der App wieder gestartet.</string>
 </resources>

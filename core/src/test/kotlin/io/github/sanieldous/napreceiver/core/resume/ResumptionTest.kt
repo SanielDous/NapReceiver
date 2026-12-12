@@ -16,6 +16,15 @@ class ResumptionTest {
     private val run = RunRecord(running = true, bootCount = 7, heartbeatMs = 1_000_000, startedMs = 1_000_000 - 60 * minute)
 
     @Test
+    fun `a run silent longer than an update takes had ended before the update`() {
+        assertEquals(2 * minute, ResumePolicy.UPDATE_TAKES_AT_MOST.inWholeMilliseconds)
+        assertFalse(ResumePolicy.endedBeforeUpdate(run, 1_000_000 + 30_000))
+        assertFalse(ResumePolicy.endedBeforeUpdate(run, 1_000_000 + 2 * minute))
+        assertTrue(ResumePolicy.endedBeforeUpdate(run, 1_000_000 + 2 * minute + 1))
+        assertTrue(ResumePolicy.endedBeforeUpdate(run, 1_000_000 + 180 * minute))
+    }
+
+    @Test
     fun `nothing resumes when monitoring was not running`() {
         assertEquals(ResumeDecision.NotRunning, ResumePolicy.decide(run.copy(running = false), 7, 1_010_000))
     }

@@ -108,6 +108,21 @@ public object ResumePolicy {
     }
 
     /**
+     * Issue #98: longer than an update of the app plausibly takes, from the last sign of life of the
+     * run to the start of the new version. A run that fell silent longer before had ended before the
+     * update, for example stopped by "Active apps" or by the phone; the update did not end it.
+     */
+    public val UPDATE_TAKES_AT_MOST: Duration = 2.minutes
+
+    /**
+     * Whether a run found after an update had ended before it: its last sign of life is older than
+     * an update takes ([UPDATE_TAKES_AT_MOST]). Monitoring is resumed all the same, but what is said
+     * does not blame the update.
+     */
+    public fun endedBeforeUpdate(record: RunRecord, nowMs: Long): Boolean =
+        nowMs - record.heartbeatMs > UPDATE_TAKES_AT_MOST.inWholeMilliseconds
+
+    /**
      * Whether the app finds monitoring ended without anybody ending it in the app, with nothing
      * running now: the process ended within this start of the phone and was not started again (F42).
      */

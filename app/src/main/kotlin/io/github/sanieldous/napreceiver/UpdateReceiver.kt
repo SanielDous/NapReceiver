@@ -67,12 +67,16 @@ class UpdateReceiver : BroadcastReceiver() {
             started.exceptionOrNull()?.let {
                 // The class alone, as everywhere in the log.
                 DiagnosticLog.add(LOG_TAG, "not allowed to start monitoring again: ${it.javaClass.simpleName}")
+                // A run silent for longer than an update takes had ended before it.
+                val late = runCatching { ResumePolicy.endedBeforeUpdate(marker.record(), SystemClock.elapsedRealtime()) }
+                    .getOrDefault(false)
                 Interruption.notifyEnded(
                     context,
                     Interruption.Ended.NOT_RESUMED,
                     afterError = false,
                     ringing = true,
                     afterUpdate = true,
+                    endedBeforeUpdate = late,
                 )
             }
         }

@@ -21,6 +21,7 @@ import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -223,6 +224,12 @@ class OutageE2eTest {
                 "the alarm notification is gone",
                 notifications.activeNotifications.any { it.notification.category == Notification.CATEGORY_ALARM },
             )
+            // Issue #93: the notice has an id of its own on the channel of the notices, and the alarm
+            // notification is cancelled, not replaced: a post on a switched-off channel is dropped.
+            val back = checkNotNull(notifications.activeNotifications.firstOrNull { it.id == MonitorService.NOTIFICATION_BACK })
+            assertEquals(NotificationChannels.NOTICES, back.notification.channelId)
+            assertEquals(context.getString(R.string.notice_back_title), back.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+            assertFalse("no notification left under the id of the alarm", notifications.activeNotifications.any { it.id == NOTIFICATION_ALARM_ID })
 
             waitUntil("the card says that sound arrives", UI_MS) { card.title == context.getString(R.string.watchdog_connected) }
             waitUntil("the buttons come back", CARD_LOCK_MS + SLOW_MARGIN_MS) { card.buttons == NORMAL }
@@ -234,6 +241,13 @@ class OutageE2eTest {
             val meter = checkNotNull(MonitorMode.levelMeter)
             meter.probeHz = TEST_TONE_HZ
             waitUntil("the test tone arrives again", 10_000) { meter.probeDbfs > TONE_HEARD_DBFS }
+
+            // A new alarm takes the old "connection is back" away.
+            relay().cut()
+            waitUntil("the next alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.alarmSounding }
+            waitUntil("the old notice is gone", UI_MS) {
+                notifications.activeNotifications.none { it.id == MonitorService.NOTIFICATION_BACK }
+            }
         }
     }
 
@@ -623,6 +637,7 @@ class OutageE2eTest {
         /** T3: the shortest detection time and grace period the settings allow. */
         val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5)
         const val DETECTION_MS = 3_000L
+        const val NOTIFICATION_ALARM_ID = 2
         const val GRACE_MS = 10_000L
         const val LONG_GRACE_S = 60
 

@@ -143,6 +143,21 @@ class StartChecksTest {
     }
 
     @Test
+    fun `blocked channels of safety notices warn after the alarm channel, and not without notifications`() {
+        val state = fine.copy(alarmChannelBlocked = true, noticeChannelsBlocked = true)
+        assertEquals(
+            listOf(StartProblem.ALARM_CHANNEL_BLOCKED, StartProblem.NOTICE_CHANNELS_BLOCKED),
+            StartChecks.problems(state, settings),
+        )
+        assertFalse(StartProblem.NOTICE_CHANNELS_BLOCKED.blocking)
+        assertTrue(StartProblem.NOTICE_CHANNELS_BLOCKED.fixable)
+        assertEquals(
+            listOf(StartProblem.NOTIFICATIONS_DENIED),
+            StartChecks.problems(fine.copy(notificationsAllowed = false, noticeChannelsBlocked = true), settings),
+        )
+    }
+
+    @Test
     fun `only the local network blocks`() {
         assertEquals(listOf(StartProblem.LOCAL_NETWORK_DENIED), StartProblem.entries.filter { it.blocking })
     }

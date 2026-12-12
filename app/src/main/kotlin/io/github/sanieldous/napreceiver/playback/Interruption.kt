@@ -53,15 +53,19 @@ object Interruption {
      * anyway. Returns the text, for the app (F25: also when notifications are not allowed).
      *
      * Issue #98: after an update of the app it says so, and comes without a sound: the update was
-     * no fault, and nothing is to be done.
+     * no fault, and nothing is to be done. [endedBeforeUpdate]: the run had ended long before the
+     * update (see [ResumePolicy.endedBeforeUpdate]); then the update is not named as the cause.
      */
-    fun notifyResumed(context: Context, gapMs: Long, afterError: Boolean, alarm: Boolean, afterUpdate: Boolean = false): String {
+    fun notifyResumed(
+        context: Context,
+        gapMs: Long,
+        afterError: Boolean,
+        alarm: Boolean,
+        afterUpdate: Boolean = false,
+        endedBeforeUpdate: Boolean = false,
+    ): String {
         val gap = GapLength.of(gapMs)
-        val reason = when {
-            afterUpdate -> R.string.notice_after_update
-            afterError -> R.string.notice_after_error
-            else -> null
-        }
+        val reason = reason(afterError, afterUpdate, endedBeforeUpdate)
         val text = context.getString(
             if (gap.inMinutes) R.string.notice_resumed_minutes else R.string.notice_resumed_seconds,
             gap.amount,
@@ -82,12 +86,15 @@ object Interruption {
      * the lock screen as far as Android allows; that is for when the service cannot sound the
      * alarm itself. Otherwise it comes without sound, next to the alarm of the service.
      */
-    fun notifyEnded(context: Context, ended: Ended, afterError: Boolean, ringing: Boolean, afterUpdate: Boolean = false) {
-        val reason = when {
-            afterUpdate -> R.string.notice_after_update
-            afterError -> R.string.notice_after_error
-            else -> null
-        }
+    fun notifyEnded(
+        context: Context,
+        ended: Ended,
+        afterError: Boolean,
+        ringing: Boolean,
+        afterUpdate: Boolean = false,
+        endedBeforeUpdate: Boolean = false,
+    ) {
+        val reason = reason(afterError, afterUpdate, endedBeforeUpdate)
         val text = context.getString(
             if (ended == Ended.REPEATED) R.string.notice_ended_repeated else R.string.notice_ended_text,
         ) + (reason?.let { " " + context.getString(it) } ?: "")
@@ -133,6 +140,14 @@ object Interruption {
      * The way of the support library to post without sound: a member of a group that only lets
      * its summary alert, and there is no summary.
      */
+    /** The sentence after the notice that says why monitoring was interrupted, if one is known. */
+    private fun reason(afterError: Boolean, afterUpdate: Boolean, endedBeforeUpdate: Boolean): Int? = when {
+        afterUpdate && endedBeforeUpdate -> R.string.notice_after_update_late
+        afterUpdate -> R.string.notice_after_update
+        afterError -> R.string.notice_after_error
+        else -> null
+    }
+
     private fun Notification.Builder.silent(): Notification.Builder =
         setGroup(SILENT_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
 
