@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -21,6 +25,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -45,26 +52,30 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
-import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
-import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
-import io.github.sanieldous.napreceiver.discovery.SearchState
-import io.github.sanieldous.napreceiver.discovery.StreamsResult
-import kotlinx.coroutines.flow.Flow
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.CameraProblem
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
+import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.discovery.SearchState
+import io.github.sanieldous.napreceiver.discovery.StreamsResult
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 /**
  * F1, F2: set up or change the camera. Everything that belongs to the camera is on this screen
  * (S6). While monitoring runs the camera cannot be changed, so that what is monitored and what is
  * shown here never differ.
+ *
+ * The order follows the way that needs the least typing (issue #93): search, user name and
+ * password, ask the camera for its streams, and only then the fields to fill in by hand. Leaving
+ * with changes that are not saved asks first.
  */
 @Composable
 fun CameraScreen(
@@ -82,6 +93,8 @@ fun CameraScreen(
     onSave: (Camera) -> Unit,
     onDelete: (Camera) -> Unit,
     onBack: () -> Unit,
+    alarmSounding: Boolean = false,
+    onAcknowledge: () -> Unit = { },
 ) {
     // One id for the whole visit, so that saving twice cannot create two cameras.
     val id = rememberSaveable { camera?.id ?: newId() }
@@ -102,6 +115,8 @@ fun CameraScreen(
     var deviceId by remember { mutableStateOf(camera?.settings?.deviceId) }
     var pickingStreams by remember { mutableStateOf(false) }
     var pickedNote by remember { mutableStateOf<Int?>(null) }
+    // The streams the camera named are filled in below, out of view: the line says so.
+    var streamsNote by remember { mutableStateOf(false) }
     var backgroundNote by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var testResults by remember { mutableStateOf(emptyList<Pair<Int, ConnectionTestResult>>()) }
@@ -111,6 +126,9 @@ fun CameraScreen(
     var audioOnlyNote by remember { mutableStateOf<AudioOnlyNote?>(null) }
     // Where a check of the fields found problems last, so that the line stands next to that button.
     var checkedAt by remember { mutableStateOf<CheckedAt?>(null) }
+    // Only how the password is drawn. Hidden again whenever the screen is built anew.
+    var passwordShown by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
     // Where each field stands in the scrolling column, to bring the first one with an error into view.
@@ -139,6 +157,14 @@ fun CameraScreen(
     // F10b: the test result belongs to the addresses it was made with.
     fun addressChanged() {
         testResults = emptyList()
+        val stored = camera?.settings
+        if (stored != null && mainUrl.trim() == stored.mainUrl && backgroundUrl.trim() == stored.backgroundUrl) {
+            // Back at the addresses the stored test was made with (F10b): its result holds again,
+            // and nothing the user cannot see stays changed.
+            audioOnly = stored.audioOnlyInBackground
+            audioOnlyNote = null
+            return
+        }
         audioOnlyNote = if (audioOnly) {
             AudioOnlyNote(R.string.camera_audio_only_address_changed, error = false)
         } else {
@@ -159,6 +185,24 @@ fun CameraScreen(
         credentials = Credentials(user, password),
     )
 
+    // What the screen showed when it opened, in the form that saving compares: whatever differs
+    // from it would be lost by leaving. Kept like the fields it is made of (F4).
+    val opened = remember { edited() }
+
+    /**
+     * Issue #93: leaving asks first when something typed here would be lost, also while monitoring
+     * runs: what was typed can be saved once it has ended.
+     */
+    fun leave() {
+        if (edited() != opened) confirmDiscard = true else onBack()
+    }
+
+    // Android's back goes the same way as the arrow at the top. The screen takes it itself; the
+    // way back of the app leaves it to the screen (AppScreen).
+    BackHandler { leave() }
+
+    val defaultName = stringResource(R.string.default_camera_name)
+
     if (searching) {
         CameraSearchDialog(
             search = onSearch,
@@ -166,12 +210,15 @@ fun CameraScreen(
                 searching = false
                 picked = found
                 deviceId = found.deviceId.ifEmpty { null }
-                if (name.isBlank()) name = found.name
+                // The guided way never passes the name field: a camera without a name of its own
+                // gets its model or a plain word, which the user can change under "By hand".
+                if (name.isBlank()) name = found.name.ifBlank { found.model }.ifBlank { defaultName }
                 // The search knows where the camera is, not which stream it offers there:
                 // a path that is already typed stays.
                 val oldHost = PickedAddress.hostOf(mainUrl)
                 mainUrl = PickedAddress.moved(mainUrl, found.host, found.rtspPorts)
                 pickedNote = if (PickedAddress.hasPath(mainUrl)) R.string.camera_search_moved else R.string.camera_search_picked
+                streamsNote = false
                 if (backgroundUrl.isNotBlank()) {
                     if (oldHost != null && PickedAddress.hostOf(backgroundUrl) == oldHost) {
                         // Both streams of one camera move together.
@@ -199,6 +246,7 @@ fun CameraScreen(
                 mainUrl = main
                 backgroundUrl = background
                 pickedNote = null
+                streamsNote = true
                 backgroundNote = false
                 addressChanged()
             },
@@ -207,19 +255,53 @@ fun CameraScreen(
         )
     }
 
-    Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
+    // An open keyboard can push the top of the screen out of view (Android pans the window to the
+    // field). When an alarm starts, it closes, so that the button to acknowledge it is in view.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(alarmSounding) {
+        if (alarmSounding) focusManager.clearFocus()
+    }
+
+    val canSearch = !monitoring && !testing && !audioOnlyTesting && !busy
+    // F37 needs the address of the camera: the search fills it in, or it is typed by hand below.
+    val knownHost = PickedAddress.hostOf(mainUrl) != null
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            Column {
+                ScreenTopBar(
+                    title = stringResource(if (camera == null) R.string.camera_title_new else R.string.camera_title_edit),
+                    onBack = ::leave,
+                    backTag = "camera_back",
+                )
+                // Issue #93: an alarm is acknowledged right here, above whatever is scrolled into
+                // view, so that no edit has to be left behind for it. The button of the home screen.
+                if (alarmSounding) {
+                    Button(
+                        onClick = onAcknowledge,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 8.dp)
+                            .heightIn(min = 64.dp)
+                            .testTag("camera_acknowledge"),
+                    ) {
+                        Text(stringResource(R.string.action_acknowledge))
+                    }
+                }
+            }
+        },
+    ) { padding ->
         Column(
             modifier = Modifier
                 .padding(padding)
-                .padding(16.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 16.dp)
                 .verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                stringResource(if (camera == null) R.string.camera_title_new else R.string.camera_title_edit),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { heading() },
-            )
             if (monitoring) {
                 Text(stringResource(R.string.camera_locked_while_monitoring), color = MaterialTheme.colorScheme.error)
             }
@@ -227,10 +309,12 @@ fun CameraScreen(
                 Text(stringResource(R.string.camera_credentials_lost), color = MaterialTheme.colorScheme.error)
             }
 
-            // 5.8: finds the address; the search runs only on this tap (F40).
+            // Issue #93: the way that needs no typing of addresses comes first. The search finds the
+            // address (5.8, only on this tap, F40), the sign-in follows, and the camera names its
+            // streams itself (F37). The fields below are for what is left, or for typing it all by hand.
             OutlinedButton(
                 onClick = { searching = true },
-                enabled = !monitoring && !testing && !audioOnlyTesting && !busy,
+                enabled = canSearch,
                 modifier = Modifier.testTag("camera_search_start"),
             ) {
                 Text(stringResource(R.string.action_search_cameras))
@@ -252,6 +336,80 @@ fun CameraScreen(
             }
 
             Field(
+                value = user,
+                onChange = {
+                    user = it
+                    testResults = emptyList()
+                    audioOnlyNote = null
+                },
+                label = R.string.field_user,
+                tag = "camera_user",
+                keyboard = KeyboardType.Email,
+            )
+            Field(
+                value = password,
+                // A result only stands as long as what was tested is still what is typed.
+                onChange = {
+                    password = it
+                    testResults = emptyList()
+                    audioOnlyNote = null
+                },
+                label = R.string.field_password,
+                tag = "camera_password",
+                keyboard = KeyboardType.Password,
+                secret = !passwordShown,
+                hint = R.string.camera_password_hint,
+                trailing = {
+                    // Only what is drawn changes; the password stays where it was (F4).
+                    IconButton(
+                        onClick = { passwordShown = !passwordShown },
+                        modifier = Modifier.testTag("camera_password_show"),
+                    ) {
+                        Icon(
+                            painterResource(if (passwordShown) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
+                            contentDescription = stringResource(
+                                if (passwordShown) R.string.action_hide_password else R.string.action_show_password,
+                            ),
+                        )
+                    }
+                },
+            )
+
+            // F37: asks the camera at the address found or typed which streams it offers.
+            OutlinedButton(
+                onClick = { pickingStreams = true },
+                enabled = canSearch && knownHost,
+                modifier = Modifier.testTag("camera_streams_start"),
+            ) {
+                Text(stringResource(R.string.action_find_streams))
+            }
+            if (streamsNote) {
+                Text(
+                    stringResource(R.string.camera_streams_applied),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("camera_streams_applied"),
+                )
+            }
+            if (!knownHost) {
+                Text(
+                    stringResource(R.string.camera_streams_needs_address),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("camera_streams_needs_address"),
+                )
+            }
+            Text(stringResource(R.string.camera_streams_hint), style = MaterialTheme.typography.bodySmall)
+
+            Text(
+                stringResource(R.string.camera_section_by_hand),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier
+                    .semantics { heading() }
+                    .testTag("camera_by_hand"),
+            )
+            Text(stringResource(R.string.camera_by_hand_text), style = MaterialTheme.typography.bodySmall)
+            Field(
                 value = name,
                 onChange = { name = it },
                 label = R.string.field_camera_name,
@@ -263,9 +421,14 @@ fun CameraScreen(
                 value = mainUrl,
                 onChange = {
                     // Another address may be another camera; the service asks the new one for its id.
-                    if (PickedAddress.hostOf(it) != PickedAddress.hostOf(mainUrl)) deviceId = null
+                    // Back at the stored host, the stored id holds again.
+                    val host = PickedAddress.hostOf(it)
+                    if (host != PickedAddress.hostOf(mainUrl)) {
+                        deviceId = camera?.settings?.takeIf { stored -> PickedAddress.hostOf(stored.mainUrl) == host }?.deviceId
+                    }
                     mainUrl = it
                     pickedNote = null
+                    streamsNote = false
                     addressChanged()
                 },
                 label = R.string.field_url,
@@ -293,43 +456,6 @@ fun CameraScreen(
                     fieldTops[CameraProblem.BACKGROUND_URL_INVALID] = it.positionInParent().y.roundToInt()
                 },
             )
-            Field(
-                value = user,
-                onChange = {
-                    user = it
-                    testResults = emptyList()
-                    audioOnlyNote = null
-                },
-                label = R.string.field_user,
-                tag = "camera_user",
-                keyboard = KeyboardType.Email,
-            )
-            Field(
-                value = password,
-                // A result only stands as long as what was tested is still what is typed.
-                onChange = {
-                    password = it
-                    testResults = emptyList()
-                    audioOnlyNote = null
-                },
-                label = R.string.field_password,
-                tag = "camera_password",
-                keyboard = KeyboardType.Password,
-                secret = true,
-                hint = R.string.camera_password_hint,
-            )
-
-            // F37: asks the camera at the typed address which streams it offers.
-            if (PickedAddress.hostOf(mainUrl) != null) {
-                OutlinedButton(
-                    onClick = { pickingStreams = true },
-                    enabled = !monitoring && !testing && !audioOnlyTesting && !busy,
-                    modifier = Modifier.testTag("camera_streams_start"),
-                ) {
-                    Text(stringResource(R.string.action_find_streams))
-                }
-                Text(stringResource(R.string.camera_streams_hint), style = MaterialTheme.typography.bodySmall)
-            }
 
             // F3: tests what is typed here, saved or not. F15: never beside a running monitoring.
             OutlinedButton(
@@ -435,21 +561,16 @@ fun CameraScreen(
                 Text(stringResource(R.string.camera_save_failed), color = MaterialTheme.colorScheme.error)
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(
-                    onClick = {
-                        val result = edited()
-                        val found = result.problems()
-                        if (checked(found, found, CheckedAt.SAVE)) onSave(result)
-                    },
-                    enabled = !monitoring && !busy && !testing && !audioOnlyTesting,
-                    modifier = Modifier.testTag("camera_save"),
-                ) {
-                    Text(stringResource(R.string.action_save))
-                }
-                OutlinedButton(onClick = onBack, modifier = Modifier.testTag("camera_back")) {
-                    Text(stringResource(R.string.action_back))
-                }
+            Button(
+                onClick = {
+                    val result = edited()
+                    val found = result.problems()
+                    if (checked(found, found, CheckedAt.SAVE)) onSave(result)
+                },
+                enabled = !monitoring && !busy && !testing && !audioOnlyTesting,
+                modifier = Modifier.testTag("camera_save"),
+            ) {
+                Text(stringResource(R.string.action_save))
             }
             if (checkedAt == CheckedAt.SAVE) CheckFieldsLine()
             if (camera != null) {
@@ -482,6 +603,41 @@ fun CameraScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
+
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            modifier = Modifier.testTag("camera_discard"),
+            title = { Text(stringResource(R.string.camera_discard_title)) },
+            // While monitoring runs nothing can be saved; the question says so instead of
+            // offering to keep editing towards a save that cannot come.
+            text = {
+                Text(
+                    stringResource(if (monitoring) R.string.camera_discard_text_monitoring else R.string.camera_discard_text),
+                    modifier = Modifier.testTag("camera_discard_text"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDiscard = false
+                        onBack()
+                    },
+                    modifier = Modifier.testTag("camera_discard_confirm"),
+                ) {
+                    Text(stringResource(R.string.action_discard))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmDiscard = false },
+                    modifier = Modifier.testTag("camera_discard_keep"),
+                ) {
+                    Text(stringResource(R.string.action_keep_editing))
+                }
             },
         )
     }
@@ -641,6 +797,7 @@ private fun Field(
     secret: Boolean = false,
     hint: Int? = null,
     error: Int? = null,
+    trailing: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val support = error ?: hint
@@ -649,6 +806,7 @@ private fun Field(
         onValueChange = onChange,
         label = { Text(stringResource(label)) },
         placeholder = placeholder?.let { text -> { Text(text) } },
+        trailingIcon = trailing,
         supportingText = support?.let { id -> { Text(stringResource(id)) } },
         isError = error != null,
         singleLine = true,

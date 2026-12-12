@@ -103,8 +103,8 @@ class CameraSetupUiTest {
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
         waitForTag("camera_name")
-        compose.onNodeWithTag("camera_name").performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_main_url").performTextReplacement(address)
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(address)
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
         compose.onNodeWithTag("camera_save").performScrollTo().performClick()
@@ -161,7 +161,7 @@ class CameraSetupUiTest {
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
         waitForTag("camera_main_url")
-        compose.onNodeWithTag("camera_main_url").performTextReplacement("http://192.0.2.10/")
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("http://192.0.2.10/")
         compose.onNodeWithTag("camera_save").performScrollTo().performClick()
 
         // The screen scrolls back to the first field in error by itself, and the button says why.
@@ -182,7 +182,7 @@ class CameraSetupUiTest {
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
         waitForTag("camera_main_url")
-        compose.onNodeWithTag("camera_main_url").performTextReplacement(RtspUrl.redacted(cameraUrl))
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(RtspUrl.redacted(cameraUrl))
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
 
@@ -224,8 +224,8 @@ class CameraSetupUiTest {
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
         waitForTag("camera_name")
-        compose.onNodeWithTag("camera_name").performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_main_url").performTextReplacement(RtspUrl.redacted(cameraUrl))
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(RtspUrl.redacted(cameraUrl))
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
 
         // With a wrong password the test fails, and the switch stays off.
@@ -300,8 +300,8 @@ class CameraSetupUiTest {
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
         waitForTag("camera_name")
-        compose.onNodeWithTag("camera_name").performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_main_url").performTextReplacement(RtspUrl.redacted(cameraUrl))
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(RtspUrl.redacted(cameraUrl))
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
         compose.onNodeWithTag("camera_save").performScrollTo().performClick()
@@ -357,16 +357,19 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_search_result_10.0.2.2").performScrollTo().performClick()
 
         waitForTag("camera_search_picked")
-        compose.onNodeWithTag("camera_main_url").assertTextContains("rtsp://10.0.2.2:8554/")
+        compose.onNodeWithTag("camera_main_url").performScrollTo().assertTextContains("rtsp://10.0.2.2:8554/")
+        // Issue #93: the found camera can be asked for its streams at once, without typing a path.
+        compose.onNodeWithTag("camera_streams_start").performScrollTo().assertIsEnabled()
+        assertTrue(compose.onAllNodesWithTag("camera_streams_needs_address").fetchSemanticsNodes().isEmpty())
 
         // A typed path survives a second pick.
-        compose.onNodeWithTag("camera_main_url").performTextReplacement("rtsp://10.0.2.9:8554/cam")
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.9:8554/cam")
         compose.onNodeWithTag("camera_search_start").performScrollTo().performClick()
         compose.waitUntil(15_000) {
             compose.onAllNodesWithTag("camera_search_result_10.0.2.2").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("camera_search_result_10.0.2.2").performScrollTo().performClick()
-        compose.onNodeWithTag("camera_main_url").assertTextContains("rtsp://10.0.2.2:8554/cam")
+        compose.onNodeWithTag("camera_main_url").performScrollTo().assertTextContains("rtsp://10.0.2.2:8554/cam")
     }
 
     /** F37: a camera without ONVIF, like the test camera, leaves the typed address as it is. */
@@ -375,7 +378,11 @@ class CameraSetupUiTest {
         waitForTag("home_camera")
         compose.onNodeWithTag("home_camera").performClick()
         waitForTag("camera_main_url")
-        compose.onNodeWithTag("camera_main_url").performTextReplacement("rtsp://10.0.2.2:8554/cam")
+        // Without an address there is nobody to ask, and the screen says where the address comes from.
+        compose.onNodeWithTag("camera_streams_start").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("camera_streams_needs_address").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:8554/cam")
+        compose.onNodeWithTag("camera_streams_start").performScrollTo().assertIsEnabled()
 
         // Without a user name nothing is asked.
         compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
@@ -398,7 +405,52 @@ class CameraSetupUiTest {
             compose.onAllNodesWithTag("camera_streams_none").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("camera_streams_close").performClick()
-        compose.onNodeWithTag("camera_main_url").assertTextContains("rtsp://10.0.2.2:8554/cam")
+        compose.onNodeWithTag("camera_main_url").performScrollTo().assertTextContains("rtsp://10.0.2.2:8554/cam")
+    }
+
+    /**
+     * Issue #93: leaving the camera screen with changes that are not saved asks first, on Android's
+     * back as on the arrow at the top; without changes both lead straight back.
+     */
+    @Test
+    fun leavingWithUnsavedChangesAsksFirst() {
+        waitForTag("home_setup_camera")
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_name")
+
+        // Nothing changed: Android's back leaves without a question.
+        systemBack()
+        waitForTag("home_setup_camera")
+        assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
+
+        // Something typed: Android's back asks, and "keep editing" keeps it.
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_name")
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
+        systemBack()
+        waitForTag("camera_discard")
+        compose.onNodeWithText(context.getString(R.string.camera_discard_title)).assertIsDisplayed()
+        compose.onNodeWithTag("camera_discard_keep").assertTextContains(context.getString(R.string.action_keep_editing))
+        compose.onNodeWithTag("camera_discard_keep").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("camera_name").performScrollTo().assertTextContains("Test camera")
+
+        // The arrow at the top asks the same, and "discard" leaves without saving.
+        compose.onNodeWithTag("camera_back").performClick()
+        waitForTag("camera_discard")
+        compose.onNodeWithTag("camera_discard_confirm").assertTextContains(context.getString(R.string.action_discard))
+        compose.onNodeWithTag("camera_discard_confirm").performClick()
+        waitForTag("home_setup_camera")
+        assertTrue(CameraStore(context).isEmpty())
+
+        // Typed and taken back again is no change.
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_name")
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("")
+        compose.onNodeWithTag("camera_back").performClick()
+        waitForTag("home_setup_camera")
+        assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
     }
 
     /** The code that really reads the phone runs without failing and answers with sensible values. */
@@ -414,6 +466,10 @@ class CameraSetupUiTest {
         checks.raiseMediaVolumeTo(30)
         checks.raiseAlarmVolume()
         assertTrue(checks.state().alarmVolumePercent > 0)
+    }
+
+    private fun systemBack() {
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
     }
 
     private fun waitForText(text: String) {

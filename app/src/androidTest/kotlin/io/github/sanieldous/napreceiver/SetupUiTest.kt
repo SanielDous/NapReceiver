@@ -6,6 +6,8 @@ import android.media.AudioManager
 import android.os.Build
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -35,6 +37,7 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.RestartNotice
+import io.github.sanieldous.napreceiver.ui.FilledButton
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -97,11 +100,12 @@ class SetupUiTest {
         open()
         waitForTag("safety_note")
         assertTrue(compose.onAllNodesWithTag("setup_next").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("setup_skip").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithTag("setup_back").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithTag("home_title").fetchSemanticsNodes().isEmpty())
 
         compose.onNodeWithTag("setup_acknowledge").performClick()
-        waitForTag("setup_next")
+        waitForTag("setup_back")
         assertTrue(compose.onAllNodesWithTag("safety_note").fetchSemanticsNodes().isEmpty())
         // Back leads to the note again, which still has to be acknowledged.
         compose.onNodeWithTag("setup_back").performClick()
@@ -136,7 +140,8 @@ class SetupUiTest {
         open()
         waitForTag("setup_acknowledge")
         compose.onNodeWithTag("setup_acknowledge").performClick()
-        compose.onNodeWithTag("setup_next").performClick()
+        waitForText(context.getString(R.string.setup_step_count, 2, stepCount()))
+        goOn()
         waitForText(context.getString(R.string.setup_step_count, 3, stepCount()))
 
         checkNotNull(scenario).recreate()
@@ -157,12 +162,12 @@ class SetupUiTest {
             compose.onNodeWithTag("setup_next").performClick()
         }
         waitForTag("setup_open_camera")
-        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
+        assertSkipOnly()
         compose.onNodeWithTag("setup_open_camera").performClick()
 
         waitForTag("camera_name")
-        compose.onNodeWithTag("camera_name").performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_main_url").performTextReplacement(RtspUrl.redacted(cameraUrl))
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(RtspUrl.redacted(cameraUrl))
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
         compose.onNodeWithTag("camera_save").performScrollTo().performClick()
@@ -197,36 +202,43 @@ class SetupUiTest {
             compose.onNodeWithTag("setup_next").performClick()
         }
         waitForTag("setup_open_camera")
-        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
-        compose.onNodeWithTag("setup_next").performClick()
+        assertSkipOnly()
+        compose.onNodeWithTag("setup_skip").performClick()
+
+        // The connection test without a camera says there is nothing to test, and is skipped too.
+        waitForTag("setup_test_no_camera")
+        assertSkipOnly()
+        compose.onNodeWithTag("setup_skip").performClick()
 
         // Notifications refused.
         waitForText(context.getString(R.string.setup_notifications_title))
         waitForTagText("setup_state", context.getString(R.string.setup_not_allowed))
         compose.onNodeWithTag("setup_allow").assertExists()
         waitForText(context.getString(R.string.setup_notifications_if_refused))
-        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
+        assertSkipOnly()
         // Allowed in the settings of Android: the step follows by itself.
         DeviceChecks.fixedForTests = READY.copy(batteryOptimized = true)
         waitForTagText("setup_state", context.getString(R.string.setup_allowed))
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("setup_allow").fetchSemanticsNodes().isEmpty() }
         waitForTagText("setup_next", context.getString(R.string.action_continue))
+        assertTrue(compose.onAllNodesWithTag("setup_skip").fetchSemanticsNodes().isEmpty())
         // And taken back again: skipping is still the way on.
         DeviceChecks.fixedForTests = READY.copy(notificationsAllowed = false, batteryOptimized = true)
-        waitForTagText("setup_next", context.getString(R.string.action_skip))
-        compose.onNodeWithTag("setup_next").performClick()
+        waitForTag("setup_skip")
+        assertSkipOnly()
+        compose.onNodeWithTag("setup_skip").performClick()
 
         // Battery optimisation left on.
         waitForText(context.getString(R.string.setup_battery_title))
         waitForTagText("setup_state", context.getString(R.string.setup_battery_on))
         compose.onNodeWithTag("setup_battery_open").assertExists()
-        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
-        compose.onNodeWithTag("setup_next").performClick()
+        assertSkipOnly()
+        compose.onNodeWithTag("setup_skip").performClick()
 
         // The test alarm is skipped as well; the setup is done.
         waitForTag("setup_alarm_start")
-        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
-        compose.onNodeWithTag("setup_next").performClick()
+        assertSkipOnly()
+        compose.onNodeWithTag("setup_skip").performClick()
         waitForTag("home_setup_camera")
         assertTrue(SetupMarker(context).finished)
         assertTrue("no camera, no start", compose.onAllNodesWithTag("home_start").fetchSemanticsNodes().isEmpty())
@@ -247,8 +259,8 @@ class SetupUiTest {
         waitForTagText("setup_state", context.getString(R.string.setup_not_allowed))
         compose.onNodeWithTag("setup_allow").assertExists()
         waitForText(context.getString(R.string.setup_network_if_refused))
-        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
-        compose.onNodeWithTag("setup_next").performClick()
+        assertSkipOnly()
+        compose.onNodeWithTag("setup_skip").performClick()
         waitForTag("setup_open_camera")
     }
 
@@ -314,10 +326,16 @@ class SetupUiTest {
         waitForTag("setup_alarm_sounding")
         // It is no alarm of the service: nothing elsewhere may take it for one.
         assertFalse(MonitorMode.alarmSounding)
+        // O8: while it sounds, acknowledging is the one filled button and "Done" waits outlined.
+        val filled = SemanticsMatcher.expectValue(FilledButton, true)
+        compose.onNodeWithTag("setup_alarm_acknowledge").assert(filled)
+        compose.onNodeWithTag("setup_next").assert(SemanticsMatcher.expectValue(FilledButton, false))
+        assertEquals(1, compose.onAllNodes(filled).fetchSemanticsNodes().size)
         compose.onNodeWithTag("setup_alarm_acknowledge").performScrollTo().performClick()
         waitForText(context.getString(R.string.setup_alarm_acknowledged))
         assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_done))
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_done)).assert(filled)
+        assertEquals(1, compose.onAllNodes(filled).fetchSemanticsNodes().size)
     }
 
     /** The test alarm ends when the step is left, and says so in the log. */
@@ -416,19 +434,19 @@ class SetupUiTest {
         compose.onNodeWithTag("setup_acknowledge").performClick()
         repeat(MAX_STEPS) {
             if (compose.onAllNodesWithTag("setup_alarm_start").fetchSemanticsNodes().isEmpty()) {
-                compose.onNodeWithTag("setup_next").performClick()
+                goOn()
                 compose.waitForIdle()
             }
         }
         waitForTag("setup_alarm_start")
         // Until the test alarm was started once, the last button skips.
-        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
+        assertSkipOnly()
     }
 
     private fun skipToHome() {
         repeat(MAX_STEPS) {
-            if (compose.onAllNodesWithTag("setup_next").fetchSemanticsNodes().isNotEmpty()) {
-                compose.onNodeWithTag("setup_next").performClick()
+            if (compose.onAllNodesWithTag("setup").fetchSemanticsNodes().isNotEmpty()) {
+                goOn()
                 compose.waitForIdle()
             }
         }
@@ -436,8 +454,30 @@ class SetupUiTest {
         assertTrue(compose.onAllNodesWithTag("setup").fetchSemanticsNodes().isEmpty())
     }
 
-    /** Safety note, camera, notifications, battery, test alarm, and the local network from Android 17. */
-    private fun stepCount(): Int = if (Build.VERSION.SDK_INT >= ANDROID_17) 6 else 5
+    /** The way on from a step: "Continue" or "Done" once it is done, a quiet "Skip" until then. */
+    private fun goOn() {
+        // Waits for the way on of the step, whichever it is, instead of looking only once.
+        var way: String? = null
+        compose.waitUntil(10_000) {
+            way = runCatching {
+                listOf("setup_next", "setup_skip").firstOrNull { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+            }.getOrNull()
+            way != null
+        }
+        compose.onNodeWithTag(checkNotNull(way)).performClick()
+    }
+
+    /** Issue #93: a step that is not done offers "Skip" as a text button, and no filled way on. */
+    private fun assertSkipOnly() {
+        compose.onNodeWithTag("setup_skip").assertTextEquals(context.getString(R.string.action_skip))
+        assertTrue(compose.onAllNodesWithTag("setup_next").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * Safety note, camera, connection test, notifications, battery, test alarm, and the local
+     * network from Android 17. The connection test counts with or without a camera (issue #93).
+     */
+    private fun stepCount(): Int = if (Build.VERSION.SDK_INT >= ANDROID_17) 7 else 6
 
     private fun open() {
         scenario = ActivityScenario.launch(MainActivity::class.java)

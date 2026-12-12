@@ -67,9 +67,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Spec section 14: few basic settings, the rest under "Advanced" (S3). Each setting explains
- * itself, shows its default and can be put back to it (S4). A value that makes monitoring less
- * safe shows what follows from it (S5).
+ * Spec section 14: few basic settings, the rest under "Advanced" (S3), all of them in groups by
+ * what they are about (issue #93). Each setting explains itself, shows its default and can be put
+ * back to it (S4). A value that makes monitoring less safe shows what follows from it (S5).
  *
  * Only settings that already do something are shown. The others of section 14 appear together
  * with the function they belong to.
@@ -97,19 +97,18 @@ fun SettingsScreen(
     var confirmReset by remember { mutableStateOf(false) }
     var safetyNote by rememberSaveable { mutableStateOf(false) }
 
-    Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = { ScreenTopBar(title = stringResource(R.string.settings_title), onBack = onBack, backTag = "settings_back") },
+    ) { padding ->
         Column(
             modifier = Modifier
                 .padding(padding)
-                .padding(16.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 16.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                stringResource(R.string.settings_title),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { heading() },
-            )
             if (monitoring) {
                 Text(
                     stringResource(R.string.settings_apply_on_next_start),
@@ -118,6 +117,25 @@ fun SettingsScreen(
                 )
             }
 
+            // S3: the advanced settings join the groups they belong to. The switch for them stands
+            // first, so that what it adds appears below it and not out of sight above. O11: one
+            // element with its name, the role of a switch and its state, like the other switches.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(value = advanced, role = Role.Switch, onValueChange = { advanced = it })
+                    .testTag("settings_advanced"),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_advanced), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.settings_advanced_text), style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = advanced, onCheckedChange = null)
+            }
+
+            GroupHeading(R.string.settings_group_alarm, "settings_group_alarm")
             NumberSetting(
                 tag = "settings_grace",
                 title = R.string.setting_grace_title,
@@ -154,55 +172,6 @@ fun SettingsScreen(
                     onChange { current -> current.copy(alarmVolume = if (on) AlarmVolume.ALWAYS_MAXIMUM else AlarmVolume.SYSTEM) }
                 },
             )
-            SwitchSetting(
-                tag = "settings_theme_system",
-                title = R.string.setting_theme_title,
-                description = R.string.setting_theme_text,
-                checked = settings.theme == Theme.FOLLOW_SYSTEM,
-                default = default.theme == Theme.FOLLOW_SYSTEM,
-                onChange = { on -> onChange { current -> current.copy(theme = if (on) Theme.FOLLOW_SYSTEM else Theme.DARK) } },
-            )
-
-            val batterySpec = SettingsSpec.lowBatteryPercent
-            SwitchSetting(
-                tag = "settings_battery_warning",
-                title = R.string.setting_battery_warning_title,
-                description = R.string.setting_battery_warning_text,
-                checked = settings.lowBatteryPercent != null,
-                default = batterySpec.default != null,
-                warning = R.string.setting_battery_warning_off.takeIf { settings.lowBatteryPercent == null },
-                onChange = { on -> onChange { current -> current.copy(lowBatteryPercent = if (on) batterySpec.default else null) } },
-            )
-            settings.lowBatteryPercent?.let { percent ->
-                NumberSetting(
-                    tag = "settings_battery_warning_percent",
-                    title = R.string.setting_battery_warning_percent_title,
-                    description = null,
-                    unit = SettingUnit.PERCENT,
-                    value = percent,
-                    default = batterySpec.default ?: batterySpec.min,
-                    min = batterySpec.min,
-                    max = batterySpec.max,
-                    warning = R.string.setting_battery_warning_lowered
-                        .takeIf { percent < (batterySpec.default ?: batterySpec.min) },
-                    onChange = { onChange { current -> current.copy(lowBatteryPercent = it) } },
-                )
-            }
-
-            HorizontalDivider()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.settings_advanced),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { heading() },
-                )
-                TextButton(onClick = { advanced = !advanced }, modifier = Modifier.testTag("settings_advanced")) {
-                    Text(stringResource(if (advanced) R.string.action_hide else R.string.action_show))
-                }
-            }
-
             if (advanced) {
                 NumberSetting(
                     tag = "settings_detection",
@@ -218,76 +187,12 @@ fun SettingsScreen(
                     onChange = { onChange { current -> current.copy(detectionTimeSeconds = it) } },
                 )
                 SwitchSetting(
-                    tag = "settings_keep_screen_on",
-                    title = R.string.setting_keep_screen_on_title,
-                    description = R.string.setting_keep_screen_on_text,
-                    checked = settings.keepScreenOnWithVideo,
-                    default = default.keepScreenOnWithVideo,
-                    onChange = { onChange { current -> current.copy(keepScreenOnWithVideo = it) } },
-                )
-                val volumeSpec = SettingsSpec.lowMediaVolumePercent
-                SwitchSetting(
-                    tag = "settings_volume_warning",
-                    title = R.string.setting_volume_warning_title,
-                    description = R.string.setting_volume_warning_text,
-                    checked = settings.lowMediaVolumePercent != null,
-                    default = volumeSpec.default != null,
-                    warning = R.string.setting_volume_warning_off.takeIf { settings.lowMediaVolumePercent == null },
-                    onChange = { on -> onChange { current -> current.copy(lowMediaVolumePercent = if (on) volumeSpec.default else null) } },
-                )
-                settings.lowMediaVolumePercent?.let { percent ->
-                    NumberSetting(
-                        tag = "settings_volume_warning_percent",
-                        title = R.string.setting_volume_warning_percent_title,
-                        description = null,
-                        unit = SettingUnit.PERCENT,
-                        value = percent,
-                        default = volumeSpec.default ?: volumeSpec.min,
-                        min = volumeSpec.min,
-                        max = volumeSpec.max,
-                        warning = null,
-                        onChange = { onChange { current -> current.copy(lowMediaVolumePercent = it) } },
-                    )
-                }
-                SwitchSetting(
-                    tag = "settings_bluetooth_warning",
-                    title = R.string.setting_bluetooth_warning_title,
-                    description = R.string.setting_bluetooth_warning_text,
-                    checked = settings.warnOnBluetoothOutput,
-                    default = default.warnOnBluetoothOutput,
-                    warning = R.string.setting_bluetooth_warning_off.takeIf { !settings.warnOnBluetoothOutput },
-                    onChange = { onChange { current -> current.copy(warnOnBluetoothOutput = it) } },
-                )
-                SwitchSetting(
-                    tag = "settings_level_in_notification",
-                    title = R.string.setting_level_notification_title,
-                    description = R.string.setting_level_notification_text,
-                    checked = settings.levelInNotification,
-                    default = default.levelInNotification,
-                    onChange = { onChange { current -> current.copy(levelInNotification = it) } },
-                )
-                SwitchSetting(
                     tag = "settings_silence_on_reconnect",
                     title = R.string.setting_silence_on_reconnect_title,
                     description = R.string.setting_silence_on_reconnect_text,
                     checked = settings.silenceAlarmOnReconnect,
                     default = default.silenceAlarmOnReconnect,
                     onChange = { onChange { current -> current.copy(silenceAlarmOnReconnect = it) } },
-                )
-                SwitchSetting(
-                    tag = "settings_call_quieter",
-                    title = R.string.setting_call_quieter_title,
-                    description = R.string.setting_call_quieter_text,
-                    checked = settings.callBehavior == CallBehavior.DUCK,
-                    default = default.callBehavior == CallBehavior.DUCK,
-                    onChange = { on ->
-                        onChange { current -> current.copy(callBehavior = if (on) CallBehavior.DUCK else CallBehavior.PAUSE_AND_RESUME) }
-                    },
-                )
-                NoiseVibrationSetting(
-                    value = settings.noiseVibration,
-                    default = default.noiseVibration,
-                    onChange = { choice -> onChange { current -> current.copy(noiseVibration = choice) } },
                 )
                 val rampSpec = SettingsSpec.alarmRampSeconds
                 SwitchSetting(
@@ -338,10 +243,25 @@ fun SettingsScreen(
                         .takeIf { settings.maxReconnectDelaySeconds > SettingsSpec.maxReconnectDelaySeconds.default },
                     onChange = { onChange { current -> current.copy(maxReconnectDelaySeconds = it) } },
                 )
-                DiagnosticLogSetting(
-                    detailed = settings.diagnosticLog,
-                    default = default.diagnosticLog,
-                    onChange = { onChange { current -> current.copy(diagnosticLog = it) } },
+            }
+
+            // Everything in this group is advanced.
+            if (advanced) {
+                GroupHeading(R.string.settings_group_sound, "settings_group_sound")
+                SwitchSetting(
+                    tag = "settings_call_quieter",
+                    title = R.string.setting_call_quieter_title,
+                    description = R.string.setting_call_quieter_text,
+                    checked = settings.callBehavior == CallBehavior.DUCK,
+                    default = default.callBehavior == CallBehavior.DUCK,
+                    onChange = { on ->
+                        onChange { current -> current.copy(callBehavior = if (on) CallBehavior.DUCK else CallBehavior.PAUSE_AND_RESUME) }
+                    },
+                )
+                NoiseVibrationSetting(
+                    value = settings.noiseVibration,
+                    default = default.noiseVibration,
+                    onChange = { choice -> onChange { current -> current.copy(noiseVibration = choice) } },
                 )
                 val hintSpec = SettingsSpec.silenceHintMinutes
                 SwitchSetting(
@@ -366,6 +286,96 @@ fun SettingsScreen(
                         onChange = { onChange { current -> current.copy(silenceHintMinutes = it) } },
                     )
                 }
+            }
+
+            GroupHeading(R.string.settings_group_warnings, "settings_group_warnings")
+            val batterySpec = SettingsSpec.lowBatteryPercent
+            SwitchSetting(
+                tag = "settings_battery_warning",
+                title = R.string.setting_battery_warning_title,
+                description = R.string.setting_battery_warning_text,
+                checked = settings.lowBatteryPercent != null,
+                default = batterySpec.default != null,
+                warning = R.string.setting_battery_warning_off.takeIf { settings.lowBatteryPercent == null },
+                onChange = { on -> onChange { current -> current.copy(lowBatteryPercent = if (on) batterySpec.default else null) } },
+            )
+            settings.lowBatteryPercent?.let { percent ->
+                NumberSetting(
+                    tag = "settings_battery_warning_percent",
+                    title = R.string.setting_battery_warning_percent_title,
+                    description = null,
+                    unit = SettingUnit.PERCENT,
+                    value = percent,
+                    default = batterySpec.default ?: batterySpec.min,
+                    min = batterySpec.min,
+                    max = batterySpec.max,
+                    warning = R.string.setting_battery_warning_lowered
+                        .takeIf { percent < (batterySpec.default ?: batterySpec.min) },
+                    onChange = { onChange { current -> current.copy(lowBatteryPercent = it) } },
+                )
+            }
+            if (advanced) {
+                val volumeSpec = SettingsSpec.lowMediaVolumePercent
+                SwitchSetting(
+                    tag = "settings_volume_warning",
+                    title = R.string.setting_volume_warning_title,
+                    description = R.string.setting_volume_warning_text,
+                    checked = settings.lowMediaVolumePercent != null,
+                    default = volumeSpec.default != null,
+                    warning = R.string.setting_volume_warning_off.takeIf { settings.lowMediaVolumePercent == null },
+                    onChange = { on -> onChange { current -> current.copy(lowMediaVolumePercent = if (on) volumeSpec.default else null) } },
+                )
+                settings.lowMediaVolumePercent?.let { percent ->
+                    NumberSetting(
+                        tag = "settings_volume_warning_percent",
+                        title = R.string.setting_volume_warning_percent_title,
+                        description = null,
+                        unit = SettingUnit.PERCENT,
+                        value = percent,
+                        default = volumeSpec.default ?: volumeSpec.min,
+                        min = volumeSpec.min,
+                        max = volumeSpec.max,
+                        warning = null,
+                        onChange = { onChange { current -> current.copy(lowMediaVolumePercent = it) } },
+                    )
+                }
+                SwitchSetting(
+                    tag = "settings_bluetooth_warning",
+                    title = R.string.setting_bluetooth_warning_title,
+                    description = R.string.setting_bluetooth_warning_text,
+                    checked = settings.warnOnBluetoothOutput,
+                    default = default.warnOnBluetoothOutput,
+                    warning = R.string.setting_bluetooth_warning_off.takeIf { !settings.warnOnBluetoothOutput },
+                    onChange = { onChange { current -> current.copy(warnOnBluetoothOutput = it) } },
+                )
+            }
+
+            GroupHeading(R.string.settings_group_display, "settings_group_display")
+            SwitchSetting(
+                tag = "settings_theme_system",
+                title = R.string.setting_theme_title,
+                description = R.string.setting_theme_text,
+                checked = settings.theme == Theme.FOLLOW_SYSTEM,
+                default = default.theme == Theme.FOLLOW_SYSTEM,
+                onChange = { on -> onChange { current -> current.copy(theme = if (on) Theme.FOLLOW_SYSTEM else Theme.DARK) } },
+            )
+            if (advanced) {
+                SwitchSetting(
+                    tag = "settings_keep_screen_on",
+                    title = R.string.setting_keep_screen_on_title,
+                    description = R.string.setting_keep_screen_on_text,
+                    checked = settings.keepScreenOnWithVideo,
+                    default = default.keepScreenOnWithVideo,
+                    onChange = { onChange { current -> current.copy(keepScreenOnWithVideo = it) } },
+                )
+                SwitchSetting(
+                    tag = "settings_level_in_notification",
+                    title = R.string.setting_level_notification_title,
+                    description = R.string.setting_level_notification_text,
+                    checked = settings.levelInNotification,
+                    default = default.levelInNotification,
+                    onChange = { onChange { current -> current.copy(levelInNotification = it) } },
+                )
                 SwitchSetting(
                     tag = "settings_start_after_restart",
                     title = R.string.setting_start_after_restart_title,
@@ -373,6 +383,15 @@ fun SettingsScreen(
                     checked = settings.startAfterBoot,
                     default = default.startAfterBoot,
                     onChange = { onChange { current -> current.copy(startAfterBoot = it) } },
+                )
+            }
+
+            if (advanced) {
+                GroupHeading(R.string.settings_group_diagnostics, "settings_group_diagnostics")
+                DiagnosticLogSetting(
+                    detailed = settings.diagnosticLog,
+                    default = default.diagnosticLog,
+                    onChange = { onChange { current -> current.copy(diagnosticLog = it) } },
                 )
             }
 
@@ -446,17 +465,12 @@ fun SettingsScreen(
             }
 
             HorizontalDivider()
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onBack, modifier = Modifier.testTag("settings_back")) {
-                    Text(stringResource(R.string.action_back))
-                }
-                TextButton(
-                    onClick = { confirmReset = true },
-                    enabled = settings != default,
-                    modifier = Modifier.testTag("settings_reset_all"),
-                ) {
-                    Text(stringResource(R.string.action_reset_all))
-                }
+            TextButton(
+                onClick = { confirmReset = true },
+                enabled = settings != default,
+                modifier = Modifier.testTag("settings_reset_all"),
+            ) {
+                Text(stringResource(R.string.action_reset_all))
             }
         }
     }
@@ -498,6 +512,20 @@ fun SettingsScreen(
 }
 
 private const val EXPORT_FILE_NAME = "napreceiver-settings.txt"
+
+/** Issue #93: the title of a group of settings, a heading for TalkBack. */
+@Composable
+private fun GroupHeading(text: Int, tag: String) {
+    Text(
+        stringResource(text),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .padding(top = 8.dp)
+            .semantics { heading() }
+            .testTag(tag),
+    )
+}
 
 /** S7: what the last saving or reading of a settings file did. */
 enum class FileNote(val failed: Boolean = false) {
@@ -551,7 +579,7 @@ private fun AlarmSoundSetting(soundUri: String?, onChange: (String?) -> Unit) {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.setting_alarm_sound_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.setting_alarm_sound_title), style = MaterialTheme.typography.titleSmall)
         Text(
             if (soundUri == null) stringResource(R.string.setting_alarm_sound_default) else title ?: stringResource(R.string.setting_alarm_sound_own),
             modifier = Modifier.testTag("settings_alarm_sound_value"),

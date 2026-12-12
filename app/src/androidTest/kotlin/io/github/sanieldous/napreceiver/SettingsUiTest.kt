@@ -104,7 +104,7 @@ class SettingsUiTest {
         compose.onNodeWithTag("home_settings").performClick()
         waitForTag("settings_vibration")
 
-        compose.onNodeWithTag("settings_vibration").performClick()
+        compose.onNodeWithTag("settings_vibration").performScrollTo().performClick()
         compose.waitUntil(10_000) { !SettingsStore(context).load().alarmVibration }
 
         compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
@@ -124,6 +124,7 @@ class SettingsUiTest {
         waitForTag("settings_vibration")
 
         compose.onNodeWithTag("settings_vibration")
+            .performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
             .assert(hasText(context.getString(R.string.setting_vibration_title)))
             .assertIsOn()
@@ -131,6 +132,7 @@ class SettingsUiTest {
         val grace = AppSettings().gracePeriodSeconds
         val title = context.getString(R.string.setting_grace_title)
         compose.onNodeWithTag("settings_grace")
+            .performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(title)))
             .assert(spoken(R.plurals.spoken_seconds, grace))
         compose.onNodeWithTag("settings_grace_more")
