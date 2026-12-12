@@ -510,7 +510,9 @@ class OutageE2eTest {
             // The first attempt goes to the main stream; then the screen is locked.
             waitUntil("the first attempt runs", UI_MS) { "connecting to main stream" in DiagnosticLog.text() }
             instrumentation.runOnMainSync { MonitorMode.set(false) }
-            waitUntil("state is CONNECTED", DEFAULT_GRACE_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            // From the log: the change that waited follows within milliseconds, so the state may
+            // say "connected" for too short a time to be seen.
+            waitUntil("the first connection", DEFAULT_GRACE_MS) { "-> CONNECTED" in DiagnosticLog.text() }
             val log = DiagnosticLog.text()
             assertFalse("the first attempt was not cut: $log", "reconnect attempt" in log)
             assertTrue("the change of mode waited: $log", "mode change waits until the camera is connected" in log)
