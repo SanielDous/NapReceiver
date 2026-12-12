@@ -1,7 +1,6 @@
 package io.github.sanieldous.napreceiver.playback
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -27,7 +26,7 @@ object RestartNotice {
     /** Set on the intent that a tap on the notification sends to the activity. */
     const val EXTRA_START = "io.github.sanieldous.napreceiver.extra.START_AFTER_RESTART"
 
-    private const val CHANNEL = "restart"
+    private const val CHANNEL = NotificationChannels.RESTART
     private const val LOG_TAG = "Restart"
 
     /** The service uses 0 for opening the app; with the same number the extra would get lost. */
@@ -62,10 +61,8 @@ object RestartNotice {
         }
         if (!due) return
         val notifications = context.getSystemService(NotificationManager::class.java)
-        notifications.createNotificationChannel(
-            // A hint that matters for safety: it is shown on top and makes the sound of a notification.
-            NotificationChannel(CHANNEL, context.getString(R.string.channel_restart), NotificationManager.IMPORTANCE_HIGH),
-        )
+        // A hint that matters for safety: it is shown on top and makes the sound of a notification.
+        NotificationChannels.ensure(context)
         val text = context.getString(R.string.notice_restart_text)
         notifications.notify(
             NOTIFICATION_ID,

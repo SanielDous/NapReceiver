@@ -125,6 +125,24 @@ class StartChecksTest {
     }
 
     @Test
+    fun `a blocked channel of the alarm warns, can be fixed, and stands for the missing alarm screen`() {
+        val state = fine.copy(alarmChannelBlocked = true, fullScreenAllowed = false)
+        val problems = StartChecks.problems(state, settings)
+        assertEquals(listOf(StartProblem.ALARM_CHANNEL_BLOCKED), problems)
+        assertFalse(problems.single().blocking)
+        assertTrue(problems.single().fixable)
+        assertTrue(StartChecks.alarmChannelOff(state))
+        assertFalse(StartChecks.fullScreenMissing(state))
+    }
+
+    @Test
+    fun `without notifications a blocked channel of the alarm is not named on its own`() {
+        val state = fine.copy(notificationsAllowed = false, alarmChannelBlocked = true)
+        assertEquals(listOf(StartProblem.NOTIFICATIONS_DENIED), StartChecks.problems(state, settings))
+        assertFalse(StartChecks.alarmChannelOff(state))
+    }
+
+    @Test
     fun `only the local network blocks`() {
         assertEquals(listOf(StartProblem.LOCAL_NETWORK_DENIED), StartProblem.entries.filter { it.blocking })
     }

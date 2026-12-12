@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
@@ -285,6 +286,23 @@ fun AppScreen(
         if (ui.endedUnexpectedly && !ui.running && screen != Screen.HOME && screen != Screen.CAMERA) screen = Screen.HOME
     }
 
+    /** Acknowledges what sounds: an alarm of the service, or its test alarm (O12). */
+    fun acknowledge() {
+        context.startService(MonitorService.acknowledgeIntent(context))
+    }
+
+    /**
+     * O12: the test alarm sounds through the service, the way of a real alarm. The service refuses
+     * it while monitoring runs. Started from the app in front, so a plain start is enough.
+     */
+    fun startTestAlarm() {
+        runCatching { context.startService(MonitorService.testAlarmIntent(context)) }
+            .onFailure {
+                DiagnosticLog.add("Alarm", "test alarm not started: ${it.javaClass.simpleName}")
+                MonitorMode.testAlarmEndedNow(TestAlarm.End.NOT_STARTED)
+            }
+    }
+
     fun openSetup() {
         setupStepName = FirstStart.first.name
         setupFromSettings = true
@@ -347,7 +365,7 @@ fun AppScreen(
                 keepScreenOn = settings?.keepScreenOnWithVideo ?: true,
                 onStart = ::startChecked,
                 onStop = onStop,
-                onAcknowledge = { context.startService(MonitorService.acknowledgeIntent(context)) },
+                onAcknowledge = ::acknowledge,
                 onDismissNotice = { MonitorMode.notice = "" },
                 onDismissEnded = { Interruption.seen(context) },
                 onEndedHintShown = { Interruption.hintShown(context) },
@@ -423,6 +441,10 @@ fun AppScreen(
                     },
                     onShowSetup = ::openSetup,
                     onBack = { screen = Screen.HOME },
+                    testAlarmSounding = ui.testAlarmSounding,
+                    testAlarmEnded = ui.testAlarmEnded,
+                    onTestAlarm = ::startTestAlarm,
+                    onAcknowledgeTestAlarm = ::acknowledge,
                 )
             }
 
@@ -452,6 +474,10 @@ fun AppScreen(
                             }
                         },
                         onBack = setupBack,
+                        testAlarmSounding = ui.testAlarmSounding,
+                        testAlarmEnded = ui.testAlarmEnded,
+                        onTestAlarm = ::startTestAlarm,
+                        onAcknowledgeTestAlarm = ::acknowledge,
                     )
                 }
             }
@@ -494,7 +520,7 @@ fun AppScreen(
                         },
                         onBack = { screen = cameraReturn },
                         alarmSounding = ui.alarmSounding,
-                        onAcknowledge = { context.startService(MonitorService.acknowledgeIntent(context)) },
+                        onAcknowledge = ::acknowledge,
                         startWaiting = startWaitsForCamera,
                     )
                 }

@@ -25,6 +25,7 @@ import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
@@ -211,6 +212,8 @@ class ServiceNoticesE2eTest {
         // It stays until tapped or swiped away.
         assertEquals("not ongoing", 0, notice.flags and Notification.FLAG_ONGOING_EVENT)
         assertTrue("goes when tapped", (notice.flags and Notification.FLAG_AUTO_CANCEL) != 0)
+        // Issue #93: on the channel of the notices, not on that of the alarm.
+        assertEquals(NotificationChannels.NOTICES, notice.channelId)
         // At the top of the screen, without a sound and without a vibration of its own.
         val channel = checkNotNull(notifications.getNotificationChannel(notice.channelId))
         assertTrue("shown at the top of the screen", channel.importance >= NotificationManager.IMPORTANCE_HIGH)

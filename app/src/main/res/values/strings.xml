@@ -33,7 +33,7 @@
     <string name="short_silence_hint_switch">Silence hint after 2 minutes (test, applies from the next start)</string>
     <string name="verbose_log_switch">Verbose log (RTSP messages, every rate sample)</string>
     <string name="audio_level">Sound level: %1$d dBFS</string>
-    <string name="channel_alarm">Alarm and connection notices</string>
+    <string name="channel_alarm">Alarm</string>
     <string name="watchdog_line">Watchdog: %1$s</string>
     <string name="watchdog_connecting">Connecting…</string>
     <string name="watchdog_connecting_cause">Connecting…\n%1$s</string>
@@ -361,7 +361,7 @@
     <string name="setup_notifications_if_refused">If Android no longer asks, Allow opens the settings of the app in Android. Switch notifications on there.</string>
     <string name="setup_test_not_while_monitoring">The test is only possible while monitoring is off, because the camera allows only a few connections.</string>
     <string name="setup_battery_how">In the list, find NapReceiver (under \"All apps\" if needed) and switch optimisation off for it. Then come back here.</string>
-    <string name="setup_alarm_why">So you know how the alarm sounds on this phone and how to stop it. The test does not show the alarm screen or the notification.</string>
+    <string name="setup_alarm_why">So you know how the alarm sounds on this phone and how to stop it. The test goes the way of a real alarm, with its notification and, on the lock screen, the alarm screen; both say that it is a test. It stops after a minute by itself.</string>
     <string name="setup_alarm_sounding">Test alarm. A real alarm uses the same sound and vibration, at the alarm volume the phone has at that moment.</string>
     <string name="setup_alarm_how_to_stop">You acknowledge a real alarm with the same button: on the home screen of the app, on the alarm screen or in the notification. If the connection does not come back, the alarm returns after %1$d min.</string>
     <string name="duration_seconds">%1$d s</string>
@@ -382,7 +382,6 @@
         <item quantity="other">%1$d percent</item>
     </plurals>
     <string name="sound_level_bar">Sound level of the camera</string>
-    <string name="setup_alarm_left">The test alarm stopped because you left the app.</string>
     <string name="camera_streams_needs_address">For this the app needs the address of the camera: search for it above, or enter it by hand below.</string>
     <string name="camera_streams_applied">The addresses of the streams are filled in below. Test the connection there, then save.</string>
     <string name="camera_section_by_hand">By hand</string>
@@ -413,4 +412,23 @@
     <string name="setting_alarm_volume_warning_title">Warn when the alarm volume is low</string>
     <string name="setting_alarm_volume_warning_text">Before the start of monitoring, when it is below half. At zero the app always warns.</string>
     <string name="setting_alarm_volume_warning_off">Without this warning you may start a night in which the alarm is too quiet to wake you.</string>
+
+    <!-- Issue #93: every channel says in Android's settings what it is for. -->
+    <string name="channel_monitoring_text">The quiet notification while monitoring runs, with the buttons to mute and stop.</string>
+    <string name="channel_alarm_text">The alarm when the connection to the camera is lost, and the test alarm. Opens the alarm screen over the lock screen. The sound comes from the app at the alarm volume. Switched off, the alarm still sounds, but no alarm screen appears.</string>
+    <string name="channel_notices">Notices</string>
+    <string name="channel_notices_text">Notices that only inform, without a sound of their own: the connection is back, monitoring did not start, the camera has a new address.</string>
+    <string name="channel_warning_text">Warnings during monitoring, such as a low battery. The app plays a short tone itself.</string>
+    <string name="channel_resumed_text">Said after monitoring was interrupted and runs again, for example after an update of the app.</string>
+    <string name="channel_restart_text">The reminder to start monitoring again after the phone restarted.</string>
+    <string name="channel_ended_text">Rings like an alarm clock when monitoring ended and could not be resumed.</string>
+    <!-- Issue #98 -->
+    <string name="notice_after_update">The app was updated.</string>
+    <!-- O12: the test alarm of the service -->
+    <string name="test_alarm_title">Test alarm</string>
+    <string name="test_alarm_text">This is only a test. Monitoring is off. A real alarm sounds the same way.</string>
+    <string name="test_alarm_ended_monitoring">The test alarm stopped because monitoring started.</string>
+    <string name="test_alarm_not_started">The test alarm could not start. A test alarm is only possible while monitoring is off and no alarm sounds.</string>
+    <string name="start_problem_alarm_channel_title">The alarm notifications are switched off</string>
+    <string name="start_problem_alarm_channel_text">In Android\'s settings, the notifications of the alarm are switched off. The alarm still sounds, but neither the alarm screen nor its notification appears.</string>
 </resources>

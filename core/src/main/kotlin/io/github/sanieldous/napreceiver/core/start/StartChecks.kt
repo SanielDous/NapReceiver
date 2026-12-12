@@ -29,6 +29,12 @@ public data class DeviceState(
      * nor "always at full volume" can raise the alarm volume then.
      */
     val volumeFixed: Boolean = false,
+    /**
+     * The user switched off the notification channel of the alarm in Android's settings, while
+     * notifications as a whole are allowed: the alarm still sounds, but neither the alarm screen
+     * nor its notification appears.
+     */
+    val alarmChannelBlocked: Boolean = false,
 )
 
 /**
@@ -56,6 +62,12 @@ public enum class StartProblem(public val blocking: Boolean, public val fixable:
     NOTIFICATIONS_DENIED(blocking = false, fixable = true),
 
     /**
+     * The notifications of the alarm are switched off on their own: the alarm still sounds, but
+     * no alarm screen and no notification to acknowledge it appear.
+     */
+    ALARM_CHANNEL_BLOCKED(blocking = false, fixable = true),
+
+    /**
      * G3: the alarm still sounds, but on the lock screen only a notification appears instead of
      * the alarm screen.
      */
@@ -81,6 +93,7 @@ public object StartChecks {
         if (!state.localNetworkAllowed) add(StartProblem.LOCAL_NETWORK_DENIED)
         alarmVolumeProblem(state, settings)?.let(::add)
         if (!state.notificationsAllowed) add(StartProblem.NOTIFICATIONS_DENIED)
+        if (alarmChannelOff(state)) add(StartProblem.ALARM_CHANNEL_BLOCKED)
         if (fullScreenMissing(state)) add(StartProblem.FULL_SCREEN_DENIED)
         if (state.batteryOptimized) add(StartProblem.BATTERY_OPTIMIZED)
         val lowVolume = settings.lowMediaVolumePercent
@@ -124,5 +137,13 @@ public object StartChecks {
      * G3: worth saying only while notifications are allowed. Without them no notification shows
      * at all, and the problem with notifications already says that the alarm screen cannot open.
      */
-    public fun fullScreenMissing(state: DeviceState): Boolean = state.notificationsAllowed && !state.fullScreenAllowed
+    public fun fullScreenMissing(state: DeviceState): Boolean =
+        state.notificationsAllowed && !state.alarmChannelBlocked && !state.fullScreenAllowed
+
+    /**
+     * Worth saying only while notifications as a whole are allowed: otherwise the problem with
+     * notifications says it already. A blocked channel opens no alarm screen either, so the missing
+     * full-screen permission is not said beside it.
+     */
+    public fun alarmChannelOff(state: DeviceState): Boolean = state.notificationsAllowed && state.alarmChannelBlocked
 }

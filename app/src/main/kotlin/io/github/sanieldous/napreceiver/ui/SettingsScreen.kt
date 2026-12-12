@@ -62,6 +62,7 @@ import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -85,6 +86,10 @@ fun SettingsScreen(
     onImport: (Uri) -> Unit,
     onShowSetup: () -> Unit,
     onBack: () -> Unit,
+    testAlarmSounding: Boolean = false,
+    testAlarmEnded: MonitorMode.TestAlarmEnded? = null,
+    onTestAlarm: () -> Unit = {},
+    onAcknowledgeTestAlarm: () -> Unit = {},
 ) {
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) onExport(uri)
@@ -161,6 +166,17 @@ fun SettingsScreen(
             AlarmSoundSetting(
                 soundUri = settings.alarmSoundUri,
                 onChange = { uri -> onChange { current -> current.copy(alarmSoundUri = uri) } },
+            )
+            // O12: hear what was just chosen, the way of a real alarm; the screen stays open.
+            TestAlarmControls(
+                sounding = testAlarmSounding,
+                ended = testAlarmEnded,
+                monitoring = monitoring,
+                repeatMinutes = settings.alarmRepeatMinutes,
+                primary = false,
+                tag = "settings_test_alarm",
+                onStart = onTestAlarm,
+                onAcknowledge = onAcknowledgeTestAlarm,
             )
             SwitchSetting(
                 tag = "settings_alarm_maximum",

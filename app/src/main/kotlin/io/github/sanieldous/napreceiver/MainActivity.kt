@@ -36,6 +36,7 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import io.github.sanieldous.napreceiver.playback.RestartNotice
 import io.github.sanieldous.napreceiver.ui.AppScreen
 
@@ -80,6 +81,9 @@ class MainActivity : ComponentActivity() {
         // F43: a crash leaves one line behind, also one of the screens while monitoring runs.
         CrashNote.install(this)
         CrashNote.untold(this)?.let { DiagnosticLog.add("App", "app ended after an error before this start: $it") }
+        // Issue #93: the channels with their descriptions, so that the check before a start finds
+        // the one of the alarm, and an install from before gets the alarm apart from the notices.
+        NotificationChannels.ensure(this)
         // A tap counts once: not again when Android builds the activity anew from what it kept.
         if (savedInstanceState == null) takeRestartTap(intent)
         val cameras = CameraStore(this)
@@ -174,6 +178,12 @@ class MainActivity : ComponentActivity() {
             StartProblem.FULL_SCREEN_DENIED -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", packageName, null)))
             }
+            // The page of the alarm channel in Android's settings, where it is switched on again.
+            StartProblem.ALARM_CHANNEL_BLOCKED -> open(
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, NotificationChannels.ALARM),
+            )
             StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW, StartProblem.ALARM_VOLUME_FIXED -> Unit
         }
     }

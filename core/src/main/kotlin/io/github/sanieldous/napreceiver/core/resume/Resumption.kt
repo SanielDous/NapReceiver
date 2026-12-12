@@ -126,11 +126,21 @@ public object ResumePolicy {
      *
      * A start after the last sign of life (the process died while resuming, see [RunRecord.counted])
      * counts as a quick death.
+     *
+     * [afterUpdate]: Android ended the process to replace the app by a new version (issue #98). That
+     * says nothing about a loop: it is not counted as a death, and a crash noted before it is not
+     * taken for its cause. A quick death before it keeps its count, so that a loop is still seen.
      */
-    public fun decide(record: RunRecord, currentBootCount: Int?, nowMs: Long, crashAtMs: Long? = null): ResumeDecision {
+    public fun decide(
+        record: RunRecord,
+        currentBootCount: Int?,
+        nowMs: Long,
+        crashAtMs: Long? = null,
+        afterUpdate: Boolean = false,
+    ): ResumeDecision {
         if (!record.running) return ResumeDecision.NotRunning
         if (!sameBoot(record, currentBootCount, nowMs)) return ResumeDecision.OtherBoot
-        val crashAt = crashAtMs?.takeIf { it in record.heartbeatMs..nowMs }
+        val crashAt = crashAtMs?.takeIf { !afterUpdate && it in record.heartbeatMs..nowMs }
         val latestDeath = record.heartbeatMs + (HEARTBEAT_INTERVAL + HEARTBEAT_SLACK).inWholeMilliseconds
         // A process that died while resuming never listened: the gap goes on from the run that last
         // did, whenever that crash came. It still counts as a crash.
@@ -139,7 +149,8 @@ public object ResumePolicy {
         val gap = nowMs - since
         val quick = record.heartbeatMs - record.startedMs < QUICK_LIFE.inWholeMilliseconds
         val crash = if (crashAt != null) 1 else 0
-        val deaths = if (quick) record.deathsInRow + 1 else 1
+        val death = if (afterUpdate) 0 else 1
+        val deaths = if (quick) record.deathsInRow + death else death
         val crashes = if (quick) record.crashesInRow + crash else crash
         return if (crashes >= MAX_CRASHES_IN_ROW || deaths >= MAX_DEATHS_IN_ROW) {
             ResumeDecision.GiveUp(since, gap, deaths, crashes)

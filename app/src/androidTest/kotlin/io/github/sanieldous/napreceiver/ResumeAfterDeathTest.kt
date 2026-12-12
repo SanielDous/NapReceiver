@@ -38,6 +38,7 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -754,6 +755,77 @@ class ResumeAfterDeathTest {
         assertEquals(2, handed.size)
     }
 
+    /**
+     * Issue #98: monitoring ran when the app was updated. The receiver of the update starts the
+     * service, which resumes as after a death, says that the app was updated, without a sound, and
+     * counts no death: an update is no loop, and a crash noted before it is not taken for its cause.
+     * What this does not prove: that Android sends the broadcast after a real update, and that it
+     * lets the service go in front from it on every phone.
+     */
+    @Test
+    fun anUpdateResumesMonitoringAndSaysSoQuietly() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        val now = SystemClock.elapsedRealtime()
+        marker.startRun(id, now - 3_000)
+        noteCrash(now - 2_000)
+
+        update()
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertFalse("no alarm for a short gap", MonitorMode.alarmSounding)
+        val notice = notice()
+        assertEquals(context.getString(R.string.notice_resumed_title), notice.extras.getString(Notification.EXTRA_TITLE))
+        val text = notice.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue(text, context.getString(R.string.notice_after_update) in text)
+        assertFalse(text, context.getString(R.string.notice_after_error) in text)
+        assertEquals(text, MonitorMode.notice)
+        // Without a sound: the update was no fault, and nothing is to be done.
+        assertEquals(Notification.GROUP_ALERT_SUMMARY, notice.groupAlertBehavior)
+        assertTrue(notice.group != null)
+        val log = DiagnosticLog.text()
+        assertTrue(log, "started after an update of the app" in log)
+        assertEquals("an update is no death", 0, marker.record().deathsInRow)
+        assertEquals("nor a crash", 0, marker.record().crashesInRow)
+    }
+
+    /** Issue #98: monitoring that was stopped in the app stays off after an update. */
+    @Test
+    fun anUpdateAfterAStopStartsNothing() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        update()
+        settle(2_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertTrue(DiagnosticLog.text(), "app updated, monitoring was running=false" in DiagnosticLog.text())
+        assertFalse(noticeShown())
+    }
+
+    /**
+     * Issue #98: where the phone does not let the service start from the update, the notice that
+     * monitoring ended rings like an alarm clock (F41), and names the update.
+     */
+    @Test
+    fun anUpdateThatMayNotStartTheServiceRingsThatMonitoringEnded() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        marker.startRun(id, SystemClock.elapsedRealtime() - 3_000)
+        UpdateReceiver.refuseStartForTests = true
+        try {
+            update()
+        } finally {
+            UpdateReceiver.refuseStartForTests = false
+        }
+        val notice = notice()
+        assertEquals(NotificationChannels.ENDED, notice.channelId)
+        val text = notice.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue(text, context.getString(R.string.notice_after_update) in text)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertTrue(DiagnosticLog.text(), "not allowed to start monitoring again" in DiagnosticLog.text())
+    }
+
     private fun open() {
         DiagnosticLog.clear()
         scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -769,6 +841,14 @@ class ResumeAfterDeathTest {
         context.startService(
             Intent(context, MonitorService::class.java).setAction(MonitorService.ACTION_RESTARTED_FOR_TESTS),
         )
+    }
+
+    /**
+     * What Android sends the new version after an update. Only the system may send it, so the test
+     * hands it to the receiver itself, on the main thread like Android.
+     */
+    private fun update() {
+        instrumentation.runOnMainSync { UpdateReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED)) }
     }
 
     /** What the handler of uncaught exceptions leaves behind; the crash itself would end the tests. */
