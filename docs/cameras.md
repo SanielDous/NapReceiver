@@ -23,7 +23,7 @@ How to prepare any camera: [Setting up a camera](camera-setup.md).
 
 | Camera | Stream addresses | Notes |
 |---|---|---|
-| TP-Link Tapo C110 | `rtsp://USER:PASSWORD@ADDRESS:554/stream1` (high), `/stream2` (low) | Tested on a Pixel 10 with Android 17. H.264, sound G.711 A-law. Create the "camera account" in the Tapo app (Advanced settings). Allows only a few viewers at once. Requesting sound alone does not work, so the picture is always transferred. The camera cuts off quiet sound itself, and its privacy mode cannot be told apart from a quiet room. |
+| TP-Link Tapo C110 | `rtsp://USER:PASSWORD@ADDRESS:554/stream1` (high), `/stream2` (low) | Tested on a Pixel 10 with Android 17. H.264, sound G.711 A-law. Create the "camera account" in the Tapo app (camera → device settings → advanced settings → camera account; checked in the German app, the English labels may differ). Allows only a few viewers at once. Requesting sound alone does not work, so the picture is always transferred. The camera cuts off quiet sound itself, and its privacy mode cannot be told apart from a quiet room. |
 
 ## Should work, not tested
 
