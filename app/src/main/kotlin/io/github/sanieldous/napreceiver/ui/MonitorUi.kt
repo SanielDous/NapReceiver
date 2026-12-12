@@ -36,6 +36,8 @@ data class MonitorUi(
     val endedUnexpectedly: Boolean = false,
     /** F41: monitoring is being resumed after an interruption, no alarm due yet. */
     val resuming: Boolean = false,
+    /** F22a: the run has not connected yet and its grace period runs. */
+    val starting: Boolean = false,
 ) {
     val running: Boolean get() = state != WatchdogState.OFF
 
@@ -74,6 +76,7 @@ private fun readMonitorUi() = MonitorUi(
     levelDbfs = MonitorMode.levelMeter?.currentDbfs?.toInt() ?: MonitorUi.SILENT_DBFS,
     endedUnexpectedly = MonitorMode.endedUnexpectedly,
     resuming = MonitorMode.resuming,
+    starting = MonitorMode.starting,
 )
 
 /** True while the sound of the monitor is muted on this phone. */

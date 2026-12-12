@@ -36,10 +36,34 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
     var currentDbfs: Double = AudioLevel.SILENCE_DBFS
         private set
 
-    /** Counts every decoded buffer. A changing value is the "audio progress" of the watchdog. */
+    /** Counts every decoded buffer, of all sessions. */
     @Volatile
     var totalBuffers: Int = 0
         private set
+
+    /** The session of the player that [sessionBuffers] counts for; see [beginSession]. */
+    @Volatile
+    var session: Int = 0
+        private set
+
+    /**
+     * Counts the decoded buffers of [session]. A growing value is the "audio progress" of the
+     * watchdog (F19).
+     */
+    @Volatile
+    var sessionBuffers: Int = 0
+        private set
+
+    /**
+     * Starts counting for session [id]. Called on the playback thread, which also hands the
+     * buffers over, after the player stopped the previous session: every buffer counted from then
+     * on belongs to the new one. The count is reset before the session is named, so the session
+     * is never seen with the count of the previous one.
+     */
+    fun beginSession(id: Int) {
+        sessionBuffers = 0
+        session = id
+    }
 
     /**
      * T2: frequency whose level is measured besides the overall level, 0 for none. The end-to-end
@@ -84,6 +108,7 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
 
     override fun handleBuffer(buffer: ByteBuffer) {
         totalBuffers++
+        sessionBuffers++
         if (encoding != C.ENCODING_PCM_16BIT) return
         val shorts = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
         val count = shorts.remaining()

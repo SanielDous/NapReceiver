@@ -1,15 +1,21 @@
 package io.github.sanieldous.napreceiver.core.stream
 
+import java.io.DataInputStream
 import java.io.IOException
+import java.net.ConnectException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketAddress
 import java.net.SocketTimeoutException
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -90,6 +96,122 @@ class TimedSocketFactoryTest {
         }
     }
 
+    @Test
+    fun `a time limit that ran out is found in the causes and in the suppressed errors`() {
+        val timeout = ConnectTimeoutException("no answer", SocketTimeoutException())
+        // A name with two addresses: the first swallowed the connect, the last refused it.
+        val refused = ConnectException("refused").apply { addSuppressed(timeout) }
+        assertTrue(refused.connectTimedOut())
+        assertTrue(IOException("Source error", refused).connectTimedOut())
+        assertTrue(timeout.connectTimedOut())
+        assertFalse(ConnectException("refused").connectTimedOut())
+        assertFalse(SocketTimeoutException("a read, not the connect").connectTimedOut())
+        // An error that names itself among its suppressed ones does not loop.
+        val odd = IOException("odd")
+        odd.addSuppressed(IOException("other", odd))
+        assertFalse(odd.connectTimedOut())
+    }
+
+    @Test
+    fun `a socket that fails with an error that is no IOException is closed`() {
+        val sockets = mutableListOf<Socket>()
+        val factory = TimedSocketFactory(
+            LIMIT_MS,
+            newSocket = {
+                object : Socket() {
+                    override fun connect(endpoint: SocketAddress?, timeout: Int) = throw IllegalStateException("broken")
+                }.also { sockets += it }
+            },
+            resolve = { listOf(ipv4) },
+        )
+        assertFailsWith<IllegalStateException> { factory.createSocket("camera.example", 554) }
+        assertTrue(sockets.single().isClosed)
+    }
+
+    @Test
+    fun `what the camera sends counts for the session the socket was opened in`() {
+        ServerSocket(0, 1, ipv4).use { server ->
+            val factory = TimedSocketFactory(LIMIT_MS)
+            val first = SessionTraffic()
+            factory.traffic = first
+            factory.createSocket(ipv4.hostAddress, server.localPort).use { socket ->
+                server.accept().use { camera ->
+                    // The next session begins; this socket still belongs to the first one.
+                    val next = SessionTraffic()
+                    factory.traffic = next
+                    camera.getOutputStream().apply { write(ByteArray(1_000) { it.toByte() }); flush() }
+                    val input = DataInputStream(socket.getInputStream())
+                    input.readFully(ByteArray(1_000))
+                    assertEquals(1_000, first.bytesReceived)
+                    camera.getOutputStream().apply { write(7); flush() }
+                    assertEquals(7, socket.getInputStream().read())
+                    assertEquals(1_001, first.bytesReceived)
+                    assertEquals(0, next.bytesReceived)
+                    assertFalse(first.endedByCamera)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the camera ending the connection is told once, the app closing it is not`() {
+        ServerSocket(0, 2, ipv4).use { server ->
+            val factory = TimedSocketFactory(LIMIT_MS)
+            val ended = AtomicInteger()
+            val traffic = SessionTraffic { ended.incrementAndGet() }
+            factory.traffic = traffic
+            factory.createSocket(ipv4.hostAddress, server.localPort).use { socket ->
+                server.accept().close()
+                assertEquals(-1, socket.getInputStream().read())
+                assertEquals(-1, socket.getInputStream().read(ByteArray(10), 0, 10))
+            }
+            assertEquals(1, ended.get())
+            assertTrue(traffic.endedByCamera)
+
+            val closedHere = AtomicInteger()
+            factory.traffic = SessionTraffic { closedHere.incrementAndGet() }
+            val socket = factory.createSocket(ipv4.hostAddress, server.localPort)
+            server.accept().use {
+                val reading = thread { runCatching { socket.getInputStream().read() } }
+                // The reader waits for the camera; the app ends the session itself.
+                Thread.sleep(SETTLE_MS)
+                socket.close()
+                reading.join(LIMIT_MS.toLong())
+                assertFalse(reading.isAlive)
+            }
+            assertEquals(0, closedHere.get())
+        }
+    }
+
+    @Test
+    fun `a connection the camera resets is told as ended`() {
+        ServerSocket(0, 1, ipv4).use { server ->
+            val factory = TimedSocketFactory(LIMIT_MS)
+            val traffic = SessionTraffic()
+            factory.traffic = traffic
+            factory.createSocket(ipv4.hostAddress, server.localPort).use { socket ->
+                server.accept().apply { setSoLinger(true, 0) }.close()
+                assertFailsWith<IOException> {
+                    // Some systems report the reset as the end of the stream; then it is told as that.
+                    if (socket.getInputStream().read() < 0) throw IOException("end of stream")
+                }
+            }
+            assertTrue(traffic.endedByCamera)
+        }
+    }
+
+    @Test
+    fun `without a session the sockets count nothing and work as plain ones`() {
+        ServerSocket(0, 1, ipv4).use { server ->
+            TimedSocketFactory(LIMIT_MS).createSocket(ipv4.hostAddress, server.localPort).use { socket ->
+                server.accept().use { camera ->
+                    camera.getOutputStream().apply { write(42); flush() }
+                    assertEquals(42, socket.getInputStream().read())
+                }
+            }
+        }
+    }
+
     /**
      * Runs [test] with a port at which connects get no answer. A listening socket that never
      * accepts answers until its queue is full. Linux then drops further attempts without an
@@ -131,5 +253,6 @@ class TimedSocketFactoryTest {
         const val NANOS_PER_MS = 1_000_000L
         const val PROBE_MS = 500
         const val MAX_QUEUE = 20
+        const val SETTLE_MS = 200L
     }
 }

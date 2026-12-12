@@ -109,10 +109,10 @@ fun HomeScreen(
             Text(
                 text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off),
                 style = MaterialTheme.typography.titleMedium,
-                // F41: a resume before any alarm is said calmly. Issue #93: a connection the user
-                // does not hear is a warning as well.
+                // F41: a resume before any alarm is said calmly, F22a: so is a start that has not
+                // connected yet. Issue #93: a connection the user does not hear is a warning as well.
                 color = if (ui.alarm || ui.alarmSounding || ui.hearingInState ||
-                    (ui.state == WatchdogState.INTERRUPTED && !ui.resuming)
+                    (ui.state == WatchdogState.INTERRUPTED && !ui.resuming && !ui.starting)
                 ) {
                     MaterialTheme.colorScheme.error
                 } else {

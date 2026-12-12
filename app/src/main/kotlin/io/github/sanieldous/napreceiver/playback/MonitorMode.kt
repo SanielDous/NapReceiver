@@ -64,6 +64,13 @@ object MonitorMode {
     var resuming: Boolean = false
 
     /**
+     * F22a: the run has not connected yet and its grace period runs. It is still the start, said
+     * as "connecting", not as an outage.
+     */
+    @Volatile
+    var starting: Boolean = false
+
+    /**
      * F42: monitoring ended without anybody ending it, and nothing runs now. The home screen says
      * so until the user has seen it or starts monitoring again.
      */

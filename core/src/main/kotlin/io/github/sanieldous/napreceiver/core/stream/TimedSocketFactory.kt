@@ -1,10 +1,14 @@
 package io.github.sanieldous.napreceiver.core.stream
 
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.SocketFactory
 
 /**
@@ -20,17 +24,30 @@ import javax.net.SocketFactory
  * within the time the watchdog gives an attempt: each address gets an even share of what is left,
  * at least [MIN_ADDRESS_TIMEOUT_MS]. An address that refuses at once leaves its share to the
  * others. If none connects, the error of the last address is thrown, the others attached as
- * suppressed; a time limit that ran out is a [ConnectTimeoutException].
+ * suppressed; a time limit that ran out is a [ConnectTimeoutException] (see [connectTimedOut]).
+ *
+ * F19: the sockets count what the camera sends into the [SessionTraffic] that was set when they
+ * were opened. With RTP over TCP (decision 5) picture, sound, RTCP and the RTSP answers all come
+ * over this one connection, so these are exactly the bytes of the player's session, and nothing
+ * else the app receives.
  */
 public class TimedSocketFactory internal constructor(
     private val connectTimeoutMs: Int,
+    private val newSocket: (SessionTraffic?) -> Socket = ::CountingSocket,
     private val resolve: (String) -> List<InetAddress>,
 ) : SocketFactory() {
 
     public constructor(connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS) :
-        this(connectTimeoutMs, { host -> InetAddress.getAllByName(host).toList() })
+        this(connectTimeoutMs, resolve = { host -> InetAddress.getAllByName(host).toList() })
 
-    override fun createSocket(): Socket = Socket()
+    /**
+     * Where the sockets opened from now on count what they receive. The caller sets a new one
+     * before it prepares a new session; the sockets of an earlier session keep theirs.
+     */
+    @Volatile
+    public var traffic: SessionTraffic? = null
+
+    override fun createSocket(): Socket = newSocket(traffic)
 
     override fun createSocket(host: String, port: Int): Socket = connected(resolve(host), port, local = null)
 
@@ -45,21 +62,26 @@ public class TimedSocketFactory internal constructor(
     private fun connected(addresses: List<InetAddress>, port: Int, local: InetSocketAddress?): Socket {
         val deadline = System.nanoTime() + connectTimeoutMs * NANOS_PER_MS
         val failures = mutableListOf<IOException>()
+        val session = traffic
         addresses.forEachIndexed { index, address ->
             val leftMs = (deadline - System.nanoTime()) / NANOS_PER_MS
             val timeoutMs = maxOf(leftMs / (addresses.size - index), MIN_ADDRESS_TIMEOUT_MS.toLong()).toInt()
-            val socket = Socket()
+            val socket = newSocket(session)
+            var connected = false
             try {
                 if (local != null) socket.bind(local)
                 socket.connect(InetSocketAddress(address, port), timeoutMs)
+                connected = true
                 return socket
             } catch (e: IOException) {
-                socket.close()
                 failures += if (e is SocketTimeoutException) {
                     ConnectTimeoutException("no answer from $address within $timeoutMs ms", e)
                 } else {
                     e
                 }
+            } finally {
+                // Also on an error that is no IOException, which goes on to the caller.
+                if (!connected) runCatching { socket.close() }
             }
         }
         val last = failures.lastOrNull() ?: IOException("no address")
@@ -81,5 +103,91 @@ public class TimedSocketFactory internal constructor(
 public class ConnectTimeoutException(message: String, cause: Throwable) : SocketTimeoutException(message) {
     init {
         initCause(cause)
+    }
+}
+
+/**
+ * F16: whether a time limit of [TimedSocketFactory] ran out in this error: in it, one of its
+ * causes, or one of the errors attached as suppressed. A camera name with several addresses may
+ * time out at one and be refused at the last; the camera did not answer at the address that
+ * matters, and the refusal names no other cause.
+ */
+public fun Throwable.connectTimedOut(): Boolean {
+    val seen = mutableSetOf<Throwable>()
+    val open = ArrayDeque<Throwable>().apply { add(this@connectTimedOut) }
+    while (open.isNotEmpty()) {
+        val error = open.removeFirst()
+        if (!seen.add(error)) continue
+        if (error is ConnectTimeoutException) return true
+        error.cause?.let(open::add)
+        open.addAll(error.suppressed)
+    }
+    return false
+}
+
+/**
+ * F19: what the camera sent on the connections of one session of the player. Only the reading
+ * side counts: these are the bytes the camera sent, as the player received them.
+ *
+ * [onEnded] is called once, on the thread that read, when the camera ends the connection (end of
+ * the stream or an error while reading), but not when the app closes it itself. Media3 1.11.1
+ * does not report that end: its RTSP client ignores a failed read, and the player only ends the
+ * stream after its RTP timeout (`RtspMediaSource.DEFAULT_TIMEOUT_MS`, 8 seconds).
+ */
+public class SessionTraffic(private val onEnded: () -> Unit = {}) {
+    private val received = AtomicLong()
+    private val ended = AtomicBoolean()
+
+    /** Bytes received so far on the connections of this session. */
+    public val bytesReceived: Long get() = received.get()
+
+    /** True once the camera ended a connection of this session. */
+    public val endedByCamera: Boolean get() = ended.get()
+
+    internal fun add(bytes: Int) {
+        received.addAndGet(bytes.toLong())
+    }
+
+    internal fun endedByCamera() {
+        if (ended.compareAndSet(false, true)) onEnded()
+    }
+}
+
+/** A socket that counts what it receives into [traffic] and tells when the other side ends it. */
+internal class CountingSocket(private val traffic: SessionTraffic?) : Socket() {
+
+    @Volatile
+    private var closedHere = false
+    private var counted: InputStream? = null
+
+    override fun getInputStream(): InputStream {
+        val raw = super.getInputStream()
+        val session = traffic ?: return raw
+        return synchronized(this) { counted ?: CountingInputStream(raw, session).also { counted = it } }
+    }
+
+    override fun close() {
+        closedHere = true
+        super.close()
+    }
+
+    private inner class CountingInputStream(input: InputStream, private val session: SessionTraffic) :
+        FilterInputStream(input) {
+
+        override fun read(): Int = counted { super.read().also { if (it >= 0) session.add(1) } }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int =
+            counted { super.read(b, off, len).also { if (it > 0) session.add(it) } }
+
+        private fun counted(read: () -> Int): Int {
+            val result = try {
+                read()
+            } catch (e: IOException) {
+                if (!closedHere) session.endedByCamera()
+                throw e
+            }
+            if (result < 0 && !closedHere) session.endedByCamera()
+            return result
+        }
     }
 }

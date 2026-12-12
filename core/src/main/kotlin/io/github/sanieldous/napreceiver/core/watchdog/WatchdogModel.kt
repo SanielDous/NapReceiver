@@ -72,14 +72,18 @@ public sealed interface WatchdogEvent {
     public data object Tick : WatchdogEvent
 
     /**
-     * Data arrived on the connection (any track, F19 "Datenfluss"). The RTSP exchange counts too,
-     * so before the first connection of a run this only says that the camera answers (F22a).
+     * Data of the camera arrived on the connection of the current session (any track, F19
+     * "Datenfluss"). The RTSP exchange counts too, so without sound this only says that the
+     * camera answers (F22a). For a format that is not sent continuously it keeps a standing
+     * connection alive (F19a); it never connects one, nor brings one back.
      */
     public data object DataReceived : WatchdogEvent
 
     /**
-     * Decoded audio arrived, measured before noise gate and mute (F19 "Audiofortschritt", 14.4).
-     * For every format, the only proof that the first connection of a run stands (F22a).
+     * Decoded audio of the current session arrived, measured before noise gate and mute (F19
+     * "Audiofortschritt", 14.4). For every format the only proof that the first connection of a
+     * run stands (F22a), that a change of mode is complete (F22c), and the beginning of every
+     * return after an outage (F22b).
      */
     public data object AudioDecoded : WatchdogEvent
 
@@ -95,7 +99,10 @@ public sealed interface WatchdogEvent {
     /** The WLAN connection is gone (F21). */
     public data object NetworkLost : WatchdogEvent
 
-    /** The camera did not answer the periodic RTSP request (F19a). */
+    /**
+     * The camera did not answer the periodic RTSP request (F19a). The service sends no such request
+     * of its own yet; Media3 sends keep-alives without a time limit for the answer, see F19a.
+     */
     public data object KeepaliveTimeout : WatchdogEvent
 
     /** The stream cannot be monitored for a reason retrying will not fix. */
@@ -151,4 +158,10 @@ public data class WatchdogSnapshot(
      */
     val resumeAlarm: Boolean = false,
     val lastTransitionAtMs: Long = 0,
+    /**
+     * The stream worked in this run: sound arrived since the start, or the run was resumed after
+     * the death of the process (F41). Until then a run is still starting (F22a): an outage before
+     * it is a failed start, not an alarm, and the app says "connecting" for it.
+     */
+    val connectedOnce: Boolean = false,
 )
