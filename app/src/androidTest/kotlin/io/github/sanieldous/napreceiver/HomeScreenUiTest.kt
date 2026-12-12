@@ -163,12 +163,16 @@ class HomeScreenUiTest {
         }
         compose.onNodeWithTag("home_state").assertIsDisplayed()
         compose.onNodeWithTag("home_start").assertIsDisplayed()
-        // Each button keeps its word on one line instead of being squeezed beside the others.
+        // Each button keeps its word on one line instead of being squeezed beside the others, and
+        // the word fits into its width and the button into the phone.
+        val phoneWidth = 320 * context.resources.displayMetrics.density
         for (label in listOf(R.string.action_camera, R.string.action_settings, R.string.action_debug)) {
-            val node = compose.onNode(hasText(context.getString(label)), useUnmergedTree = true).fetchSemanticsNode()
+            val word = context.getString(label)
+            val node = compose.onNode(hasText(word), useUnmergedTree = true).fetchSemanticsNode()
             val layout = layout(node)
-            assertEquals("${context.getString(label)} on one line", 1, layout.lineCount)
-            assertTrue("${context.getString(label)} is not cut off", !layout.hasVisualOverflow)
+            assertEquals("$word on one line", 1, layout.lineCount)
+            assertTrue("$word fits its width", layout.getLineRight(0) <= layout.size.width + 1f)
+            assertTrue("$word stays on the phone", node.boundsInRoot.right <= phoneWidth + 1f)
         }
     }
 
