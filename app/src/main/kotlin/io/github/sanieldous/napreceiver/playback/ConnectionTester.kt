@@ -18,6 +18,7 @@ import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.camera.StreamTrack
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
+import io.github.sanieldous.napreceiver.core.camera.seenWithoutWifi
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import java.net.ConnectException
@@ -60,12 +61,10 @@ class ConnectionTester(private val context: Context) {
         if (localNetworkPermissionMissing()) {
             return ConnectionTestResult.Failed(ConnectionFailure.PERMISSION_MISSING)
         }
-        // The camera is only reachable at home: without Wi-Fi or a cable the test says so at once,
-        // instead of waiting for a camera that cannot answer.
-        if (homeNetwork.find() == null) {
-            DiagnosticLog.add(LOG_TAG, "${if (audioOnly) "audio only test" else "connection test"}: no Wi-Fi")
-            return ConnectionTestResult.Failed(ConnectionFailure.NO_WIFI)
-        }
+        // Only a hint for the answer: monitoring itself also runs over a hotspot, a VPN or a network
+        // the check does not see in time, so the test runs in any case. If nothing answers and the
+        // phone is in no Wi-Fi, that is the likely reason.
+        val noWifi = homeNetwork.find() == null
         // F4 before anything is logged; then the player logs like the one of monitoring, the RTSP
         // exchange only into the detailed log (section 14.3).
         DiagnosticLog.protectCredentialsIn(url)
@@ -125,8 +124,9 @@ class ConnectionTester(private val context: Context) {
                 ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
             }
             val kind = if (audioOnly) "audio only test" else "connection test"
-            DiagnosticLog.add(LOG_TAG, "$kind: ${describe(result)}")
-            result
+            val named = result.seenWithoutWifi(noWifi)
+            DiagnosticLog.add(LOG_TAG, "$kind: ${describe(named)}")
+            named
         } finally {
             player.release()
         }

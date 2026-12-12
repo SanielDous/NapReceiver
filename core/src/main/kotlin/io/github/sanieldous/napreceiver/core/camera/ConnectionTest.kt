@@ -21,7 +21,7 @@ public enum class ConnectionFailure {
     /** Nothing answers at this address in time. */
     NO_ANSWER,
 
-    /** The phone is in no Wi-Fi and on no network cable, so no camera at home can be reached. */
+    /** Nothing answered, and the phone is in no Wi-Fi and on no network cable. */
     NO_WIFI,
 
     /** The app may not reach devices in the local network (N5a). */
@@ -36,6 +36,18 @@ public enum class ConnectionFailure {
     /** F15: monitoring is running, and a test would open a second connection to the camera. */
     MONITORING_RUNNING,
 }
+
+/**
+ * A test that got no answer while the phone was in no Wi-Fi and on no cable is named after the
+ * missing Wi-Fi. Every other result stands: the test itself always runs, because monitoring also
+ * works over networks the check does not see (hotspot, VPN).
+ */
+public fun ConnectionTestResult.seenWithoutWifi(noWifi: Boolean): ConnectionTestResult =
+    if (noWifi && this is ConnectionTestResult.Failed && reason == ConnectionFailure.NO_ANSWER) {
+        copy(reason = ConnectionFailure.NO_WIFI)
+    } else {
+        this
+    }
 
 /**
  * The answers of a camera that the connection test can name. Media3's RTSP client reports a

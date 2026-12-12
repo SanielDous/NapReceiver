@@ -59,13 +59,15 @@ class ScreensUiTest {
             ConnectionFailure.NO_ANSWER to R.string.camera_test_no_answer,
             ConnectionFailure.NO_WIFI to R.string.camera_test_no_wifi,
             ConnectionFailure.PERMISSION_MISSING to R.string.cause_local_network_permission,
-            ConnectionFailure.STREAM_NOT_FOUND to R.string.camera_test_not_found,
+            // Without the button "Ask the camera for its streams" on the screen, as in the setup.
+            ConnectionFailure.STREAM_NOT_FOUND to R.string.camera_test_not_found_setup,
             ConnectionFailure.STREAM_UNREADABLE to R.string.camera_test_unreadable,
             ConnectionFailure.MONITORING_RUNNING to R.string.camera_locked_while_monitoring,
         )
         assertEquals("every reason has a text", ConnectionFailure.entries.toSet(), expected.keys)
         var result by mutableStateOf<ConnectionTestResult>(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER))
-        compose.setContent { TestResult(R.string.camera_test_main, result) { } }
+        var streamsButton by mutableStateOf(false)
+        compose.setContent { TestResult(R.string.camera_test_main, result, onAllowLocalNetwork = { }, streamsButton = streamsButton) }
 
         for ((reason, text) in expected) {
             compose.runOnIdle { result = ConnectionTestResult.Failed(reason, "ERROR_CODE_IO_UNSPECIFIED: DESCRIBE 400") }
@@ -79,6 +81,13 @@ class ScreensUiTest {
         // The test has texts of its own; the short causes of the card and the alarm screen stay short.
         assertNotEquals(context.getString(R.string.cause_authentication_failed), context.getString(R.string.camera_test_auth_failed))
         assertNotEquals(context.getString(R.string.cause_connect_timeout), context.getString(R.string.camera_test_no_answer))
+
+        // Where the button stands, the text points to it.
+        compose.runOnIdle {
+            result = ConnectionTestResult.Failed(ConnectionFailure.STREAM_NOT_FOUND)
+            streamsButton = true
+        }
+        compose.onNodeWithTag("camera_test_failure").assertTextEquals(context.getString(R.string.camera_test_not_found))
 
         // Without a technical line there is nothing to unfold.
         compose.runOnIdle { result = ConnectionTestResult.Failed(ConnectionFailure.NO_WIFI) }
@@ -110,6 +119,9 @@ class ScreensUiTest {
         val screen = compose.onNodeWithTag("alarm_screen").getUnclippedBoundsInRoot()
         val bounds = button.getUnclippedBoundsInRoot()
         assertTrue("the button ends within the screen: $bounds in $screen", bounds.bottom <= screen.bottom && bounds.top >= screen.top)
+        // TalkBack reaches it first, although it stands at the bottom.
+        compose.onNodeWithTag("alarm_screen").assert(SemanticsMatcher.expectValue(SemanticsProperties.IsTraversalGroup, true))
+        button.assert(SemanticsMatcher.expectValue(SemanticsProperties.TraversalIndex, -1f))
 
         // Minutes and seconds instead of "754 s"; the rest scrolls into view.
         val since = context.getString(R.string.alarm_since, context.getString(R.string.duration_minutes, 12, 34))

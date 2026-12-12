@@ -22,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -115,7 +114,8 @@ fun CameraScreen(
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
     // Where each field stands in the scrolling column, to bring the first one with an error into view.
-    val fieldTops = remember { mutableStateMapOf<CameraProblem, Int>() }
+    // Only read in click handlers, so a plain map: writing it during layout recomposes nothing.
+    val fieldTops = remember { HashMap<CameraProblem, Int>() }
     val fieldMargin = with(LocalDensity.current) { 16.dp.roundToPx() }
 
     /**
@@ -126,7 +126,8 @@ fun CameraScreen(
     fun checked(shown: Set<CameraProblem>, block: Set<CameraProblem>, at: CheckedAt): Boolean {
         problems = shown
         if (block.isEmpty()) {
-            if (checkedAt == at) checkedAt = null
+            // Nothing blocks any more: a field that is still red is not in the way of this button.
+            checkedAt = null
             return true
         }
         checkedAt = at
@@ -362,8 +363,8 @@ fun CameraScreen(
             ) {
                 Text(stringResource(if (testing) R.string.camera_test_running else R.string.action_test_connection))
             }
-            if (checkedAt == CheckedAt.TEST && problems.isNotEmpty()) CheckFieldsLine()
-            testResults.forEach { (label, result) -> TestResult(label, result, onAllowLocalNetwork) }
+            if (checkedAt == CheckedAt.TEST) CheckFieldsLine()
+            testResults.forEach { (label, result) -> TestResult(label, result, onAllowLocalNetwork, streamsButton = true) }
 
             // S6: what holds for this camera stands with the camera.
             Text(
@@ -416,7 +417,7 @@ fun CameraScreen(
                 Text(stringResource(R.string.camera_audio_only_title), modifier = Modifier.weight(1f))
                 Switch(checked = audioOnly, onCheckedChange = null, enabled = audioOnlyEnabled)
             }
-            if (checkedAt == CheckedAt.AUDIO_ONLY && problems.isNotEmpty()) CheckFieldsLine()
+            if (checkedAt == CheckedAt.AUDIO_ONLY) CheckFieldsLine()
             Text(stringResource(R.string.camera_audio_only_text), style = MaterialTheme.typography.bodySmall)
             if (audioOnlyTesting) {
                 Text(stringResource(R.string.camera_audio_only_testing), style = MaterialTheme.typography.bodySmall)
@@ -450,7 +451,7 @@ fun CameraScreen(
                     Text(stringResource(R.string.action_back))
                 }
             }
-            if (checkedAt == CheckedAt.SAVE && problems.isNotEmpty()) CheckFieldsLine()
+            if (checkedAt == CheckedAt.SAVE) CheckFieldsLine()
             if (camera != null) {
                 TextButton(
                     onClick = { confirmDelete = true },
@@ -526,12 +527,13 @@ private fun audioOnlyNote(result: ConnectionTestResult): AudioOnlyNote = when (r
  * F3: what went wrong and what to do about it. The short causes of the card and the alarm screen
  * stay short; here there is room to say where to look.
  */
-private fun failureText(reason: ConnectionFailure): Int = when (reason) {
+private fun failureText(reason: ConnectionFailure, streamsButton: Boolean = false): Int = when (reason) {
     ConnectionFailure.AUTHENTICATION_FAILED -> R.string.camera_test_auth_failed
     ConnectionFailure.NO_ANSWER -> R.string.camera_test_no_answer
     ConnectionFailure.NO_WIFI -> R.string.camera_test_no_wifi
     ConnectionFailure.PERMISSION_MISSING -> R.string.cause_local_network_permission
-    ConnectionFailure.STREAM_NOT_FOUND -> R.string.camera_test_not_found
+    // Only where the button stands that the text names.
+    ConnectionFailure.STREAM_NOT_FOUND -> if (streamsButton) R.string.camera_test_not_found else R.string.camera_test_not_found_setup
     ConnectionFailure.STREAM_UNREADABLE -> R.string.camera_test_unreadable
     ConnectionFailure.MONITORING_RUNNING -> R.string.camera_locked_while_monitoring
 }
@@ -551,9 +553,17 @@ private fun CheckFieldsLine() {
     )
 }
 
-/** F3: whether the connection works and which tracks and formats the stream offers. */
+/**
+ * F3: whether the connection works and which tracks and formats the stream offers. [streamsButton]:
+ * the screen offers "Ask the camera for its streams", so a text may point to it.
+ */
 @Composable
-internal fun TestResult(label: Int, result: ConnectionTestResult, onAllowLocalNetwork: () -> Unit) {
+internal fun TestResult(
+    label: Int,
+    result: ConnectionTestResult,
+    onAllowLocalNetwork: () -> Unit,
+    streamsButton: Boolean = false,
+) {
     // TalkBack reads the outcome when it appears; nothing else on the screen changes then.
     val announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
     Column(
@@ -584,7 +594,7 @@ internal fun TestResult(label: Int, result: ConnectionTestResult, onAllowLocalNe
 
             is ConnectionTestResult.Failed -> {
                 Text(
-                    stringResource(failureText(result.reason)),
+                    stringResource(failureText(result.reason, streamsButton)),
                     color = MaterialTheme.colorScheme.error,
                     modifier = announced.testTag("camera_test_failure"),
                 )

@@ -40,6 +40,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
@@ -106,6 +109,8 @@ internal fun AlarmScreen(
             Column(
                 modifier = Modifier
                     .safeDrawingPadding()
+                    // TalkBack reaches the button first, although it stands at the bottom.
+                    .semantics { isTraversalGroup = true }
                     .testTag("alarm_screen"),
             ) {
                 Column(
@@ -168,6 +173,7 @@ internal fun AlarmScreen(
                         .padding(horizontal = 32.dp, vertical = 16.dp)
                         .fillMaxWidth()
                         .heightIn(min = 72.dp)
+                        .semantics { traversalIndex = -1f }
                         .testTag("alarm_acknowledge"),
                 ) {
                     Text(

@@ -176,9 +176,10 @@
     <string name="camera_test_no_audio">Dieser Stream hat keinen Ton, und die Überwachung braucht Ton. Schalte in der App des Herstellers das Mikrofon der Kamera ein oder wähle einen anderen Stream.</string>
     <string name="camera_test_unreadable">Die Kamera antwortet, aber der Stream lässt sich nicht lesen. Prüfe den Teil der Adresse hinter dem letzten Schrägstrich oder versuche einen anderen Stream der Kamera.</string>
     <string name="camera_test_auth_failed">Die Kamera lehnt Benutzername oder Passwort ab. Gemeint ist das Konto der Kamera selbst, nicht dein Konto beim Hersteller (Tapo: „Kamerakonto“ in der Tapo-App).</string>
-    <string name="camera_test_not_found">Die Kamera antwortet, bietet unter dieser Adresse aber keinen Stream. Prüfe den Teil der Adresse hinter dem letzten Schrägstrich oder lass die Kamera mit „Kamera nach ihren Streams fragen“ ihre Streams nennen.</string>
+    <string name="camera_test_not_found">Die Kamera antwortet, bietet unter dieser Adresse aber keinen Stream. Prüfe den Teil der Adresse hinter dem letzten Schrägstrich oder tippe auf „Kamera nach ihren Streams fragen“.</string>
+    <string name="camera_test_not_found_setup">Die Kamera antwortet, bietet unter dieser Adresse aber keinen Stream. Prüfe den Teil der Adresse hinter dem letzten Schrägstrich oder frag die Kamera auf der Kamera-Seite nach ihren Streams.</string>
     <string name="camera_test_no_answer">Die Kamera antwortet nicht. Ist sie eingeschaltet, im selben WLAN wie das Handy, und stimmt die Adresse?</string>
-    <string name="camera_test_no_wifi">Das Handy ist in keinem WLAN. Die Kamera ist nur über das WLAN zu Hause erreichbar.</string>
+    <string name="camera_test_no_wifi">Die Kamera antwortet nicht, und das Handy ist in keinem WLAN. Zu Hause erreicht die App die Kamera über das WLAN.</string>
     <string name="action_details">Details</string>
     <string name="camera_check_fields">Bitte prüfe die rot markierten Felder oben.</string>
     <string name="track_video">Video</string>

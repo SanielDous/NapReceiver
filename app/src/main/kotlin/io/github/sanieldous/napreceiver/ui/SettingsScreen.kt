@@ -743,18 +743,24 @@ private fun NumberSetting(
                 stringResource(unit.short, shown),
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier
+                    .testTag(tag + "_value")
                     // The slider says the value; read once is enough.
-                    .clearAndSetSemantics { }
-                    .testTag(tag + "_value"),
+                    .clearAndSetSemantics { },
             )
         }
         description?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
         // O11: a long range is hard to hit with a finger or with TalkBack's steps; the buttons
         // change the value by one.
         Row(verticalAlignment = Alignment.CenterVertically) {
+            // From what is shown and at once, so that two quick taps count twice.
+            fun step(by: Int) {
+                val next = (position.roundToInt() + by).coerceIn(min, max)
+                position = next.toFloat()
+                onChange(next)
+            }
             TextButton(
-                onClick = { onChange((value - 1).coerceIn(min, max)) },
-                enabled = value > min,
+                onClick = { step(-1) },
+                enabled = shown > min,
                 modifier = Modifier
                     .semantics { contentDescription = less }
                     .testTag(tag + "_less"),
@@ -776,8 +782,8 @@ private fun NumberSetting(
                     .testTag(tag),
             )
             TextButton(
-                onClick = { onChange((value + 1).coerceIn(min, max)) },
-                enabled = value < max,
+                onClick = { step(1) },
+                enabled = shown < max,
                 modifier = Modifier
                     .semantics { contentDescription = more }
                     .testTag(tag + "_more"),
