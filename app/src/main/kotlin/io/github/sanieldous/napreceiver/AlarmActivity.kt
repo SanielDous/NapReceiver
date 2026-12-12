@@ -1,10 +1,12 @@
 package io.github.sanieldous.napreceiver
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +48,8 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import kotlinx.coroutines.delay
@@ -54,41 +58,104 @@ import kotlinx.coroutines.delay
  * F24: the alarm on the whole screen, also over the lock screen, like an alarm clock. It is
  * opened by the full screen intent of the alarm notification. Sound and vibration come from the
  * service and do not depend on this screen (G3). It closes by itself when the alarm falls silent.
+ *
+ * F41: it also shows the notice that monitoring ended when no service is left to sound the alarm
+ * ([endedIntent]); then the sound is that of the notice, and acknowledging takes the notice away.
  */
 class AlarmActivity : ComponentActivity() {
+
+    /** F41: title and text of the notice that monitoring ended, while the screen shows it; else null. */
+    private var ended by mutableStateOf<Pair<String, String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
+        ended = endedOf(intent)
         setContent {
+            val endedNow = ended
             var cause by remember { mutableStateOf(MonitorMode.causeText) }
             var seconds by remember { mutableLongStateOf(0L) }
-            LaunchedEffect(Unit) {
+            var interruption by remember { mutableStateOf(MonitorMode.alarmOfInterruption) }
+            LaunchedEffect(endedNow) {
                 while (true) {
-                    if (!MonitorMode.alarmSounding) {
-                        finish()
-                        break
+                    if (endedNow != null) {
+                        // The service sounds an alarm of its own: the screen follows that one, whichever
+                        // full screen intent came first.
+                        if (MonitorMode.alarmSounding) {
+                            ended = null
+                            break
+                        }
+                        // The notice is gone, or monitoring runs again: nothing more to say.
+                        if (MonitorMode.state != WatchdogState.OFF || !Interruption.endedShown(this@AlarmActivity)) {
+                            finish()
+                            break
+                        }
+                    } else {
+                        if (!MonitorMode.alarmSounding) {
+                            finish()
+                            break
+                        }
+                        cause = MonitorMode.causeText
+                        interruption = MonitorMode.alarmOfInterruption
+                        seconds = (SystemClock.elapsedRealtime() - MonitorMode.outageSinceMs) / 1000
                     }
-                    cause = MonitorMode.causeText
-                    seconds = (SystemClock.elapsedRealtime() - MonitorMode.outageSinceMs) / 1000
                     delay(250)
                 }
             }
             AlarmScreen(
-                cause = cause,
+                cause = endedNow?.second ?: cause,
                 seconds = seconds,
                 repeatMinutes = MonitorMode.alarmRepeatMinutes,
                 onAcknowledge = {
-                    startService(MonitorService.acknowledgeIntent(this@AlarmActivity))
+                    if (endedNow != null) {
+                        // No service rings; the notice does, and goes. The home screen still tells.
+                        Interruption.cancel(this@AlarmActivity)
+                    } else {
+                        startService(MonitorService.acknowledgeIntent(this@AlarmActivity))
+                    }
                     finish()
                 },
                 onOpenApp = {
                     startActivity(Intent(this@AlarmActivity, MainActivity::class.java))
                     finish()
                 },
+                // F41: an interruption of monitoring, or its end, has a title of its own.
+                title = endedNow?.first ?: MonitorMode.alarmTitle,
+                interruption = endedNow != null || interruption,
             )
         }
+    }
+
+    /**
+     * The screen is a single instance: an alarm of the service brings an "ended" screen forward, and
+     * the other way round. The mode follows the intent that came last.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        follow(intent)
+    }
+
+    @VisibleForTesting
+    fun follow(intent: Intent) {
+        setIntent(intent)
+        ended = endedOf(intent)
+    }
+
+    private fun endedOf(intent: Intent): Pair<String, String>? {
+        val title = intent.getStringExtra(EXTRA_ENDED_TITLE) ?: return null
+        return title to intent.getStringExtra(EXTRA_ENDED_TEXT).orEmpty()
+    }
+
+    companion object {
+        private const val EXTRA_ENDED_TITLE = "endedTitle"
+        private const val EXTRA_ENDED_TEXT = "endedText"
+
+        /** F41: the screen for the notice that monitoring ended, without a service behind it. */
+        fun endedIntent(context: Context, title: String, text: String): Intent =
+            Intent(context, AlarmActivity::class.java)
+                .putExtra(EXTRA_ENDED_TITLE, title)
+                .putExtra(EXTRA_ENDED_TEXT, text)
     }
 }
 
@@ -103,6 +170,10 @@ internal fun AlarmScreen(
     repeatMinutes: Int,
     onAcknowledge: () -> Unit,
     onOpenApp: () -> Unit,
+    // F41: the title of an interruption or of the end of monitoring; empty for the usual one.
+    title: String = "",
+    // F41: an interruption lies in the past: no time to count, no promise of another attempt.
+    interruption: Boolean = false,
 ) {
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.errorContainer) {
@@ -144,22 +215,24 @@ internal fun AlarmScreen(
                         )
                     }
                     Text(
-                        text = stringResource(R.string.alarm_title),
+                        text = title.ifEmpty { stringResource(R.string.alarm_title) },
                         style = MaterialTheme.typography.headlineLarge,
                         textAlign = TextAlign.Center,
                     )
                     Text(text = cause, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-                    Text(
-                        text = stringResource(R.string.alarm_since, elapsedText(seconds)),
-                        style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.testTag("alarm_since"),
-                    )
-                    Text(
-                        text = stringResource(R.string.alarm_hint, repeatMinutes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                    )
+                    if (!interruption) {
+                        Text(
+                            text = stringResource(R.string.alarm_since, elapsedText(seconds)),
+                            style = MaterialTheme.typography.titleLarge,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("alarm_since"),
+                        )
+                        Text(
+                            text = stringResource(R.string.alarm_hint, repeatMinutes),
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                     OutlinedButton(
                         onClick = onOpenApp,
                         modifier = Modifier.fillMaxWidth(),

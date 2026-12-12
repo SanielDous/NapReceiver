@@ -47,9 +47,8 @@ network for cameras. The details are under
   you can share.
 
 **Missing** before a first release, among others: hints for phone makers that
-stop background apps, picture-in-picture, a restart of monitoring after Android
-ended the app, a test alarm outside the guided setup, and long tests through
-whole nights. A debug screen from the prototype is still reachable in the app.
+stop background apps, picture-in-picture, a test alarm outside the guided setup,
+and long tests through whole nights. A debug screen from the prototype is still reachable in the app.
 
 **Tried on:** one Pixel 10 with Android 17 and a TP-Link Tapo C110 camera, and
 in the automated tests on an Android 16 emulator with a test camera. No other
@@ -168,10 +167,16 @@ There are cases in which the phone gives **no alarm**:
 - **The phone's battery is empty or the phone is off.** The app warns you
   before that while the phone is not charging (below 15 % by default), but it
   cannot raise an alarm once the phone is off.
-- **Android ends the app.** If Android ends the app's process despite its
-  foreground service, there is no alarm and monitoring does not start again by
-  itself. Exempting the app from battery optimisation makes this less likely;
-  some phone makers end background apps anyway.
+- **Android ends the app.** If the app's process dies while monitoring runs (a
+  crash, or Android ends it), Android usually starts it again after a few
+  seconds. Monitoring then resumes by itself, and if the gap was longer than
+  the time after which an outage alarms, the alarm sounds at once. There is
+  no alarm during the gap itself, and Android does not always restart: after
+  repeated crashes it waits 30 minutes or more, after "Force stop" and an app
+  update it does not restart at all, and the power savers of some phone makers
+  end apps the same way. If the app keeps crashing soon after each resume, it
+  stops resuming and sounds an alarm that says monitoring ended. Exempting the
+  app from battery optimisation makes an end by Android less likely.
 - **The camera is in privacy mode, or its microphone is muted or broken.** The
   connection keeps running and sounds like a quiet room. After a long silence
   (30 minutes by default) the app shows a quiet hint, not an alarm.
