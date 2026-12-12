@@ -9,8 +9,10 @@
   --link: #283593;
   --panel: #eef0f9;
   --border: #c5cae9;
-  --note-bg: #fff4e0;
+  --note-bg: #fdf8ef;
   --note-border: #b26a00;
+  --badge-bg: #1a237e;
+  --badge-fg: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -22,8 +24,10 @@
     --link: #c5cae9;
     --panel: #1d1f2b;
     --border: #3a3f63;
-    --note-bg: #2a2214;
+    --note-bg: #1f1c17;
     --note-border: #ffd180;
+    --badge-bg: #ffd180;
+    --badge-fg: #12131a;
   }
 }
 
@@ -157,7 +161,8 @@ h2 {
 }
 
 h3 {
-  font-size: 1.1rem;
+  font-size: 1.2rem;
+  line-height: 1.35;
   margin-top: 1.75rem;
 }
 
@@ -166,11 +171,56 @@ h3 {
   color: var(--muted);
 }
 
+/* A calm box for what must not be missed: a thin bar, the body text size, little padding. */
 .note {
   margin: 1.5rem 0;
-  padding: 0.75rem 1rem;
+  padding: 0.5rem 0.9rem;
   background: var(--note-bg);
-  border-left: 4px solid var(--note-border);
+  border-left: 3px solid var(--note-border);
+}
+
+.note > :first-child {
+  margin-top: 0.25rem;
+}
+
+.note > :last-child {
+  margin-bottom: 0.25rem;
+}
+
+.note ul {
+  padding-left: 1.25rem;
+}
+
+/* The three states of the app as small tiles; one column on narrow screens. */
+ul.states {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+ul.states > li {
+  padding: 0.75rem 1rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+ul.states strong {
+  display: block;
+}
+
+/* A line of links to the sections of a long page. */
+.jump {
+  margin: 0 0 1.5rem;
+}
+
+.jump a {
+  display: inline-block;
+  padding: 0.35rem 0;
+  margin-right: 0.5rem;
 }
 
 .example {
@@ -213,31 +263,93 @@ td:last-child {
   white-space: nowrap;
 }
 
+/* Cells with sentences in the last column, such as in the privacy policy, wrap as usual. */
+td.wrap {
+  white-space: normal;
+}
+
 tfoot td,
 tfoot th {
   font-weight: 700;
   border-bottom: none;
 }
 
-ol.steps > li {
-  margin-bottom: 1.5rem;
+/* The steps of the guide as numbered cards with a large numeral. */
+ol.steps {
+  counter-reset: step;
+  margin: 1.5rem 0;
+  padding: 0;
+  list-style: none;
 }
 
-/* Narrow screens: less indent, so that the nested lists of the steps keep their width. */
+ol.steps > li {
+  counter-increment: step;
+  position: relative;
+  margin-bottom: 1.25rem;
+  padding: 1rem 1.25rem 1rem 4.75rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+ol.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  top: 1rem;
+  left: 1.25rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 2.5rem;
+  text-align: center;
+}
+
+ol.steps > li > h3 {
+  margin-top: 0.35rem;
+}
+
+ol.steps > li > :last-child {
+  margin-bottom: 0;
+}
+
+/* Narrow screens: the numeral sits above the heading, so that the text keeps its width. */
 @media (max-width: 30rem) {
   .brand img {
     width: 40px;
     height: 40px;
   }
 
-  ol.steps {
-    padding-left: 1.25rem;
+  ol.steps > li {
+    padding: 1rem;
+  }
+
+  ol.steps > li::before {
+    position: static;
+    display: block;
+    margin-bottom: 0.25rem;
   }
 
   ol.steps ol,
   ol.steps ul {
-    padding-left: 1.1rem;
+    padding-left: 1.25rem;
   }
+}
+
+footer ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+footer a {
+  display: inline-block;
+  padding: 0.35rem 0;
 }
 
 footer {
