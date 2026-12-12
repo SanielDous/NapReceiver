@@ -411,6 +411,9 @@ class SettingsUiTest {
             "settings_diagnostic_log",
             "settings_silence_hint",
             "settings_start_after_restart",
+            // The second is only open while the first is on.
+            "settings_notification_picture",
+            "settings_picture_lock_screen",
         )
         val SWITCHES_ON_BY_DEFAULT = setOf(
             "settings_vibration",
@@ -443,6 +446,8 @@ class SettingsUiTest {
             silenceHintMinutes = null,
             startAfterBoot = true,
             noiseVibration = NoiseVibration.ALWAYS,
+            notificationPicture = true,
+            pictureOnLockScreen = true,
         )
 
         /** Every slider of the settings screen, each moved to a value within its limits but its default. */

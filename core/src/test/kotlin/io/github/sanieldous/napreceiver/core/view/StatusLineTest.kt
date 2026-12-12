@@ -91,6 +91,30 @@ class StatusLineTest {
     }
 
     @Test
+    fun `the time of the picture stands last, and never beside an outage`() {
+        val connected = StatusLine.parts(
+            cause = "",
+            hearing = "",
+            vibrates = "",
+            battery = "Battery 12 %",
+            silenceHint = "",
+            level = "Sound ▮▯▯▯▯",
+            picture = "picture from 21:14",
+        )
+        assertEquals(listOf("Battery 12 %", "Sound ▮▯▯▯▯", "picture from 21:14"), connected)
+        val outage = StatusLine.parts(
+            cause = "No data from the camera",
+            hearing = "",
+            vibrates = "",
+            battery = "",
+            silenceHint = "",
+            level = "",
+            picture = "picture from 21:14",
+        )
+        assertEquals(listOf("No data from the camera"), outage)
+    }
+
+    @Test
     fun `nothing to say gives an empty line`() {
         assertEquals("", StatusLine.join(StatusLine.parts("", "", "", "", "", "")))
     }

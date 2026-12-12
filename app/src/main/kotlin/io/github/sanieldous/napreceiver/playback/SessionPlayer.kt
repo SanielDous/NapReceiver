@@ -42,13 +42,22 @@ class SessionPlayer(player: Player) : ForwardingPlayer(player) {
         )
     }
 
+    /** F11a: the picture on the card, compressed, or null. Compared by identity, not by content. */
+    private var artwork: ByteArray? = null
+
     /**
-     * Sets title and subtitle of the media card. The same text again is not sent on, so that the
-     * card is only redrawn when something changed.
+     * Sets title, subtitle and picture of the media card. The same again is not sent on, so that
+     * the card is only redrawn when something changed. The picture (F11a) is only ever one the
+     * service took for the notification; without one the card has none.
      */
-    fun show(title: String, subtitle: String) {
-        if (title == metadata.title?.toString() && subtitle == metadata.artist?.toString()) return
-        metadata = MediaMetadata.Builder().setTitle(title).setArtist(subtitle).build()
+    fun show(title: String, subtitle: String, picture: ByteArray? = null) {
+        if (title == metadata.title?.toString() && subtitle == metadata.artist?.toString() && picture === artwork) return
+        artwork = picture
+        metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(subtitle)
+            .apply { if (picture != null) setArtworkData(picture, MediaMetadata.PICTURE_TYPE_OTHER) }
+            .build()
         listeners.forEach { it.onMediaMetadataChanged(metadata) }
     }
 

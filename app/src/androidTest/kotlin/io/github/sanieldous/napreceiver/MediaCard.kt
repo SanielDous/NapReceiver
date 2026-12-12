@@ -34,6 +34,10 @@ class MediaCard(private val instrumentation: Instrumentation) : AutoCloseable {
     val subtitle: String
         get() = onMainValue { controller.mediaMetadata.artist?.toString().orEmpty() }
 
+    /** F11a: the picture of the card, compressed, or null. */
+    val artwork: ByteArray?
+        get() = onMainValue { controller.mediaMetadata.artworkData }
+
     /** The commands of the buttons, in the order the card shows them. */
     val buttons: List<String>
         get() = onMainValue { controller.mediaButtonPreferences.map { it.sessionCommand?.customAction.orEmpty() } }

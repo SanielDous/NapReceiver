@@ -81,6 +81,10 @@ public data class AppSettings(
     val diagnosticLog: Boolean = false,
     /** F27, issue #93: warn before a start when the alarm volume is below half. At zero it always warns. */
     val warnOnLowAlarmVolume: Boolean = true,
+    /** F11a, issue #17: a still picture of the camera in the notification, about once a minute. */
+    val notificationPicture: Boolean = false,
+    /** F11a: the picture also stands on the lock screen. Off, it is only shown while the phone is unlocked. */
+    val pictureOnLockScreen: Boolean = false,
 ) {
     /** Forces every number back into its limits, e.g. after importing a settings file (S7). */
     public fun coerced(): AppSettings = copy(

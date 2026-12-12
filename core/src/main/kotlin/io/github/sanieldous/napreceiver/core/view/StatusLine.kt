@@ -31,6 +31,8 @@ public object StatusLine {
      * why it is not heard. With [hearingInTitle] that reason stands in the state above the line:
      * it is not said twice, and [vibrates] leads the line.
      * [silenceHint] is the short form of the hint (F29a); the long one is for the home screen.
+     * [picture] says when the picture in the notification was taken (F11a); it stands last and,
+     * like the level, only beside a working connection.
      * Empty texts are left out.
      */
     public fun parts(
@@ -41,13 +43,14 @@ public object StatusLine {
         silenceHint: String,
         level: String,
         hearingInTitle: Boolean = false,
+        picture: String = "",
     ): List<String> {
         val heard = when {
             hearingInTitle -> listOf(vibrates)
             hearing.isEmpty() -> emptyList()
             else -> listOf(hearing, vibrates)
         }
-        val rest = if (cause.isEmpty()) listOf(battery, silenceHint, level) else listOf(battery)
+        val rest = if (cause.isEmpty()) listOf(battery, silenceHint, level, picture) else listOf(battery)
         return (listOf(cause) + heard + rest).filter { it.isNotEmpty() }
     }
 

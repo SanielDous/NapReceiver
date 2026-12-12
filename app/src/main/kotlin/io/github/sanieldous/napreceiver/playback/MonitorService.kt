@@ -1,14 +1,18 @@
 package io.github.sanieldous.napreceiver.playback
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -20,6 +24,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.text.format.DateFormat
 import androidx.annotation.OptIn
 import androidx.annotation.VisibleForTesting
 import androidx.media3.common.AudioAttributes
@@ -62,6 +67,8 @@ import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
+import io.github.sanieldous.napreceiver.core.picture.PictureConditions
+import io.github.sanieldous.napreceiver.core.picture.PictureSchedule
 import io.github.sanieldous.napreceiver.core.reconnect.AttemptTime
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
 import io.github.sanieldous.napreceiver.core.resume.ResumeDecision
@@ -94,7 +101,9 @@ import io.github.sanieldous.napreceiver.discovery.CameraLocating
 import io.github.sanieldous.napreceiver.discovery.CameraLocator
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import io.github.sanieldous.napreceiver.discovery.Located
+import java.util.Date
 import java.util.concurrent.Executors
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -585,6 +594,7 @@ class MonitorService : MediaSessionService() {
             tickBuffers = buffers
             feed(WatchdogEvent.Tick)
             countVideoFrames()
+            updatePicture()
             updateSilenceHint()
             checkBattery()
             reconnectIfStuck()
@@ -885,10 +895,11 @@ class MonitorService : MediaSessionService() {
 
     /**
      * F10c: the video decoder is released while the app is not visible. The camera keeps sending
-     * both tracks; the video is thrown away unread.
+     * both tracks; the video is thrown away unread. F11a: the picture in the notification keeps it
+     * running, until a picture fails.
      */
     private fun updateVideoDecoding() {
-        val wanted = MonitorMode.foreground || !MonitorMode.skipVideoDecodeInBackground
+        val wanted = MonitorMode.foreground || !MonitorMode.skipVideoDecodeInBackground || pictureKeepsDecoder()
         if (wanted == decodeVideo) return
         decodeVideo = wanted
         DiagnosticLog.add(LOG_TAG, if (wanted) "video decoder wanted again" else "video decoder switched off")
@@ -923,6 +934,127 @@ class MonitorService : MediaSessionService() {
     private fun takeVideoFrames(): Int {
         countVideoFrames()
         return videoFramesInPeriod.also { videoFramesInPeriod = 0 }
+    }
+
+    // --- F11a: the picture in the notification -------------------------------------------------
+
+    /** The setting, as it was when monitoring started. Off, none of this does anything. */
+    private var pictureOn = false
+    private var pictureOnLockScreen = false
+    private var pictureSchedule = PictureSchedule()
+    private lateinit var pictureTaker: PictureTaker
+
+    /** The last picture, compressed and in memory only; null once it may no longer be shown. */
+    private var picture: ByteArray? = null
+
+    /** "picture from 21:14", for the line below the state. */
+    private var pictureTime = ""
+    private var pictureShown = false
+    private var picturesInPeriod = 0
+    private var screenReceiverRegistered = false
+
+    /** Without the lock screen, the picture goes the moment the screen goes off, not a tick later. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!monitoring || !pictureOn) return
+            pictureTaker.abort()
+            showState(watchdog.snapshot)
+        }
+    }
+
+    /** The decoder runs on in the background for the picture: frames are there whenever one is due. */
+    private fun pictureKeepsDecoder(): Boolean = pictureOn && !pictureSchedule.failed
+
+    /**
+     * Only beside a working connection, never beside "connecting", an outage or an alarm, where an
+     * old picture would suggest that all is well; with the app in front, which shows the live
+     * picture; and on the lock screen only if the user chose that.
+     */
+    private fun pictureConditions(snapshot: WatchdogSnapshot = watchdog.snapshot): PictureConditions =
+        PictureConditions(
+            working = monitoring && snapshot.state == WatchdogState.CONNECTED && !snapshot.alarmSounding &&
+                !MonitorMode.alarmSounding,
+            inBackground = !MonitorMode.foreground,
+            locked = screenLocked(),
+            lockScreenAllowed = pictureOnLockScreen,
+        )
+
+    /** The screen is off or the lock screen shows. */
+    private fun screenLocked(): Boolean =
+        (if (debuggable()) screenLockedForTests else null)
+            ?: (!getSystemService(PowerManager::class.java).isInteractive ||
+                getSystemService(KeyguardManager::class.java).isKeyguardLocked)
+
+    private fun startPictures() {
+        pictureOn = settings.notificationPicture
+        pictureOnLockScreen = settings.pictureOnLockScreen
+        pictureSchedule = (if (debuggable()) pictureIntervalForTestsMs else null)
+            ?.let { PictureSchedule(interval = it.milliseconds) } ?: PictureSchedule()
+        picture = null
+        pictureShown = false
+        picturesInPeriod = 0
+        if (!pictureOn) return
+        DiagnosticLog.add(
+            LOG_TAG,
+            "picture in the notification on, lock screen ${if (pictureOnLockScreen) "too" else "never"}, " +
+                "video decoder stays on in the background",
+        )
+        if (!pictureOnLockScreen) {
+            registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), null, handler, RECEIVER_NOT_EXPORTED)
+            screenReceiverRegistered = true
+        }
+    }
+
+    private fun stopPictures() {
+        pictureTaker.abort()
+        if (screenReceiverRegistered) {
+            unregisterReceiver(screenReceiver)
+            screenReceiverRegistered = false
+        }
+        pictureOn = false
+        picture = null
+        pictureShown = false
+    }
+
+    /** Once a second: takes a picture when one is due, and drops the one shown when it may not stay. */
+    private fun updatePicture() {
+        if (!monitoring || !pictureOn) return
+        val now = clock()
+        val conditions = pictureConditions()
+        if (pictureTaker.busy) {
+            if (!conditions.allowed) pictureTaker.abort()
+        } else if (pictureSchedule.due(now, conditions)) {
+            if (pictureTaker.take(PictureSchedule.CAPTURE_TIMEOUT.inWholeMilliseconds)) pictureSchedule.attempted(now)
+        }
+        if (pictureSchedule.shows(now, conditions) != pictureShown) showState(watchdog.snapshot)
+    }
+
+    private fun pictureTaken(bytes: ByteArray) {
+        if (!monitoring || !pictureOn || !pictureConditions().allowed) return
+        picture = bytes
+        pictureTime = getString(R.string.notification_picture_time, DateFormat.getTimeFormat(this).format(Date()))
+        pictureSchedule.taken(clock())
+        picturesInPeriod++
+        showState(watchdog.snapshot)
+    }
+
+    /** Any failure switches the picture off for this run; monitoring goes on as it was. */
+    private fun pictureFailed(reason: String) {
+        if (!pictureOn || pictureSchedule.failed) return
+        pictureTaker.abort()
+        pictureSchedule.fail()
+        picture = null
+        DiagnosticLog.add(LOG_TAG, "picture in the notification off for this run: $reason")
+        updateVideoDecoding()
+        showState(watchdog.snapshot)
+    }
+
+    /** The picture the notification shows now, if any; see [pictureConditions]. */
+    private fun shownPicture(snapshot: WatchdogSnapshot): ByteArray? {
+        val shows = pictureOn && pictureSchedule.shows(clock(), pictureConditions(snapshot))
+        if (!shows) picture = null
+        pictureShown = shows && picture != null
+        return picture.takeIf { pictureShown }
     }
 
     /**
@@ -1163,6 +1295,8 @@ class MonitorService : MediaSessionService() {
         MonitorMode.alarm = snapshot.state == WatchdogState.ALARM || interruption
         MonitorMode.resuming = snapshot.state == WatchdogState.INTERRUPTED && snapshot.cause == OutageCause.MONITORING_INTERRUPTED
         MonitorMode.starting = starting(snapshot)
+        // F11a: a picture under way ends with the working connection, before any new session begins.
+        if (pictureOn && pictureTaker.busy && !pictureConditions(snapshot).allowed) pictureTaker.abort()
         // Issue #93: the text of a change of mode lasts as long as the change.
         if (snapshot.state != WatchdogState.CONNECTING) switchingToForeground?.let { foreground -> switchEnded(foreground, snapshot) }
         MonitorMode.causeText = if (interruption) {
@@ -1249,6 +1383,8 @@ class MonitorService : MediaSessionService() {
             Hearing.VOLUME_ZERO -> getString(R.string.notification_volume_zero)
             Hearing.SOUND_ON_DURING_CALL -> getString(R.string.notification_call_sound_on)
         }
+        // F11a: the picture and its time only beside a working connection, see pictureConditions.
+        val shownPicture = shownPicture(snapshot)
         // The battery warning also has a notification of its own; the level only stands while
         // sound really arrives.
         val details = StatusLine.join(
@@ -1260,6 +1396,7 @@ class MonitorService : MediaSessionService() {
                 silenceHint = silenceHintFor(snapshot),
                 level = if (snapshot.state == WatchdogState.CONNECTED) levelShown else "",
                 hearingInTitle = hearingInTitle,
+                picture = if (shownPicture != null) pictureTime else "",
             ),
         )
         // The card shows icons only, so a question it asks stands in words below the title.
@@ -1268,12 +1405,12 @@ class MonitorService : MediaSessionService() {
             CardQuestion.STOP -> getString(R.string.card_confirm_stop)
             CardQuestion.NONE -> details.ifEmpty { getString(R.string.app_name) }
         }
-        sessionPlayer.show(title, subtitle)
+        sessionPlayer.show(title, subtitle, shownPicture)
         if (monitoring) {
             // Where Android shows the plain notification instead of the card, its buttons are
             // words: the question names the one to tap.
             val text = if (cardQuestion == CardQuestion.STOP) getString(R.string.notification_confirm_stop) else details
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(title, text))
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(title, text, shownPicture))
         }
     }
 
@@ -1387,7 +1524,7 @@ class MonitorService : MediaSessionService() {
                     LOG_TAG,
                     "1 min: ${minuteRates.average().toLong()} kbit/s (${minuteRates.min()} to ${minuteRates.max()}), " +
                         "rebuffers $rebuffers, state ${player.playbackState}, battery ${batteryPercent()} %, " +
-                        "video frames ${takeVideoFrames()}, " + audioSummary(),
+                        "video frames ${takeVideoFrames()}, " + takePictures() + audioSummary(),
                 )
                 minuteRates.clear()
                 rebuffers = 0
@@ -1395,6 +1532,10 @@ class MonitorService : MediaSessionService() {
             handler.postDelayed(this, RATE_LOG_SECONDS * 1000L)
         }
     }
+
+    /** F11a: the pictures taken since the last minute line, said only while the picture is on. */
+    private fun takePictures(): String =
+        if (pictureOn) "pictures $picturesInPeriod, ".also { picturesInPeriod = 0 } else ""
 
     private fun audioSummary(): String {
         val audio = levelMeter.takeSummary()
@@ -1456,7 +1597,13 @@ class MonitorService : MediaSessionService() {
                     .setEventListener(eventListener)
                     .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
                     .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY)
-                val renderer = GatedVideoRenderer(builder) { decodeVideo }
+                // F11a: what the renderer says about a picture reaches the main thread by a post only.
+                val renderer = GatedVideoRenderer(
+                    builder,
+                    decodingWanted = { decodeVideo },
+                    captureRefused = { handler.post { pictureTaker.refused() } },
+                    captureFailed = { e -> handler.post { pictureTaker.failed(e) } },
+                )
                 videoRenderer = renderer
                 out.add(renderer)
             }
@@ -1489,6 +1636,8 @@ class MonitorService : MediaSessionService() {
                     sessionReady = false
                     sessionAlive = false
                     if (!monitoring) return
+                    // F11a: whether the picture caused it or not, it is not tried again in this run.
+                    if (pictureOn && pictureTaker.busy) pictureFailed("player error while a picture was taken")
                     val reason = rejectReason(error)
                     // F38: whatever refuses at a new address is not the camera. Back at once,
                     // and the refusal does not count against the camera itself.
@@ -1554,6 +1703,14 @@ class MonitorService : MediaSessionService() {
                 }
             },
         )
+        pictureTaker = PictureTaker(
+            player,
+            renderer = { videoRenderer as? GatedVideoRenderer },
+            handler = handler,
+            session = { sessionId },
+            onPicture = ::pictureTaken,
+            onFailure = ::pictureFailed,
+        )
         sessionPlayer = SessionPlayer(player)
         // The app mutes through the session. It must come by here, or a call would undo it.
         sessionPlayer.onVolumeAsked = { volume -> askSound(on = volume > 0f) }
@@ -1562,6 +1719,11 @@ class MonitorService : MediaSessionService() {
             handler.removeCallbacks(delayedMode)
             if (monitoring) {
                 if (MonitorMode.foreground) {
+                    // F11a: the app shows the live picture; the one of the notification goes at once.
+                    if (pictureOn) {
+                        pictureTaker.abort()
+                        showState(watchdog.snapshot)
+                    }
                     updateVideoDecoding()
                     applyMode()
                 } else {
@@ -2103,6 +2265,7 @@ class MonitorService : MediaSessionService() {
                 "detection ${settings.detectionTimeSeconds} s, grace ${settings.gracePeriodSeconds} s, " +
                 "repeat ${settings.alarmRepeatMinutes} min, longest wait ${settings.maxReconnectDelaySeconds} s",
         )
+        startPictures()
         updateVideoDecoding()
         // F41: a resumed run begins in an outage that began when the process died.
         feed(
@@ -2182,6 +2345,8 @@ class MonitorService : MediaSessionService() {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
         }
+        // F11a: before the state of the stop is shown, which then has no picture.
+        stopPictures()
         feed(WatchdogEvent.Stop)
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
@@ -2383,6 +2548,8 @@ class MonitorService : MediaSessionService() {
         session?.release()
         session = null
         player.release()
+        // F11a: the renderer has let go of every surface it was lent.
+        pictureTaker.releaseNow()
         super.onDestroy()
     }
 
@@ -2462,10 +2629,17 @@ class MonitorService : MediaSessionService() {
      * The ongoing notification. [title] is the short state, the same as on the media card, never a
      * fixed "monitoring is on" that would stand also during an alarm; [text] the details below it.
      */
-    private fun buildNotification(title: String, text: String): Notification {
+    private fun buildNotification(title: String, text: String, picture: ByteArray? = null): Notification {
         val builder = Notification.Builder(this, CHANNEL_MONITORING)
         // Shows the monitor like a music player, so it is obvious where the sound comes from.
         session?.let { builder.setStyle(Notification.MediaStyle().setMediaSession(it.platformToken)) }
+        if (picture != null) {
+            // F11a: where Android shows the plain notification; the media card takes the picture
+            // from the session. Without the lock screen chosen, what the lock screen may show of
+            // this notification has no picture either.
+            builder.setLargeIcon(Icon.createWithData(picture, 0, picture.size))
+            if (!pictureOnLockScreen) builder.setPublicVersion(buildNotification(title, text))
+        }
         builder
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setContentTitle(title)
@@ -2622,6 +2796,16 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var backgroundDelayForTestsMs: Long? = null
+
+        /** F11a: tests take the picture of the notification more often. Debug builds only; read at the start. */
+        @Volatile
+        @VisibleForTesting
+        var pictureIntervalForTestsMs: Long? = null
+
+        /** F11a: tests say whether the screen is off or locked, in the place of the phone. Debug builds only. */
+        @Volatile
+        @VisibleForTesting
+        var screenLockedForTests: Boolean? = null
 
         /**
          * The player commands a controller of the media session gets. Without the right to change
