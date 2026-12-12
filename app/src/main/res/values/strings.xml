@@ -399,4 +399,8 @@
     <string name="setup_test_no_camera">No camera is set up yet, so there is nothing to test. Set one up, or skip this step.</string>
     <string name="setup_media_card">During monitoring the media card on the lock screen shows the state, and muting or stopping there takes two taps, so that a single touch in the dark changes nothing.</string>
     <string name="camera_discard_text_monitoring">What you changed here is not saved, and it cannot be saved while monitoring runs. To save it, stop monitoring first, for example in the notification.</string>
+    <string name="camera_discard_text_restart">You tapped the reminder after the restart to start monitoring again. That follows as soon as you leave this page, by saving or by discarding.</string>
+    <string name="start_problem_alarm_volume_low_title">The alarm volume is low</string>
+    <string name="start_problem_alarm_volume_low_text">If the connection to the camera is lost, the alarm is quiet. That may not wake you.</string>
+    <string name="home_sound_from_camera">Sound from the camera</string>
 </resources>

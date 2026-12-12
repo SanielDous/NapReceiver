@@ -264,8 +264,9 @@ fun SetupScreen(
                     TestAlarmStep(
                         settings = settings,
                         tried = alarmTried,
-                        alarmVolumeOff = device.alarmVolumePercent <= 0,
-                        onRaiseAlarmVolume = { onFixStartProblem(StartProblem.ALARM_VOLUME_OFF) },
+                        // The same rule as the check before a start, with the settings of the user.
+                        alarmVolume = StartChecks.alarmVolumeProblem(device, settings),
+                        onFixStartProblem = onFixStartProblem,
                         onStarted = { alarmTried = true },
                         onSounding = { alarmSounding = it },
                     )
@@ -433,8 +434,8 @@ private fun ConnectionTestStep(
 private fun TestAlarmStep(
     settings: AppSettings,
     tried: Boolean,
-    alarmVolumeOff: Boolean,
-    onRaiseAlarmVolume: () -> Unit,
+    alarmVolume: StartProblem?,
+    onFixStartProblem: (StartProblem) -> Unit,
     onStarted: () -> Unit,
     onSounding: (Boolean) -> Unit,
 ) {
@@ -487,11 +488,19 @@ private fun TestAlarmStep(
 
     Heading(R.string.setup_alarm_title)
     Text(stringResource(R.string.setup_alarm_why))
-    if (alarmVolumeOff) {
-        Text(stringResource(R.string.start_problem_alarm_volume_title), style = MaterialTheme.typography.titleMedium)
-        Text(stringResource(R.string.start_problem_alarm_volume_text), style = MaterialTheme.typography.bodySmall)
+    if (alarmVolume != null) {
+        val low = alarmVolume == StartProblem.ALARM_VOLUME_LOW
+        Text(
+            stringResource(if (low) R.string.start_problem_alarm_volume_low_title else R.string.start_problem_alarm_volume_title),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.testTag("setup_alarm_volume_title"),
+        )
+        Text(
+            stringResource(if (low) R.string.start_problem_alarm_volume_low_text else R.string.start_problem_alarm_volume_text),
+            style = MaterialTheme.typography.bodySmall,
+        )
         OutlinedButton(
-            onClick = onRaiseAlarmVolume,
+            onClick = { onFixStartProblem(alarmVolume) },
             modifier = Modifier
                 .heightIn(min = 48.dp)
                 .testTag("setup_alarm_volume"),

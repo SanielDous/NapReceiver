@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.core.start
 
+import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 
 /** What the phone looks like at the moment monitoring is about to start. */
@@ -37,6 +38,9 @@ public enum class StartProblem(public val blocking: Boolean, public val fixable:
     /** With the alarm volume at zero an outage only vibrates. */
     ALARM_VOLUME_OFF(blocking = false, fixable = true),
 
+    /** Issue #93: with the alarm volume below half an outage is quiet and may not wake anybody. */
+    ALARM_VOLUME_LOW(blocking = false, fixable = true),
+
     /** Without notifications the state and the alarm screen cannot be shown. */
     NOTIFICATIONS_DENIED(blocking = false, fixable = true),
 
@@ -64,7 +68,7 @@ public object StartChecks {
 
     public fun problems(state: DeviceState, settings: AppSettings): List<StartProblem> = buildList {
         if (!state.localNetworkAllowed) add(StartProblem.LOCAL_NETWORK_DENIED)
-        if (state.alarmVolumePercent <= 0) add(StartProblem.ALARM_VOLUME_OFF)
+        alarmVolumeProblem(state, settings)?.let(::add)
         if (!state.notificationsAllowed) add(StartProblem.NOTIFICATIONS_DENIED)
         if (fullScreenMissing(state)) add(StartProblem.FULL_SCREEN_DENIED)
         if (state.batteryOptimized) add(StartProblem.BATTERY_OPTIMIZED)
@@ -76,6 +80,25 @@ public object StartChecks {
         if (lowBattery != null && battery != null && battery < lowBattery && !state.charging) {
             add(StartProblem.BATTERY_LOW)
         }
+    }
+
+    /**
+     * Below this share of its maximum the alarm volume counts as low (issue #93, decision of
+     * 12.12.2026). The way out raises it further, to the level that wakes.
+     */
+    public const val LOW_ALARM_VOLUME_PERCENT: Int = 50
+
+    /**
+     * What the alarm volume of the phone means for an alarm, the same at the start and in the
+     * setup: at zero the alarm only vibrates, whatever the settings say, because the app cannot
+     * be sure to raise it (a phone may refuse). A low volume is no problem while the alarm is
+     * always played at full volume (section 14.2): the app sets the maximum for every alarm then.
+     */
+    public fun alarmVolumeProblem(state: DeviceState, settings: AppSettings): StartProblem? = when {
+        state.alarmVolumePercent <= 0 -> StartProblem.ALARM_VOLUME_OFF
+        settings.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM -> null
+        state.alarmVolumePercent < LOW_ALARM_VOLUME_PERCENT -> StartProblem.ALARM_VOLUME_LOW
+        else -> null
     }
 
     /**

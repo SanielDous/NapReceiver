@@ -397,4 +397,8 @@
     <string name="setup_test_no_camera">Es ist noch keine Kamera eingerichtet, es gibt also nichts zu testen. Richte eine ein oder überspringe diesen Schritt.</string>
     <string name="setup_media_card">Während der Überwachung zeigt die Medienkarte auf dem Sperrbildschirm den Zustand, und Stummschalten oder Beenden braucht dort zwei Tipps, damit ein einzelner Tipp im Dunkeln nichts verändert.</string>
     <string name="camera_discard_text_monitoring">Was du hier geändert hast, ist nicht gespeichert, und solange die Überwachung läuft, lässt es sich nicht speichern. Um es zu speichern, beende zuerst die Überwachung, etwa in der Benachrichtigung.</string>
+    <string name="camera_discard_text_restart">Du hast auf die Erinnerung nach dem Neustart getippt, um die Überwachung wieder zu starten. Das folgt, sobald du diese Seite verlässt, mit Speichern oder Verwerfen.</string>
+    <string name="start_problem_alarm_volume_low_title">Die Alarmlautstärke ist niedrig</string>
+    <string name="start_problem_alarm_volume_low_text">Geht die Verbindung zur Kamera verloren, ist der Alarm leise. Das weckt dich vielleicht nicht.</string>
+    <string name="home_sound_from_camera">Ton von der Kamera</string>
 </resources>

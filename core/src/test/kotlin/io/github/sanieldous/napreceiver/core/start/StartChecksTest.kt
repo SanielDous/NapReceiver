@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.core.start
 
+import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,7 +36,42 @@ class StartChecksTest {
     @Test
     fun `an alarm volume of zero warns`() {
         assertEquals(listOf(StartProblem.ALARM_VOLUME_OFF), StartChecks.problems(fine.copy(alarmVolumePercent = 0), settings))
-        assertEquals(emptyList(), StartChecks.problems(fine.copy(alarmVolumePercent = 1), settings))
+        // Zero keeps its own, stronger warning, not the one for a low volume as well.
+        assertEquals(StartProblem.ALARM_VOLUME_OFF, StartChecks.alarmVolumeProblem(fine.copy(alarmVolumePercent = 0), settings))
+    }
+
+    @Test
+    fun `an alarm volume below half warns that it is low, half itself does not`() {
+        assertEquals(listOf(StartProblem.ALARM_VOLUME_LOW), StartChecks.problems(fine.copy(alarmVolumePercent = 1), settings))
+        assertEquals(listOf(StartProblem.ALARM_VOLUME_LOW), StartChecks.problems(fine.copy(alarmVolumePercent = 49), settings))
+        assertEquals(emptyList(), StartChecks.problems(fine.copy(alarmVolumePercent = 50), settings))
+        assertEquals(emptyList(), StartChecks.problems(fine.copy(alarmVolumePercent = 100), settings))
+        val low = StartProblem.ALARM_VOLUME_LOW
+        assertFalse(low.blocking)
+        assertTrue(low.fixable)
+    }
+
+    @Test
+    fun `with the alarm always at full volume a low alarm volume does not warn, zero still does`() {
+        val maximum = settings.copy(alarmVolume = AlarmVolume.ALWAYS_MAXIMUM)
+        assertEquals(emptyList(), StartChecks.problems(fine.copy(alarmVolumePercent = 1), maximum))
+        assertEquals(emptyList(), StartChecks.problems(fine.copy(alarmVolumePercent = 49), maximum))
+        assertEquals(null, StartChecks.alarmVolumeProblem(fine.copy(alarmVolumePercent = 1), maximum))
+        assertEquals(listOf(StartProblem.ALARM_VOLUME_OFF), StartChecks.problems(fine.copy(alarmVolumePercent = 0), maximum))
+        // The setting of the phone itself warns as before.
+        assertEquals(
+            StartProblem.ALARM_VOLUME_LOW,
+            StartChecks.alarmVolumeProblem(fine.copy(alarmVolumePercent = 1), settings.copy(alarmVolume = AlarmVolume.SYSTEM)),
+        )
+    }
+
+    @Test
+    fun `a low alarm volume stands where the alarm volume at zero stands`() {
+        val state = fine.copy(alarmVolumePercent = 20, notificationsAllowed = false, localNetworkAllowed = false)
+        assertEquals(
+            listOf(StartProblem.LOCAL_NETWORK_DENIED, StartProblem.ALARM_VOLUME_LOW, StartProblem.NOTIFICATIONS_DENIED),
+            StartChecks.problems(state, settings),
+        )
     }
 
     @Test

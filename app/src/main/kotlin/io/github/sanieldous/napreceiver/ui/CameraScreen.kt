@@ -95,6 +95,9 @@ fun CameraScreen(
     onBack: () -> Unit,
     alarmSounding: Boolean = false,
     onAcknowledge: () -> Unit = { },
+    // Issue #93: a start of monitoring waits until the screen is left (a tap on the reminder after
+    // a restart of the phone). The screen is left the usual way, with the question about edits.
+    startWaiting: Boolean = false,
 ) {
     // One id for the whole visit, so that saving twice cannot create two cameras.
     val id = rememberSaveable { camera?.id ?: newId() }
@@ -201,6 +204,12 @@ fun CameraScreen(
     // way back of the app leaves it to the screen (AppScreen).
     BackHandler { leave() }
 
+    // Once per start that waits: "keep editing" keeps the screen, and the start follows whenever
+    // the screen is left later, by saving or by leaving it.
+    LaunchedEffect(startWaiting) {
+        if (startWaiting) leave()
+    }
+
     val defaultName = stringResource(R.string.default_camera_name)
 
     if (searching) {
@@ -256,10 +265,16 @@ fun CameraScreen(
     }
 
     // An open keyboard can push the top of the screen out of view (Android pans the window to the
-    // field). When an alarm starts, it closes, so that the button to acknowledge it is in view.
+    // field). When an alarm starts, it closes, so that the button to acknowledge it is in view. So do
+    // the questions about leaving and deleting (issue #93): an alarm must never wait behind them.
+    // Nothing is lost by that; the edits stay, and the question comes again on the next way out.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(alarmSounding) {
-        if (alarmSounding) focusManager.clearFocus()
+        if (alarmSounding) {
+            focusManager.clearFocus()
+            confirmDiscard = false
+            confirmDelete = false
+        }
     }
 
     val canSearch = !monitoring && !testing && !audioOnlyTesting && !busy
@@ -615,10 +630,19 @@ fun CameraScreen(
             // While monitoring runs nothing can be saved; the question says so instead of
             // offering to keep editing towards a save that cannot come.
             text = {
-                Text(
-                    stringResource(if (monitoring) R.string.camera_discard_text_monitoring else R.string.camera_discard_text),
-                    modifier = Modifier.testTag("camera_discard_text"),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(if (monitoring) R.string.camera_discard_text_monitoring else R.string.camera_discard_text),
+                        modifier = Modifier.testTag("camera_discard_text"),
+                    )
+                    // Only without monitoring: a start is waiting only while nothing runs.
+                    if (startWaiting && !monitoring) {
+                        Text(
+                            stringResource(R.string.camera_discard_text_restart),
+                            modifier = Modifier.testTag("camera_discard_restart"),
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(

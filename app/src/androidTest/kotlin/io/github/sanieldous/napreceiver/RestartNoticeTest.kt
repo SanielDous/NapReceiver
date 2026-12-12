@@ -6,11 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -267,6 +270,86 @@ class RestartNoticeTest {
         assertEquals(WatchdogState.OFF, MonitorMode.state)
     }
 
+    /**
+     * Issue #93: a tap while the camera screen holds unsaved edits asks first, the way back does,
+     * and says that the start follows. "Keep editing" keeps the screen and the edits; the start
+     * follows once the screen is left, here by saving.
+     */
+    @Test
+    fun aTapOnTheCameraScreenWithEditsAsksFirstAndStartsAfterSaving() {
+        storeCamera()
+        // Something to say before the start, so that the checks show and nothing starts.
+        DeviceChecks.fixedForTests = READY.copy(batteryOptimized = true)
+        open()
+        editCameraName()
+
+        tap()
+        waitForTag("camera_discard")
+        waitForTag("camera_discard_restart")
+        compose.onNodeWithTag("camera_discard_keep").performClick()
+        waitUntilGone("camera_discard")
+        settle(1_500)
+        assertTrue("still on the camera screen", compose.onAllNodesWithTag("home_title").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
+        assertEquals(EDITED_NAME, fieldText("camera_name"))
+
+        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        waitForTag("start_check")
+        compose.onNodeWithTag("home_title").assertExists()
+        assertEquals(EDITED_NAME, CameraStore(context).selected()?.settings?.name)
+        compose.onNodeWithTag("start_check_cancel").performClick()
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    /** "Discard" in the question leaves the edits behind, and the start follows on the home screen. */
+    @Test
+    fun aTapOnTheCameraScreenWithEditsStartsAfterDiscarding() {
+        storeCamera()
+        DeviceChecks.fixedForTests = READY.copy(batteryOptimized = true)
+        open()
+        editCameraName()
+
+        tap()
+        waitForTag("camera_discard_restart")
+        compose.onNodeWithTag("camera_discard_confirm").performClick()
+        waitForTag("start_check")
+        compose.onNodeWithTag("home_title").assertExists()
+        assertEquals("Test camera", CameraStore(context).selected()?.settings?.name)
+        compose.onNodeWithTag("start_check_cancel").performClick()
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    /** Without a camera that can be started the tap has nothing to start: the camera screen stays as it is. */
+    @Test
+    fun aTapWithNothingToStartKeepsTheCameraScreen() {
+        open()
+        waitForTag("home_setup_camera")
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_name")
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement(EDITED_NAME)
+
+        tap()
+        settle(3_000)
+        assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("home_title").fetchSemanticsNodes().isEmpty())
+        assertEquals(EDITED_NAME, fieldText("camera_name"))
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    private fun editCameraName() {
+        waitForTag("home_camera")
+        compose.onNodeWithTag("home_camera").performClick()
+        waitForTag("camera_name")
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement(EDITED_NAME)
+    }
+
+    private fun fieldText(tag: String): String =
+        compose.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
+
+    private fun waitUntilGone(tag: String) {
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
+    }
+
     /** S4: the switch is in the advanced settings and is stored. */
     @Test
     fun theSwitchIsInTheAdvancedSettings() {
@@ -352,6 +435,7 @@ class RestartNoticeTest {
 
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        const val EDITED_NAME = "Edited camera"
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

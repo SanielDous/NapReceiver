@@ -97,6 +97,8 @@ fun AppScreen(
     var setupStepName by rememberSaveable { mutableStateOf(FirstStart.first.name) }
     var setupFromSettings by rememberSaveable { mutableStateOf(false) }
     var cameraReturn by rememberSaveable { mutableStateOf(Screen.HOME) }
+    // 14.3, issue #93: a start from the reminder after a restart waits until the camera screen is left.
+    var startWaitsForCamera by remember { mutableStateOf(false) }
     val setupSituation = SetupSituation(localNetworkPermission = Build.VERSION.SDK_INT >= ANDROID_17)
     val setupStep = FirstStart.resume(SetupStep.valueOf(setupStepName), setupSituation)
 
@@ -152,19 +154,35 @@ fun AppScreen(
     }
 
     // 14.3: a tap on the notification after a restart of the phone goes the way of the start
-    // button, with the same checks. It waits until the camera and the settings are read.
-    LaunchedEffect(startRequested, stored, settings, setupChecked) {
+    // button, with the same checks. It waits until the camera and the settings are read, and until
+    // the camera screen is left (issue #93): that screen is left the usual way, with the question
+    // about unsaved edits, and the start follows once it is gone.
+    LaunchedEffect(startRequested, stored, settings, setupChecked, screen) {
         if (!startRequested || !stored.loaded || settings == null || !setupChecked) return@LaunchedEffect
-        onStartRequestTaken()
         // O13: nothing leads past the safety note of a first start that is not finished.
         val inFirstStart = !setupFromSettings &&
             (screen == Screen.SETUP || (screen == Screen.CAMERA && cameraReturn == Screen.SETUP))
-        if (inFirstStart) return@LaunchedEffect
+        if (inFirstStart) {
+            onStartRequestTaken()
+            startWaitsForCamera = false
+            return@LaunchedEffect
+        }
         val camera = stored.camera
         val tap = RestartOffer.onTap(
             monitoring = MonitorMode.state != WatchdogState.OFF,
             cameraReady = camera != null && camera.problems().isEmpty(),
         )
+        if (screen == Screen.CAMERA) {
+            // Nothing to start: the camera screen shows what is, and keeps what was typed there.
+            if (tap == RestartOffer.Tap.START) {
+                startWaitsForCamera = true
+            } else {
+                onStartRequestTaken()
+            }
+            return@LaunchedEffect
+        }
+        onStartRequestTaken()
+        startWaitsForCamera = false
         // Without a camera that can be started the home screen offers to set one up.
         screen = Screen.HOME
         if (tap == RestartOffer.Tap.START && camera != null) startChecked(camera)
@@ -225,9 +243,13 @@ fun AppScreen(
         }
     }
 
-    // A real alarm is answered on the home screen; the setup must not stand in front of it.
+    // A real alarm is answered on the home screen; the setup, the settings and the debug screen
+    // must not stand in front of it (issue #93). A question they had open goes with them, and a
+    // file or sound picker of the settings that answers late never changes the screen: none of
+    // their answers sets it. There is no way back by itself afterwards. The camera screen stays, with its own button to acknowledge, so
+    // that nothing typed there is lost.
     LaunchedEffect(ui.alarmSounding) {
-        if (ui.alarmSounding && screen == Screen.SETUP) screen = Screen.HOME
+        if (ui.alarmSounding && screen in ALARM_LEAVES) screen = Screen.HOME
     }
 
     // F42: that monitoring ended is said on the home screen. The camera screen stays, so that no
@@ -436,6 +458,7 @@ fun AppScreen(
                         onBack = { screen = cameraReturn },
                         alarmSounding = ui.alarmSounding,
                         onAcknowledge = { context.startService(MonitorService.acknowledgeIntent(context)) },
+                        startWaiting = startWaitsForCamera,
                     )
                 }
             }
@@ -485,4 +508,7 @@ fun AppScreen(
 }
 
 private const val START_CHECK_REFRESH_MS = 500L
+
+/** The screens that give way to the home screen when an alarm sounds. */
+private val ALARM_LEAVES = setOf(Screen.SETUP, Screen.SETTINGS, Screen.DEBUG)
 private const val ANDROID_17 = 37
