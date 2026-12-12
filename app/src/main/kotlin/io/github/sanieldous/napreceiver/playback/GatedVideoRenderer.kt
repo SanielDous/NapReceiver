@@ -2,6 +2,7 @@ package io.github.sanieldous.napreceiver.playback
 
 import android.view.Surface
 import androidx.annotation.OptIn
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
@@ -39,6 +40,19 @@ internal class GatedVideoRenderer(
 
     private val capturing: Boolean
         get() = playerOutput == null && captureOutput != null
+
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        if (MonitorService.failVideoDecoderForTests && codec != null) {
+            MonitorService.failVideoDecoderForTests = false
+            // As an asynchronous error of MediaCodec reaches the player: from render().
+            throw createRendererException(
+                IllegalStateException("video decoder failure for tests"),
+                codecInputFormat,
+                PlaybackException.ERROR_CODE_DECODING_FAILED,
+            )
+        }
+        super.render(positionUs, elapsedRealtimeUs)
+    }
 
     // No decoder is set up on the capture surface: a new session ends a picture anyway.
     override fun shouldInitCodec(codecInfo: MediaCodecInfo): Boolean =

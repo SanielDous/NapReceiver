@@ -59,6 +59,22 @@ public class PictureSchedule(
     /** A picture is being taken. */
     public fun attempted(nowMs: Long) {
         lastAttemptAtMs = nowMs
+        withoutVideoSinceMs = null
+    }
+
+    private var withoutVideoSinceMs: Long? = null
+
+    /**
+     * A picture was due, but the stream has no video size to take one of. True once that lasted
+     * [NO_VIDEO_LIMIT] while pictures were allowed throughout; the caller then calls [fail].
+     */
+    public fun withoutVideo(nowMs: Long, conditions: PictureConditions): Boolean {
+        if (failed || !conditions.allowed) {
+            withoutVideoSinceMs = null
+            return false
+        }
+        val since = withoutVideoSinceMs ?: nowMs.also { withoutVideoSinceMs = it }
+        return nowMs - since >= NO_VIDEO_LIMIT.inWholeMilliseconds
     }
 
     /** A picture was taken at [nowMs]. */
@@ -95,8 +111,32 @@ public class PictureSchedule(
         /** The least time between two pictures, also when the last one was dropped. */
         public val MINIMUM_GAP: Duration = 15.seconds
 
-        /** How long a picture may take from the switch of the output to the frame. */
-        public val CAPTURE_TIMEOUT: Duration = 5.seconds
+        /**
+         * How long the video renderer counts as ready after its output changed, before it has a
+         * frame on the new one (Media3's default, set on the renderer by the service). Past it,
+         * the player waits for the video, and the sound stops with it.
+         */
+        public val VIDEO_JOINING_TIME: Duration = 5.seconds
+
+        /**
+         * How long a picture may take from the switch of the output to the frame. Half the
+         * joining time: the frames go back long before a decoder without a frame for the picture
+         * could make the player wait.
+         */
+        public val CAPTURE_TIMEOUT: Duration = VIDEO_JOINING_TIME / 2
+
+        /**
+         * After the frames went back, the renderer joins its old output again and needs a frame
+         * within the joining time. Until this much later, a wait of the player counts against
+         * the picture.
+         */
+        public val WATCH_AFTER_CAPTURE: Duration = VIDEO_JOINING_TIME + 2.seconds
+
+        /**
+         * Connected in the background for this long without a video size to take a picture of,
+         * the picture is off for the run: the decoder would run all night for nothing.
+         */
+        public val NO_VIDEO_LIMIT: Duration = 30.seconds
 
         /** The widest picture, in pixels. Wider frames are scaled down. */
         public const val MAX_WIDTH: Int = 640

@@ -17,6 +17,17 @@ class NotificationPictureTest {
         assertEquals(2.minutes, PictureSchedule.STALE_AFTER)
         assertEquals(15.seconds, PictureSchedule.MINIMUM_GAP)
         assertEquals(640, PictureSchedule.MAX_WIDTH)
+        assertEquals(30.seconds, PictureSchedule.NO_VIDEO_LIMIT)
+    }
+
+    @Test
+    fun `a picture gives the frames back well before the player would wait for the video`() {
+        // Media3's default joining time, which the service sets on the video renderer.
+        assertEquals(5.seconds, PictureSchedule.VIDEO_JOINING_TIME)
+        assertTrue(PictureSchedule.CAPTURE_TIMEOUT + 2.seconds <= PictureSchedule.VIDEO_JOINING_TIME)
+        assertTrue(PictureSchedule.CAPTURE_TIMEOUT >= 1.seconds, "a frame needs some time")
+        // A wait of the player is watched until the renderer had its full joining time again.
+        assertTrue(PictureSchedule.WATCH_AFTER_CAPTURE > PictureSchedule.VIDEO_JOINING_TIME)
     }
 
     @Test
@@ -121,6 +132,27 @@ class NotificationPictureTest {
         val schedule = PictureSchedule(interval = 2.seconds)
         schedule.attempted(0)
         assertTrue(schedule.due(2_000, allowed))
+    }
+
+    @Test
+    fun `thirty seconds without a video size end the picture`() {
+        val schedule = PictureSchedule()
+        assertFalse(schedule.withoutVideo(0, allowed))
+        assertFalse(schedule.withoutVideo(29_999, allowed))
+        assertTrue(schedule.withoutVideo(30_000, allowed))
+    }
+
+    @Test
+    fun `the time without video counts only while pictures are allowed, and a picture ends it`() {
+        val schedule = PictureSchedule()
+        schedule.withoutVideo(0, allowed)
+        assertFalse(schedule.withoutVideo(20_000, allowed.copy(working = false)))
+        assertFalse(schedule.withoutVideo(21_000, allowed))
+        assertFalse(schedule.withoutVideo(50_999, allowed))
+        assertTrue(schedule.withoutVideo(51_000, allowed))
+        schedule.attempted(52_000)
+        assertFalse(schedule.withoutVideo(53_000, allowed))
+        assertFalse(schedule.withoutVideo(82_999, allowed))
     }
 
     @Test

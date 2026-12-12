@@ -24,6 +24,18 @@ class SettingsStore(context: Context, preferencesName: String = DEFAULT_PREFEREN
         }.apply()
     }
 
+    /**
+     * Calls [changed] on the main thread whenever settings are saved, once for every key. Keep
+     * the result for [stopListening]: Android holds it only weakly.
+     */
+    fun listen(changed: () -> Unit): SharedPreferences.OnSharedPreferenceChangeListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> changed() }
+            .also(preferences::registerOnSharedPreferenceChangeListener)
+
+    fun stopListening(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        preferences.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
     private companion object {
         const val DEFAULT_PREFERENCES = "settings"
     }

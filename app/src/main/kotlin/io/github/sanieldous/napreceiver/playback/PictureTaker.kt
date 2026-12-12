@@ -7,6 +7,7 @@ import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
@@ -56,6 +57,16 @@ internal class PictureTaker(
     /** A picture is being taken. */
     val busy: Boolean
         get() = grabber != null
+
+    /** Until when, after the last picture, the renderer may still be joining its old output. */
+    private var joiningUntilMs = 0L
+
+    /**
+     * A picture is being taken, or the frames went back so recently that the renderer may still
+     * be waiting for its first frame on the old output: a wait of the player now is the picture's.
+     */
+    val watching: Boolean
+        get() = busy || SystemClock.elapsedRealtime() < joiningUntilMs
 
     /**
      * Starts a picture. False if there is nothing to take one of right now (no video renderer or
@@ -133,6 +144,7 @@ internal class PictureTaker(
         handler.removeCallbacks(timeout)
         val done = grabber ?: return
         grabber = null
+        joiningUntilMs = SystemClock.elapsedRealtime() + PictureSchedule.WATCH_AFTER_CAPTURE.inWholeMilliseconds
         val looper = thread?.looper ?: return
         renderer()?.let { player.createMessage(it).setType(GatedVideoRenderer.MSG_SET_CAPTURE_OUTPUT).setPayload(null).send() }
         player.createMessage { _, _ ->

@@ -4,7 +4,11 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -79,6 +83,7 @@ class NotificationPictureE2eTest {
                 MonitorService.backgroundDelayForTestsMs = null
                 MonitorService.pictureIntervalForTestsMs = null
                 MonitorService.screenLockedForTests = null
+                MonitorService.failVideoDecoderForTests = false
                 MonitorMode.notice = ""
             }
         }
@@ -109,6 +114,8 @@ class NotificationPictureE2eTest {
             val time = context.getString(R.string.notification_picture_time, "").trim()
             waitUntil("the time of the picture stands below the state", UI_MS) { time in card.subtitle }
             assertNotNull("the plain notification has the picture as well", ongoing()?.getLargeIcon())
+            // What System UI reads: the session of the platform, behind the notification.
+            waitUntil("the platform session has the picture", UI_MS) { platformArt() != null }
             waitUntil("a newer picture follows", PICTURE_MS) { card.artwork.let { it != null && !it.contentEquals(first) } }
 
             val log = DiagnosticLog.text()
@@ -122,9 +129,11 @@ class NotificationPictureE2eTest {
             MonitorService.screenLockedForTests = true
             waitUntil("the picture goes on the lock screen", UI_MS) { card.artwork == null }
             assertNull("and the notification has none", ongoing()?.getLargeIcon())
-            // ... and no new one comes while it stays locked.
+            waitUntil("the platform session drops it as well", UI_MS) { platformArt() == null }
+            // ... and no new one comes while it stays locked, nor a late one to the platform session.
             SystemClock.sleep(LOCKED_WATCH_MS)
             assertNull("no picture while locked", card.artwork)
+            assertNull("the platform session stays without a picture", platformArt())
             MonitorService.screenLockedForTests = false
             waitUntil("a picture once unlocked", PICTURE_MS) { card.artwork != null }
 
@@ -132,6 +141,7 @@ class NotificationPictureE2eTest {
             relay().cut()
             waitUntil("the outage is seen", DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
             waitUntil("the picture goes with the connection", UI_MS) { card.artwork == null && time !in card.subtitle }
+            waitUntil("and from the platform session", UI_MS) { platformArt() == null }
             relay().pass()
             waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
             waitUntil("a fresh picture after the return", PICTURE_MS) { card.artwork != null }
@@ -155,6 +165,80 @@ class NotificationPictureE2eTest {
             assertFalse("nothing about pictures: ${DiagnosticLog.text()}", "picture in the notification" in DiagnosticLog.text())
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
+    }
+
+    /** Switched off during a run, the picture goes at once, none follows, and the decoder stops. */
+    @Test
+    fun switchedOffDuringARunThePictureGoesAtOnce() {
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            closeTheApp()
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+
+            SettingsStore(context).save(QUICK)
+            waitUntil("the picture goes", UI_MS) { card.artwork == null && platformArt() == null }
+            waitUntil("the video decoder stops", UI_MS) { "video decoder switched off" in DiagnosticLog.text() }
+            assertTrue(DiagnosticLog.text(), "picture in the notification switched off" in DiagnosticLog.text())
+            SystemClock.sleep(OFF_WATCH_MS)
+            assertNull("no new picture", card.artwork)
+            assertNull("no picture in the notification", ongoing()?.getLargeIcon())
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        }
+    }
+
+    /**
+     * A failing video decoder, which runs in the background only for the picture, ends the picture
+     * for the run and the decoder with it; the connection comes back as after any player error.
+     */
+    @Test
+    fun anErrorOfTheVideoDecoderEndsThePictureForTheRun() {
+        // One picture at once, the next only after a minute: the error comes between two pictures,
+        // so it is the decoder's alone.
+        MonitorService.pictureIntervalForTestsMs = 60_000
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            closeTheApp()
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+
+            MonitorService.failVideoDecoderForTests = true
+            waitUntil("the picture is off for the run", UI_MS + SLOW_MARGIN_MS) {
+                "picture in the notification off for this run: error of the video decoder" in DiagnosticLog.text()
+            }
+            waitUntil("the picture goes", UI_MS) { card.artwork == null }
+            waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            waitUntil("the video decoder stops", UI_MS) { "video decoder switched off" in DiagnosticLog.text() }
+            SystemClock.sleep(OFF_WATCH_MS)
+            assertNull("no picture for the rest of the run", card.artwork)
+            assertFalse(MonitorMode.alarm)
+        }
+    }
+
+    /** A stream without video gives no picture; after 30 s the picture is off and the decoder too. */
+    @Test
+    fun withoutVideoThePictureEndsAfterThirtySeconds() {
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        val audioOnly = relay().route(cameraUrl).replaceAfterLast('/', "aac")
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, audioOnly, ""))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        MediaCard(instrumentation).use { card ->
+            closeTheApp()
+            waitUntil("the picture gives up", NO_VIDEO_MS) {
+                "picture in the notification off for this run: no video" in DiagnosticLog.text()
+            }
+            waitUntil("the video decoder stops", UI_MS) { "video decoder switched off" in DiagnosticLog.text() }
+            assertNull(card.artwork)
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        }
+    }
+
+    /** The picture of the platform's session, which System UI shows, found through the notification. */
+    private fun platformArt(): Bitmap? {
+        val token = ongoing()?.extras?.getParcelable(Notification.EXTRA_MEDIA_SESSION, MediaSession.Token::class.java)
+            ?: return null
+        val metadata = MediaController(context, token).metadata ?: return null
+        return ART_KEYS.firstNotNullOfOrNull { metadata.getBitmap(it) }
     }
 
     private fun relay(): TcpRelay = checkNotNull(relay)
@@ -204,6 +288,16 @@ class NotificationPictureE2eTest {
         const val LOCKED_WATCH_MS = 3 * INTERVAL_MS
         const val OFF_WATCH_MS = 3 * INTERVAL_MS
         const val BACKGROUND_SEEN_MS = 15_000L
+
+        /** The 30 s without video, the change to the background, and a slow runner. */
+        const val NO_VIDEO_MS = 50_000L
+
+        /** Where a session of the platform may carry its picture. */
+        val ART_KEYS = listOf(
+            MediaMetadata.METADATA_KEY_ART,
+            MediaMetadata.METADATA_KEY_ALBUM_ART,
+            MediaMetadata.METADATA_KEY_DISPLAY_ICON,
+        )
         const val RECONNECT_MS = 60_000L
         const val SLOW_MARGIN_MS = 15_000L
         const val POLL_MS = 100L
