@@ -21,7 +21,7 @@ Der dritte Punkt ist der Grund, die App selbst zu bauen. Er hat bei allen Abwäg
 - Keine Schrei- oder Bewegungserkennung, weder in der App noch vorerst außerhalb. Ein dafür angedachter eigener Dienst, etwa mit Home Assistant, ist verschoben.
 - Kein Gegensprechen, keine Aufnahme, keine Kamerasteuerung. Dafür bleibt die App des Kameraherstellers.
 - Kein Zugriff von außerhalb des Heimnetzes, keine Cloud, kein Konto.
-- Keine Werbung und keine Bezahllogik in Version 1 (M4). Veröffentlicht wird sie aber: zuerst über GitHub-Releases und F-Droid, danach im Play Store (E8, Abschnitt 12).
+- Keine Werbung und keine Bezahllogik in Version 1 (M4). Veröffentlicht wird sie aber, und zwar nur über Google Play (E8, Abschnitt 12.3).
 - Keine gleichzeitige Wiedergabe mehrerer Kameras. Das Datenmodell und die Einstellungen kennen aber von Anfang an mehrere Kameras.
 
 ## 3. Rahmenbedingungen
@@ -276,7 +276,7 @@ Alle bisherigen Fragen sind entschieden. Wo eine Entscheidung eine Vorliebe des 
 | E19 | Schutz der Testzeit gegen Neuinstallation | Weiche Hürde über Block Store reicht. Betrifft erst Version 2 oder später (12.5) |
 | E16 | Erkennungsdienst für Schreien und Bewegung | Verschoben, wird vorerst nicht angegangen |
 | E7 | Lizenz | GPLv3 (siehe 12.1) |
-| E8 | Vertriebswege | Zuerst GitHub-Releases und F-Droid, Play Store danach |
+| E8 | Vertriebswege | Nur Google Play. GitHub-Releases enthalten keine App-Datei; F-Droid bleibt möglich, wird aber nicht beworben (Entscheidung vom 12.12.2026, 12.3). Zuvor: zuerst GitHub-Releases und F-Droid, Play Store danach |
 | E9 | Hosting und Pipeline | GitHub, Pipeline mit GitHub Actions |
 | E10 | Pause-Funktion (Überwachung für eine Zeit stumm, setzt selbst fort) | Festgehalten, nicht in Version 1 |
 | E11 | Bild-in-Bild | Soll für Version 1, wenn es passt (F8a) |
@@ -296,7 +296,7 @@ Die App soll so gebaut sein, dass fremde Nutzer mit anderen Kameras und Handys s
 - **O2** Lizenz: GPLv3 („GPL-3.0-or-later"). Media3 (Apache-2.0) und libVLC (LGPL) dürfen in ein GPLv3-Projekt eingebunden werden.
 - **O2a** Es bleibt bei GPLv3, eine spätere Umlizenzierung ist nicht geplant. Ob für fremde Beiträge trotzdem eine Zustimmungserklärung oder eine Ausnahme in der Lizenz nötig ist, hängt am Einnahmemodell (12.5) und ist dort als offene Entscheidung geführt.
 - **O3** Nur freie Abhängigkeiten. Keine Google-Play-Dienste, kein Firebase, keine Analyse- oder Werbebibliotheken. Das ist Voraussetzung für F-Droid und passt zu N4.
-- **O4** Das Repository liegt auf GitHub. Der Build ist reproduzierbar und läuft vollständig in GitHub Actions (Tests, Lint, signierte Release-APK).
+- **O4** Das Repository liegt auf GitHub. Der Build ist reproduzierbar und läuft vollständig in GitHub Actions (Tests, Lint, signierter Release-Build).
 - **O5** Keine Zugangsdaten, Adressen oder Kameranamen aus dem eigenen Haushalt im Repository oder in Beispielen.
 
 ### 12.2 Anforderungen durch fremde Nutzer
@@ -313,11 +313,18 @@ Die App soll so gebaut sein, dass fremde Nutzer mit anderen Kameras und Handys s
 
 ### 12.3 Vertrieb
 
-| Weg | Voraussetzungen und Folgen |
+**Entscheidung vom 12.12.2026:** Die fertige App gibt es nur über Google Play, in der Variante `play` mit 7 Tagen Testzeit. Ein GitHub-Release besteht nur aus dem Tag, dem Quelltext und den Release-Notes und enthält keine App-Datei. Eine kostenlose Fassung wird nirgends beworben. Wer möchte, baut die App aus dem Quelltext. Das ersetzt die frühere Reihenfolge „zuerst GitHub-Releases und F-Droid, danach Play Store“.
+
+| Weg | Stand und Folgen |
 |---|---|
-| GitHub-Releases | Signierte APK, sofort möglich |
-| F-Droid | Nur freie Abhängigkeiten, reproduzierbarer Build. Passt gut zum Projekt. |
-| Google Play | Entwicklerkonto, Datenschutzerklärung, Erklärungen zu Foreground-Service und Berechtigungen, siehe unten |
+| Google Play | Einziger Vertriebsweg. Entwicklerkonto, Datenschutzerklärung, Erklärungen zu Foreground-Service und Berechtigungen, siehe unten. Die Play-Workflows (R6 bis R8) gibt es noch nicht. |
+| GitHub-Releases | Tag, Quelltext und Release-Notes, keine APK und keine Prüfsumme. Der Release-Workflow baut die signierte APK nur als Prüfung vor dem Tag (R4). |
+| Selbst bauen | Aus dem Quelltext, Variante `foss` oder `play`. Für Mitwirkende in README und `CONTRIBUTING.md` beschrieben, kein beworbener Weg. |
+| F-Droid | Nicht geplant und nicht beworben. Bleibt möglich, weil F-Droid selbst aus dem Quelltext baut und die Variante `foss` nur freie Abhängigkeiten hat (O3). |
+
+Die Debug-Builds der CI (Artefakt `napreceiver-foss-debug`) dienen nur Tests auf Geräten. Sie sind mit dem öffentlichen Debug-Schlüssel signiert und kein Vertriebsweg; README und Projektseite verweisen nicht auf sie.
+
+Offen: Das Einnahmemodell in 12.5 (M4 „Version 1 überall kostenlos“, M7, E17) ist mit dieser Entscheidung noch nicht angepasst. Ob schon die erste Version im Play Store die Testzeit und den Kauf hat, entscheidet der Projektinhaber.
 
 **Besonderheiten bei Google Play**
 
@@ -351,10 +358,10 @@ Die App soll so gebaut sein, dass fremde Nutzer mit anderen Kameras und Handys s
 
 - **M4 Version 1:** Die App ist überall kostenlos und enthält keine Werbung, keine Bezahllogik und keinen Spendenlink.
 - **M5 Spenden:** Ein Spendenlink steht höchstens in der README des Repositorys, nicht in der App. Damit gibt es keinen Konflikt mit der Zahlungsrichtlinie von Google Play, die Spendenlinks in Apps nur für anerkannte gemeinnützige Organisationen zulässt.
-- **M6 Varianten:** In Version 1 sind die Varianten für GitHub, F-Droid und Play inhaltlich gleich und enthalten keine proprietären Bibliotheken. N4 und O3 sind vollständig erfüllt.
+- **M6 Varianten:** In Version 1 sind die Varianten `foss` und `play` inhaltlich gleich und enthalten keine proprietären Bibliotheken. N4 und O3 sind vollständig erfüllt.
 - **M7 Späteres Bezahlmodell (nicht in Version 1):** Geplant ist ein Kauf innerhalb der App in der Play-Variante: 7 Tage kostenlos testen, danach einmalig rund 5 €. Eine kostenlose App darf im Play Store nachträglich Käufe in der App anbieten. Der andere Weg, eine zweite kostenpflichtige App, wird nicht verfolgt.
 - **M8 Regeln für das spätere Bezahlmodell:**
-  - Die Bezahlbibliothek von Google ist proprietär und kommt nur in die Play-Variante. Die Variante für GitHub und F-Droid bleibt frei von proprietären Bestandteilen und kostenlos. Dass sich jemand die App selbst ohne Bezahlschranke baut, ist ausdrücklich in Ordnung.
+  - Die Bezahlbibliothek von Google ist proprietär und kommt nur in die Play-Variante. Die Variante `foss` bleibt frei von proprietären Bestandteilen und ohne Bezahlschranke. Sie wird nicht vertrieben und nicht beworben (12.3, Entscheidung vom 12.12.2026). Dass sich jemand die App selbst ohne Bezahlschranke baut, ist ausdrücklich in Ordnung.
   - Die Bezahlschranke greift nie während einer laufenden Überwachung. Läuft die Testzeit ab, während die App überwacht, läuft die Überwachung bis zum Beenden weiter. Der Hinweis erscheint vor dem nächsten Start.
   - Die App kündigt das Ende der Testzeit rechtzeitig an, nicht erst im Moment, in dem jemand sie braucht.
   - **Testzeit übersteht eine Neuinstallation.** Google Play liefert kein Datum der ersten Installation, und kostenlose Testzeiträume bietet das Bezahlsystem nur für Abonnements, nicht für Einmalkäufe. Die App merkt sich den Beginn der Testzeit deshalb selbst an einer Stelle, die eine Deinstallation überdauert: im Block Store der Google-Play-Dienste. Ein eigener Server und ein Konto sind dafür nicht nötig.
@@ -412,9 +419,9 @@ Entscheidung vom 10.12.2026 (Issue #33).
 - **R1 Versionen:** Releases entstehen mit semantic-release. Die Version und der Changelog ergeben sich aus den Commits auf `main`.
 - **R2 Titel der Pull-Requests:** Pull-Requests werden per Squash gemergt, ihr Titel wird zur Commit-Nachricht. Er folgt dem Format „Conventional Commits" (`feat: ...`, `fix: ...`, `docs: ...`). Die Pipeline prüft das ab sofort.
 - **R3 Versionsnummer für Android:** Der `versionCode` wird aus der Version berechnet, zum Beispiel 1.4.2 → 10402. Die Versionen beginnen bei 0.1.0 und bleiben bei 0.x, bis ein Pull-Request mit `!` im Titel die Version 1.0.0 festlegt. Die Version steht nicht in `app/build.gradle.kts`, die Pipeline übergibt sie beim Bauen; ohne sie gilt 0.1.0.
-- **R4 Release-Workflow:** Bei einem Merge auf `main` baut die Pipeline die signierte APK und das App Bundle und hängt beides an das GitHub-Release. Sie lädt nichts in den Play Store. Entsteht mit Meilenstein 5. Stand: Der Workflow ist vorbereitet und baut die APK der Variante `foss`; das App Bundle kommt mit den Play-Workflows (R6). Solange die Secrets für die Signatur oder das Start-Tag `v0.0.0` fehlen oder der Schalter (Repository-Variable `RELEASES_ENABLED`) nicht auf `true` steht, legt er weder Tag noch Release an. Die Secrets für die Signatur liegen in der GitHub-Umgebung `release`, die nur `main` nutzen darf (ohne manuelle Freigabe); Pull-Requests sehen sie nicht. Die Release-Notes stehen nur im GitHub-Release, `CHANGELOG.md` wird nicht fortgeschrieben. Einrichtung: `docs/releasing.md`.
+- **R4 Release-Workflow:** Bei einem Merge auf `main` legt die Pipeline Tag und GitHub-Release an. Das Release enthält nur die Release-Notes, keine App-Datei (Entscheidung vom 12.12.2026, 12.3; zuvor sollten APK und App Bundle angehängt werden). Vor dem Tag baut sie die signierte APK der Variante `foss` und prüft sie (Version, gültige Signatur, nicht der Debug-Schlüssel); scheitert das, entsteht weder Tag noch Release. Die APK wird weder an das Release gehängt noch als Artefakt des Laufs aufbewahrt. Sie lädt nichts in den Play Store. Entsteht mit Meilenstein 5. Stand: Der Workflow ist vorbereitet; das App Bundle der Variante `play` kommt mit den Play-Workflows (R6). Ein Probelauf von Hand auf `main` signiert ebenfalls und bewahrt die APK nur auf Wunsch (Eingabe beim Start, aus als Voreinstellung) einen Tag lang als Artefakt auf, damit der Projektinhaber sie vor den Play-Workflows auf einem Handy ausprobieren kann. Solange die Secrets für die Signatur oder das Start-Tag `v0.0.0` fehlen oder der Schalter (Repository-Variable `RELEASES_ENABLED`) nicht auf `true` steht, legt er weder Tag noch Release an. Die Secrets für die Signatur liegen in der GitHub-Umgebung `release`, die nur `main` nutzen darf (ohne manuelle Freigabe); Pull-Requests sehen sie nicht. Die Release-Notes stehen nur im GitHub-Release, `CHANGELOG.md` wird nicht fortgeschrieben. Einrichtung: `docs/releasing.md`.
 - **R5 Ablage des Store-Eintrags:** Titel, Beschreibungen, „Was ist neu" und Bilder liegen im Repository unter `fastlane/metadata/android/<Sprache>/`. F-Droid liest dieselben Ordner. Die Ordner dürfen vor den Workflows entstehen.
-- **R6 Version im Play Store:** Ein eigener Workflow lädt das Bundle eines gewählten Releases in eine gewählte Spur. Er läuft nur, wenn er von Hand ausgelöst wird.
+- **R6 Version im Play Store:** Ein eigener Workflow lädt das Bundle eines gewählten Releases in eine gewählte Spur. Er läuft nur, wenn er von Hand ausgelöst wird. Weil das GitHub-Release kein Bundle enthält (R4), entscheidet sich mit diesem Workflow, woher er es nimmt (etwa neu gebaut aus dem Tag). Offen ist auch, ob der Release-Schlüssel aus `docs/releasing.md` als Upload-Schlüssel für Play App Signing dient oder ein eigener entsteht; das entscheidet der Projektinhaber.
 - **R7 Store-Eintrag abgleichen:** Ein zweiter Workflow überträgt Texte und Bilder, ohne ein Paket hochzuladen. Auch er läuft nur von Hand.
 - **R8 Prüflauf und Hinweis auf Änderungen:** Jeder Pull-Request, der den Store-Eintrag berührt, wird geprüft (Längen der Texte, Größen der Bilder), ohne etwas hochzuladen. Weicht der Stand im Repository vom veröffentlichten Store-Eintrag ab, macht die Pipeline das sichtbar, damit der Abgleich nicht vergessen wird. Die Form des Hinweises ist in Issue #33 offen.
 - **R9 Zeitpunkt:** R6 bis R8 entstehen, wenn das Play-Konto geklärt ist (G1). Schlüssel für Signatur und Dienstkonto liegen nur als Secrets in GitHub.
@@ -425,7 +432,7 @@ Entscheidung vom 10.12.2026 (Issue #33).
 - Der Prototyp (Meilenstein 1) bleibt klein und dient nur den Fragen aus Abschnitt 8.
 - Ab Meilenstein 2 gelten O3, O5, O10 und O14, damit später nichts umgebaut werden muss.
 - Die Ende-zu-Ende-Tests aus Abschnitt 13 entstehen zusammen mit dem Watchdog in Meilenstein 2, nicht danach.
-- Neuer Meilenstein 5 vor „Später": Erststart-Führung, Hersteller-Hinweise, zweite Kamera-Vorlage, Tests mit fremden Geräten, Veröffentlichung auf GitHub und F-Droid.
+- Neuer Meilenstein 5 vor „Später": Erststart-Führung, Hersteller-Hinweise, zweite Kamera-Vorlage, Tests mit fremden Geräten, Vorbereitung der Veröffentlichung im Play Store (seit der Entscheidung vom 12.12.2026, 12.3; zuvor: Veröffentlichung auf GitHub und F-Droid).
 - Vor dem ersten Release im Play Store prüfen drei getrennte UX-Reviews die App, das Repository und die Projektseite (Issue #43). Befunde, die den Einstieg oder den Alarm betreffen, werden vor dem Release behoben.
 
 ## 13. Ende-zu-Ende-Tests in der Pipeline

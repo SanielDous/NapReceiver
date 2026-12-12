@@ -42,5 +42,6 @@ developer machine can be installed over each other. It is public and protects no
 signed with it proves nothing about who built it. Debug builds also have their own application
 id (`io.github.sanieldous.napreceiver.debug`).
 
-The key for release builds is not in the repository and never will be. Once there are releases,
-install them only from the channels named in the README.
+The key for release builds is not in the repository and never will be. Once the app is
+published, install it only from the channel named in the README. GitHub releases carry no app
+file; an APK offered elsewhere under this name did not come from the project.
