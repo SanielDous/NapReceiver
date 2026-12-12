@@ -36,7 +36,7 @@ class MediaCardTest {
     private val context: Context = instrumentation.targetContext
     private val cameraUrl: String =
         InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
-    private lateinit var scenario: ActivityScenario<MainActivity>
+    private var scenario: ActivityScenario<MainActivity>? = null
 
     @Before
     fun setUp() {
@@ -45,7 +45,7 @@ class MediaCardTest {
         if (Build.VERSION.SDK_INT >= ANDROID_17) {
             automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
         }
-        clearSettings()
+        Cleanup.clearStores(context)
         // O8: these tests begin on the home screen, past the guided first start.
         SetupMarker(context).finished = true
         // The app must be on screen, otherwise Android does not let it start the service.
@@ -57,14 +57,13 @@ class MediaCardTest {
     fun tearDown() {
         try {
             MonitorService.callForTests = null
-            if (MonitorMode.state != WatchdogState.OFF) {
-                context.startService(MonitorService.stopIntent(context))
-                waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
-            }
+            Cleanup.stopMonitoring(context)
         } finally {
-            scenario.close()
-            clearSettings()
+            scenario?.close()
+            Cleanup.clearStores(context)
+            MonitorMode.notice = ""
         }
+        Cleanup.waitUntilServiceIsGone(context)
     }
 
     /**
@@ -81,7 +80,7 @@ class MediaCardTest {
             val askedAt = SystemClock.elapsedRealtime()
             card.tap(MonitorService.ACTION_MUTE)
             val askMute = context.getString(R.string.card_confirm_mute)
-            waitUntil("the card asks whether to mute", 5_000) { card.subtitle == askMute }
+            waitUntil("the card asks whether to mute", UI_MS) { card.subtitle == askMute }
             assertEquals("confirm stands to the right of where mute was", listOf(CANCEL, CONFIRM), card.buttons)
             assertEquals(context.getString(R.string.watchdog_connected), card.title)
 
@@ -90,21 +89,21 @@ class MediaCardTest {
                 "the question stood for its five seconds",
                 SystemClock.elapsedRealtime() - askedAt >= MonitorService.CARD_QUESTION_MS - CLOCK_TOLERANCE_MS,
             )
-            waitUntil("the card no longer asks", 5_000) { card.subtitle != askMute }
+            waitUntil("the card no longer asks", UI_MS) { card.subtitle != askMute }
             assertEquals("nobody confirmed, the sound stays on", 1f, MonitorMode.volume)
 
             card.tap(MonitorService.ACTION_STOP)
-            waitUntil("the card asks whether to stop", 5_000) { card.subtitle == context.getString(R.string.card_confirm_stop) }
+            waitUntil("the card asks whether to stop", UI_MS) { card.subtitle == context.getString(R.string.card_confirm_stop) }
             assertEquals("confirm stands where stop was not", listOf(CONFIRM, CANCEL), card.buttons)
             card.tap(MonitorService.ACTION_CANCEL)
-            waitUntil("cancel brings the buttons back at once", 5_000) { card.buttons == NORMAL }
+            waitUntil("cancel brings the buttons back at once", UI_MS) { card.buttons == NORMAL }
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
 
             // Muted, the same button unmutes and says so.
             card.tap(MonitorService.ACTION_MUTE)
             card.tap(MonitorService.ACTION_CONFIRM)
-            waitUntil("the monitor is muted", 5_000) { MonitorMode.volume == 0f }
-            waitUntil("the button says unmute", 5_000) {
+            waitUntil("the monitor is muted", UI_MS) { MonitorMode.volume == 0f }
+            waitUntil("the button says unmute", UI_MS) {
                 card.buttons == NORMAL && card.buttonNames.first() == context.getString(R.string.action_unmute)
             }
             assertTrue(card.subtitle, context.getString(R.string.notification_muted) in card.subtitle)
@@ -123,32 +122,51 @@ class MediaCardTest {
         MediaCard(instrumentation).use { card ->
             val quieter = context.getString(R.string.notification_call_quieter)
             MonitorService.callForTests = true
-            waitUntil("the monitor is turned down", 5_000) { MonitorMode.volume == MonitorVolume.DUCKED }
-            waitUntil("the card says the call turns it down", 5_000) { quieter in card.subtitle }
+            waitUntil("the monitor is turned down", UI_MS) { MonitorMode.volume == MonitorVolume.DUCKED }
+            waitUntil("the card says the call turns it down", UI_MS) { quieter in card.subtitle }
             assertEquals(context.getString(R.string.watchdog_connected), card.title)
             assertTrue("the app says so as well", MonitorMode.callText.isNotEmpty())
 
             MonitorService.callForTests = false
-            waitUntil("the sound is back", 5_000) { MonitorMode.volume == 1f }
-            waitUntil("the card no longer speaks of the call", 5_000) { quieter !in card.subtitle }
+            waitUntil("the sound is back", UI_MS) { MonitorMode.volume == 1f }
+            waitUntil("the card no longer speaks of the call", UI_MS) { quieter !in card.subtitle }
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
             assertFalse(MonitorMode.alarm)
         }
     }
 
-    /** 14.3, "Pegelanzeige in der Benachrichtigung": switched off, the card shows no level. */
+    /**
+     * 14.3, "Pegelanzeige in der Benachrichtigung": switched off, the card shows no level. That
+     * nothing shows is only worth something against the time the level takes with the setting on,
+     * so that time is measured first, on the same camera, and the card is then watched for twice
+     * as long.
+     */
     @Test
     fun withoutTheLevelSettingTheCardShowsNoLevel() {
+        val level = context.getString(R.string.notification_level, "")
+        start()
+        val connectedAt = SystemClock.elapsedRealtime()
+        val levelTookMs = MediaCard(instrumentation).use { card ->
+            waitUntil("with the setting on, the card shows the level", LEVEL_SHOWN_MS) { level in card.subtitle }
+            SystemClock.elapsedRealtime() - connectedAt
+        }
+        Cleanup.stopMonitoring(context)
+        Cleanup.waitUntilServiceIsGone(context)
+
         SettingsStore(context).save(AppSettings(levelInNotification = false))
         start()
+        val connectedAgainAt = SystemClock.elapsedRealtime()
         MediaCard(instrumentation).use { card ->
             val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
             meter.probeHz = TEST_TONE_HZ
-            waitUntil("the test tone arrives", 10_000) { meter.probeDbfs > TONE_HEARD_DBFS }
-            // The level is written at most every five seconds; with the setting on it stands by now.
-            SystemClock.sleep(LEVEL_WINDOW_MS)
-            val level = context.getString(R.string.notification_level, "")
-            assertFalse("no level on the card: ${card.subtitle}", level in card.subtitle)
+            waitUntil("the test tone arrives", UI_MS) { meter.probeDbfs > TONE_HEARD_DBFS }
+            val watchMs = 2 * maxOf(levelTookMs, MIN_LEVEL_MS)
+            // Watched, not slept: a level that shows up fails the test at once.
+            while (SystemClock.elapsedRealtime() - connectedAgainAt < watchMs) {
+                assertFalse("no level on the card: ${card.subtitle}", level in card.subtitle)
+                assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+                SystemClock.sleep(POLL_MS)
+            }
             assertEquals(context.getString(R.string.watchdog_connected), card.title)
         }
     }
@@ -156,10 +174,6 @@ class MediaCardTest {
     private fun start() {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
-    }
-
-    private fun clearSettings() {
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     /** T6: waits against the clock of the device, with a generous limit for slow runners. */
@@ -183,8 +197,12 @@ class MediaCardTest {
         const val CLOCK_TOLERANCE_MS = 100L
         const val SLOW_MARGIN_MS = 10_000L
 
-        /** Five seconds of level, and room for a slow runner. */
-        const val LEVEL_WINDOW_MS = 8_000L
+        /** The level is written every five seconds (F30); this waits for it with room to spare. */
+        const val LEVEL_SHOWN_MS = 30_000L
+        const val MIN_LEVEL_MS = 5_000L
+
+        /** What the service and the card need to follow a change; generous for slow runners. */
+        const val UI_MS = 15_000L
         val NORMAL = listOf(MonitorService.ACTION_MUTE, MonitorService.ACTION_STOP)
         const val CONFIRM = MonitorService.ACTION_CONFIRM
         const val CANCEL = MonitorService.ACTION_CANCEL

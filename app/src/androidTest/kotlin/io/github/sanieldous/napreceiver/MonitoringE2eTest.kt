@@ -70,13 +70,12 @@ class MonitoringE2eTest {
     @After
     fun tearDown() {
         try {
-            if (MonitorMode.state != WatchdogState.OFF) {
-                context.startService(MonitorService.stopIntent(context))
-                waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
-            }
+            Cleanup.stopMonitoring(context)
         } finally {
             scenario.close()
+            context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
         }
+        Cleanup.waitUntilServiceIsGone(context)
     }
 
     /** Scenario 1: monitoring starts, the state is connected and the test tone is recognised. */
@@ -123,9 +122,14 @@ class MonitoringE2eTest {
 
         val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
         val buffersBefore = meter.totalBuffers
-        // Past the detection time and the switch to the background stream.
-        SystemClock.sleep(12_000)
+        DiagnosticLog.clear()
+        // The service has seen that the app is gone: after its delay it stops decoding the picture
+        // (F10c). That is past the detection time as well, so an outage would have been seen.
+        waitUntil("the service runs on in the background", BACKGROUND_SEEN_MS) {
+            "video decoder switched off" in DiagnosticLog.text()
+        }
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        assertFalse("no outage after the swipe: ${DiagnosticLog.text()}", "-> INTERRUPTED" in DiagnosticLog.text())
         assertTrue("audio was decoded after the swipe", meter.totalBuffers != buffersBefore)
         meter.probeHz = TEST_TONE_HZ
         waitUntil("the tone still arrives", 10_000) { meter.probeDbfs in TONE_LEVEL_DBFS }
@@ -413,6 +417,9 @@ class MonitoringE2eTest {
         const val TEST_TONE_HZ = 1000.0
 
         const val OTHER_HZ = 1500.0
+
+        /** The service waits ten seconds before it treats the app as gone; with room for a slow runner. */
+        const val BACKGROUND_SEEN_MS = 30_000L
 
         /** ffmpeg's sine source has an amplitude of 1/8, which is -18 dBFS. */
         val TONE_LEVEL_DBFS = -24.0..-12.0

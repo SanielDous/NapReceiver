@@ -17,6 +17,9 @@ import kotlin.concurrent.thread
  * were switched off ([cut]), or keeps connections open and passes nothing on, a hang without a
  * disconnect ([hang], scenario 7). Leaving a hang drops what was held: the camera has long given
  * up on those sessions.
+ *
+ * [close] ends everything, also a hang: it closes the server and every socket, which ends every
+ * thread of the relay, and waits for them, so that nothing of one test lives on into the next.
  */
 class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) : AutoCloseable {
 
@@ -25,6 +28,7 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
     // Not getLoopbackAddress(): on Android that is ::1, and the address of the app is 127.0.0.1.
     private val server = ServerSocket(0, BACKLOG, InetAddress.getByName(LOOPBACK))
     private val sockets = CopyOnWriteArraySet<Socket>()
+    private val threads = CopyOnWriteArraySet<Thread>()
 
     @Volatile
     private var mode = Mode.PASS
@@ -36,7 +40,7 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
     val port: Int = server.localPort
 
     init {
-        thread(name = "relay-accept", isDaemon = true) { accept() }
+        start("relay-accept") { accept() }
     }
 
     /** [url] of the camera, led through the relay. */
@@ -53,6 +57,22 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
         closed = true
         runCatching { server.close() }
         dropAll()
+        val deadline = System.currentTimeMillis() + CLOSE_TIMEOUT_MS
+        threads.forEach { it.join(maxOf(1, deadline - System.currentTimeMillis())) }
+        val alive = threads.filter { it.isAlive }.map { it.name }
+        check(alive.isEmpty()) { "relay threads still running after close: $alive" }
+    }
+
+    private fun start(name: String, body: () -> Unit) {
+        val started = thread(name = name, isDaemon = true, start = false) {
+            try {
+                body()
+            } finally {
+                threads -= Thread.currentThread()
+            }
+        }
+        threads += started
+        started.start()
     }
 
     private fun switchTo(next: Mode) {
@@ -72,7 +92,7 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
                 runCatching { client.close() }
                 continue
             }
-            thread(name = "relay-open", isDaemon = true) { open(client) }
+            start("relay-open") { open(client) }
         }
     }
 
@@ -96,7 +116,7 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
         pump(upstream, client)
     }
 
-    private fun pump(from: Socket, to: Socket) = thread(name = "relay-pump", isDaemon = true) {
+    private fun pump(from: Socket, to: Socket) = start("relay-pump") {
         val buffer = ByteArray(BUFFER_BYTES)
         try {
             val input = from.getInputStream()
@@ -105,7 +125,7 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
                 val read = input.read(buffer)
                 if (read < 0) break
                 // A hang holds what came in, and the connection stays open.
-                while (mode == Mode.HANG && !from.isClosed) Thread.sleep(HANG_POLL_MS)
+                while (mode == Mode.HANG && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
                 if (from.isClosed || to.isClosed) break
                 output.write(buffer, 0, read)
             }
@@ -132,5 +152,6 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
         const val BUFFER_BYTES = 16 * 1024
         const val CONNECT_TIMEOUT_MS = 5_000
         const val HANG_POLL_MS = 20L
+        const val CLOSE_TIMEOUT_MS = 10_000L
     }
 }
