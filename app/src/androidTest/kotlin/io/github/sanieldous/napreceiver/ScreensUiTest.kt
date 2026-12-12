@@ -151,6 +151,6 @@ class ScreensUiTest {
     }
 
     private fun hasMergedText(text: String) = SemanticsMatcher("has the text \"$text\"") { node ->
-        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text }
+        node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.any { it.text == text }
     }
 }
