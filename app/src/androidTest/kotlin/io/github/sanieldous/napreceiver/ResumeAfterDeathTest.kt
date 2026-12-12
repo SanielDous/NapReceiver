@@ -667,6 +667,9 @@ class ResumeAfterDeathTest {
         }
         waitForTag("home_stop")
         compose.onNodeWithTag("home_stop").performClick()
+        // Issue #93: "stop" asks first.
+        waitForTag("home_stop_confirm")
+        compose.onNodeWithTag("home_stop_confirm").performClick()
         waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
         assertEquals(Service.START_NOT_STICKY, MonitorService.startResultForTests)
         DiagnosticLog.clear()

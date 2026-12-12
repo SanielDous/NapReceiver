@@ -135,8 +135,11 @@ class OutageE2eTest {
             assertEquals(listOf(context.getString(R.string.action_acknowledge)), card.buttonNames)
             val acknowledge = card.buttons.single()
             // F11: the plain notification has the title of the card and no button beside the alarm.
-            waitUntil("the notification says alarm", UI_MS) { ongoingTitle() == context.getString(R.string.card_alarm) }
-            assertEquals(emptyList<String>(), ongoingActions())
+            // The service writes it twice, with the new state and once the sound started without
+            // the buttons: the second one counts.
+            waitUntil("the notification says alarm, without a button", UI_MS) {
+                ongoingTitle() == context.getString(R.string.card_alarm) && ongoingActions().isEmpty()
+            }
 
             // Mute and stop are not on offer, and sent anyway they do nothing.
             card.tap(MonitorService.ACTION_MUTE)

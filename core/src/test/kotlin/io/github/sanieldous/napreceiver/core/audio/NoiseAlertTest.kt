@@ -46,6 +46,22 @@ class NoiseAlertTest {
     }
 
     @Test
+    fun `sound asked for during a call is not promised as heard, and a media volume of zero comes first`() {
+        assertEquals(
+            Hearing.SOUND_ON_DURING_CALL,
+            Hearing.of(mutedByUser = false, callHolds = false, volume = 1f, inCall = true),
+        )
+        assertEquals(
+            Hearing.VOLUME_ZERO,
+            Hearing.of(mutedByUser = false, callHolds = false, volume = 1f, mediaVolumeZero = true, inCall = true),
+        )
+        assertEquals(Hearing.MUTED, Hearing.of(mutedByUser = true, callHolds = false, volume = 0f, inCall = true))
+        assertEquals(Hearing.PAUSED_FOR_CALL, Hearing.of(mutedByUser = false, callHolds = true, volume = 0f, inCall = true))
+        // After the call the sound counts as heard again.
+        assertEquals(Hearing.HEARD, Hearing.of(mutedByUser = false, callHolds = false, volume = 1f, inCall = false))
+    }
+
+    @Test
     fun `whenever the media volume is at zero, the default setting reports a noise by a vibration`() {
         // The card and the app say "vibrates on a noise" from the same check (section 8.1).
         assertTrue(

@@ -42,6 +42,10 @@ class MediaCard(private val instrumentation: Instrumentation) : AutoCloseable {
     val buttonNames: List<String>
         get() = onMainValue { controller.mediaButtonPreferences.map { it.displayName.toString() } }
 
+    /** The icons of the buttons (CommandButton.ICON_...), in the same order. */
+    val buttonIcons: List<Int>
+        get() = onMainValue { controller.mediaButtonPreferences.map { it.icon } }
+
     /** Sends the command of a button and waits until the service has handled it. */
     fun tap(action: String) {
         val result = onMain { controller.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), Bundle.EMPTY) }

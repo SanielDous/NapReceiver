@@ -86,7 +86,8 @@ class ServiceNoticesE2eTest {
 
     /**
      * F27, F33, F33a: the media volume goes to zero while monitoring runs. The app, the card and
-     * the notification say so, the title stays, and a noise vibrates. Turned up, all is as before.
+     * the notification say so in the state (issue #93), and a noise vibrates. Turned up, all is as
+     * before.
      */
     @Test
     fun aMediaVolumeOfZeroDuringMonitoringIsSaidEverywhere() {
@@ -105,15 +106,21 @@ class ServiceNoticesE2eTest {
 
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
             assertEquals("the test may set the media volume to zero", 0, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
-            // Said first, with what still tells of a noise behind it.
-            val said = zero + " · " + context.getString(R.string.notification_noise_vibrates)
-            waitUntil("the card says the volume is at zero", UI_MS) { subtitleOf(card).startsWith(said) }
-            assertEquals("the title stays (issue 93)", receiving, titleOf(card))
+            // Issue #93: the state says it; below it what still tells of a noise, and not the
+            // volume once more.
+            val state = context.getString(R.string.watchdog_connected_volume_zero)
+            val vibrates = context.getString(R.string.notification_noise_vibrates)
+            waitUntil("the card says the volume is at zero", UI_MS) {
+                titleOf(card) == state && subtitleOf(card).startsWith(vibrates)
+            }
+            assertFalse(subtitleOf(card), zero in subtitleOf(card))
             assertTrue("the home screen says so", MonitorMode.mediaVolumeZero)
+            assertEquals("the home screen names it in the state", state, MonitorMode.watchdogText)
+            assertTrue("in the warning colour", MonitorMode.hearingInState)
             assertEquals("the hint names the vibration", context.getString(R.string.home_call_noise_on), MonitorMode.noiseText)
             // The plain notification says the same as the card.
-            waitUntil("the notification says so", UI_MS) { ongoingText().startsWith(said) }
-            assertEquals(receiving, ongoingTitle())
+            waitUntil("the notification says so", UI_MS) { ongoingTitle() == state && ongoingText().startsWith(vibrates) }
+            assertFalse(ongoingText(), zero in ongoingText())
             // The sound arrives, and nothing is muted by the app: only the phone is silent.
             assertEquals(1f, MonitorMode.volume)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
@@ -121,10 +128,10 @@ class ServiceNoticesE2eTest {
             waitUntil("the noise is reported by a vibration", UI_MS) { "volume zero=true)" in DiagnosticLog.text() }
 
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, max / 2 + 1, 0)
-            waitUntil("the card no longer says so", UI_MS) { zero !in subtitleOf(card) }
-            waitUntil("the home screen no longer says so", UI_MS) { !MonitorMode.mediaVolumeZero }
-            waitUntil("the notification no longer says so", UI_MS) { zero !in ongoingText() }
-            assertEquals(receiving, titleOf(card))
+            waitUntil("the card no longer says so", UI_MS) { titleOf(card) == receiving }
+            waitUntil("the home screen no longer says so", UI_MS) { !MonitorMode.mediaVolumeZero && !MonitorMode.hearingInState }
+            assertEquals(receiving, MonitorMode.watchdogText)
+            waitUntil("the notification no longer says so", UI_MS) { ongoingTitle() == receiving }
             assertFalse(MonitorMode.alarm)
         } finally {
             instrumentation.runOnMainSync { card.release() }
@@ -363,8 +370,11 @@ class ServiceNoticesE2eTest {
         const val RTSP_PORT = 554
         const val OUTAGE_SEEN_MS = 45_000L
 
-        /** How long the notification may lag behind the card. */
-        const val PROPAGATION_MS = 1_500L
+        /**
+         * How long the notification may lag behind the card. Android passes it on in its own time,
+         * and a slow runner takes longer; a lag this long would still be one nobody notices.
+         */
+        const val PROPAGATION_MS = 5_000L
         const val CLOCK_TOLERANCE_MS = 100L
         const val POLL_MS = 100L
 

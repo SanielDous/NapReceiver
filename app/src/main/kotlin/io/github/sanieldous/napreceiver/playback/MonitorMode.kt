@@ -29,6 +29,13 @@ object MonitorMode {
     @Volatile
     var watchdogText: String = ""
 
+    /**
+     * The connection stands, but the user does not hear the monitor, and [watchdogText] says why
+     * (issue #93). The home screen shows the state in the warning colour then.
+     */
+    @Volatile
+    var hearingInState: Boolean = false
+
     /** Cause of the current outage as text, empty while the stream is healthy. */
     @Volatile
     var causeText: String = ""

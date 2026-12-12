@@ -1,7 +1,10 @@
 package io.github.sanieldous.napreceiver.core.view
 
+import io.github.sanieldous.napreceiver.core.audio.Hearing
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class StatusLineTest {
 
@@ -42,6 +45,49 @@ class StatusLineTest {
             level = "Sound ▮▯▯▯▯",
         )
         assertEquals(listOf("No data from the camera", "muted", "Battery 12 %"), parts)
+    }
+
+    @Test
+    fun `while connected, the state names every reason why the monitor is not heard`() {
+        Hearing.entries.filter { it != Hearing.HEARD }.forEach { hearing ->
+            assertTrue(StatusLine.hearingInTitle(connected = true, hearing = hearing), "$hearing")
+        }
+        assertFalse(StatusLine.hearingInTitle(connected = true, hearing = Hearing.HEARD))
+    }
+
+    @Test
+    fun `outside a working connection the state names the connection and the hearing stays below`() {
+        Hearing.entries.forEach { hearing ->
+            assertFalse(StatusLine.hearingInTitle(connected = false, hearing = hearing), "$hearing")
+        }
+    }
+
+    @Test
+    fun `a reason in the state is not said again below it, but the vibration is`() {
+        val parts = StatusLine.parts(
+            cause = "",
+            hearing = "muted",
+            vibrates = "vibrates on a noise",
+            battery = "Battery 12 %",
+            silenceHint = "quiet for 30 min",
+            level = "Sound ▮▯▯▯▯",
+            hearingInTitle = true,
+        )
+        assertEquals(listOf("vibrates on a noise", "Battery 12 %", "quiet for 30 min", "Sound ▮▯▯▯▯"), parts)
+    }
+
+    @Test
+    fun `a reason in the state without a vibration leaves the line to the rest`() {
+        val parts = StatusLine.parts(
+            cause = "",
+            hearing = "volume zero",
+            vibrates = "",
+            battery = "",
+            silenceHint = "",
+            level = "Sound ▮▯▯▯▯",
+            hearingInTitle = true,
+        )
+        assertEquals(listOf("Sound ▮▯▯▯▯"), parts)
     }
 
     @Test

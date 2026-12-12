@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -19,6 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -27,6 +32,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
@@ -103,8 +109,11 @@ fun HomeScreen(
             Text(
                 text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off),
                 style = MaterialTheme.typography.titleMedium,
-                // F41: a resume before any alarm is said calmly.
-                color = if (ui.alarm || ui.alarmSounding || (ui.state == WatchdogState.INTERRUPTED && !ui.resuming)) {
+                // F41: a resume before any alarm is said calmly. Issue #93: a connection the user
+                // does not hear is a warning as well.
+                color = if (ui.alarm || ui.alarmSounding || ui.hearingInState ||
+                    (ui.state == WatchdogState.INTERRUPTED && !ui.resuming)
+                ) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurface
@@ -225,6 +234,38 @@ private fun BottomActions(
     onOpenCamera: () -> Unit,
 ) {
     val tall = Modifier.heightIn(min = 64.dp)
+    // F12, issue #93: "stop" asks first. A thumb that wanted "mute" must not end the night.
+    var askStop by rememberSaveable { mutableStateOf(false) }
+    // Nothing to ask once monitoring has ended some other way. And an alarm that begins while the
+    // question is open must not hide behind it: its button is the one that matters then. Asked
+    // during an alarm, the question stays until it is answered.
+    LaunchedEffect(ui.running, ui.alarmSounding) {
+        if (!ui.running || ui.alarmSounding) askStop = false
+    }
+    if (askStop) {
+        AlertDialog(
+            onDismissRequest = { askStop = false },
+            title = { Text(stringResource(R.string.stop_question_title)) },
+            text = { Text(stringResource(R.string.stop_question_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        askStop = false
+                        onStop()
+                    },
+                    modifier = Modifier.testTag("home_stop_confirm"),
+                ) {
+                    Text(stringResource(R.string.action_stop))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { askStop = false }, modifier = Modifier.testTag("home_stop_keep")) {
+                    Text(stringResource(R.string.action_keep_monitoring))
+                }
+            },
+            modifier = Modifier.testTag("home_stop_question"),
+        )
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -242,20 +283,27 @@ private fun BottomActions(
                 Text(stringResource(R.string.action_acknowledge))
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Room between mute and stop, so that a thumb on its way to one does not hit the other.
+        Row(horizontalArrangement = Arrangement.spacedBy(if (ui.running) 32.dp else 12.dp)) {
             when {
                 ui.running -> {
+                    // Issue #93: the words on the button are what a tap does; TalkBack says the
+                    // state as well.
+                    val soundState = stringResource(if (muted) R.string.state_sound_off else R.string.state_sound_on)
                     OutlinedButton(
                         onClick = { controller?.volume = if (muted) 1f else 0f },
                         enabled = controller != null,
                         modifier = tall
                             .weight(1f)
+                            .semantics { stateDescription = soundState }
                             .testTag("home_mute"),
                     ) {
                         Text(stringResource(if (muted) R.string.action_unmute else R.string.action_mute))
                     }
-                    Button(
-                        onClick = onStop,
+                    // Outlined like mute: while all is well, ending the night is not the action the
+                    // screen offers first.
+                    OutlinedButton(
+                        onClick = { askStop = true },
                         modifier = tall
                             .weight(1f)
                             .testTag("home_stop"),

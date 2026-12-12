@@ -138,6 +138,9 @@ class CameraSetupUiTest {
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
 
         compose.onNodeWithTag("home_stop").performClick()
+        // Issue #93: "stop" asks first.
+        waitForTag("home_stop_confirm")
+        compose.onNodeWithTag("home_stop_confirm").performClick()
         compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
         waitForTag("home_start")
 
@@ -147,6 +150,9 @@ class CameraSetupUiTest {
         waitForTag("home_mute")
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("home_muted_hint").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("home_stop").performClick()
+        // Issue #93: "stop" asks first.
+        waitForTag("home_stop_confirm")
+        compose.onNodeWithTag("home_stop_confirm").performClick()
         compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
     }
 

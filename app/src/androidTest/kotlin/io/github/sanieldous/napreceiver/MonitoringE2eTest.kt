@@ -6,10 +6,13 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.net.TrafficStats
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
@@ -197,6 +200,69 @@ class MonitoringE2eTest {
     }
 
     /**
+     * F19: bytes the app receives are no connection to the camera unless a session with it is set
+     * up. Nothing listens at the address, every attempt is refused, and the answers of the refusals
+     * are bytes the traffic counter of the app counts; here the test adds a steady stream of its
+     * own over the loopback. The state must never say "connected". Before the fix, two refusals in
+     * a row of ticks were enough, and the look for the camera of the test above found nothing to do.
+     */
+    @Test
+    fun bytesThatAreNoStreamDoNotCountAsAConnection() {
+        LoopbackChatter().use { chatter ->
+            val rxBefore = TrafficStats.getUidRxBytes(Process.myUid())
+            start(cameraUrl.replace("10.0.2.2", "127.0.0.1"))
+            // Watched, not slept: a connection that shows up fails the test at once.
+            val deadline = SystemClock.elapsedRealtime() + NOT_CONNECTED_WATCH_MS
+            while (SystemClock.elapsedRealtime() < deadline) {
+                assertFalse("received bytes alone are no connection", MonitorMode.state == WatchdogState.CONNECTED)
+                SystemClock.sleep(50)
+            }
+            // The premise: the traffic counter of the app counts bytes over the loopback.
+            val received = TrafficStats.getUidRxBytes(Process.myUid()) - rxBefore
+            assertTrue("the counter saw the bytes: $received of ${chatter.sent}", received >= chatter.sent / 2)
+            assertTrue("monitoring still tries", MonitorMode.state != WatchdogState.OFF)
+        }
+    }
+
+    /**
+     * A start that reaches the service right behind its stop, as when "start" is tapped at the
+     * moment a failed start ends, is not lost. Android hands both to the same instance; the stop
+     * must not end the service after the start began monitoring. Afterwards monitoring runs as a
+     * started service, so it goes on once the app is closed.
+     */
+    @Test
+    fun aStartRightBehindAStopIsNotLost() {
+        start(cameraUrl)
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        repeat(STOP_START_ROUNDS) { round ->
+            DiagnosticLog.clear()
+            // Both reach Android before the service can handle the stop: the main thread is busy.
+            instrumentation.runOnMainSync {
+                context.startService(MonitorService.stopIntent(context))
+                ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
+            }
+            waitUntil("round $round: the stop and the start are handled", 10_000) {
+                val log = DiagnosticLog.text()
+                "stop monitoring after" in log && "start monitoring," in log
+            }
+            assertTrue(
+                "round $round: the start was on its way when the service stopped: ${DiagnosticLog.text()}",
+                "another start is on its way" in DiagnosticLog.text(),
+            )
+            waitUntil("round $round: connected again", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        }
+        // The app goes away; only a started service outlives it.
+        scenario.moveToState(Lifecycle.State.DESTROYED)
+        SystemClock.sleep(SERVICE_SETTLE_MS)
+        assertEquals("monitoring goes on: ${DiagnosticLog.text()}", WatchdogState.CONNECTED, MonitorMode.state)
+        @Suppress("DEPRECATION")
+        val service = context.getSystemService(ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
+            .firstOrNull { it.service.className == MonitorService::class.java.name }
+        assertTrue("the service runs in front", service?.foreground == true)
+        assertFalse(MonitorMode.alarm)
+    }
+
+    /**
      * F33, F33a: a call pauses the sound of the monitor, a noise from the camera makes the phone
      * vibrate, and after the call the sound is back by itself. The watchdog stays connected.
      */
@@ -213,12 +279,13 @@ class MonitoringE2eTest {
                 MonitorService.callForTests = true
                 waitUntil("the sound is paused", 5_000) { MonitorMode.volume == 0f }
                 assertTrue(MonitorMode.callText.isNotEmpty())
-                // Issue #82: the title says that sound arrives, the subtitle what is heard and
-                // that a noise still makes the phone vibrate.
-                val paused = context.getString(R.string.notification_call_paused) + " · " +
-                    context.getString(R.string.notification_noise_vibrates)
-                waitUntil("the card says the sound is paused", 5_000) { paused in subtitleOf(card) }
-                assertEquals(context.getString(R.string.watchdog_connected), titleOf(card))
+                // Issue #93: the state says that the call pauses the sound, the line below it that
+                // a noise still makes the phone vibrate.
+                val paused = context.getString(R.string.watchdog_connected_call_paused)
+                val vibrates = context.getString(R.string.notification_noise_vibrates)
+                waitUntil("the card says the sound is paused", 5_000) {
+                    titleOf(card) == paused && subtitleOf(card).startsWith(vibrates)
+                }
             } finally {
                 instrumentation.runOnMainSync { card.release() }
             }
@@ -247,7 +314,7 @@ class MonitoringE2eTest {
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         val card = connectLikeTheCard()
         try {
-            // Issue #82: the title says that sound arrives from the camera, whatever is heard.
+            // Heard: the title says that sound arrives.
             val receiving = context.getString(R.string.watchdog_connected)
             waitUntil("the card says that sound arrives", 5_000) { titleOf(card) == receiving }
 
@@ -267,16 +334,16 @@ class MonitoringE2eTest {
             tap(card, MonitorService.ACTION_MUTE)
             tap(card, MonitorService.ACTION_CONFIRM)
             waitUntil("the monitor is muted", 5_000) { MonitorMode.volume == 0f }
-            // Below the title stands that the monitor is muted and what still tells of a noise.
-            val muted = context.getString(R.string.notification_muted) + " · " +
-                context.getString(R.string.notification_noise_vibrates)
-            waitUntil("the card says muted", 5_000) { muted in subtitleOf(card) }
-            assertEquals(receiving, titleOf(card))
+            // Issue #93: the title says that the monitor is muted, the line below it what still
+            // tells of a noise.
+            val vibrates = context.getString(R.string.notification_noise_vibrates)
+            waitUntil("the card says muted", 5_000) {
+                titleOf(card) == context.getString(R.string.watchdog_connected_muted) && subtitleOf(card).startsWith(vibrates)
+            }
 
             // The same button now means "unmute" and asks nothing.
             tap(card, MonitorService.ACTION_MUTE)
             waitUntil("the sound is back", 5_000) { MonitorMode.volume == 1f }
-            val vibrates = context.getString(R.string.notification_noise_vibrates)
             waitUntil("the card no longer says muted", 5_000) { vibrates !in subtitleOf(card) }
             assertEquals(receiving, titleOf(card))
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
@@ -424,6 +491,11 @@ class MonitoringE2eTest {
         /** ffmpeg's sine source has an amplitude of 1/8, which is -18 dBFS. */
         val TONE_LEVEL_DBFS = -24.0..-12.0
         const val OTHER_TONE_MARGIN_DB = 12.0
+
+        /** Long enough for several attempts to connect and their refusals. */
+        const val NOT_CONNECTED_WATCH_MS = 12_000L
+        const val STOP_START_ROUNDS = 5
+        const val SERVICE_SETTLE_MS = 3_000L
 
         /** Past the end of the question on the card, also on a slow runner. */
         const val QUESTION_MARGIN_MS = 1_500L
