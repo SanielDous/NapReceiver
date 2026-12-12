@@ -495,6 +495,12 @@ class OutageE2eTest {
      * due before the first sound, waits for the connection instead of ending the attempt, and
      * follows once the camera is heard. The change and a return after an outage are just as slow
      * and are not cut either (review of PR 110, item 2).
+     *
+     * G.711 throughout: the background session is the same stream with sound alone (F10b). With
+     * AAC the relay cannot play such a camera: it drops the first twelve seconds of a stream whose
+     * PLAY answer announced the timestamp of its beginning, and Media3 then rejects the audio as a
+     * timestamp discontinuity. A real camera that is slow announces the timestamp of its first
+     * packet.
      */
     @Test
     fun aSlowFirstSoundStillConnectsAlsoWhenTheAppGoesToTheBackground() {
@@ -503,7 +509,7 @@ class OutageE2eTest {
         try {
             ContextCompat.startForegroundService(
                 context,
-                MonitorService.startIntent(context, relay().route(cameraUrl), relay().route(aacUrl)),
+                MonitorService.startIntent(context, relay().route(cameraUrl), "", audioOnlyInBackground = true),
             )
             // The first attempt goes to the main stream; then the screen is locked.
             waitUntil("the first attempt runs", UI_MS) { "connecting to main stream" in DiagnosticLog.text() }
@@ -517,9 +523,10 @@ class OutageE2eTest {
 
             // The change it waited for follows, as slow as the start: an outage, but no cut attempt
             // and no alarm. The log is not cleared: the change may already have begun.
-            waitUntil("the change of mode follows", UI_MS) { "mode change, reconnecting to background stream" in DiagnosticLog.text() }
-            waitUntil("the background stream connects", DEFAULT_GRACE_MS) {
-                MonitorMode.state == WatchdogState.CONNECTED && "audio/mp4a-latm" in DiagnosticLog.text()
+            waitUntil("the change of mode follows", UI_MS) { "mode change, reconnecting to main stream (audio only)" in DiagnosticLog.text() }
+            waitUntil("the stream with sound alone connects", DEFAULT_GRACE_MS) {
+                MonitorMode.state == WatchdogState.CONNECTED &&
+                    "mode change to the background stream:" in DiagnosticLog.text()
             }
             val switchLog = DiagnosticLog.text()
             assertFalse("the change was not cut: $switchLog", "reconnect attempt" in switchLog)
