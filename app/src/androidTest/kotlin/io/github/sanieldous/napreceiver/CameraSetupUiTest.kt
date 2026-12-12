@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver
 import android.Manifest
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
@@ -22,6 +23,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
@@ -162,11 +165,17 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("home_setup_camera").performClick()
         waitForTag("camera_main_url")
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("http://192.0.2.10/")
+        // The keyboard opens for the field just typed into and brings that field into view while
+        // it slides in. That is Android's animation, outside what the test waits for; the scroll
+        // to the field in error must not race with it.
+        waitForKeyboard()
         compose.onNodeWithTag("camera_save").performScrollTo().performClick()
 
-        // The screen scrolls back to the first field in error by itself, and the button says why.
-        compose.waitForIdle()
-        compose.onNodeWithText(context.getString(R.string.camera_problem_name)).assertIsDisplayed()
+        // The screen scrolls back to the first field in error by itself (an animation), and the
+        // button says why.
+        compose.waitUntil(UI_WAIT_MS) {
+            runCatching { compose.onNodeWithText(context.getString(R.string.camera_problem_name)).assertIsDisplayed() }.isSuccess
+        }
         compose.onNodeWithTag("camera_check_fields").assertExists()
         compose.onNodeWithText(context.getString(R.string.camera_problem_name)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.camera_problem_main_url))
@@ -486,6 +495,25 @@ class CameraSetupUiTest {
         }
     }
 
+    /**
+     * Waits until the keyboard is shown and has slid in. An emulator without a keyboard shows none;
+     * then there is nothing to wait for.
+     */
+    private fun waitForKeyboard() {
+        val deadline = SystemClock.elapsedRealtime() + KEYBOARD_WAIT_MS
+        while (SystemClock.elapsedRealtime() < deadline && !keyboardShown()) SystemClock.sleep(POLL_MS)
+        SystemClock.sleep(KEYBOARD_SETTLE_MS)
+        compose.waitForIdle()
+    }
+
+    private fun keyboardShown(): Boolean {
+        var shown = false
+        instrumentation.runOnMainSync {
+            shown = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        return shown
+    }
+
     private fun preferences() = context.getSharedPreferences(CAMERA_PREFERENCES, Context.MODE_PRIVATE)
 
     private fun clearCameras() {
@@ -495,6 +523,12 @@ class CameraSetupUiTest {
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val CAMERA_PREFERENCES = "cameras"
+        const val KEYBOARD_WAIT_MS = 3_000L
+
+        /** The keyboard slides in for a few hundred milliseconds after it is shown. */
+        const val KEYBOARD_SETTLE_MS = 1_000L
+        const val POLL_MS = 50L
+        const val UI_WAIT_MS = 5_000L
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

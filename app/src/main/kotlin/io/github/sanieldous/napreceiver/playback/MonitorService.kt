@@ -965,19 +965,9 @@ class MonitorService : MediaSessionService() {
         val before = watchdog.snapshot
         val effects = watchdog.handle(event, clock())
         val after = watchdog.snapshot
-        if (after.state != before.state || after.cause != before.cause || after.resumeAlarm != before.resumeAlarm) {
-            DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause $it" } ?: ""))
-            if (after.state == WatchdogState.CONNECTED) {
-                attempt = 0
-                relocation.reset()
-                // A change of mode that waited for the connection (applyMode), after this event.
-                handler.removeCallbacks(modeAfterConnect)
-                handler.post(modeAfterConnect)
-            }
-            publishState(after)
-        }
         // F41: an outage that goes on is kept in the marker, so that a process that dies during it
-        // does not start its clock again. Rare, so it is written right away.
+        // does not start its clock again. Rare, so it is written right away, and before the state
+        // is published: whoever sees "connected" finds the outage over in the marker as well.
         if (monitoring && (after.interruptedSinceMs != before.interruptedSinceMs || after.cause != before.cause)) {
             val since = after.outageSinceMs
             val detected = after.interruptedSinceMs
@@ -988,6 +978,17 @@ class MonitorService : MediaSessionService() {
                     null
                 },
             )
+        }
+        if (after.state != before.state || after.cause != before.cause || after.resumeAlarm != before.resumeAlarm) {
+            DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause $it" } ?: ""))
+            if (after.state == WatchdogState.CONNECTED) {
+                attempt = 0
+                relocation.reset()
+                // A change of mode that waited for the connection (applyMode), after this event.
+                handler.removeCallbacks(modeAfterConnect)
+                handler.post(modeAfterConnect)
+            }
+            publishState(after)
         }
         // F41: an alarm of the interruption that nobody acknowledged sounds again after another death.
         if (monitoring && after.resumeAlarm != before.resumeAlarm) marker.interruptionAlarm = after.resumeAlarm
