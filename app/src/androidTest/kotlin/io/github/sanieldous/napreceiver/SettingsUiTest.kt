@@ -1,21 +1,35 @@
 package io.github.sanieldous.napreceiver
 
 import android.Manifest
+import android.app.Activity
+import android.app.Instrumentation
 import android.content.Context
+import android.content.Intent
 import android.os.Build
-import android.util.Base64
 import android.os.ParcelFileDescriptor
+import android.util.Base64
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CallBehavior
+import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
+import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
@@ -23,9 +37,11 @@ import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -118,6 +134,108 @@ class SettingsUiTest {
         compose.onNodeWithTag("settings_diagnostic_log").performScrollTo().assertIsOff()
     }
 
+    /** S4: every switch and every choice is stored at once, survives a recreate, and "reset all" puts it back. */
+    @Test
+    fun everySwitchIsStoredAndSurvivesARecreate() {
+        openAdvancedSettings()
+        for (tag in SWITCHES) {
+            compose.onNodeWithTag(tag).performScrollTo().performClick()
+        }
+        compose.onNodeWithTag("settings_noise_vibration_always").performScrollTo().performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load() == SWITCHED }
+
+        compose.activityRule.scenario.recreate()
+        waitForTag("settings_vibration")
+        // The settings and their advanced part stay open, and every switch shows what is stored.
+        for (tag in SWITCHES) {
+            compose.onNodeWithTag(tag).performScrollTo().assertIsToggledAs(!defaultOf(tag))
+        }
+        compose.onNodeWithTag("settings_noise_vibration_always").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("settings_noise_vibration_inaudible").assertIsNotSelected()
+        assertEquals(SWITCHED, SettingsStore(context).load())
+
+        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        waitForTag("settings_reset_confirm")
+        compose.onNodeWithTag("settings_reset_confirm").performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
+        for (tag in SWITCHES) {
+            compose.onNodeWithTag(tag).performScrollTo().assertIsToggledAs(defaultOf(tag))
+        }
+        compose.onNodeWithTag("settings_noise_vibration_inaudible").performScrollTo().assertIsSelected()
+    }
+
+    /** S4, S5: every slider is stored within its limits, survives a recreate, and "reset all" puts it back. */
+    @Test
+    fun everySliderIsStoredAndSurvivesARecreate() {
+        openAdvancedSettings()
+        for ((tag, value) in SLIDERS) {
+            compose.onNodeWithTag(tag.name).performScrollTo()
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(value.toFloat()) }
+        }
+        compose.waitUntil(10_000) { SettingsStore(context).load() == MOVED }
+
+        compose.activityRule.scenario.recreate()
+        waitForTag("settings_grace")
+        for ((tag, value) in SLIDERS) {
+            compose.onNodeWithTag(tag.name + "_value").performScrollTo().assertTextEquals(context.getString(tag.unit, value))
+        }
+        assertEquals(MOVED, SettingsStore(context).load())
+
+        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        waitForTag("settings_reset_confirm")
+        compose.onNodeWithTag("settings_reset_confirm").performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
+        compose.onNodeWithTag("settings_grace_value").performScrollTo()
+            .assertTextEquals(context.getString(R.string.unit_seconds, AppSettings().gracePeriodSeconds))
+    }
+
+    /**
+     * N4, F4: "share" hands Android's share sheet plain text, without a file, without a grant of
+     * access and without the credentials of the camera. The intent is caught before the sheet opens.
+     */
+    @Test
+    fun sharingTheLogHandsOverPlainTextWithoutCredentials() {
+        openAdvancedSettings()
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl))
+        DiagnosticLog.protectCredentialsIn(cameraUrl)
+        DiagnosticLog.add("Test", "share check: connecting to $cameraUrl")
+        DiagnosticLog.add("Test", "share check: the camera repeats $password as $user")
+
+        val started = AtomicReference<Intent>()
+        val catcher = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult {
+                started.compareAndSet(null, Intent(intent))
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            }
+        }
+        instrumentation.addMonitor(catcher)
+        try {
+            compose.onNodeWithTag("settings_share_log").performScrollTo().performClick()
+            compose.waitUntil(10_000) { started.get() != null }
+        } finally {
+            instrumentation.removeMonitor(catcher)
+        }
+
+        val chooser = started.get()
+        assertEquals(Intent.ACTION_CHOOSER, chooser.action)
+        val send = checkNotNull(IntentCompat.getParcelableExtra(chooser, Intent.EXTRA_INTENT, Intent::class.java))
+        assertEquals(Intent.ACTION_SEND, send.action)
+        assertEquals("text/plain", send.type)
+        assertEquals(context.getString(R.string.setting_diagnostic_log_subject), send.getStringExtra(Intent.EXTRA_SUBJECT))
+        // Text, not a file: nothing to grant access to, and nothing that would carry a grant along.
+        for (intent in listOf(chooser, send)) {
+            assertEquals("no grant of access", 0, intent.flags and GRANTS)
+            assertNull(intent.clipData)
+        }
+        assertFalse(send.hasExtra(Intent.EXTRA_STREAM))
+
+        val text = checkNotNull(send.getStringExtra(Intent.EXTRA_TEXT))
+        assertTrue("the log is in it: $text", "share check: connecting to rtsp://" in text)
+        assertFalse("no password", password in text)
+        assertFalse("no user name", Regex("(?<![\\p{L}\\p{N}])${Regex.escape(user)}(?![\\p{L}\\p{N}])").containsMatchIn(text))
+        assertTrue("the share sheet counts as shown", compose.onAllNodesWithTag("settings_share_log_note").fetchSemanticsNodes().isEmpty())
+    }
+
     @Test
     fun monitoringWorksWithTheStoredSettings() {
         SettingsStore(context).save(
@@ -196,6 +314,19 @@ class SettingsUiTest {
         }
     }
 
+    private fun openAdvancedSettings() {
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_advanced")
+        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
+        waitForTag("settings_diagnostic_log")
+    }
+
+    private fun SemanticsNodeInteraction.assertIsToggledAs(on: Boolean): SemanticsNodeInteraction =
+        if (on) assertIsOn() else assertIsOff()
+
+    private fun defaultOf(tag: String): Boolean = tag in SWITCHES_ON_BY_DEFAULT
+
     private fun shell(command: String) {
         // Reading to the end waits until the command has run.
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
@@ -214,9 +345,85 @@ class SettingsUiTest {
         context.getSharedPreferences(SETTINGS_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    /** A slider of the settings, by its tag, with the unit its value is shown in. */
+    private data class Slider(val name: String, val unit: Int)
+
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val SETTINGS_PREFERENCES = "settings"
+
+        /** Every switch of the settings screen, basic and advanced. */
+        val SWITCHES = listOf(
+            "settings_vibration",
+            "settings_alarm_maximum",
+            "settings_theme_system",
+            "settings_battery_warning",
+            "settings_keep_screen_on",
+            "settings_volume_warning",
+            "settings_bluetooth_warning",
+            "settings_level_in_notification",
+            "settings_silence_on_reconnect",
+            "settings_call_quieter",
+            "settings_ramp",
+            "settings_diagnostic_log",
+            "settings_silence_hint",
+            "settings_start_after_restart",
+        )
+        val SWITCHES_ON_BY_DEFAULT = setOf(
+            "settings_vibration",
+            "settings_battery_warning",
+            "settings_keep_screen_on",
+            "settings_volume_warning",
+            "settings_bluetooth_warning",
+            "settings_level_in_notification",
+            "settings_silence_on_reconnect",
+            "settings_ramp",
+            "settings_silence_hint",
+        )
+
+        /** Every switch the other way round, and the noise vibration set to "always". */
+        val SWITCHED = AppSettings(
+            alarmVibration = false,
+            alarmVolume = AlarmVolume.ALWAYS_MAXIMUM,
+            theme = Theme.FOLLOW_SYSTEM,
+            lowBatteryPercent = null,
+            keepScreenOnWithVideo = false,
+            lowMediaVolumePercent = null,
+            warnOnBluetoothOutput = false,
+            levelInNotification = false,
+            silenceAlarmOnReconnect = false,
+            callBehavior = CallBehavior.DUCK,
+            alarmRampSeconds = null,
+            diagnosticLog = true,
+            silenceHintMinutes = null,
+            startAfterBoot = true,
+            noiseVibration = NoiseVibration.ALWAYS,
+        )
+
+        /** Every slider of the settings screen, each moved to a value within its limits but its default. */
+        val SLIDERS = linkedMapOf(
+            Slider("settings_grace", R.string.unit_seconds) to 45,
+            Slider("settings_battery_warning_percent", R.string.unit_percent) to 20,
+            Slider("settings_detection", R.string.unit_seconds) to 7,
+            Slider("settings_volume_warning_percent", R.string.unit_percent) to 40,
+            Slider("settings_ramp_seconds", R.string.unit_seconds) to 12,
+            Slider("settings_repeat", R.string.unit_minutes) to 12,
+            Slider("settings_reconnect_delay", R.string.unit_seconds) to 40,
+            Slider("settings_silence_hint_minutes", R.string.unit_minutes) to 60,
+        )
+        val MOVED = AppSettings(
+            gracePeriodSeconds = 45,
+            lowBatteryPercent = 20,
+            detectionTimeSeconds = 7,
+            lowMediaVolumePercent = 40,
+            alarmRampSeconds = 12,
+            alarmRepeatMinutes = 12,
+            maxReconnectDelaySeconds = 40,
+            silenceHintMinutes = 60,
+        )
+
+        const val GRANTS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }

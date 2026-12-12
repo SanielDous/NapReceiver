@@ -1,0 +1,313 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Section 13.3, "Ausfälle", and acceptance tests 1 and 2 of section 9: the test camera goes away
+ * and comes back, played by a [TcpRelay] between the app and the camera of `e2e/start-camera.sh`.
+ * With it, what the media card shows during an outage and an alarm (section 8.1, "Medienkarte").
+ * Detection time and grace period are the shortest the settings allow (T3).
+ */
+@RunWith(AndroidJUnit4::class)
+class OutageE2eTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val cameraUrl: String =
+        InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+    private val notifications = context.getSystemService(NotificationManager::class.java)
+    private lateinit var relay: TcpRelay
+    private lateinit var scenario: ActivityScenario<MainActivity>
+
+    @Before
+    fun setUp() {
+        val automation = instrumentation.uiAutomation
+        automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= ANDROID_17) {
+            automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
+        }
+        clearSettings()
+        SettingsStore(context).save(SHORT)
+        // O8: these tests begin on the home screen, past the guided first start.
+        SetupMarker(context).finished = true
+        val camera = Uri.parse(cameraUrl)
+        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT)
+        // The app must be on screen, otherwise Android does not let it start the service.
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        MonitorMode.notice = ""
+        DiagnosticLog.clear()
+    }
+
+    @After
+    fun tearDown() {
+        try {
+            if (MonitorMode.state != WatchdogState.OFF) {
+                context.startService(MonitorService.stopIntent(context))
+                waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+            }
+        } finally {
+            relay.close()
+            scenario.close()
+            clearSettings()
+            notifications.cancelAll()
+            MonitorMode.notice = ""
+        }
+    }
+
+    /**
+     * Scenario 5, acceptance test 1, F22 to F24: the camera goes away. The outage is seen, the
+     * alarm comes after the grace period, names the cause, sounds on the alarm channel and shows
+     * its notification. The card then offers to acknowledge and nothing else; once acknowledged it
+     * shows no button for eight seconds, so that a finger on its way does not hit mute or stop.
+     */
+    @Test
+    fun aCameraThatGoesAwayRaisesTheAlarmAndTheCardOffersOnlyToAcknowledgeIt() {
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            waitUntil("the card offers mute and stop", 10_000) { card.buttons == NORMAL }
+
+            val cutAt = SystemClock.elapsedRealtime()
+            relay.cut()
+            waitUntil("the outage is seen", DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+            assertFalse("no alarm before the grace period", MonitorMode.alarm)
+            waitUntil("the card says interrupted and why", 5_000) {
+                MonitorMode.causeText.isNotEmpty() &&
+                    card.title == context.getString(R.string.card_interrupted) &&
+                    card.subtitle.startsWith(MonitorMode.causeText)
+            }
+
+            waitUntil("the alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
+            assertTrue(
+                "the alarm waited for the grace period",
+                SystemClock.elapsedRealtime() - cutAt >= GRACE_MS - CLOCK_TOLERANCE_MS,
+            )
+            assertTrue(MonitorMode.alarmSounding)
+            // F24: the cause is named.
+            assertTrue(MonitorMode.causeText.isNotEmpty())
+            assertTrue(MonitorMode.watchdogText, MonitorMode.causeText in MonitorMode.watchdogText)
+            // T4: the notification of the alarm is visible ...
+            waitUntil("the alarm notification is shown", 5_000) {
+                notifications.activeNotifications.any { it.notification.category == Notification.CATEGORY_ALARM }
+            }
+            // ... and the sound runs on the alarm channel, wherever the phone has a sound to play.
+            if ("sound available=true" in DiagnosticLog.text()) {
+                val audio = context.getSystemService(AudioManager::class.java)
+                waitUntil("the alarm sound plays as an alarm", 10_000) {
+                    audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
+                }
+            }
+
+            waitUntil("the card says alarm", 5_000) { card.title == context.getString(R.string.card_alarm) }
+            waitUntil("the card offers one button", 5_000) { card.buttons.size == 1 }
+            assertEquals(listOf(context.getString(R.string.action_acknowledge)), card.buttonNames)
+            val acknowledge = card.buttons.single()
+
+            // Mute and stop are not on offer, and sent anyway they do nothing.
+            card.tap(MonitorService.ACTION_MUTE)
+            card.tap(MonitorService.ACTION_STOP)
+            card.tap(MonitorService.ACTION_CONFIRM)
+            assertEquals(1f, MonitorMode.volume)
+            assertEquals(WatchdogState.ALARM, MonitorMode.state)
+            assertEquals(listOf(acknowledge), card.buttons)
+
+            val acknowledgedAt = SystemClock.elapsedRealtime()
+            card.tap(acknowledge)
+            waitUntil("the alarm sound ends", 5_000) { !MonitorMode.alarmSounding }
+            waitUntil("the card shows no button", 5_000) { card.buttons.isEmpty() }
+            // A tap that lands during the lock asks nothing.
+            card.tap(MonitorService.ACTION_MUTE)
+            assertTrue(card.buttons.isEmpty())
+            assertFalse(card.subtitle, card.subtitle == context.getString(R.string.card_confirm_mute))
+
+            waitUntil("the buttons come back", CARD_LOCK_MS + SLOW_MARGIN_MS) { card.buttons == NORMAL }
+            assertTrue(
+                "the card stayed without buttons for eight seconds",
+                SystemClock.elapsedRealtime() - acknowledgedAt >= CARD_LOCK_MS - CLOCK_TOLERANCE_MS,
+            )
+            // Acknowledged is not over: the camera is still away.
+            assertEquals(WatchdogState.ALARM, MonitorMode.state)
+            assertEquals(context.getString(R.string.card_alarm), card.title)
+
+            relay.pass()
+            waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            waitUntil("the card says so", 5_000) { card.title == context.getString(R.string.watchdog_connected) }
+        }
+    }
+
+    /**
+     * Scenario 6, acceptance test 2, F25: the camera comes back while the alarm sounds. The app
+     * reconnects by itself, the sound stops, and the notice about the outage stays. The card keeps
+     * its buttons back for eight seconds after the sound, as after an acknowledgement.
+     */
+    @Test
+    fun whenTheCameraComesBackTheAlarmStopsAndTheNoticeStays() {
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            relay.cut()
+            waitUntil("the alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
+            assertTrue(MonitorMode.alarmSounding)
+
+            val backAt = SystemClock.elapsedRealtime()
+            relay.pass()
+            waitUntil("the camera is back without a tap", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            waitUntil("the alarm sound ends", 5_000) { !MonitorMode.alarmSounding }
+            assertFalse(MonitorMode.alarm)
+            // The service stops the sound first and writes the notice right after it.
+            waitUntil("the notice says how long it was", 5_000) { isBackNotice(MonitorMode.notice) }
+            waitUntil("the notification about the outage stands", 5_000) {
+                notifications.activeNotifications.any {
+                    it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ==
+                        context.getString(R.string.notice_back_title)
+                }
+            }
+            assertFalse(
+                "the alarm notification is gone",
+                notifications.activeNotifications.any { it.notification.category == Notification.CATEGORY_ALARM },
+            )
+
+            waitUntil("the card says that sound arrives", 5_000) { card.title == context.getString(R.string.watchdog_connected) }
+            waitUntil("the buttons come back", CARD_LOCK_MS + SLOW_MARGIN_MS) { card.buttons == NORMAL }
+            assertTrue(
+                "no button for eight seconds after the sound",
+                SystemClock.elapsedRealtime() - backAt >= CARD_LOCK_MS - CLOCK_TOLERANCE_MS,
+            )
+
+            val meter = checkNotNull(MonitorMode.levelMeter)
+            meter.probeHz = TEST_TONE_HZ
+            waitUntil("the test tone arrives again", 10_000) { meter.probeDbfs > TONE_HEARD_DBFS }
+        }
+    }
+
+    /**
+     * Scenarios 7 and 10: the connection stays open but nothing comes through. The watchdog sees it
+     * like a disconnect; back within the grace period, there is no alarm.
+     */
+    @Test
+    fun aHangWithoutADisconnectIsAnOutageAndAShortOneRaisesNoAlarm() {
+        SettingsStore(context).save(SHORT.copy(gracePeriodSeconds = LONG_GRACE_S))
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            relay.hang()
+            waitUntil("the hang is seen", DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+            waitUntil("the card says interrupted and why", 5_000) {
+                MonitorMode.causeText.isNotEmpty() &&
+                    card.title == context.getString(R.string.card_interrupted) &&
+                    card.subtitle.startsWith(MonitorMode.causeText)
+            }
+
+            relay.pass()
+            waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            assertFalse("no alarm: ${DiagnosticLog.text()}", "-> ALARM" in DiagnosticLog.text())
+            assertFalse(MonitorMode.alarm)
+            assertFalse(MonitorMode.alarmSounding)
+            waitUntil("the card says that sound arrives", 5_000) { card.title == context.getString(R.string.watchdog_connected) }
+            waitUntil("the card offers mute and stop", 5_000) { card.buttons == NORMAL }
+        }
+    }
+
+    /**
+     * F16, F18, F22a: a start while the camera does not answer. The card says "connecting", the
+     * app keeps trying by itself without an alarm, and connects once the camera is there.
+     */
+    @Test
+    fun aStartWhileTheCameraDoesNotAnswerConnectsOnceItDoes() {
+        SettingsStore(context).save(SHORT.copy(detectionTimeSeconds = LONG_DETECTION_S, gracePeriodSeconds = LONG_GRACE_S))
+        relay.hang()
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
+        MediaCard(instrumentation).use { card ->
+            waitUntil("the card says connecting", 10_000) {
+                MonitorMode.state == WatchdogState.CONNECTING && card.title == context.getString(R.string.watchdog_connecting)
+            }
+            waitUntil("the card offers mute and stop", 5_000) { card.buttons == NORMAL }
+
+            relay.pass()
+            waitUntil("connected without a tap", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            assertFalse(MonitorMode.alarm)
+            assertTrue("no failed start: ${MonitorMode.notice}", MonitorMode.notice.isEmpty())
+            waitUntil("the card says that sound arrives", 5_000) { card.title == context.getString(R.string.watchdog_connected) }
+            val meter = checkNotNull(MonitorMode.levelMeter)
+            meter.probeHz = TEST_TONE_HZ
+            waitUntil("the test tone arrives", 10_000) { meter.probeDbfs > TONE_HEARD_DBFS }
+        }
+    }
+
+    private fun startConnected() {
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+    }
+
+    /** "The connection was interrupted for N s", whatever the words. */
+    private fun isBackNotice(text: String): Boolean {
+        val marker = 98_765
+        val (before, after) = context.getString(R.string.notice_back_text, marker).split(marker.toString())
+        val seconds = text.removePrefix(before).removeSuffix(after)
+        return text.startsWith(before) && text.endsWith(after) && seconds.toIntOrNull() != null
+    }
+
+    private fun clearSettings() {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    /** T6: waits against the clock of the device, with a generous limit for slow runners. */
+    private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return
+            SystemClock.sleep(POLL_MS)
+        }
+        throw AssertionError(
+            "Timed out after $timeoutMs ms waiting until $what. " +
+                "State ${MonitorMode.state}, watchdog \"${MonitorMode.watchdogText}\", notice \"${MonitorMode.notice}\"",
+        )
+    }
+
+    private companion object {
+        const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        const val RTSP_PORT = 554
+        const val TEST_TONE_HZ = 1000.0
+        const val TONE_HEARD_DBFS = -30.0
+
+        /** T3: the shortest detection time and grace period the settings allow. */
+        val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5)
+        const val DETECTION_MS = 3_000L
+        const val GRACE_MS = 10_000L
+        const val LONG_GRACE_S = 60
+        const val LONG_DETECTION_S = 15
+
+        /** Section 8.1: the card has no buttons for eight seconds after the alarm sound. */
+        const val CARD_LOCK_MS = 8_000L
+        const val RECONNECT_MS = 60_000L
+        const val SLOW_MARGIN_MS = 15_000L
+        const val CLOCK_TOLERANCE_MS = 100L
+        const val POLL_MS = 100L
+        val NORMAL = listOf(MonitorService.ACTION_MUTE, MonitorService.ACTION_STOP)
+        const val ANDROID_17 = 37
+        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+    }
+}

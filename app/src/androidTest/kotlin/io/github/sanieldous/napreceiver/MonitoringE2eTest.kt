@@ -1,6 +1,9 @@
 package io.github.sanieldous.napreceiver
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
@@ -101,6 +104,36 @@ class MonitoringE2eTest {
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         assertTrue("audio was decoded during the wait", meter.totalBuffers != buffersBefore)
         assertTrue("the tone still arrives, level ${meter.probeDbfs}", meter.probeDbfs in TONE_LEVEL_DBFS)
+        assertFalse(MonitorMode.alarm)
+    }
+
+    /**
+     * Scenario 4, acceptance test 5, F12: the app is swiped away from the recent apps. Its task is
+     * removed, the process stays, and monitoring goes on: the tone still arrives.
+     */
+    @Test
+    fun swipingTheAppAwayKeepsMonitoring() {
+        start(cameraUrl)
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+
+        // What the recent apps screen does on a swipe: the task goes, and the service is told.
+        val activities = context.getSystemService(ActivityManager::class.java)
+        activities.appTasks.forEach { it.finishAndRemoveTask() }
+        waitUntil("the task is gone", 10_000) { activities.appTasks.isEmpty() }
+
+        val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
+        val buffersBefore = meter.totalBuffers
+        // Past the detection time and the switch to the background stream.
+        SystemClock.sleep(12_000)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        assertTrue("audio was decoded after the swipe", meter.totalBuffers != buffersBefore)
+        meter.probeHz = TEST_TONE_HZ
+        waitUntil("the tone still arrives", 10_000) { meter.probeDbfs in TONE_LEVEL_DBFS }
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        assertTrue(
+            "the notification of the running monitoring stays",
+            notifications.activeNotifications.any { it.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 },
+        )
         assertFalse(MonitorMode.alarm)
     }
 
