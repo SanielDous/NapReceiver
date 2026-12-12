@@ -8,13 +8,18 @@ import android.content.Intent
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Base64
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -108,6 +113,40 @@ class SettingsUiTest {
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
     }
 
+    /**
+     * O11: a switch is one element with its name, the role of a switch and its state; a slider has
+     * a name and says its value in its unit, and "−" and "+" change it by one.
+     */
+    @Test
+    fun switchesAndSlidersTellTalkBackWhatTheyAre() {
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_vibration")
+
+        compose.onNodeWithTag("settings_vibration")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assert(hasText(context.getString(R.string.setting_vibration_title)))
+            .assertIsOn()
+
+        val grace = AppSettings().gracePeriodSeconds
+        val title = context.getString(R.string.setting_grace_title)
+        compose.onNodeWithTag("settings_grace")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(title)))
+            .assert(spoken(R.plurals.spoken_seconds, grace))
+        compose.onNodeWithTag("settings_grace_more")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.setting_more, title))))
+            .performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load().gracePeriodSeconds == grace + 1 }
+        compose.onNodeWithTag("settings_grace").assert(spoken(R.plurals.spoken_seconds, grace + 1))
+        compose.onNodeWithTag("settings_grace_less").performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load().gracePeriodSeconds == grace }
+    }
+
+    private fun spoken(plural: Int, value: Int) = SemanticsMatcher.expectValue(
+        SemanticsProperties.StateDescription,
+        context.resources.getQuantityString(plural, value, value),
+    )
+
     /** Section 14.3, "Diagnose-Log": off by default, kept when changed, and the log follows it at once. */
     @Test
     fun theDetailedLogIsOffByDefaultAndFollowsTheSwitch() {
@@ -169,7 +208,7 @@ class SettingsUiTest {
     fun everySliderIsStoredAndSurvivesARecreate() {
         openAdvancedSettings()
         for ((tag, value) in SLIDERS) {
-            compose.onNodeWithTag(tag.name).performScrollTo()
+            compose.onNodeWithTag(tag).performScrollTo()
                 .performSemanticsAction(SemanticsActions.SetProgress) { it(value.toFloat()) }
         }
         compose.waitUntil(10_000) { SettingsStore(context).load() == MOVED }
@@ -177,7 +216,7 @@ class SettingsUiTest {
         compose.activityRule.scenario.recreate()
         waitForTag("settings_grace")
         for ((tag, value) in SLIDERS) {
-            compose.onNodeWithTag(tag.name + "_value").performScrollTo().assertTextEquals(context.getString(tag.unit, value))
+            compose.onNodeWithTag(tag).performScrollTo().assert(hasSliderValue(value))
         }
         assertEquals(MOVED, SettingsStore(context).load())
 
@@ -185,8 +224,7 @@ class SettingsUiTest {
         waitForTag("settings_reset_confirm")
         compose.onNodeWithTag("settings_reset_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
-        compose.onNodeWithTag("settings_grace_value").performScrollTo()
-            .assertTextEquals(context.getString(R.string.unit_seconds, AppSettings().gracePeriodSeconds))
+        compose.onNodeWithTag("settings_grace").performScrollTo().assert(hasSliderValue(AppSettings().gracePeriodSeconds))
     }
 
     /**
@@ -325,6 +363,11 @@ class SettingsUiTest {
     private fun SemanticsNodeInteraction.assertIsToggledAs(on: Boolean): SemanticsNodeInteraction =
         if (on) assertIsOn() else assertIsOff()
 
+    /** The value a slider stands at, whatever words describe it. */
+    private fun hasSliderValue(value: Int): SemanticsMatcher = SemanticsMatcher("slider at $value") {
+        it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current == value.toFloat()
+    }
+
     private fun defaultOf(tag: String): Boolean = tag in SWITCHES_ON_BY_DEFAULT
 
     private fun shell(command: String) {
@@ -344,9 +387,6 @@ class SettingsUiTest {
     private fun clearSettings() {
         context.getSharedPreferences(SETTINGS_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
     }
-
-    /** A slider of the settings, by its tag, with the unit its value is shown in. */
-    private data class Slider(val name: String, val unit: Int)
 
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
@@ -402,14 +442,14 @@ class SettingsUiTest {
 
         /** Every slider of the settings screen, each moved to a value within its limits but its default. */
         val SLIDERS = linkedMapOf(
-            Slider("settings_grace", R.string.unit_seconds) to 45,
-            Slider("settings_battery_warning_percent", R.string.unit_percent) to 20,
-            Slider("settings_detection", R.string.unit_seconds) to 7,
-            Slider("settings_volume_warning_percent", R.string.unit_percent) to 40,
-            Slider("settings_ramp_seconds", R.string.unit_seconds) to 12,
-            Slider("settings_repeat", R.string.unit_minutes) to 12,
-            Slider("settings_reconnect_delay", R.string.unit_seconds) to 40,
-            Slider("settings_silence_hint_minutes", R.string.unit_minutes) to 60,
+            "settings_grace" to 45,
+            "settings_battery_warning_percent" to 20,
+            "settings_detection" to 7,
+            "settings_volume_warning_percent" to 40,
+            "settings_ramp_seconds" to 12,
+            "settings_repeat" to 12,
+            "settings_reconnect_delay" to 40,
+            "settings_silence_hint_minutes" to 60,
         )
         val MOVED = AppSettings(
             gracePeriodSeconds = 45,

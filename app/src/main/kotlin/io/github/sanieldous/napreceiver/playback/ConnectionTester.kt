@@ -15,9 +15,12 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
+import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.camera.StreamTrack
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
+import io.github.sanieldous.napreceiver.core.camera.seenWithoutWifi
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.PortUnreachableException
@@ -39,6 +42,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 @OptIn(UnstableApi::class)
 class ConnectionTester(private val context: Context) {
 
+    private val homeNetwork = HomeNetwork(context)
+
     /** [url] carries the credentials. They never reach the result or the log. */
     suspend fun test(url: String): ConnectionTestResult = run(url, audioOnly = false)
 
@@ -56,6 +61,10 @@ class ConnectionTester(private val context: Context) {
         if (localNetworkPermissionMissing()) {
             return ConnectionTestResult.Failed(ConnectionFailure.PERMISSION_MISSING)
         }
+        // Only a hint for the answer: monitoring itself also runs over a hotspot, a VPN or a network
+        // the check does not see in time, so the test runs in any case. If nothing answers and the
+        // phone is in no Wi-Fi, that is the likely reason.
+        val noWifi = homeNetwork.find() == null
         // F4 before anything is logged; then the player logs like the one of monitoring, the RTSP
         // exchange only into the detailed log (section 14.3).
         DiagnosticLog.protectCredentialsIn(url)
@@ -115,8 +124,9 @@ class ConnectionTester(private val context: Context) {
                 ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
             }
             val kind = if (audioOnly) "audio only test" else "connection test"
-            DiagnosticLog.add(LOG_TAG, "$kind: ${describe(result)}")
-            result
+            val named = result.seenWithoutWifi(noWifi)
+            DiagnosticLog.add(LOG_TAG, "$kind: ${describe(named)}")
+            named
         } finally {
             player.release()
         }
@@ -145,8 +155,13 @@ class ConnectionTester(private val context: Context) {
     private fun failure(error: PlaybackException): ConnectionTestResult.Failed {
         var current: Throwable? = error
         while (current != null) {
-            if (current.message?.contains(" 401") == true) {
-                return ConnectionTestResult.Failed(ConnectionFailure.AUTHENTICATION_FAILED, error.errorCodeName)
+            val message = current.message.orEmpty()
+            // The camera answered and refused: "DESCRIBE 401" for the sign-in, "DESCRIBE 404" for
+            // a path it does not know. Other refusals say nothing certain and stay unreadable.
+            val answer = RtspAnswers.statusIn(message)?.let(RtspAnswers::failureFor)
+                ?: ConnectionFailure.AUTHENTICATION_FAILED.takeIf { " 401" in message }
+            if (answer != null) {
+                return ConnectionTestResult.Failed(answer, "${error.errorCodeName}: ${DiagnosticLog.redact(message).take(MAX_DETAIL)}")
             }
             current = current.cause
         }
