@@ -11,13 +11,13 @@
     <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/"/>
   </url>
   <url>
-    <loc>https://sanieldous.github.io/NapReceiver/build-your-own.html</loc>
-    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own.html"/>
-    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/selbst-zusammenstellen.html"/>
+    <loc>https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html"/>
   </url>
   <url>
-    <loc>https://sanieldous.github.io/NapReceiver/de/selbst-zusammenstellen.html</loc>
-    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own.html"/>
-    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/selbst-zusammenstellen.html"/>
+    <loc>https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html"/>
   </url>
 </urlset>
