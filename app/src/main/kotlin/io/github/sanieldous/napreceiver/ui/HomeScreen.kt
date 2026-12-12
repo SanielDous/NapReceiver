@@ -1,7 +1,10 @@
 package io.github.sanieldous.napreceiver.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,15 +27,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
@@ -85,73 +93,45 @@ fun HomeScreen(
             modifier = Modifier
                 .padding(padding)
                 .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                // O11: TalkBack reads the state first (below), wherever it stands on the screen.
+                .semantics { isTraversalGroup = true },
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = camera?.settings?.name ?: stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.testTag("home_title"),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // The ways to the other screens wrap with a large font on a narrow phone. While an alarm
+            // sounds, the settings and the debug screen cannot be opened: they have no button to
+            // acknowledge it (issue #93). The camera screen has one.
+            FlowRow {
                 TextButton(onClick = onOpenCamera, modifier = Modifier.testTag("home_camera")) {
                     Text(stringResource(R.string.action_camera))
                 }
-                TextButton(onClick = onOpenSettings, modifier = Modifier.testTag("home_settings")) {
+                TextButton(onClick = onOpenSettings, enabled = !ui.alarmSounding, modifier = Modifier.testTag("home_settings")) {
                     Text(stringResource(R.string.action_settings))
                 }
-                TextButton(onClick = onOpenDebug, modifier = Modifier.testTag("home_debug")) {
+                TextButton(onClick = onOpenDebug, enabled = !ui.alarmSounding, modifier = Modifier.testTag("home_debug")) {
                     Text(stringResource(R.string.action_debug))
                 }
             }
 
-            // State and warnings stand above the picture, so that they stay visible in landscape.
-            Text(
-                text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off),
-                style = MaterialTheme.typography.titleMedium,
-                // F41: a resume before any alarm is said calmly, F22a: so is a start that has not
-                // connected yet. Issue #93: a connection the user does not hear is a warning as well.
-                color = if (ui.alarm || ui.alarmSounding || ui.hearingInState ||
-                    (ui.state == WatchdogState.INTERRUPTED && !ui.resuming && !ui.starting)
-                ) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurface
+            // Issue #93, decision of 12.12.2026: the state is the one thing this screen is for. It is
+            // the largest line, the name of the camera stands small above it, and the reasons for
+            // not hearing the camera follow below. TalkBack reads the state first, then the name.
+            // All of it stands above the picture, so that it stays visible in landscape.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.semantics {
+                    isTraversalGroup = true
+                    traversalIndex = -1f
                 },
-                // O11: TalkBack says when the state changes, also when nobody looks.
-                modifier = Modifier
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .testTag("home_state"),
-            )
-
-            // The same order as the media card (Hearing): the service sets volumeZero only when
-            // neither the user's mute nor a call explains the silence, for example once the user
-            // asked for the sound during a call.
-            if (ui.running && ui.volumeZero) {
-                // F11, F33: the media volume of the phone at zero is silence as well, and the app
-                // can help with it: the same way out as in the checks before a start (F27).
+            ) {
                 Text(
-                    (stringResource(R.string.home_volume_zero_hint) + " " + ui.noiseHint).trim(),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag("home_volume_zero_hint"),
+                    text = camera?.settings?.name ?: stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("home_title"),
                 )
-                OutlinedButton(
-                    onClick = onRaiseVolume,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("home_raise_volume"),
-                ) {
-                    Text(stringResource(R.string.action_raise_volume))
-                }
-            } else if (ui.running && ui.callHint.isNotEmpty()) {
-                // F33: silence because of a call is said as such; it ends by itself.
-                Text(ui.callHint, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("home_call_hint"))
-            } else if (ui.running && muted) {
-                Text(
-                    (stringResource(R.string.home_muted_hint) + " " + ui.noiseHint).trim(),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag("home_muted_hint"),
-                )
+                StateLine(ui)
+                HearingHints(ui, muted, onRaiseVolume)
             }
 
             // F30: only while sound really arrives. The last level of a dead stream would lie.
@@ -189,7 +169,8 @@ fun HomeScreen(
             if (ui.notice.isNotEmpty()) {
                 Text(
                     text = ui.notice,
-                    color = MaterialTheme.colorScheme.error,
+                    // F22a: a failed start is a warning; "connection back" and the like inform.
+                    color = if (ui.noticeStartFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.testTag("home_notice"),
                 )
@@ -205,11 +186,164 @@ fun HomeScreen(
     }
 }
 
-/** F30: shows at a glance that sound arrives. */
+/** How the state line of the home screen looks. */
+enum class StateTone {
+    /** Monitoring is off: set apart from every state of a running monitor (issue #93). */
+    OFF,
+
+    /** Monitoring runs, and nothing is wrong that the user has to know about. */
+    CALM,
+
+    /** An alarm, an outage, or a connection the user does not hear (issue #93). */
+    WARNING,
+}
+
+/**
+ * Issue #93: the tone of the state line. Only for tests, which check that "off" looks different
+ * from a running monitor; TalkBack reads the words, which differ anyway. It stands on a node of its
+ * own around the line, not on the line that TalkBack announces.
+ */
+val HomeStateTone = SemanticsPropertyKey<StateTone>("HomeStateTone")
+var SemanticsPropertyReceiver.homeStateTone by HomeStateTone
+
+/**
+ * F41: a resume before any alarm is said calmly. F22a: so is a start that has not connected yet,
+ * "connecting" until its grace period ends, and a change of mode (F22c) is no warning either.
+ * Issue #93: a connection the user does not hear is a warning as well. An alarm that sounds after
+ * monitoring has ended (F41) is a warning, not "off", and so is "off" after monitoring ended by
+ * itself (F42) or a start failed (F22a), until that is dismissed: the hint that says so may be out
+ * of view. A notice that only informs (connection back, new address) leaves "off" as it is.
+ */
+internal fun stateTone(ui: MonitorUi): StateTone = when {
+    ui.alarm || ui.alarmSounding -> StateTone.WARNING
+    !ui.running && (ui.endedUnexpectedly || (ui.noticeStartFailed && ui.notice.isNotEmpty())) -> StateTone.WARNING
+    !ui.running -> StateTone.OFF
+    ui.hearingInState || (ui.state == WatchdogState.INTERRUPTED && !ui.resuming && !ui.starting) -> StateTone.WARNING
+    else -> StateTone.CALM
+}
+
+/** The state of the monitor: the largest line of the home screen, and a heading for TalkBack. */
+@Composable
+private fun StateLine(ui: MonitorUi) {
+    val tone = stateTone(ui)
+    // The tone for the tests stands on a node of its own, so that the line TalkBack announces
+    // carries only what TalkBack reads.
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                traversalIndex = -1f
+                homeStateTone = tone
+            }
+            .testTag("home_state_tone"),
+    ) {
+        StateText(ui, tone)
+    }
+}
+
+@Composable
+private fun StateText(ui: MonitorUi, tone: StateTone) {
+    val off = tone == StateTone.OFF
+    // F22a: "Connecting…" during the grace period of a start names the cause of its failed attempt
+    // on a second line. The state stays the largest line; the cause follows smaller, like a reason.
+    val text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off)
+    val state = text.substringBefore('\n')
+    val detail = text.substringAfter('\n', "")
+    val color = when (tone) {
+        StateTone.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
+        StateTone.CALM -> MaterialTheme.colorScheme.onSurface
+        StateTone.WARNING -> MaterialTheme.colorScheme.error
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        StateHeadline(state, color, off)
+        if (detail.isNotEmpty()) {
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodyLarge,
+                color = color,
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("home_state_detail"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StateHeadline(text: String, color: Color, off: Boolean) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.headlineSmall,
+        color = color,
+        modifier = Modifier
+            .fillMaxWidth()
+            // "Off" stands on a surface of its own, so that it never looks like a running monitor.
+            .then(
+                if (off) {
+                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = if (off) 12.dp else 0.dp, vertical = if (off) 8.dp else 0.dp)
+            // O11: TalkBack says when the state changes, also when nobody looks; it reads the
+            // state first, before the name of the camera above it.
+            .semantics {
+                heading()
+                liveRegion = LiveRegionMode.Polite
+                traversalIndex = -1f
+            }
+            .testTag("home_state"),
+    )
+}
+
+/**
+ * Why the user does not hear the camera, right below the state. The same order as the media card
+ * (Hearing): the service sets volumeZero only when neither the user's mute nor a call explains the
+ * silence, for example once the user asked for the sound during a call.
+ */
+@Composable
+private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Unit) {
+    if (ui.running && ui.volumeZero) {
+        // F11, F33: the media volume of the phone at zero is silence as well, and the app can help
+        // with it: the same way out as in the checks before a start (F27).
+        Text(
+            (stringResource(R.string.home_volume_zero_hint) + " " + ui.noiseHint).trim(),
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("home_volume_zero_hint"),
+        )
+        OutlinedButton(
+            onClick = onRaiseVolume,
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("home_raise_volume"),
+        ) {
+            Text(stringResource(R.string.action_raise_volume))
+        }
+    } else if (ui.running && ui.callHint.isNotEmpty()) {
+        // F33: silence because of a call is said as such; it ends by itself.
+        Text(ui.callHint, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("home_call_hint"))
+    } else if (ui.running && muted) {
+        Text(
+            (stringResource(R.string.home_muted_hint) + " " + ui.noiseHint).trim(),
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("home_muted_hint"),
+        )
+    }
+}
+
+/**
+ * F30: shows at a glance that sound arrives. Issue #93: in words a parent understands at night,
+ * without a number in dBFS; the debug screen keeps the number.
+ */
 @Composable
 private fun SoundLevel(levelDbfs: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.audio_level, levelDbfs), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            stringResource(R.string.home_sound_from_camera),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag("home_level_label"),
+        )
         val description = stringResource(R.string.sound_level_bar)
         LinearProgressIndicator(
             progress = { ((levelDbfs - QUIET_DBFS) / -QUIET_DBFS.toFloat()).coerceIn(0f, 1f) },
@@ -323,8 +457,11 @@ private fun BottomActions(
                     Text(stringResource(R.string.action_setup_camera))
                 }
 
+                // F41: while the alarm that says monitoring ended sounds, it is acknowledged first.
+                // A start would end it unacknowledged, or do nothing at all behind a check.
                 else -> Button(
                     onClick = { onStart(camera) },
+                    enabled = !ui.alarmSounding,
                     modifier = tall
                         .weight(1f)
                         .testTag("home_start"),

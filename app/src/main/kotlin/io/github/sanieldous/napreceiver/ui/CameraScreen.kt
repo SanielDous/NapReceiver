@@ -95,6 +95,9 @@ fun CameraScreen(
     onBack: () -> Unit,
     alarmSounding: Boolean = false,
     onAcknowledge: () -> Unit = { },
+    // Issue #93: a start of monitoring waits until the screen is left (a tap on the reminder after
+    // a restart of the phone). The screen is left the usual way, with the question about edits.
+    startWaiting: Boolean = false,
 ) {
     // One id for the whole visit, so that saving twice cannot create two cameras.
     val id = rememberSaveable { camera?.id ?: newId() }
@@ -201,9 +204,15 @@ fun CameraScreen(
     // way back of the app leaves it to the screen (AppScreen).
     BackHandler { leave() }
 
+    // Once per start that waits: "keep editing" keeps the screen, and the start follows whenever
+    // the screen is left later, by saving or by leaving it.
+    LaunchedEffect(startWaiting) {
+        if (startWaiting) leave()
+    }
+
     val defaultName = stringResource(R.string.default_camera_name)
 
-    if (searching) {
+    if (searching && !alarmSounding) {
         CameraSearchDialog(
             search = onSearch,
             onPick = { found ->
@@ -235,7 +244,7 @@ fun CameraScreen(
         )
     }
 
-    if (pickingStreams) {
+    if (pickingStreams && !alarmSounding) {
         val host = PickedAddress.hostOf(mainUrl).orEmpty()
         StreamPickDialog(
             load = { onFindStreams(host, PickedAddress.portOf(mainUrl), picked?.takeIf { it.host == host }?.onvifAddresses.orEmpty(), user.trim(), password) },
@@ -260,6 +269,18 @@ fun CameraScreen(
     val focusManager = LocalFocusManager.current
     LaunchedEffect(alarmSounding) {
         if (alarmSounding) focusManager.clearFocus()
+    }
+    // Issue #93: while an alarm sounds, nothing stands in front of the button to acknowledge it.
+    // The questions about leaving and deleting, the search and the list of streams close, and none
+    // of them opens again until the alarm is acknowledged. Nothing is lost by that; the edits stay,
+    // and the question comes again on the next way out.
+    LaunchedEffect(alarmSounding, confirmDiscard, confirmDelete, searching, pickingStreams) {
+        if (alarmSounding) {
+            confirmDiscard = false
+            confirmDelete = false
+            searching = false
+            pickingStreams = false
+        }
     }
 
     val canSearch = !monitoring && !testing && !audioOnlyTesting && !busy
@@ -585,7 +606,7 @@ fun CameraScreen(
         }
     }
 
-    if (confirmDelete && camera != null) {
+    if (confirmDelete && camera != null && !alarmSounding) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(stringResource(R.string.camera_delete_title)) },
@@ -607,7 +628,7 @@ fun CameraScreen(
         )
     }
 
-    if (confirmDiscard) {
+    if (confirmDiscard && !alarmSounding) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
             modifier = Modifier.testTag("camera_discard"),
@@ -615,10 +636,19 @@ fun CameraScreen(
             // While monitoring runs nothing can be saved; the question says so instead of
             // offering to keep editing towards a save that cannot come.
             text = {
-                Text(
-                    stringResource(if (monitoring) R.string.camera_discard_text_monitoring else R.string.camera_discard_text),
-                    modifier = Modifier.testTag("camera_discard_text"),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(if (monitoring) R.string.camera_discard_text_monitoring else R.string.camera_discard_text),
+                        modifier = Modifier.testTag("camera_discard_text"),
+                    )
+                    // Only without monitoring: a start is waiting only while nothing runs.
+                    if (startWaiting && !monitoring) {
+                        Text(
+                            stringResource(R.string.camera_discard_text_restart),
+                            modifier = Modifier.testTag("camera_discard_restart"),
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(

@@ -79,6 +79,8 @@ public data class AppSettings(
     val levelInNotification: Boolean = true,
     val startAfterBoot: Boolean = false,
     val diagnosticLog: Boolean = false,
+    /** F27, issue #93: warn before a start when the alarm volume is below half. At zero it always warns. */
+    val warnOnLowAlarmVolume: Boolean = true,
 ) {
     /** Forces every number back into its limits, e.g. after importing a settings file (S7). */
     public fun coerced(): AppSettings = copy(

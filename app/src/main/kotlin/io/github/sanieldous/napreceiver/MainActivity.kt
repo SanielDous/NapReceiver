@@ -159,7 +159,8 @@ class MainActivity : ComponentActivity() {
         when (problem) {
             StartProblem.LOCAL_NETWORK_DENIED -> askFor(PERMISSION_LOCAL_NETWORK)
             StartProblem.NOTIFICATIONS_DENIED -> askFor(Manifest.permission.POST_NOTIFICATIONS)
-            StartProblem.ALARM_VOLUME_OFF -> deviceChecks.raiseAlarmVolume()
+            // Low or at zero, the same way out: to the level that wakes, above the limit of the warning.
+            StartProblem.ALARM_VOLUME_OFF, StartProblem.ALARM_VOLUME_LOW -> deviceChecks.raiseAlarmVolume()
             // To the limit of the warning; the home screen offers this also with the warning
             // switched off, when the media volume is at zero during monitoring.
             StartProblem.MEDIA_VOLUME_LOW -> deviceChecks.raiseMediaVolumeTo(
@@ -173,7 +174,7 @@ class MainActivity : ComponentActivity() {
             StartProblem.FULL_SCREEN_DENIED -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", packageName, null)))
             }
-            StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW -> Unit
+            StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW, StartProblem.ALARM_VOLUME_FIXED -> Unit
         }
     }
 
