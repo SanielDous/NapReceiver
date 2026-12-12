@@ -283,7 +283,8 @@ class OutageE2eTest {
         }
         throw AssertionError(
             "Timed out after $timeoutMs ms waiting until $what. " +
-                "State ${MonitorMode.state}, watchdog \"${MonitorMode.watchdogText}\", notice \"${MonitorMode.notice}\"",
+                "State ${MonitorMode.state}, watchdog \"${MonitorMode.watchdogText}\", notice \"${MonitorMode.notice}\"\n" +
+                DiagnosticLog.text().lines().takeLast(LOG_LINES).joinToString("\n"),
         )
     }
 
@@ -306,6 +307,7 @@ class OutageE2eTest {
         const val SLOW_MARGIN_MS = 15_000L
         const val CLOCK_TOLERANCE_MS = 100L
         const val POLL_MS = 100L
+        const val LOG_LINES = 40
         val NORMAL = listOf(MonitorService.ACTION_MUTE, MonitorService.ACTION_STOP)
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"

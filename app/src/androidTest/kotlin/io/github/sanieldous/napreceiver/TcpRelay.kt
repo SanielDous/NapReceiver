@@ -22,7 +22,8 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
 
     private enum class Mode { PASS, CUT, HANG }
 
-    private val server = ServerSocket(0, BACKLOG, InetAddress.getLoopbackAddress())
+    // Not getLoopbackAddress(): on Android that is ::1, and the address of the app is 127.0.0.1.
+    private val server = ServerSocket(0, BACKLOG, InetAddress.getByName(LOOPBACK))
     private val sockets = CopyOnWriteArraySet<Socket>()
 
     @Volatile
@@ -39,7 +40,7 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
     }
 
     /** [url] of the camera, led through the relay. */
-    fun route(url: String): String = url.replaceFirst("@$upstreamHost:$upstreamPort/", "@127.0.0.1:$port/")
+    fun route(url: String): String = url.replaceFirst("@$upstreamHost:$upstreamPort/", "@$LOOPBACK:$port/")
         .also { check(it != url) { "the address of the test camera is not understood" } }
 
     fun pass() = switchTo(Mode.PASS)
@@ -126,6 +127,7 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
     }
 
     private companion object {
+        const val LOOPBACK = "127.0.0.1"
         const val BACKLOG = 50
         const val BUFFER_BYTES = 16 * 1024
         const val CONNECT_TIMEOUT_MS = 5_000

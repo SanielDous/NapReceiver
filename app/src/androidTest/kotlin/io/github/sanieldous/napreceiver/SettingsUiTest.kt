@@ -151,7 +151,7 @@ class SettingsUiTest {
             compose.onNodeWithTag(tag).performScrollTo().assertIsToggledAs(!defaultOf(tag))
         }
         compose.onNodeWithTag("settings_noise_vibration_always").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("settings_noise_vibration_inaudible").assertIsNotSelected()
+        compose.onNodeWithTag("settings_noise_vibration_when_inaudible").assertIsNotSelected()
         assertEquals(SWITCHED, SettingsStore(context).load())
 
         compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
@@ -161,7 +161,7 @@ class SettingsUiTest {
         for (tag in SWITCHES) {
             compose.onNodeWithTag(tag).performScrollTo().assertIsToggledAs(defaultOf(tag))
         }
-        compose.onNodeWithTag("settings_noise_vibration_inaudible").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("settings_noise_vibration_when_inaudible").performScrollTo().assertIsSelected()
     }
 
     /** S4, S5: every slider is stored within its limits, survives a recreate, and "reset all" puts it back. */
