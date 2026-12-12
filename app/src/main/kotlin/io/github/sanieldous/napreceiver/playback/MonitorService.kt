@@ -26,7 +26,6 @@ import androidx.annotation.VisibleForTesting
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -1848,15 +1847,11 @@ class MonitorService : MediaSessionService() {
         val first = activeUrl.isEmpty()
         activeUrl = target
         activeAudioOnly = audioOnly
+        // The card shows the state from the session player (SessionPlayer). The item has no
+        // metadata of its own: the player would report it, and the session would put it on the
+        // card in place of the state until the state changed.
         currentItem = MediaItem.Builder()
             .setUri(target)
-            .setMediaMetadata(
-                // The card shows the state from the session player (SessionPlayer); the item itself
-                // claims nothing about it.
-                MediaMetadata.Builder()
-                    .setTitle(getString(R.string.app_name))
-                    .build(),
-            )
             .build()
         val stream = (if (target == mainUrl) "main" else "background") + if (audioOnly) " stream (audio only)" else " stream"
         DiagnosticLog.add(LOG_TAG, (if (first) "connecting to " else "mode change, reconnecting to ") + stream)
