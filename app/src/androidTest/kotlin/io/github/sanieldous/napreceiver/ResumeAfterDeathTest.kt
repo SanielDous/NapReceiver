@@ -201,6 +201,31 @@ class ResumeAfterDeathTest {
         assertFalse(MonitorMode.alarmSounding)
     }
 
+    /** F11, F41: "stop" of the plain notification handed over again after the death stops nothing; the run resumes. */
+    @Test
+    fun aRedeliveredStopOfTheNotificationResumes() = redeliveredButtonResumes(MonitorService.ACTION_ASK_STOP)
+
+    /** F11, F41: "confirm" of the plain notification handed over again after the death stops nothing; the run resumes. */
+    @Test
+    fun aRedeliveredConfirmOfTheNotificationResumes() = redeliveredButtonResumes(MonitorService.ACTION_CONFIRM)
+
+    private fun redeliveredButtonResumes(action: String) {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        marker.startRun(id, SystemClock.elapsedRealtime() - 2_000)
+
+        MonitorService.startResultForTests = null
+        context.startService(Intent(context, MonitorService::class.java).setAction(action))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertTrue(DiagnosticLog.text(), "started again by Android after the process ended" in DiagnosticLog.text())
+        assertEquals(Service.START_STICKY, MonitorService.startResultForTests)
+        assertFalse(MonitorMode.alarmSounding)
+        // Nothing was asked or confirmed: monitoring goes on.
+        settle(MonitorService.CARD_QUESTION_MS + 1_000)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+    }
+
     /** Crashes in a row soon after each start: monitoring stays off, the real alarm says so until acknowledged. */
     @Test
     fun repeatedCrashesStopResumingAndAlarm() {

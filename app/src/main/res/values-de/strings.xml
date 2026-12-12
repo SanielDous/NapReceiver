@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="channel_monitoring">Überwachung</string>
-    <string name="notification_monitoring_title">Überwachung läuft</string>
 
     <string name="action_start">Überwachung starten</string>
     <string name="action_stop">Beenden</string>
@@ -28,6 +27,7 @@
     <string name="field_background_url">Stream-Adresse für den Hintergrund (optional)</string>
     <string name="skip_video_decode_switch">Video im Hintergrund nicht dekodieren (Normalfall; aus nur zum Vergleich)</string>
     <string name="silence_hint">Seit %1$d min ist es bei der Kamera still. Ist ihr Mikrofon an?</string>
+    <string name="silence_hint_short">seit %1$d min still</string>
     <string name="short_silence_hint_switch">Hinweis bei Stille schon nach 2 Minuten (Test, gilt ab dem nächsten Start)</string>
     <string name="verbose_log_switch">Ausführliches Log (RTSP-Nachrichten, jede Ratenmessung)</string>
     <string name="audio_level">Tonpegel: %1$d dBFS</string>
@@ -48,8 +48,9 @@
     <string name="alarm_title">Keine Verbindung zur Kamera</string>
     <string name="action_acknowledge">Alarm bestätigen</string>
     <string name="notice_back_title">Verbindung ist wieder da</string>
-    <string name="notice_back_text">Die Verbindung war %1$d s unterbrochen.</string>
-    <string name="notice_start_failed_title">Überwachung nicht gestartet</string>
+    <string name="notice_back_text">Die Verbindung war %1$s unterbrochen.</string>
+    <string name="notice_start_failed_title">Die Überwachung läuft nicht</string>
+    <string name="notice_start_failed_text">%1$s. Die Überwachung wurde nicht gestartet. Tippe, um die App zu öffnen.</string>
     <string name="alarm_since">Seit %1$s</string>
     <string name="alarm_hint">Die App versucht weiter, die Verbindung herzustellen. Bleibt sie weg, kommt der Alarm nach %1$d min wieder.</string>
     <string name="action_open_app">App öffnen</string>
@@ -73,6 +74,7 @@
     <string name="home_call_noise_on">Bei einem Geräusch von der Kamera vibriert das Handy.</string>
     <string name="home_call_noise_off">Ein Geräusch von der Kamera wird dir jetzt nicht gemeldet.</string>
     <string name="home_muted_hint">Der Ton ist auf diesem Handy stummgeschaltet. Der Alarm bei Verbindungsverlust bleibt an.</string>
+    <string name="home_volume_zero_hint">Die Medienlautstärke des Handys ist null. Du hörst die Kamera nicht.</string>
     <string name="home_disclaimer">NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.</string>
     <string name="camera_title_new">Kamera einrichten</string>
     <string name="camera_title_edit">Kamera</string>
@@ -194,6 +196,7 @@
     <string name="camera_audio_only_address_changed">Die Adresse wurde geändert, deshalb ist das wieder aus. Schalte es ein, um die neue Adresse zu testen.</string>
     <string name="notification_level">Ton %1$s</string>
     <string name="notification_muted">stumm</string>
+    <string name="notification_volume_zero">Lautstärke null</string>
     <string name="setting_keep_screen_on_title">Bildschirm anlassen</string>
     <string name="setting_keep_screen_on_text">Solange die Überwachung läuft und das Bild zu sehen ist. Aus: Der Bildschirm geht wie gewohnt aus, die Überwachung läuft weiter. Gilt sofort.</string>
     <string name="setting_level_notification_title">Tonpegel in der Benachrichtigung</string>
@@ -201,6 +204,7 @@
     <string name="action_confirm">Bestätigen</string>
     <string name="card_confirm_mute">Stumm schalten? Zum Bestätigen den Haken antippen</string>
     <string name="card_confirm_stop">Überwachung beenden? Zum Bestätigen den Haken antippen</string>
+    <string name="notification_confirm_stop">Überwachung beenden? Tippe auf „Bestätigen“.</string>
     <string name="action_reset_zoom">Ganzes Bild</string>
     <string name="action_start_anyway">Trotzdem starten</string>
     <string name="action_allow">Erlauben</string>
@@ -215,6 +219,8 @@
     <string name="start_problem_alarm_volume_text">Geht die Verbindung zur Kamera verloren, vibriert das Handy nur. Das weckt dich vielleicht nicht.</string>
     <string name="start_problem_notifications_title">Benachrichtigungen sind aus</string>
     <string name="start_problem_notifications_text">Die App kann weder ihren Zustand noch den Alarmbildschirm zeigen. Der Alarmton ertönt trotzdem.</string>
+    <string name="start_problem_full_screen_title">Der Alarmbildschirm darf sich nicht öffnen</string>
+    <string name="start_problem_full_screen_text">Android erlaubt dieser App keine Vollbild-Benachrichtigungen. Der Alarm ertönt trotzdem, auf dem Sperrbildschirm erscheint aber nur eine Benachrichtigung.</string>
     <string name="start_problem_optimized_title">Android darf die App schlafen legen</string>
     <string name="start_problem_optimized_text">Die Akkuoptimierung ist für diese App an. Android könnte die Überwachung in der Nacht beenden, ohne dass ein Alarm kommt. Suche in der Liste diese App (falls nötig unter „Alle Apps“) und schalte die Optimierung für sie aus.</string>
     <string name="start_problem_volume_title">Die Medienlautstärke ist niedrig</string>

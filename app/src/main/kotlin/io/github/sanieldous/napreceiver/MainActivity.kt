@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
@@ -24,6 +25,7 @@ import io.github.sanieldous.napreceiver.core.gate.MonitoringGate
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
@@ -158,11 +160,19 @@ class MainActivity : ComponentActivity() {
             StartProblem.LOCAL_NETWORK_DENIED -> askFor(PERMISSION_LOCAL_NETWORK)
             StartProblem.NOTIFICATIONS_DENIED -> askFor(Manifest.permission.POST_NOTIFICATIONS)
             StartProblem.ALARM_VOLUME_OFF -> deviceChecks.raiseAlarmVolume()
-            StartProblem.MEDIA_VOLUME_LOW ->
-                SettingsStore(this).load().lowMediaVolumePercent?.let(deviceChecks::raiseMediaVolumeTo)
+            // To the limit of the warning; the home screen offers this also with the warning
+            // switched off, when the media volume is at zero during monitoring.
+            StartProblem.MEDIA_VOLUME_LOW -> deviceChecks.raiseMediaVolumeTo(
+                SettingsStore(this).load().lowMediaVolumePercent
+                    ?: SettingsSpec.lowMediaVolumePercent.run { default ?: max },
+            )
             // G4: the list of Android, without the permission that asks directly.
             StartProblem.BATTERY_OPTIMIZED ->
                 open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            // G3: the switch of this app in Android's list of full-screen notifications.
+            StartProblem.FULL_SCREEN_DENIED -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", packageName, null)))
+            }
             StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW -> Unit
         }
     }

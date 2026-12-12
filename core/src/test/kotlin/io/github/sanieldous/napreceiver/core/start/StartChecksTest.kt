@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.core.start
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class StartChecksTest {
@@ -35,6 +36,32 @@ class StartChecksTest {
     fun `an alarm volume of zero warns`() {
         assertEquals(listOf(StartProblem.ALARM_VOLUME_OFF), StartChecks.problems(fine.copy(alarmVolumePercent = 0), settings))
         assertEquals(emptyList(), StartChecks.problems(fine.copy(alarmVolumePercent = 1), settings))
+    }
+
+    @Test
+    fun `a missing permission for full-screen notifications warns and can be fixed`() {
+        val problems = StartChecks.problems(fine.copy(fullScreenAllowed = false), settings)
+        assertEquals(listOf(StartProblem.FULL_SCREEN_DENIED), problems)
+        assertFalse(problems.single().blocking)
+        assertTrue(problems.single().fixable)
+        assertTrue(StartChecks.fullScreenMissing(fine.copy(fullScreenAllowed = false)))
+        assertFalse(StartChecks.fullScreenMissing(fine))
+    }
+
+    @Test
+    fun `without notifications only the notifications are named, not the full-screen permission`() {
+        val state = fine.copy(notificationsAllowed = false, fullScreenAllowed = false)
+        assertEquals(listOf(StartProblem.NOTIFICATIONS_DENIED), StartChecks.problems(state, settings))
+        assertFalse(StartChecks.fullScreenMissing(state))
+    }
+
+    @Test
+    fun `the full-screen permission comes after the notifications and before the battery`() {
+        val state = fine.copy(alarmVolumePercent = 0, fullScreenAllowed = false, batteryOptimized = true)
+        assertEquals(
+            listOf(StartProblem.ALARM_VOLUME_OFF, StartProblem.FULL_SCREEN_DENIED, StartProblem.BATTERY_OPTIMIZED),
+            StartChecks.problems(state, settings),
+        )
     }
 
     @Test
