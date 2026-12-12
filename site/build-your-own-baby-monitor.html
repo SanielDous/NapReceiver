@@ -43,16 +43,23 @@
       camera for it yet.</p>
     <p class="lead">A Wi-Fi camera in the child's room and the Android phone you already have make a
       video baby monitor. NapReceiver fetches picture and sound directly from the camera in your
-      home network and needs no cloud, account or subscription of its own. The camera's own app
-      needs the manufacturer's account for the set-up, and the camera stays connected to its
-      manufacturer unless you block it (step 4).</p>
+      home network, without a cloud.</p>
+    <p class="jump"><a href="#need">What you need</a>&nbsp;· <a href="#setup">Set-up</a>&nbsp;·
+      <a href="#internet">Internet block</a>&nbsp;· <a href="#tapo">Tapo C110</a>&nbsp;·
+      <a href="#help">If it does not work</a></p>
     <p>The example on this page is the camera NapReceiver was tested with, the TP-Link Tapo C110.
       The steps are the same for other cameras; only the names of the settings differ.</p>
 
     <div class="note" role="note">
-      <p><strong>Before you start:</strong> this is not a medical device and does not replace
-        supervision. The camera's stream travels unencrypted through your home network, so it is
-        protected only by your Wi-Fi and the camera's password.</p>
+      <p><strong>Before you start:</strong></p>
+      <ul>
+        <li>This is not a medical device and does not replace supervision.</li>
+        <li>The camera's stream travels unencrypted through your home network, so it is protected
+          only by your Wi-Fi and the camera's password.</li>
+        <li>NapReceiver needs no account of its own, but the camera's own app needs the
+          manufacturer's account for the set-up, and the camera stays connected to its
+          manufacturer unless you block it (<a href="#internet">see below</a>).</li>
+      </ul>
     </div>
 
     <h2 id="need">What you need</h2>
@@ -63,12 +70,12 @@
       </thead>
       <tbody>
         <tr><td>A camera with a local stream (RTSP) and sound, on mains power. Example: TP-Link Tapo C110</td><td>about €25 to €30</td></tr>
-        <tr><td>The NapReceiver app</td><td>free</td></tr>
+        <tr><td>The NapReceiver app (planned for Google Play: 7 days to try it, then a one-time purchase)</td><td>about €5</td></tr>
         <tr><td>An Android phone with Android 13 or newer as the receiver</td><td>you have it</td></tr>
         <tr><td>Wi-Fi at home that reaches the child's room and the places where you are</td><td>you have it</td></tr>
       </tbody>
       <tfoot>
-        <tr><th scope="row">Total, if you have the phone and Wi-Fi</th><td>about €25 to €30</td></tr>
+        <tr><th scope="row">Total, if you have the phone and Wi-Fi</th><td>about €30 to €35</td></tr>
       </tfoot>
     </table>
     <p>You also need a socket near the cot for the camera.</p>
@@ -76,18 +83,18 @@
       Buy from a shop that takes the camera back, and test picture, sound and the alarm before
       you rely on it.</p>
 
-    <h2 id="setup">Set it up in five steps</h2>
+    <h2 id="setup">Set it up in six steps</h2>
     <ol class="steps">
       <li>
         <h3 id="step-camera">Set the camera up and update it</h3>
         <p>Connect the camera to your Wi-Fi with the manufacturer's app and install all firmware
           updates it offers. Updates close security holes, and some cameras only offer the local
-          stream after an update.</p>
-        <p>Place the camera so that its microphone is close to the cot and nothing covers it. The
-          app watches the sound, so the microphone matters more than the picture.</p>
+          stream after an update. You can do this anywhere near a socket; the camera goes to the
+          cot in step 5.</p>
         <div class="example">
-          <p><strong>Tapo C110:</strong> set it up in the Tapo app and run the firmware update
-            there.</p>
+          <p><strong>Tapo C110:</strong> the Tapo app asks you to sign in with a TP-Link account.
+            Leave the camera's privacy mode off: NapReceiver cannot tell it apart from a quiet
+            room.</p>
         </div>
       </li>
       <li>
@@ -105,35 +112,24 @@
           networks that others use. The stream is unencrypted and protected only by this
           password.</p>
         <div class="example">
-          <p><strong>Tapo C110:</strong> create the camera account in the Tapo app under the
-            advanced settings of the camera (the path may differ by app version). The camera then
+          <p><strong>Tapo C110:</strong> create the camera account in the Tapo app: tap the
+            camera, then its device settings, then the advanced settings and the camera account
+            (the labels in the English app may differ slightly). The camera then
             streams in two qualities: <code>stream1</code> (high) and <code>stream2</code> (low).</p>
         </div>
       </li>
       <li>
         <h3 id="step-address">Give the camera a fixed address</h3>
+        <p>You open your router's settings in a web browser; the address to type in is usually on
+          a label on the router or in its manual.</p>
         <p>Tell your router to always give the camera the same address in your network (often
           called “always assign the same IP address” or “DHCP reservation”). Otherwise the
           address can change after the router restarts.</p>
         <p>Write this address down (it looks like 192.0.2.10, with other numbers); you need it in
-          step 5 if the search does not find the camera.</p>
+          step 4 if the search does not find the camera.</p>
       </li>
       <li>
-        <h3 id="step-internet">Optional: block the camera's internet access</h3>
-        <p>For NapReceiver the camera does not need the internet. Many routers can block single
-          devices from the internet while they stay reachable at home. Know the consequences
-          first:</p>
-        <ul>
-          <li>The manufacturer's app stops working away from home, and often at home too.</li>
-          <li>The camera gets no more updates. Lift the block from time to time and update it.</li>
-          <li>Some cameras need the internet for their clock. If the time in the picture is wrong,
-            allow the camera to reach a time server (NTP).</li>
-          <li>A few cameras stop streaming without their cloud. Watch the camera for a day after the
-            block.</li>
-        </ul>
-      </li>
-      <li>
-        <h3 id="step-app">Add the camera in NapReceiver and test the alarm</h3>
+        <h3 id="step-app">Add the camera in NapReceiver</h3>
         <ol>
           <li>Install NapReceiver (see <a href="index.html#get">How to get the app</a>).</li>
           <li>Open NapReceiver and allow access to devices in your local network when Android asks
@@ -145,9 +141,6 @@
           <li>Start monitoring. You should see the picture and hear the room.</li>
           <li>Exempt NapReceiver from battery optimisation when the app asks. Otherwise Android may
             stop it during the night.</li>
-          <li>Test the alarm once: pull the camera's plug. After the waiting time (in the app:
-            “Time until the alarm”, 30 seconds by default) the phone must sound the alarm, also when
-            it is set to silent.</li>
         </ol>
         <div class="example">
           <p><strong>Tapo C110:</strong> if the search does not show the camera, enter the address
@@ -157,30 +150,81 @@
             <code>stream2</code>; that saves battery.</p>
         </div>
       </li>
+      <li>
+        <h3 id="step-place">Put the camera at the cot</h3>
+        <p>Place the camera so that its microphone is close to the cot and nothing covers it. The
+          app watches the sound, so the microphone matters more than the picture.</p>
+        <p>With monitoring running, check on the phone that you see the cot and hear the
+          room.</p>
+      </li>
+      <li>
+        <h3 id="step-alarm">Test the alarm</h3>
+        <p>Pull the camera's plug. After the waiting time (in the app: “Time until the alarm”,
+          30 seconds by default) the phone must sound the alarm, also when it is set to silent.
+          Plug the camera in again: the sound comes back by itself.</p>
+      </li>
     </ol>
+
+    <h2 id="internet">Optional: block the camera's internet access</h2>
+    <p>For NapReceiver the camera does not need the internet. Many routers can block single
+      devices from the internet while they stay reachable at home. Know the consequences
+      first:</p>
+    <ul>
+      <li>The manufacturer's app stops working away from home, and often at home too.</li>
+      <li>The camera gets no more updates. Lift the block from time to time and update it.</li>
+      <li>Some cameras need the internet for their clock. If the time in the picture is wrong,
+        allow the camera to reach a time server (NTP).</li>
+      <li>A few cameras stop streaming without their cloud. Watch the camera for a day after the
+        block, and test the alarm again.</li>
+    </ul>
 
     <h2 id="tapo">Tapo C110 as a baby monitor: good to know</h2>
     <ul>
-      <li>It allows only a few viewers at the same time. If the connection is refused now and
-        then, close other apps that watch the camera.</li>
+      <li>It allows only a few viewers at the same time; users report two. If the connection is
+        refused now and then, close other apps that watch the camera.</li>
       <li>It always sends the picture as well, even when the app only plays the sound in the
         background.</li>
       <li>It cuts off quiet sound itself, and its privacy mode cannot be told apart from a quiet
         room. NapReceiver shows a hint when no sound came from the camera for 30 minutes.</li>
     </ul>
 
+    <h2 id="help">If it does not work</h2>
+    <ul>
+      <li><strong>The search does not find the camera:</strong> phone and camera must be in the
+        same Wi-Fi. Enter the address from step 3 by hand.</li>
+      <li><strong>No connection:</strong> check the address, and that you entered the camera
+        account from step 2, not the account of the manufacturer's app. Check that the local
+        stream is switched on; some cameras need it switched off and on again after a firmware
+        update. On the Tapo: if the Tapo app offers “Third-Party Compatibility” under “Me” →
+        “Tapo Lab”, check that it is on, and switch it off and on once. Whether NapReceiver needs
+        it is not confirmed yet.</li>
+      <li><strong>Picture but no sound:</strong> switch on the microphone in the manufacturer's
+        app. Some cameras send no sound over the local stream at all; NapReceiver cannot monitor
+        them.</li>
+      <li><strong>The connection is refused now and then:</strong> many cameras allow only one or
+        two viewers at the same time. Close other apps and recorders that watch the same
+        camera.</li>
+      <li><strong>The camera is gone after the router restarted:</strong> its address has probably
+        changed. Give it a fixed address (step 3).</li>
+      <li><strong>Wrong time in the picture:</strong> the camera has no internet for its clock;
+        see <a href="#internet">the internet block</a>.</li>
+    </ul>
+
     <h2 id="more">More</h2>
     <ul>
       <li><a href="index.html#get">How to get the app</a></li>
-      <li><a href="index.html#alarm">How the alarm works</a> and <a href="index.html#limits">its limits</a></li>
-      <li><a href="https://github.com/SanielDous/NapReceiver/blob/main/docs/camera-setup.md">Help if it does not work</a></li>
-      <li><a href="https://github.com/SanielDous/NapReceiver/blob/main/docs/cameras.md">What is known about other cameras</a></li>
+      <li><a href="index.html#everyday">In everyday use</a></li>
+      <li><a href="index.html#alarm">How the alarm works</a> and <a href="index.html#limits">what the app cannot do</a></li>
+      <li><a href="index.html#cameras">Which cameras work</a></li>
     </ul>
   </main>
 
   <footer>
-    <p>NapReceiver · <a href="https://github.com/SanielDous/NapReceiver">Source code</a> ·
-      <a href="de/babyphone-selbst-zusammenstellen.html" hreflang="de" lang="de">Deutsch</a></p>
+    <ul>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Source code</a></li>
+      <li><a href="de/babyphone-selbst-zusammenstellen.html" hreflang="de" lang="de">Deutsch</a></li>
+    </ul>
   </footer>
 </body>
 </html>
