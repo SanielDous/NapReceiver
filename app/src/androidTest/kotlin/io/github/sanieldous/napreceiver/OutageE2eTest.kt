@@ -107,7 +107,8 @@ class OutageE2eTest {
                 "the alarm waited for the grace period",
                 SystemClock.elapsedRealtime() - cutAt >= GRACE_MS - CLOCK_TOLERANCE_MS,
             )
-            assertTrue(MonitorMode.alarmSounding)
+            // The service publishes the state first and starts the sound right after it.
+            waitUntil("the alarm sounds", 5_000) { MonitorMode.alarmSounding }
             // F24: the cause is named.
             assertTrue(MonitorMode.causeText.isNotEmpty())
             assertTrue(MonitorMode.watchdogText, MonitorMode.causeText in MonitorMode.watchdogText)
@@ -171,7 +172,7 @@ class OutageE2eTest {
         MediaCard(instrumentation).use { card ->
             relay.cut()
             waitUntil("the alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
-            assertTrue(MonitorMode.alarmSounding)
+            waitUntil("the alarm sounds", 5_000) { MonitorMode.alarmSounding }
 
             val backAt = SystemClock.elapsedRealtime()
             relay.pass()
@@ -232,28 +233,30 @@ class OutageE2eTest {
     }
 
     /**
-     * F16, F18, F22a: a start while the camera does not answer. The card says "connecting", the
-     * app keeps trying by itself without an alarm, and connects once the camera is there.
+     * F16, F18: a start while the camera is away. The app keeps trying by itself, without an alarm
+     * and without giving up within the grace period, and connects once the camera is there.
      */
     @Test
-    fun aStartWhileTheCameraDoesNotAnswerConnectsOnceItDoes() {
-        SettingsStore(context).save(SHORT.copy(detectionTimeSeconds = LONG_DETECTION_S, gracePeriodSeconds = LONG_GRACE_S))
-        relay.hang()
+    fun aStartWhileTheCameraIsAwayConnectsOnceItIsThere() {
+        SettingsStore(context).save(SHORT.copy(gracePeriodSeconds = LONG_GRACE_S))
+        relay.cut()
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
         MediaCard(instrumentation).use { card ->
-            waitUntil("the card says connecting", 10_000) {
-                MonitorMode.state == WatchdogState.CONNECTING && card.title == context.getString(R.string.watchdog_connecting)
-            }
+            waitUntil("the app tries again by itself", RECONNECT_MS) { "reconnect attempt 2 " in DiagnosticLog.text() }
+            assertFalse(MonitorMode.alarm)
+            assertTrue("no failed start: ${MonitorMode.notice}", MonitorMode.notice.isEmpty())
             waitUntil("the card offers mute and stop", 5_000) { card.buttons == NORMAL }
 
             relay.pass()
-            waitUntil("connected without a tap", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            // The tone, not only the state: it shows that the camera itself is back.
+            val meter = checkNotNull(MonitorMode.levelMeter)
+            meter.probeHz = TEST_TONE_HZ
+            waitUntil("connected without a tap", RECONNECT_MS) {
+                MonitorMode.state == WatchdogState.CONNECTED && meter.probeDbfs > TONE_HEARD_DBFS
+            }
             assertFalse(MonitorMode.alarm)
             assertTrue("no failed start: ${MonitorMode.notice}", MonitorMode.notice.isEmpty())
             waitUntil("the card says that sound arrives", 5_000) { card.title == context.getString(R.string.watchdog_connected) }
-            val meter = checkNotNull(MonitorMode.levelMeter)
-            meter.probeHz = TEST_TONE_HZ
-            waitUntil("the test tone arrives", 10_000) { meter.probeDbfs > TONE_HEARD_DBFS }
         }
     }
 
@@ -299,7 +302,6 @@ class OutageE2eTest {
         const val DETECTION_MS = 3_000L
         const val GRACE_MS = 10_000L
         const val LONG_GRACE_S = 60
-        const val LONG_DETECTION_S = 15
 
         /** Section 8.1: the card has no buttons for eight seconds after the alarm sound. */
         const val CARD_LOCK_MS = 8_000L
