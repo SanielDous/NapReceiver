@@ -1,0 +1,11 @@
+{
+  "name": "napreceiver-release",
+  "private": true,
+  "description": "Release tooling of the release workflow (docs/releasing.md). Not part of the app.",
+  "license": "GPL-3.0-or-later",
+  "devDependencies": {
+    "@semantic-release/exec": "7.1.0",
+    "conventional-changelog-conventionalcommits": "10.4.1",
+    "semantic-release": "26.0.2"
+  }
+}
