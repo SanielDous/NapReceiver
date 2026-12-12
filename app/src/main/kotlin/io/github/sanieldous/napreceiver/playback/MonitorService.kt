@@ -1011,6 +1011,9 @@ class MonitorService : MediaSessionService() {
                 DiagnosticLog.add(LOG_WATCHDOG, "monitoring did not start, cause ${effect.cause}")
                 val cause = causeText(effect.cause)
                 MonitorMode.notice = getString(R.string.notice_start_failed_title) + ": " + cause
+                // F22a: said clearly, but without a tone or a vibration: whoever tapped start may
+                // still stand in the child's room. The channel of the alarm notifications shows it
+                // at the top of the screen without a sound; it stays until tapped or swiped away.
                 notifications.notify(
                     NOTIFICATION_START_FAILURE,
                     buildNoticeNotification(
@@ -1019,11 +1022,6 @@ class MonitorService : MediaSessionService() {
                     ),
                 )
                 stopMonitoring()
-                // F22a: said clearly, also to whoever put the phone away after tapping start. The
-                // tone of the battery warning (F28), on the alarm stream, and a buzz; neither is
-                // cut short by the end of the service.
-                DiagnosticLog.add(LOG_WATCHDOG, "failed start: warning tone and vibration")
-                alarmPlayer.warn(vibrate = true)
             }
         }
     }

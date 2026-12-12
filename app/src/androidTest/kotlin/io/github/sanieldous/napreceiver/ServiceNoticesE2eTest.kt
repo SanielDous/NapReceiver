@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
@@ -16,7 +17,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SetupMarker
-import io.github.sanieldous.napreceiver.playback.AlarmPlayer
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
@@ -26,6 +26,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -131,20 +132,17 @@ class ServiceNoticesE2eTest {
     }
 
     /**
-     * F22a: a start that fails is said clearly: the warning tone at the alarm volume with a buzz,
-     * and a notification that says what to do and opens the app.
+     * F22a: a start that fails is said clearly, but quietly: whoever tapped start may still stand
+     * in the child's room. A notification at the top of the screen that says what to do and opens
+     * the app, and the notice in the app; no tone and no vibration.
      */
     @Test
-    fun aFailedStartWarnsAudiblyAndTheNotificationOpensTheApp() {
-        val warningsBefore = AlarmPlayer.warnings
+    fun aFailedStartIsSaidQuietlyAndTheNotificationOpensTheApp() {
         start(cameraUrl.replace(":secret@", ":wrong@"))
 
         waitUntil("the app reports the failed start", 20_000) { MonitorMode.notice.isNotEmpty() }
         val cause = context.getString(R.string.cause_authentication_failed)
-        assertTrue(MonitorMode.notice, cause in MonitorMode.notice)
-        waitUntil("the warning sounds", UI_MS) { AlarmPlayer.warnings > warningsBefore }
-        assertEquals("one warning", warningsBefore + 1, AlarmPlayer.warnings)
-        assertTrue(DiagnosticLog.text(), "failed start: warning tone and vibration" in DiagnosticLog.text())
+        assertEquals(context.getString(R.string.notice_start_failed_title) + ": " + cause, MonitorMode.notice)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertFalse(MonitorMode.alarm)
         assertFalse(MonitorMode.alarmSounding)
@@ -160,6 +158,28 @@ class ServiceNoticesE2eTest {
         assertNotNull("a tap does something", tap)
         assertTrue("a tap opens a screen of the app", tap.isActivity)
         assertEquals(context.packageName, tap.creatorPackage)
+        // It stays until tapped or swiped away.
+        assertEquals("not ongoing", 0, notice.flags and Notification.FLAG_ONGOING_EVENT)
+        assertTrue("goes when tapped", (notice.flags and Notification.FLAG_AUTO_CANCEL) != 0)
+        // At the top of the screen, without a sound and without a vibration of its own.
+        val channel = checkNotNull(notifications.getNotificationChannel(notice.channelId))
+        assertTrue("shown at the top of the screen", channel.importance >= NotificationManager.IMPORTANCE_HIGH)
+        assertNull("the channel makes no sound", channel.sound)
+        assertFalse("the channel does not vibrate", channel.shouldVibrate())
+
+        // Nothing sounds on the alarm stream and nothing is said to vibrate, also a moment later.
+        val deadline = SystemClock.elapsedRealtime() + QUIET_CHECK_MS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            assertFalse(
+                "no tone on the alarm stream",
+                audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM },
+            )
+            SystemClock.sleep(POLL_MS)
+        }
+        val log = DiagnosticLog.text()
+        assertFalse(log, "vibrating" in log)
+        // Still there for whoever opens the app later.
+        assertEquals(context.getString(R.string.notice_start_failed_title) + ": " + cause, MonitorMode.notice)
 
         // A new start takes it away.
         start(cameraUrl)
@@ -313,6 +333,9 @@ class ServiceNoticesE2eTest {
         const val SLOW_MARGIN_MS = 10_000L
         const val CLOCK_TOLERANCE_MS = 100L
         const val POLL_MS = 100L
+
+        /** How long nothing may sound after a failed start. */
+        const val QUIET_CHECK_MS = 3_000L
         const val LOG_LINES = 40
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"

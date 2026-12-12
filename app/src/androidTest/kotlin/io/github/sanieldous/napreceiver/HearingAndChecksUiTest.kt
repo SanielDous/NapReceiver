@@ -91,6 +91,36 @@ class HearingAndChecksUiTest {
         assertTrue(compose.onAllNodesWithTag("home_muted_hint").fetchSemanticsNodes().isEmpty())
     }
 
+    /** F22a: after a failed start the home screen says so, with monitoring off, until dismissed. */
+    @Test
+    fun theHomeScreenSaysThatMonitoringDidNotStart() {
+        val notice = context.getString(R.string.notice_start_failed_title) + ": " +
+            context.getString(R.string.cause_authentication_failed)
+        var ui by mutableStateOf(MonitorUi(notice = notice))
+        compose.setContent {
+            HomeScreen(
+                controller = null,
+                camera = null,
+                cameraLoaded = true,
+                credentialsLost = false,
+                ui = ui,
+                keepScreenOn = false,
+                onStart = { },
+                onStop = { },
+                onAcknowledge = { },
+                onDismissNotice = { ui = ui.copy(notice = "") },
+                onDismissEnded = { },
+                onOpenCamera = { },
+                onOpenSettings = { },
+                onOpenDebug = { },
+            )
+        }
+        compose.onNodeWithTag("home_notice").performScrollTo().assertTextEquals(notice)
+        compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.home_monitoring_off))
+        compose.onNodeWithText(context.getString(R.string.action_dismiss)).performScrollTo().performClick()
+        compose.waitUntil(DEVICE_REFRESH_WAIT_MS) { compose.onAllNodesWithTag("home_notice").fetchSemanticsNodes().isEmpty() }
+    }
+
     /** G3: the step "notifications" says when the alarm screen may not open, and leads to the setting. */
     @Test
     fun theSetupSaysWhenTheAlarmScreenMayNotOpen() {
