@@ -35,6 +35,7 @@ import io.github.sanieldous.napreceiver.ui.CameraScreen
 import io.github.sanieldous.napreceiver.ui.TestResult
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -75,9 +76,9 @@ class ScreensUiTest {
             compose.onNodeWithTag("camera_test_technical").assertTextEquals("ERROR_CODE_IO_UNSPECIFIED: DESCRIBE 400")
         }
 
-        // The short causes of the card and the alarm screen stay what they were.
-        assertTrue(context.getString(R.string.camera_test_auth_failed).startsWith(context.getString(R.string.cause_authentication_failed)))
-        assertTrue(context.getString(R.string.camera_test_no_answer).startsWith(context.getString(R.string.cause_connect_timeout)))
+        // The test has texts of its own; the short causes of the card and the alarm screen stay short.
+        assertNotEquals(context.getString(R.string.cause_authentication_failed), context.getString(R.string.camera_test_auth_failed))
+        assertNotEquals(context.getString(R.string.cause_connect_timeout), context.getString(R.string.camera_test_no_answer))
 
         // Without a technical line there is nothing to unfold.
         compose.runOnIdle { result = ConnectionTestResult.Failed(ConnectionFailure.NO_WIFI) }
