@@ -41,13 +41,14 @@
     <h1>A baby monitor app for your own camera</h1>
     <p class="status">Not available yet: the app is in development.</p>
     <p class="lead">NapReceiver turns your Android phone into the parent unit of a video baby
-      monitor. All you add is a Wi-Fi camera for about €30; the app is free of charge
-      (it will be published on GitHub and F-Droid) and needs no cloud and no account.</p>
+      monitor. All you add is a Wi-Fi camera for about €25 (December 2026); the app needs no cloud and no
+      account. It is planned for Google Play: 7 days to try it, then a one-time purchase of
+      about €5.</p>
 
-    <ul>
-      <li><strong>App open:</strong> picture and sound.</li>
-      <li><strong>App in the background or screen locked:</strong> sound only, continuously.</li>
-      <li><strong>Connection lost:</strong> after about half a minute (adjustable) the phone sounds an alarm.</li>
+    <ul class="states">
+      <li><strong>App open</strong> Picture and sound.</li>
+      <li><strong>App in the background or screen locked</strong> Sound only, continuously.</li>
+      <li><strong>Connection lost</strong> After about half a minute (adjustable) the phone sounds an alarm.</li>
     </ul>
 
     <p><a href="build-your-own-baby-monitor.html">Build your own local video baby monitor for about €30</a>:
@@ -69,93 +70,128 @@
       <li>It does not record, has no talk-back and does not work from outside your home network.</li>
     </ul>
 
+    <h2 id="everyday">In everyday use</h2>
+    <ul>
+      <li><strong>At night:</strong> the app is dark (by default) and made to be used with one hand. It shows
+        the connection, the sound level, mute and start or stop. While the picture is on screen,
+        the screen stays on (adjustable).</li>
+      <li><strong>Delay:</strong> in the test on a Pixel phone with a Tapo C110, by ear, the sound
+        had no noticeable delay.</li>
+      <li><strong>Battery:</strong> with the screen locked, monitoring used about 3 percent of the
+        battery per hour (measured on a Pixel 10 in three runs of about an hour each, with the
+        camera's smaller stream in the background). Put the phone on the charger for the night.</li>
+      <li><strong>When you cannot hear the monitor:</strong> during a call, while you muted it, or
+        with the media volume at zero, a noise from the camera makes the phone vibrate. If the
+        noise lasts, it vibrates three times and then once a minute. You can set this to
+        “Always” or “Never” instead.</li>
+      <li><strong>Music and videos:</strong> if another app plays sound, the baby monitor keeps
+        playing along (adjustable).</li>
+      <li><strong>Before each start:</strong> the app warns you if the media volume is low or the
+        sound goes to a Bluetooth device.</li>
+      <li><strong>When the alarm sounds:</strong> it vibrates at once, and the alarm tone starts at
+        30 percent of its volume and grows louder over 5 seconds (adjustable). The alarm screen
+        says what happened and how long the camera has been gone.</li>
+      <li><strong>Two phones:</strong> the Tapo C110 allows only a few connections at a time;
+        users report two. Two phones on one camera are already the limit, and each phone uses
+        one connection.</li>
+      <li><strong>One camera at a time:</strong> the app plays one camera; it cannot watch two
+        rooms at once.</li>
+    </ul>
+
     <h2 id="alarm">How the alarm works</h2>
     <p>While monitoring runs, the app checks all the time that data and sound arrive from the
       camera. If they stop for 5 seconds, or playback reports an error, or the Wi-Fi is gone,
       the connection counts as interrupted and the app reconnects on its own.</p>
     <ul>
-      <li>If the connection stays down longer than the waiting time (in the app: “Time until the
-        alarm”; 30 seconds by default, adjustable from 10 to 120 seconds), the alarm starts.</li>
-      <li>The alarm plays the alarm sound, at the alarm volume of the phone, independent of the
-        media volume, and vibrates. It is played as an alarm, so “Do not disturb” does not silence
-        it as long as alarms are allowed there (the default). With headphones or Bluetooth
-        connected, where it sounds depends on Android; the app does not yet force it to the
-        phone's speaker.</li>
-      <li>It runs until you confirm it. If the connection comes back first, the sound stops
-        (adjustable) and a notice tells you how long it was gone. If the camera stays down after
-        you confirmed, the alarm repeats after 5 minutes (adjustable).</li>
-      <li>If you walk out of the Wi-Fi with the phone, you get the same alarm after the waiting time.</li>
-      <li>When the phone's battery drops below 15&nbsp;% and it is not charging, the app warns with
-        a short sound.</li>
+      <li><strong>When:</strong> if the connection stays down longer than the waiting time (in the
+        app: “Time until the alarm”; 30 seconds by default, adjustable from 10 to 120 seconds),
+        the alarm starts.</li>
+      <li><strong>How loud:</strong> the alarm plays the alarm sound at the alarm volume of the
+        phone, independent of the media volume, and vibrates. It is played as an alarm, so “Do
+        not disturb” does not silence it as long as alarms are allowed there (the default).</li>
+      <li><strong>How long:</strong> it runs until you confirm it. If the connection comes back
+        first, the sound stops (adjustable) and a notice tells you how long it was gone. If the
+        camera stays down after you confirmed, the alarm repeats after 5 minutes
+        (adjustable).</li>
+      <li><strong>Away from the Wi-Fi:</strong> if you walk out of the Wi-Fi with the phone, you
+        get the same alarm after the waiting time.</li>
+      <li><strong>Low battery:</strong> when the phone's battery drops below 15&nbsp;% and it is
+        not charging, the app warns with a short sound.</li>
     </ul>
+    <p><strong>Test it once after the set-up:</strong> pull the camera's plug and wait until the
+      alarm sounds.</p>
 
-    <h3 id="limits">Limits</h3>
+    <h2 id="limits">What the app cannot do</h2>
     <ul>
-      <li>If the connection never came up after you started monitoring, there is no alarm. The app
-        tells you clearly that monitoring did not start.</li>
-      <li>A muted or broken microphone, or the privacy mode of a camera, cannot be told apart from
-        a quiet room: the stream keeps running. The app shows a hint (no alarm) when no sound
-        came from the camera for 30 minutes.</li>
-      <li>Android may stop the app, for example to save battery. Exempt it from battery
-        optimisation when the app asks. Android usually starts the app again within seconds;
-        monitoring then resumes, and the alarm sounds at once if the gap was long. There is no
-        alarm during the gap, and after repeated crashes Android may wait 30 minutes or more.
-        After “Force stop”, an app update, or the power saving of some phone makers
-        nothing starts again, and the app cannot warn you.</li>
-      <li>After a restart of the phone monitoring does not start by itself; the app can only remind
-        you once the phone is unlocked.</li>
-      <li>During a phone call the baby monitor sound pauses (adjustable). The alarm on connection
-        loss stays on.</li>
-      <li>Test the alarm once after the set-up: pull the camera's plug and wait until
-        the alarm sounds.</li>
+      <li><strong>No connection at the start:</strong> if the connection never came up after you
+        started monitoring, there is no alarm. The app tells you clearly that monitoring did not
+        start.</li>
+      <li><strong>A silent camera:</strong> a muted or broken microphone, or the privacy mode of a
+        camera, cannot be told apart from a quiet room: the stream keeps running. The app shows a
+        hint (no alarm) when no sound came from the camera for 30 minutes.</li>
+      <li><strong>Android stops the app:</strong> Android may stop the app, for example to save
+        battery. Exempt it from battery optimisation when the app asks. Android usually starts
+        the app again within seconds; monitoring then resumes, and the alarm sounds at once if
+        the gap was long. There is no alarm during the gap, and after repeated crashes Android
+        may wait 30 minutes or more. After “Force stop”, an app update, or the power saving of
+        some phone makers nothing starts again, and the app cannot warn you.</li>
+      <li><strong>Phone restarted:</strong> after a restart of the phone monitoring does not start
+        by itself; the app can only remind you once the phone is unlocked.</li>
+      <li><strong>Headphones and Bluetooth:</strong> with headphones or a Bluetooth device
+        connected, where the alarm sounds depends on Android; the app does not yet force it to
+        the phone's speaker.</li>
+      <li><strong>Phone calls:</strong> during a call the baby monitor sound pauses (adjustable).
+        It comes back by itself after the call. The alarm on connection loss stays on.</li>
     </ul>
 
     <h2 id="cameras">Which cameras work</h2>
     <p>NapReceiver needs a camera with a local RTSP stream that carries sound, on mains power.
       Supported sound formats are G.711, AAC and Opus; video as H.264. H.265 also plays, but is
       less tested.</p>
-    <p>Tested with the app so far: <strong>TP-Link Tapo C110</strong>. Other cameras with a local
-      stream and sound may work, but nobody has tried them with NapReceiver yet. Cloud-only
-      cameras, battery cameras and the usual dedicated baby monitors do not work. The
-      <a href="https://github.com/SanielDous/NapReceiver/blob/main/docs/cameras.md">camera list</a>
-      on GitHub says what is known about common models.</p>
+    <ul>
+      <li><strong>Tested with the app:</strong> TP-Link Tapo C110.</li>
+      <li><strong>Should work, not tried yet:</strong> other Tapo cameras on mains power (such as
+        the C100, C200, C210 and C220) and Reolink cameras on mains power such as the E1 Pro.
+        For other brands with a local stream, such as Dahua, Hikvision or EZVIZ, it is not
+        confirmed that the stream carries sound.</li>
+      <li><strong>Do not work:</strong> cloud-only cameras (Ring, Blink, Arlo, Google Nest),
+        Xiaomi cameras with their original firmware, battery cameras of any brand, and the usual
+        dedicated baby monitors such as Philips Avent, Nanit or Owlet.</li>
+    </ul>
+    <p>Buy from a shop that takes the camera back, and test picture, sound and the alarm before
+      you rely on it.</p>
 
     <h2 id="privacy">Privacy</h2>
     <ul>
-      <li>The app has no server of its own and contains no analytics, crash reporting or
-        advertising. It connects only to the camera address you enter and, when you tap the camera
-        search, asks the devices in your Wi-Fi whether they are a camera. Android has no
-        permission for local-only connections, so the app's permission list shows “full network
-        access”.</li>
-      <li>The camera's user name and password are stored encrypted on the phone. They are removed
-        from the diagnostic log wherever the app recognises them; the log leaves the phone only
-        when you share it.</li>
+      <li>The app has no server of its own, no account, and contains no analytics, crash
+        reporting or advertising. It connects only to the camera address you enter and, when
+        you tap the camera search, asks the devices in your Wi-Fi whether they are a camera.</li>
+      <li>The camera's user name and password are stored encrypted on the phone. The diagnostic
+        log leaves the phone only when you share it.</li>
       <li>Because the stream is unencrypted, use a strong password of its own for the camera and
         never make the camera reachable from the internet.</li>
-      <li>This site sets no cookies and loads no trackers, fonts or scripts from elsewhere. It is
-        hosted on GitHub Pages; GitHub logs the IP addresses of visitors for security reasons
-        (see GitHub's privacy statement).</li>
+      <li>This site sets no cookies and loads no scripts, fonts or trackers.</li>
     </ul>
+    <p>The details, including every Android permission the app asks for, are in the
+      <a href="privacy.html">privacy policy</a>.</p>
 
     <h2 id="get">How to get the app</h2>
+    <p><strong>Not available yet.</strong> The app is in development and still calls itself a
+      prototype: reconnecting and the alarm are new and hardly tested. Do not rely on it yet.</p>
     <ul>
-      <li>Not available yet. The app is in development and still calls itself a prototype:
-        reconnecting and the alarm are new and hardly tested. Do not rely on it yet. The first version will appear under
-        <a href="https://github.com/SanielDous/NapReceiver/releases">GitHub releases</a> (APK,
-        Android 13 or newer).</li>
-      <li>F-Droid: planned.</li>
-      <li>Google Play: later.</li>
+      <li><strong>Where:</strong> planned for Google Play, for Android 13 or newer.</li>
+      <li><strong>Price (planned):</strong> 7 days to try it, then a one-time purchase of about
+        €5 in the app.</li>
     </ul>
-    <p>Until then: read <a href="build-your-own-baby-monitor.html">how to build the monitor</a>, or watch the
-      <a href="https://github.com/SanielDous/NapReceiver/releases">releases on GitHub</a> so you do
-      not miss the first version.</p>
-    <p>NapReceiver is free and open source software under the GNU GPL v3 or later. The
-      <a href="https://github.com/SanielDous/NapReceiver">source code</a> is on GitHub.</p>
+    <p>Until then: read <a href="build-your-own-baby-monitor.html">how to build the monitor</a>.</p>
   </main>
 
   <footer>
-    <p>NapReceiver · <a href="https://github.com/SanielDous/NapReceiver">Source code</a> ·
-      <a href="de/index.html" hreflang="de" lang="de">Deutsch</a></p>
+    <ul>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Source code</a></li>
+      <li><a href="de/index.html" hreflang="de" lang="de">Deutsch</a></li>
+    </ul>
   </footer>
 </body>
 </html>
