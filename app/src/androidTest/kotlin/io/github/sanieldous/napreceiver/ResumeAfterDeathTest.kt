@@ -372,21 +372,24 @@ class ResumeAfterDeathTest {
         waitForTag("home_start")
         alarmWithTheStreamBack(id)
 
-        // The app goes to the background: the service changes to sound alone.
+        // The app goes to the background: after a delay the service changes to sound alone.
         DiagnosticLog.clear()
         instrumentation.runOnMainSync { MonitorMode.set(false) }
-        waitUntil("the mode changes", 5_000) { "mode change" in DiagnosticLog.text() }
-        settle(1_000)
-        assertTrue("the service runs on", MonitorMode.state != WatchdogState.OFF)
-        assertTrue("the alarm goes on", MonitorMode.alarmSounding)
-        assertTrue("the notice keeps its button", backShownWithButton())
-        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
-        assertTrue(backShownWithButton())
+        try {
+            waitUntil("the mode changes", 30_000) { "stream (audio only)" in DiagnosticLog.text() }
+            settle(1_000)
+            assertTrue("the service runs on", MonitorMode.state != WatchdogState.OFF)
+            assertTrue("the alarm goes on", MonitorMode.alarmSounding)
+            assertTrue("the notice keeps its button", backShownWithButton())
+            waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+            assertTrue(backShownWithButton())
 
-        context.startService(MonitorService.acknowledgeIntent(context))
-        waitUntil("the notice without a button is posted", 10_000) { alarmNotification()?.actions.isNullOrEmpty() }
-        assertEquals(context.getString(R.string.notice_back_title), alarmNotification()?.extras?.getString(Notification.EXTRA_TITLE))
-        instrumentation.runOnMainSync { MonitorMode.set(true) }
+            context.startService(MonitorService.acknowledgeIntent(context))
+            waitUntil("the notice without a button is posted", 10_000) { alarmNotification()?.actions.isNullOrEmpty() }
+            assertEquals(context.getString(R.string.notice_back_title), alarmNotification()?.extras?.getString(Notification.EXTRA_TITLE))
+        } finally {
+            instrumentation.runOnMainSync { MonitorMode.set(true) }
+        }
     }
 
     /** E1 off: an outage while the alarm goes on says its cause; the stream back in time says so again. */
@@ -400,15 +403,17 @@ class ResumeAfterDeathTest {
         alarmWithTheStreamBack(id)
 
         instrumentation.runOnMainSync { MonitorMode.set(false) }
-        waitUntil("state is INTERRUPTED", 20_000) { MonitorMode.state == WatchdogState.INTERRUPTED }
-        waitUntil("the alarm notification says the outage", 5_000) {
-            alarmNotification()?.extras?.getString(Notification.EXTRA_TITLE) == context.getString(R.string.alarm_title)
+        try {
+            waitUntil("state is INTERRUPTED", 30_000) { MonitorMode.state == WatchdogState.INTERRUPTED }
+            waitUntil("the alarm notification says the outage", 5_000) {
+                alarmNotification()?.extras?.getString(Notification.EXTRA_TITLE) == context.getString(R.string.alarm_title)
+            }
+            assertTrue(MonitorMode.alarmSounding)
+        } finally {
+            // Back to the main stream within the grace period: no notice from the watchdog, but the
+            // notification says that the connection is back.
+            instrumentation.runOnMainSync { MonitorMode.set(true) }
         }
-        assertTrue(MonitorMode.alarmSounding)
-
-        // Back to the main stream within the grace period: no notice from the watchdog, but the
-        // notification says that the connection is back.
-        instrumentation.runOnMainSync { MonitorMode.set(true) }
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         waitUntil("the alarm notification says the connection is back", 5_000) { backShownWithButton() }
         assertTrue(MonitorMode.alarmSounding)
@@ -476,9 +481,9 @@ class ResumeAfterDeathTest {
 
         // What the app does when it comes to the front, before any screen shows.
         Interruption.checkOnOpen(context)
-        val quiet = notice()
-        assertTrue("quiet", quiet.flags and Notification.FLAG_INSISTENT == 0)
-        assertNull(quiet.fullScreenIntent)
+        // Posting is handed to Android; the quiet notice arrives a moment later.
+        waitUntil("the notice is quiet", 5_000) { notice().flags and Notification.FLAG_INSISTENT == 0 }
+        assertNull(notice().fullScreenIntent)
         assertTrue(MonitorMode.endedUnexpectedly)
 
         open()
