@@ -1827,6 +1827,8 @@ class MonitorService : MediaSessionService() {
         // Issue #98: the run that could not be resumed may follow an update.
         val afterUpdate = resumedAfterUpdate
         val late = resumedEndedBeforeUpdate
+        // Nothing of the run that ended stands beside this alarm.
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
         val title = getString(R.string.alarm_title_ended)
         val cause = getString(
             if (ended == Interruption.Ended.REPEATED) R.string.cause_ended_repeated else R.string.cause_ended_not_resumed,
@@ -2015,6 +2017,9 @@ class MonitorService : MediaSessionService() {
         // F41: an outage that was going on when the process died keeps its clock.
         val earlierOutage = if (resume == null) null else marker.record().outage
         val interruptionAlarm = resume != null && marker.interruptionAlarm
+        // F25: a "connection is back" of an earlier run, also one left by a process that died,
+        // does not stand beside this one.
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
         if (resume == null) {
             marker.startRun(camera, clock())
         } else {

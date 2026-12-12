@@ -114,9 +114,22 @@ class ResumeAfterDeathTest {
         val now = SystemClock.elapsedRealtime()
         marker.startRun(id, now - 3_000)
         noteCrash(now - 2_000)
+        // A "connection is back" the dead process left behind.
+        notifications.notify(
+            MonitorService.NOTIFICATION_BACK,
+            Notification.Builder(context, NotificationChannels.NOTICES)
+                .setSmallIcon(R.drawable.ic_stat_monitor)
+                .setContentTitle(context.getString(R.string.notice_back_title))
+                .build(),
+        )
+        waitUntil("the old notice stands", 5_000) { notifications.activeNotifications.any { it.id == MonitorService.NOTIFICATION_BACK } }
 
         restart()
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertFalse(
+            "the old notice does not stand beside the resumed run",
+            notifications.activeNotifications.any { it.id == MonitorService.NOTIFICATION_BACK },
+        )
         assertFalse("no alarm for a gap shorter than the grace period", MonitorMode.alarmSounding)
         val notice = notice()
         assertEquals(context.getString(R.string.notice_resumed_title), notice.extras.getString(Notification.EXTRA_TITLE))

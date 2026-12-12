@@ -136,10 +136,6 @@ object Interruption {
         DiagnosticLog.add(LOG_TAG, "notice: monitoring ended ($ended), ringing=$ringing")
     }
 
-    /**
-     * The way of the support library to post without sound: a member of a group that only lets
-     * its summary alert, and there is no summary.
-     */
     /** The sentence after the notice that says why monitoring was interrupted, if one is known. */
     private fun reason(afterError: Boolean, afterUpdate: Boolean, endedBeforeUpdate: Boolean): Int? = when {
         afterUpdate && endedBeforeUpdate -> R.string.notice_after_update_late
@@ -148,6 +144,10 @@ object Interruption {
         else -> null
     }
 
+    /**
+     * The way of the support library to post without sound: a member of a group that only lets
+     * its summary alert, and there is no summary.
+     */
     private fun Notification.Builder.silent(): Notification.Builder =
         setGroup(SILENT_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
 
