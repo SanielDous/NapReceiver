@@ -1,11 +1,16 @@
 package io.github.sanieldous.napreceiver
 
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.EOFException
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
@@ -20,8 +25,18 @@ import kotlin.concurrent.thread
  *
  * [close] ends everything, also a hang: it closes the server and every socket, which ends every
  * thread of the relay, and waits for them, so that nothing of one test lives on into the next.
+ *
+ * Without [media], it plays a camera that answers but sends nothing (issue #102): the RTSP
+ * exchange passes in both directions, but the picture and sound the camera interleaves into the
+ * connection (RFC 2326, 10.12) never reach the app. The relay itself still receives them, and it
+ * runs in the app's process, so they count as data received by the app, as the answers of such a
+ * camera would.
  */
-class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) : AutoCloseable {
+class TcpRelay(
+    private val upstreamHost: String,
+    private val upstreamPort: Int,
+    private val media: Boolean = true,
+) : AutoCloseable {
 
     private enum class Mode { PASS, CUT, HANG }
 
@@ -38,6 +53,10 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
 
     /** The port on the phone that leads to the camera. */
     val port: Int = server.localPort
+
+    /** Without [media]: the RTSP messages of the camera passed on, and the frames held back. */
+    val answers = AtomicInteger()
+    val withheldFrames = AtomicInteger()
 
     init {
         start("relay-accept") { accept() }
@@ -113,7 +132,58 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
             return
         }
         pump(client, upstream)
-        pump(upstream, client)
+        if (media) pump(upstream, client) else pumpWithoutMedia(upstream, client)
+    }
+
+    /** Passes the RTSP messages of the camera on and drops every interleaved frame. */
+    private fun pumpWithoutMedia(from: Socket, to: Socket) = start("relay-pump") {
+        try {
+            val input = DataInputStream(BufferedInputStream(from.getInputStream()))
+            val output = to.getOutputStream()
+            while (true) {
+                val first = input.read()
+                if (first < 0) break
+                if (first == INTERLEAVED) {
+                    // Channel, then the length of the RTP or RTCP packet that follows.
+                    input.readUnsignedByte()
+                    input.readFully(ByteArray(input.readUnsignedShort()))
+                    withheldFrames.incrementAndGet()
+                } else {
+                    output.write(rtspMessage(first, input))
+                    output.flush()
+                    answers.incrementAndGet()
+                }
+            }
+        } catch (_: IOException) {
+            // The other side is gone or the relay dropped the connection.
+        } finally {
+            drop(from)
+            drop(to)
+        }
+    }
+
+    /** One RTSP message that began with [first]: header lines up to the empty one, then the body. */
+    private fun rtspMessage(first: Int, input: DataInputStream): ByteArray {
+        val message = ByteArrayOutputStream()
+        message.write(first)
+        var contentLength = 0
+        var line = ByteArrayOutputStream().apply { write(first) }
+        while (true) {
+            val next = input.read()
+            if (next < 0) throw EOFException()
+            message.write(next)
+            if (next != '\n'.code) {
+                line.write(next)
+                continue
+            }
+            val text = line.toString(Charsets.US_ASCII.name()).trim()
+            line = ByteArrayOutputStream()
+            if (text.isEmpty()) break
+            val (name, value) = text.split(':', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+            if (name.trim().equals("Content-Length", ignoreCase = true)) contentLength = value.trim().toInt()
+        }
+        message.write(ByteArray(contentLength).also(input::readFully))
+        return message.toByteArray()
     }
 
     private fun pump(from: Socket, to: Socket) = start("relay-pump") {
@@ -148,6 +218,7 @@ class TcpRelay(private val upstreamHost: String, private val upstreamPort: Int) 
 
     private companion object {
         const val LOOPBACK = "127.0.0.1"
+        const val INTERLEAVED = '$'.code
         const val BACKLOG = 50
         const val BUFFER_BYTES = 16 * 1024
         const val CONNECT_TIMEOUT_MS = 5_000

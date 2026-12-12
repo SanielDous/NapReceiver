@@ -95,8 +95,8 @@ Der Watchdog läuft im Service und bewertet laufend den Zustand.
 | Zustand | Bedeutung |
 |---|---|
 | Aus | Überwachung ist ausgeschaltet |
-| Verbindet | Erster Verbindungsaufbau oder Moduswechsel (in der App „Verbindet …“) |
-| Verbunden | Audiodaten kommen an |
+| Verbindet | Erster Verbindungsaufbau bis zum ersten Ton, oder Moduswechsel (in der App „Verbindet …“) |
+| Verbunden | Audiodaten kommen an (beim ersten Mal in einem Lauf: dekodierter Ton kam an, F22a) |
 | Unterbrochen | Keine Audiodaten, Wiederverbindung läuft, Schonfrist läuft |
 | Alarm | Schonfrist abgelaufen, Nutzer wird geweckt |
 
@@ -105,7 +105,7 @@ Der Watchdog läuft im Service und bewertet laufend den Zustand.
 - **F19** Der Watchdog stützt sich auf zwei Signale:
   - **Datenfluss:** Seit 5 Sekunden sind auf der Verbindung keine Daten angekommen. Das gilt für jedes Format. Gemessen wird mit dem Verkehrszähler der App (8.1, P9); er zählt jedes Byte, auch die Antwort einer Adresse, die die Verbindung ablehnt. Als Daten des Streams zählen die Bytes deshalb nur, solange eine Sitzung mit der Kamera steht: Der Player ist nicht nach einem Fehler stehen geblieben und kennt die Spuren, die er erst nach der Antwort der Kamera auf DESCRIBE und SETUP erfährt. Vorher zählten auch abgelehnte Versuche; zwei davon im passenden Abstand ließen den Zustand auf „Verbunden“ springen, ohne dass Ton kam.
   - **Audiofortschritt:** Bei durchgehend sendenden Formaten (G.711, also PCMA und PCMU) zusätzlich: Seit 5 Sekunden sind keine dekodierten Audiodaten angekommen.
-- **F19a** Bei Formaten, die bei Stille nichts senden können (z. B. Opus oder AAC mit Sprechpausen-Unterdrückung), prüft die App den Datenfluss und stellt der Kamera regelmäßig eine RTSP-Rückfrage. Bleibt die Antwort aus, gilt die Verbindung als unterbrochen.
+- **F19a** Bei Formaten, die bei Stille nichts senden können (z. B. Opus oder AAC mit Sprechpausen-Unterdrückung), prüft die App den Datenfluss und stellt der Kamera regelmäßig eine RTSP-Rückfrage. Bleibt die Antwort aus, gilt die Verbindung als unterbrochen. Das gilt für eine Verbindung, die schon steht. Das erste „Verbunden" eines Laufs verlangt auch bei diesen Formaten dekodierten Ton (F22a), denn zum Datenfluss zählen auch die Antworten der Kamera auf die Anmeldung.
 - **F20** Der Player meldet einen Fehler.
 - **F21** Das WLAN ist getrennt. Es gibt keine Sonderbehandlung für das Verlassen des WLAN: Wer mit dem Handy außer Reichweite geht, bekommt nach der Schonfrist denselben Alarm wie bei jedem anderen Ausfall.
 
@@ -113,6 +113,7 @@ Der Watchdog läuft im Service und bewertet laufend den Zustand.
 
 - **F22** Dauert „Unterbrochen" länger als die Schonfrist (Standard 30 Sekunden, einstellbar 10 bis 120), wechselt der Zustand zu „Alarm".
 - **F22a** Kam seit dem Start der Überwachung noch nie eine Verbindung zustande, gibt es keinen Alarm. Bei falschen Zugangsdaten, fehlender Audiospur oder fehlender Netz-Berechtigung endet die Überwachung sofort, sonst nach der Schonfrist (gerechnet ab dem Start). In beiden Fällen meldet die App deutlich, dass die Überwachung nicht gestartet ist, auch wenn sie nicht im Vordergrund ist. Deutlich heißt hier: die Benachrichtigung „Die Überwachung läuft nicht“ mit „<Ursache>. Die Überwachung wurde nicht gestartet. Tippe, um die App zu öffnen.“ und der Hinweis auf der Startseite der App, der die Ursache ebenfalls nennt, bis er geschlossen oder die Überwachung neu gestartet wird. Die Benachrichtigung erscheint im Kanal der Alarme oben auf dem Bildschirm, ohne eigenen Ton; sie bleibt, bis sie angetippt oder weggewischt wird, und ein Tipp öffnet die App. Es gibt bewusst keinen Ton und keine Vibration: Wer die Überwachung gestartet hat, steht womöglich noch im Zimmer des Kindes. Treten dieselben Fehler auf, nachdem der Stream schon lief, sind sie ein normaler Ausfall mit Alarm.
+  - **Wann eine Verbindung zustande kam (Issue #102):** Erst wenn dekodierter Ton ankam, bei jedem Format. Antworten der Kamera auf die Anmeldung, Bild ohne Ton oder sonst empfangene Daten genügen nicht; bis dahin heißt es „Verbindet …“, nie „Verbunden". Kommt der erste Ton erst nach der Erkennungszeit, gilt wie nach einem Ausfall F22b. Antwortet die Kamera, sendet aber bis zum Ende der Schonfrist keinen Ton, endet die Überwachung ohne Alarm mit „Die Kamera sendet keinen Ton“; kam gar nichts von ihr, wie bisher mit der Ursache des Fehlers (etwa „Die Kamera antwortet nicht“). Eine Wiederaufnahme nach dem Tod des Prozesses (F41) ist kein Start in diesem Sinn: Der Stream lief schon, und sie kehrt wie nach jedem Ausfall zurück.
 - **F22b** Nach einem Ausfall gilt die Verbindung erst wieder als „Verbunden", wenn 3 Sekunden lang durchgehend Ton ankam. Einzelne Pakete setzen die Schonfrist nicht zurück. Läuft beim Ablauf der Schonfrist gerade eine solche Erholung, wartet der Alarm deren Ausgang ab.
 - **F22c** Ein Moduswechsel, der nicht innerhalb der Erkennungszeit wieder Ton liefert, wird zu „Unterbrochen", gerechnet ab Beginn des Wechsels. Moduswechsel während „Unterbrochen" oder „Alarm" setzen die Schonfrist nicht zurück.
 - **F23** Der Alarm spielt einen lauten Ton über den Alarm-Kanal des Geräts, unabhängig von der Medienlautstärke, und vibriert. Er durchbricht „Nicht stören". Der Alarm ertönt immer über den Lautsprecher des Handys, auch wenn Kopfhörer oder ein Bluetooth-Gerät verbunden sind, und zusätzlich über das verbundene Gerät.
@@ -486,7 +487,7 @@ Der Emulator erreicht den Runner über die feste Adresse `10.0.2.2`.
 **Formate**
 
 15. Matrix aus Video (H.264, H.265) und Audio (PCMA, PCMU, AAC, Opus): Jede Kombination wird abgespielt oder führt zu einer verständlichen Meldung.
-16. Stream ohne Audiospur: klare Meldung, dass keine Überwachung möglich ist.
+16. Stream ohne Audiospur: klare Meldung, dass keine Überwachung möglich ist. Ebenso eine Kamera, die die Anmeldung beantwortet, aber weder Ton noch Bild sendet: nie „Verbunden", nach der Schonfrist die Meldung, dass die Überwachung nicht gestartet ist, weil die Kamera keinen Ton sendet (F22a, Issue #102).
 
 **Kamerasuche**
 
