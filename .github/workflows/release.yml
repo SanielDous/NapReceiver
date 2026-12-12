@@ -17,6 +17,11 @@ name: Release
 # Pull requests that change the release set-up, and manual runs, make a dry run: next version and
 # release notes, a release build with that version, and checks of the APK. Nothing is published.
 #
+# The four signing secrets are secrets of the GitHub environment "release", whose deployment-branch
+# policy admits only main, without manual approval. The release job always runs in it; the dry run
+# only in a manual run on main. Pull requests and other branches never enter it, so they see no
+# signing secrets. The switch RELEASES_ENABLED stays a repository variable.
+#
 # The actions of this workflow are pinned by commit, because its jobs can hold the signing key and
 # the right to push tags.
 
@@ -42,6 +47,9 @@ jobs:
   dry-run:
     name: Release dry run
     if: github.event_name != 'push'
+    # Only a manual run on main enters the environment with the signing secrets, to sign the test
+    # APK. For pull requests and other branches the name is empty: no environment, no secrets.
+    environment: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && 'release' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -154,6 +162,7 @@ jobs:
   release:
     name: Release
     if: github.event_name == 'push'
+    environment: release # the signing secrets; only main may use it
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
