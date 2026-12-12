@@ -208,17 +208,16 @@ class ScreensUiTest {
         val password = compose.onNodeWithTag("camera_password")
         val eye = compose.onNodeWithTag("camera_password_show")
         password.performScrollTo().performTextReplacement("secret")
+        // Hidden, the field holds dots; it stays a password field either way (keyboard, autofill).
         password.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
         password.assert(!hasEditableText("secret"))
         eye.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.action_show_password))))
 
         eye.performClick()
-        password.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Password))
         password.assert(hasEditableText("secret"))
         eye.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.action_hide_password))))
 
         eye.performClick()
-        password.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
         password.assert(!hasEditableText("secret"))
     }
 

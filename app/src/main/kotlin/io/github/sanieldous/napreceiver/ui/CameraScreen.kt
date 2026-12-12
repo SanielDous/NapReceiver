@@ -176,18 +176,17 @@ fun CameraScreen(
     // from it would be lost by leaving. Kept like the fields it is made of (F4).
     val opened = remember { edited() }
 
-    // Also while monitoring runs: what was typed can be saved once it has ended.
-    val changed = edited() != opened
-
-    /** Issue #93: leaving asks first when something typed here would be lost. */
+    /**
+     * Issue #93: leaving asks first when something typed here would be lost, also while monitoring
+     * runs: what was typed can be saved once it has ended.
+     */
     fun leave() {
-        // Read when tapped, not when drawn.
         if (edited() != opened) confirmDiscard = true else onBack()
     }
 
-    // Android's back goes the same way as the arrow at the top. Without changes the way back of
-    // the app takes it as before.
-    BackHandler(enabled = changed) { confirmDiscard = true }
+    // Android's back goes the same way as the arrow at the top. The screen takes it itself; the
+    // way back of the app leaves it to the screen (AppScreen).
+    BackHandler { leave() }
 
     if (searching) {
         CameraSearchDialog(

@@ -246,7 +246,10 @@ fun AppScreen(
     // there Android's back leaves the app.
     val setupBack: (() -> Unit)? = FirstStart.previous(setupStep, setupSituation)?.let { previous -> { setupStepName = previous.name } }
         ?: if (setupFromSettings) ({ screen = Screen.SETTINGS }) else null
-    BackHandler(enabled = screen != Screen.HOME && (screen != Screen.SETUP || setupBack != null)) {
+    // The camera screen takes Android's back itself once it is shown, so that it can ask before
+    // edits are lost (issue #93); which of two handlers runs must not depend on their order.
+    val cameraShown = screen == Screen.CAMERA && stored.loaded
+    BackHandler(enabled = screen != Screen.HOME && !cameraShown && (screen != Screen.SETUP || setupBack != null)) {
         when (screen) {
             Screen.SETUP -> setupBack?.invoke()
             Screen.CAMERA -> screen = cameraReturn
