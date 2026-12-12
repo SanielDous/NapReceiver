@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.media.AudioManager
 import android.os.Build
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -37,6 +39,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -176,6 +179,99 @@ class SetupUiTest {
         // Back goes to the camera step, which now names the camera.
         compose.onNodeWithTag("setup_back").performClick()
         waitForText(context.getString(R.string.setup_camera_stored, "Test camera"))
+    }
+
+    /**
+     * O8 when the user says no: the notification and battery steps say what is missing, offer the
+     * way to it and can be skipped; they follow when Android changes its answer. Without a camera
+     * the home screen then offers to set one up, and no way to start.
+     */
+    @Test
+    fun refusedStepsSayWhatIsMissingAndCanBeSkipped() {
+        DeviceChecks.fixedForTests = READY.copy(notificationsAllowed = false, batteryOptimized = true)
+        open()
+        waitForTag("setup_acknowledge")
+        compose.onNodeWithTag("setup_acknowledge").performClick()
+        if (Build.VERSION.SDK_INT >= ANDROID_17) {
+            waitForText(context.getString(R.string.setup_network_title))
+            compose.onNodeWithTag("setup_next").performClick()
+        }
+        waitForTag("setup_open_camera")
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
+        compose.onNodeWithTag("setup_next").performClick()
+
+        // Notifications refused.
+        waitForText(context.getString(R.string.setup_notifications_title))
+        waitForTagText("setup_state", context.getString(R.string.setup_not_allowed))
+        compose.onNodeWithTag("setup_allow").assertExists()
+        waitForText(context.getString(R.string.setup_notifications_if_refused))
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
+        // Allowed in the settings of Android: the step follows by itself.
+        DeviceChecks.fixedForTests = READY.copy(batteryOptimized = true)
+        waitForTagText("setup_state", context.getString(R.string.setup_allowed))
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("setup_allow").fetchSemanticsNodes().isEmpty() }
+        waitForTagText("setup_next", context.getString(R.string.action_continue))
+        // And taken back again: skipping is still the way on.
+        DeviceChecks.fixedForTests = READY.copy(notificationsAllowed = false, batteryOptimized = true)
+        waitForTagText("setup_next", context.getString(R.string.action_skip))
+        compose.onNodeWithTag("setup_next").performClick()
+
+        // Battery optimisation left on.
+        waitForText(context.getString(R.string.setup_battery_title))
+        waitForTagText("setup_state", context.getString(R.string.setup_battery_on))
+        compose.onNodeWithTag("setup_battery_open").assertExists()
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
+        compose.onNodeWithTag("setup_next").performClick()
+
+        // The test alarm is skipped as well; the setup is done.
+        waitForTag("setup_alarm_start")
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
+        compose.onNodeWithTag("setup_next").performClick()
+        waitForTag("home_setup_camera")
+        assertTrue(SetupMarker(context).finished)
+        assertTrue("no camera, no start", compose.onAllNodesWithTag("home_start").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_name")
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    /** N5a, Android 17 and newer: the step for the local network says no access, and can be skipped. */
+    @Test
+    fun aRefusedLocalNetworkSaysSoAndCanBeSkipped() {
+        assumeTrue("the permission exists from Android 17", Build.VERSION.SDK_INT >= ANDROID_17)
+        DeviceChecks.fixedForTests = READY.copy(localNetworkAllowed = false)
+        open()
+        waitForTag("setup_acknowledge")
+        compose.onNodeWithTag("setup_acknowledge").performClick()
+        waitForText(context.getString(R.string.setup_network_title))
+        waitForTagText("setup_state", context.getString(R.string.setup_not_allowed))
+        compose.onNodeWithTag("setup_allow").assertExists()
+        waitForText(context.getString(R.string.setup_network_if_refused))
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
+        compose.onNodeWithTag("setup_next").performClick()
+        waitForTag("setup_open_camera")
+    }
+
+    /** The setup opened from the settings leads back there, and the first start stays finished. */
+    @Test
+    fun theSetupFromTheSettingsLeadsBackToTheSettings() {
+        SetupMarker(context).finished = true
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_show_setup")
+        compose.onNodeWithTag("settings_show_setup").performScrollTo().performClick()
+        waitForTag("setup_acknowledge")
+        compose.onNodeWithTag("setup_acknowledge").performClick()
+        waitForTag("setup_back")
+        compose.onNodeWithTag("setup_back").performClick()
+        waitForTag("setup_acknowledge")
+
+        // Android's back on the safety note: from the settings it leads there, not out of the app.
+        checkNotNull(scenario).onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitForTag("settings_show_setup")
+        assertTrue(compose.onAllNodesWithTag("setup").fetchSemanticsNodes().isEmpty())
+        assertTrue(SetupMarker(context).finished)
     }
 
     /** An install that already has a camera is not sent through the setup. */
@@ -367,6 +463,17 @@ class SetupUiTest {
         compose.waitUntil(30_000) {
             runCatching {
                 compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false)
+        }
+    }
+
+    /** The step polls the phone twice a second; its text follows. */
+    private fun waitForTagText(tag: String, text: String) {
+        compose.waitUntil(10_000) {
+            runCatching {
+                compose.onAllNodesWithTag(tag).fetchSemanticsNodes().any { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") == text
+                }
             }.getOrDefault(false)
         }
     }
