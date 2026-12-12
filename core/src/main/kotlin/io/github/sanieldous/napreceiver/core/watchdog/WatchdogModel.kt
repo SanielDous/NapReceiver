@@ -117,6 +117,13 @@ public sealed interface WatchdogEvent {
      */
     public data object AttemptStarted : WatchdogEvent
 
+    /**
+     * The attempt ended because the camera did not answer the connection in time (F16). "The camera
+     * sends no sound", told about an earlier attempt, gives way to "no connection" (D4). Changes no
+     * state and no clock: the outage itself is already going on, or comes from the missing data.
+     */
+    public data object AttemptUnanswered : WatchdogEvent
+
     /** The user acknowledged the alarm (F25, F26). */
     public data object AlarmAcknowledged : WatchdogEvent
 }

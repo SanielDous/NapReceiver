@@ -413,10 +413,17 @@ class OutageE2eTest {
         val cutAt = SystemClock.elapsedRealtime()
         relay().rtcpOnly = true
         waitUntil("the outage is seen", DETECTION_MS + TICKS_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
-        // The session of the connection and the next attempt each wait at most 15 s.
-        waitUntil("a second attempt follows", DETECTION_MS + 2 * LONGEST_ATTEMPT_MS + RECONNECT_DELAYS_MS + TICKS_MS) {
+        // The session of the connection and the next attempt each wait 15 s, not less, not much more.
+        waitUntil("a first attempt follows", LONGEST_ATTEMPT_MS + TICKS_MS) { "reconnect attempt 1 " in DiagnosticLog.text() }
+        val firstAt = SystemClock.elapsedRealtime()
+        waitUntil("a second attempt follows", FIRST_RECONNECT_DELAY_MS + LONGEST_ATTEMPT_MS + TICKS_MS) {
             "reconnect attempt 2 " in DiagnosticLog.text()
         }
+        val attemptMs = SystemClock.elapsedRealtime() - firstAt - FIRST_RECONNECT_DELAY_MS
+        assertTrue(
+            "the attempt waited for its sound for 15 s, not $attemptMs ms",
+            attemptMs in LONGEST_ATTEMPT_MS - POLL_MS - CLOCK_TOLERANCE_MS..LONGEST_ATTEMPT_MS + ATTEMPT_MARGIN_MS,
+        )
         assertFalse("no alarm yet", MonitorMode.alarm)
         waitUntil("the alarm", TRICKLE_GRACE_S * 1_000L + DETECTION_MS + TICKS_MS - (SystemClock.elapsedRealtime() - cutAt)) {
             MonitorMode.state == WatchdogState.ALARM
@@ -489,10 +496,11 @@ class OutageE2eTest {
     }
 
     /**
-     * Review item 3: a camera that needs twelve seconds from every PLAY to its first sound, longer
+     * Review item 3: a camera that needs 9.5 seconds from every PLAY to its first sound, longer
      * than Media3 waits for a packet by default, still connects within the grace period, with its
      * first attempt. The app goes to the background right after the start: the change of mode,
-     * due before the first sound, waits for the connection instead of ending the attempt, and
+     * due before the first sound (sooner than usual here), waits for the connection instead of
+     * ending the attempt, and
      * follows once the camera is heard. The change and a return after an outage are just as slow
      * and are not cut either (review of PR 110, item 2).
      *
@@ -502,6 +510,7 @@ class OutageE2eTest {
     fun aSlowFirstSoundStillConnectsAlsoWhenTheAppGoesToTheBackground() {
         SettingsStore(context).save(AppSettings())
         useRelay(TcpRelay(cameraHost(), cameraPort(), mediaDelayMs = SLOW_FIRST_SOUND_MS))
+        MonitorService.backgroundDelayForTestsMs = SOON_BACKGROUND_DELAY_MS
         try {
             ContextCompat.startForegroundService(
                 context,
@@ -541,6 +550,7 @@ class OutageE2eTest {
             assertFalse("the return was not cut: $returnLog", "reconnect attempt 2 " in returnLog)
             assertFalse("no alarm: $returnLog", "-> ALARM" in returnLog)
         } finally {
+            MonitorService.backgroundDelayForTestsMs = null
             instrumentation.runOnMainSync { MonitorMode.set(true) }
         }
     }
@@ -629,18 +639,24 @@ class OutageE2eTest {
         const val BACKGROUND_DELAY_MS = 10_000L
 
         /**
-         * Longer than Media3 waits for a packet by default (8 s) and than the service waits before
-         * it changes to the background stream (10 s), well within the grace period.
+         * Longer than Media3 waits for a packet by default (8 s), and well within the bound of one
+         * attempt (15 s), with room for a slow runner.
          */
-        const val SLOW_FIRST_SOUND_MS = 12_000L
+        const val SLOW_FIRST_SOUND_MS = 9_500L
+
+        /** Shorter than [SLOW_FIRST_SOUND_MS]: the change of mode is due before the first sound. */
+        const val SOON_BACKGROUND_DELAY_MS = 3_000L
         const val DEFAULT_GRACE_MS = 30_000L
 
         /** A grace period long enough for the bound of one attempt (15 s) to matter. */
         const val TRICKLE_GRACE_S = 45
         const val LONGEST_ATTEMPT_MS = 15_000L
 
-        /** The waits between the first attempts after an outage: 1 and 2 s. */
-        const val RECONNECT_DELAYS_MS = 3_000L
+        /** The ticks that notice an attempt is over, and a slow runner: an attempt ends by 20 s. */
+        const val ATTEMPT_MARGIN_MS = 5_000L
+
+        /** The wait before the first attempt after an outage. */
+        const val FIRST_RECONNECT_DELAY_MS = 1_000L
         const val CLOCK_TOLERANCE_MS = 100L
 
         /** What the service and the card need to follow a change; generous for slow runners. */

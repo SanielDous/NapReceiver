@@ -62,6 +62,7 @@ import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
+import io.github.sanieldous.napreceiver.core.reconnect.AttemptTime
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
 import io.github.sanieldous.napreceiver.core.resume.ResumeDecision
 import io.github.sanieldous.napreceiver.core.resume.ResumePolicy
@@ -993,12 +994,19 @@ class MonitorService : MediaSessionService() {
         effects.forEach(::execute)
         // F24: the alarm notification names the cause of now, like the app and the card. A cause
         // that changes while the alarm sounds (another failure, a camera back without sound) is
-        // written into it as well. Not over "connection is back" (E1) or the alarm of an
-        // interruption (F41), which keep their texts.
-        if (after.state == WatchdogState.ALARM && after.cause != before.cause && before.state == WatchdogState.ALARM &&
+        // written into it as well, during the grace period of a new outage too, and so is the cause
+        // of an outage that reaches the alarm while the alarm of an earlier one still sounds (with
+        // "silence on reconnect" off): no new alarm starts that would write it. Not over
+        // "connection is back" (E1) or the alarm of an interruption (F41), which keep their texts.
+        val outage = after.state == WatchdogState.ALARM ||
+            (after.state == WatchdogState.INTERRUPTED && before.state == WatchdogState.INTERRUPTED)
+        val alarmReached = before.state == WatchdogState.INTERRUPTED && after.state == WatchdogState.ALARM
+        if (outage && (after.cause != before.cause || alarmReached) &&
             after.alarmSounding && !after.resumeAlarm && backNotice == null &&
             effects.none { it is WatchdogEffect.StartAlarm }
         ) {
+            // The alarm screen counts from the outage of now as well.
+            if (alarmReached) after.outageSinceMs?.let { MonitorMode.outageSinceMs = it }
             getSystemService(NotificationManager::class.java).notify(
                 NOTIFICATION_ALARM,
                 buildAlarmNotification(
@@ -1332,13 +1340,13 @@ class MonitorService : MediaSessionService() {
      * An attempt that produced no audio within a few seconds counts as failed, error or not. One
      * whose camera has described its stream (the session is set up, F19) gets longer, because a
      * camera may need several seconds from PLAY to its first sound: at the start, after a change
-     * of mode and on a return alike (review item 3). See [longestAttemptMs] for the bound.
+     * of mode and on a return alike (review item 3). See [AttemptTime.longestMs] for the bound.
      */
     private fun reconnectIfStuck() {
         if (!monitoring || !isBroken() || reconnectPending) return
         val now = clock()
-        if (now - maxOf(lastAttemptAtMs, lastAudioAtMs) < ATTEMPT_TIMEOUT_MS) return
-        if (sessionReady && now - lastAttemptAtMs < longestAttemptMs(settings.gracePeriodSeconds)) return
+        if (now - maxOf(lastAttemptAtMs, lastAudioAtMs) < AttemptTime.USUAL_MS) return
+        if (sessionReady && now - lastAttemptAtMs < AttemptTime.longestMs(settings.gracePeriodSeconds)) return
         scheduleReconnect()
     }
 
@@ -1483,11 +1491,12 @@ class MonitorService : MediaSessionService() {
                     // F16: the camera did not answer the connect within its time limit, at one of
                     // its addresses at least. That is the attempt timing out, which the watchdog
                     // sees by itself: as "the camera does not answer", whether the limit or the
-                    // detection time runs out first.
-                    val noAnswer = error.connectTimedOut()
+                    // detection time runs out first. It is told only that this attempt got no
+                    // answer, so that "sends no sound" of an earlier one does not stay (D4).
                     when {
                         reason != null -> feed(WatchdogEvent.StreamRejected(reason))
-                        !noAnswer -> feed(WatchdogEvent.PlayerError)
+                        error.connectTimedOut() -> feed(WatchdogEvent.AttemptUnanswered)
+                        else -> feed(WatchdogEvent.PlayerError)
                     }
                     // After an error the player stands still, so the next attempt is ours (F16).
                     scheduleReconnect()
@@ -1547,7 +1556,8 @@ class MonitorService : MediaSessionService() {
                     updateVideoDecoding()
                     applyMode()
                 } else {
-                    handler.postDelayed(delayedMode, BACKGROUND_DELAY_MS)
+                    val delayMs = (if (debuggable()) backgroundDelayForTestsMs else null) ?: BACKGROUND_DELAY_MS
+                    handler.postDelayed(delayedMode, delayMs)
                 }
             }
         }
@@ -2361,19 +2371,6 @@ class MonitorService : MediaSessionService() {
         private const val MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY = 50
         private val SHORT_SILENCE_HINT = 2.minutes
         private const val TICK_MS = 1_000L
-        private const val ATTEMPT_TIMEOUT_MS = 5_000L
-
-        /** The longest an attempt whose camera described its stream may wait for its sound. */
-        private const val LONGEST_ATTEMPT_MS = 15_000L
-
-        /**
-         * Review item 3: [LONGEST_ATTEMPT_MS], independent of the grace period, but no more than
-         * leaves room for two attempts within it, and never less than [ATTEMPT_TIMEOUT_MS]. With
-         * the shortest grace period (10 s) that is 5 s: no longer than any other attempt.
-         */
-        internal fun longestAttemptMs(gracePeriodSeconds: Int): Long =
-            (gracePeriodSeconds * 1_000L / 2).coerceIn(ATTEMPT_TIMEOUT_MS, LONGEST_ATTEMPT_MS)
-
         /**
          * Media3 ends a track of an RTSP session when no RTP packet of it came for this long
          * (`RtspMediaSource.Factory.setTimeoutMs`, 8 seconds by default), for good: in 1.11.1 the
@@ -2409,6 +2406,11 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var locatorForTests: CameraLocating? = null
+
+        /** F14: tests may let the change to the background stream follow sooner. Debug builds only. */
+        @Volatile
+        @VisibleForTesting
+        var backgroundDelayForTestsMs: Long? = null
 
         /**
          * The player commands a controller of the media session gets. Without the right to change

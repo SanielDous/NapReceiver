@@ -180,6 +180,12 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 answeredAtMs = null
                 attemptSinceMs = nowMs
             }
+            WatchdogEvent.AttemptUnanswered -> {
+                answeredAtMs = null
+                // Review of PR 110: an attempt that is cut short by the connect timeout is as much
+                // an attempt without answer as one that lasts the detection time.
+                if (toldSilent) noAnswer()
+            }
             is WatchdogEvent.StreamRejected ->
                 if (everConnected) {
                     failed(event.reason.cause, nowMs)
@@ -257,10 +263,8 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         if (answered == null) {
             // Review of PR 110: the camera that answered before does not answer this attempt. Said
             // so once the attempt has had the detection time, instead of "sends no sound".
-            if (toldSilent && snapshot.cause == OutageCause.NO_AUDIO && nowMs - attemptSinceMs >= detectionMs) {
-                toldSilent = false
-                snapshot = snapshot.copy(cause = OutageCause.CONNECT_TIMEOUT)
-            }
+            // An attempt that the connect timeout ends sooner says so itself (AttemptUnanswered).
+            if (toldSilent && nowMs - attemptSinceMs >= detectionMs) noAnswer()
             return
         }
         if (isRecovering(nowMs)) return
@@ -269,6 +273,16 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         if (cause == OutageCause.NO_AUDIO || cause == OutageCause.NO_AUDIO_TRACK) return
         toldSilent = true
         snapshot = snapshot.copy(cause = OutageCause.NO_AUDIO)
+    }
+
+    /** The camera that was told silent does not answer any more: "no connection" (D4). */
+    private fun noAnswer() {
+        toldSilent = false
+        if (snapshot.cause == OutageCause.NO_AUDIO &&
+            (snapshot.state == WatchdogState.INTERRUPTED || snapshot.state == WatchdogState.ALARM)
+        ) {
+            snapshot = snapshot.copy(cause = OutageCause.CONNECT_TIMEOUT)
+        }
     }
 
     /**
