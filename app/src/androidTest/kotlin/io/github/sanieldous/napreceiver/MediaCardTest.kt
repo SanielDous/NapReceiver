@@ -150,8 +150,8 @@ class MediaCardTest {
             waitUntil("with the setting on, the card shows the level", LEVEL_SHOWN_MS) { level in card.subtitle }
             SystemClock.elapsedRealtime() - connectedAt
         }
+        // The service itself stays: the open app holds a controller of its own.
         Cleanup.stopMonitoring(context)
-        Cleanup.waitUntilServiceIsGone(context)
 
         SettingsStore(context).save(AppSettings(levelInNotification = false))
         start()
