@@ -59,6 +59,7 @@ import io.github.sanieldous.napreceiver.core.audio.MonitorVolume
 import io.github.sanieldous.napreceiver.core.audio.NoiseAlert
 import io.github.sanieldous.napreceiver.core.audio.NoiseReport
 import io.github.sanieldous.napreceiver.core.audio.SilenceHint
+import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
@@ -70,6 +71,7 @@ import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
+import io.github.sanieldous.napreceiver.core.stream.ConnectTimeoutException
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.StatusLine
@@ -529,7 +531,7 @@ class MonitorService : MediaSessionService() {
             if (!monitoring) return
             val rx = TrafficStats.getUidRxBytes(Process.myUid())
             // F38: not while a look for the camera is out; see quietUntilMs.
-            if (rx > tickRxBytes && clock() >= quietUntilMs && sessionSetUp()) feed(WatchdogEvent.DataReceived)
+            if (rx > tickRxBytes && clock() >= quietUntilMs && sessionReady) feed(WatchdogEvent.DataReceived)
             // F33: the end of a call must never be missed, so it is also asked for, not only awaited.
             callChanged(callNow())
             tickRxBytes = rx
@@ -551,12 +553,14 @@ class MonitorService : MediaSessionService() {
 
     /**
      * F19: the traffic counter counts every byte the app receives, also the answer of an address
-     * that refuses the connection. Bytes are taken for data of the stream only while a session
-     * with the camera is set up: the player is not idle after an error, and it knows the tracks,
-     * which it learns only once the camera has answered DESCRIBE and SETUP. Each new attempt
-     * starts without tracks (a new media item), so a refused attempt never counts.
+     * that refuses the connection and traffic that has nothing to do with the camera. Bytes are
+     * taken for data of the stream only while this attempt has its session: from the moment the
+     * player knows the tracks until the next attempt or an error. Media3 1.11.1 learns the tracks
+     * from the answer to DESCRIBE, before SETUP and PLAY; so a camera that answers DESCRIBE and
+     * then hangs counts as set up until the player reports an error, and its bytes and any others
+     * count. A refused attempt never gets that far.
      */
-    private fun sessionSetUp(): Boolean = player.playbackState != Player.STATE_IDLE && !player.currentTracks.isEmpty()
+    private var sessionReady = false
 
     private val marker by lazy { MonitoringMarker(this) }
     private var lastHeartbeatMs = 0L
@@ -1214,14 +1218,10 @@ class MonitorService : MediaSessionService() {
     }
 
     /** Retrying cannot fix these; the camera answers, but refuses (F22a). */
-    private fun rejectReason(error: Throwable): RejectReason? {
-        var current: Throwable? = error
-        while (current != null) {
-            if (current.message?.contains(" 401") == true) return RejectReason.AUTHENTICATION_FAILED
-            current = current.cause
+    private fun rejectReason(error: Throwable): RejectReason? =
+        RejectReason.AUTHENTICATION_FAILED.takeIf {
+            RtspAnswers.refusedLogin(generateSequence(error) { it.cause }.map { it.message })
         }
-        return null
-    }
 
     private fun localNetworkPermissionMissing(): Boolean =
         Build.VERSION.SDK_INT >= SDK_LOCAL_NETWORK &&
@@ -1343,6 +1343,7 @@ class MonitorService : MediaSessionService() {
 
                 override fun onPlayerError(error: PlaybackException) {
                     DiagnosticLog.add(LOG_TAG, "player error ${error.errorCodeName}", error)
+                    sessionReady = false
                     if (!monitoring) return
                     val reason = rejectReason(error)
                     // F38: whatever refuses at a new address is not the camera. Back at once,
@@ -1352,7 +1353,14 @@ class MonitorService : MediaSessionService() {
                         revertMove(move)
                         return
                     }
-                    feed(if (reason != null) WatchdogEvent.StreamRejected(reason) else WatchdogEvent.PlayerError)
+                    // F16: the camera did not answer the connect within its time limit. That is the
+                    // attempt timing out, which the watchdog sees by itself: as "the camera does not
+                    // answer", whether the limit or the detection time runs out first.
+                    val noAnswer = generateSequence<Throwable>(error) { it.cause }.any { it is ConnectTimeoutException }
+                    when {
+                        reason != null -> feed(WatchdogEvent.StreamRejected(reason))
+                        !noAnswer -> feed(WatchdogEvent.PlayerError)
+                    }
                     // After an error the player stands still, so the next attempt is ours (F16).
                     scheduleReconnect()
                 }
@@ -1378,6 +1386,8 @@ class MonitorService : MediaSessionService() {
                         "${group.getTrackFormat(0).sampleMimeType} selected=${group.isSelected}"
                     }
                     DiagnosticLog.add(LOG_TAG, "tracks: $summary")
+                    // F19: the camera described its stream; see sessionReady.
+                    if (!tracks.groups.isEmpty()) sessionReady = true
                     if (!monitoring || tracks.groups.isEmpty()) return
                     val audio = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
                     val move = pendingMove
@@ -1921,6 +1931,7 @@ class MonitorService : MediaSessionService() {
         handler.removeCallbacks(reconnect)
         reconnectPending = false
         lastAttemptAtMs = clock()
+        sessionReady = false
         player.stop()
         // F10b: set between two sessions. On a running session the player would ask the camera to
         // change its tracks, and cameras refuse that (F10a).

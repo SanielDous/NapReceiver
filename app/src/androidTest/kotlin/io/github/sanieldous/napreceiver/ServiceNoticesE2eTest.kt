@@ -16,7 +16,11 @@ import androidx.media3.session.SessionToken
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.audio.MonitorVolume
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CallBehavior
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -134,6 +138,43 @@ class ServiceNoticesE2eTest {
             waitUntil("the notification no longer says so", UI_MS) { ongoingTitle() == receiving }
             assertFalse(MonitorMode.alarm)
         } finally {
+            instrumentation.runOnMainSync { card.release() }
+        }
+    }
+
+    /**
+     * F27, F33, issue #93: a call that only turns the monitor down, while the media volume of the
+     * phone is at zero. Turned down from nothing is nothing: the state names the volume, not the
+     * call, and the home screen offers to raise it. Once the volume is up, the call is said again.
+     */
+    @Test
+    fun aMediaVolumeOfZeroComesBeforeACallThatTurnsTheMonitorDown() {
+        SettingsStore(context).save(AppSettings(callBehavior = CallBehavior.DUCK))
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, max / 2 + 1, 0)
+        start(cameraUrl)
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        val card = connectLikeTheCard()
+        try {
+            MonitorService.callForTests = true
+            waitUntil("the monitor is turned down", UI_MS) { MonitorMode.volume == MonitorVolume.DUCKED }
+            val quieter = context.getString(R.string.watchdog_connected_call_quieter)
+            waitUntil("the card says the call turns it down", UI_MS) { titleOf(card) == quieter }
+
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            val state = context.getString(R.string.watchdog_connected_volume_zero)
+            waitUntil("the card names the volume", UI_MS) { titleOf(card) == state }
+            waitUntil("the notification names the volume", UI_MS) { ongoingTitle() == state }
+            assertEquals("the home screen names it in the state", state, MonitorMode.watchdogText)
+            assertTrue("in the warning colour", MonitorMode.hearingInState)
+            assertTrue("the home screen offers to raise the volume", MonitorMode.mediaVolumeZero)
+
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, max / 2 + 1, 0)
+            waitUntil("the card says the call again", UI_MS) { titleOf(card) == quieter }
+            waitUntil("the home screen no longer offers to raise it", UI_MS) { !MonitorMode.mediaVolumeZero }
+            assertEquals(quieter, MonitorMode.watchdogText)
+        } finally {
+            MonitorService.callForTests = null
             instrumentation.runOnMainSync { card.release() }
         }
     }

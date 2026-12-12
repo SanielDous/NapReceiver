@@ -42,6 +42,10 @@ class OutageE2eTest {
     private val context: Context = instrumentation.targetContext
     private val cameraUrl: String =
         InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+
+    /** The same tone as AAC, the path "aac" of e2e/mediamtx.yml, on the same server. */
+    private val aacUrl: String =
+        InstrumentationRegistry.getArguments().getString("aacCameraUrl") ?: (cameraUrl.substringBeforeLast('/') + "/aac")
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private var relay: TcpRelay? = null
     private var scenario: ActivityScenario<MainActivity>? = null
@@ -284,6 +288,37 @@ class OutageE2eTest {
             assertTrue("no failed start: ${MonitorMode.notice}", MonitorMode.notice.isEmpty())
             waitUntil("the card says that sound arrives", UI_MS) { card.title == context.getString(R.string.watchdog_connected) }
         }
+    }
+
+    /**
+     * F19, F22: a camera whose sound is not sent continuously (AAC) goes away while the app
+     * receives other bytes: here the test itself, over the loopback, as any traffic of the app
+     * would. Its attempts to reconnect are refused. None of that is the camera: the outage stands,
+     * and the alarm comes after the grace period. Before, every received byte counted as data of
+     * the stream, and for such a format data alone is a sign of life: the app took itself for
+     * connected again, and the alarm never came.
+     */
+    @Test
+    fun bytesThatAreNotTheCameraDoNotHideAnOutage() {
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(aacUrl), ""))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertTrue("the camera sends AAC: ${DiagnosticLog.text()}", "audio/mp4a-latm" in DiagnosticLog.text())
+
+        LoopbackChatter().use {
+            DiagnosticLog.clear()
+            val cutAt = SystemClock.elapsedRealtime()
+            relay().cut()
+            waitUntil("the outage is seen", DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+            waitUntil("the alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
+            assertTrue(
+                "the alarm waited for the grace period",
+                SystemClock.elapsedRealtime() - cutAt >= GRACE_MS - CLOCK_TOLERANCE_MS,
+            )
+            assertFalse("never connected in between: ${DiagnosticLog.text()}", "-> CONNECTED" in DiagnosticLog.text())
+            waitUntil("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
+        }
+        relay().pass()
+        waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
     }
 
     /**

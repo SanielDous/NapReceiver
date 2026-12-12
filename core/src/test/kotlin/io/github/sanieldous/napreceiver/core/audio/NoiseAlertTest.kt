@@ -38,10 +38,6 @@ class NoiseAlertTest {
         assertEquals(Hearing.VOLUME_ZERO, Hearing.of(mutedByUser = false, callHolds = false, volume = 1f, mediaVolumeZero = true))
         assertEquals(Hearing.MUTED, Hearing.of(mutedByUser = true, callHolds = false, volume = 0f, mediaVolumeZero = true))
         assertEquals(Hearing.PAUSED_FOR_CALL, Hearing.of(mutedByUser = false, callHolds = true, volume = 0f, mediaVolumeZero = true))
-        assertEquals(
-            Hearing.QUIETER_FOR_CALL,
-            Hearing.of(mutedByUser = false, callHolds = true, volume = MonitorVolume.DUCKED, mediaVolumeZero = true),
-        )
         assertEquals(Hearing.HEARD, Hearing.of(mutedByUser = false, callHolds = false, volume = 1f, mediaVolumeZero = false))
     }
 
@@ -59,6 +55,28 @@ class NoiseAlertTest {
         assertEquals(Hearing.PAUSED_FOR_CALL, Hearing.of(mutedByUser = false, callHolds = true, volume = 0f, inCall = true))
         // After the call the sound counts as heard again.
         assertEquals(Hearing.HEARD, Hearing.of(mutedByUser = false, callHolds = false, volume = 1f, inCall = false))
+    }
+
+    @Test
+    fun `a call that only turns the monitor down gives way to a media volume of zero`() {
+        // Turned down to a fifth of nothing is nothing: the state says the volume and offers to raise it.
+        assertEquals(
+            Hearing.VOLUME_ZERO,
+            Hearing.of(mutedByUser = false, callHolds = true, volume = MonitorVolume.DUCKED, mediaVolumeZero = true, inCall = true),
+        )
+        assertEquals(
+            Hearing.QUIETER_FOR_CALL,
+            Hearing.of(mutedByUser = false, callHolds = true, volume = MonitorVolume.DUCKED, mediaVolumeZero = false, inCall = true),
+        )
+        // A call that pauses the monitor keeps it silent first, and the user's own mute comes before all.
+        assertEquals(
+            Hearing.PAUSED_FOR_CALL,
+            Hearing.of(mutedByUser = false, callHolds = true, volume = 0f, mediaVolumeZero = true, inCall = true),
+        )
+        assertEquals(
+            Hearing.MUTED,
+            Hearing.of(mutedByUser = true, callHolds = true, volume = 0f, mediaVolumeZero = true, inCall = true),
+        )
     }
 
     @Test

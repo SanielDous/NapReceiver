@@ -159,7 +159,6 @@ class ConnectionTester(private val context: Context) {
             // The camera answered and refused: "DESCRIBE 401" for the sign-in, "DESCRIBE 404" for
             // a path it does not know. Other refusals say nothing certain and stay unreadable.
             val answer = RtspAnswers.statusIn(message)?.let(RtspAnswers::failureFor)
-                ?: ConnectionFailure.AUTHENTICATION_FAILED.takeIf { " 401" in message }
             if (answer != null) {
                 return ConnectionTestResult.Failed(answer, "${error.errorCodeName}: ${DiagnosticLog.redact(message).take(MAX_DETAIL)}")
             }

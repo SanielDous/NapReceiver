@@ -49,7 +49,9 @@ public enum class Hearing {
          * goes to now, is at zero or muted. The reasons the app set itself come first: they end by
          * themselves or with the button of the app, the media volume only with the phone's keys.
          * [inCall] is true during a call, also one the user asked to hear; a media volume of zero
-         * is sure silence and comes before the call that may or may not be heard.
+         * is sure silence and comes before a call that may or may not be heard: before the sound
+         * the user switched on during a call, and before a call that only turns it down. Only a
+         * call that pauses it says the call, which is what keeps it silent first.
          */
         public fun of(
             mutedByUser: Boolean,
@@ -60,7 +62,8 @@ public enum class Hearing {
         ): Hearing =
             when {
                 mutedByUser -> MUTED
-                callHolds -> if (volume == 0f) PAUSED_FOR_CALL else QUIETER_FOR_CALL
+                callHolds && volume == 0f -> PAUSED_FOR_CALL
+                callHolds -> if (mediaVolumeZero) VOLUME_ZERO else QUIETER_FOR_CALL
                 // Whatever else made the player silent: silence is always said.
                 volume == 0f -> MUTED
                 mediaVolumeZero -> VOLUME_ZERO

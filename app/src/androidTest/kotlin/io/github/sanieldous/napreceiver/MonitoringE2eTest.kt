@@ -36,6 +36,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +52,10 @@ class MonitoringE2eTest {
     private val context: Context = instrumentation.targetContext
     private val cameraUrl: String =
         InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+
+    /** The same tone as AAC, the path "aac" of e2e/mediamtx.yml. */
+    private val aacUrl: String =
+        InstrumentationRegistry.getArguments().getString("aacCameraUrl") ?: (cameraUrl.substringBeforeLast('/') + "/aac")
     private lateinit var scenario: ActivityScenario<MainActivity>
 
     @Before
@@ -107,6 +112,56 @@ class MonitoringE2eTest {
         assertTrue("audio was decoded during the wait", meter.totalBuffers != buffersBefore)
         assertTrue("the tone still arrives, level ${meter.probeDbfs}", meter.probeDbfs in TONE_LEVEL_DBFS)
         assertFalse(MonitorMode.alarm)
+    }
+
+    /**
+     * F19a: a camera with AAC sound, a format that is not sent continuously. Its first connection
+     * also comes from decoded sound (issue #102), and the decoded sound reaches the level meter.
+     */
+    @Test
+    fun anAacCameraConnectsAndItsToneArrives() {
+        DiagnosticLog.clear()
+        start(aacUrl)
+
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertTrue("the camera sends AAC: ${DiagnosticLog.text()}", "audio/mp4a-latm" in DiagnosticLog.text())
+        val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
+        meter.probeHz = TEST_TONE_HZ
+        waitUntil("the 1000 Hz test tone has its expected level", 10_000) { meter.probeDbfs in TONE_LEVEL_DBFS }
+        val toneDbfs = meter.probeDbfs
+        meter.probeHz = OTHER_HZ
+        waitUntil("1500 Hz is far quieter than the test tone", 10_000) { meter.probeDbfs < toneDbfs - OTHER_TONE_MARGIN_DB }
+
+        val buffersBefore = meter.totalBuffers
+        SystemClock.sleep(8_000)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        assertTrue("audio was decoded during the wait", meter.totalBuffers != buffersBefore)
+        assertFalse(MonitorMode.alarm)
+    }
+
+    /**
+     * F16, F22a: the address of the camera swallows the connect, no answer at all. The connect
+     * gives up after its time limit, and the start fails as "the camera does not answer", every
+     * time: not as a failed connection, whether the limit of the connect or the detection time of
+     * the watchdog runs out first. Default settings, so both are 5 seconds.
+     */
+    @Test
+    fun aCameraThatSwallowsTheConnectDoesNotAnswer() {
+        SilentPort().use { silent ->
+            assumeTrue("the kernel drops connects to a full queue", silent.silent)
+            DiagnosticLog.clear()
+            start(silent.route(cameraUrl))
+            waitUntil("the app reports the failed start", START_FAILURE_MS) { MonitorMode.notice.isNotEmpty() }
+            val cause = context.getString(R.string.cause_connect_timeout)
+            assertEquals(
+                DiagnosticLog.text(),
+                context.getString(R.string.notice_start_failed_title) + ": " + cause,
+                MonitorMode.notice,
+            )
+            // The limit held: attempts followed one another, none waited for minutes.
+            assertTrue("the app tried again: ${DiagnosticLog.text()}", "reconnect attempt 3 " in DiagnosticLog.text())
+            assertFalse(MonitorMode.alarm)
+        }
     }
 
     /**
@@ -491,6 +546,9 @@ class MonitoringE2eTest {
         /** ffmpeg's sine source has an amplitude of 1/8, which is -18 dBFS. */
         val TONE_LEVEL_DBFS = -24.0..-12.0
         const val OTHER_TONE_MARGIN_DB = 12.0
+
+        /** The default grace period of 30 seconds counts from the start, and a slow runner. */
+        const val START_FAILURE_MS = 60_000L
 
         /** Long enough for several attempts to connect and their refusals. */
         const val NOT_CONNECTED_WATCH_MS = 12_000L
