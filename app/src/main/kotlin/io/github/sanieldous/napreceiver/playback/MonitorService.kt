@@ -1126,7 +1126,7 @@ class MonitorService : MediaSessionService() {
             is WatchdogEffect.ReportStartFailure -> {
                 DiagnosticLog.add(LOG_WATCHDOG, "monitoring did not start, cause ${effect.cause}")
                 val cause = causeText(effect.cause)
-                MonitorMode.notice = getString(R.string.notice_start_failed_title) + ": " + cause
+                MonitorMode.tellStartFailed(getString(R.string.notice_start_failed_title) + ": " + cause)
                 // F22a: said clearly, but without a tone or a vibration: whoever tapped start may
                 // still stand in the child's room. The channel of the alarm notifications shows it
                 // at the top of the screen without a sound; it stays until tapped or swiped away.

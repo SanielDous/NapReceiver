@@ -191,6 +191,8 @@ class ServiceNoticesE2eTest {
         waitUntil("the app reports the failed start", 20_000) { MonitorMode.notice.isNotEmpty() }
         val cause = context.getString(R.string.cause_authentication_failed)
         assertEquals(context.getString(R.string.notice_start_failed_title) + ": " + cause, MonitorMode.notice)
+        // The home screen shows "off" as a warning for this notice only.
+        assertTrue("the notice says the start failed", MonitorMode.noticeStartFailed)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertFalse(MonitorMode.alarm)
         assertFalse(MonitorMode.alarmSounding)
@@ -233,6 +235,7 @@ class ServiceNoticesE2eTest {
         start(cameraUrl)
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         assertTrue("the notice of the failed start is gone", startFailure() == null)
+        assertFalse(MonitorMode.noticeStartFailed)
     }
 
     /**

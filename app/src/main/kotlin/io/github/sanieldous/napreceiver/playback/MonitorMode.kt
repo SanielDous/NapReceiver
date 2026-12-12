@@ -81,9 +81,30 @@ object MonitorMode {
     @Volatile
     var outageSinceMs: Long = 0
 
-    /** The latest message for the user (failed start, connection back), shown in the app. */
+    /**
+     * The latest message for the user (failed start, connection back, new address, resumed), shown
+     * in the app. Setting it makes it an information; [tellStartFailed] makes it a warning.
+     */
     @Volatile
     var notice: String = ""
+        set(value) {
+            field = value
+            noticeStartFailed = false
+        }
+
+    /**
+     * F22a: [notice] says that monitoring did not start. Only then does "monitoring is off" stand
+     * in the warning tone; an information that stays after a stop leaves it calm.
+     */
+    @Volatile
+    var noticeStartFailed: Boolean = false
+        private set
+
+    /** F22a: the notice that monitoring did not start, a warning until it is dismissed. */
+    fun tellStartFailed(text: String) {
+        notice = text
+        noticeStartFailed = true
+    }
 
     /**
      * F10c: the video decoder is released while the app is not visible. The prototype can switch

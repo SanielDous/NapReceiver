@@ -211,6 +211,8 @@ class OutageE2eTest {
             assertFalse(MonitorMode.alarm)
             // The service stops the sound first and writes the notice right after it.
             waitUntil("the notice says how long it was", UI_MS) { isBackNotice(MonitorMode.notice) }
+            // An information: after a stop it would leave "off" calm on the home screen.
+            assertFalse("the notice is no failed start", MonitorMode.noticeStartFailed)
             waitUntil("the notification about the outage stands", UI_MS) {
                 notifications.activeNotifications.any {
                     it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ==

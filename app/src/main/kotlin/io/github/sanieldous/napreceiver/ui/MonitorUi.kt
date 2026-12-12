@@ -22,6 +22,8 @@ data class MonitorUi(
     /** True while the alarm sound plays, that is until the user acknowledges it. */
     val alarmSounding: Boolean = false,
     val notice: String = "",
+    /** F22a: [notice] says that monitoring did not start; any other notice is an information. */
+    val noticeStartFailed: Boolean = false,
     val silenceHint: String = "",
     val callHint: String = "",
     val noiseHint: String = "",
@@ -66,6 +68,7 @@ private fun readMonitorUi() = MonitorUi(
     alarm = MonitorMode.alarm,
     alarmSounding = MonitorMode.alarmSounding,
     notice = MonitorMode.notice,
+    noticeStartFailed = MonitorMode.noticeStartFailed,
     silenceHint = MonitorMode.silenceText,
     callHint = MonitorMode.callText,
     noiseHint = MonitorMode.noiseText,

@@ -28,6 +28,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
@@ -170,6 +172,33 @@ class HomeScreenUiTest {
         // Connecting is a running monitor as well, not "off".
         compose.runOnIdle { ui = MonitorUi(state = WatchdogState.CONNECTING, stateText = context.getString(R.string.watchdog_connecting)) }
         tone(StateTone.CALM)
+        // F22a: a start whose first attempt failed is still "connecting" until its grace period
+        // ends, calm. F22c: so is a change of mode.
+        val cause = context.getString(R.string.cause_no_audio)
+        compose.runOnIdle {
+            ui = MonitorUi(
+                state = WatchdogState.INTERRUPTED,
+                starting = true,
+                stateText = context.getString(R.string.watchdog_connecting_cause, cause),
+            )
+        }
+        tone(StateTone.CALM)
+        assertEquals(colors.getValue("normal"), stateColor())
+        // The state is the large line; the cause follows below it, smaller.
+        compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.watchdog_connecting))
+        compose.onNodeWithTag("home_state_detail").assertTextEquals(cause)
+        assertTrue(
+            "the cause is smaller than the state",
+            fontSize(compose.onNodeWithTag("home_state_detail").fetchSemanticsNode()) <
+                fontSize(compose.onNodeWithTag("home_state").fetchSemanticsNode()),
+        )
+        compose.runOnIdle {
+            ui = MonitorUi(state = WatchdogState.CONNECTING, stateText = context.getString(R.string.watchdog_switching_background))
+        }
+        tone(StateTone.CALM)
+        // The same outage after a connection is a warning.
+        compose.runOnIdle { ui = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = context.getString(R.string.watchdog_interrupted, "x")) }
+        tone(StateTone.WARNING)
 
         // PR #108: not hearing the camera is said in the state, in the warning colour.
         val muted = context.getString(R.string.watchdog_connected_muted)
@@ -183,6 +212,8 @@ class HomeScreenUiTest {
         tone(StateTone.WARNING)
         assertEquals(colors.getValue("error"), stateColor())
         compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
+        // F41: it is acknowledged first; a start would end it unacknowledged.
+        compose.onNodeWithTag("home_start").assertIsNotEnabled()
 
         // Monitoring ended by itself (F42), or a start failed: "off" is a warning until dismissed,
         // without the grey surface, also when the hint that says why is out of view.
@@ -191,12 +222,17 @@ class HomeScreenUiTest {
         tone(StateTone.WARNING)
         assertEquals(colors.getValue("error"), stateColor())
         assertTrue("no grey surface", near(colors.getValue("background"), edgePixel()))
-        compose.runOnIdle { ui = MonitorUi(notice = "The camera rejects the user name or password.") }
+        compose.runOnIdle { ui = MonitorUi(notice = "The camera rejects the user name or password.", noticeStartFailed = true) }
         tone(StateTone.WARNING)
         assertEquals(colors.getValue("error"), stateColor())
+        // A notice that only informs, left from before a stop, leaves "off" as it is.
+        compose.runOnIdle { ui = MonitorUi(notice = context.getString(R.string.notice_back_text, "42 s")) }
+        tone(StateTone.OFF)
+        assertEquals(colors.getValue("off"), stateColor())
         compose.runOnIdle { ui = MonitorUi() }
         tone(StateTone.OFF)
         assertEquals(colors.getValue("off"), stateColor())
+        compose.onNodeWithTag("home_start").assertIsEnabled()
     }
 
     /** O11: with twice the font size on a phone 320 dp wide the ways to the other screens wrap. */
