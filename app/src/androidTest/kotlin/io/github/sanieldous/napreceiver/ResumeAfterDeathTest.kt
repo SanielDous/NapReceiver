@@ -131,7 +131,7 @@ class ResumeAfterDeathTest {
         val id = storeCamera()
         open()
         waitForTag("home_start")
-        marker.startRun(id, SystemClock.elapsedRealtime() - 120_000)
+        marker.startRun(id, SystemClock.elapsedRealtime() - 180_000)
 
         restart()
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
@@ -141,15 +141,16 @@ class ResumeAfterDeathTest {
         // Nothing says "runs again" before it is true: the notice comes with the connection.
         if (noticeShown()) assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
 
-        // The camera is back, but nobody listened for two minutes: the alarm and its reason stay.
+        // The camera is back, but nobody listened for three minutes: the alarm and its reason stay.
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         settle(2_000)
         assertTrue(MonitorMode.alarmSounding)
         assertEquals(context.getString(R.string.watchdog_connected_resume_alarm), MonitorMode.watchdogText)
         assertEquals(context.getString(R.string.resume_alarm_cause), MonitorMode.causeText)
         val text = notice().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-        // About two minutes; a slow runner may need some seconds more to get here.
-        assertTrue(text, text in listOf(2, 3).map { context.getString(R.string.notice_resumed_minutes, it) })
+        // Counted from the latest possible death, 6 s after the last sign of life: 174 s and the time
+        // the runner took, about 3 min; a slow runner may need some seconds more to get here.
+        assertTrue(text, text in listOf(3, 4).map { context.getString(R.string.notice_resumed_minutes, it) })
 
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
