@@ -339,9 +339,10 @@ class ResumeAfterDeathTest {
 
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+        // The sound stops a moment before the notice takes the place of the alarm notification.
+        waitUntil("the notice without a button is posted", 5_000) { alarmNotification()?.actions.isNullOrEmpty() }
         val back = checkNotNull(alarmNotification())
         assertEquals(context.getString(R.string.notice_back_title), back.extras.getString(Notification.EXTRA_TITLE))
-        assertTrue("no button left", back.actions.isNullOrEmpty())
     }
 
     /** F41: the alarm of an interruption keeps its own notification when the stream is back. */
