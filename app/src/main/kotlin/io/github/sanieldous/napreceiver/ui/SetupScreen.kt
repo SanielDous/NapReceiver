@@ -89,6 +89,8 @@ fun SetupScreen(
     }
     var tested by rememberSaveable(camera) { mutableStateOf(false) }
     var alarmTried by rememberSaveable { mutableStateOf(false) }
+    // While the test alarm sounds, its red button is the one that matters.
+    var alarmSounding by remember { mutableStateOf(false) }
     // Whether the thing of the step is done; until then the button says "Skip".
     val done = when (step) {
         SetupStep.SAFETY_NOTE -> true
@@ -117,9 +119,10 @@ fun SetupScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     .padding(16.dp),
             ) {
-                val filled = Modifier
+                val wide = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
+                val filled = wide.semantics { filledButton = true }
                 when {
                     // O13: the one step that cannot be skipped.
                     step == SetupStep.SAFETY_NOTE -> Button(onClick = onNext, modifier = filled.testTag("setup_acknowledge")) {
@@ -130,9 +133,20 @@ fun SetupScreen(
                         onClick = onNext,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
+                            .semantics { filledButton = false }
                             .testTag("setup_skip"),
                     ) {
                         Text(stringResource(R.string.action_skip))
+                    }
+
+                    // The test alarm sounds: "Acknowledge alarm" above is the one filled button.
+                    alarmSounding -> OutlinedButton(
+                        onClick = onNext,
+                        modifier = wide
+                            .semantics { filledButton = false }
+                            .testTag("setup_next"),
+                    ) {
+                        Text(stringResource(if (last) R.string.action_done else R.string.action_continue))
                     }
 
                     else -> Button(onClick = onNext, modifier = filled.testTag("setup_next")) {
@@ -253,6 +267,7 @@ fun SetupScreen(
                         alarmVolumeOff = device.alarmVolumePercent <= 0,
                         onRaiseAlarmVolume = { onFixStartProblem(StartProblem.ALARM_VOLUME_OFF) },
                         onStarted = { alarmTried = true },
+                        onSounding = { alarmSounding = it },
                     )
                     // Issue #93: the last thing to know before the first night.
                     Text(stringResource(R.string.setup_media_card), modifier = Modifier.testTag("setup_media_card"))
@@ -270,6 +285,7 @@ fun SetupScreen(
 private fun StepAction(primary: Boolean, onClick: () -> Unit, tag: String, text: Int, enabled: Boolean = true) {
     val modifier = Modifier
         .heightIn(min = 48.dp)
+        .semantics { filledButton = primary }
         .testTag(tag)
     if (primary) {
         Button(onClick = onClick, enabled = enabled, modifier = modifier) { Text(stringResource(text)) }
@@ -382,6 +398,7 @@ private fun ConnectionTestStep(
     }
     val testModifier = Modifier
         .heightIn(min = 48.dp)
+        .semantics { filledButton = !tested }
         .testTag("setup_test")
     // F15: never a second connection beside monitoring.
     val canTest = !testing && !monitoring
@@ -419,12 +436,15 @@ private fun TestAlarmStep(
     alarmVolumeOff: Boolean,
     onRaiseAlarmVolume: () -> Unit,
     onStarted: () -> Unit,
+    onSounding: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val player = remember { AlarmPlayer(context.applicationContext) }
     var sounding by remember { mutableStateOf(false) }
     var note by rememberSaveable { mutableStateOf<Int?>(null) }
     var monitoring by remember { mutableStateOf(MonitorMode.state != WatchdogState.OFF) }
+    LaunchedEffect(sounding) { onSounding(sounding) }
+    DisposableEffect(Unit) { onDispose { onSounding(false) } }
 
     fun stop(reason: Int) {
         if (!sounding) return
@@ -494,6 +514,7 @@ private fun TestAlarmStep(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
+                .semantics { filledButton = true }
                 .testTag("setup_alarm_acknowledge"),
         ) {
             Text(stringResource(R.string.action_acknowledge))

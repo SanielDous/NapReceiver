@@ -109,7 +109,7 @@
     <string name="settings_default">Standard: %1$s</string>
     <string name="settings_apply_on_next_start">Die Überwachung läuft. Änderungen gelten ab dem nächsten Start.</string>
     <string name="settings_file_title">Einstellungen als Datei sichern</string>
-    <string name="settings_file_hint">Die Datei enthält die Einstellungen und die Kameras, aber keine Passwörter. Einlesen ersetzt die Einstellungen, und das Passwort der Kamera bleibt nur, wenn Kamera, Adresse und Benutzername gleich sind.</string>
+    <string name="settings_file_hint">Die Datei enthält die Einstellungen und die Kameras, aber keine Passwörter. Einlesen ersetzt die Einstellungen und holt die Kamera, die beim Sichern benutzt wurde; sie ist danach die benutzte Kamera. Ihr Passwort bleibt nur, wenn Kamera, Adresse und Benutzername gleich sind.</string>
     <string name="action_save_settings_file">In Datei sichern</string>
     <string name="action_read_settings_file">Aus Datei einlesen</string>
     <string name="settings_file_not_while_monitoring">Einlesen geht nur, solange die Überwachung aus ist.</string>
@@ -396,4 +396,5 @@
     <string name="settings_group_diagnostics">Diagnose</string>
     <string name="setup_test_no_camera">Es ist noch keine Kamera eingerichtet, es gibt also nichts zu testen. Richte eine ein oder überspringe diesen Schritt.</string>
     <string name="setup_media_card">Während der Überwachung zeigt die Medienkarte auf dem Sperrbildschirm den Zustand, und Stummschalten oder Beenden braucht dort zwei Tipps, damit ein einzelner Tipp im Dunkeln nichts verändert.</string>
+    <string name="camera_discard_text_monitoring">Was du hier geändert hast, ist nicht gespeichert, und solange die Überwachung läuft, lässt es sich nicht speichern. Um es zu speichern, beende zuerst die Überwachung, etwa in der Benachrichtigung.</string>
 </resources>

@@ -49,6 +49,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -84,6 +86,13 @@ fun NapTheme(content: @Composable () -> Unit) {
     }
     MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme(), content = content)
 }
+
+/**
+ * Issue #93: whether a button is the filled one of its screen. Only for tests, which check that
+ * a screen has one filled button and that it is the right one; TalkBack does not read it.
+ */
+val FilledButton = SemanticsPropertyKey<Boolean>("FilledButton")
+var SemanticsPropertyReceiver.filledButton by FilledButton
 
 /**
  * The top of the camera screen, the settings and the setup: the way back at the top left, where

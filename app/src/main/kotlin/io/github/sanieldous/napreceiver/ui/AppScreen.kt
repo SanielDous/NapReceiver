@@ -434,6 +434,8 @@ fun AppScreen(
                         },
                         onDelete = ::delete,
                         onBack = { screen = cameraReturn },
+                        alarmSounding = ui.alarmSounding,
+                        onAcknowledge = { context.startService(MonitorService.acknowledgeIntent(context)) },
                     )
                 }
             }

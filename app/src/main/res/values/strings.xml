@@ -111,7 +111,7 @@
     <string name="settings_default">Default: %1$s</string>
     <string name="settings_apply_on_next_start">Monitoring is running. Changes apply from the next start.</string>
     <string name="settings_file_title">Keep settings as a file</string>
-    <string name="settings_file_hint">The file holds the settings and the cameras, but no passwords. Loading it replaces the settings, and the password of the camera only stays if the camera, its address and the user name are the same.</string>
+    <string name="settings_file_hint">The file holds the settings and the cameras, but no passwords. Loading it replaces the settings and brings in the camera that was in use when the file was saved; it becomes the camera in use. Its password only stays if the camera, its address and the user name are the same.</string>
     <string name="action_save_settings_file">Save to file</string>
     <string name="action_read_settings_file">Load from file</string>
     <string name="settings_file_not_while_monitoring">A file can only be loaded while monitoring is off.</string>
@@ -398,4 +398,5 @@
     <string name="settings_group_diagnostics">Diagnostics</string>
     <string name="setup_test_no_camera">No camera is set up yet, so there is nothing to test. Set one up, or skip this step.</string>
     <string name="setup_media_card">During monitoring the media card on the lock screen shows the state, and muting or stopping there takes two taps, so that a single touch in the dark changes nothing.</string>
+    <string name="camera_discard_text_monitoring">What you changed here is not saved, and it cannot be saved while monitoring runs. To save it, stop monitoring first, for example in the notification.</string>
 </resources>

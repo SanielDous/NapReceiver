@@ -6,6 +6,8 @@ import android.media.AudioManager
 import android.os.Build
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -35,6 +37,7 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.RestartNotice
+import io.github.sanieldous.napreceiver.ui.FilledButton
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -323,10 +326,16 @@ class SetupUiTest {
         waitForTag("setup_alarm_sounding")
         // It is no alarm of the service: nothing elsewhere may take it for one.
         assertFalse(MonitorMode.alarmSounding)
+        // O8: while it sounds, acknowledging is the one filled button and "Done" waits outlined.
+        val filled = SemanticsMatcher.expectValue(FilledButton, true)
+        compose.onNodeWithTag("setup_alarm_acknowledge").assert(filled)
+        compose.onNodeWithTag("setup_next").assert(SemanticsMatcher.expectValue(FilledButton, false))
+        assertEquals(1, compose.onAllNodes(filled).fetchSemanticsNodes().size)
         compose.onNodeWithTag("setup_alarm_acknowledge").performScrollTo().performClick()
         waitForText(context.getString(R.string.setup_alarm_acknowledged))
         assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_done))
+        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_done)).assert(filled)
+        assertEquals(1, compose.onAllNodes(filled).fetchSemanticsNodes().size)
     }
 
     /** The test alarm ends when the step is left, and says so in the log. */
@@ -447,9 +456,15 @@ class SetupUiTest {
 
     /** The way on from a step: "Continue" or "Done" once it is done, a quiet "Skip" until then. */
     private fun goOn() {
-        waitForTag("setup_back")
-        val done = compose.onAllNodesWithTag("setup_next").fetchSemanticsNodes().isNotEmpty()
-        compose.onNodeWithTag(if (done) "setup_next" else "setup_skip").performClick()
+        // Waits for the way on of the step, whichever it is, instead of looking only once.
+        var way: String? = null
+        compose.waitUntil(10_000) {
+            way = runCatching {
+                listOf("setup_next", "setup_skip").firstOrNull { compose.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+            }.getOrNull()
+            way != null
+        }
+        compose.onNodeWithTag(checkNotNull(way)).performClick()
     }
 
     /** Issue #93: a step that is not done offers "Skip" as a text button, and no filled way on. */

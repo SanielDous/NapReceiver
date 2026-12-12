@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -90,6 +91,8 @@ fun CameraScreen(
     onSave: (Camera) -> Unit,
     onDelete: (Camera) -> Unit,
     onBack: () -> Unit,
+    alarmSounding: Boolean = false,
+    onAcknowledge: () -> Unit = { },
 ) {
     // One id for the whole visit, so that saving twice cannot create two cameras.
     val id = rememberSaveable { camera?.id ?: newId() }
@@ -152,6 +155,14 @@ fun CameraScreen(
     // F10b: the test result belongs to the addresses it was made with.
     fun addressChanged() {
         testResults = emptyList()
+        val stored = camera?.settings
+        if (stored != null && mainUrl.trim() == stored.mainUrl && backgroundUrl.trim() == stored.backgroundUrl) {
+            // Back at the addresses the stored test was made with (F10b): its result holds again,
+            // and nothing the user cannot see stays changed.
+            audioOnly = stored.audioOnlyInBackground
+            audioOnlyNote = null
+            return
+        }
         audioOnlyNote = if (audioOnly) {
             AudioOnlyNote(R.string.camera_audio_only_address_changed, error = false)
         } else {
@@ -188,6 +199,8 @@ fun CameraScreen(
     // way back of the app leaves it to the screen (AppScreen).
     BackHandler { leave() }
 
+    val defaultName = stringResource(R.string.default_camera_name)
+
     if (searching) {
         CameraSearchDialog(
             search = onSearch,
@@ -195,7 +208,9 @@ fun CameraScreen(
                 searching = false
                 picked = found
                 deviceId = found.deviceId.ifEmpty { null }
-                if (name.isBlank()) name = found.name
+                // The guided way never passes the name field: a camera without a name of its own
+                // gets its model or a plain word, which the user can change under "By hand".
+                if (name.isBlank()) name = found.name.ifBlank { found.model }.ifBlank { defaultName }
                 // The search knows where the camera is, not which stream it offers there:
                 // a path that is already typed stays.
                 val oldHost = PickedAddress.hostOf(mainUrl)
@@ -245,11 +260,29 @@ fun CameraScreen(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
-            ScreenTopBar(
-                title = stringResource(if (camera == null) R.string.camera_title_new else R.string.camera_title_edit),
-                onBack = ::leave,
-                backTag = "camera_back",
-            )
+            Column {
+                ScreenTopBar(
+                    title = stringResource(if (camera == null) R.string.camera_title_new else R.string.camera_title_edit),
+                    onBack = ::leave,
+                    backTag = "camera_back",
+                )
+                // Issue #93: an alarm is acknowledged right here, above whatever is scrolled into
+                // view, so that no edit has to be left behind for it. The button of the home screen.
+                if (alarmSounding) {
+                    Button(
+                        onClick = onAcknowledge,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 8.dp)
+                            .heightIn(min = 64.dp)
+                            .testTag("camera_acknowledge"),
+                    ) {
+                        Text(stringResource(R.string.action_acknowledge))
+                    }
+                }
+            }
         },
     ) { padding ->
         Column(
@@ -379,7 +412,11 @@ fun CameraScreen(
                 value = mainUrl,
                 onChange = {
                     // Another address may be another camera; the service asks the new one for its id.
-                    if (PickedAddress.hostOf(it) != PickedAddress.hostOf(mainUrl)) deviceId = null
+                    // Back at the stored host, the stored id holds again.
+                    val host = PickedAddress.hostOf(it)
+                    if (host != PickedAddress.hostOf(mainUrl)) {
+                        deviceId = camera?.settings?.takeIf { stored -> PickedAddress.hostOf(stored.mainUrl) == host }?.deviceId
+                    }
                     mainUrl = it
                     pickedNote = null
                     streamsNote = false
@@ -566,7 +603,14 @@ fun CameraScreen(
             onDismissRequest = { confirmDiscard = false },
             modifier = Modifier.testTag("camera_discard"),
             title = { Text(stringResource(R.string.camera_discard_title)) },
-            text = { Text(stringResource(R.string.camera_discard_text)) },
+            // While monitoring runs nothing can be saved; the question says so instead of
+            // offering to keep editing towards a save that cannot come.
+            text = {
+                Text(
+                    stringResource(if (monitoring) R.string.camera_discard_text_monitoring else R.string.camera_discard_text),
+                    modifier = Modifier.testTag("camera_discard_text"),
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {

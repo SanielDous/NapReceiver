@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -40,18 +41,21 @@ import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.camera.StreamTrack
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
+import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.FirstStart
 import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
+import io.github.sanieldous.napreceiver.discovery.SearchState
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
 import io.github.sanieldous.napreceiver.ui.CameraScreen
+import io.github.sanieldous.napreceiver.ui.FilledButton
 import io.github.sanieldous.napreceiver.ui.SettingsScreen
 import io.github.sanieldous.napreceiver.ui.SetupScreen
 import io.github.sanieldous.napreceiver.ui.TestResult
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -219,6 +223,7 @@ class ScreensUiTest {
 
         eye.performClick()
         password.assert(!hasEditableText("secret"))
+        eye.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.action_show_password))))
     }
 
     /**
@@ -238,6 +243,9 @@ class ScreensUiTest {
         compose.runOnIdle { assertEquals(1, left) }
 
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
+        compose.onNodeWithTag("camera_back").performClick()
+        compose.onNodeWithTag("camera_discard_text").assertTextEquals(context.getString(R.string.camera_discard_text))
+        compose.onNodeWithTag("camera_discard_keep").performClick()
         for (back in listOf({ compose.onNodeWithTag("camera_back").performClick() }, { compose.runOnIdle { dispatcher.onBackPressed() } })) {
             back()
             compose.onNodeWithTag("camera_discard").assertExists()
@@ -250,6 +258,116 @@ class ScreensUiTest {
         compose.runOnIdle { dispatcher.onBackPressed() }
         compose.onNodeWithTag("camera_discard_confirm").assertTextEquals(context.getString(R.string.action_discard)).performClick()
         compose.runOnIdle { assertEquals(2, left) }
+    }
+
+    /**
+     * Issue #93: while monitoring runs the fields can be changed as before, but not saved; the
+     * question before leaving says so instead of only offering to keep editing.
+     */
+    @Test
+    fun whileMonitoringRunsTheQuestionSaysThatSavingMustWait() {
+        var left = 0
+        compose.setContent { NewCameraScreen(monitoring = true, onBack = { left++ }) }
+        compose.onNodeWithTag("camera_save").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
+        compose.onNodeWithTag("camera_back").performClick()
+        compose.onNodeWithTag("camera_discard_text").assertTextEquals(context.getString(R.string.camera_discard_text_monitoring))
+        compose.onNodeWithTag("camera_discard_keep").performClick()
+        compose.onNodeWithTag("camera_user").assertTextContains("tester")
+        compose.onNodeWithTag("camera_back").performClick()
+        compose.onNodeWithTag("camera_discard_confirm").performClick()
+        compose.runOnIdle { assertEquals(1, left) }
+    }
+
+    /**
+     * Issue #93: an alarm that sounds while the camera screen is open is acknowledged right there,
+     * with the red button of the home screen at the top, and nothing typed is lost for it.
+     */
+    @Test
+    fun anAlarmIsAcknowledgedOnTheCameraScreenItself() {
+        var sounding by mutableStateOf(false)
+        var acknowledged = 0
+        var left = 0
+        compose.setContent {
+            NewCameraScreen(alarmSounding = sounding, onAcknowledge = { acknowledged++ }, onBack = { left++ })
+        }
+        assertTrue(compose.onAllNodesWithTag("camera_acknowledge").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
+
+        compose.runOnIdle { sounding = true }
+        val acknowledge = compose.onNodeWithTag("camera_acknowledge")
+        acknowledge.assertIsDisplayed().assertTextEquals(context.getString(R.string.action_acknowledge))
+        assertTrue("it stands at the top", acknowledge.getUnclippedBoundsInRoot().top >= compose.onNodeWithTag("camera_back").getUnclippedBoundsInRoot().bottom)
+        acknowledge.performClick()
+        compose.runOnIdle {
+            assertEquals(1, acknowledged)
+            assertEquals(0, left)
+            sounding = false
+        }
+        assertTrue(compose.onAllNodesWithTag("camera_acknowledge").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("camera_name").assertTextContains("Test camera")
+    }
+
+    /**
+     * Issue #93: on a stored camera with a device id (F38) and "audio only in the background", an
+     * address typed and taken back is no change: leaving does not ask, and both stay as stored.
+     */
+    @Test
+    fun anAddressTakenBackIsNoChangeOfAStoredCamera() {
+        val stored = Camera(
+            "stored",
+            CameraSettings(
+                name = "Test camera",
+                mainUrl = "rtsp://192.0.2.10:554/stream1",
+                backgroundUrl = "rtsp://192.0.2.10:554/stream2",
+                audioOnlyInBackground = true,
+                deviceId = "urn:uuid:00000000-0000-0000-0000-000000000001",
+            ),
+            Credentials("tester", "secret"),
+        )
+        var left = 0
+        var saved: Camera? = null
+        compose.setContent { NewCameraScreen(camera = stored, onSave = { saved = it }, onBack = { left++ }) }
+        val main = compose.onNodeWithTag("camera_main_url")
+        val background = compose.onNodeWithTag("camera_background_url")
+
+        // Another host is another camera: the id and the result of the test no longer hold.
+        main.performScrollTo().performTextReplacement("rtsp://192.0.2.11:554/stream1")
+        background.performScrollTo().performTextReplacement("")
+        compose.onNodeWithTag("camera_audio_only").performScrollTo().assertIsOff()
+        compose.onNodeWithTag("camera_back").performClick()
+        compose.onNodeWithTag("camera_discard").assertExists()
+        compose.onNodeWithTag("camera_discard_keep").performClick()
+
+        // Back as it was opened: nothing the user cannot see stays changed.
+        main.performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
+        background.performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream2")
+        compose.onNodeWithTag("camera_audio_only").performScrollTo().assertIsOn()
+        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(stored, saved) }
+        compose.onNodeWithTag("camera_back").performClick()
+        assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
+        compose.runOnIdle { assertEquals(1, left) }
+    }
+
+    /**
+     * Issue #93: the guided way never passes the name field, so a found camera without a name gets
+     * its model, and one without either the plain word for a camera. The user can change it.
+     */
+    @Test
+    fun aFoundCameraWithoutANameGetsItsModel() {
+        compose.setContent { NewCameraScreen(found = listOf(FoundCamera(host = "192.0.2.10", model = "Test model", rtspPorts = listOf(554)))) }
+        compose.onNodeWithTag("camera_search_start").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_search_result_192.0.2.10").performClick()
+        compose.onNodeWithTag("camera_name").performScrollTo().assert(hasEditableText("Test model"))
+    }
+
+    @Test
+    fun aFoundCameraWithoutNameOrModelIsCalledCamera() {
+        compose.setContent { NewCameraScreen(found = listOf(FoundCamera(host = "192.0.2.10", rtspPorts = listOf(554)))) }
+        compose.onNodeWithTag("camera_search_start").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_search_result_192.0.2.10").performClick()
+        compose.onNodeWithTag("camera_name").performScrollTo().assert(hasEditableText(context.getString(R.string.default_camera_name)))
     }
 
     /**
@@ -283,10 +401,25 @@ class ScreensUiTest {
 
         compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
         val groups = listOf(
-            "settings_group_alarm" to listOf("settings_grace", "settings_vibration", "settings_alarm_maximum", "settings_detection", "settings_repeat"),
+            "settings_group_alarm" to listOf(
+                "settings_grace",
+                "settings_vibration",
+                "settings_alarm_sound",
+                "settings_alarm_maximum",
+                "settings_detection",
+                "settings_silence_on_reconnect",
+                "settings_ramp",
+                "settings_repeat",
+                "settings_reconnect_delay",
+            ),
             "settings_group_sound" to listOf("settings_call_quieter", "settings_noise_vibration_always", "settings_silence_hint"),
             "settings_group_warnings" to listOf("settings_battery_warning", "settings_volume_warning", "settings_bluetooth_warning"),
-            "settings_group_display" to listOf("settings_theme_system", "settings_keep_screen_on", "settings_level_in_notification"),
+            "settings_group_display" to listOf(
+                "settings_theme_system",
+                "settings_keep_screen_on",
+                "settings_level_in_notification",
+                "settings_start_after_restart",
+            ),
             "settings_group_diagnostics" to listOf("settings_diagnostic_log", "settings_share_log"),
         )
         val names = listOf(
@@ -342,6 +475,7 @@ class ScreensUiTest {
         count(2)
         compose.onNodeWithTag("setup_open_camera").assertTextEquals(context.getString(R.string.action_setup_camera))
         compose.onNodeWithTag("setup_skip").assertTextEquals(context.getString(R.string.action_skip))
+        assertOnlyFilled("setup_open_camera", "setup_skip")
         assertTrue(compose.onAllNodesWithTag("setup_next").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("setup_back").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.action_back))))
         assertTrue("back is at the top", top("setup_back") < top("setup_step_count"))
@@ -351,8 +485,7 @@ class ScreensUiTest {
         compose.runOnIdle { step = SetupStep.CONNECTION_TEST }
         count(3)
         compose.onNodeWithTag("setup_test_no_camera").assertTextEquals(context.getString(R.string.setup_test_no_camera))
-        compose.onNodeWithTag("setup_open_camera").assertExists()
-        compose.onNodeWithTag("setup_skip").assertExists()
+        assertOnlyFilled("setup_open_camera", "setup_skip")
 
         // With a camera the count stays, and the camera step is done: "Continue" is the filled button.
         compose.runOnIdle {
@@ -362,35 +495,56 @@ class ScreensUiTest {
         count(2)
         compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_continue))
         assertTrue(compose.onAllNodesWithTag("setup_skip").fetchSemanticsNodes().isEmpty())
+        assertOnlyFilled("setup_next", "setup_open_camera")
         compose.runOnIdle { step = SetupStep.CONNECTION_TEST }
         count(3)
-        compose.onNodeWithTag("setup_test").assertExists()
-        compose.onNodeWithTag("setup_skip").assertExists()
+        assertOnlyFilled("setup_test", "setup_skip")
 
         // At the end: a word about the media card and its two taps.
         compose.runOnIdle { step = SetupStep.TEST_ALARM }
         count(total)
         compose.onNodeWithTag("setup_media_card").performScrollTo().assertTextEquals(context.getString(R.string.setup_media_card))
-        compose.onNodeWithTag("setup_skip").assertExists()
+        assertOnlyFilled("setup_alarm_start", "setup_skip")
+    }
+
+    /**
+     * Issue #93 (O8): [filled] is the one filled button of the screen, and each of [others] is there
+     * and not filled. Fails when another button is filled as well or the wrong one is.
+     */
+    private fun assertOnlyFilled(filled: String, vararg others: String) {
+        val isFilled = SemanticsMatcher.expectValue(FilledButton, true)
+        compose.onNodeWithTag(filled).assert(isFilled)
+        for (other in others) compose.onNodeWithTag(other).assert(SemanticsMatcher.expectValue(FilledButton, false))
+        assertEquals("filled buttons", 1, compose.onAllNodes(isFilled).fetchSemanticsNodes().size)
     }
 
     @Composable
-    private fun NewCameraScreen(onBack: () -> Unit = { }) {
+    private fun NewCameraScreen(
+        camera: Camera? = null,
+        monitoring: Boolean = false,
+        alarmSounding: Boolean = false,
+        found: List<FoundCamera> = emptyList(),
+        onSave: (Camera) -> Unit = { },
+        onAcknowledge: () -> Unit = { },
+        onBack: () -> Unit = { },
+    ) {
         CameraScreen(
-            camera = null,
+            camera = camera,
             newId = { "test" },
             credentialsLost = false,
-            monitoring = false,
+            monitoring = monitoring,
             busy = false,
             saveFailed = false,
             onTest = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
             onTestAudioOnly = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
             onAllowLocalNetwork = { },
-            onSearch = { emptyFlow() },
+            onSearch = { flowOf(SearchState(cameras = found, finished = true)) },
             onFindStreams = { _, _, _, _, _ -> StreamsResult.NoAnswer },
-            onSave = { },
+            onSave = onSave,
             onDelete = { },
             onBack = onBack,
+            alarmSounding = alarmSounding,
+            onAcknowledge = onAcknowledge,
         )
     }
 
