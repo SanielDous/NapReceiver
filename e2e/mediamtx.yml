@@ -1,5 +1,6 @@
 # Test camera for the end-to-end tests (spec section 13). Plays the role of a real camera:
-# H.264 video plus G.711 A-law audio with 8 kHz, protected by user name and password.
+# H.264 video plus G.711 A-law audio with 8 kHz, protected by user name and password. The path
+# "aac" plays a camera with AAC sound, a format that is not sent continuously (F19a).
 # The credentials below exist only for this test server.
 
 # Only RTSP is needed.
@@ -17,12 +18,16 @@ authInternalUsers:
         path: cam
       - action: read
         path: empty
+      - action: read
+        path: aac
   - user: publisher
     pass: publish
     ips: ['127.0.0.1', '::1']
     permissions:
       - action: publish
         path: cam
+      - action: publish
+        path: aac
 
 paths:
   cam:
@@ -34,6 +39,14 @@ paths:
       -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30
       -c:a pcm_alaw -ar 8000 -ac 1
       -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/cam
+    runOnInitRestart: yes
+  # The same tone as AAC with 16 kHz, without a picture. ffmpeg encodes it itself; no file needed.
+  aac:
+    runOnInit: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i sine=frequency=1000:sample_rate=16000
+      -c:a aac -ar 16000 -ac 1 -b:a 32k
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/aac
     runOnInitRestart: yes
   # A path that nobody publishes to: the server answers DESCRIBE with 404, as a camera does
   # for a path it does not know.

@@ -21,8 +21,9 @@ public object MonitorVolume {
 }
 
 /**
- * F11, F33: whether the user hears the monitor on this phone, and if not, why. The state on the
- * media card only says that sound arrives from the camera; below it stands what the user hears.
+ * F11, F33: whether the user hears the monitor on this phone, and if not, why. Only [HEARD] lets
+ * the state say that sound arrives and is heard; every other value is said in the state itself
+ * (section 8.1, "Medienkarte", decision of 12.12.2026 in issue #93).
  */
 public enum class Hearing {
     HEARD,
@@ -32,6 +33,12 @@ public enum class Hearing {
 
     /** The player plays, but the media volume of the phone is at zero or muted. */
     VOLUME_ZERO,
+
+    /**
+     * The user asked for the sound during a call and the player plays it, but Android may keep
+     * media silent during a phone call: the app cannot promise that it is heard (F33).
+     */
+    SOUND_ON_DURING_CALL,
     ;
 
     public companion object {
@@ -41,14 +48,26 @@ public enum class Hearing {
          * [mediaVolumeZero] is true while the media volume of the phone, for the output the sound
          * goes to now, is at zero or muted. The reasons the app set itself come first: they end by
          * themselves or with the button of the app, the media volume only with the phone's keys.
+         * [inCall] is true during a call, also one the user asked to hear; a media volume of zero
+         * is sure silence and comes before a call that may or may not be heard: before the sound
+         * the user switched on during a call, and before a call that only turns it down. Only a
+         * call that pauses it says the call, which is what keeps it silent first.
          */
-        public fun of(mutedByUser: Boolean, callHolds: Boolean, volume: Float, mediaVolumeZero: Boolean = false): Hearing =
+        public fun of(
+            mutedByUser: Boolean,
+            callHolds: Boolean,
+            volume: Float,
+            mediaVolumeZero: Boolean = false,
+            inCall: Boolean = callHolds,
+        ): Hearing =
             when {
                 mutedByUser -> MUTED
-                callHolds -> if (volume == 0f) PAUSED_FOR_CALL else QUIETER_FOR_CALL
+                callHolds && volume == 0f -> PAUSED_FOR_CALL
+                callHolds -> if (mediaVolumeZero) VOLUME_ZERO else QUIETER_FOR_CALL
                 // Whatever else made the player silent: silence is always said.
                 volume == 0f -> MUTED
                 mediaVolumeZero -> VOLUME_ZERO
+                inCall -> SOUND_ON_DURING_CALL
                 else -> HEARD
             }
     }

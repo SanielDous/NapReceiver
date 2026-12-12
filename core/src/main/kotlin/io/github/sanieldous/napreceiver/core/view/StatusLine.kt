@@ -1,20 +1,35 @@
 package io.github.sanieldous.napreceiver.core.view
 
+import io.github.sanieldous.napreceiver.core.audio.Hearing
+
 /**
- * Section 8.1, "Medienkarte", and F11: the line below the state, on the media card and in the
- * ongoing notification. The texts come in already written; this only decides which of them stand
- * there and in which order.
+ * Section 8.1, "Medienkarte", and F11: the state and the line below it, on the media card, in the
+ * ongoing notification and on the home screen. The texts come in already written; this only
+ * decides which of them stand where and in which order.
  */
 public object StatusLine {
 
     public const val SEPARATOR: String = " · "
 
     /**
+     * Decision of 12.12.2026 (issue #93): while the connection stands, the state says "receiving
+     * sound" only if the user hears the monitor. Otherwise the reason why not is the state itself,
+     * for example "Connected, muted", and it is no longer said again in the line below it.
+     *
+     * [connected] is true while the state of a working connection is shown, not one of an outage,
+     * of connecting or of an alarm. During those the state names them, and what is heard stays in
+     * the line below.
+     */
+    public fun hearingInTitle(connected: Boolean, hearing: Hearing): Boolean = connected && hearing != Hearing.HEARD
+
+    /**
      * What is heard comes first, with [vibrates] right behind it, so that where the card cuts the
      * text short, it cuts the rest. During an outage its [cause] leads, and the silence hint and
      * the level are left out: they belong to a working connection.
      *
-     * [hearing] is empty while the monitor is heard, and [vibrates] is only said behind it.
+     * [hearing] is empty while the monitor is heard, and [vibrates] is only said behind a reason
+     * why it is not heard. With [hearingInTitle] that reason stands in the state above the line:
+     * it is not said twice, and [vibrates] leads the line.
      * [silenceHint] is the short form of the hint (F29a); the long one is for the home screen.
      * Empty texts are left out.
      */
@@ -25,8 +40,13 @@ public object StatusLine {
         battery: String,
         silenceHint: String,
         level: String,
+        hearingInTitle: Boolean = false,
     ): List<String> {
-        val heard = if (hearing.isEmpty()) emptyList() else listOf(hearing, vibrates)
+        val heard = when {
+            hearingInTitle -> listOf(vibrates)
+            hearing.isEmpty() -> emptyList()
+            else -> listOf(hearing, vibrates)
+        }
         val rest = if (cause.isEmpty()) listOf(battery, silenceHint, level) else listOf(battery)
         return (listOf(cause) + heard + rest).filter { it.isNotEmpty() }
     }

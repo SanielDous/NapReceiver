@@ -50,8 +50,10 @@ public fun ConnectionTestResult.seenWithoutWifi(noWifi: Boolean): ConnectionTest
     }
 
 /**
- * The answers of a camera that the connection test can name. Media3's RTSP client reports a
- * refused request as the method and the status of the answer, for example "DESCRIBE 404".
+ * The answers of a camera that the connection test and monitoring can name. Media3's RTSP client
+ * reports a refused request as the method and the status of the answer, for example
+ * "DESCRIBE 404". Only that form counts: the error of a failed connect names ports, as in
+ * "(port 40123)", and a local port that begins with 401 is no refused password.
  */
 public object RtspAnswers {
 
@@ -59,6 +61,10 @@ public object RtspAnswers {
 
     /** The status of a refused request named in [message], or null if it names none. */
     public fun statusIn(message: String): Int? = refused.find(message)?.groupValues?.get(1)?.toIntOrNull()
+
+    /** F22a: whether one of [messages], of an error and its causes, says the camera refused the login. */
+    public fun refusedLogin(messages: Sequence<String?>): Boolean =
+        messages.any { message -> message != null && statusIn(message) == STATUS_UNAUTHORIZED }
 
     /** What a refused request with [status] means for the test, or null if it says nothing more. */
     public fun failureFor(status: Int): ConnectionFailure? = when (status) {

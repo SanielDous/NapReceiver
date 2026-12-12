@@ -47,6 +47,25 @@ class ConnectionTestTest {
     }
 
     @Test
+    fun `a refused login is found among the causes, a port that begins with 401 is none`() {
+        val wrapped = "androidx.media3.exoplayer.rtsp.RtspMediaSource\$RtspPlaybackException: DESCRIBE 401"
+        assertTrue(RtspAnswers.refusedLogin(sequenceOf("Source error", null, wrapped)))
+        assertTrue(RtspAnswers.refusedLogin(sequenceOf("SETUP 401")))
+        // The errors of a refused or timed-out connect on Android name the local port.
+        assertFalse(
+            RtspAnswers.refusedLogin(
+                sequenceOf(
+                    "Source error",
+                    "failed to connect to /192.0.2.10 (port 554) from /192.0.2.20 (port 40123) after 5000ms: isConnected failed: ECONNREFUSED (Connection refused)",
+                    "isConnected failed: ECONNREFUSED (Connection refused) 401",
+                    "failed to connect to /192.0.2.10 (port 554) from /192.0.2.20 (port 401)",
+                ),
+            ),
+        )
+        assertFalse(RtspAnswers.refusedLogin(sequenceOf("DESCRIBE 404", null)))
+    }
+
+    @Test
     fun `401 is the sign-in and 404 the path`() {
         assertEquals(ConnectionFailure.AUTHENTICATION_FAILED, RtspAnswers.failureFor(401))
         assertEquals(ConnectionFailure.STREAM_NOT_FOUND, RtspAnswers.failureFor(404))

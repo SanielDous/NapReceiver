@@ -16,6 +16,8 @@ import kotlinx.coroutines.delay
 data class MonitorUi(
     val state: WatchdogState = WatchdogState.OFF,
     val stateText: String = "",
+    /** The connection stands, and [stateText] says why the user does not hear the monitor (issue #93). */
+    val hearingInState: Boolean = false,
     val alarm: Boolean = false,
     /** True while the alarm sound plays, that is until the user acknowledges it. */
     val alarmSounding: Boolean = false,
@@ -58,6 +60,7 @@ fun rememberMonitorUi(): MonitorUi {
 private fun readMonitorUi() = MonitorUi(
     state = MonitorMode.state,
     stateText = MonitorMode.watchdogText,
+    hearingInState = MonitorMode.hearingInState,
     alarm = MonitorMode.alarm,
     alarmSounding = MonitorMode.alarmSounding,
     notice = MonitorMode.notice,

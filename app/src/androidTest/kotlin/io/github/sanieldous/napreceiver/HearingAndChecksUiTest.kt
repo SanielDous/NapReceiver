@@ -1,9 +1,16 @@
 package io.github.sanieldous.napreceiver
 
 import android.content.Context
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -12,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
@@ -51,8 +59,13 @@ class HearingAndChecksUiTest {
     @Test
     fun theHomeScreenSaysThatTheMediaVolumeIsAtZeroAndRaisesIt() {
         var raised = 0
-        var ui by mutableStateOf(connected.copy(volumeZero = true))
+        val zeroState = context.getString(R.string.watchdog_connected_volume_zero)
+        var ui by mutableStateOf(connected.copy(volumeZero = true, stateText = zeroState, hearingInState = true))
+        var error = Color.Unspecified
+        var normal = Color.Unspecified
         compose.setContent {
+            error = MaterialTheme.colorScheme.error
+            normal = MaterialTheme.colorScheme.onSurface
             HomeScreen(
                 controller = null,
                 camera = null,
@@ -73,8 +86,9 @@ class HearingAndChecksUiTest {
         }
         val hint = context.getString(R.string.home_volume_zero_hint) + " " + context.getString(R.string.home_call_noise_on)
         compose.onNodeWithTag("home_volume_zero_hint").performScrollTo().assertTextEquals(hint)
-        // The state itself stays as it is (issue 93, question 1).
-        compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.watchdog_connected))
+        // Issue #93, decision of 12.12.: the state names it, in the warning colour.
+        compose.onNodeWithTag("home_state").assertTextEquals(zeroState)
+        assertEquals(error, stateColor())
         compose.onNodeWithTag("home_raise_volume").performScrollTo().assertTextEquals(context.getString(R.string.action_raise_volume))
         compose.onNodeWithTag("home_raise_volume").performClick()
         compose.runOnIdle { assertEquals(1, raised) }
@@ -98,11 +112,102 @@ class HearingAndChecksUiTest {
         compose.onNodeWithTag("home_muted_hint").assertExists()
         assertTrue(compose.onAllNodesWithTag("home_volume_zero_hint").fetchSemanticsNodes().isEmpty())
 
-        // Turned up again, nothing is said.
+        // Turned up again, nothing is said, and the state is the calm one.
         compose.runOnIdle { ui = connected }
         assertTrue(compose.onAllNodesWithTag("home_volume_zero_hint").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithTag("home_raise_volume").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithTag("home_muted_hint").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.watchdog_connected))
+        assertEquals(normal, stateColor())
+    }
+
+    /**
+     * Issue #93: "stop" asks first, and only "stop" in the question ends monitoring. The button is
+     * no longer the filled one beside "mute".
+     */
+    @Test
+    fun stopOnTheHomeScreenAsksFirst() {
+        var stops = 0
+        var ui by mutableStateOf(connected)
+        compose.setContent { home(ui, onStop = { stops++ }) }
+
+        compose.onNodeWithTag("home_stop").assertTextEquals(context.getString(R.string.action_stop)).performClick()
+        compose.onNodeWithTag("home_stop_question").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.stop_question_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.stop_question_text)).assertIsDisplayed()
+        compose.onNodeWithTag("home_stop_keep").assertTextEquals(context.getString(R.string.action_keep_monitoring)).performClick()
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithTag("home_stop_question").fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle { assertEquals("keep monitoring ends nothing", 0, stops) }
+
+        compose.onNodeWithTag("home_stop").performClick()
+        compose.onNodeWithTag("home_stop_confirm").assertTextEquals(context.getString(R.string.action_stop)).performClick()
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithTag("home_stop_question").fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle { assertEquals(1, stops) }
+
+        // An alarm that begins while the question is open is not hidden behind it.
+        compose.onNodeWithTag("home_stop").performClick()
+        compose.onNodeWithTag("home_stop_question").assertIsDisplayed()
+        compose.runOnIdle { ui = connected.copy(state = WatchdogState.ALARM, alarm = true, alarmSounding = true) }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithTag("home_stop_question").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
+        // Asked during the alarm, the question stays until it is answered.
+        compose.onNodeWithTag("home_stop").performClick()
+        compose.onNodeWithTag("home_stop_question").assertIsDisplayed()
+        compose.onNodeWithTag("home_stop_keep").performClick()
+        compose.runOnIdle { assertEquals(1, stops) }
+
+        // Monitoring that ends some other way takes an open question with it.
+        compose.runOnIdle { ui = connected }
+        compose.onNodeWithTag("home_stop").performClick()
+        compose.onNodeWithTag("home_stop_question").assertIsDisplayed()
+        compose.runOnIdle { ui = MonitorUi() }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithTag("home_stop_question").fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle { assertEquals(1, stops) }
+    }
+
+    /**
+     * Issue #93: the sound button says in words what a tap does, as a verb, and tells TalkBack
+     * the state of the sound as well.
+     */
+    @Test
+    fun theSoundButtonSaysWhatATapDoesAndTheStateOfTheSound() {
+        var ui by mutableStateOf(connected)
+        compose.setContent { home(ui) }
+        compose.onNodeWithTag("home_mute")
+            .assertTextEquals(context.getString(R.string.action_mute))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.state_sound_on)))
+
+        compose.runOnIdle { ui = connected.copy(silent = true) }
+        compose.onNodeWithTag("home_mute")
+            .assertTextEquals(context.getString(R.string.action_unmute))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.state_sound_off)))
+    }
+
+    @Composable
+    private fun home(ui: MonitorUi, onStop: () -> Unit = { }) {
+        HomeScreen(
+            controller = null,
+            camera = null,
+            cameraLoaded = true,
+            credentialsLost = false,
+            ui = ui,
+            keepScreenOn = false,
+            onStart = { },
+            onStop = onStop,
+            onAcknowledge = { },
+            onDismissNotice = { },
+            onDismissEnded = { },
+            onOpenCamera = { },
+            onOpenSettings = { },
+            onOpenDebug = { },
+        )
+    }
+
+    /** The colour the state is drawn in, as laid out. */
+    private fun stateColor(): Color {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("home_state").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.single().layoutInput.style.color
     }
 
     /** F22a: after a failed start the home screen says so, with monitoring off, until dismissed. */
@@ -223,5 +328,6 @@ class HearingAndChecksUiTest {
 
         /** The setup reads the phone twice a second. */
         const val DEVICE_REFRESH_WAIT_MS = 5_000L
+        const val UI_WAIT_MS = 5_000L
     }
 }
