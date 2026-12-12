@@ -294,9 +294,12 @@ class ScreensUiTest {
         assertTrue(compose.onAllNodesWithTag("camera_acknowledge").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
 
+        // The keyboard of the field closes, so that the window is no longer pushed up for it.
         compose.runOnIdle { sounding = true }
+        compose.onNodeWithTag("camera_name").assert(SemanticsMatcher.expectValue(SemanticsProperties.Focused, false))
         val acknowledge = compose.onNodeWithTag("camera_acknowledge")
-        acknowledge.assertIsDisplayed().assertTextEquals(context.getString(R.string.action_acknowledge))
+        compose.waitUntil(10_000) { runCatching { acknowledge.assertIsDisplayed() }.isSuccess }
+        acknowledge.assertTextEquals(context.getString(R.string.action_acknowledge))
         assertTrue("it stands at the top", acknowledge.getUnclippedBoundsInRoot().top >= compose.onNodeWithTag("camera_back").getUnclippedBoundsInRoot().bottom)
         acknowledge.performClick()
         compose.runOnIdle {

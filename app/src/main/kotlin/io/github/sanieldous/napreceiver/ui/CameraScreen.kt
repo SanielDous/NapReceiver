@@ -25,6 +25,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -251,6 +253,13 @@ fun CameraScreen(
             onAllowLocalNetwork = onAllowLocalNetwork,
             onClose = { pickingStreams = false },
         )
+    }
+
+    // An open keyboard can push the top of the screen out of view (Android pans the window to the
+    // field). When an alarm starts, it closes, so that the button to acknowledge it is in view.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(alarmSounding) {
+        if (alarmSounding) focusManager.clearFocus()
     }
 
     val canSearch = !monitoring && !testing && !audioOnlyTesting && !busy
