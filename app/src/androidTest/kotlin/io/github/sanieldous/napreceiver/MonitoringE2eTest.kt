@@ -16,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
 import io.github.sanieldous.napreceiver.discovery.Located
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
@@ -55,6 +56,8 @@ class MonitoringE2eTest {
         }
         // The scenarios count on the default settings, whatever another test left behind.
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
+        // O8: these tests begin on the home screen, past the guided first start.
+        SetupMarker(context).finished = true
         // The app must be on screen, otherwise Android does not let it start the service.
         scenario = ActivityScenario.launch(MainActivity::class.java)
         // Nothing of an earlier test may look like a result of this one.
