@@ -155,6 +155,8 @@ class AlarmLeavesScreensTest {
         compose.onNodeWithTag("camera_acknowledge").assertIsDisplayed()
         assertEquals("Edited camera", fieldText("camera_name"))
         alarm(false)
+        // While the alarm sounds no question opens; once the screen knows it is over, it asks again.
+        waitUntilGone("camera_acknowledge")
 
         compose.onNodeWithTag("camera_back").performClick()
         waitForTag("camera_discard")
