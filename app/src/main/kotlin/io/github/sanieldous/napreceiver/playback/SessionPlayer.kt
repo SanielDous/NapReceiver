@@ -1,5 +1,7 @@
 package io.github.sanieldous.napreceiver.playback
 
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaMetadata
@@ -25,6 +27,20 @@ class SessionPlayer(player: Player) : ForwardingPlayer(player) {
 
     private val listeners = CopyOnWriteArraySet<Player.Listener>()
     private var metadata: MediaMetadata = MediaMetadata.EMPTY
+    private val handler = Handler(Looper.getMainLooper())
+
+    init {
+        // Metadata of the real player, from the item or the stream, reaches the session through
+        // the forwarding listeners and would stand on the card in place of the state. Right after
+        // it, the state is sent again.
+        player.addListener(
+            object : Player.Listener {
+                override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                    handler.post { listeners.forEach { it.onMediaMetadataChanged(metadata) } }
+                }
+            },
+        )
+    }
 
     /**
      * Sets title and subtitle of the media card. The same text again is not sent on, so that the

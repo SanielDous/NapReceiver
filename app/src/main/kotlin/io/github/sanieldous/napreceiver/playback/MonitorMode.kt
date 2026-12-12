@@ -102,6 +102,13 @@ object MonitorMode {
     @Volatile
     var volume: Float = 1f
 
+    /**
+     * F11, F33: the media volume of the phone is at zero while monitoring runs, and nothing the
+     * app set itself (mute, call) already explains the silence.
+     */
+    @Volatile
+    var mediaVolumeZero: Boolean = false
+
     /** F29a: hint that the camera has been silent for a long time, empty if there is none. */
     @Volatile
     var silenceText: String = ""

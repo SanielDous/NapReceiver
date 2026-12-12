@@ -308,6 +308,7 @@ fun AppScreen(
                 },
                 onOpenSettings = { screen = Screen.SETTINGS },
                 onOpenDebug = { screen = Screen.DEBUG },
+                onRaiseVolume = { onFixStartProblem(StartProblem.MEDIA_VOLUME_LOW) },
             )
 
             Screen.SETTINGS -> settings?.let { current ->

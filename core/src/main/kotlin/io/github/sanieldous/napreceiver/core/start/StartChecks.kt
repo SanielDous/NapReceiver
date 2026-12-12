@@ -18,6 +18,11 @@ public data class DeviceState(
     /** N5a: always true before Android 17. */
     val localNetworkAllowed: Boolean,
     val notificationsAllowed: Boolean,
+    /**
+     * G3: Android lets the alarm screen open over the lock screen (full-screen notifications).
+     * Always true before Android 14.
+     */
+    val fullScreenAllowed: Boolean = true,
 )
 
 /**
@@ -34,6 +39,12 @@ public enum class StartProblem(public val blocking: Boolean, public val fixable:
 
     /** Without notifications the state and the alarm screen cannot be shown. */
     NOTIFICATIONS_DENIED(blocking = false, fixable = true),
+
+    /**
+     * G3: the alarm still sounds, but on the lock screen only a notification appears instead of
+     * the alarm screen.
+     */
+    FULL_SCREEN_DENIED(blocking = false, fixable = true),
 
     /** F27 */
     MEDIA_VOLUME_LOW(blocking = false, fixable = true),
@@ -55,6 +66,7 @@ public object StartChecks {
         if (!state.localNetworkAllowed) add(StartProblem.LOCAL_NETWORK_DENIED)
         if (state.alarmVolumePercent <= 0) add(StartProblem.ALARM_VOLUME_OFF)
         if (!state.notificationsAllowed) add(StartProblem.NOTIFICATIONS_DENIED)
+        if (fullScreenMissing(state)) add(StartProblem.FULL_SCREEN_DENIED)
         if (state.batteryOptimized) add(StartProblem.BATTERY_OPTIMIZED)
         val lowVolume = settings.lowMediaVolumePercent
         if (lowVolume != null && state.mediaVolumePercent < lowVolume) add(StartProblem.MEDIA_VOLUME_LOW)
@@ -65,4 +77,10 @@ public object StartChecks {
             add(StartProblem.BATTERY_LOW)
         }
     }
+
+    /**
+     * G3: worth saying only while notifications are allowed. Without them no notification shows
+     * at all, and the problem with notifications already says that the alarm screen cannot open.
+     */
+    public fun fullScreenMissing(state: DeviceState): Boolean = state.notificationsAllowed && !state.fullScreenAllowed
 }

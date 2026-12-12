@@ -29,20 +29,28 @@ public enum class Hearing {
     MUTED,
     PAUSED_FOR_CALL,
     QUIETER_FOR_CALL,
+
+    /** The player plays, but the media volume of the phone is at zero or muted. */
+    VOLUME_ZERO,
     ;
 
     public companion object {
         /**
          * [callHolds] is true while a call keeps the monitor paused or turned down, that is during
          * a call unless the user asked for the sound. [volume] is the volume the player has now.
+         * [mediaVolumeZero] is true while the media volume of the phone, for the output the sound
+         * goes to now, is at zero or muted. The reasons the app set itself come first: they end by
+         * themselves or with the button of the app, the media volume only with the phone's keys.
          */
-        public fun of(mutedByUser: Boolean, callHolds: Boolean, volume: Float): Hearing = when {
-            mutedByUser -> MUTED
-            callHolds -> if (volume == 0f) PAUSED_FOR_CALL else QUIETER_FOR_CALL
-            // Whatever else made the player silent: silence is always said.
-            volume == 0f -> MUTED
-            else -> HEARD
-        }
+        public fun of(mutedByUser: Boolean, callHolds: Boolean, volume: Float, mediaVolumeZero: Boolean = false): Hearing =
+            when {
+                mutedByUser -> MUTED
+                callHolds -> if (volume == 0f) PAUSED_FOR_CALL else QUIETER_FOR_CALL
+                // Whatever else made the player silent: silence is always said.
+                volume == 0f -> MUTED
+                mediaVolumeZero -> VOLUME_ZERO
+                else -> HEARD
+            }
     }
 }
 

@@ -58,7 +58,7 @@ debug key.
 
 The release job creates a tag and a release only when all three hold:
 
-1. The four signing secrets are set.
+1. The four signing secrets are set in the environment `release`.
 2. A release tag `vX.Y.Z` is in the history of `main`; at first the base tag `v0.0.0`. Tags
    that are not a plain version, such as `v1test`, do not count.
 3. The repository variable `RELEASES_ENABLED` is `true`. This is the switch.
@@ -69,8 +69,8 @@ while publishing stays switched off.
 
 ## One-time set-up (owner)
 
-Do the steps in this order: secrets, manual dry run, base tag, switch. Only the last step arms
-publishing.
+Do the steps in this order: environment, secrets, manual dry run, base tag, switch. Only the
+last step arms publishing.
 
 The commands are for **PowerShell** on Windows. They also work in Git Bash, except where a
 Bash variant is given.
@@ -106,7 +106,15 @@ updates in your name.
 
 ### 3. Set the secrets
 
-In GitHub: Settings → Secrets and variables → Actions → New repository secret.
+The signing secrets are secrets of the GitHub environment `release`, not repository secrets.
+The environment admits only `main` (deployment branches: selected branch `main`) and needs no
+approval. So only the release job on `main` and a manual dry run on `main` can read them; pull
+requests and other branches cannot. Create the environment before the secrets: Settings →
+Environments → New environment `release` → Deployment branches and tags → Selected branches and
+tags → add `main`. Create it before the workflow first runs with it, because a job that names an
+environment that does not exist creates it, without the branch rule.
+
+Then: Settings → Environments → `release` → Environment secrets → Add environment secret.
 
 | Secret | Value |
 |---|---|
@@ -126,13 +134,21 @@ In Git Bash instead: `base64 -w0 napreceiver-release.jks > napreceiver-release.j
 With the GitHub CLI, which asks for the passwords instead of taking them from the command line:
 
 ```powershell
-Get-Content napreceiver-release.jks.b64 | gh secret set RELEASE_KEYSTORE_BASE64
-gh secret set RELEASE_KEYSTORE_PASSWORD
-gh secret set RELEASE_KEY_ALIAS --body napreceiver
-gh secret set RELEASE_KEY_PASSWORD
+Get-Content napreceiver-release.jks.b64 | gh secret set RELEASE_KEYSTORE_BASE64 --env release
+gh secret set RELEASE_KEYSTORE_PASSWORD --env release
+gh secret set RELEASE_KEY_ALIAS --env release --body napreceiver
+gh secret set RELEASE_KEY_PASSWORD --env release
 ```
 
 Then delete `napreceiver-release.jks.b64`.
+
+Check with `gh secret list --env release`. `gh secret list` (without `--env`) should not show
+these four names: a repository secret of the same name would be visible to every job, also
+outside the environment. Delete it with `gh secret delete NAME`.
+
+Every run of the release job on `main` is recorded as a deployment to `release` (Settings →
+Environments, and on the start page of the repository), also when it only writes a notice and
+releases nothing.
 
 ### 4. Test the key with a manual dry run
 
@@ -145,7 +161,8 @@ days, so you can install it on a phone. It creates no tag and no release.
   reviewed is never signed with the release key.
 - Once the repository is public, anybody logged in to GitHub can download that signed test APK
   during the three days.
-- Pull requests that change the release set-up run the same dry run, but never sign.
+- Pull requests that change the release set-up run the same dry run, but outside the environment
+  `release`: they see no signing secrets and never sign.
 
 ### 5. Set the base tag
 
@@ -171,7 +188,8 @@ the better choice.
 ### 6. Switch publishing on
 
 Settings → Secrets and variables → Actions → Variables → New repository variable:
-`RELEASES_ENABLED` = `true`.
+`RELEASES_ENABLED` = `true`. It is a repository variable, not one of the environment: do not
+create a variable of the same name in `release`, because it would take precedence there.
 
 Setting the variable starts no run. **The very next push to `main`, of any type, also `docs:`
 or `ci:`, releases 0.1.0**, because all `feat` and `fix` commits since `v0.0.0` count. The

@@ -34,9 +34,14 @@ class DeviceChecks(private val context: Context) {
             charging = battery.onCharger,
             localNetworkAllowed = Build.VERSION.SDK_INT < SDK_LOCAL_NETWORK ||
                 context.checkSelfPermission(PERMISSION_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED,
-            notificationsAllowed = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled(),
+            notificationsAllowed = notifications.areNotificationsEnabled(),
+            // G3: the Play Store may take it away from apps without a call or alarm clock function.
+            fullScreenAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+                notifications.canUseFullScreenIntent(),
         )
     }
+
+    private val notifications = context.getSystemService(NotificationManager::class.java)
 
     private val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
@@ -55,6 +60,8 @@ class DeviceChecks(private val context: Context) {
     private fun raise(stream: Int, percent: Int) {
         val max = audio.getStreamMaxVolume(stream)
         val wanted = ceil(max * percent / 100.0).toInt().coerceIn(1, max.coerceAtLeast(1))
+        // A muted stream is silent at any volume.
+        if (audio.isStreamMute(stream)) runCatching { audio.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0) }
         if (audio.getStreamVolume(stream) >= wanted) return
         // A phone may refuse, for example with a fixed volume; then the warning simply stays.
         runCatching { audio.setStreamVolume(stream, wanted, AudioManager.FLAG_SHOW_UI) }
