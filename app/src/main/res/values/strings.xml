@@ -177,7 +177,7 @@
     <string name="camera_test_track">%1$s: %2$s</string>
     <string name="camera_test_no_audio">This stream has no sound, and monitoring needs sound. Switch on the microphone of the camera in the app of its manufacturer, or pick another stream.</string>
     <string name="camera_test_unreadable">The camera answers, but the stream cannot be read. Check the part after the last slash of the address, or try another stream of the camera.</string>
-    <string name="camera_test_auth_failed">The camera rejects the user name or password. This means the camera's own account, not your account with the manufacturer (Tapo: \"Camera account\" in the Tapo app).</string>
+    <string name="camera_test_auth_failed">The camera rejects the user name or password. This means the camera\'s own account, not your account with the manufacturer (Tapo: \"Camera account\" in the Tapo app).</string>
     <string name="camera_test_not_found">The camera answers, but offers no stream at this address. Check the part after the last slash of the address, or tap \"Ask the camera for its streams\".</string>
     <string name="camera_test_not_found_setup">The camera answers, but offers no stream at this address. Check the part after the last slash of the address, or ask the camera for its streams on the camera screen.</string>
     <string name="camera_test_no_answer">The camera does not answer. Is it switched on, on the same Wi-Fi network as the phone, and is the address right?</string>
