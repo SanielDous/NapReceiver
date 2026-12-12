@@ -66,7 +66,6 @@ object NotificationChannels {
                 // The sound comes from the service on the alarm stream, not from the notification.
                 channel(context, ALARM, R.string.channel_alarm, R.string.channel_alarm_text, NotificationManager.IMPORTANCE_HIGH).apply {
                     setSound(null, null)
-                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 },
                 // F22a: at the top of the screen, without a tone or a vibration of its own.
                 channel(context, NOTICES, R.string.channel_notices, R.string.channel_notices_text, NotificationManager.IMPORTANCE_HIGH).apply {

@@ -51,7 +51,8 @@ class NotificationChannelsTest {
         assertNotEquals(NotificationChannels.ALARM, NotificationChannels.NOTICES)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, alarm.importance)
         assertNull("the sound comes from the app on the alarm stream", alarm.sound)
-        assertEquals(Notification.VISIBILITY_PUBLIC, alarm.lockscreenVisibility)
+        // Its visibility on the lock screen is not asked: Android lets only the user set it on a
+        // channel. The notification itself is public.
         assertEquals("notices show at the top of the screen", NotificationManager.IMPORTANCE_HIGH, notices.importance)
         assertNull("notices make no sound", notices.sound)
         assertFalse("notices do not vibrate", notices.shouldVibrate())
