@@ -1,6 +1,6 @@
 # NapReceiver: Babyphone-App für Android (Spezifikation)
 
-Stand: 08.12.2026 · Version 0.16 (Entwurf)
+Stand: 12.12.2026 (Entwurf)
 
 **Für neue Leser:** Die Abschnitte 1 bis 14 sind die eigentliche Spezifikation. Abschnitt 16 fasst die Erkenntnisse aus der Vorarbeit zusammen, Abschnitt 19 nennt die Quellen. Die Abschnitte 15, 17 und 18 (Ausgangslage, angrenzende Vorhaben, Arbeitsstand) werden außerhalb des Repositorys geführt. Offene Fragen und nächste Schritte stehen in den Issues.
 
@@ -18,10 +18,10 @@ Der dritte Punkt ist der Grund, die App selbst zu bauen. Er hat bei allen Abwäg
 
 ## 2. Nicht-Ziele (Version 1)
 
-- Keine Schrei- oder Bewegungserkennung, weder in der App noch vorerst außerhalb. Der dafür angedachte Dienst mit Home Assistant ist verschoben.
-- Kein Gegensprechen, keine Aufnahme, keine Kamerasteuerung. Dafür bleibt die Tapo-App.
+- Keine Schrei- oder Bewegungserkennung, weder in der App noch vorerst außerhalb. Ein dafür angedachter eigener Dienst, etwa mit Home Assistant, ist verschoben.
+- Kein Gegensprechen, keine Aufnahme, keine Kamerasteuerung. Dafür bleibt die App des Kameraherstellers.
 - Kein Zugriff von außerhalb des Heimnetzes, keine Cloud, kein Konto.
-- Keine Veröffentlichung in Version 1. Die App wird aber von Anfang an so gebaut, dass sie als Open-Source-Projekt und im Store veröffentlicht werden kann (Abschnitt 12).
+- Keine Werbung und keine Bezahllogik in Version 1 (M4). Veröffentlicht wird sie aber: zuerst über GitHub-Releases und F-Droid, danach im Play Store (E8, Abschnitt 12).
 - Keine gleichzeitige Wiedergabe mehrerer Kameras. Das Datenmodell und die Einstellungen kennen aber von Anfang an mehrere Kameras.
 
 ## 3. Rahmenbedingungen
@@ -33,7 +33,7 @@ Der dritte Punkt ist der Grund, die App selbst zu bauen. Er hat bei allen Abwäg
 | Netz | Nur lokales WLAN. Die Kamera hat keinen Internetzugang (nur NTP). |
 | go2rtc | Optional. Die App muss ohne go2rtc direkt an der Kamera funktionieren. |
 | Verbindungslimit | Die Kamera erlaubt nur wenige gleichzeitige RTSP-Verbindungen. Die App hält höchstens eine Verbindung offen. |
-| Geräte | Zwei Android-Handys der Eltern |
+| Geräte | Android-Handys als Empfänger; Referenzgeräte siehe Abschnitt 4 |
 
 ## 4. Technische Grundentscheidungen
 
@@ -172,7 +172,7 @@ Ziel: Eine Kamera wird ohne Kenntnis ihrer Adresse gefunden. Der Nutzer wählt s
 | P2 | Wie lang ist die Tonlücke beim Moduswechsel? | Messung, Ziel unter 2 s |
 | P3 | Spielt Media3 PCMA mit 8 kHz von der Tapo sauber ab? | Hörtest, auch über mehrere Stunden |
 | P4 | Wie zuverlässig ist „keine Audiodaten seit 5 s" als Signal? | Kamera vom Strom trennen, WLAN abschalten, Router neu starten |
-| P5 | Überlebt der Service eine Nacht auf beiden Handys? | 8-Stunden-Test je Gerät |
+| P5 | Überlebt der Service eine Nacht auf beiden Referenzgeräten? | 8-Stunden-Test je Gerät |
 | P6 | Wie hoch ist der Akkuverbrauch mit und ohne Videoempfang? | Vergleichsmessung über je 2 Stunden |
 | P7 | Bricht der RTSP-Stream der Kamera nach längerer Zeit ab? | 24-Stunden-Test direkt an der Kamera |
 | P9 | Macht Media3 den Datenfluss der RTSP-Verbindung so zugänglich, dass der Watchdog ihn auswerten kann? | Im Prototyp prüfen, sonst eigene Zählung in der Transportschicht |
@@ -181,7 +181,7 @@ Ziel: Eine Kamera wird ohne Kenntnis ihrer Adresse gefunden. Der Nutzer wählt s
 
 ### 8.1 Ergebnisse der Gerätetests
 
-Getestet vom 08. bis 10.12.2026 mit einer Tapo C110 und einem Pixel 10 (Android 17). Die Logs stehen in den Issues #9 und #16. Alle Werte sind Einzelmessungen auf einem Gerät.
+Getestet vom 08. bis 10.12.2026 mit einer Tapo C110 und einem Pixel 10 (Android 17). Die Tabelle und die Befunde darunter fassen die Logs der Tests zusammen. Alle Werte sind Einzelmessungen auf einem Gerät.
 
 | Nr. | Ergebnis |
 |---|---|
@@ -226,7 +226,7 @@ Weitere Befunde:
 1. **Prototyp:** Service mit Player, Ton im Hintergrund, Fragen P1 bis P3 beantwortet.
 2. **Watchdog:** Zustände, Wiederverbindung, Alarm. Abnahmetests 1 bis 5 und 8.
 3. **Oberfläche:** Videoansicht mit Zoom, Einstellungen, Benachrichtigung mit Pegel, Kamerasuche (5.8).
-4. **Härtung:** Nachttests auf beiden Handys, Akkumessung, restliche Abnahmetests.
+4. **Härtung:** Nachttests auf beiden Referenzgeräten, Akkumessung, restliche Abnahmetests.
 5. **Später:** Bezahlmodell in der Play-Variante (12.5), Pause-Funktion (E10), Herzschlag an Home Assistant, mehrere Kameras, RTP über UDP (E23).
 
 ## 11. Entscheidungen
@@ -303,7 +303,7 @@ Die App soll so gebaut sein, dass fremde Nutzer mit anderen Kameras und Handys s
 
 ### 12.5 Einnahmen und Schutz vor Nachahmern
 
-**Wunsch des Auftraggebers**
+**Projektziel**
 
 - Später soll die App im Store etwas Geld einbringen können, etwa mit Werbung und einer werbefreien Bezahlversion.
 - In Ordnung ist, wenn jemand den Quelltext nimmt, die Werbung entfernt und die App für sich werbefrei nutzt.
@@ -552,16 +552,16 @@ Die Voreinstellungen für Erkennungszeit, Schonfrist und Akkuwarnung sind erste 
 
 ## 16. Erkenntnisse aus der Vorarbeit
 
-Die Punkte sind nach Verlässlichkeit gekennzeichnet: **[geprüft]** am eigenen Gerät bestätigt, **[belegt]** durch Dokumentation oder Berichte gestützt, **[Annahme]** noch zu prüfen.
+Die Punkte sind nach Verlässlichkeit gekennzeichnet: **[geprüft]** an einem Referenzgerät bestätigt, **[belegt]** durch Dokumentation oder Berichte gestützt, **[Annahme]** noch zu prüfen.
 
 ### 16.1 Tapo C110 und RTSP
 
 - **[belegt]** Stream-Adressen: `rtsp://BENUTZER:PASSWORT@<IP>:554/stream1` (hohe Qualität, 2K) und `/stream2` (niedrige Qualität). Benutzer und Passwort sind das Kamerakonto aus der Tapo-App (Erweiterte Einstellungen), nicht das TP-Link-Konto.
 - **[belegt]** Formate: Video H.264, Audio PCMA mit 8000 Hz (RTP-Payload-Typ 8). TP-Link plant keine weiteren Audioformate.
-- **[belegt]** Die Kamera erlaubt nur wenige gleichzeitige RTSP-Verbindungen, berichtet werden zwei. Mit zwei Handys und Home Assistant ist die Grenze schnell erreicht. Abhilfe ist go2rtc als Verteiler.
+- **[belegt]** Die Kamera erlaubt nur wenige gleichzeitige RTSP-Verbindungen, berichtet werden zwei. Mit zwei Handys und einem weiteren Empfänger, etwa Home Assistant, ist die Grenze schnell erreicht. Abhilfe ist go2rtc als Verteiler.
 - **[belegt]** Berichte über RTSP-Abbrüche nach etwa 24 Stunden bei Tapo-Kameras, über Rauschen im Audiokanal der C110 und über einen trägen HD-Stream bei einer neueren Hardware-Version. Daher der 24-Stunden-Test (P7) und die Verstärkungs- und Rauschsperren-Einstellung.
-- **[geprüft]** Ohne Internet bekommt die Kamera keine Uhrzeit. Die NTP-Ausnahme in der FRITZ!Box behebt das.
-- **[geprüft]** Home Assistant meldete beim Einbinden den Fehler `-40211` (Handshake). Ursache war die Option „Third-Party Compatibility" in der Tapo-App (Ich → Tapo Lab). Sie stand auf „an", wirkte aber erst nach Aus- und Wiedereinschalten. Das kann nach Firmware-Updates erneut nötig sein.
+- **[geprüft]** Ohne Internet bekommt die Kamera keine Uhrzeit. Eine Ausnahme für NTP im Router behebt das.
+- **[geprüft]** Beim Einbinden in Home Assistant trat der Fehler `-40211` (Handshake) auf. Ursache war die Option „Third-Party Compatibility" in der Tapo-App (Ich → Tapo Lab). Sie stand auf „an", wirkte aber erst nach Aus- und Wiedereinschalten. Das kann nach Firmware-Updates erneut nötig sein.
 - **[belegt]** Die lokale Nutzung der Tapo-App ohne Internet ist offiziell nicht vorgesehen und verhält sich je nach Modell und Version unterschiedlich. Sie ist ein Bonus, auf den sich die Überwachung nicht stützt.
 
 ### 16.2 Media3 und RTSP

@@ -1,0 +1,72 @@
+name: Camera report
+description: Tell us how a camera worked with NapReceiver, so that the camera list can grow.
+title: "Camera: "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Reports like this fill the [camera list](https://github.com/SanielDous/NapReceiver/blob/main/docs/cameras.md).
+        Deutsch ist auch willkommen.
+
+        **Do not include addresses, user names or passwords**, and no screenshots that show the
+        camera picture. For the stream path, write only the part after the port, for example
+        `/stream1`.
+  - type: input
+    id: model
+    attributes:
+      label: Camera maker and model
+      placeholder: TP-Link Tapo C110
+    validations:
+      required: true
+  - type: input
+    id: hardware-version
+    attributes:
+      label: Hardware version
+      description: Often on the label of the camera or in the manufacturer's app.
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did it work?
+      options:
+        - Picture and sound, monitoring works
+        - Sound only
+        - Picture but no sound
+        - No connection
+        - Something else (see below)
+    validations:
+      required: true
+  - type: input
+    id: stream-path
+    attributes:
+      label: Stream path and port
+      description: Only port and path, no address and no credentials.
+      placeholder: "554, /stream1 and /stream2"
+  - type: textarea
+    id: switch-on
+    attributes:
+      label: How did you switch the local stream on?
+      description: The setting in the manufacturer's app or on the camera's web page.
+  - type: textarea
+    id: details
+    attributes:
+      label: What worked and what did not
+      description: For example whether the camera search found it, whether "Ask the camera for its streams" worked, the formats the connection test showed, and anything odd.
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      placeholder: Pixel 10, Android 17
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: This report contains no camera address, user name, password or picture of the camera.
+          required: true

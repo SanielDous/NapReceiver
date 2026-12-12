@@ -1,0 +1,30 @@
+name: Feature request
+description: Suggest an idea or a change.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Deutsch ist auch willkommen.
+
+        NapReceiver is deliberately small: a receiver for one camera that never turns a lost
+        connection into silence. Some things are out of scope on purpose, such as cry or
+        motion detection, talking back, recording, camera control and access from outside the
+        home network. The [specification](https://github.com/SanielDous/NapReceiver/blob/main/docs/Spezifikation.md)
+        (German) has the full list in section 2.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to achieve?
+      description: Describe the situation and the problem, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How could the app help?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other ways you considered

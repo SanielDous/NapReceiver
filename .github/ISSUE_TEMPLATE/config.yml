@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/SanielDous/NapReceiver/security/advisories/new
+    about: Security problems, such as a password in the log or a way to silence the alarm. Reported privately, see SECURITY.md.
