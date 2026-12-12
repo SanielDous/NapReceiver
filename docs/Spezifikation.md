@@ -371,6 +371,7 @@ Die Punkte dieses Abschnitts sind keine Rechtsberatung und sollten vor einer Ver
 - **W3 Technik:** Statische Seite aus dem Repository (Ordner `docs` oder eigener Zweig), gebaut und veröffentlicht durch die Pipeline. Englisch und Deutsch.
 - **W4 Passend zum Versprechen der App:** keine Tracker, keine Analyse, keine extern geladenen Schriften oder Skripte.
 - **W5 Zeitpunkt:** Eine einfache Fassung entsteht mit der ersten öffentlichen Version (Meilenstein 5). Vorher reicht die README.
+- **W6 Stand:** Eine erste Fassung liegt im Ordner `site/`: handgeschriebenes HTML und CSS ohne Generator und ohne Skripte, je eine Startseite und die Anleitung aus W1b auf Englisch und Deutsch, `sitemap.xml` und `robots.txt`. Die Pipeline prüft HTML und Links in jedem Pull-Request, der die Seite berührt. Das Veröffentlichen ist abgeschaltet, bis das Repository öffentlich ist; eingeschaltet wird es mit der Variable `PAGES_ENABLED` (Beschreibung in `.github/workflows/site.yml`). Noch offen: Datenschutzerklärung und gegebenenfalls Impressum (W2), Partnerlink (W1c), Bildschirmfotos.
 
 **Zu klären vor der Veröffentlichung**
 
@@ -383,8 +384,8 @@ Entscheidung vom 10.12.2026 (Issue #33).
 
 - **R1 Versionen:** Releases entstehen mit semantic-release. Die Version und der Changelog ergeben sich aus den Commits auf `main`.
 - **R2 Titel der Pull-Requests:** Pull-Requests werden per Squash gemergt, ihr Titel wird zur Commit-Nachricht. Er folgt dem Format „Conventional Commits" (`feat: ...`, `fix: ...`, `docs: ...`). Die Pipeline prüft das ab sofort.
-- **R3 Versionsnummer für Android:** Der `versionCode` wird aus der Version berechnet, zum Beispiel 1.4.2 → 10402.
-- **R4 Release-Workflow:** Bei einem Merge auf `main` baut die Pipeline die signierte APK und das App Bundle und hängt beides an das GitHub-Release. Sie lädt nichts in den Play Store. Entsteht mit Meilenstein 5.
+- **R3 Versionsnummer für Android:** Der `versionCode` wird aus der Version berechnet, zum Beispiel 1.4.2 → 10402. Die Versionen beginnen bei 0.1.0 und bleiben bei 0.x, bis ein Pull-Request mit `!` im Titel die Version 1.0.0 festlegt. Die Version steht nicht in `app/build.gradle.kts`, die Pipeline übergibt sie beim Bauen; ohne sie gilt 0.1.0.
+- **R4 Release-Workflow:** Bei einem Merge auf `main` baut die Pipeline die signierte APK und das App Bundle und hängt beides an das GitHub-Release. Sie lädt nichts in den Play Store. Entsteht mit Meilenstein 5. Stand: Der Workflow ist vorbereitet und baut die APK der Variante `foss`; das App Bundle kommt mit den Play-Workflows (R6). Solange die Secrets für die Signatur oder das Start-Tag `v0.0.0` fehlen oder der Schalter (Repository-Variable `RELEASES_ENABLED`) nicht auf `true` steht, legt er weder Tag noch Release an. Die Release-Notes stehen nur im GitHub-Release, `CHANGELOG.md` wird nicht fortgeschrieben. Einrichtung: `docs/releasing.md`.
 - **R5 Ablage des Store-Eintrags:** Titel, Beschreibungen, „Was ist neu" und Bilder liegen im Repository unter `fastlane/metadata/android/<Sprache>/`. F-Droid liest dieselben Ordner. Die Ordner dürfen vor den Workflows entstehen.
 - **R6 Version im Play Store:** Ein eigener Workflow lädt das Bundle eines gewählten Releases in eine gewählte Spur. Er läuft nur, wenn er von Hand ausgelöst wird.
 - **R7 Store-Eintrag abgleichen:** Ein zweiter Workflow überträgt Texte und Bilder, ohne ein Paket hochzuladen. Auch er läuft nur von Hand.

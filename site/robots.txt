@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sanieldous.github.io/NapReceiver/sitemap.xml

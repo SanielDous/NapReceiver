@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video-Babyphone selbst zusammenstellen: lokal, ohne Cloud, rund 30 €</title>
+  <meta name="description" content="WLAN-Kamera als Babyphone: Video-Babyphone ohne Cloud für rund 30 € selbst zusammenstellen. Teile, Kosten und Einrichtung am Beispiel Tapo C110.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/de/selbst-zusammenstellen.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/selbst-zusammenstellen.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/build-your-own.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="Video-Babyphone selbst zusammenstellen: lokal, ohne Cloud, rund 30 €">
+  <meta property="og:description" content="WLAN-Kamera als Babyphone: Video-Babyphone ohne Cloud für rund 30 € selbst zusammenstellen. Teile, Kosten und Einrichtung am Beispiel Tapo C110.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/selbst-zusammenstellen.html">
+  <meta property="og:locale" content="de_DE">
+  <meta property="og:locale:alternate" content="en_GB">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="Das Symbol der App NapReceiver: ein schlafendes Gesicht mit Funkwellen">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Zum Inhalt springen</a>
+  <header>
+    <a class="brand" href="index.html"><img src="../icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Website">
+      <ul>
+        <li><a href="index.html">App</a></li>
+        <li><a href="selbst-zusammenstellen.html" aria-current="page">Anleitung</a></li>
+        <li class="lang"><a href="../build-your-own.html" hreflang="en" lang="en">English</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>Video-Babyphone selbst zusammenstellen: lokal, ohne Cloud, für rund 30&nbsp;€</h1>
+    <p class="status">Stand: Die App ist noch in Entwicklung und noch nicht erhältlich. Kauf dafür
+      noch keine Kamera.</p>
+    <p class="lead">Eine WLAN-Kamera im Kinderzimmer und das Android-Handy, das du schon hast,
+      ergeben ein Video-Babyphone. NapReceiver holt Bild und Ton direkt von der Kamera in deinem
+      Heimnetz und braucht selbst keine Cloud, kein Konto und kein Abo. Die App der Kamera
+      verlangt für die Einrichtung ein Konto beim Hersteller, und die Kamera bleibt mit ihrem
+      Hersteller verbunden, solange du sie nicht sperrst (Schritt 4).</p>
+    <p>Das Beispiel auf dieser Seite ist die Kamera, mit der NapReceiver getestet wurde: die
+      TP-Link Tapo C110. Bei anderen Kameras sind die Schritte dieselben, nur die Einstellungen
+      heißen anders.</p>
+
+    <div class="note" role="note">
+      <p><strong>Vorab:</strong> Das ist kein Medizinprodukt und ersetzt keine Aufsicht. Der Stream
+        der Kamera läuft unverschlüsselt durch dein Heimnetz und ist nur durch dein WLAN und das
+        Passwort der Kamera geschützt.</p>
+    </div>
+
+    <h2 id="bedarf">Was du brauchst</h2>
+    <table>
+      <caption>Teile und ungefähre Preise, Stand Dezember 2026</caption>
+      <thead>
+        <tr><th scope="col">Teil</th><th scope="col">Preis</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Eine Kamera mit lokalem Stream (RTSP) und Ton, am Stromnetz (kein Akkubetrieb). Beispiel: TP-Link Tapo C110</td><td>rund 25 bis 30&nbsp;€</td></tr>
+        <tr><td>Die App NapReceiver</td><td>kostenlos</td></tr>
+        <tr><td>Ein Android-Handy ab Android 13 als Empfänger</td><td>vorhanden</td></tr>
+        <tr><td>WLAN zu Hause, das Kinderzimmer und die Orte erreicht, an denen du bist</td><td>vorhanden</td></tr>
+      </tbody>
+      <tfoot>
+        <tr><th scope="row">Zusammen, wenn Handy und WLAN vorhanden sind</th><td>rund 25 bis 30&nbsp;€</td></tr>
+      </tfoot>
+    </table>
+    <p>Dazu brauchst du eine Steckdose in der Nähe des Kinderbetts für die Kamera.</p>
+    <p>Preise ändern sich oft; die Angaben sind ein grober Anhaltspunkt vom Dezember 2026, kein
+      Versprechen. Kauf die Kamera bei einem Händler, der sie zurücknimmt, und prüfe Bild, Ton
+      und Alarm, bevor du dich darauf verlässt.</p>
+
+    <h2 id="einrichtung">Einrichtung in fünf Schritten</h2>
+    <ol class="steps">
+      <li>
+        <h3 id="schritt-kamera">Kamera einrichten und aktualisieren</h3>
+        <p>Verbinde die Kamera mit der App des Herstellers mit deinem WLAN und installiere alle
+          Firmware-Updates, die sie anbietet. Updates schließen Sicherheitslücken, und manche
+          Kameras bieten den lokalen Stream erst nach einem Update an.</p>
+        <p>Stell die Kamera so auf, dass ihr Mikrofon nah am Kinderbett ist und nichts es verdeckt.
+          Die App überwacht den Ton, deshalb zählt das Mikrofon mehr als das Bild.</p>
+        <div class="example">
+          <p><strong>Tapo C110:</strong> in der Tapo-App einrichten und dort das Firmware-Update
+            ausführen.</p>
+        </div>
+      </li>
+      <li>
+        <h3 id="schritt-stream">Lokalen Stream mit sicherem Passwort einschalten</h3>
+        <p>Die meisten Kameras bieten den lokalen Stream erst an, wenn du ihn einschaltest. Such
+          in der App des Herstellers nach „RTSP“, „ONVIF“, „Kamerakonto“, „Drittanbieter“ oder
+          „lokaler Zugriff“.</p>
+        <ul>
+          <li>Leg den eigenen Benutzernamen und das Passwort an, nach denen die Kamera fragt. Das
+            ist nicht das Konto der Hersteller-App.</li>
+          <li>Nimm ein langes Passwort, das du nirgends sonst verwendest; ein Passwortmanager hilft.
+            Hat die Kamera Probleme damit, verzichte auf die Zeichen <code>@ : / ? #</code>.</li>
+        </ul>
+        <p>Gib nie einen Port der Kamera im Router frei, und halte die Kamera aus Gastnetzen heraus,
+          die andere nutzen. Der Stream ist unverschlüsselt und nur durch dieses Passwort
+          geschützt.</p>
+        <div class="example">
+          <p><strong>Tapo C110:</strong> Leg in der Tapo-App in den erweiterten Einstellungen der
+            Kamera das Kamerakonto an (der Weg dorthin kann je nach Version der App abweichen). Die
+            Kamera streamt dann in zwei Qualitäten: <code>stream1</code> (hoch) und
+            <code>stream2</code> (niedrig).</p>
+        </div>
+      </li>
+      <li>
+        <h3 id="schritt-adresse">Der Kamera eine feste Adresse geben</h3>
+        <p>Stell im Router ein, dass die Kamera immer dieselbe Adresse in deinem Netz bekommt (oft
+          „immer die gleiche IP-Adresse zuweisen“ oder „DHCP-Reservierung“). Sonst kann sich die
+          Adresse nach einem Neustart des Routers ändern.</p>
+        <p>Notier dir diese Adresse (sie sieht aus wie 192.0.2.10, mit anderen Zahlen); du brauchst
+          sie in Schritt 5, falls die Suche die Kamera nicht findet.</p>
+      </li>
+      <li>
+        <h3 id="schritt-internet">Optional: der Kamera das Internet sperren</h3>
+        <p>Für NapReceiver braucht die Kamera kein Internet. Viele Router können einzelnen Geräten
+          das Internet sperren, während sie zu Hause erreichbar bleiben. Das hat Folgen, die du
+          vorher kennen solltest:</p>
+        <ul>
+          <li>Die App des Herstellers funktioniert unterwegs nicht mehr, oft auch zu Hause nicht.</li>
+          <li>Die Kamera bekommt keine Updates mehr. Heb die Sperre ab und zu auf und aktualisiere
+            sie.</li>
+          <li>Manche Kameras brauchen das Internet für ihre Uhr. Stimmt die Zeit im Bild nicht, gib
+            der Kamera den Zugang zu einem Zeitserver (NTP) frei.</li>
+          <li>Einige Kameras streamen ohne ihre Cloud nicht mehr. Beobachte die Kamera nach der
+            Sperre einen Tag lang.</li>
+        </ul>
+      </li>
+      <li>
+        <h3 id="schritt-app">Kamera in NapReceiver hinzufügen und den Alarm testen</h3>
+        <ol>
+          <li>Installiere NapReceiver (siehe <a href="index.html#bezug">So bekommst du die App</a>).</li>
+          <li>Öffne NapReceiver und erlaube den Zugriff auf Geräte im lokalen Netz, wenn Android
+            fragt (ab Android 17).</li>
+          <li>Tippe auf „Kameras im Netz suchen“ und tippe deine Kamera an; die App trägt ihre
+            Adresse ein. Gib unter „Benutzername“ und „Passwort“ das Kamerakonto aus Schritt 2 ein
+            (nicht dein Konto der Hersteller-App). Danach bietet „Kamera nach ihren Streams fragen“
+            die Streams zur Auswahl an.</li>
+          <li>Starte die Überwachung. Du solltest das Bild sehen und den Raum hören.</li>
+          <li>Nimm NapReceiver von der Akkuoptimierung aus, wenn die App danach fragt. Sonst kann
+            Android sie in der Nacht beenden.</li>
+          <li>Teste den Alarm einmal: Zieh den Stecker der Kamera. Nach der Wartezeit (in der App:
+            „Zeit bis zum Alarm“, standardmäßig 30 Sekunden) muss das Handy Alarm schlagen, auch
+            wenn es lautlos gestellt ist.</li>
+        </ol>
+        <div class="example">
+          <p><strong>Tapo C110:</strong> Zeigt die Suche die Kamera nicht, gib die Adresse aus
+            Schritt 3 von Hand als „Stream-Adresse (RTSP)“ ein, zum Beispiel
+            <code>rtsp://192.0.2.10:554/stream1</code>, mit der Adresse deiner Kamera statt
+            192.0.2.10. Trag unter „Stream-Adresse für den Hintergrund (optional)“ dieselbe Adresse
+            mit <code>stream2</code> am Ende ein; das spart Akku.</p>
+        </div>
+      </li>
+    </ol>
+
+    <h2 id="tapo">Tapo C110 als Babyphone: gut zu wissen</h2>
+    <ul>
+      <li>Sie erlaubt nur wenige Zuschauer gleichzeitig. Wird die Verbindung ab und zu
+        abgelehnt, schließ andere Apps, die die Kamera ansehen.</li>
+      <li>Sie sendet immer auch das Bild, selbst wenn die App im Hintergrund nur den Ton spielt.</li>
+      <li>Sie schneidet leisen Ton selbst ab, und ihr Privatmodus lässt sich nicht von einem
+        stillen Raum unterscheiden. NapReceiver zeigt einen Hinweis, wenn 30 Minuten lang kein
+        Geräusch von der Kamera kam.</li>
+    </ul>
+
+    <h2 id="mehr">Mehr</h2>
+    <ul>
+      <li><a href="index.html#bezug">So bekommst du die App</a></li>
+      <li><a href="index.html#alarm">So funktioniert der Alarm</a> und <a href="index.html#grenzen">seine Grenzen</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver/blob/main/docs/camera-setup.md" hreflang="en">Hilfe, wenn es nicht klappt</a> (Englisch)</li>
+      <li><a href="https://github.com/SanielDous/NapReceiver/blob/main/docs/cameras.md" hreflang="en">Was über andere Kameras bekannt ist</a> (Englisch)</li>
+    </ul>
+  </main>
+
+  <footer>
+    <p>NapReceiver · <a href="https://github.com/SanielDous/NapReceiver">Quelltext</a> ·
+      <a href="../build-your-own.html" hreflang="en" lang="en">English</a></p>
+  </footer>
+</body>
+</html>

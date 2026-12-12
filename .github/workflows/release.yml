@@ -1,0 +1,268 @@
+name: Release
+
+# Spec 12.7 (R1, R3, R4), set-up and operation in docs/releasing.md.
+#
+# On every push to main semantic-release reads the commits since the last release tag. Only if a
+# feat, fix, perf or breaking change is among them is the app built: the signed foss APK with the
+# new version goes into a GitHub release. Pushes without such a commit cost about half a minute
+# and build nothing. The build of the merged state and the Gradle cache stay with ci.yml; this
+# workflow only reads the cache.
+#
+# Nothing is released and no tag is created unless all of these hold; otherwise the job ends green
+# with a notice:
+#   - the four signing secrets are set,
+#   - a release tag (vX.Y.Z, at first the base tag v0.0.0) is in the history of main,
+#   - the repository variable RELEASES_ENABLED is "true" (the switch).
+#
+# Pull requests that change the release set-up, and manual runs, make a dry run: next version and
+# release notes, a release build with that version, and checks of the APK. Nothing is published.
+#
+# The actions of this workflow are pinned by commit, because its jobs can hold the signing key and
+# the right to push tags.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/release/**
+      - .releaserc.json
+      - app/build.gradle.kts
+  workflow_dispatch:
+
+# Never two release runs at the same time, and never cancel one half way.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  dry-run:
+    name: Release dry run
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      # The tested commit itself, also for pull requests from forks, on a local branch:
+      # semantic-release needs a branch, and not the merge commit of a pull request.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Name the branch
+        run: git switch --quiet -c release-dry-run
+
+      - name: Check the signing secrets
+        id: signing
+        env:
+          HAS_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+          HAS_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD != '' }}
+          HAS_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS != '' }}
+          HAS_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD != '' }}
+        run: bash .github/release/check-secrets.sh
+
+      # Without a release tag semantic-release would start at 1.0.0. For the dry run a local tag
+      # stands in for the base tag of docs/releasing.md; it is never pushed.
+      - name: Check the base tag
+        id: base
+        run: |
+          last="$(bash .github/release/last-tag.sh)"
+          if [[ -z "$last" ]]; then
+            git tag v0.0.0 "$(git rev-list --max-parents=0 HEAD | tail -n 1)"
+            echo "::notice title=No release tag yet::The dry run uses a local v0.0.0 on the first commit. A real release needs the base tag from docs/releasing.md."
+          fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: .github/release/package-lock.json
+      - name: Install semantic-release
+        run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
+
+      # A dry run still checks that it may push. It pushes to a local copy of the repository
+      # instead, without the GitHub plugin, which would need write access.
+      - name: Work out the next version
+        id: next
+        run: |
+          git clone --quiet --bare . "$RUNNER_TEMP/origin.git"
+          jq '.plugins |= map(select((if type == "array" then .[0] else . end) != "@semantic-release/github"))' \
+            .releaserc.json > "$RUNNER_TEMP/releaserc.json"
+          cp "$RUNNER_TEMP/releaserc.json" .releaserc.json
+          env -u GITHUB_ACTIONS .github/release/node_modules/.bin/semantic-release \
+            --dry-run --no-ci --branches release-dry-run --repository-url "file://$RUNNER_TEMP/origin.git"
+          git checkout -- .releaserc.json
+          if [[ -f build/next-release-version ]]; then
+            echo "version=$(cat build/next-release-version)" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=No release due::No feat, fix, perf or breaking change since the last release tag."
+          fi
+
+      # The build of the release variant with the computed version. Signed only in a manual run on
+      # main with the secrets present, so that the owner can test the key without a release, and
+      # never with the code of another branch.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.next.outputs.version != ''
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        if: steps.next.outputs.version != ''
+        with:
+          cache-read-only: true
+      - name: Prepare the signing key
+        id: key
+        if: >-
+          steps.next.outputs.version != '' && github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/main' && steps.signing.outputs.present == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/release.jks"
+          echo "file=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
+      - name: Build the release APK
+        if: steps.next.outputs.version != ''
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+          NAPRECEIVER_KEYSTORE_FILE: ${{ steps.key.outputs.file }}
+          NAPRECEIVER_KEYSTORE_PASSWORD: ${{ steps.key.outputs.file && secrets.RELEASE_KEYSTORE_PASSWORD || '' }}
+          NAPRECEIVER_KEY_ALIAS: ${{ steps.key.outputs.file && secrets.RELEASE_KEY_ALIAS || '' }}
+          NAPRECEIVER_KEY_PASSWORD: ${{ steps.key.outputs.file && secrets.RELEASE_KEY_PASSWORD || '' }}
+        run: ./gradlew :app:assembleFossRelease -PappVersion="$VERSION" --console=plain
+      - name: Check the APK
+        if: steps.next.outputs.version != ''
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+          MODE: ${{ steps.key.outputs.file && 'signed' || 'unsigned' }}
+        run: bash .github/release/verify-apk.sh "$VERSION" "$MODE"
+      - name: Upload the signed test APK
+        if: steps.key.outputs.file != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: napreceiver-release-dry-run
+          path: build/release/
+          retention-days: 3
+      - name: Remove the signing key
+        if: always() && steps.key.outputs.file != ''
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+  release:
+    name: Release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # the tag and the GitHub release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the signing secrets
+        id: signing
+        env:
+          HAS_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+          HAS_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD != '' }}
+          HAS_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS != '' }}
+          HAS_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD != '' }}
+        run: bash .github/release/check-secrets.sh
+
+      - name: Check the base tag
+        id: base
+        run: |
+          last="$(bash .github/release/last-tag.sh)"
+          if [[ -n "$last" ]]; then
+            echo "Last release tag: $last"
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=No release tag yet::Without the base tag v0.0.0 semantic-release would start at 1.0.0. Nothing is released. See docs/releasing.md."
+          fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Install semantic-release
+        run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
+
+      - name: Work out the next version
+        id: next
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          .github/release/node_modules/.bin/semantic-release --dry-run
+          if [[ -f build/next-release-version ]]; then
+            echo "version=$(cat build/next-release-version)" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=No release due::No feat, fix, perf or breaking change since the last release tag."
+          fi
+
+      - name: Decide
+        id: go
+        if: steps.next.outputs.version != ''
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+          SIGNING: ${{ steps.signing.outputs.present }}
+          BASE: ${{ steps.base.outputs.present }}
+          ENABLED: ${{ vars.RELEASES_ENABLED }}
+        run: |
+          if [[ "$SIGNING" != true ]]; then
+            echo "::notice title=No release::Version $VERSION is due, but the signing secrets are missing. No release and no tag were created. See docs/releasing.md."
+          elif [[ "$BASE" != true ]]; then
+            echo "::notice title=No release::A release is due, but the base tag is missing. No release and no tag were created. See docs/releasing.md."
+          elif [[ "$ENABLED" != true ]]; then
+            echo "::notice title=No release::Version $VERSION is due, but releases are switched off (repository variable RELEASES_ENABLED is not true). No release and no tag were created. See docs/releasing.md."
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.go.outputs.release == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        if: steps.go.outputs.release == 'true'
+        with:
+          cache-read-only: true
+      - name: Prepare the signing key
+        if: steps.go.outputs.release == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/release.jks"
+      - name: Build the signed APK
+        if: steps.go.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+          NAPRECEIVER_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          NAPRECEIVER_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          NAPRECEIVER_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          NAPRECEIVER_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleFossRelease -PappVersion="$VERSION" --console=plain
+      - name: Check the APK
+        if: steps.go.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+        run: bash .github/release/verify-apk.sh "$VERSION" signed
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+      # PLAY STORE (issue #33, spec R4 and R6), not built yet: the App Bundle of the play variant
+      # (:app:bundlePlayRelease, signed with the upload key) belongs here, so that it is attached to
+      # the same release. Uploading it to the Play Store stays a separate, manually started workflow.
+
+      # Tags the commit, pushes the tag and creates the GitHub release with notes and the APK.
+      # It stops before the tag if the version is not the one the APK was built with.
+      - name: Publish the release
+        if: steps.go.outputs.release == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EXPECTED_VERSION: ${{ steps.next.outputs.version }}
+        run: .github/release/node_modules/.bin/semantic-release
