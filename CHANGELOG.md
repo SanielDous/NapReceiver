@@ -1,7 +1,9 @@
 # Changelog
 
-All notable changes to this project are documented in this file.
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+From the first release on, the changes of every version are listed in its
+[GitHub release](https://github.com/SanielDous/NapReceiver/releases), written by the release
+workflow from the pull request titles ([docs/releasing.md](docs/releasing.md)). This file keeps
+only the time before the first release.
 
 ## [Unreleased]
 
