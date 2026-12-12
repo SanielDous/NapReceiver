@@ -25,6 +25,8 @@ data class MonitorUi(
     val noiseHint: String = "",
     /** F11, F33: no sound of the monitor on this phone, by the user's mute or by a call. */
     val silent: Boolean = false,
+    /** F11, F33: the media volume of the phone is at zero, and nothing else explains the silence. */
+    val volumeZero: Boolean = false,
     val batteryWarning: String = "",
     val storedCameraVersion: Int = 0,
     val levelDbfs: Int = SILENT_DBFS,
@@ -63,6 +65,7 @@ private fun readMonitorUi() = MonitorUi(
     callHint = MonitorMode.callText,
     noiseHint = MonitorMode.noiseText,
     silent = MonitorMode.volume == 0f,
+    volumeZero = MonitorMode.mediaVolumeZero,
     batteryWarning = MonitorMode.batteryText,
     storedCameraVersion = MonitorMode.storedCameraVersion,
     levelDbfs = MonitorMode.levelMeter?.currentDbfs?.toInt() ?: MonitorUi.SILENT_DBFS,

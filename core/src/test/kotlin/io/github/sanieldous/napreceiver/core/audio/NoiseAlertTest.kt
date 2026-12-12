@@ -34,6 +34,34 @@ class NoiseAlertTest {
     }
 
     @Test
+    fun `a media volume of zero is not heard, and what the app set itself is said first`() {
+        assertEquals(Hearing.VOLUME_ZERO, Hearing.of(mutedByUser = false, callHolds = false, volume = 1f, mediaVolumeZero = true))
+        assertEquals(Hearing.MUTED, Hearing.of(mutedByUser = true, callHolds = false, volume = 0f, mediaVolumeZero = true))
+        assertEquals(Hearing.PAUSED_FOR_CALL, Hearing.of(mutedByUser = false, callHolds = true, volume = 0f, mediaVolumeZero = true))
+        assertEquals(
+            Hearing.QUIETER_FOR_CALL,
+            Hearing.of(mutedByUser = false, callHolds = true, volume = MonitorVolume.DUCKED, mediaVolumeZero = true),
+        )
+        assertEquals(Hearing.HEARD, Hearing.of(mutedByUser = false, callHolds = false, volume = 1f, mediaVolumeZero = false))
+    }
+
+    @Test
+    fun `whenever the media volume is at zero, the default setting reports a noise by a vibration`() {
+        // The card and the app say "vibrates on a noise" from the same check (section 8.1).
+        assertTrue(
+            NoiseReport.active(
+                NoiseVibration.WHEN_INAUDIBLE,
+                inCall = false,
+                mutedByUser = false,
+                mediaVolumeZero = true,
+                connected = true,
+                measurable = true,
+                alarm = false,
+            ),
+        )
+    }
+
+    @Test
     fun `a noise vibrates only while connected, measurable, without an alarm, and as the setting says`() {
         val modes = NoiseVibration.entries
         val bools = listOf(false, true)

@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.net.Uri
@@ -133,6 +134,9 @@ class OutageE2eTest {
             waitUntil("the card offers one button", UI_MS) { card.buttons.size == 1 }
             assertEquals(listOf(context.getString(R.string.action_acknowledge)), card.buttonNames)
             val acknowledge = card.buttons.single()
+            // F11: the plain notification has the title of the card and no button beside the alarm.
+            waitUntil("the notification says alarm", UI_MS) { ongoingTitle() == context.getString(R.string.card_alarm) }
+            assertEquals(emptyList<String>(), ongoingActions())
 
             // Mute and stop are not on offer, and sent anyway they do nothing.
             card.tap(MonitorService.ACTION_MUTE)
@@ -151,13 +155,21 @@ class OutageE2eTest {
             card.tap(acknowledge)
             waitUntil("the alarm sound ends", UI_MS) { !MonitorMode.alarmSounding }
             waitUntil("the card shows no button", UI_MS) { card.buttons.isEmpty() }
+            // Nor does the plain notification during the lock, and its "stop" sent anyway asks nothing.
+            assertEquals(emptyList<String>(), ongoingActions())
+            context.startService(Intent(context, MonitorService::class.java).setAction(MonitorService.ACTION_ASK_STOP))
             // A tap that lands during the lock asks nothing.
             card.tap(MonitorService.ACTION_MUTE)
             assertTrue(card.buttons.isEmpty())
             assertEquals(1f, MonitorMode.volume)
             assertFalse(card.subtitle, card.subtitle == context.getString(R.string.card_confirm_mute))
+            assertEquals(emptyList<String>(), ongoingActions())
+            assertFalse(card.subtitle, card.subtitle == context.getString(R.string.card_confirm_stop))
 
             waitUntil("the buttons come back", CARD_LOCK_MS + SLOW_MARGIN_MS) { card.buttons == NORMAL }
+            waitUntil("the notification offers stop again", UI_MS) {
+                ongoingActions() == listOf(context.getString(R.string.action_stop))
+            }
             assertTrue(
                 "the card stayed without buttons for eight seconds",
                 SystemClock.elapsedRealtime() - acknowledgedAt >= CARD_LOCK_MS - CLOCK_TOLERANCE_MS,
@@ -290,11 +302,19 @@ class OutageE2eTest {
         assertTrue("the camera sent picture and sound", relay().withheldFrames.get() > 0)
         assertFalse("never connected: $log", "-> CONNECTED" in log)
         assertFalse("no alarm: $log", "-> ALARM" in log)
-        val expected = context.getString(R.string.cause_no_audio)
-        assertTrue("the message names the cause: ${MonitorMode.notice}", MonitorMode.notice.contains(expected))
+        val cause = context.getString(R.string.cause_no_audio)
+        assertEquals(context.getString(R.string.notice_start_failed_title) + ": " + cause, MonitorMode.notice)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertFalse(MonitorMode.alarm)
         assertFalse(MonitorMode.alarmSounding)
+        // The notification says it as well: "The camera sends no sound. Monitoring did not start. ..."
+        waitUntil("the notification of the failed start is posted", UI_MS) {
+            notifications.activeNotifications.any {
+                it.id == NOTIFICATION_START_FAILURE &&
+                    it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ==
+                    context.getString(R.string.notice_start_failed_text, cause)
+            }
+        }
     }
 
     private fun relay(): TcpRelay = checkNotNull(relay)
@@ -305,11 +325,26 @@ class OutageE2eTest {
     }
 
     /** "The connection was interrupted for N s", whatever the words. */
+    /** The ongoing notification of the service (its id 1). */
+    private fun ongoing(): Notification? =
+        notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ONGOING }?.notification
+
+    private fun ongoingTitle(): String = ongoing()?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+
+    private fun ongoingActions(): List<String> = ongoing()?.actions.orEmpty().map { it.title.toString() }
+
+    /** F24, F25: the notice names the time as the alarm screen counts it, "42 s" or "1 min 5 s". */
     private fun isBackNotice(text: String): Boolean {
-        val marker = 98_765
-        val (before, after) = context.getString(R.string.notice_back_text, marker).split(marker.toString())
-        val seconds = text.removePrefix(before).removeSuffix(after)
-        return text.startsWith(before) && text.endsWith(after) && seconds.toIntOrNull() != null
+        val marker = "98765"
+        val (before, after) = context.getString(R.string.notice_back_text, marker).split(marker)
+        val time = text.removePrefix(before).removeSuffix(after)
+        val times = listOf(R.string.duration_seconds, R.string.duration_minutes, R.string.duration_hours).map { format ->
+            Regex(
+                context.getString(format, NUMBER_MARKER, NUMBER_MARKER).split(NUMBER_MARKER.toString())
+                    .joinToString("\\d+") { Regex.escape(it) },
+            )
+        }
+        return text.startsWith(before) && text.endsWith(after) && times.any { it.matches(time) }
     }
 
     /** T6: waits against the clock of the device, with a generous limit for slow runners. */
@@ -327,6 +362,10 @@ class OutageE2eTest {
     }
 
     private companion object {
+        /** Stands for any number in the formats of a duration. */
+        const val NUMBER_MARKER = 97_531
+        const val NOTIFICATION_ONGOING = 1
+        const val NOTIFICATION_START_FAILURE = 3
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
         const val TEST_TONE_HZ = 1000.0

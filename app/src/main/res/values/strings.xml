@@ -3,7 +3,6 @@
     <string name="app_name" translatable="false">NapReceiver</string>
 
     <string name="channel_monitoring">Monitoring</string>
-    <string name="notification_monitoring_title">Monitoring is on</string>
 
     <string name="action_start">Start monitoring</string>
     <string name="action_stop">Stop</string>
@@ -30,6 +29,7 @@
     <string name="field_background_url">Background stream address (optional)</string>
     <string name="skip_video_decode_switch">Do not decode video in the background (normal; off only for comparison)</string>
     <string name="silence_hint">Quiet at the camera for %1$d min. Is its microphone on?</string>
+    <string name="silence_hint_short">quiet for %1$d min</string>
     <string name="short_silence_hint_switch">Silence hint after 2 minutes (test, applies from the next start)</string>
     <string name="verbose_log_switch">Verbose log (RTSP messages, every rate sample)</string>
     <string name="audio_level">Sound level: %1$d dBFS</string>
@@ -50,8 +50,9 @@
     <string name="alarm_title">No connection to the camera</string>
     <string name="action_acknowledge">Acknowledge alarm</string>
     <string name="notice_back_title">Connection is back</string>
-    <string name="notice_back_text">The connection was interrupted for %1$d s.</string>
-    <string name="notice_start_failed_title">Monitoring did not start</string>
+    <string name="notice_back_text">The connection was interrupted for %1$s.</string>
+    <string name="notice_start_failed_title">Monitoring is not running</string>
+    <string name="notice_start_failed_text">%1$s. Monitoring did not start. Tap to open the app.</string>
     <string name="alarm_since">For %1$s</string>
     <string name="alarm_hint">The app keeps trying to reconnect. If the connection does not come back, the alarm returns after %1$d min.</string>
     <string name="action_open_app">Open app</string>
@@ -75,6 +76,7 @@
     <string name="home_call_noise_on">A noise from the camera makes the phone vibrate.</string>
     <string name="home_call_noise_off">Nothing tells you about a noise from the camera now.</string>
     <string name="home_muted_hint">Sound is muted on this phone. The alarm on connection loss stays on.</string>
+    <string name="home_volume_zero_hint">The media volume of the phone is at zero. You cannot hear the camera.</string>
     <string name="home_disclaimer">NapReceiver is not a medical device and does not replace supervision.</string>
     <string name="camera_title_new">Set up camera</string>
     <string name="camera_title_edit">Camera</string>
@@ -196,6 +198,7 @@
     <string name="camera_audio_only_address_changed">The address changed, so this is off again. Switch it on to test the new address.</string>
     <string name="notification_level">Sound %1$s</string>
     <string name="notification_muted">muted</string>
+    <string name="notification_volume_zero">volume zero</string>
     <string name="setting_keep_screen_on_title">Keep the screen on</string>
     <string name="setting_keep_screen_on_text">While monitoring runs and the picture is on screen. Off: the screen switches off as usual, and monitoring continues. Applies at once.</string>
     <string name="setting_level_notification_title">Sound level in the notification</string>
@@ -203,6 +206,7 @@
     <string name="action_confirm">Confirm</string>
     <string name="card_confirm_mute">Mute? Tap the tick to confirm</string>
     <string name="card_confirm_stop">Stop monitoring? Tap the tick to confirm</string>
+    <string name="notification_confirm_stop">Stop monitoring? Tap Confirm.</string>
     <string name="action_reset_zoom">Whole picture</string>
     <string name="action_start_anyway">Start anyway</string>
     <string name="action_allow">Allow</string>
@@ -217,6 +221,8 @@
     <string name="start_problem_alarm_volume_text">If the connection to the camera is lost, the phone only vibrates. That may not wake you.</string>
     <string name="start_problem_notifications_title">Notifications are off</string>
     <string name="start_problem_notifications_text">The app cannot show its state or the alarm screen. The alarm sound still plays.</string>
+    <string name="start_problem_full_screen_title">The alarm screen is not allowed to open</string>
+    <string name="start_problem_full_screen_text">Android does not allow this app full-screen notifications. The alarm still sounds, but the lock screen only shows a notification.</string>
     <string name="start_problem_optimized_title">Android may put the app to sleep</string>
     <string name="start_problem_optimized_text">Battery optimisation is on for this app. Android could end monitoring during the night without an alarm. In the list, find this app (under \"All apps\" if needed) and switch optimisation off for it.</string>
     <string name="start_problem_volume_title">Media volume is low</string>
