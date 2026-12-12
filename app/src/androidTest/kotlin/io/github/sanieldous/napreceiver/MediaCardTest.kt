@@ -1,10 +1,13 @@
 package io.github.sanieldous.napreceiver
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import androidx.media3.session.CommandButton
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -75,7 +78,10 @@ class MediaCardTest {
         start()
         MediaCard(instrumentation).use { card ->
             waitUntil("the card offers mute and stop", 10_000) { card.buttons == NORMAL }
-            assertEquals(listOf(context.getString(R.string.action_mute), context.getString(R.string.action_stop)), card.buttonNames)
+            // Issue #93: the sound button shows the state, waves while the sound plays; its name
+            // says the state and what a tap does. "Stop" stays an action.
+            assertEquals(listOf(context.getString(R.string.card_sound_on), context.getString(R.string.action_stop)), card.buttonNames)
+            assertEquals(listOf(CommandButton.ICON_VOLUME_UP, CommandButton.ICON_STOP), card.buttonIcons)
 
             val askedAt = SystemClock.elapsedRealtime()
             card.tap(MonitorService.ACTION_MUTE)
@@ -99,41 +105,121 @@ class MediaCardTest {
             waitUntil("cancel brings the buttons back at once", UI_MS) { card.buttons == NORMAL }
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
 
-            // Muted, the same button unmutes and says so.
+            // Muted, the same button shows the crossed-out speaker and unmutes; the state says so.
             card.tap(MonitorService.ACTION_MUTE)
             card.tap(MonitorService.ACTION_CONFIRM)
             waitUntil("the monitor is muted", UI_MS) { MonitorMode.volume == 0f }
-            waitUntil("the button says unmute", UI_MS) {
-                card.buttons == NORMAL && card.buttonNames.first() == context.getString(R.string.action_unmute)
+            waitUntil("the button says the sound is off", UI_MS) {
+                card.buttons == NORMAL && card.buttonNames.first() == context.getString(R.string.card_sound_off)
             }
-            assertTrue(card.subtitle, context.getString(R.string.notification_muted) in card.subtitle)
+            assertEquals(listOf(CommandButton.ICON_VOLUME_OFF, CommandButton.ICON_STOP), card.buttonIcons)
+            waitUntil("the card says muted", UI_MS) { card.title == context.getString(R.string.watchdog_connected_muted) }
             assertFalse(MonitorMode.alarm)
         }
     }
 
     /**
      * F33, 14.3 "Verhalten bei Anrufen": turned down during a call, the monitor is quieter, not
-     * silent, and the card says so below the unchanged title. After the call all is as before.
+     * silent. Android may still silence it during a phone call, so the state no longer says that
+     * sound arrives, but names the call (issue #93). After the call all is as before.
      */
     @Test
     fun aCallThatTurnsTheMonitorDownSaysSoOnTheCard() {
         SettingsStore(context).save(AppSettings(callBehavior = CallBehavior.DUCK))
         start()
         MediaCard(instrumentation).use { card ->
-            val quieter = context.getString(R.string.notification_call_quieter)
             MonitorService.callForTests = true
             waitUntil("the monitor is turned down", UI_MS) { MonitorMode.volume == MonitorVolume.DUCKED }
-            waitUntil("the card says the call turns it down", UI_MS) { quieter in card.subtitle }
-            assertEquals(context.getString(R.string.watchdog_connected), card.title)
+            assertNotHeard(card, R.string.watchdog_connected_call_quieter, R.string.notification_call_quieter)
             assertTrue("the app says so as well", MonitorMode.callText.isNotEmpty())
+            // The sound plays, quieter: the button shows that it is not muted.
+            assertEquals(context.getString(R.string.card_sound_on), card.buttonNames.first())
 
             MonitorService.callForTests = false
             waitUntil("the sound is back", UI_MS) { MonitorMode.volume == 1f }
-            waitUntil("the card no longer speaks of the call", UI_MS) { quieter !in card.subtitle }
+            assertHeard(card)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
             assertFalse(MonitorMode.alarm)
         }
     }
+
+    /**
+     * Issue #93, decision of 12.12.: while the connection stands, card, notification and home
+     * screen say "receiving sound" only while the user hears it. Muted, paused for a call, or
+     * switched on during a call (which Android may keep silent), the state names it in the same
+     * words everywhere, and the line below does not say it again.
+     */
+    @Test
+    fun theStateNamesWhyTheMonitorIsNotHeard() {
+        start()
+        MediaCard(instrumentation).use { card ->
+            assertHeard(card)
+
+            card.tap(MonitorService.ACTION_MUTE)
+            card.tap(MonitorService.ACTION_CONFIRM)
+            waitUntil("the monitor is muted", UI_MS) { MonitorMode.volume == 0f }
+            assertNotHeard(card, R.string.watchdog_connected_muted, R.string.notification_muted)
+            card.tap(MonitorService.ACTION_MUTE)
+            waitUntil("the sound is back", UI_MS) { MonitorMode.volume == 1f }
+            assertHeard(card)
+
+            try {
+                MonitorService.callForTests = true
+                waitUntil("the call pauses the sound", UI_MS) { MonitorMode.volume == 0f }
+                assertNotHeard(card, R.string.watchdog_connected_call_paused, R.string.notification_call_paused)
+
+                // The user asks for the sound during the call: it plays, but Android may keep it
+                // silent, so the state does not promise it.
+                card.tap(MonitorService.ACTION_MUTE)
+                waitUntil("the sound plays during the call", UI_MS) { MonitorMode.volume == 1f }
+                assertNotHeard(card, R.string.watchdog_connected_call_sound_on, R.string.notification_call_sound_on)
+                assertEquals(context.getString(R.string.card_sound_on), card.buttonNames.first())
+            } finally {
+                MonitorService.callForTests = false
+            }
+            waitUntil("the call is over", UI_MS) { MonitorMode.callText.isEmpty() }
+            assertHeard(card)
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+            assertFalse(MonitorMode.alarm)
+        }
+    }
+
+    /** The calm state on the card, in the notification and on the home screen. */
+    private fun assertHeard(card: MediaCard) {
+        val receiving = context.getString(R.string.watchdog_connected)
+        waitUntil("card and notification say that sound arrives", UI_MS) {
+            card.title == receiving && ongoingTitle() == receiving
+        }
+        assertEquals(receiving, MonitorMode.watchdogText)
+        assertFalse("the home screen shows the calm state", MonitorMode.hearingInState)
+    }
+
+    /**
+     * [state] stands on the card, in the notification and on the home screen, in the warning
+     * colour there; [hearing], the short form of the line below, is not said again. A noise
+     * vibrates in all these states with the default settings, and the line says so first.
+     */
+    private fun assertNotHeard(card: MediaCard, state: Int, hearing: Int) {
+        val title = context.getString(state)
+        val vibrates = context.getString(R.string.notification_noise_vibrates)
+        waitUntil("card and notification say \"$title\"", UI_MS) {
+            card.title == title && ongoingTitle() == title && card.subtitle.startsWith(vibrates)
+        }
+        val short = context.getString(hearing)
+        assertFalse("the card does not say it twice: ${card.subtitle}", short in card.subtitle)
+        waitUntil("the notification says the same below its title", UI_MS) { ongoingText().startsWith(vibrates) }
+        assertFalse("the notification does not say it twice: ${ongoingText()}", short in ongoingText())
+        assertEquals(title, MonitorMode.watchdogText)
+        assertTrue("the home screen warns", MonitorMode.hearingInState)
+    }
+
+    private fun ongoing(): Notification? =
+        context.getSystemService(NotificationManager::class.java).activeNotifications
+            .firstOrNull { it.id == NOTIFICATION_ONGOING }?.notification
+
+    private fun ongoingTitle(): String = ongoing()?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+
+    private fun ongoingText(): String = ongoing()?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
 
     /**
      * 14.3, "Pegelanzeige in der Benachrichtigung": switched off, the card shows no level. That
@@ -191,6 +277,9 @@ class MediaCardTest {
 
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+
+        /** The id the service posts its ongoing notification with. */
+        const val NOTIFICATION_ONGOING = 1
         const val TEST_TONE_HZ = 1000.0
         const val TONE_HEARD_DBFS = -30.0
         const val POLL_MS = 100L

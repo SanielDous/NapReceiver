@@ -37,6 +37,11 @@
     <string name="watchdog_line">Watchdog: %1$s</string>
     <string name="watchdog_connecting">Connecting…</string>
     <string name="watchdog_connected">Connected, receiving sound</string>
+    <string name="watchdog_connected_muted">Connected, muted</string>
+    <string name="watchdog_connected_call_paused">Connected, call: sound paused</string>
+    <string name="watchdog_connected_call_quieter">Connected, call: sound quieter</string>
+    <string name="watchdog_connected_call_sound_on">Connected, call: sound switched on</string>
+    <string name="watchdog_connected_volume_zero">Connected, volume zero</string>
     <string name="watchdog_interrupted">Interrupted: %1$s</string>
     <string name="watchdog_alarm">Alarm: %1$s</string>
     <string name="cause_connect_timeout">The camera does not answer</string>
@@ -65,6 +70,13 @@
     <string name="action_setup_camera">Set up camera</string>
     <string name="action_mute">Mute</string>
     <string name="action_unmute">Unmute</string>
+    <string name="state_sound_on">not muted</string>
+    <string name="state_sound_off">sound off</string>
+    <string name="card_sound_on">Not muted. Tap to mute</string>
+    <string name="card_sound_off">Sound off. Tap to turn it on</string>
+    <string name="stop_question_title">Stop monitoring?</string>
+    <string name="stop_question_text">You will no longer hear the camera, and there will be no alarm.</string>
+    <string name="action_keep_monitoring">Keep monitoring</string>
     <string name="action_save">Save</string>
     <string name="action_back">Back</string>
     <string name="action_cancel">Cancel</string>
@@ -152,6 +164,7 @@
     <string name="setting_theme_text">Off: the app is always dark, which is easier on the eyes at night. On: it follows the light or dark mode of the phone.</string>
     <string name="notification_call_paused">Call: paused</string>
     <string name="notification_call_quieter">Call: quieter</string>
+    <string name="notification_call_sound_on">Call: sound on</string>
     <string name="notification_noise_vibrates">vibrates on a noise</string>
     <string name="setting_call_quieter_title">Quieter instead of paused during calls</string>
     <string name="setting_call_quieter_text">Off: during a call the sound of the monitor pauses and comes back by itself afterwards. On: it keeps playing quietly where Android allows it; during a phone call Android may silence it completely. The connection check and the alarm work the same either way.</string>

@@ -35,6 +35,11 @@
     <string name="watchdog_line">Watchdog: %1$s</string>
     <string name="watchdog_connecting">Verbindet …</string>
     <string name="watchdog_connected">Verbunden, Ton kommt an</string>
+    <string name="watchdog_connected_muted">Verbunden, stumm</string>
+    <string name="watchdog_connected_call_paused">Verbunden, Anruf: Ton pausiert</string>
+    <string name="watchdog_connected_call_quieter">Verbunden, Anruf: Ton leiser</string>
+    <string name="watchdog_connected_call_sound_on">Verbunden, Anruf: Ton eingeschaltet</string>
+    <string name="watchdog_connected_volume_zero">Verbunden, Lautstärke null</string>
     <string name="watchdog_interrupted">Unterbrochen: %1$s</string>
     <string name="watchdog_alarm">Alarm: %1$s</string>
     <string name="cause_connect_timeout">Die Kamera antwortet nicht</string>
@@ -61,8 +66,15 @@
     <string name="action_camera">Kamera</string>
     <string name="action_debug">Debug</string>
     <string name="action_setup_camera">Kamera einrichten</string>
-    <string name="action_mute">Stumm</string>
-    <string name="action_unmute">Ton an</string>
+    <string name="action_mute">Stumm schalten</string>
+    <string name="action_unmute">Ton einschalten</string>
+    <string name="state_sound_on">nicht stumm</string>
+    <string name="state_sound_off">Ton aus</string>
+    <string name="card_sound_on">Nicht stumm. Antippen zum Stummschalten</string>
+    <string name="card_sound_off">Ton aus. Antippen zum Einschalten</string>
+    <string name="stop_question_title">Überwachung beenden?</string>
+    <string name="stop_question_text">Danach hörst du die Kamera nicht mehr, und es gibt keinen Alarm.</string>
+    <string name="action_keep_monitoring">Weiter überwachen</string>
     <string name="action_save">Speichern</string>
     <string name="action_back">Zurück</string>
     <string name="action_cancel">Abbrechen</string>
@@ -150,6 +162,7 @@
     <string name="setting_theme_text">Aus: Die App ist immer dunkel, das schont nachts die Augen. An: Sie folgt dem Design des Handys.</string>
     <string name="notification_call_paused">Anruf: pausiert</string>
     <string name="notification_call_quieter">Anruf: leiser</string>
+    <string name="notification_call_sound_on">Anruf: Ton an</string>
     <string name="notification_noise_vibrates">vibriert bei Geräuschen</string>
     <string name="setting_call_quieter_title">Bei Anrufen leiser statt pausiert</string>
     <string name="setting_call_quieter_text">Aus: Während eines Anrufs pausiert der Ton des Babyphones und kommt danach von selbst zurück. An: Er läuft leise weiter, soweit Android das zulässt; bei einem Telefonat kann Android ihn ganz stumm schalten. Die Prüfung der Verbindung und der Alarm arbeiten in beiden Fällen gleich.</string>

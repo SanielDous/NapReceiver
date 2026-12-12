@@ -59,6 +59,7 @@ import io.github.sanieldous.napreceiver.core.audio.MonitorVolume
 import io.github.sanieldous.napreceiver.core.audio.NoiseAlert
 import io.github.sanieldous.napreceiver.core.audio.NoiseReport
 import io.github.sanieldous.napreceiver.core.audio.SilenceHint
+import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
@@ -70,6 +71,8 @@ import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
+import io.github.sanieldous.napreceiver.core.stream.ConnectTimeoutException
+import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
@@ -236,11 +239,14 @@ class MonitorService : MediaSessionService() {
             cardQuestion == CardQuestion.STOP -> buttons.add(confirm).add(cancel)
 
             else -> {
+                // Decision of 12.12.2026 (issue #93): a toggle shows its state, as in Android's
+                // own volume panel: waves while the sound plays, crossed out while it is off. Its
+                // name says both, the state and what a tap does, for TalkBack, a watch or a car.
                 val muted = isMuted()
                 buttons.add(
                     cardButton(
-                        if (muted) CommandButton.ICON_VOLUME_UP else CommandButton.ICON_VOLUME_OFF,
-                        if (muted) R.string.action_unmute else R.string.action_mute,
+                        if (muted) CommandButton.ICON_VOLUME_OFF else CommandButton.ICON_VOLUME_UP,
+                        if (muted) R.string.card_sound_off else R.string.card_sound_on,
                         muteCommand,
                     ),
                 )
@@ -254,7 +260,7 @@ class MonitorService : MediaSessionService() {
 
     /** F11, F33: whether the monitor is heard on this phone, and if not, why. */
     private fun hearing(volumeZero: Boolean): Hearing =
-        Hearing.of(mutedByUser, inCall && !heardDespiteCall, player.volume, mediaVolumeZero = volumeZero)
+        Hearing.of(mutedByUser, inCall && !heardDespiteCall, player.volume, mediaVolumeZero = volumeZero, inCall = inCall)
 
     /** F11: the user has muted the monitor on this phone. */
     private var mutedByUser = false
@@ -525,7 +531,7 @@ class MonitorService : MediaSessionService() {
             if (!monitoring) return
             val rx = TrafficStats.getUidRxBytes(Process.myUid())
             // F38: not while a look for the camera is out; see quietUntilMs.
-            if (rx > tickRxBytes && clock() >= quietUntilMs) feed(WatchdogEvent.DataReceived)
+            if (rx > tickRxBytes && clock() >= quietUntilMs && sessionReady) feed(WatchdogEvent.DataReceived)
             // F33: the end of a call must never be missed, so it is also asked for, not only awaited.
             callChanged(callNow())
             tickRxBytes = rx
@@ -544,6 +550,19 @@ class MonitorService : MediaSessionService() {
             if (monitoring) handler.postDelayed(this, TICK_MS)
         }
     }
+
+    /**
+     * F19: the traffic counter counts every byte the app receives, also the answer of an address
+     * that refuses the connection and traffic that has nothing to do with the camera. Bytes are
+     * taken for data of the stream only while this attempt has its session: from the moment the
+     * player knows the tracks until the next attempt, an error, or the end of the stream, which is
+     * what Media3 reports when the camera closes the connection. Media3 1.11.1 learns the tracks
+     * from the answer to DESCRIBE, before SETUP and PLAY; so a camera that answers DESCRIBE and
+     * then hangs counts as set up until the player reports an error, and its bytes and any others
+     * count; so does a connection that hangs later without being closed. A refused attempt never
+     * gets that far.
+     */
+    private var sessionReady = false
 
     private val marker by lazy { MonitoringMarker(this) }
     private var lastHeartbeatMs = 0L
@@ -1032,7 +1051,7 @@ class MonitorService : MediaSessionService() {
     private fun publishState(snapshot: WatchdogSnapshot) {
         // F41: while the alarm of an interruption sounds, every surface keeps its reason.
         val interruption = snapshot.resumeAlarm && snapshot.alarmSounding
-        MonitorMode.watchdogText = stateText(snapshot)
+        // The text of the state is written in showState(), with what the user hears.
         MonitorMode.state = snapshot.state
         MonitorMode.alarm = snapshot.state == WatchdogState.ALARM || interruption
         MonitorMode.resuming = snapshot.state == WatchdogState.INTERRUPTED && snapshot.cause == OutageCause.MONITORING_INTERRUPTED
@@ -1059,18 +1078,36 @@ class MonitorService : MediaSessionService() {
         WatchdogState.ALARM -> getString(R.string.card_alarm)
     }
 
+    /** The state of a working connection, which names why the user does not hear the monitor. */
+    private fun connectedTitle(heard: Hearing): String = getString(
+        when (heard) {
+            Hearing.HEARD -> R.string.watchdog_connected
+            Hearing.MUTED -> R.string.watchdog_connected_muted
+            Hearing.PAUSED_FOR_CALL -> R.string.watchdog_connected_call_paused
+            Hearing.QUIETER_FOR_CALL -> R.string.watchdog_connected_call_quieter
+            Hearing.VOLUME_ZERO -> R.string.watchdog_connected_volume_zero
+            Hearing.SOUND_ON_DURING_CALL -> R.string.watchdog_connected_call_sound_on
+        },
+    )
+
     /**
      * Writes the state into the media card and into the notification. Both have the same title,
      * the short state, and the same details below it (section 8.1, "Medienkarte"; F11).
      */
     private fun showState(snapshot: WatchdogSnapshot) {
-        val title = stateTitle(snapshot)
-        // F11, F33: the state says that sound arrives; what the user hears is said below it. While
-        // the monitor is not heard, it also says what still tells of a noise (F33a), if anything.
+        // F11, F33: what the user hears. While the monitor is not heard, the line below the state
+        // also says what still tells of a noise (F33a), if anything.
         val volumeZero = monitoring && mediaVolumeZero()
         volumeZeroShown = volumeZero
         val heard = if (monitoring) hearing(volumeZero) else Hearing.HEARD
         MonitorMode.mediaVolumeZero = heard == Hearing.VOLUME_ZERO
+        // Decision of 12.12.2026 (issue #93): while the connection stands, the state says "receiving
+        // sound" only if the user hears it; otherwise it names why not, the same everywhere.
+        val working = snapshot.state == WatchdogState.CONNECTED && !(snapshot.resumeAlarm && snapshot.alarmSounding)
+        val hearingInTitle = StatusLine.hearingInTitle(connected = working, hearing = heard)
+        val title = if (hearingInTitle) connectedTitle(heard) else stateTitle(snapshot)
+        MonitorMode.watchdogText = if (hearingInTitle) title else stateText(snapshot)
+        MonitorMode.hearingInState = hearingInTitle
         val vibrates = noiseVibrationOn(volumeZero)
         vibrationShown = vibrates
         updateHints(vibrates)
@@ -1080,6 +1117,7 @@ class MonitorService : MediaSessionService() {
             Hearing.PAUSED_FOR_CALL -> getString(R.string.notification_call_paused)
             Hearing.QUIETER_FOR_CALL -> getString(R.string.notification_call_quieter)
             Hearing.VOLUME_ZERO -> getString(R.string.notification_volume_zero)
+            Hearing.SOUND_ON_DURING_CALL -> getString(R.string.notification_call_sound_on)
         }
         // The battery warning also has a notification of its own; the level only stands while
         // sound really arrives.
@@ -1091,6 +1129,7 @@ class MonitorService : MediaSessionService() {
                 battery = batteryShort,
                 silenceHint = silenceHintFor(snapshot),
                 level = if (snapshot.state == WatchdogState.CONNECTED) levelShown else "",
+                hearingInTitle = hearingInTitle,
             ),
         )
         // The card shows icons only, so a question it asks stands in words below the title.
@@ -1111,7 +1150,7 @@ class MonitorService : MediaSessionService() {
     private fun stateText(snapshot: WatchdogSnapshot): String = when (snapshot.state) {
         WatchdogState.OFF -> ""
         WatchdogState.CONNECTING -> getString(R.string.watchdog_connecting)
-        // Says that sound arrives from the camera, not that it is heard (issue #82).
+        // Only while the user hears it; otherwise showState() names why not (issue #93).
         WatchdogState.CONNECTED -> getString(
             if (snapshot.resumeAlarm && snapshot.alarmSounding) R.string.watchdog_connected_resume_alarm else R.string.watchdog_connected,
         )
@@ -1181,14 +1220,10 @@ class MonitorService : MediaSessionService() {
     }
 
     /** Retrying cannot fix these; the camera answers, but refuses (F22a). */
-    private fun rejectReason(error: Throwable): RejectReason? {
-        var current: Throwable? = error
-        while (current != null) {
-            if (current.message?.contains(" 401") == true) return RejectReason.AUTHENTICATION_FAILED
-            current = current.cause
+    private fun rejectReason(error: Throwable): RejectReason? =
+        RejectReason.AUTHENTICATION_FAILED.takeIf {
+            RtspAnswers.refusedLogin(generateSequence(error) { it.cause }.map { it.message })
         }
-        return null
-    }
 
     private fun localNetworkPermissionMissing(): Boolean =
         Build.VERSION.SDK_INT >= SDK_LOCAL_NETWORK &&
@@ -1289,6 +1324,8 @@ class MonitorService : MediaSessionService() {
             .setMediaSourceFactory(
                 RtspMediaSource.Factory()
                     .setForceUseRtpTcp(true)
+                    // F16: a connect without an answer must not hold up stop() and the next attempt.
+                    .setSocketFactory(TimedSocketFactory())
                     // Prototype: log the RTSP exchange so that SETUP requests can be inspected (P1).
                     .setDebugLoggingEnabled(true),
             )
@@ -1308,6 +1345,7 @@ class MonitorService : MediaSessionService() {
 
                 override fun onPlayerError(error: PlaybackException) {
                     DiagnosticLog.add(LOG_TAG, "player error ${error.errorCodeName}", error)
+                    sessionReady = false
                     if (!monitoring) return
                     val reason = rejectReason(error)
                     // F38: whatever refuses at a new address is not the camera. Back at once,
@@ -1317,7 +1355,14 @@ class MonitorService : MediaSessionService() {
                         revertMove(move)
                         return
                     }
-                    feed(if (reason != null) WatchdogEvent.StreamRejected(reason) else WatchdogEvent.PlayerError)
+                    // F16: the camera did not answer the connect within its time limit. That is the
+                    // attempt timing out, which the watchdog sees by itself: as "the camera does not
+                    // answer", whether the limit or the detection time runs out first.
+                    val noAnswer = generateSequence<Throwable>(error) { it.cause }.any { it is ConnectTimeoutException }
+                    when {
+                        reason != null -> feed(WatchdogEvent.StreamRejected(reason))
+                        !noAnswer -> feed(WatchdogEvent.PlayerError)
+                    }
                     // After an error the player stands still, so the next attempt is ours (F16).
                     scheduleReconnect()
                 }
@@ -1335,6 +1380,9 @@ class MonitorService : MediaSessionService() {
                         if (monitoring) learnDeviceId()
                     }
                     if (playbackState == Player.STATE_IDLE) everReady = false
+                    // F19: a live stream that ended has no session any more. When the camera
+                    // closes the connection, Media3 ends the stream instead of reporting an error.
+                    if (playbackState == Player.STATE_ENDED) sessionReady = false
                     DiagnosticLog.add(LOG_TAG, "playback state $playbackState", detail = routine)
                 }
 
@@ -1343,6 +1391,8 @@ class MonitorService : MediaSessionService() {
                         "${group.getTrackFormat(0).sampleMimeType} selected=${group.isSelected}"
                     }
                     DiagnosticLog.add(LOG_TAG, "tracks: $summary")
+                    // F19: the camera described its stream; see sessionReady.
+                    if (!tracks.groups.isEmpty()) sessionReady = true
                     if (!monitoring || tracks.groups.isEmpty()) return
                     val audio = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
                     val move = pendingMove
@@ -1403,8 +1453,23 @@ class MonitorService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
+    /** The id of the last start Android handed over; see [stopUnlessStartedAgain]. */
+    private var lastStartId = 0
+
+    /**
+     * Ends the service unless Android has handed over a start since the last one handled here.
+     * Such a start, for example a tap on "start" while a failed start ends, reaches this instance
+     * after the stop: a plain stopSelf() would end the service right after that start began
+     * monitoring, with the marker saying it runs and nothing running. Android ignores the stop
+     * if a newer start is on its way, and that start finds the service as it should.
+     */
+    private fun stopUnlessStartedAgain() {
+        if (!stopSelfResult(lastStartId)) DiagnosticLog.add(LOG_TAG, "another start is on its way, the service stays")
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        lastStartId = startId
         val action = intent?.action
         // F41: Android starts a sticky service again after its process died without an intent, or
         // hands over once more a command that was not finished when the process died
@@ -1464,7 +1529,7 @@ class MonitorService : MediaSessionService() {
         // over again finds nothing to do. The hint on the home screen stays (F42).
         if (marker.endedAcknowledged) {
             DiagnosticLog.add(LOG_TAG, "started again after the end of monitoring was acknowledged: nothing to do")
-            stopSelf()
+            stopUnlessStartedAgain()
             return
         }
         val now = clock()
@@ -1482,7 +1547,7 @@ class MonitorService : MediaSessionService() {
         val afterError = crash != null
         when (decision) {
             // Nothing that was running belongs here: the restart has no job.
-            ResumeDecision.NotRunning, ResumeDecision.OtherBoot -> stopSelf()
+            ResumeDecision.NotRunning, ResumeDecision.OtherBoot -> stopUnlessStartedAgain()
             is ResumeDecision.GiveUp -> {
                 marker.counted(decision.deathsInRow, decision.crashesInRow, now)
                 DiagnosticLog.add(
@@ -1523,7 +1588,7 @@ class MonitorService : MediaSessionService() {
         )
         if (!inFront) {
             Interruption.notifyEnded(this, Interruption.Ended.NOT_RESUMED, afterError, ringing = true)
-            stopSelf()
+            stopUnlessStartedAgain()
             return
         }
         DiagnosticLog.add(LOG_TAG, "resuming monitoring after ${decision.gapMs / 1000} s without it")
@@ -1580,7 +1645,7 @@ class MonitorService : MediaSessionService() {
         Interruption.notifyEnded(this, ended, afterError, ringing = ringFirst)
         if (!goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))) {
             Interruption.notifyEnded(this, ended, afterError, ringing = true)
-            stopSelf()
+            stopUnlessStartedAgain()
             return
         }
         endedAlarm = ended
@@ -1622,7 +1687,7 @@ class MonitorService : MediaSessionService() {
         // home screen (F42).
         Interruption.notifyEnded(this, ended, endedAfterError, ringing = false)
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopUnlessStartedAgain()
     }
 
     // Monitoring has no fixed end, so the lock has none either. It is released in stopWatching().
@@ -1824,6 +1889,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.mediaVolumeZero = false
         MonitorMode.state = WatchdogState.OFF
         MonitorMode.watchdogText = ""
+        MonitorMode.hearingInState = false
         MonitorMode.alarm = false
     }
 
@@ -1870,6 +1936,7 @@ class MonitorService : MediaSessionService() {
         handler.removeCallbacks(reconnect)
         reconnectPending = false
         lastAttemptAtMs = clock()
+        sessionReady = false
         player.stop()
         // F10b: set between two sessions. On a running session the player would ask the camera to
         // change its tracks, and cameras refuse that (F10a).
@@ -1907,7 +1974,7 @@ class MonitorService : MediaSessionService() {
         player.stop()
         player.clearMediaItems()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopUnlessStartedAgain()
     }
 
     /**
@@ -1920,7 +1987,7 @@ class MonitorService : MediaSessionService() {
     /** F12: swiping the app away does not end monitoring. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         // F41: nor the alarm that says monitoring ended.
-        if (!monitoring && endedAlarm == null) stopSelf()
+        if (!monitoring && endedAlarm == null) stopUnlessStartedAgain()
     }
 
     override fun onDestroy() {
