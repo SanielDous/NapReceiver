@@ -18,6 +18,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -48,6 +49,8 @@ fun HomeScreen(
     onOpenCamera: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDebug: () -> Unit,
+    // F42: the hint is on the screen; a notice that rings has done its job.
+    onEndedHintShown: () -> Unit = {},
 ) {
     // What the service says, not what the controller believes: a call has a word in it (F33).
     val muted = ui.silent
@@ -135,6 +138,7 @@ fun HomeScreen(
 
             // F42: monitoring ended without a stop in the app (process died, force stop) and was not resumed.
             if (!ui.running && ui.endedUnexpectedly) {
+                LaunchedEffect(Unit) { onEndedHintShown() }
                 Text(
                     text = stringResource(R.string.home_ended_hint),
                     color = MaterialTheme.colorScheme.error,

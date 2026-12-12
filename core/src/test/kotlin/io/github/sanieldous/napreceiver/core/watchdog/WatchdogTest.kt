@@ -494,6 +494,30 @@ class WatchdogTest {
     }
 
     @Test
+    fun `F41 the alarm of the interruption stays one across a second death`() {
+        val h = Harness()
+        // The first resume found a long gap; the stream did not come back before the second death.
+        val death = h.nowMs - 2_000
+        h.send(Resume(death, EarlierOutage(death - 60_000, death - 55_000, OutageCause.MONITORING_INTERRUPTED)))
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertTrue(h.watchdog.snapshot.resumeAlarm)
+        // It ends only by acknowledging, not with the stream.
+        h.send(AudioFormatDetected(continuous = true))
+        h.healthy(4)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.watchdog.snapshot.alarmSounding)
+    }
+
+    @Test
+    fun `F41 an unacknowledged alarm of the interruption sounds again after a death with the stream back`() {
+        val h = Harness()
+        val effects = h.send(Resume(h.nowMs - 2_000, interruptionAlarm = true))
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertTrue(h.watchdog.snapshot.resumeAlarm)
+        assertEquals(OutageCause.MONITORING_INTERRUPTED, (effects.single() as StartAlarm).cause)
+    }
+
+    @Test
     fun `F41 the snapshot tells when the outage was detected, for the marker`() {
         val h = Harness()
         h.connectG711()

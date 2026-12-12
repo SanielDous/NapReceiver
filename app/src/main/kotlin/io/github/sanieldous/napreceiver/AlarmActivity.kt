@@ -35,11 +35,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import kotlinx.coroutines.delay
 
@@ -53,29 +55,44 @@ import kotlinx.coroutines.delay
  */
 class AlarmActivity : ComponentActivity() {
 
+    /** F41: title and text of the notice that monitoring ended, while the screen shows it; else null. */
+    private var ended by mutableStateOf<Pair<String, String>?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
-        val endedTitle = intent.getStringExtra(EXTRA_ENDED_TITLE)
-        val endedText = intent.getStringExtra(EXTRA_ENDED_TEXT)
-        val ended = endedTitle != null
+        ended = endedOf(intent)
         setContent {
-            var cause by remember { mutableStateOf(endedText ?: MonitorMode.causeText) }
+            val endedNow = ended
+            var cause by remember { mutableStateOf(MonitorMode.causeText) }
             var seconds by remember { mutableLongStateOf(0L) }
-            var interruption by remember { mutableStateOf(ended || MonitorMode.alarmOfInterruption) }
-            LaunchedEffect(Unit) {
-                while (!ended) {
-                    if (!MonitorMode.alarmSounding) {
-                        finish()
-                        break
+            var interruption by remember { mutableStateOf(MonitorMode.alarmOfInterruption) }
+            LaunchedEffect(endedNow) {
+                while (true) {
+                    if (endedNow != null) {
+                        // The notice is gone, monitoring runs again, or the service sounds an alarm of
+                        // its own: this screen has nothing more to say.
+                        val over = MonitorMode.state != WatchdogState.OFF || MonitorMode.alarmSounding ||
+                            !Interruption.endedShown(this@AlarmActivity)
+                        if (over) {
+                            finish()
+                            break
+                        }
+                    } else {
+                        if (!MonitorMode.alarmSounding) {
+                            finish()
+                            break
+                        }
+                        cause = MonitorMode.causeText
+                        interruption = MonitorMode.alarmOfInterruption
+                        seconds = (SystemClock.elapsedRealtime() - MonitorMode.outageSinceMs) / 1000
                     }
-                    cause = MonitorMode.causeText
-                    interruption = MonitorMode.alarmOfInterruption
-                    seconds = (SystemClock.elapsedRealtime() - MonitorMode.outageSinceMs) / 1000
                     delay(250)
                 }
             }
+            val shownCause = endedNow?.second ?: cause
+            val shownInterruption = endedNow != null || interruption
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.errorContainer) {
                     Column(
@@ -105,13 +122,13 @@ class AlarmActivity : ComponentActivity() {
                         }
                         Text(
                             // F41: an interruption of monitoring itself has a title of its own.
-                            text = endedTitle ?: MonitorMode.alarmTitle.ifEmpty { stringResource(R.string.alarm_title) },
+                            text = endedNow?.first ?: MonitorMode.alarmTitle.ifEmpty { stringResource(R.string.alarm_title) },
                             style = MaterialTheme.typography.headlineLarge,
                             textAlign = TextAlign.Center,
                         )
-                        Text(text = cause, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                        Text(text = shownCause, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                         // F41: an interruption lies in the past; there is no outage to count.
-                        if (!interruption) {
+                        if (!shownInterruption) {
                             Text(
                                 text = stringResource(R.string.alarm_since, seconds),
                                 style = MaterialTheme.typography.titleLarge,
@@ -119,7 +136,7 @@ class AlarmActivity : ComponentActivity() {
                         }
                         Button(
                             onClick = {
-                                if (ended) {
+                                if (endedNow != null) {
                                     // No service rings; the notice does, and goes. The home screen still tells.
                                     Interruption.cancel(this@AlarmActivity)
                                 } else {
@@ -127,7 +144,7 @@ class AlarmActivity : ComponentActivity() {
                                 }
                                 finish()
                             },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).testTag("alarm_acknowledge"),
                         ) {
                             Text(
                                 text = stringResource(R.string.action_acknowledge),
@@ -143,7 +160,7 @@ class AlarmActivity : ComponentActivity() {
                         ) {
                             Text(stringResource(R.string.action_open_app))
                         }
-                        if (!interruption) {
+                        if (!shownInterruption) {
                             Text(
                                 text = stringResource(R.string.alarm_hint, MonitorMode.alarmRepeatMinutes),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -154,6 +171,21 @@ class AlarmActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * The screen is a single instance: an alarm of the service brings an "ended" screen forward, and
+     * the other way round. The mode follows the intent that came last.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        ended = endedOf(intent)
+    }
+
+    private fun endedOf(intent: Intent): Pair<String, String>? {
+        val title = intent.getStringExtra(EXTRA_ENDED_TITLE) ?: return null
+        return title to intent.getStringExtra(EXTRA_ENDED_TEXT).orEmpty()
     }
 
     companion object {

@@ -147,6 +147,11 @@ class ResumptionTest {
         }
         assertEquals(listOf(1, 2), decisions.take(2).map { (it as ResumeDecision.Resume).crashesInRow })
         assertTrue(decisions[2] is ResumeDecision.GiveUp)
+        // The first crash tells the moment of death; the later ones came while nothing listened,
+        // so the gap goes on from the last sign of life (plus the latest possible moment).
+        assertEquals(1_000, (decisions[0] as ResumeDecision.Resume).gapMs)
+        assertEquals(1_010_000 + 30 * minute - 1_006_000, (decisions[1] as ResumeDecision.Resume).gapMs)
+        assertEquals(1_010_000 + 60 * minute - 1_006_000, (decisions[2] as ResumeDecision.GiveUp).gapMs)
         // The last sign of life stays that of the run that last listened.
         assertEquals(run.heartbeatMs, record.heartbeatMs)
     }

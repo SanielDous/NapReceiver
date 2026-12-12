@@ -294,6 +294,7 @@ fun AppScreen(
                 onAcknowledge = { context.startService(MonitorService.acknowledgeIntent(context)) },
                 onDismissNotice = { MonitorMode.notice = "" },
                 onDismissEnded = { Interruption.seen(context) },
+                onEndedHintShown = { Interruption.hintShown(context) },
                 onOpenCamera = {
                     saveFailed = false
                     cameraReturn = Screen.HOME

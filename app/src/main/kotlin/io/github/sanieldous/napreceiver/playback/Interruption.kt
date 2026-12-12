@@ -102,7 +102,14 @@ object Interruption {
                 PendingIntent.getActivity(
                     context,
                     REQUEST_FULL_SCREEN,
-                    AlarmActivity.endedIntent(context, title, text),
+                    AlarmActivity.endedIntent(
+                        context,
+                        context.getString(R.string.alarm_title_ended),
+                        // The screen has no tap that starts monitoring; it says what to do instead.
+                        context.getString(
+                            if (ended == Ended.REPEATED) R.string.cause_ended_repeated else R.string.cause_ended_not_resumed,
+                        ),
+                    ),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
                 true,
@@ -138,12 +145,41 @@ object Interruption {
         if (ended) {
             if (!MonitorMode.endedUnexpectedly) DiagnosticLog.add(LOG_TAG, "app opened: monitoring ended without a stop in the app")
             MonitorMode.endedUnexpectedly = true
-            // The home screen says it now; a notice that rings has done its job. Not while the
-            // service sounds the alarm, whose notice stays until it is acknowledged.
-            if (!MonitorMode.alarmSounding) cancel(context)
+            // The user is at the phone: a notice that rings goes quiet, but stays until the home
+            // screen shows the hint (see hintShown); the app may open on another screen.
+            quieten(context)
         } else {
             marker.wasMonitoring = false
         }
+    }
+
+    /**
+     * F42: the home screen shows the hint. The notice that monitoring ended has done its job, unless
+     * the service still sounds the alarm, whose notice stays until it is acknowledged.
+     */
+    fun hintShown(context: Context) {
+        if (!MonitorMode.alarmSounding && endedNotice(context) != null) cancel(context)
+    }
+
+    /** Whether the notice that monitoring ended is shown. */
+    fun endedShown(context: Context): Boolean = endedNotice(context) != null
+
+    /** The notice that monitoring ended, if it is shown. */
+    private fun endedNotice(context: Context): Notification? =
+        context.getSystemService(NotificationManager::class.java).activeNotifications
+            .firstOrNull { it.id == NOTIFICATION_ID && it.notification.channelId == CHANNEL_ENDED }
+            ?.notification
+
+    /** Posts a ringing notice that monitoring ended again, without sound and without the alarm screen. */
+    private fun quieten(context: Context) {
+        val notice = endedNotice(context) ?: return
+        if (notice.flags and Notification.FLAG_INSISTENT == 0) return
+        val quiet = Notification.Builder.recoverBuilder(context, notice)
+            .setFullScreenIntent(null, false)
+            .silent()
+            .build()
+        quiet.flags = quiet.flags and Notification.FLAG_INSISTENT.inv()
+        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, quiet)
     }
 
     /** F42: the user has seen the hint. Nothing more to say, also not after a restart of the phone. */

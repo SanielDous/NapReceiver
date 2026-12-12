@@ -56,9 +56,14 @@ public sealed interface WatchdogEvent {
      * F41: Android started the service again after the app's process died while monitoring was
      * running. Nothing listened since [outageSinceMs], the last moment the dead process was known
      * to be alive. It counts as an outage that began then, after a stream that worked. An outage
-     * that was going on when the process died ([earlier]) keeps its clock.
+     * that was going on when the process died ([earlier]) keeps its clock. [interruptionAlarm]: the
+     * alarm of an earlier interruption was sounding and nobody acknowledged it; it sounds again.
      */
-    public data class Resume(val outageSinceMs: Long, val earlier: EarlierOutage? = null) : WatchdogEvent
+    public data class Resume(
+        val outageSinceMs: Long,
+        val earlier: EarlierOutage? = null,
+        val interruptionAlarm: Boolean = false,
+    ) : WatchdogEvent
 
     /** The user switched monitoring off. */
     public data object Stop : WatchdogEvent

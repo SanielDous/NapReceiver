@@ -68,8 +68,9 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
      *
      * An outage that was going on when the process died keeps its clock: its grace period is not
      * extended, and an alarm that was due is due at once. Such an alarm is an ordinary one, with
-     * the cause of that outage; only a gap that was too long by itself makes the alarm of the
-     * interruption.
+     * the cause of that outage. The alarm of the interruption comes for a gap that was too long by
+     * itself, for an interruption whose own outage is still going on (an earlier death with no
+     * stream since), and for one whose alarm nobody acknowledged before this death.
      */
     private fun resume(event: WatchdogEvent.Resume, nowMs: Long, effects: MutableList<WatchdogEffect>) {
         start(nowMs)
@@ -84,9 +85,10 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             outageSinceMs = minOf(earlier?.outageSinceMs ?: death, death),
             interruptedSinceMs = interruptedSinceMs,
         )
-        if (nowMs - interruptedSinceMs >= graceMs) {
+        val interruptionDue = event.interruptionAlarm || earlier?.cause == OutageCause.MONITORING_INTERRUPTED
+        if (nowMs - interruptedSinceMs >= graceMs || event.interruptionAlarm) {
             transition(WatchdogState.ALARM, nowMs)
-            if (nowMs - gapDetectedMs >= graceMs) {
+            if (nowMs - gapDetectedMs >= graceMs || interruptionDue) {
                 snapshot = snapshot.copy(resumeAlarm = true, cause = OutageCause.MONITORING_INTERRUPTED)
             } else {
                 presentCause()

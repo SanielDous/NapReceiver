@@ -132,7 +132,10 @@ public object ResumePolicy {
         if (!sameBoot(record, currentBootCount, nowMs)) return ResumeDecision.OtherBoot
         val crashed = crashAtMs != null && crashAtMs in record.heartbeatMs..nowMs
         val latestDeath = record.heartbeatMs + (HEARTBEAT_INTERVAL + HEARTBEAT_SLACK).inWholeMilliseconds
-        val since = if (crashed) checkNotNull(crashAtMs) else minOf(latestDeath, nowMs)
+        // A process that died while resuming never listened: the gap goes on from the run that last
+        // did, whenever that crash came. It still counts as a crash.
+        val diedWhileResuming = record.startedMs > record.heartbeatMs
+        val since = if (crashed && !diedWhileResuming) checkNotNull(crashAtMs) else minOf(latestDeath, nowMs)
         val gap = nowMs - since
         val quick = record.heartbeatMs - record.startedMs < QUICK_LIFE.inWholeMilliseconds
         val crash = if (crashed) 1 else 0

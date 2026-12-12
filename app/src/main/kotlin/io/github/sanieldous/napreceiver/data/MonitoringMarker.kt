@@ -76,6 +76,26 @@ class MonitoringMarker(context: Context) {
     }
 
     /**
+     * F41: the alarm of an interruption sounds and nobody acknowledged it yet. A death meanwhile
+     * does not end it, also when the stream was back. Rare, so it is written right away.
+     */
+    var interruptionAlarm: Boolean
+        get() = preferences.getBoolean(KEY_INTERRUPTION_ALARM, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_INTERRUPTION_ALARM, value).commit()
+        }
+
+    /**
+     * F41, F42: the alarm that said monitoring ended was acknowledged. A command handed over again
+     * later (a second tap, a redelivery) then finds nothing to do.
+     */
+    var endedAcknowledged: Boolean
+        get() = preferences.getBoolean(KEY_ENDED_ACKNOWLEDGED, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_ENDED_ACKNOWLEDGED, value).commit()
+        }
+
+    /**
      * F41: an outage began or changed its cause (rare), or it is over (null). A process that dies
      * during it lets the next one keep its clock. commit, so that it is there when the process dies.
      */
@@ -139,6 +159,8 @@ class MonitoringMarker(context: Context) {
         const val KEY_OUTAGE_SINCE = "outageSinceMs"
         const val KEY_OUTAGE_DETECTED = "outageDetectedMs"
         const val KEY_OUTAGE_CAUSE = "outageCause"
+        const val KEY_INTERRUPTION_ALARM = "interruptionAlarm"
+        const val KEY_ENDED_ACKNOWLEDGED = "endedAcknowledged"
         const val UNKNOWN = -1
     }
 }
