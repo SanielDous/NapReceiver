@@ -27,6 +27,7 @@ fun StartCheckDialog(
     onFix: (StartProblem) -> Unit,
     onStart: () -> Unit,
     onCancel: () -> Unit,
+    alarmAlwaysMaximum: Boolean = false,
 ) {
     val blocked = problems.any { it.blocking }
     AlertDialog(
@@ -42,11 +43,15 @@ fun StartCheckDialog(
                 problems.forEach { problem ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            stringResource(title(problem)),
+                            stringResource(startProblemTitle(problem)),
                             style = MaterialTheme.typography.titleSmall,
                             color = if (problem.blocking) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                         )
-                        Text(stringResource(text(problem)), style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            stringResource(startProblemText(problem, alarmAlwaysMaximum)),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.testTag("start_check_text_${problem.name}"),
+                        )
                         fixLabel(problem)?.let { label ->
                             OutlinedButton(
                                 onClick = { onFix(problem) },
@@ -54,6 +59,13 @@ fun StartCheckDialog(
                             ) {
                                 Text(stringResource(label))
                             }
+                        }
+                        if (problem in RAISES_ALARM_VOLUME) {
+                            Text(
+                                stringResource(R.string.start_problem_alarm_volume_raise_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.testTag("start_check_raise_note"),
+                            )
                         }
                     }
                 }
@@ -76,10 +88,14 @@ fun StartCheckDialog(
     )
 }
 
-private fun title(problem: StartProblem): Int = when (problem) {
+/** "Turn up" changes the alarm volume of the phone for good, its alarm clock included; it says so. */
+internal val RAISES_ALARM_VOLUME = setOf(StartProblem.ALARM_VOLUME_OFF, StartProblem.ALARM_VOLUME_LOW)
+
+internal fun startProblemTitle(problem: StartProblem): Int = when (problem) {
     StartProblem.LOCAL_NETWORK_DENIED -> R.string.start_problem_local_network_title
     StartProblem.ALARM_VOLUME_OFF -> R.string.start_problem_alarm_volume_title
     StartProblem.ALARM_VOLUME_LOW -> R.string.start_problem_alarm_volume_low_title
+    StartProblem.ALARM_VOLUME_FIXED -> R.string.start_problem_alarm_volume_fixed_title
     StartProblem.NOTIFICATIONS_DENIED -> R.string.start_problem_notifications_title
     StartProblem.FULL_SCREEN_DENIED -> R.string.start_problem_full_screen_title
     StartProblem.MEDIA_VOLUME_LOW -> R.string.start_problem_volume_title
@@ -88,10 +104,16 @@ private fun title(problem: StartProblem): Int = when (problem) {
     StartProblem.BATTERY_LOW -> R.string.start_problem_battery_title
 }
 
-private fun text(problem: StartProblem): Int = when (problem) {
+/**
+ * With the alarm always at full volume, the app raises a volume at zero for every alarm; only a
+ * phone that refuses leaves it vibrating, and the text says just that.
+ */
+internal fun startProblemText(problem: StartProblem, alarmAlwaysMaximum: Boolean): Int = when (problem) {
     StartProblem.LOCAL_NETWORK_DENIED -> R.string.start_problem_local_network_text
-    StartProblem.ALARM_VOLUME_OFF -> R.string.start_problem_alarm_volume_text
+    StartProblem.ALARM_VOLUME_OFF ->
+        if (alarmAlwaysMaximum) R.string.start_problem_alarm_volume_maximum_text else R.string.start_problem_alarm_volume_text
     StartProblem.ALARM_VOLUME_LOW -> R.string.start_problem_alarm_volume_low_text
+    StartProblem.ALARM_VOLUME_FIXED -> R.string.start_problem_alarm_volume_fixed_text
     StartProblem.NOTIFICATIONS_DENIED -> R.string.start_problem_notifications_text
     StartProblem.FULL_SCREEN_DENIED -> R.string.start_problem_full_screen_text
     StartProblem.MEDIA_VOLUME_LOW -> R.string.start_problem_volume_text
@@ -104,5 +126,5 @@ private fun fixLabel(problem: StartProblem): Int? = when (problem) {
     StartProblem.LOCAL_NETWORK_DENIED, StartProblem.NOTIFICATIONS_DENIED -> R.string.action_allow
     StartProblem.MEDIA_VOLUME_LOW, StartProblem.ALARM_VOLUME_OFF, StartProblem.ALARM_VOLUME_LOW -> R.string.action_raise_volume
     StartProblem.BATTERY_OPTIMIZED, StartProblem.FULL_SCREEN_DENIED -> R.string.action_open_setting
-    StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW -> null
+    StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW, StartProblem.ALARM_VOLUME_FIXED -> null
 }

@@ -416,7 +416,7 @@ class ScreensUiTest {
                 "settings_reconnect_delay",
             ),
             "settings_group_sound" to listOf("settings_call_quieter", "settings_noise_vibration_always", "settings_silence_hint"),
-            "settings_group_warnings" to listOf("settings_battery_warning", "settings_volume_warning", "settings_bluetooth_warning"),
+            "settings_group_warnings" to listOf("settings_battery_warning", "settings_volume_warning", "settings_alarm_volume_warning", "settings_bluetooth_warning"),
             "settings_group_display" to listOf(
                 "settings_theme_system",
                 "settings_keep_screen_on",

@@ -38,6 +38,8 @@ class DeviceChecks(private val context: Context) {
             // G3: the Play Store may take it away from apps without a call or alarm clock function.
             fullScreenAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
                 notifications.canUseFullScreenIntent(),
+            // Issue #93: then neither "turn up" nor "always at full volume" can raise the alarm.
+            volumeFixed = audio.isVolumeFixed,
         )
     }
 

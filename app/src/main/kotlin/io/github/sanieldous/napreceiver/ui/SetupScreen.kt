@@ -489,23 +489,31 @@ private fun TestAlarmStep(
     Heading(R.string.setup_alarm_title)
     Text(stringResource(R.string.setup_alarm_why))
     if (alarmVolume != null) {
-        val low = alarmVolume == StartProblem.ALARM_VOLUME_LOW
+        // The same words as the check before a start.
         Text(
-            stringResource(if (low) R.string.start_problem_alarm_volume_low_title else R.string.start_problem_alarm_volume_title),
+            stringResource(startProblemTitle(alarmVolume)),
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.testTag("setup_alarm_volume_title"),
         )
         Text(
-            stringResource(if (low) R.string.start_problem_alarm_volume_low_text else R.string.start_problem_alarm_volume_text),
+            stringResource(startProblemText(alarmVolume, settings.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM)),
             style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("setup_alarm_volume_text"),
         )
-        OutlinedButton(
-            onClick = { onFixStartProblem(alarmVolume) },
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("setup_alarm_volume"),
-        ) {
-            Text(stringResource(R.string.action_raise_volume))
+        if (alarmVolume in RAISES_ALARM_VOLUME) {
+            OutlinedButton(
+                onClick = { onFixStartProblem(alarmVolume) },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("setup_alarm_volume"),
+            ) {
+                Text(stringResource(R.string.action_raise_volume))
+            }
+            Text(
+                stringResource(R.string.start_problem_alarm_volume_raise_note),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("setup_alarm_volume_note"),
+            )
         }
     }
     if (sounding) {

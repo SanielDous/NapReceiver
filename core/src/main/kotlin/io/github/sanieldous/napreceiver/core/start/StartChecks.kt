@@ -24,6 +24,11 @@ public data class DeviceState(
      * Always true before Android 14.
      */
     val fullScreenAllowed: Boolean = true,
+    /**
+     * The phone does not let apps change its volume (Android's `isVolumeFixed`): neither "turn up"
+     * nor "always at full volume" can raise the alarm volume then.
+     */
+    val volumeFixed: Boolean = false,
 )
 
 /**
@@ -40,6 +45,12 @@ public enum class StartProblem(public val blocking: Boolean, public val fixable:
 
     /** Issue #93: with the alarm volume below half an outage is quiet and may not wake anybody. */
     ALARM_VOLUME_LOW(blocking = false, fixable = true),
+
+    /**
+     * Issue #93: the alarm volume is below half or at zero, and the phone does not let the app
+     * change it, neither now nor for an alarm.
+     */
+    ALARM_VOLUME_FIXED(blocking = false, fixable = false),
 
     /** Without notifications the state and the alarm screen cannot be shown. */
     NOTIFICATIONS_DENIED(blocking = false, fixable = true),
@@ -90,15 +101,23 @@ public object StartChecks {
 
     /**
      * What the alarm volume of the phone means for an alarm, the same at the start and in the
-     * setup: at zero the alarm only vibrates, whatever the settings say, because the app cannot
-     * be sure to raise it (a phone may refuse). A low volume is no problem while the alarm is
-     * always played at full volume (section 14.2): the app sets the maximum for every alarm then.
+     * setup. At zero it always warns, whatever the settings say, because a phone may refuse to
+     * raise it. Below half it warns unless the warning is switched off, or the alarm always plays
+     * at full volume (section 14.2): the app sets the maximum for every alarm then. That needs a
+     * phone that lets apps change the volume; on one that does not, nothing can raise it, and the
+     * warning has no way out.
      */
-    public fun alarmVolumeProblem(state: DeviceState, settings: AppSettings): StartProblem? = when {
-        state.alarmVolumePercent <= 0 -> StartProblem.ALARM_VOLUME_OFF
-        settings.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM -> null
-        state.alarmVolumePercent < LOW_ALARM_VOLUME_PERCENT -> StartProblem.ALARM_VOLUME_LOW
-        else -> null
+    public fun alarmVolumeProblem(state: DeviceState, settings: AppSettings): StartProblem? {
+        val percent = state.alarmVolumePercent
+        val zero = percent <= 0
+        return when {
+            percent >= LOW_ALARM_VOLUME_PERCENT -> null
+            !zero && !settings.warnOnLowAlarmVolume -> null
+            state.volumeFixed -> StartProblem.ALARM_VOLUME_FIXED
+            zero -> StartProblem.ALARM_VOLUME_OFF
+            settings.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM -> null
+            else -> StartProblem.ALARM_VOLUME_LOW
+        }
     }
 
     /**

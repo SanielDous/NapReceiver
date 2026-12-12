@@ -2,6 +2,7 @@ package io.github.sanieldous.napreceiver.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -96,15 +97,17 @@ fun HomeScreen(
                 .semantics { isTraversalGroup = true },
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // The ways to the other screens wrap with a large font on a narrow phone.
+            // The ways to the other screens wrap with a large font on a narrow phone. While an alarm
+            // sounds, the settings and the debug screen cannot be opened: they have no button to
+            // acknowledge it (issue #93). The camera screen has one.
             FlowRow {
                 TextButton(onClick = onOpenCamera, modifier = Modifier.testTag("home_camera")) {
                     Text(stringResource(R.string.action_camera))
                 }
-                TextButton(onClick = onOpenSettings, modifier = Modifier.testTag("home_settings")) {
+                TextButton(onClick = onOpenSettings, enabled = !ui.alarmSounding, modifier = Modifier.testTag("home_settings")) {
                     Text(stringResource(R.string.action_settings))
                 }
-                TextButton(onClick = onOpenDebug, modifier = Modifier.testTag("home_debug")) {
+                TextButton(onClick = onOpenDebug, enabled = !ui.alarmSounding, modifier = Modifier.testTag("home_debug")) {
                     Text(stringResource(R.string.action_debug))
                 }
             }
@@ -195,17 +198,21 @@ enum class StateTone {
 
 /**
  * Issue #93: the tone of the state line. Only for tests, which check that "off" looks different
- * from a running monitor; TalkBack reads the words, which differ anyway.
+ * from a running monitor; TalkBack reads the words, which differ anyway. It stands on a node of its
+ * own around the line, not on the line that TalkBack announces.
  */
 val HomeStateTone = SemanticsPropertyKey<StateTone>("HomeStateTone")
 var SemanticsPropertyReceiver.homeStateTone by HomeStateTone
 
 /**
  * F41: a resume before any alarm is said calmly. Issue #93: a connection the user does not hear is
- * a warning as well. An alarm that sounds after monitoring has ended (F41) is a warning, not "off".
+ * a warning as well. An alarm that sounds after monitoring has ended (F41) is a warning, not "off",
+ * and so is "off" after monitoring ended by itself (F42) or a start failed, until that is dismissed:
+ * the hint that says so may be out of view.
  */
 internal fun stateTone(ui: MonitorUi): StateTone = when {
     ui.alarm || ui.alarmSounding -> StateTone.WARNING
+    !ui.running && (ui.endedUnexpectedly || ui.notice.isNotEmpty()) -> StateTone.WARNING
     !ui.running -> StateTone.OFF
     ui.hearingInState || (ui.state == WatchdogState.INTERRUPTED && !ui.resuming) -> StateTone.WARNING
     else -> StateTone.CALM
@@ -215,6 +222,23 @@ internal fun stateTone(ui: MonitorUi): StateTone = when {
 @Composable
 private fun StateLine(ui: MonitorUi) {
     val tone = stateTone(ui)
+    // The tone for the tests stands on a node of its own, so that the line TalkBack announces
+    // carries only what TalkBack reads.
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                traversalIndex = -1f
+                homeStateTone = tone
+            }
+            .testTag("home_state_tone"),
+    ) {
+        StateText(ui, tone)
+    }
+}
+
+@Composable
+private fun StateText(ui: MonitorUi, tone: StateTone) {
     val off = tone == StateTone.OFF
     Text(
         text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off),
@@ -241,7 +265,6 @@ private fun StateLine(ui: MonitorUi) {
                 heading()
                 liveRegion = LiveRegionMode.Polite
                 traversalIndex = -1f
-                homeStateTone = tone
             }
             .testTag("home_state"),
     )

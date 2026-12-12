@@ -174,7 +174,7 @@ class MainActivity : ComponentActivity() {
             StartProblem.FULL_SCREEN_DENIED -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", packageName, null)))
             }
-            StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW -> Unit
+            StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW, StartProblem.ALARM_VOLUME_FIXED -> Unit
         }
     }
 

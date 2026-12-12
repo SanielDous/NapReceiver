@@ -28,6 +28,7 @@ public object SettingsCodec {
         put(LOW_MEDIA_VOLUME, settings.lowMediaVolumePercent.orOff())
         put(SILENCE_HINT, settings.silenceHintMinutes.orOff())
         put(WARN_BLUETOOTH, settings.warnOnBluetoothOutput.toString())
+        put(WARN_LOW_ALARM_VOLUME, settings.warnOnLowAlarmVolume.toString())
         put(CALL_BEHAVIOR, settings.callBehavior.name)
         put(NOISE_VIBRATION, settings.noiseVibration.name)
         put(KEEP_SCREEN_ON, settings.keepScreenOnWithVideo.toString())
@@ -54,6 +55,7 @@ public object SettingsCodec {
             lowMediaVolumePercent = map.optionalInt(LOW_MEDIA_VOLUME, default.lowMediaVolumePercent),
             silenceHintMinutes = map.optionalInt(SILENCE_HINT, default.silenceHintMinutes),
             warnOnBluetoothOutput = map.boolean(WARN_BLUETOOTH, default.warnOnBluetoothOutput),
+            warnOnLowAlarmVolume = map.boolean(WARN_LOW_ALARM_VOLUME, default.warnOnLowAlarmVolume),
             callBehavior = map.enum(CALL_BEHAVIOR, default.callBehavior),
             // Until the three choices came, this was a switch; "off" there still means never.
             noiseVibration = map.enum(
@@ -103,6 +105,7 @@ public object SettingsCodec {
     private const val LOW_MEDIA_VOLUME = "lowMediaVolumePercent"
     private const val SILENCE_HINT = "silenceHintMinutes"
     private const val WARN_BLUETOOTH = "warnOnBluetoothOutput"
+    private const val WARN_LOW_ALARM_VOLUME = "warnOnLowAlarmVolume"
     private const val CALL_BEHAVIOR = "callBehavior"
     private const val VIBRATE_ON_NOISE = "vibrateOnNoiseWhenInaudible"
     private const val NOISE_VIBRATION = "noiseVibration"

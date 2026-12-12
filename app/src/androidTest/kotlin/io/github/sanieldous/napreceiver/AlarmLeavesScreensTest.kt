@@ -3,9 +3,12 @@ package io.github.sanieldous.napreceiver
 import android.Manifest
 import android.content.Context
 import android.media.AudioManager
+import android.os.Build
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -157,6 +160,124 @@ class AlarmLeavesScreensTest {
         waitForTag("camera_discard")
     }
 
+    /** The question "delete camera?" does not stand in front of the alarm either, and the camera stays. */
+    @Test
+    fun anAlarmClosesTheDeleteQuestion() {
+        storeCamera()
+        open()
+        waitForTag("home_camera")
+        compose.onNodeWithTag("home_camera").performClick()
+        waitForTag("camera_delete")
+        compose.onNodeWithTag("camera_delete").performScrollTo().performClick()
+        waitForTag("camera_delete_confirm")
+
+        alarm(true)
+        waitForTag("camera_acknowledge")
+        waitUntilGone("camera_delete_confirm")
+        compose.onNodeWithTag("camera_acknowledge").assertIsDisplayed()
+        // Tapped during the alarm, it does not open again.
+        compose.onNodeWithTag("camera_delete").performScrollTo().performClick()
+        settle(1_000)
+        assertGone("camera_delete_confirm")
+        alarm(false)
+        settle(1_000)
+        assertGone("camera_delete_confirm")
+        assertEquals("Test camera", CameraStore(context).selected()?.settings?.name)
+    }
+
+    /** The search for cameras and the list of streams close for an alarm; what was typed stays. */
+    @Test
+    fun anAlarmClosesTheSearchAndTheListOfStreams() {
+        open()
+        waitForTag("home_setup_camera")
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_name")
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Edited camera")
+
+        compose.onNodeWithTag("camera_search_start").performScrollTo().performClick()
+        waitForTag("camera_search")
+        alarm(true)
+        waitForTag("camera_acknowledge")
+        waitUntilGone("camera_search")
+        compose.onNodeWithTag("camera_acknowledge").assertIsDisplayed()
+        alarm(false)
+        waitUntilGone("camera_acknowledge")
+        assertGone("camera_search")
+
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
+        compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
+        waitForTag("camera_streams")
+        alarm(true)
+        waitForTag("camera_acknowledge")
+        waitUntilGone("camera_streams")
+        compose.onNodeWithTag("camera_acknowledge").assertIsDisplayed()
+        alarm(false)
+        waitUntilGone("camera_acknowledge")
+        assertGone("camera_streams")
+        assertEquals("Edited camera", fieldText("camera_name"))
+        assertEquals("rtsp://192.0.2.10:554/stream1", fieldText("camera_main_url"))
+    }
+
+    /** The checks before a start do not stand in front of the alarm, and do not come back after it. */
+    @Test
+    fun anAlarmClosesTheChecksBeforeAStart() {
+        storeCamera()
+        DeviceChecks.fixedForTests = READY.copy(batteryOptimized = true)
+        open()
+        waitForTag("home_start")
+        compose.onNodeWithTag("home_start").performClick()
+        waitForTag("start_check")
+
+        alarm(true)
+        waitForTag("home_acknowledge")
+        waitUntilGone("start_check")
+        compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
+        alarm(false)
+        settle(1_500)
+        assertGone("start_check")
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    /**
+     * While an alarm sounds the settings and the debug screen cannot be opened, and the way back from
+     * the camera screen into the setup ends on the home screen: the setup has no button to
+     * acknowledge. Afterwards nothing leads back by itself.
+     */
+    @Test
+    fun whileAnAlarmSoundsNoScreenWithoutTheButtonIsShown() {
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_show_setup")
+        compose.onNodeWithTag("settings_show_setup").performScrollTo().performClick()
+        waitForTag("setup_acknowledge")
+        compose.onNodeWithTag("setup_acknowledge").performClick()
+        if (Build.VERSION.SDK_INT >= ANDROID_17) {
+            waitForTag("setup_next")
+            compose.onNodeWithTag("setup_next").performClick()
+        }
+        waitForTag("setup_open_camera")
+        compose.onNodeWithTag("setup_open_camera").performClick()
+        waitForTag("camera_name")
+
+        alarm(true)
+        waitForTag("camera_acknowledge")
+        // Nothing typed: back leads to the setup at once, which gives way to the home screen.
+        compose.onNodeWithTag("camera_back").performClick()
+        waitForTag("home_acknowledge")
+        assertGone("setup")
+        assertGone("setup_open_camera")
+        compose.onNodeWithTag("home_settings").assertIsNotEnabled()
+        compose.onNodeWithTag("home_debug").assertIsNotEnabled()
+        compose.onNodeWithTag("home_camera").assertIsEnabled()
+
+        alarm(false)
+        settle(1_500)
+        compose.onNodeWithTag("home_state").assertIsDisplayed()
+        assertGone("setup_open_camera")
+        compose.onNodeWithTag("home_settings").assertIsEnabled()
+    }
+
     /**
      * The warning about a low alarm volume, with the real volume of the emulator, and its way out:
      * "turn up" raises the volume above the limit, and the line goes.
@@ -233,6 +354,12 @@ class AlarmLeavesScreensTest {
     private fun fieldText(tag: String): String =
         compose.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
 
+    private fun waitUntilGone(tag: String) {
+        compose.waitUntil(10_000) {
+            runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }.getOrDefault(false)
+        }
+    }
+
     private fun assertGone(tag: String) {
         assertTrue("$tag is gone", compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty())
     }
@@ -268,6 +395,7 @@ class AlarmLeavesScreensTest {
 
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        const val ANDROID_17 = 37
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

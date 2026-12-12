@@ -66,6 +66,30 @@ class StartChecksTest {
     }
 
     @Test
+    fun `the warning about a low alarm volume can be switched off, the one about zero cannot`() {
+        val quiet = settings.copy(warnOnLowAlarmVolume = false)
+        assertEquals(emptyList(), StartChecks.problems(fine.copy(alarmVolumePercent = 20), quiet))
+        assertEquals(listOf(StartProblem.ALARM_VOLUME_OFF), StartChecks.problems(fine.copy(alarmVolumePercent = 0), quiet))
+        assertTrue(settings.warnOnLowAlarmVolume, "on by default")
+    }
+
+    @Test
+    fun `on a phone with a fixed volume full volume cannot help, and nothing can be fixed`() {
+        val fixed = fine.copy(volumeFixed = true)
+        val maximum = settings.copy(alarmVolume = AlarmVolume.ALWAYS_MAXIMUM)
+        assertEquals(listOf(StartProblem.ALARM_VOLUME_FIXED), StartChecks.problems(fixed.copy(alarmVolumePercent = 20), maximum))
+        assertEquals(listOf(StartProblem.ALARM_VOLUME_FIXED), StartChecks.problems(fixed.copy(alarmVolumePercent = 20), settings))
+        assertEquals(listOf(StartProblem.ALARM_VOLUME_FIXED), StartChecks.problems(fixed.copy(alarmVolumePercent = 0), maximum))
+        assertEquals(emptyList(), StartChecks.problems(fixed.copy(alarmVolumePercent = 50), maximum))
+        // Switched off, only zero still warns.
+        val quiet = settings.copy(warnOnLowAlarmVolume = false)
+        assertEquals(emptyList(), StartChecks.problems(fixed.copy(alarmVolumePercent = 20), quiet))
+        assertEquals(listOf(StartProblem.ALARM_VOLUME_FIXED), StartChecks.problems(fixed.copy(alarmVolumePercent = 0), quiet))
+        assertFalse(StartProblem.ALARM_VOLUME_FIXED.fixable)
+        assertFalse(StartProblem.ALARM_VOLUME_FIXED.blocking)
+    }
+
+    @Test
     fun `a low alarm volume stands where the alarm volume at zero stands`() {
         val state = fine.copy(alarmVolumePercent = 20, notificationsAllowed = false, localNetworkAllowed = false)
         assertEquals(

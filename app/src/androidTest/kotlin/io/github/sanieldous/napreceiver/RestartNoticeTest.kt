@@ -336,6 +336,162 @@ class RestartNoticeTest {
         assertEquals(WatchdogState.OFF, MonitorMode.state)
     }
 
+    /**
+     * "Keep editing", then the way back: the question comes again, still says that the start
+     * follows, and "Discard" starts on the home screen.
+     */
+    @Test
+    fun keepEditingThenBackAsksAgainAndStartsAfterDiscarding() {
+        storeCamera()
+        DeviceChecks.fixedForTests = READY.copy(batteryOptimized = true)
+        open()
+        editCameraName()
+
+        tap()
+        waitForTag("camera_discard_restart")
+        compose.onNodeWithTag("camera_discard_keep").performClick()
+        waitUntilGone("camera_discard")
+
+        compose.onNodeWithTag("camera_back").performClick()
+        waitForTag("camera_discard_restart")
+        compose.onNodeWithTag("camera_discard_confirm").performClick()
+        waitForTag("start_check")
+        compose.onNodeWithTag("home_title").assertExists()
+        compose.onNodeWithTag("start_check_cancel").performClick()
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    /**
+     * "Keep editing", then "Delete": the camera the tap meant is gone, and nothing starts, not even
+     * the other camera that is now the one in use.
+     */
+    @Test
+    fun keepEditingThenDeleteStartsNothing() {
+        storeCamera(OTHER_NAME)
+        storeCamera()
+        DeviceChecks.fixedForTests = READY.copy(batteryOptimized = true)
+        open()
+        editCameraName()
+
+        tap()
+        waitForTag("camera_discard_restart")
+        compose.onNodeWithTag("camera_discard_keep").performClick()
+        waitUntilGone("camera_discard")
+
+        compose.onNodeWithTag("camera_delete").performScrollTo().performClick()
+        waitForTag("camera_delete_confirm")
+        compose.onNodeWithTag("camera_delete_confirm").performClick()
+        waitForTag("home_title")
+        waitUntil("the other camera is in use", 10_000) { CameraStore(context).selected()?.settings?.name == OTHER_NAME }
+        settle(3_000)
+        assertTrue("no start, no checks", compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+
+        // And the camera screen opens as usual afterwards.
+        compose.onNodeWithTag("home_camera").performClick()
+        waitForTag("camera_name")
+        settle(1_500)
+        assertTrue("still on the camera screen", compose.onAllNodesWithTag("home_title").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * A start that waits for the camera screen is dropped when monitoring runs meanwhile: there is
+     * nothing left to start, and the camera screen opens as usual afterwards instead of closing at once.
+     */
+    @Test
+    fun aWaitingStartIsDroppedOnceMonitoringRuns() {
+        storeCamera()
+        DeviceChecks.fixedForTests = READY.copy(batteryOptimized = true)
+        open()
+        editCameraName()
+        DiagnosticLog.clear()
+
+        tap()
+        waitForTag("camera_discard_restart")
+        compose.onNodeWithTag("camera_discard_keep").performClick()
+        waitUntilGone("camera_discard")
+
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        settle(1_500)
+        compose.onNodeWithTag("camera_back").performClick()
+        waitForTag("camera_discard")
+        compose.onNodeWithTag("camera_discard_confirm").performClick()
+        waitForTag("home_title")
+
+        compose.onNodeWithTag("home_camera").performClick()
+        waitForTag("camera_name")
+        settle(2_000)
+        assertTrue("still on the camera screen", compose.onAllNodesWithTag("home_title").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
+        assertEquals("only the start of the test", 1, starts())
+    }
+
+    /**
+     * Issue #93: while an alarm sounds, a tap on the camera screen with unsaved edits opens no
+     * question in front of the button to acknowledge it, and its start is dropped: after the alarm
+     * the way back asks without the sentence about a start, and nothing starts.
+     */
+    @Test
+    fun aTapDuringAnAlarmAsksNothingAndStartsNothing() {
+        storeCamera()
+        DeviceChecks.fixedForTests = READY.copy(batteryOptimized = true)
+        open()
+        editCameraName()
+
+        instrumentation.runOnMainSync { MonitorMode.alarmSounding = true }
+        try {
+            waitForTag("camera_acknowledge")
+            tap()
+            settle(2_000)
+            assertTrue("no question", compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
+            compose.onNodeWithTag("camera_acknowledge").assertExists()
+            assertEquals(EDITED_NAME, fieldText("camera_name"))
+        } finally {
+            instrumentation.runOnMainSync { MonitorMode.alarmSounding = false }
+        }
+        waitUntilGone("camera_acknowledge")
+        compose.onNodeWithTag("camera_back").performClick()
+        waitForTag("camera_discard")
+        assertTrue(compose.onAllNodesWithTag("camera_discard_restart").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("camera_discard_confirm").performClick()
+        waitForTag("home_title")
+        settle(2_000)
+        assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
+    /**
+     * A start that already waits for the camera screen is dropped as well when an alarm comes, so
+     * that "Discard" after it does not start monitoring and end an alarm nobody acknowledged (F41).
+     */
+    @Test
+    fun anAlarmDropsAStartThatWaits() {
+        storeCamera()
+        DeviceChecks.fixedForTests = READY.copy(batteryOptimized = true)
+        open()
+        editCameraName()
+
+        tap()
+        waitForTag("camera_discard_restart")
+        instrumentation.runOnMainSync { MonitorMode.alarmSounding = true }
+        try {
+            waitForTag("camera_acknowledge")
+            waitUntilGone("camera_discard")
+        } finally {
+            instrumentation.runOnMainSync { MonitorMode.alarmSounding = false }
+        }
+        waitUntilGone("camera_acknowledge")
+        compose.onNodeWithTag("camera_back").performClick()
+        waitForTag("camera_discard")
+        assertTrue(compose.onAllNodesWithTag("camera_discard_restart").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("camera_discard_confirm").performClick()
+        waitForTag("home_title")
+        settle(2_000)
+        assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+    }
+
     private fun editCameraName() {
         waitForTag("home_camera")
         compose.onNodeWithTag("home_camera").performClick()
@@ -383,12 +539,12 @@ class RestartNoticeTest {
 
     private fun starts(): Int = DiagnosticLog.text().split("start monitoring,").size - 1
 
-    private fun storeCamera() {
+    private fun storeCamera(name: String = "Test camera") {
         val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
         val store = CameraStore(context)
         val camera = Camera(
             id = store.newId(),
-            settings = CameraSettings(name = "Test camera", mainUrl = RtspUrl.redacted(cameraUrl)),
+            settings = CameraSettings(name = name, mainUrl = RtspUrl.redacted(cameraUrl)),
             credentials = Credentials(user, password),
         )
         store.save(camera)
@@ -436,6 +592,7 @@ class RestartNoticeTest {
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val EDITED_NAME = "Edited camera"
+        const val OTHER_NAME = "Other camera"
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

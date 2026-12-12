@@ -212,7 +212,7 @@ fun CameraScreen(
 
     val defaultName = stringResource(R.string.default_camera_name)
 
-    if (searching) {
+    if (searching && !alarmSounding) {
         CameraSearchDialog(
             search = onSearch,
             onPick = { found ->
@@ -244,7 +244,7 @@ fun CameraScreen(
         )
     }
 
-    if (pickingStreams) {
+    if (pickingStreams && !alarmSounding) {
         val host = PickedAddress.hostOf(mainUrl).orEmpty()
         StreamPickDialog(
             load = { onFindStreams(host, PickedAddress.portOf(mainUrl), picked?.takeIf { it.host == host }?.onvifAddresses.orEmpty(), user.trim(), password) },
@@ -265,15 +265,21 @@ fun CameraScreen(
     }
 
     // An open keyboard can push the top of the screen out of view (Android pans the window to the
-    // field). When an alarm starts, it closes, so that the button to acknowledge it is in view. So do
-    // the questions about leaving and deleting (issue #93): an alarm must never wait behind them.
-    // Nothing is lost by that; the edits stay, and the question comes again on the next way out.
+    // field). When an alarm starts, it closes, so that the button to acknowledge it is in view.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(alarmSounding) {
+        if (alarmSounding) focusManager.clearFocus()
+    }
+    // Issue #93: while an alarm sounds, nothing stands in front of the button to acknowledge it.
+    // The questions about leaving and deleting, the search and the list of streams close, and none
+    // of them opens again until the alarm is acknowledged. Nothing is lost by that; the edits stay,
+    // and the question comes again on the next way out.
+    LaunchedEffect(alarmSounding, confirmDiscard, confirmDelete, searching, pickingStreams) {
         if (alarmSounding) {
-            focusManager.clearFocus()
             confirmDiscard = false
             confirmDelete = false
+            searching = false
+            pickingStreams = false
         }
     }
 
@@ -600,7 +606,7 @@ fun CameraScreen(
         }
     }
 
-    if (confirmDelete && camera != null) {
+    if (confirmDelete && camera != null && !alarmSounding) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(stringResource(R.string.camera_delete_title)) },
@@ -622,7 +628,7 @@ fun CameraScreen(
         )
     }
 
-    if (confirmDiscard) {
+    if (confirmDiscard && !alarmSounding) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
             modifier = Modifier.testTag("camera_discard"),

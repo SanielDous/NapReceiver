@@ -1,17 +1,26 @@
 package io.github.sanieldous.napreceiver
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import android.content.res.Resources
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,11 +29,13 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
@@ -52,11 +63,14 @@ import io.github.sanieldous.napreceiver.ui.SetupScreen
 import io.github.sanieldous.napreceiver.ui.StartCheckDialog
 import io.github.sanieldous.napreceiver.ui.StateTone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Issue #93, decisions of 12.12.2026, on single screens with made-up values: the order of the home
@@ -83,10 +97,21 @@ class HomeScreenUiTest {
             .assertTextEquals(context.getString(R.string.watchdog_connected))
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.TraversalIndex, -1f))
+            // The tone for the tests stays off the line TalkBack announces.
+            .assert(SemanticsMatcher.keyNotDefined(HomeStateTone))
         compose.onNodeWithTag("home_title").assertTextEquals(CAMERA_NAME)
-        val name = compose.onNodeWithTag("home_title").fetchSemanticsNode().boundsInRoot
-        val state = compose.onNodeWithTag("home_state").fetchSemanticsNode().boundsInRoot
-        assertTrue("the name stands above the state", name.bottom <= state.top)
+
+        // The order TalkBack goes: by traversal index within each group, then from top to bottom.
+        // The state comes first, before the name above it and before the buttons at the top.
+        val order = readingOrder(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode())
+        val state = order.indexOf("home_state")
+        assertTrue(order.toString(), state >= 0)
+        for (later in listOf("home_title", "home_camera", "home_settings", "home_debug", "home_level_label")) {
+            assertTrue("$later after the state in $order", order.indexOf(later) > state)
+        }
+        val nameBounds = compose.onNodeWithTag("home_title").fetchSemanticsNode().boundsInRoot
+        val stateBounds = compose.onNodeWithTag("home_state").fetchSemanticsNode().boundsInRoot
+        assertTrue("the name stands above the state", nameBounds.bottom <= stateBounds.top)
 
         // Larger than any other text of the screen, the name, the buttons and the sound included.
         val stateSize = fontSize(compose.onNodeWithTag("home_state").fetchSemanticsNode())
@@ -106,7 +131,10 @@ class HomeScreenUiTest {
         assertTrue(compose.onAllNodesWithText("dBFS", substring = true).fetchSemanticsNodes().isEmpty())
     }
 
-    /** "Off" does not look like a running monitor, and a warning keeps its warning colour. */
+    /**
+     * "Off" does not look like a running monitor: it is drawn on a grey surface of its own, in a
+     * muted colour. A warning keeps its warning colour.
+     */
     @Test
     fun monitoringOffIsSetApartFromAConnectedState() {
         var ui by mutableStateOf(MonitorUi())
@@ -116,40 +144,59 @@ class HomeScreenUiTest {
                 "error" to MaterialTheme.colorScheme.error,
                 "normal" to MaterialTheme.colorScheme.onSurface,
                 "off" to MaterialTheme.colorScheme.onSurfaceVariant,
+                "surface" to MaterialTheme.colorScheme.surfaceVariant,
+                "background" to MaterialTheme.colorScheme.background,
             )
             home(ui)
         }
-        compose.onNodeWithTag("home_state")
-            .assertTextEquals(context.getString(R.string.home_monitoring_off))
-            .assert(SemanticsMatcher.expectValue(HomeStateTone, StateTone.OFF))
+        compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.home_monitoring_off))
+        tone(StateTone.OFF)
         val off = stateColor()
         assertEquals(colors.getValue("off"), off)
+        // What is drawn beside the words, at the edge of the line: the grey surface.
+        val offPixel = edgePixel()
+        assertTrue("off stands on the grey surface, not $offPixel", near(colors.getValue("surface"), offPixel))
+        assertFalse("the grey differs from the screen", near(colors.getValue("background"), offPixel))
 
         compose.runOnIdle { ui = connected }
-        compose.onNodeWithTag("home_state")
-            .assertTextEquals(context.getString(R.string.watchdog_connected))
-            .assert(SemanticsMatcher.expectValue(HomeStateTone, StateTone.CALM))
+        compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.watchdog_connected))
+        tone(StateTone.CALM)
         val calm = stateColor()
         assertEquals(colors.getValue("normal"), calm)
         assertNotEquals("off and connected look different", off, calm)
+        val calmPixel = edgePixel()
+        assertTrue("connected has no surface, not $calmPixel", near(colors.getValue("background"), calmPixel))
 
         // Connecting is a running monitor as well, not "off".
         compose.runOnIdle { ui = MonitorUi(state = WatchdogState.CONNECTING, stateText = context.getString(R.string.watchdog_connecting)) }
-        compose.onNodeWithTag("home_state").assert(SemanticsMatcher.expectValue(HomeStateTone, StateTone.CALM))
+        tone(StateTone.CALM)
 
         // PR #108: not hearing the camera is said in the state, in the warning colour.
         val muted = context.getString(R.string.watchdog_connected_muted)
         compose.runOnIdle { ui = connected.copy(silent = true, stateText = muted, hearingInState = true) }
-        compose.onNodeWithTag("home_state")
-            .assertTextEquals(muted)
-            .assert(SemanticsMatcher.expectValue(HomeStateTone, StateTone.WARNING))
+        compose.onNodeWithTag("home_state").assertTextEquals(muted)
+        tone(StateTone.WARNING)
         assertEquals(colors.getValue("error"), stateColor())
 
         // An alarm that sounds after monitoring has ended (F41) is a warning, not a calm "off".
         compose.runOnIdle { ui = MonitorUi(alarmSounding = true) }
-        compose.onNodeWithTag("home_state").assert(SemanticsMatcher.expectValue(HomeStateTone, StateTone.WARNING))
+        tone(StateTone.WARNING)
         assertEquals(colors.getValue("error"), stateColor())
         compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
+
+        // Monitoring ended by itself (F42), or a start failed: "off" is a warning until dismissed,
+        // without the grey surface, also when the hint that says why is out of view.
+        compose.runOnIdle { ui = MonitorUi(endedUnexpectedly = true) }
+        compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.home_monitoring_off))
+        tone(StateTone.WARNING)
+        assertEquals(colors.getValue("error"), stateColor())
+        assertTrue("no grey surface", near(colors.getValue("background"), edgePixel()))
+        compose.runOnIdle { ui = MonitorUi(notice = "The camera rejects the user name or password.") }
+        tone(StateTone.WARNING)
+        assertEquals(colors.getValue("error"), stateColor())
+        compose.runOnIdle { ui = MonitorUi() }
+        tone(StateTone.OFF)
+        assertEquals(colors.getValue("off"), stateColor())
     }
 
     /** O11: with twice the font size on a phone 320 dp wide the ways to the other screens wrap. */
@@ -176,6 +223,58 @@ class HomeScreenUiTest {
         }
     }
 
+    /**
+     * O11 in German, whose words are longer: with twice the font size on a phone 320 dp wide and
+     * 640 dp high every button keeps its word on one line, the state stays whole, and it stands
+     * above the buttons at the bottom instead of behind them.
+     */
+    @Test
+    fun inGermanALargeFontOnASmallPhoneKeepsTheStateInView() {
+        val german = Configuration(context.resources.configuration).apply { setLocale(Locale.GERMAN) }
+        val germanResources = context.createConfigurationContext(german).resources
+        compose.setContent {
+            val base = LocalContext.current
+            val germanContext = remember(base) {
+                object : ContextWrapper(base) {
+                    override fun getResources(): Resources = germanResources
+                }
+            }
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(
+                LocalContext provides germanContext,
+                LocalConfiguration provides german,
+                LocalResources provides germanResources,
+                LocalDensity provides Density(density, fontScale = 2f),
+            ) {
+                Box(Modifier.size(SMALL_WIDTH_DP.dp, SMALL_HEIGHT_DP.dp)) { home(MonitorUi()) }
+            }
+        }
+        compose.onNodeWithTag("home_state").assertTextEquals(germanResources.getString(R.string.home_monitoring_off))
+        val pixels = context.resources.displayMetrics.density
+        val phoneWidth = SMALL_WIDTH_DP * pixels
+        val phoneHeight = SMALL_HEIGHT_DP * pixels
+        for (label in listOf(R.string.action_camera, R.string.action_settings, R.string.action_debug)) {
+            val word = germanResources.getString(label)
+            val node = compose.onNode(hasText(word), useUnmergedTree = true).fetchSemanticsNode()
+            val layout = layout(node)
+            assertEquals("$word on one line", 1, layout.lineCount)
+            assertTrue("$word fits its width", layout.getLineRight(0) <= layout.size.width + 1f)
+            assertTrue("$word stays on the phone", node.boundsInRoot.right <= phoneWidth + 1f)
+        }
+        val stateNode = compose.onNodeWithTag("home_state").fetchSemanticsNode()
+        val stateLayout = layout(stateNode)
+        for (line in 0 until stateLayout.lineCount) {
+            assertTrue("line $line of the state fits its width", stateLayout.getLineRight(line) <= stateLayout.size.width + 1f)
+        }
+        assertTrue("the state is drawn whole", stateLayout.getLineBottom(stateLayout.lineCount - 1) <= stateLayout.size.height + 1f)
+        val state = stateNode.boundsInRoot
+        val start = compose.onNodeWithTag("home_start").fetchSemanticsNode().boundsInRoot
+        assertTrue("the state stands on the phone", state.top >= 0f && state.right <= phoneWidth + 1f)
+        assertTrue("the state stands above the start button, $state and $start", state.bottom <= start.top)
+        assertTrue("the start button stands on the phone", start.bottom <= phoneHeight + 1f)
+        compose.onNodeWithTag("home_start").assertIsDisplayed()
+    }
+
     /** The check before a start warns when the alarm volume is low, and offers to turn it up. */
     @Test
     fun theCheckBeforeAStartWarnsThatTheAlarmVolumeIsLow() {
@@ -188,6 +287,8 @@ class HomeScreenUiTest {
         }
         textNode(R.string.start_problem_alarm_volume_low_title).assertIsDisplayed()
         textNode(R.string.start_problem_alarm_volume_low_text).assertIsDisplayed()
+        // "Turn up" changes the alarm volume of the phone for good, and the dialog says so.
+        compose.onNodeWithTag("start_check_raise_note").assertTextEquals(context.getString(R.string.start_problem_alarm_volume_raise_note))
         // Not the stronger words for a volume at zero.
         assertTrue(compose.onAllNodesWithText(context.getString(R.string.start_problem_alarm_volume_title)).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("start_check_fix_ALARM_VOLUME_LOW")
@@ -201,6 +302,57 @@ class HomeScreenUiTest {
         // With the alarm always at full volume the app raises it for every alarm: nothing to say.
         val maximum = AppSettings(alarmVolume = AlarmVolume.ALWAYS_MAXIMUM)
         assertEquals(emptyList<StartProblem>(), StartChecks.problems(READY.copy(alarmVolumePercent = 30), maximum))
+    }
+
+    /**
+     * At zero with the alarm always at full volume, the warning stays, and it says the truth: the
+     * phone only vibrates if it refuses to raise the volume.
+     */
+    @Test
+    fun atZeroWithFullVolumeTheCheckSaysWhenThePhoneOnlyVibrates() {
+        val maximum = AppSettings(alarmVolume = AlarmVolume.ALWAYS_MAXIMUM)
+        val problems = StartChecks.problems(READY.copy(alarmVolumePercent = 0), maximum)
+        assertEquals(listOf(StartProblem.ALARM_VOLUME_OFF), problems)
+        var alwaysMaximum by mutableStateOf(true)
+        compose.setContent {
+            StartCheckDialog(problems = problems, onFix = { }, onStart = { }, onCancel = { }, alarmAlwaysMaximum = alwaysMaximum)
+        }
+        textNode(R.string.start_problem_alarm_volume_title).assertIsDisplayed()
+        compose.onNodeWithTag("start_check_text_ALARM_VOLUME_OFF")
+            .assertTextEquals(context.getString(R.string.start_problem_alarm_volume_maximum_text))
+        compose.onNodeWithTag("start_check_raise_note").assertExists()
+        // Without the setting the phone only vibrates, and the words say that.
+        compose.runOnIdle { alwaysMaximum = false }
+        compose.onNodeWithTag("start_check_text_ALARM_VOLUME_OFF")
+            .assertTextEquals(context.getString(R.string.start_problem_alarm_volume_text))
+    }
+
+    /**
+     * On a phone that does not let apps change the volume, nothing can raise the alarm: full volume
+     * is no way out, and the warning offers no "turn up" but says why.
+     */
+    @Test
+    fun onAPhoneWithAFixedVolumeTheCheckOffersNoWayOut() {
+        val maximum = AppSettings(alarmVolume = AlarmVolume.ALWAYS_MAXIMUM)
+        val problems = StartChecks.problems(READY.copy(alarmVolumePercent = 30, volumeFixed = true), maximum)
+        assertEquals(listOf(StartProblem.ALARM_VOLUME_FIXED), problems)
+        compose.setContent {
+            StartCheckDialog(problems = problems, onFix = { }, onStart = { }, onCancel = { }, alarmAlwaysMaximum = true)
+        }
+        textNode(R.string.start_problem_alarm_volume_fixed_title).assertIsDisplayed()
+        compose.onNodeWithTag("start_check_text_ALARM_VOLUME_FIXED")
+            .assertTextEquals(context.getString(R.string.start_problem_alarm_volume_fixed_text))
+        assertTrue(compose.onAllNodesWithTag("start_check_fix_ALARM_VOLUME_FIXED").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("start_check_raise_note").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText(context.getString(R.string.action_raise_volume)).fetchSemanticsNodes().isEmpty())
+    }
+
+    /** Switched off, the warning about a low alarm volume stays away; at zero it still comes. */
+    @Test
+    fun theWarningAboutALowAlarmVolumeCanBeSwitchedOff() {
+        val quiet = AppSettings(warnOnLowAlarmVolume = false)
+        assertEquals(emptyList<StartProblem>(), StartChecks.problems(READY.copy(alarmVolumePercent = 30), quiet))
+        assertEquals(listOf(StartProblem.ALARM_VOLUME_OFF), StartChecks.problems(READY.copy(alarmVolumePercent = 0), quiet))
     }
 
     /**
@@ -229,6 +381,8 @@ class HomeScreenUiTest {
         }
         compose.waitUntil(DEVICE_REFRESH_WAIT_MS) { titleIs(R.string.start_problem_alarm_volume_low_title) }
         textNode(R.string.start_problem_alarm_volume_low_text).assertExists()
+        compose.onNodeWithTag("setup_alarm_volume_note").performScrollTo()
+            .assertTextEquals(context.getString(R.string.start_problem_alarm_volume_raise_note))
         compose.onNodeWithTag("setup_alarm_volume").performScrollTo()
             .assertTextEquals(context.getString(R.string.action_raise_volume))
             .performClick()
@@ -243,8 +397,16 @@ class HomeScreenUiTest {
         // At zero the stronger words come back, also with the setting.
         compose.runOnIdle { state = READY.copy(alarmVolumePercent = 0) }
         compose.waitUntil(DEVICE_REFRESH_WAIT_MS) { titleIs(R.string.start_problem_alarm_volume_title) }
+        compose.onNodeWithTag("setup_alarm_volume_text")
+            .assertTextEquals(context.getString(R.string.start_problem_alarm_volume_maximum_text))
         compose.onNodeWithTag("setup_alarm_volume").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf(StartProblem.ALARM_VOLUME_LOW, StartProblem.ALARM_VOLUME_OFF), asked) }
+
+        // A phone that keeps its volume fixed: the same words as the check, and no button.
+        compose.runOnIdle { state = READY.copy(alarmVolumePercent = 30, volumeFixed = true) }
+        compose.waitUntil(DEVICE_REFRESH_WAIT_MS) { titleIs(R.string.start_problem_alarm_volume_fixed_title) }
+        assertTrue(compose.onAllNodesWithTag("setup_alarm_volume").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("setup_alarm_volume_note").fetchSemanticsNodes().isEmpty())
     }
 
     private fun titleIs(text: Int): Boolean = runCatching {
@@ -254,6 +416,40 @@ class HomeScreenUiTest {
     }.getOrDefault(false)
 
     private fun textNode(text: Int) = compose.onNode(hasText(context.getString(text)))
+
+    private fun tone(expected: StateTone) {
+        compose.onNodeWithTag("home_state_tone").assert(SemanticsMatcher.expectValue(HomeStateTone, expected))
+    }
+
+    /**
+     * A pixel at the right edge of the state line, halfway down: beside the short words of these
+     * states, and inside the grey surface where there is one.
+     */
+    private fun edgePixel(): Color {
+        val image = compose.onNodeWithTag("home_state_tone").captureToImage().toPixelMap()
+        return image[image.width - 1 - EDGE_PX, image.height / 2]
+    }
+
+    private fun near(expected: Color, actual: Color): Boolean =
+        abs(expected.red - actual.red) < COLOR_TOLERANCE &&
+            abs(expected.green - actual.green) < COLOR_TOLERANCE &&
+            abs(expected.blue - actual.blue) < COLOR_TOLERANCE
+
+    /**
+     * The tags in the order TalkBack reads them, as Compose sorts them: within each node, its
+     * children by traversal index, then from top to bottom and left to right.
+     */
+    private fun readingOrder(node: SemanticsNode): List<String> {
+        val own = listOfNotNull(node.config.getOrNull(SemanticsProperties.TestTag))
+        val children = node.children.sortedWith(
+            compareBy<SemanticsNode>(
+                { it.config.getOrNull(SemanticsProperties.TraversalIndex) ?: 0f },
+                { it.boundsInRoot.top },
+                { it.boundsInRoot.left },
+            ),
+        )
+        return own + children.flatMap(::readingOrder)
+    }
 
     @Composable
     private fun home(ui: MonitorUi) {
@@ -312,6 +508,11 @@ class HomeScreenUiTest {
             localNetworkAllowed = true,
             notificationsAllowed = true,
         )
+
+        const val SMALL_WIDTH_DP = 320
+        const val SMALL_HEIGHT_DP = 640
+        const val EDGE_PX = 3
+        const val COLOR_TOLERANCE = 0.02f
 
         /** The setup reads the phone twice a second. */
         const val DEVICE_REFRESH_WAIT_MS = 5_000L

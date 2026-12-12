@@ -19,6 +19,7 @@ import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
+import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsFile
@@ -97,7 +98,8 @@ fun AppScreen(
     var setupStepName by rememberSaveable { mutableStateOf(FirstStart.first.name) }
     var setupFromSettings by rememberSaveable { mutableStateOf(false) }
     var cameraReturn by rememberSaveable { mutableStateOf(Screen.HOME) }
-    // 14.3, issue #93: a start from the reminder after a restart waits until the camera screen is left.
+    // 14.3, issue #93: a start from the reminder after a restart waits until the camera screen is
+    // left. It lasts for this visit of the screen only; nothing of it is stored.
     var startWaitsForCamera by remember { mutableStateOf(false) }
     val setupSituation = SetupSituation(localNetworkPermission = Build.VERSION.SDK_INT >= ANDROID_17)
     val setupStep = FirstStart.resume(SetupStep.valueOf(setupStepName), setupSituation)
@@ -105,7 +107,12 @@ fun AppScreen(
     fun startProblems(): List<StartProblem> = StartChecks.problems(deviceState(), settings ?: AppSettings())
 
     fun startChecked(camera: Camera) {
-        if (startProblems().isEmpty()) onStart(camera) else pendingStart = camera
+        if (startProblems().isEmpty()) {
+            onStart(camera)
+        } else if (!MonitorMode.alarmSounding) {
+            // The checks would stand in front of the button to acknowledge the alarm.
+            pendingStart = camera
+        }
     }
     val tester = remember { ConnectionTester(context) }
     val homeNetwork = remember { HomeNetwork(context) }
@@ -156,9 +163,19 @@ fun AppScreen(
     // 14.3: a tap on the notification after a restart of the phone goes the way of the start
     // button, with the same checks. It waits until the camera and the settings are read, and until
     // the camera screen is left (issue #93): that screen is left the usual way, with the question
-    // about unsaved edits, and the start follows once it is gone.
-    LaunchedEffect(startRequested, stored, settings, setupChecked, screen) {
+    // about unsaved edits, and the start follows once it is left by saving or discarding.
+    // Whether a tap starts anything depends on whether monitoring runs, so it is asked again when
+    // that changes: a start that waits for the camera screen is dropped once monitoring runs anyway.
+    LaunchedEffect(startRequested, stored, settings, setupChecked, screen, ui.alarmSounding, ui.running) {
         if (!startRequested || !stored.loaded || settings == null || !setupChecked) return@LaunchedEffect
+        // Issue #93: while an alarm sounds, a tap opens no question and starts nothing: a start
+        // would end the alarm of an ended monitoring (F41) before anybody acknowledged it. The tap
+        // is dropped, also one that waited for the camera screen; the start button is there after.
+        if (ui.alarmSounding) {
+            onStartRequestTaken()
+            startWaitsForCamera = false
+            return@LaunchedEffect
+        }
         // O13: nothing leads past the safety note of a first start that is not finished.
         val inFirstStart = !setupFromSettings &&
             (screen == Screen.SETUP || (screen == Screen.CAMERA && cameraReturn == Screen.SETUP))
@@ -178,6 +195,7 @@ fun AppScreen(
                 startWaitsForCamera = true
             } else {
                 onStartRequestTaken()
+                startWaitsForCamera = false
             }
             return@LaunchedEffect
         }
@@ -244,13 +262,19 @@ fun AppScreen(
     }
 
     // A real alarm is answered on the home screen; the setup, the settings and the debug screen
-    // must not stand in front of it (issue #93). A question they had open goes with them, and a
-    // file or sound picker of the settings that answers late never changes the screen: none of
-    // their answers sets it. There is no way back by itself afterwards. The camera screen stays, with its own button to acknowledge, so
-    // that nothing typed there is lost.
-    LaunchedEffect(ui.alarmSounding) {
-        if (ui.alarmSounding && screen in ALARM_LEAVES) screen = Screen.HOME
+    // must not stand in front of it (issue #93). This is a condition, not a moment: while an alarm
+    // sounds, none of them is shown, however it was reached (the camera screen leads back to the
+    // setup, for example). A question they had open goes with them, and a file or sound picker of
+    // the settings that answers late never changes the screen: none of their answers sets it.
+    // There is no way back by itself afterwards. The camera screen stays, with its own button to
+    // acknowledge, so that nothing typed there is lost. The checks before a start close as well.
+    val alarmSounding = ui.alarmSounding
+    LaunchedEffect(alarmSounding, screen, pendingStart) {
+        if (!alarmSounding) return@LaunchedEffect
+        if (screen in ALARM_LEAVES) screen = Screen.HOME
+        pendingStart = null
     }
+    val shown = if (alarmSounding && screen in ALARM_LEAVES) Screen.HOME else screen
 
     // F42: that monitoring ended is said on the home screen. The camera screen stays, so that no
     // edit is lost; the notice stays as well until the home screen is shown.
@@ -282,7 +306,7 @@ fun AppScreen(
     val followSystem = settings?.theme == Theme.FOLLOW_SYSTEM
     SideEffect { ThemeChoice.followSystem = followSystem }
     NapTheme {
-        pendingStart?.let { camera ->
+        pendingStart?.takeIf { !alarmSounding }?.let { camera ->
             var problems by remember { mutableStateOf(startProblems()) }
             // The way out of a problem leads through Android; coming back, the list is current again.
             LaunchedEffect(camera) {
@@ -305,9 +329,10 @@ fun AppScreen(
                     }
                 },
                 onCancel = { pendingStart = null },
+                alarmAlwaysMaximum = settings?.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
             )
         }
-        when (screen) {
+        when (shown) {
             // O8: not before it is known whether the setup opens instead, so that it does not flash past.
             // At once where it cannot: the button to acknowledge an alarm must never wait.
             Screen.HOME -> if (setupChecked || setupFinishedAtStart || ui.running) HomeScreen(
@@ -454,7 +479,14 @@ fun AppScreen(
                                 screen = cameraReturn
                             }
                         },
-                        onDelete = ::delete,
+                        onDelete = { camera ->
+                            // The camera the reminder meant is gone: nothing starts after it.
+                            if (startWaitsForCamera) {
+                                startWaitsForCamera = false
+                                onStartRequestTaken()
+                            }
+                            delete(camera)
+                        },
                         onBack = { screen = cameraReturn },
                         alarmSounding = ui.alarmSounding,
                         onAcknowledge = { context.startService(MonitorService.acknowledgeIntent(context)) },
