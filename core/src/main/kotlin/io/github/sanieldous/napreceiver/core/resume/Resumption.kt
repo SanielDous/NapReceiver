@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.core.resume
 
+import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -23,7 +24,18 @@ public data class RunRecord(
     val deathsInRow: Int = 0,
     /** Of these, the ones after a crash the app noted. */
     val crashesInRow: Int = 0,
-)
+    /** An outage that was going on, as the service stored it; null while the stream was healthy. */
+    val outage: EarlierOutage? = null,
+) {
+    /**
+     * The record once a decision after a death is taken, before anything else is tried: the
+     * counts of that decision, and a start of now with the last sign of life left as it was. A
+     * process that dies again before its first sign of life thus counts as a quick death, and the
+     * gap still counts from the run that last listened.
+     */
+    public fun counted(deathsInRow: Int, crashesInRow: Int, nowMs: Long): RunRecord =
+        copy(deathsInRow = deathsInRow, crashesInRow = crashesInRow, startedMs = nowMs)
+}
 
 /** What a service that Android started again after the death of its process does (F41). */
 public sealed interface ResumeDecision {
@@ -108,8 +120,12 @@ public object ResumePolicy {
      *
      * Without a crash the moment of death is only known to lie between the last sign of life and
      * the next one that did not come. The gap is taken from the latest possible moment, so that
-     * no alarm comes for a gap that cannot have been longer than the time to the alarm; at worst
-     * the gap is said up to [HEARTBEAT_INTERVAL] plus [HEARTBEAT_SLACK] too short.
+     * no alarm comes for a gap that cannot have been longer than the time to the alarm. The gap is
+     * said up to [HEARTBEAT_INTERVAL] plus [HEARTBEAT_SLACK] too short, and one interval more if
+     * the last sign of life did not reach the disk before the process died: about 11 s at most.
+     *
+     * A start after the last sign of life (the process died while resuming, see [RunRecord.counted])
+     * counts as a quick death.
      */
     public fun decide(record: RunRecord, currentBootCount: Int?, nowMs: Long, crashAtMs: Long? = null): ResumeDecision {
         if (!record.running) return ResumeDecision.NotRunning

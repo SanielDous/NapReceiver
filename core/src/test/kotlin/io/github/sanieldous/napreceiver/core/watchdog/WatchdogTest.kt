@@ -449,6 +449,62 @@ class WatchdogTest {
     }
 
     @Test
+    fun `F41 an alarm that was sounding when the process died sounds again at once, as an ordinary one`() {
+        val h = Harness()
+        // Camera gone 40 s before the death, detected 35 s before it; the process restarts 2 s later.
+        val death = h.nowMs - 2_000
+        val earlier = EarlierOutage(death - 40_000, death - 35_000, OutageCause.NO_DATA)
+        val effects = h.send(Resume(death, earlier))
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertFalse(h.watchdog.snapshot.resumeAlarm, "the gap alone was short")
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+        assertEquals(listOf<WatchdogEffect>(StartAlarm(OutageCause.NO_DATA, death - 40_000)), effects)
+        // Ordinary rules: the stream that comes back silences it and tells the whole outage.
+        h.effects.clear()
+        h.send(AudioFormatDetected(continuous = true))
+        h.healthy(4)
+        assertEquals(listOf(StopAlarmSound, ShowOutageNotice(43_000)), h.effects)
+    }
+
+    @Test
+    fun `F41 a death during the grace period does not extend it`() {
+        val h = Harness()
+        // Detected 20 s before the death, the process restarts 2 s later: 8 s of grace are left.
+        val death = h.nowMs - 2_000
+        h.send(Resume(death, EarlierOutage(death - 25_000, death - 20_000, OutageCause.NETWORK_LOST)))
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NETWORK_LOST, h.watchdog.snapshot.cause)
+        assertEquals(death - 20_000, h.watchdog.snapshot.interruptedSinceMs)
+        h.silence(7)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.silence(1)
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertFalse(h.watchdog.snapshot.resumeAlarm)
+        assertEquals(StartAlarm(OutageCause.NETWORK_LOST, death - 25_000), h.effects.single())
+    }
+
+    @Test
+    fun `F41 a long gap after an earlier outage is the alarm of the interruption`() {
+        val h = Harness()
+        val death = h.nowMs - 60_000
+        h.send(Resume(death, EarlierOutage(death - 10_000, death - 5_000, OutageCause.NO_DATA)))
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertTrue(h.watchdog.snapshot.resumeAlarm)
+        assertEquals(OutageCause.MONITORING_INTERRUPTED, h.watchdog.snapshot.cause)
+    }
+
+    @Test
+    fun `F41 the snapshot tells when the outage was detected, for the marker`() {
+        val h = Harness()
+        h.connectG711()
+        h.silence(5)
+        assertEquals(h.nowMs, h.watchdog.snapshot.interruptedSinceMs)
+        h.send(AudioFormatDetected(continuous = true))
+        h.healthy(4)
+        assertNull(h.watchdog.snapshot.interruptedSinceMs)
+    }
+
+    @Test
     fun `F41 a gap just short of detection and grace does not alarm at once`() {
         val h = Harness()
         h.send(Resume(h.nowMs - 34_000))

@@ -23,6 +23,8 @@ import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
+import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.CrashNote
@@ -37,6 +39,7 @@ import io.github.sanieldous.napreceiver.playback.MonitorService
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -116,6 +119,8 @@ class ResumeAfterDeathTest {
         assertEquals(context.getString(R.string.notice_resumed_title), notice.extras.getString(Notification.EXTRA_TITLE))
         val text = notice.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
         assertTrue(text, context.getString(R.string.notice_after_error) in text)
+        // Also in the app, for when notifications are not allowed.
+        assertEquals(text, MonitorMode.notice)
         val log = DiagnosticLog.text()
         assertTrue(log, "last crash: IllegalStateException at MonitorService.connect:1450" in log)
         assertEquals("the death is counted against a loop", 1, marker.record().crashesInRow)
@@ -202,7 +207,8 @@ class ResumeAfterDeathTest {
         waitForTag("home_start")
         val now = SystemClock.elapsedRealtime()
         marker.startRun(id, now - 20_000)
-        marker.resumed(deathsInRow = 2, crashesInRow = 2, nowMs = now - 20_000)
+        marker.counted(deathsInRow = 2, crashesInRow = 2, nowMs = now - 20_000)
+        marker.resumed(now - 20_000)
         marker.heartbeat(now - 10_000)
         noteCrash(now - 5_000)
 
@@ -212,9 +218,16 @@ class ResumeAfterDeathTest {
         assertEquals(context.getString(R.string.cause_ended_repeated), MonitorMode.causeText)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertEquals(0, starts())
+        // The notice is there from the start, whatever happens to the alarm.
+        assertEquals(context.getString(R.string.notice_ended_title), notice().extras.getString(Notification.EXTRA_TITLE))
+        // The counts are on the disk: a death now would find the loop again.
+        assertEquals(3, marker.record().crashesInRow)
+        // A death under the alarm starts it again: sticky until acknowledged.
+        assertEquals(Service.START_STICKY, MonitorService.startResultForTests)
 
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+        assertEquals(Service.START_NOT_STICKY, MonitorService.startResultForTests)
         val ended = notice()
         assertEquals(context.getString(R.string.notice_ended_title), ended.extras.getString(Notification.EXTRA_TITLE))
         assertEquals(WatchdogState.OFF, MonitorMode.state)
@@ -258,11 +271,64 @@ class ResumeAfterDeathTest {
         marker.startRun(id, SystemClock.elapsedRealtime() - 2_000)
 
         restart()
-        assertEquals(context.getString(R.string.notice_ended_title), notice().extras.getString(Notification.EXTRA_TITLE))
+        val ended = notice()
+        assertEquals(context.getString(R.string.notice_ended_title), ended.extras.getString(Notification.EXTRA_TITLE))
+        // With no service to sound the alarm, the notice rings by itself until it is seen.
+        assertTrue(ended.flags and Notification.FLAG_INSISTENT != 0)
+        assertEquals(Notification.CATEGORY_ALARM, ended.category)
         settle(2_000)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertFalse(MonitorMode.alarmSounding)
         assertEquals(0, starts())
+        // The death was counted before the attempt, without a sign of life of the attempt.
+        val record = marker.record()
+        assertEquals(1, record.deathsInRow)
+        assertTrue(record.startedMs > record.heartbeatMs)
+    }
+
+    /** M2: swiping the app away does not silence the alarm that says monitoring ended. */
+    @Test
+    fun swipingTheAppAwayKeepsTheEndedAlarm() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        marker.startRun("deleted", SystemClock.elapsedRealtime() - 2_000)
+
+        restart()
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        scenario?.onActivity { it.finishAndRemoveTask() }
+        // The activity is gone with its task; nothing is left to close.
+        scenario = null
+        settle(3_000)
+        assertTrue("the alarm goes on", MonitorMode.alarmSounding)
+        assertTrue(noticeShown())
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+    }
+
+    /** S1: a death during an alarm of a real outage keeps its clock: the alarm sounds again at once. */
+    @Test
+    fun aDeathDuringAnOutageKeepsItsClock() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        val now = SystemClock.elapsedRealtime()
+        marker.startRun(id, now - 60 * 60_000L)
+        marker.heartbeat(now - 2_000)
+        // The camera was gone 40 s before the death and the alarm sounded.
+        marker.outage(EarlierOutage(now - 42_000, now - 37_000, OutageCause.NO_DATA))
+
+        restart()
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        // An ordinary alarm about that outage, not the one of the interruption.
+        assertEquals(context.getString(R.string.alarm_title), MonitorMode.alarmTitle)
+        assertFalse(MonitorMode.alarmOfInterruption)
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertNull("the outage is over", marker.record().outage)
+        // The gap is told until sound was back, from the start of the outage: 40 s and more.
+        val text = notice().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        val seconds = Regex("\\d+").find(text)?.value?.toInt() ?: 0
+        assertTrue(text, seconds >= 42)
     }
 
     /** F42: the marker stands and nothing runs, without any restart: the home screen says so until seen. */
@@ -290,7 +356,7 @@ class ResumeAfterDeathTest {
     fun aStartEndsTheHint() {
         val id = storeCamera()
         marker.startRun(id, SystemClock.elapsedRealtime() - 30_000)
-        marker.resumed(deathsInRow = 2, crashesInRow = 1, nowMs = SystemClock.elapsedRealtime() - 30_000)
+        marker.counted(deathsInRow = 2, crashesInRow = 1, nowMs = SystemClock.elapsedRealtime() - 30_000)
         open()
         waitForTag("home_ended_hint")
 

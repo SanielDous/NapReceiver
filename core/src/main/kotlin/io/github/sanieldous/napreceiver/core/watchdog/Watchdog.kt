@@ -44,7 +44,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         val effects = mutableListOf<WatchdogEffect>()
         when (event) {
             WatchdogEvent.Start -> if (snapshot.state == WatchdogState.OFF) start(nowMs)
-            is WatchdogEvent.Resume -> if (snapshot.state == WatchdogState.OFF) resume(event.outageSinceMs, nowMs, effects)
+            is WatchdogEvent.Resume -> if (snapshot.state == WatchdogState.OFF) resume(event, nowMs, effects)
             WatchdogEvent.Stop -> stop(nowMs, effects)
             else -> if (snapshot.state != WatchdogState.OFF) handleWhileMonitoring(event, nowMs, effects)
         }
@@ -65,20 +65,32 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
      * period, the alarm of the interruption starts at once and needs acknowledging
      * ([WatchdogSnapshot.resumeAlarm]); otherwise an ordinary alarm comes when the grace period
      * ends, unless the stream is back by then.
+     *
+     * An outage that was going on when the process died keeps its clock: its grace period is not
+     * extended, and an alarm that was due is due at once. Such an alarm is an ordinary one, with
+     * the cause of that outage; only a gap that was too long by itself makes the alarm of the
+     * interruption.
      */
-    private fun resume(outageSinceMs: Long, nowMs: Long, effects: MutableList<WatchdogEffect>) {
+    private fun resume(event: WatchdogEvent.Resume, nowMs: Long, effects: MutableList<WatchdogEffect>) {
         start(nowMs)
         everConnected = true
-        val since = minOf(outageSinceMs, nowMs)
-        interruptedSinceMs = since + detectionMs
+        val death = minOf(event.outageSinceMs, nowMs)
+        val gapDetectedMs = death + detectionMs
+        val earlier = event.earlier
+        interruptedSinceMs = minOf(earlier?.interruptedSinceMs ?: gapDetectedMs, gapDetectedMs)
         snapshot = snapshot.copy(
             state = WatchdogState.INTERRUPTED,
-            cause = OutageCause.MONITORING_INTERRUPTED,
-            outageSinceMs = since,
+            cause = earlier?.cause ?: OutageCause.MONITORING_INTERRUPTED,
+            outageSinceMs = minOf(earlier?.outageSinceMs ?: death, death),
+            interruptedSinceMs = interruptedSinceMs,
         )
         if (nowMs - interruptedSinceMs >= graceMs) {
             transition(WatchdogState.ALARM, nowMs)
-            snapshot = snapshot.copy(resumeAlarm = true)
+            if (nowMs - gapDetectedMs >= graceMs) {
+                snapshot = snapshot.copy(resumeAlarm = true, cause = OutageCause.MONITORING_INTERRUPTED)
+            } else {
+                presentCause()
+            }
             startAlarm(effects)
         }
     }
@@ -217,6 +229,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             state = WatchdogState.CONNECTED,
             cause = null,
             outageSinceMs = null,
+            interruptedSinceMs = null,
             lastTransitionAtMs = nowMs,
         )
     }
@@ -234,6 +247,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     state = WatchdogState.INTERRUPTED,
                     cause = cause,
                     outageSinceMs = connectingSinceMs,
+                    interruptedSinceMs = connectingSinceMs,
                     lastTransitionAtMs = nowMs,
                 )
             }
@@ -245,6 +259,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     state = WatchdogState.INTERRUPTED,
                     cause = cause,
                     outageSinceMs = lastHealthy,
+                    interruptedSinceMs = nowMs,
                     lastTransitionAtMs = nowMs,
                 )
             }

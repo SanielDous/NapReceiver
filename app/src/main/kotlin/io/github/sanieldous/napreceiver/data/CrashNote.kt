@@ -25,6 +25,7 @@ object CrashNote {
     private const val KEY_LINE = "line"
     private const val KEY_AT = "atMs"
     private const val KEY_BOOT_COUNT = "bootCount"
+    private const val KEY_TOLD = "told"
     private const val UNKNOWN = -1
     private const val APP_PACKAGE = "io.github.sanieldous.napreceiver"
     private const val EXIT_CRASH = 10
@@ -50,6 +51,7 @@ object CrashNote {
                     .putString(KEY_LINE, CrashLine.of(error, APP_PACKAGE))
                     .putLong(KEY_AT, SystemClock.elapsedRealtime())
                     .putInt(KEY_BOOT_COUNT, bootCount)
+                    .putBoolean(KEY_TOLD, false)
                     .commit()
             },
         )
@@ -72,6 +74,19 @@ object CrashNote {
                 }
             }
         }
+
+    /**
+     * The line of a crash not yet told to the log, for the app when it starts: a crash that no
+     * restart followed is told as well. The note stays for a service that Android starts later,
+     * which needs its time.
+     */
+    fun untold(context: Context): String? {
+        val preferences = preferences(context)
+        if (preferences.getBoolean(KEY_TOLD, false)) return null
+        val line = preferences.getString(KEY_LINE, null) ?: return null
+        preferences.edit().putBoolean(KEY_TOLD, true).apply()
+        return line
+    }
 
     /** Reads the note and removes it, so that it is told once. */
     fun take(context: Context): Note? {

@@ -55,9 +55,10 @@ public sealed interface WatchdogEvent {
     /**
      * F41: Android started the service again after the app's process died while monitoring was
      * running. Nothing listened since [outageSinceMs], the last moment the dead process was known
-     * to be alive. It counts as an outage that began then, after a stream that worked.
+     * to be alive. It counts as an outage that began then, after a stream that worked. An outage
+     * that was going on when the process died ([earlier]) keeps its clock.
      */
-    public data class Resume(val outageSinceMs: Long) : WatchdogEvent
+    public data class Resume(val outageSinceMs: Long, val earlier: EarlierOutage? = null) : WatchdogEvent
 
     /** The user switched monitoring off. */
     public data object Stop : WatchdogEvent
@@ -114,11 +115,23 @@ public sealed interface WatchdogEffect {
 }
 
 /** Readable state for the UI, the notification and the tests (T1). */
+/**
+ * F41: an outage that was going on when the process died, as the dead process stored it: the last
+ * healthy moment, the moment it was detected (the grace period counts from there) and its cause.
+ */
+public data class EarlierOutage(
+    val outageSinceMs: Long,
+    val interruptedSinceMs: Long,
+    val cause: OutageCause,
+)
+
 public data class WatchdogSnapshot(
     val state: WatchdogState = WatchdogState.OFF,
     val cause: OutageCause? = null,
     /** Last moment the stream was healthy, while it is not. */
     val outageSinceMs: Long? = null,
+    /** When the outage was detected, while there is one: the grace period counts from here. */
+    val interruptedSinceMs: Long? = null,
     val alarmSounding: Boolean = false,
     /**
      * F41: the alarm sounds because nothing listened after the death of the process for longer

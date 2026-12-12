@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -37,6 +38,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import kotlinx.coroutines.delay
@@ -45,6 +47,9 @@ import kotlinx.coroutines.delay
  * F24: the alarm on the whole screen, also over the lock screen, like an alarm clock. It is
  * opened by the full screen intent of the alarm notification. Sound and vibration come from the
  * service and do not depend on this screen (G3). It closes by itself when the alarm falls silent.
+ *
+ * F41: it also shows the notice that monitoring ended when no service is left to sound the alarm
+ * ([endedIntent]); then the sound is that of the notice, and acknowledging takes the notice away.
  */
 class AlarmActivity : ComponentActivity() {
 
@@ -52,12 +57,15 @@ class AlarmActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
+        val endedTitle = intent.getStringExtra(EXTRA_ENDED_TITLE)
+        val endedText = intent.getStringExtra(EXTRA_ENDED_TEXT)
+        val ended = endedTitle != null
         setContent {
-            var cause by remember { mutableStateOf(MonitorMode.causeText) }
+            var cause by remember { mutableStateOf(endedText ?: MonitorMode.causeText) }
             var seconds by remember { mutableLongStateOf(0L) }
-            var interruption by remember { mutableStateOf(MonitorMode.alarmOfInterruption) }
+            var interruption by remember { mutableStateOf(ended || MonitorMode.alarmOfInterruption) }
             LaunchedEffect(Unit) {
-                while (true) {
+                while (!ended) {
                     if (!MonitorMode.alarmSounding) {
                         finish()
                         break
@@ -97,7 +105,7 @@ class AlarmActivity : ComponentActivity() {
                         }
                         Text(
                             // F41: an interruption of monitoring itself has a title of its own.
-                            text = MonitorMode.alarmTitle.ifEmpty { stringResource(R.string.alarm_title) },
+                            text = endedTitle ?: MonitorMode.alarmTitle.ifEmpty { stringResource(R.string.alarm_title) },
                             style = MaterialTheme.typography.headlineLarge,
                             textAlign = TextAlign.Center,
                         )
@@ -111,7 +119,12 @@ class AlarmActivity : ComponentActivity() {
                         }
                         Button(
                             onClick = {
-                                startService(MonitorService.acknowledgeIntent(this@AlarmActivity))
+                                if (ended) {
+                                    // No service rings; the notice does, and goes. The home screen still tells.
+                                    Interruption.cancel(this@AlarmActivity)
+                                } else {
+                                    startService(MonitorService.acknowledgeIntent(this@AlarmActivity))
+                                }
                                 finish()
                             },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
@@ -141,5 +154,16 @@ class AlarmActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        private const val EXTRA_ENDED_TITLE = "endedTitle"
+        private const val EXTRA_ENDED_TEXT = "endedText"
+
+        /** F41: the screen for the notice that monitoring ended, without a service behind it. */
+        fun endedIntent(context: Context, title: String, text: String): Intent =
+            Intent(context, AlarmActivity::class.java)
+                .putExtra(EXTRA_ENDED_TITLE, title)
+                .putExtra(EXTRA_ENDED_TEXT, text)
     }
 }

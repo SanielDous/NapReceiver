@@ -97,7 +97,11 @@
         a quiet room: the stream keeps running. The app shows a hint (no alarm) when no sound
         came from the camera for 30 minutes.</li>
       <li>Android may stop the app, for example to save battery. Exempt it from battery
-        optimisation when the app asks. If the app was stopped, it cannot warn you.</li>
+        optimisation when the app asks. Android usually starts the app again within seconds;
+        monitoring then resumes, and the alarm sounds at once if the gap was long. There is no
+        alarm during the gap, and after repeated crashes Android may wait 30 minutes or more.
+        After “Force stop”, an app update, or the power saving of some phone makers
+        nothing starts again, and the app cannot warn you.</li>
       <li>After a restart of the phone monitoring does not start by itself; the app can only remind
         you once the phone is unlocked.</li>
       <li>During a phone call the baby monitor sound pauses (adjustable). The alarm on connection

@@ -127,6 +127,44 @@ class ResumptionTest {
     }
 
     @Test
+    fun `a crash while resuming, before the first sign of life, still counts towards the loop`() {
+        // The run that died had lived long: the first death starts the row.
+        var record = run
+        var now = 1_010_000L
+        val decisions = mutableListOf<ResumeDecision>()
+        repeat(3) {
+            // The crash comes between the decision and the start of monitoring: no sign of life
+            // follows, only the counts written right after the decision.
+            val decision = ResumePolicy.decide(record, 7, now, crashAtMs = now - 1_000)
+            decisions += decision
+            val counted = when (decision) {
+                is ResumeDecision.Resume -> decision.deathsInRow to decision.crashesInRow
+                is ResumeDecision.GiveUp -> decision.deathsInRow to decision.crashesInRow
+                else -> error("unexpected $decision")
+            }
+            record = record.counted(counted.first, counted.second, now)
+            now += 30 * minute
+        }
+        assertEquals(listOf(1, 2), decisions.take(2).map { (it as ResumeDecision.Resume).crashesInRow })
+        assertTrue(decisions[2] is ResumeDecision.GiveUp)
+        // The last sign of life stays that of the run that last listened.
+        assertEquals(run.heartbeatMs, record.heartbeatMs)
+    }
+
+    @Test
+    fun `a run that lived exactly three minutes is not a quick death`() {
+        val record = run.copy(startedMs = 1_000_000 - 3 * minute, deathsInRow = 2, crashesInRow = 2)
+        assertEquals(ResumeDecision.Resume(1_000_500, 9_500, 1, 1), ResumePolicy.decide(record, 7, 1_010_000, crashAtMs = 1_000_500))
+        val justShort = record.copy(startedMs = 1_000_000 - 3 * minute + 1)
+        assertTrue(ResumePolicy.decide(justShort, 7, 1_010_000, crashAtMs = 1_000_500) is ResumeDecision.GiveUp)
+    }
+
+    @Test
+    fun `a crash noted exactly at the last sign of life counts`() {
+        assertEquals(ResumeDecision.Resume(1_000_000, 10_000, 1, 1), ResumePolicy.decide(run, 7, 1_010_000, crashAtMs = 1_000_000))
+    }
+
+    @Test
     fun `the gap is said in seconds up to two minutes and in minutes after that`() {
         assertEquals(GapLength(1, inMinutes = false), GapLength.of(0))
         assertEquals(GapLength(40, inMinutes = false), GapLength.of(40_400))

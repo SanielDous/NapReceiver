@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.provider.Settings
 import io.github.sanieldous.napreceiver.core.resume.RunRecord
+import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
+import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 
 /**
  * Section 14.3: remembers that monitoring was switched on and nobody switched it off. The service
@@ -12,7 +14,7 @@ import io.github.sanieldous.napreceiver.core.resume.RunRecord
  *
  * F41: for a run that is going on it also keeps the start of the phone it belongs to, the camera,
  * a sign of life the service writes every few seconds, when the process that monitors started,
- * and how often in a row the run died soon after a start. That tells a process that starts later whether, when and for how long
+ * how often in a row the run died soon after a start, and an outage that is going on. That tells a process that starts later whether, when and for how long
  * monitoring stopped without anybody stopping it.
  *
  * It is no setting: it has a file of its own and is not part of a settings file (S7). It holds no
@@ -51,14 +53,43 @@ class MonitoringMarker(context: Context) {
             .apply()
     }
 
-    /** The run goes on after the death of its process, with the deaths in a row counted so far. */
-    fun resumed(deathsInRow: Int, crashesInRow: Int, nowMs: Long) {
+    /**
+     * F41: the decision after a death is taken. Its counts are on the disk before anything else is
+     * tried, so that a process that dies again while resuming still counts towards the loop; see
+     * [RunRecord.counted]. The last sign of life stays as it is. commit, not apply: the next thing
+     * may be the end of the process.
+     */
+    fun counted(deathsInRow: Int, crashesInRow: Int, nowMs: Long) {
         preferences.edit()
             .putInt(KEY_DEATHS, deathsInRow)
             .putInt(KEY_CRASHES, crashesInRow)
+            .putLong(KEY_STARTED, nowMs)
+            .commit()
+    }
+
+    /** The run goes on after the death of its process: monitoring runs again from [nowMs]. */
+    fun resumed(nowMs: Long) {
+        preferences.edit()
             .putLong(KEY_HEARTBEAT, nowMs)
             .putLong(KEY_STARTED, nowMs)
             .apply()
+    }
+
+    /**
+     * F41: an outage began or changed its cause (rare), or it is over (null). A process that dies
+     * during it lets the next one keep its clock. commit, so that it is there when the process dies.
+     */
+    fun outage(outage: EarlierOutage?) {
+        if (outage == null) {
+            if (!preferences.contains(KEY_OUTAGE_SINCE)) return
+            preferences.edit().remove(KEY_OUTAGE_SINCE).remove(KEY_OUTAGE_DETECTED).remove(KEY_OUTAGE_CAUSE).commit()
+        } else {
+            preferences.edit()
+                .putLong(KEY_OUTAGE_SINCE, outage.outageSinceMs)
+                .putLong(KEY_OUTAGE_DETECTED, outage.interruptedSinceMs)
+                .putString(KEY_OUTAGE_CAUSE, outage.cause.name)
+                .commit()
+        }
     }
 
     /**
@@ -77,7 +108,20 @@ class MonitoringMarker(context: Context) {
         startedMs = preferences.getLong(KEY_STARTED, 0),
         deathsInRow = preferences.getInt(KEY_DEATHS, 0),
         crashesInRow = preferences.getInt(KEY_CRASHES, 0),
+        outage = storedOutage(),
     )
+
+    private fun storedOutage(): EarlierOutage? {
+        if (!preferences.contains(KEY_OUTAGE_SINCE)) return null
+        val cause = preferences.getString(KEY_OUTAGE_CAUSE, null)
+            ?.let { name -> OutageCause.entries.firstOrNull { it.name == name } }
+            ?: OutageCause.CONNECT_TIMEOUT
+        return EarlierOutage(
+            outageSinceMs = preferences.getLong(KEY_OUTAGE_SINCE, 0),
+            interruptedSinceMs = preferences.getLong(KEY_OUTAGE_DETECTED, 0),
+            cause = cause,
+        )
+    }
 
     /** How often the phone has started, as Android counts it; null where it does not tell. */
     fun bootCount(): Int? =
@@ -92,6 +136,9 @@ class MonitoringMarker(context: Context) {
         const val KEY_STARTED = "startedMs"
         const val KEY_DEATHS = "deathsInRow"
         const val KEY_CRASHES = "crashesInRow"
+        const val KEY_OUTAGE_SINCE = "outageSinceMs"
+        const val KEY_OUTAGE_DETECTED = "outageDetectedMs"
+        const val KEY_OUTAGE_CAUSE = "outageCause"
         const val UNKNOWN = -1
     }
 }
