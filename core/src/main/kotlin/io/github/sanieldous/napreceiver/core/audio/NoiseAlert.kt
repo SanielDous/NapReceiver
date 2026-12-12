@@ -34,10 +34,6 @@ public enum class Hearing {
     VOLUME_ZERO,
     ;
 
-    /** Whether the user may not hear a noise from the camera in this state. */
-    public val silent: Boolean
-        get() = this != HEARD
-
     public companion object {
         /**
          * [callHolds] is true while a call keeps the monitor paused or turned down, that is during

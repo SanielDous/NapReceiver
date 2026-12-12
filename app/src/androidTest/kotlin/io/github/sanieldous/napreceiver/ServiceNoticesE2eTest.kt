@@ -28,7 +28,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,7 +90,7 @@ class ServiceNoticesE2eTest {
     @Test
     fun aMediaVolumeOfZeroDuringMonitoringIsSaidEverywhere() {
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        assumeTrue("the media volume can be set", max > 0)
+        assertTrue("the media volume can be set", max > 0)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, max / 2 + 1, 0)
         start(cameraUrl)
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
@@ -104,7 +103,7 @@ class ServiceNoticesE2eTest {
             assertFalse(MonitorMode.mediaVolumeZero)
 
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
-            assumeTrue("the test may set the media volume to zero", audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0)
+            assertEquals("the test may set the media volume to zero", 0, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
             // Said first, with what still tells of a noise behind it.
             val said = zero + " · " + context.getString(R.string.notification_noise_vibrates)
             waitUntil("the card says the volume is at zero", UI_MS) { subtitleOf(card).startsWith(said) }
@@ -194,35 +193,47 @@ class ServiceNoticesE2eTest {
      */
     @Test
     fun theNotificationHasTheTitleOfTheCardAndItsStopAsksFirst() {
-        // Nothing answers on the phone itself: the start goes through connecting and an outage.
-        start(cameraUrl.replace("10.0.2.2", "127.0.0.1"))
+        // A documentation address that never answers: the start stays connecting for a while, then
+        // the watchdog sees an outage.
+        start(cameraUrl.replace("10.0.2.2", UNANSWERED_HOST))
         val card = connectLikeTheCard()
         try {
-            // State, title of the notification, its text and the title of the card, read at once.
-            val seen = mutableListOf<List<String>>()
-            val deadline = SystemClock.elapsedRealtime() + 20_000
-            while (SystemClock.elapsedRealtime() < deadline && seen.none { it[0] == WatchdogState.INTERRUPTED.name }) {
-                val state = MonitorMode.state
-                val title = ongoingTitle()
-                val text = ongoingText()
-                val cardTitle = titleOf(card)
-                if (state != WatchdogState.OFF && title.isNotEmpty() && title == cardTitle) {
-                    seen += listOf(state.name, title, text, MonitorMode.causeText)
+            val seen = mutableSetOf<WatchdogState>()
+            var interruptedText = ""
+            var interruptedCause = ""
+            val deadline = SystemClock.elapsedRealtime() + OUTAGE_SEEN_MS
+            while (SystemClock.elapsedRealtime() < deadline && WatchdogState.INTERRUPTED !in seen) {
+                if (MonitorMode.state == WatchdogState.OFF) break
+                // Card and notification are written together; Android needs a moment to pass the
+                // notification on. Longer than that they must not differ.
+                val since = SystemClock.elapsedRealtime()
+                var agreed = false
+                while (!agreed && SystemClock.elapsedRealtime() - since < PROPAGATION_MS) {
+                    val state = MonitorMode.state
+                    val title = ongoingTitle()
+                    agreed = state != WatchdogState.OFF && title == titleOf(card) && title == expectedTitle(state)
+                    if (agreed) {
+                        seen += state
+                        if (state == WatchdogState.INTERRUPTED) {
+                            interruptedText = ongoingText()
+                            interruptedCause = MonitorMode.causeText
+                        }
+                    } else {
+                        SystemClock.sleep(POLL_MS / 2)
+                    }
+                }
+                if (!agreed && MonitorMode.state != WatchdogState.OFF) {
+                    throw AssertionError(
+                        "the notification \"${ongoingTitle()}\" and the card \"${titleOf(card)}\" " +
+                            "do not show the state ${MonitorMode.state} after $PROPAGATION_MS ms",
+                    )
                 }
                 SystemClock.sleep(POLL_MS)
             }
-            val interrupted = seen.firstOrNull { it[0] == WatchdogState.INTERRUPTED.name }
-            assertNotNull("the notification had the title of the card while interrupted: $seen", interrupted)
-            checkNotNull(interrupted)
-            assertEquals(context.getString(R.string.card_interrupted), interrupted[1])
+            assertTrue("connecting was shown: $seen", WatchdogState.CONNECTING in seen)
+            assertTrue("interrupted was shown: $seen", WatchdogState.INTERRUPTED in seen)
             // The cause stands first, as on the card.
-            assertTrue("$interrupted", interrupted[3].isNotEmpty() && interrupted[2].startsWith(interrupted[3]))
-            // Whatever was seen before: the title of the state, never a fixed one.
-            val titles = setOf(
-                context.getString(R.string.watchdog_connecting),
-                context.getString(R.string.card_interrupted),
-            )
-            assertTrue("$seen", seen.all { it[1] in titles })
+            assertTrue(interruptedText, interruptedCause.isNotEmpty() && interruptedText.startsWith(interruptedCause))
         } finally {
             instrumentation.runOnMainSync { card.release() }
         }
@@ -266,6 +277,17 @@ class ServiceNoticesE2eTest {
         waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
         assertFalse(MonitorMode.alarm)
     }
+
+    /** F11: the short state the card and the notification both show. */
+    private fun expectedTitle(state: WatchdogState): String = context.getString(
+        when (state) {
+            WatchdogState.OFF -> R.string.app_name
+            WatchdogState.CONNECTING -> R.string.watchdog_connecting
+            WatchdogState.CONNECTED -> R.string.watchdog_connected
+            WatchdogState.INTERRUPTED -> R.string.card_interrupted
+            WatchdogState.ALARM -> R.string.card_alarm
+        },
+    )
 
     private fun ongoing(): Notification? =
         notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ONGOING }?.notification
@@ -331,6 +353,13 @@ class ServiceNoticesE2eTest {
         /** What the service and the card need to follow a change; generous for slow runners. */
         const val UI_MS = 15_000L
         const val SLOW_MARGIN_MS = 10_000L
+
+        /** A documentation address (RFC 5737): nothing answers there. */
+        const val UNANSWERED_HOST = "192.0.2.10"
+        const val OUTAGE_SEEN_MS = 45_000L
+
+        /** How long the notification may lag behind the card. */
+        const val PROPAGATION_MS = 1_500L
         const val CLOCK_TOLERANCE_MS = 100L
         const val POLL_MS = 100L
 

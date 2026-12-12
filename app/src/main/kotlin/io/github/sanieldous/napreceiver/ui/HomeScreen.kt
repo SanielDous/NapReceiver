@@ -115,16 +115,10 @@ fun HomeScreen(
                     .testTag("home_state"),
             )
 
-            if (ui.running && ui.callHint.isNotEmpty()) {
-                // F33: silence because of a call is said as such; it ends by itself.
-                Text(ui.callHint, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("home_call_hint"))
-            } else if (ui.running && muted) {
-                Text(
-                    (stringResource(R.string.home_muted_hint) + " " + ui.noiseHint).trim(),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag("home_muted_hint"),
-                )
-            } else if (ui.running && ui.volumeZero) {
+            // The same order as the media card (Hearing): the service sets volumeZero only when
+            // neither the user's mute nor a call explains the silence, for example once the user
+            // asked for the sound during a call.
+            if (ui.running && ui.volumeZero) {
                 // F11, F33: the media volume of the phone at zero is silence as well, and the app
                 // can help with it: the same way out as in the checks before a start (F27).
                 Text(
@@ -140,6 +134,15 @@ fun HomeScreen(
                 ) {
                     Text(stringResource(R.string.action_raise_volume))
                 }
+            } else if (ui.running && ui.callHint.isNotEmpty()) {
+                // F33: silence because of a call is said as such; it ends by itself.
+                Text(ui.callHint, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("home_call_hint"))
+            } else if (ui.running && muted) {
+                Text(
+                    (stringResource(R.string.home_muted_hint) + " " + ui.noiseHint).trim(),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("home_muted_hint"),
+                )
             }
 
             // F30: only while sound really arrives. The last level of a dead stream would lie.

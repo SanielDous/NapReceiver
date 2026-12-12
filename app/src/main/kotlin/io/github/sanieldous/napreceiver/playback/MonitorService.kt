@@ -1411,9 +1411,12 @@ class MonitorService : MediaSessionService() {
         // hands over once more a command that was not finished when the process died
         // (START_FLAG_RETRY). A command of the app that finds monitoring off goes to the marker;
         // the old command itself is not carried out. Tests cannot let the process die under them;
-        // they send what stands for the restart.
+        // they send what stands for the restart. The buttons of the plain notification count as
+        // well: a "stop" or "confirm" handed over again after a death stops nothing, the run
+        // resumes; a run that was stopped properly finds nothing to resume.
         val restarted = !monitoring && endedAlarm == null &&
             (action == null || action == ACTION_ACKNOWLEDGE || action == ACTION_MUTE ||
+                action == ACTION_ASK_STOP || action == ACTION_CONFIRM || action == ACTION_CANCEL ||
                 (action == ACTION_RESTARTED_FOR_TESTS && debuggable()))
         if (restarted) {
             resumeAfterDeath()
@@ -1436,9 +1439,6 @@ class MonitorService : MediaSessionService() {
                 ACTION_CONFIRM -> answerOnCard(confirmed = true)
                 ACTION_CANCEL -> answerOnCard(confirmed = false)
             }
-            // A button of a notification that outlived its run finds nothing to do.
-            val answer = action == ACTION_ASK_STOP || action == ACTION_CONFIRM || action == ACTION_CANCEL
-            if (answer && !monitoring && endedAlarm == null) stopSelf()
         }
         // F41: while monitoring runs, Android is asked to start the service again if the process
         // dies. Android keeps the value of the last command, so every command while monitoring

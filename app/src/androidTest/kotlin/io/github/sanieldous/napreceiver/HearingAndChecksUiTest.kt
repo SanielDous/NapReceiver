@@ -79,6 +79,20 @@ class HearingAndChecksUiTest {
         compose.onNodeWithTag("home_raise_volume").performClick()
         compose.runOnIdle { assertEquals(1, raised) }
 
+        // The user asked for the sound during a call: the card says "volume zero", and so does the
+        // home screen, with its way out, not the hint about the call.
+        val asked = context.getString(R.string.home_call_asked) + " " + context.getString(R.string.home_call_noise_on)
+        compose.runOnIdle { ui = connected.copy(volumeZero = true, callHint = asked) }
+        compose.onNodeWithTag("home_volume_zero_hint").performScrollTo().assertTextEquals(hint)
+        compose.onNodeWithTag("home_raise_volume").assertExists()
+        assertTrue(compose.onAllNodesWithTag("home_call_hint").fetchSemanticsNodes().isEmpty())
+
+        // A call that holds the sound explains the silence by itself (the service then reports no
+        // volume zero).
+        compose.runOnIdle { ui = connected.copy(volumeZero = false, callHint = "call") }
+        compose.onNodeWithTag("home_call_hint").assertExists()
+        assertTrue(compose.onAllNodesWithTag("home_volume_zero_hint").fetchSemanticsNodes().isEmpty())
+
         // The user's own mute explains the silence first, and says so.
         compose.runOnIdle { ui = connected.copy(volumeZero = false, silent = true) }
         compose.onNodeWithTag("home_muted_hint").assertExists()

@@ -43,8 +43,6 @@ class NoiseAlertTest {
             Hearing.of(mutedByUser = false, callHolds = true, volume = MonitorVolume.DUCKED, mediaVolumeZero = true),
         )
         assertEquals(Hearing.HEARD, Hearing.of(mutedByUser = false, callHolds = false, volume = 1f, mediaVolumeZero = false))
-        assertFalse(Hearing.HEARD.silent)
-        assertTrue(Hearing.entries.filter { it != Hearing.HEARD }.all { it.silent })
     }
 
     @Test
