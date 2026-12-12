@@ -345,6 +345,106 @@ class ResumeAfterDeathTest {
         assertEquals(context.getString(R.string.notice_back_title), back.extras.getString(Notification.EXTRA_TITLE))
     }
 
+    /** Brings the alarm of an outage that was going on at the death back, with E1 off, until the stream is back. */
+    private fun alarmWithTheStreamBack(id: String) {
+        val now = SystemClock.elapsedRealtime()
+        marker.startRun(id, now - 60 * 60_000L)
+        marker.heartbeat(now - 2_000)
+        marker.outage(EarlierOutage(now - 42_000, now - 37_000, OutageCause.NO_DATA))
+        restart()
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        waitUntil("the alarm notification says the connection is back", 5_000) { backShownWithButton() }
+    }
+
+    private fun backShownWithButton(): Boolean {
+        val alarm = alarmNotification() ?: return false
+        return alarm.extras.getString(Notification.EXTRA_TITLE) == context.getString(R.string.notice_back_title) &&
+            alarm.actions?.size == 1
+    }
+
+    /** E1 off: a change of mode while the alarm goes on after the stream is back is no outage and no crash. */
+    @Test
+    fun aChangeOfModeWhileTheAlarmGoesOnKeepsTheBackNotice() {
+        SettingsStore(context).save(AppSettings(silenceAlarmOnReconnect = false))
+        val id = storeCamera(audioOnlyInBackground = true)
+        open()
+        waitForTag("home_start")
+        alarmWithTheStreamBack(id)
+
+        // The app goes to the background: the service changes to sound alone.
+        DiagnosticLog.clear()
+        instrumentation.runOnMainSync { MonitorMode.set(false) }
+        waitUntil("the mode changes", 5_000) { "mode change" in DiagnosticLog.text() }
+        settle(1_000)
+        assertTrue("the service runs on", MonitorMode.state != WatchdogState.OFF)
+        assertTrue("the alarm goes on", MonitorMode.alarmSounding)
+        assertTrue("the notice keeps its button", backShownWithButton())
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertTrue(backShownWithButton())
+
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the notice without a button is posted", 10_000) { alarmNotification()?.actions.isNullOrEmpty() }
+        assertEquals(context.getString(R.string.notice_back_title), alarmNotification()?.extras?.getString(Notification.EXTRA_TITLE))
+        instrumentation.runOnMainSync { MonitorMode.set(true) }
+    }
+
+    /** E1 off: an outage while the alarm goes on says its cause; the stream back in time says so again. */
+    @Test
+    fun aShortOutageWhileTheAlarmGoesOnIsToldBothWays() {
+        SettingsStore(context).save(AppSettings(silenceAlarmOnReconnect = false))
+        // The background stream does not answer: a change of mode becomes an outage.
+        val id = storeCamera(background = cameraUrl.replace(":8554/", ":1/"))
+        open()
+        waitForTag("home_start")
+        alarmWithTheStreamBack(id)
+
+        instrumentation.runOnMainSync { MonitorMode.set(false) }
+        waitUntil("state is INTERRUPTED", 20_000) { MonitorMode.state == WatchdogState.INTERRUPTED }
+        waitUntil("the alarm notification says the outage", 5_000) {
+            alarmNotification()?.extras?.getString(Notification.EXTRA_TITLE) == context.getString(R.string.alarm_title)
+        }
+        assertTrue(MonitorMode.alarmSounding)
+
+        // Back to the main stream within the grace period: no notice from the watchdog, but the
+        // notification says that the connection is back.
+        instrumentation.runOnMainSync { MonitorMode.set(true) }
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        waitUntil("the alarm notification says the connection is back", 5_000) { backShownWithButton() }
+        assertTrue(MonitorMode.alarmSounding)
+    }
+
+    /** F42: opened on another screen, the app goes to the home screen to say that monitoring ended. */
+    @Test
+    fun theHintIsShownAlsoWhenTheAppWasOnTheSettings() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_advanced")
+
+        // Meanwhile monitoring ended without a restart, and the notice rings.
+        marker.startRun(id, SystemClock.elapsedRealtime() - 30_000)
+        Interruption.notifyEnded(context, Interruption.Ended.NOT_RESUMED, afterError = false, ringing = true)
+        scenario?.moveToState(Lifecycle.State.CREATED)
+        scenario?.moveToState(Lifecycle.State.RESUMED)
+
+        waitForTag("home_ended_hint")
+        waitUntil("the notice is gone", 5_000) { !noticeShown() }
+    }
+
+    /** A start of the user begins anew: an acknowledged end of monitoring is forgotten. */
+    @Test
+    fun aStartForgetsTheAcknowledgedEnd() {
+        val id = storeCamera()
+        open()
+        marker.startRun(id, SystemClock.elapsedRealtime() - 30_000)
+        marker.endedAcknowledged = true
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, "", cameraId = id))
+        waitUntil("monitoring runs", 10_000) { MonitorMode.state != WatchdogState.OFF }
+        assertFalse(marker.endedAcknowledged)
+    }
+
     /** F41: the alarm of an interruption keeps its own notification when the stream is back. */
     @Test
     fun theAlarmOfAnInterruptionKeepsItsNotificationWhenTheStreamIsBack() {
@@ -414,6 +514,27 @@ class ResumeAfterDeathTest {
         // notice, which it no longer stands for, stays.
         compose.waitUntil(5_000) { alarm.state == Lifecycle.State.DESTROYED }
         assertTrue(noticeShown())
+
+        // The service sounds an alarm while the "ended" screen is shown: the screen follows the
+        // alarm, whichever full screen intent came first, and its Acknowledge goes to the service.
+        alarm = ActivityScenario.launch(endedIntent)
+        waitForText(context.getString(R.string.cause_ended_repeated))
+        MonitorMode.causeText = "test cause"
+        MonitorMode.alarmTitle = ""
+        MonitorMode.alarmSounding = true
+        try {
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("test cause").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(compose.onAllNodesWithText(context.getString(R.string.alarm_title)).fetchSemanticsNodes().isNotEmpty())
+            alarm.onActivity { it.follow(Intent(context, AlarmActivity::class.java)) }
+            MonitorService.startResultForTests = null
+            compose.onNodeWithTag("alarm_acknowledge").performClick()
+            waitUntil("the service is reached", 5_000) { MonitorService.startResultForTests != null }
+            // The notice is the service's business, not that of this screen.
+            assertTrue(noticeShown())
+        } finally {
+            MonitorMode.alarmSounding = false
+            MonitorMode.causeText = ""
+        }
     }
 
     /** M2: swiping the app away does not silence the alarm that says monitoring ended. */
@@ -613,12 +734,17 @@ class ResumeAfterDeathTest {
 
     private fun starts(): Int = DiagnosticLog.text().split("start monitoring,").size - 1
 
-    private fun storeCamera(url: String = cameraUrl): String {
+    private fun storeCamera(url: String = cameraUrl, background: String = "", audioOnlyInBackground: Boolean = false): String {
         val (user, password) = checkNotNull(RtspUrl.credentialsIn(url)) { "the test camera has credentials" }
         val store = CameraStore(context)
         val camera = Camera(
             id = store.newId(),
-            settings = CameraSettings(name = "Test camera", mainUrl = RtspUrl.redacted(url)),
+            settings = CameraSettings(
+                name = "Test camera",
+                mainUrl = RtspUrl.redacted(url),
+                backgroundUrl = if (background.isEmpty()) "" else RtspUrl.redacted(background),
+                audioOnlyInBackground = audioOnlyInBackground,
+            ),
             credentials = Credentials(user, password),
         )
         store.save(camera)

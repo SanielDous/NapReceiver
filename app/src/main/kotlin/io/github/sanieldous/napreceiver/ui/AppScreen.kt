@@ -233,6 +233,12 @@ fun AppScreen(
         if (ui.alarmSounding && screen == Screen.SETUP) screen = Screen.HOME
     }
 
+    // F42: that monitoring ended is said on the home screen. The camera screen stays, so that no
+    // edit is lost; the notice stays as well until the home screen is shown.
+    LaunchedEffect(ui.endedUnexpectedly, ui.running) {
+        if (ui.endedUnexpectedly && !ui.running && screen != Screen.HOME && screen != Screen.CAMERA) screen = Screen.HOME
+    }
+
     fun openSetup() {
         setupStepName = FirstStart.first.name
         setupFromSettings = true

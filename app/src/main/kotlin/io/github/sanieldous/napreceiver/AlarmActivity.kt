@@ -80,11 +80,14 @@ class AlarmActivity : ComponentActivity() {
             LaunchedEffect(endedNow) {
                 while (true) {
                     if (endedNow != null) {
-                        // The notice is gone, monitoring runs again, or the service sounds an alarm of
-                        // its own: this screen has nothing more to say.
-                        val over = MonitorMode.state != WatchdogState.OFF || MonitorMode.alarmSounding ||
-                            !Interruption.endedShown(this@AlarmActivity)
-                        if (over) {
+                        // The service sounds an alarm of its own: the screen follows that one, whichever
+                        // full screen intent came first.
+                        if (MonitorMode.alarmSounding) {
+                            ended = null
+                            break
+                        }
+                        // The notice is gone, or monitoring runs again: nothing more to say.
+                        if (MonitorMode.state != WatchdogState.OFF || !Interruption.endedShown(this@AlarmActivity)) {
                             finish()
                             break
                         }

@@ -867,9 +867,13 @@ class MonitorService : MediaSessionService() {
         // F41: an outage that goes on is kept in the marker, so that a process that dies during it
         // does not start its clock again. Rare, so it is written right away.
         if (monitoring && (after.interruptedSinceMs != before.interruptedSinceMs || after.cause != before.cause)) {
+            val since = after.outageSinceMs
+            val detected = after.interruptedSinceMs
             marker.outage(
-                after.interruptedSinceMs?.let { detected ->
-                    EarlierOutage(checkNotNull(after.outageSinceMs), detected, checkNotNull(after.cause))
+                if (since != null && detected != null) {
+                    EarlierOutage(since, detected, after.cause ?: OutageCause.CONNECT_TIMEOUT)
+                } else {
+                    null
                 },
             )
         }
@@ -877,20 +881,35 @@ class MonitorService : MediaSessionService() {
         if (monitoring && after.resumeAlarm != before.resumeAlarm) marker.interruptionAlarm = after.resumeAlarm
         effects.forEach(::execute)
         // E1: a new outage while the alarm still sounds after "connection is back": the notification
-        // says the outage again, not that the connection is back.
-        if (before.state == WatchdogState.CONNECTED && after.state != WatchdogState.CONNECTED && backNotice != null) {
+        // says the outage again, not that the connection is back. A change of mode (CONNECTING) is
+        // no outage and leaves the notice as it is, unless it ends in one.
+        if (before.state != WatchdogState.INTERRUPTED && after.state == WatchdogState.INTERRUPTED && backNotice != null) {
             backNotice = null
             if (after.alarmSounding && !after.resumeAlarm) {
                 getSystemService(NotificationManager::class.java).notify(
                     NOTIFICATION_ALARM,
                     buildAlarmNotification(
                         getString(R.string.alarm_title),
-                        causeText(checkNotNull(after.cause)),
+                        causeText(after.cause ?: OutageCause.CONNECT_TIMEOUT),
                         after.outageSinceMs,
                         update = true,
                     ),
                 )
             }
+        }
+        // E1: the stream is back within the grace period of such an outage while the alarm still
+        // sounds. No notice comes from the watchdog for that; the notification says it is back.
+        if (before.state == WatchdogState.INTERRUPTED && after.state == WatchdogState.CONNECTED &&
+            after.alarmSounding && !after.resumeAlarm && backNotice == null
+        ) {
+            val seconds = (before.outageSinceMs?.let { clock() - it } ?: 0) / 1000
+            val text = getString(R.string.notice_back_text, seconds.toInt())
+            backNotice = text
+            MonitorMode.notice = text
+            getSystemService(NotificationManager::class.java).notify(
+                NOTIFICATION_ALARM,
+                buildAlarmNotification(getString(R.string.notice_back_title), text, outageSinceMs = null, update = true),
+            )
         }
         // F41: "runs again" is said once it is true, at the first connection after the resume, with
         // the time until sound was back.
@@ -1694,7 +1713,10 @@ class MonitorService : MediaSessionService() {
         feed(WatchdogEvent.AlarmAcknowledged)
         val notifications = getSystemService(NotificationManager::class.java)
         // F25: "connection is back", said while the alarm went on, stays without the alarm.
-        val back = backNotice.takeIf { watchdog.snapshot.state == WatchdogState.CONNECTED }
+        // A change of mode (CONNECTING) does not undo that the connection was back.
+        val back = backNotice.takeIf {
+            watchdog.snapshot.state == WatchdogState.CONNECTED || watchdog.snapshot.state == WatchdogState.CONNECTING
+        }
         backNotice = null
         if (back != null) {
             notifications.notify(NOTIFICATION_ALARM, buildNoticeNotification(getString(R.string.notice_back_title), back))
