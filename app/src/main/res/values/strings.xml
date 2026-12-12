@@ -92,16 +92,14 @@
     <string name="camera_delete_title">Delete camera?</string>
     <string name="camera_delete_text">“%1$s” and its stored user name and password are removed from this phone.</string>
     <string name="action_settings">Settings</string>
-    <string name="action_show">Show</string>
-    <string name="action_hide">Hide</string>
     <string name="action_reset">Reset</string>
     <string name="action_reset_all">Reset all</string>
     <string name="settings_title">Settings</string>
-    <string name="settings_advanced">Advanced</string>
+    <string name="settings_advanced">Show advanced settings</string>
     <string name="settings_default">Default: %1$s</string>
     <string name="settings_apply_on_next_start">Monitoring is running. Changes apply from the next start.</string>
     <string name="settings_file_title">Keep settings as a file</string>
-    <string name="settings_file_hint">The file holds the settings and the cameras with their addresses and user names, but no password. Loading a file replaces the settings. Of the cameras in the file, the one that was in use is loaded: it replaces the same camera on this phone or is added, and becomes the camera in use. Its password stays if it is the same camera at the same address with the same user name; otherwise it has to be entered again.</string>
+    <string name="settings_file_hint">The file holds the settings and the cameras, but no passwords. Loading it replaces the settings, and the password of the camera only stays if the camera, its address and the user name are the same.</string>
     <string name="action_save_settings_file">Save to file</string>
     <string name="action_read_settings_file">Load from file</string>
     <string name="settings_file_not_while_monitoring">A file can only be loaded while monitoring is off.</string>
@@ -260,7 +258,7 @@
     <string name="camera_search_unnamed">Camera without a name</string>
     <string name="camera_search_no_port">Answered the search, but not on a usual stream port.</string>
     <string name="camera_search_pick">Tap a camera to use its address.</string>
-    <string name="camera_search_picked">The address of the camera is filled in. Add the path of the stream behind the last slash, for example stream1 for Tapo cameras, and the user name and password.</string>
+    <string name="camera_search_picked">The address of the camera is filled in below. Now enter the user name and password of the camera and tap \"Ask the camera for its streams\".</string>
     <string name="camera_search_moved">The address now points to the camera you picked. The path of the stream was kept.</string>
     <string name="camera_search_background_check">The address of the background stream was not changed and points somewhere else. Check that it belongs to this camera.</string>
     <string name="action_find_streams">Ask the camera for its streams</string>
@@ -369,4 +367,22 @@
     </plurals>
     <string name="sound_level_bar">Sound level of the camera</string>
     <string name="setup_alarm_left">The test alarm stopped because you left the app.</string>
+    <string name="camera_streams_needs_address">For this the app needs the address of the camera: search for it above, or enter it by hand below.</string>
+    <string name="camera_streams_applied">The addresses of the streams are filled in below. Test the connection there, then save.</string>
+    <string name="camera_section_by_hand">By hand</string>
+    <string name="camera_by_hand_text">What the search and the question to the camera find is filled in here. You can also enter or change everything yourself.</string>
+    <string name="action_show_password">Show password</string>
+    <string name="action_hide_password">Hide password</string>
+    <string name="camera_discard_title">Discard changes?</string>
+    <string name="camera_discard_text">What you changed here is not saved yet.</string>
+    <string name="action_discard">Discard</string>
+    <string name="action_keep_editing">Keep editing</string>
+    <string name="settings_advanced_text">They appear in their groups below.</string>
+    <string name="settings_group_alarm">Alarm</string>
+    <string name="settings_group_sound">Sound and calls</string>
+    <string name="settings_group_warnings">Warnings before the start</string>
+    <string name="settings_group_display">Display</string>
+    <string name="settings_group_diagnostics">Diagnostics</string>
+    <string name="setup_test_no_camera">No camera is set up yet, so there is nothing to test. Set one up, or skip this step.</string>
+    <string name="setup_media_card">During monitoring the media card on the lock screen shows the state, and muting or stopping there takes two taps, so that a single touch in the dark changes nothing.</string>
 </resources>

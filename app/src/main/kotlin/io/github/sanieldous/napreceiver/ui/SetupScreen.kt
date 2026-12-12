@@ -4,10 +4,15 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -16,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +33,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -95,36 +100,43 @@ fun SetupScreen(
         SetupStep.TEST_ALARM -> alarmTried
     }
     val last = FirstStart.next(step, situation) == null
-    // Large fonts: the buttons go one below the other, so that no word breaks in two.
-    val stacked = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
 
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .testTag("setup"),
+        topBar = { ScreenTopBar(title = stringResource(R.string.settings_setup_title), onBack = onBack, backTag = "setup_back") },
         bottomBar = {
-            BottomButtons(stacked) { modifier ->
-                if (step == SetupStep.SAFETY_NOTE) {
+            // Issue #93: one filled button per screen, and it does the thing of the step. Until the
+            // step is done that button stands in the step itself, and the way on is a quiet "Skip"
+            // that a tired thumb does not take for "Next".
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .padding(16.dp),
+            ) {
+                val filled = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                when {
                     // O13: the one step that cannot be skipped.
-                    Button(onClick = onNext, modifier = modifier.testTag("setup_acknowledge")) {
+                    step == SetupStep.SAFETY_NOTE -> Button(onClick = onNext, modifier = filled.testTag("setup_acknowledge")) {
                         Text(stringResource(R.string.action_understood))
                     }
-                } else {
-                    if (onBack != null) {
-                        OutlinedButton(onClick = onBack, modifier = modifier.testTag("setup_back")) {
-                            Text(stringResource(R.string.action_back))
-                        }
+
+                    !done -> TextButton(
+                        onClick = onNext,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("setup_skip"),
+                    ) {
+                        Text(stringResource(R.string.action_skip))
                     }
-                    Button(onClick = onNext, modifier = modifier.testTag("setup_next")) {
-                        Text(
-                            stringResource(
-                                when {
-                                    !done -> R.string.action_skip
-                                    last -> R.string.action_done
-                                    else -> R.string.action_continue
-                                },
-                            ),
-                        )
+
+                    else -> Button(onClick = onNext, modifier = filled.testTag("setup_next")) {
+                        Text(stringResource(if (last) R.string.action_done else R.string.action_continue))
                     }
                 }
             }
@@ -137,6 +149,7 @@ fun SetupScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // O8: the connection test always counts, with or without a camera, so the total stays.
             Text(
                 stringResource(R.string.setup_step_count, FirstStart.number(step, situation), FirstStart.steps(situation).size),
                 style = MaterialTheme.typography.bodyMedium,
@@ -170,21 +183,21 @@ fun SetupScreen(
                         modifier = Modifier.testTag("setup_camera_state"),
                     )
                     // The camera screen of the app, with its search (F40) and its test (F3).
-                    Button(
+                    StepAction(
+                        primary = camera == null,
                         onClick = onOpenCamera,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("setup_open_camera"),
-                    ) {
-                        Text(stringResource(if (camera == null) R.string.action_setup_camera else R.string.action_change_camera))
-                    }
+                        tag = "setup_open_camera",
+                        text = if (camera == null) R.string.action_setup_camera else R.string.action_change_camera,
+                    )
                 }
 
                 SetupStep.CONNECTION_TEST -> ConnectionTestStep(
                     camera = camera,
                     monitoring = monitoring,
+                    tested = tested,
                     onTest = onTest,
                     onAllowLocalNetwork = { onFixStartProblem(StartProblem.LOCAL_NETWORK_DENIED) },
+                    onOpenCamera = onOpenCamera,
                     onPassed = { tested = true },
                 )
 
@@ -205,14 +218,13 @@ fun SetupScreen(
                             modifier = Modifier.testTag("setup_full_screen"),
                         )
                         Text(stringResource(R.string.start_problem_full_screen_text), style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(
+                        // The thing left to do once notifications are allowed; until then "Allow" is.
+                        StepAction(
+                            primary = device.notificationsAllowed,
                             onClick = { onFixStartProblem(StartProblem.FULL_SCREEN_DENIED) },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("setup_full_screen_open"),
-                        ) {
-                            Text(stringResource(R.string.action_open_setting))
-                        }
+                            tag = "setup_full_screen_open",
+                            text = R.string.action_open_setting,
+                        )
                     }
                 }
 
@@ -225,49 +237,44 @@ fun SetupScreen(
                     if (device.batteryOptimized) {
                         Text(stringResource(R.string.setup_battery_how), style = MaterialTheme.typography.bodySmall)
                         // G4: the list of Android. Whatever the answer there, the next step follows.
-                        Button(
+                        StepAction(
+                            primary = true,
                             onClick = { onFixStartProblem(StartProblem.BATTERY_OPTIMIZED) },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("setup_battery_open"),
-                        ) {
-                            Text(stringResource(R.string.action_open_setting))
-                        }
+                            tag = "setup_battery_open",
+                            text = R.string.action_open_setting,
+                        )
                     }
                 }
 
-                SetupStep.TEST_ALARM -> TestAlarmStep(
-                    settings = settings,
-                    alarmVolumeOff = device.alarmVolumePercent <= 0,
-                    onRaiseAlarmVolume = { onFixStartProblem(StartProblem.ALARM_VOLUME_OFF) },
-                    onStarted = { alarmTried = true },
-                )
+                SetupStep.TEST_ALARM -> {
+                    TestAlarmStep(
+                        settings = settings,
+                        tried = alarmTried,
+                        alarmVolumeOff = device.alarmVolumePercent <= 0,
+                        onRaiseAlarmVolume = { onFixStartProblem(StartProblem.ALARM_VOLUME_OFF) },
+                        onStarted = { alarmTried = true },
+                    )
+                    // Issue #93: the last thing to know before the first night.
+                    Text(stringResource(R.string.setup_media_card), modifier = Modifier.testTag("setup_media_card"))
+                }
             }
         }
     }
 }
 
-/** Side by side, or one below the other with large fonts. */
+/**
+ * The thing a step is for. Filled while it is still to do, so that it is the one filled button on
+ * the screen; once it is done the filled button is the way on, and this one steps back.
+ */
 @Composable
-private fun BottomButtons(stacked: Boolean, content: @Composable (Modifier) -> Unit) {
-    if (stacked) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-        ) {
-            content(Modifier.fillMaxWidth().heightIn(min = 48.dp))
-        }
+private fun StepAction(primary: Boolean, onClick: () -> Unit, tag: String, text: Int, enabled: Boolean = true) {
+    val modifier = Modifier
+        .heightIn(min = 48.dp)
+        .testTag(tag)
+    if (primary) {
+        Button(onClick = onClick, enabled = enabled, modifier = modifier) { Text(stringResource(text)) }
     } else {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-        ) {
-            content(Modifier.weight(1f).heightIn(min = 48.dp))
-        }
+        OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier) { Text(stringResource(text)) }
     }
 }
 
@@ -326,14 +333,7 @@ private fun PermissionStep(
     detail?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
     StateLine(if (allowed) R.string.setup_allowed else R.string.setup_not_allowed)
     if (allowed) return
-    Button(
-        onClick = onAllow,
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .testTag("setup_allow"),
-    ) {
-        Text(stringResource(R.string.action_allow))
-    }
+    StepAction(primary = true, onClick = onAllow, tag = "setup_allow", text = R.string.action_allow)
     Text(stringResource(ifRefused), style = MaterialTheme.typography.bodySmall)
 }
 
@@ -342,8 +342,10 @@ private fun PermissionStep(
 private fun ConnectionTestStep(
     camera: Camera?,
     monitoring: Boolean,
+    tested: Boolean,
     onTest: suspend (String) -> ConnectionTestResult,
     onAllowLocalNetwork: () -> Unit,
+    onOpenCamera: () -> Unit,
     onPassed: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -351,32 +353,44 @@ private fun ConnectionTestStep(
     var results by remember(camera) { mutableStateOf(emptyList<Pair<Int, ConnectionTestResult>>()) }
     Heading(R.string.setup_test_title)
     Text(stringResource(R.string.setup_test_why))
-    if (camera == null) return
-    Button(
-        onClick = {
-            testing = true
-            results = emptyList()
-            scope.launch {
-                try {
-                    val found = mutableListOf(R.string.camera_test_main to connectionTest(onTest, camera.mainStreamUrl))
-                    val background = camera.backgroundStreamUrl
-                    if (background.isNotEmpty() && background != camera.mainStreamUrl) {
-                        // One after the other: many cameras allow few connections.
-                        found += R.string.camera_test_background to connectionTest(onTest, background)
-                    }
-                    results = found
-                } finally {
-                    testing = false
+    if (camera == null) {
+        // The step stays in its place, so that the count of the steps does not jump (issue #93).
+        Text(
+            stringResource(R.string.setup_test_no_camera),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.testTag("setup_test_no_camera"),
+        )
+        StepAction(primary = true, onClick = onOpenCamera, tag = "setup_open_camera", text = R.string.action_setup_camera)
+        return
+    }
+    fun runTest() {
+        testing = true
+        results = emptyList()
+        scope.launch {
+            try {
+                val found = mutableListOf(R.string.camera_test_main to connectionTest(onTest, camera.mainStreamUrl))
+                val background = camera.backgroundStreamUrl
+                if (background.isNotEmpty() && background != camera.mainStreamUrl) {
+                    // One after the other: many cameras allow few connections.
+                    found += R.string.camera_test_background to connectionTest(onTest, background)
                 }
+                results = found
+            } finally {
+                testing = false
             }
-        },
-        // F15: never a second connection beside monitoring.
-        enabled = !testing && !monitoring,
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .testTag("setup_test"),
-    ) {
-        Text(stringResource(if (testing) R.string.camera_test_running else R.string.action_test_connection))
+        }
+    }
+    val testModifier = Modifier
+        .heightIn(min = 48.dp)
+        .testTag("setup_test")
+    // F15: never a second connection beside monitoring.
+    val canTest = !testing && !monitoring
+    val buttonText = stringResource(if (testing) R.string.camera_test_running else R.string.action_test_connection)
+    // Once the test passed, the way on is the filled button.
+    if (tested) {
+        OutlinedButton(onClick = ::runTest, enabled = canTest, modifier = testModifier) { Text(buttonText) }
+    } else {
+        Button(onClick = ::runTest, enabled = canTest, modifier = testModifier) { Text(buttonText) }
     }
     if (monitoring) {
         Text(stringResource(R.string.setup_test_not_while_monitoring), modifier = Modifier.testTag("setup_test_locked"))
@@ -401,6 +415,7 @@ private fun ConnectionTestStep(
 @Composable
 private fun TestAlarmStep(
     settings: AppSettings,
+    tried: Boolean,
     alarmVolumeOff: Boolean,
     onRaiseAlarmVolume: () -> Unit,
     onStarted: () -> Unit,
@@ -485,7 +500,9 @@ private fun TestAlarmStep(
         }
         Text(stringResource(R.string.setup_alarm_how_to_stop, settings.alarmRepeatMinutes))
     } else {
-        Button(
+        // Once it was tried, "Done" is the filled button and this one can be tried again.
+        StepAction(
+            primary = !tried,
             onClick = {
                 note = null
                 DiagnosticLog.add(LOG_TAG, "test alarm started")
@@ -500,12 +517,9 @@ private fun TestAlarmStep(
                 onStarted()
             },
             enabled = !monitoring,
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("setup_alarm_start"),
-        ) {
-            Text(stringResource(R.string.action_start_test_alarm))
-        }
+            tag = "setup_alarm_start",
+            text = R.string.action_start_test_alarm,
+        )
         if (monitoring) {
             Text(stringResource(R.string.setup_alarm_not_while_monitoring), modifier = Modifier.testTag("setup_alarm_locked"))
         }
@@ -523,5 +537,4 @@ private fun TestAlarmStep(
 
 private const val DEVICE_REFRESH_MS = 500L
 private const val TEST_ALARM_MS = 60_000L
-private const val LARGE_FONT_SCALE = 1.3f
 private const val LOG_TAG = "Alarm"

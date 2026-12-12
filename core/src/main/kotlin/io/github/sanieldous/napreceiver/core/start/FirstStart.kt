@@ -9,7 +9,10 @@ public enum class SetupStep {
     LOCAL_NETWORK,
     CAMERA,
 
-    /** Only with a camera to test. */
+    /**
+     * Always counted, also without a camera: then it says so and offers to set one up. A step that
+     * comes and goes made the total jump from "of 6" to "of 7" (issue #93).
+     */
     CONNECTION_TEST,
     NOTIFICATIONS,
     BATTERY,
@@ -28,7 +31,6 @@ public enum class SetupStep {
 public data class SetupSituation(
     /** N5a: Android asks for access to the local network (Android 17 and newer). */
     val localNetworkPermission: Boolean,
-    val hasCamera: Boolean,
 )
 
 /** O8: which steps apply, and the way through them. */
@@ -44,7 +46,6 @@ public object FirstStart {
 
     public fun applies(step: SetupStep, situation: SetupSituation): Boolean = when (step) {
         SetupStep.LOCAL_NETWORK -> situation.localNetworkPermission
-        SetupStep.CONNECTION_TEST -> situation.hasCamera
         else -> true
     }
 

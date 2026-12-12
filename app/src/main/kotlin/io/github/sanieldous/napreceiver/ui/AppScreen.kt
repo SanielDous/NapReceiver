@@ -97,10 +97,7 @@ fun AppScreen(
     var setupStepName by rememberSaveable { mutableStateOf(FirstStart.first.name) }
     var setupFromSettings by rememberSaveable { mutableStateOf(false) }
     var cameraReturn by rememberSaveable { mutableStateOf(Screen.HOME) }
-    val setupSituation = SetupSituation(
-        localNetworkPermission = Build.VERSION.SDK_INT >= ANDROID_17,
-        hasCamera = stored.camera != null,
-    )
+    val setupSituation = SetupSituation(localNetworkPermission = Build.VERSION.SDK_INT >= ANDROID_17)
     val setupStep = FirstStart.resume(SetupStep.valueOf(setupStepName), setupSituation)
 
     fun startProblems(): List<StartProblem> = StartChecks.problems(deviceState(), settings ?: AppSettings())

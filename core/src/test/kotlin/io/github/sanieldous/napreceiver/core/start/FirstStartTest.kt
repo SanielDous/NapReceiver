@@ -8,8 +8,8 @@ import kotlin.test.assertTrue
 
 class FirstStartTest {
 
-    private val android17 = SetupSituation(localNetworkPermission = true, hasCamera = false)
-    private val android16 = SetupSituation(localNetworkPermission = false, hasCamera = false)
+    private val android17 = SetupSituation(localNetworkPermission = true)
+    private val android16 = SetupSituation(localNetworkPermission = false)
 
     @Test
     fun `it opens by itself only for a new install`() {
@@ -31,7 +31,7 @@ class FirstStartTest {
                 SetupStep.BATTERY,
                 SetupStep.TEST_ALARM,
             ),
-            FirstStart.steps(android17.copy(hasCamera = true)),
+            FirstStart.steps(android17),
         )
         assertEquals(SetupStep.SAFETY_NOTE, FirstStart.first)
     }
@@ -45,10 +45,10 @@ class FirstStartTest {
     }
 
     @Test
-    fun `without a camera there is nothing to test`() {
-        assertEquals(SetupStep.NOTIFICATIONS, FirstStart.next(SetupStep.CAMERA, android17))
-        assertEquals(SetupStep.CONNECTION_TEST, FirstStart.next(SetupStep.CAMERA, android17.copy(hasCamera = true)))
-        assertEquals(SetupStep.CAMERA, FirstStart.previous(SetupStep.NOTIFICATIONS, android17))
+    fun `the connection test follows the camera, with or without one`() {
+        assertEquals(SetupStep.CONNECTION_TEST, FirstStart.next(SetupStep.CAMERA, android17))
+        assertEquals(SetupStep.CONNECTION_TEST, FirstStart.previous(SetupStep.NOTIFICATIONS, android17))
+        assertEquals(SetupStep.CONNECTION_TEST, FirstStart.resume(SetupStep.CONNECTION_TEST, android16))
     }
 
     @Test
@@ -65,17 +65,18 @@ class FirstStartTest {
 
     @Test
     fun `a step that no longer applies goes on with the next one`() {
-        assertEquals(SetupStep.NOTIFICATIONS, FirstStart.resume(SetupStep.CONNECTION_TEST, android17))
         assertEquals(SetupStep.CAMERA, FirstStart.resume(SetupStep.LOCAL_NETWORK, android16))
         assertEquals(SetupStep.BATTERY, FirstStart.resume(SetupStep.BATTERY, android16))
     }
 
     @Test
-    fun `steps are counted among those that apply`() {
-        assertEquals(5, FirstStart.steps(android16).size)
+    fun `steps are counted among those that apply, and the total does not depend on the camera`() {
+        assertEquals(6, FirstStart.steps(android16).size)
+        assertEquals(7, FirstStart.steps(android17).size)
         assertEquals(1, FirstStart.number(SetupStep.SAFETY_NOTE, android16))
         assertEquals(2, FirstStart.number(SetupStep.CAMERA, android16))
-        assertEquals(5, FirstStart.number(SetupStep.TEST_ALARM, android16))
-        assertEquals(7, FirstStart.number(SetupStep.TEST_ALARM, android17.copy(hasCamera = true)))
+        assertEquals(3, FirstStart.number(SetupStep.CONNECTION_TEST, android16))
+        assertEquals(6, FirstStart.number(SetupStep.TEST_ALARM, android16))
+        assertEquals(7, FirstStart.number(SetupStep.TEST_ALARM, android17))
     }
 }
