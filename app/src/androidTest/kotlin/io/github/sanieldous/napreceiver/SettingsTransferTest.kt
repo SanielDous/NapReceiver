@@ -113,6 +113,7 @@ class SettingsTransferTest {
             levelInNotification = false,
             startAfterBoot = true,
             diagnosticLog = true,
+            warnOnLowAlarmVolume = false,
         )
         val gated = camera.copy(settings = camera.settings.copy(noiseGateDbfs = -35))
         settings().save(changed)

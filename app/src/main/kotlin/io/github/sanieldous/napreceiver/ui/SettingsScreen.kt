@@ -340,6 +340,15 @@ fun SettingsScreen(
                     )
                 }
                 SwitchSetting(
+                    tag = "settings_alarm_volume_warning",
+                    title = R.string.setting_alarm_volume_warning_title,
+                    description = R.string.setting_alarm_volume_warning_text,
+                    checked = settings.warnOnLowAlarmVolume,
+                    default = default.warnOnLowAlarmVolume,
+                    warning = R.string.setting_alarm_volume_warning_off.takeIf { !settings.warnOnLowAlarmVolume },
+                    onChange = { onChange { current -> current.copy(warnOnLowAlarmVolume = it) } },
+                )
+                SwitchSetting(
                     tag = "settings_bluetooth_warning",
                     title = R.string.setting_bluetooth_warning_title,
                     description = R.string.setting_bluetooth_warning_text,

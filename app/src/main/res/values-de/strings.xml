@@ -397,4 +397,15 @@
     <string name="setup_test_no_camera">Es ist noch keine Kamera eingerichtet, es gibt also nichts zu testen. Richte eine ein oder überspringe diesen Schritt.</string>
     <string name="setup_media_card">Während der Überwachung zeigt die Medienkarte auf dem Sperrbildschirm den Zustand, und Stummschalten oder Beenden braucht dort zwei Tipps, damit ein einzelner Tipp im Dunkeln nichts verändert.</string>
     <string name="camera_discard_text_monitoring">Was du hier geändert hast, ist nicht gespeichert, und solange die Überwachung läuft, lässt es sich nicht speichern. Um es zu speichern, beende zuerst die Überwachung, etwa in der Benachrichtigung.</string>
+    <string name="camera_discard_text_restart">Du hast auf die Erinnerung nach dem Neustart getippt. Die Überwachung startet nach den üblichen Prüfungen, sobald du diese Seite mit Speichern oder Verwerfen verlässt. Löschen der Kamera startet nichts.</string>
+    <string name="start_problem_alarm_volume_low_title">Die Alarmlautstärke ist niedrig</string>
+    <string name="start_problem_alarm_volume_low_text">Geht die Verbindung zur Kamera verloren, ist der Alarm leise. Das weckt dich vielleicht nicht.</string>
+    <string name="home_sound_from_camera">Ton von der Kamera</string>
+    <string name="start_problem_alarm_volume_fixed_title">Die Alarmlautstärke lässt sich nicht erhöhen</string>
+    <string name="start_problem_alarm_volume_fixed_text">Dieses Handy lässt Apps die Lautstärke nicht ändern. Die Alarmlautstärke ist unter der Hälfte oder aus: Geht die Verbindung zur Kamera verloren, ist der Alarm leise oder das Handy vibriert nur. Das weckt dich vielleicht nicht.</string>
+    <string name="start_problem_alarm_volume_maximum_text">Geht die Verbindung zur Kamera verloren, stellt die App die Alarmlautstärke auf das Maximum. Lässt das Handy das nicht zu, vibriert es nur. Das weckt dich vielleicht nicht.</string>
+    <string name="start_problem_alarm_volume_raise_note">„Lauter stellen“ setzt die Alarmlautstärke des Handys auf 70 Prozent. Sie bleibt so, auch für den Wecker.</string>
+    <string name="setting_alarm_volume_warning_title">Warnen, wenn die Alarmlautstärke niedrig ist</string>
+    <string name="setting_alarm_volume_warning_text">Vor dem Start der Überwachung, wenn sie unter der Hälfte ist. Bei null warnt die App immer.</string>
+    <string name="setting_alarm_volume_warning_off">Ohne diese Warnung beginnst du vielleicht eine Nacht, in der der Alarm zu leise ist, um dich zu wecken.</string>
 </resources>

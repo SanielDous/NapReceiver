@@ -30,6 +30,7 @@ class SettingsCodecTest {
         levelInNotification = false,
         startAfterBoot = true,
         diagnosticLog = true,
+        warnOnLowAlarmVolume = false,
     )
 
     @Test

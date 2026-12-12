@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.core.start
 
+import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 
 /** What the phone looks like at the moment monitoring is about to start. */
@@ -23,6 +24,11 @@ public data class DeviceState(
      * Always true before Android 14.
      */
     val fullScreenAllowed: Boolean = true,
+    /**
+     * The phone does not let apps change its volume (Android's `isVolumeFixed`): neither "turn up"
+     * nor "always at full volume" can raise the alarm volume then.
+     */
+    val volumeFixed: Boolean = false,
 )
 
 /**
@@ -36,6 +42,15 @@ public enum class StartProblem(public val blocking: Boolean, public val fixable:
 
     /** With the alarm volume at zero an outage only vibrates. */
     ALARM_VOLUME_OFF(blocking = false, fixable = true),
+
+    /** Issue #93: with the alarm volume below half an outage is quiet and may not wake anybody. */
+    ALARM_VOLUME_LOW(blocking = false, fixable = true),
+
+    /**
+     * Issue #93: the alarm volume is below half or at zero, and the phone does not let the app
+     * change it, neither now nor for an alarm.
+     */
+    ALARM_VOLUME_FIXED(blocking = false, fixable = false),
 
     /** Without notifications the state and the alarm screen cannot be shown. */
     NOTIFICATIONS_DENIED(blocking = false, fixable = true),
@@ -64,7 +79,7 @@ public object StartChecks {
 
     public fun problems(state: DeviceState, settings: AppSettings): List<StartProblem> = buildList {
         if (!state.localNetworkAllowed) add(StartProblem.LOCAL_NETWORK_DENIED)
-        if (state.alarmVolumePercent <= 0) add(StartProblem.ALARM_VOLUME_OFF)
+        alarmVolumeProblem(state, settings)?.let(::add)
         if (!state.notificationsAllowed) add(StartProblem.NOTIFICATIONS_DENIED)
         if (fullScreenMissing(state)) add(StartProblem.FULL_SCREEN_DENIED)
         if (state.batteryOptimized) add(StartProblem.BATTERY_OPTIMIZED)
@@ -75,6 +90,33 @@ public object StartChecks {
         val battery = state.batteryPercent
         if (lowBattery != null && battery != null && battery < lowBattery && !state.charging) {
             add(StartProblem.BATTERY_LOW)
+        }
+    }
+
+    /**
+     * Below this share of its maximum the alarm volume counts as low (issue #93, decision of
+     * 12.12.2026). The way out raises it further, to the level that wakes.
+     */
+    public const val LOW_ALARM_VOLUME_PERCENT: Int = 50
+
+    /**
+     * What the alarm volume of the phone means for an alarm, the same at the start and in the
+     * setup. At zero it always warns, whatever the settings say, because a phone may refuse to
+     * raise it. Below half it warns unless the warning is switched off, or the alarm always plays
+     * at full volume (section 14.2): the app sets the maximum for every alarm then. That needs a
+     * phone that lets apps change the volume; on one that does not, nothing can raise it, and the
+     * warning has no way out.
+     */
+    public fun alarmVolumeProblem(state: DeviceState, settings: AppSettings): StartProblem? {
+        val percent = state.alarmVolumePercent
+        val zero = percent <= 0
+        return when {
+            percent >= LOW_ALARM_VOLUME_PERCENT -> null
+            !zero && !settings.warnOnLowAlarmVolume -> null
+            state.volumeFixed -> StartProblem.ALARM_VOLUME_FIXED
+            zero -> StartProblem.ALARM_VOLUME_OFF
+            settings.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM -> null
+            else -> StartProblem.ALARM_VOLUME_LOW
         }
     }
 
