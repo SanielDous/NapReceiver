@@ -555,10 +555,12 @@ class MonitorService : MediaSessionService() {
      * F19: the traffic counter counts every byte the app receives, also the answer of an address
      * that refuses the connection and traffic that has nothing to do with the camera. Bytes are
      * taken for data of the stream only while this attempt has its session: from the moment the
-     * player knows the tracks until the next attempt or an error. Media3 1.11.1 learns the tracks
+     * player knows the tracks until the next attempt, an error, or the end of the stream, which is
+     * what Media3 reports when the camera closes the connection. Media3 1.11.1 learns the tracks
      * from the answer to DESCRIBE, before SETUP and PLAY; so a camera that answers DESCRIBE and
      * then hangs counts as set up until the player reports an error, and its bytes and any others
-     * count. A refused attempt never gets that far.
+     * count; so does a connection that hangs later without being closed. A refused attempt never
+     * gets that far.
      */
     private var sessionReady = false
 
@@ -1378,6 +1380,9 @@ class MonitorService : MediaSessionService() {
                         if (monitoring) learnDeviceId()
                     }
                     if (playbackState == Player.STATE_IDLE) everReady = false
+                    // F19: a live stream that ended has no session any more. When the camera
+                    // closes the connection, Media3 ends the stream instead of reporting an error.
+                    if (playbackState == Player.STATE_ENDED) sessionReady = false
                     DiagnosticLog.add(LOG_TAG, "playback state $playbackState", detail = routine)
                 }
 
