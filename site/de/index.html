@@ -41,13 +41,14 @@
     <h1>Eine Babyphone-App für die eigene Kamera</h1>
     <p class="status">Noch nicht erhältlich: Die App ist in Entwicklung.</p>
     <p class="lead">NapReceiver macht dein Android-Handy zum Empfänger eines Video-Babyphones.
-      Dazu brauchst du nur eine WLAN-Kamera für rund 30&nbsp;€; die App ist kostenlos (sie
-      erscheint auf GitHub und F-Droid) und kommt ohne Cloud und ohne Konto aus.</p>
+      Dazu brauchst du nur eine WLAN-Kamera für rund 25&nbsp;€ (Dezember 2026); die App kommt ohne Cloud und
+      ohne Konto aus. Geplant ist sie für Google Play: 7&nbsp;Tage testen, danach einmalig rund
+      5&nbsp;€.</p>
 
-    <ul>
-      <li><strong>App offen:</strong> Bild und Ton.</li>
-      <li><strong>App im Hintergrund oder Bildschirm gesperrt:</strong> nur Ton, dauerhaft.</li>
-      <li><strong>Verbindung weg:</strong> Nach etwa einer halben Minute (einstellbar) schlägt das Handy Alarm.</li>
+    <ul class="states">
+      <li><strong>App offen</strong> Bild und Ton.</li>
+      <li><strong>App im Hintergrund oder Bildschirm gesperrt</strong> Nur Ton, dauerhaft.</li>
+      <li><strong>Verbindung weg</strong> Nach etwa einer halben Minute (einstellbar) schlägt das Handy Alarm.</li>
     </ul>
 
     <p><a href="babyphone-selbst-zusammenstellen.html">Video-Babyphone selbst zusammenstellen: lokal, ohne
@@ -72,98 +73,137 @@
         Heimnetzes.</li>
     </ul>
 
+    <h2 id="alltag">Im Alltag</h2>
+    <ul>
+      <li><strong>Nachts:</strong> Die App ist (in der Voreinstellung) dunkel und mit einer Hand
+        bedienbar. Sie zeigt die Verbindung, den Tonpegel, den Stummschalter und Start oder
+        Stopp. Solange das Bild zu sehen ist, bleibt der Bildschirm an (einstellbar).</li>
+      <li><strong>Verzögerung:</strong> Im Test auf einem Pixel-Handy mit einer Tapo C110 war nach
+        Gehör keine Verzögerung des Tons zu merken.</li>
+      <li><strong>Akku:</strong> Bei gesperrtem Bildschirm brauchte die Überwachung rund
+        3&nbsp;Prozent Akku pro Stunde (gemessen auf einem Pixel 10 in drei Läufen von je etwa
+        einer Stunde, im Hintergrund mit dem kleineren Stream der Kamera). Leg das Handy über
+        Nacht ans Ladegerät.</li>
+      <li><strong>Wenn du das Babyphone nicht hören kannst:</strong> Während eines Telefonats, wenn
+        du stumm geschaltet hast oder die Medienlautstärke auf null steht, vibriert das Handy bei
+        einem Geräusch von der Kamera. Hält das Geräusch an, vibriert es dreimal und dann einmal
+        pro Minute. Stattdessen lässt sich „Immer“ oder „Nie“ einstellen.</li>
+      <li><strong>Musik und Videos:</strong> Spielt eine andere App Ton ab, läuft das Babyphone
+        hörbar mit (einstellbar).</li>
+      <li><strong>Vor jedem Start:</strong> Die App warnt, wenn die Medienlautstärke niedrig ist
+        oder der Ton auf ein Bluetooth-Gerät geht.</li>
+      <li><strong>Wenn der Alarm kommt:</strong> Das Handy vibriert sofort, und der Alarmton
+        beginnt bei 30&nbsp;Prozent seiner Lautstärke und wird über 5 Sekunden lauter
+        (einstellbar). Der Alarmbildschirm sagt, was passiert ist und wie lange die Kamera schon
+        weg ist.</li>
+      <li><strong>Zwei Handys:</strong> Die Tapo C110 erlaubt nur wenige Verbindungen
+        gleichzeitig; berichtet werden zwei. Zwei Handys an einer Kamera sind damit schon die
+        Grenze, und jedes Handy braucht eine Verbindung.</li>
+      <li><strong>Eine Kamera zur Zeit:</strong> Die App spielt eine Kamera ab; zwei Zimmer
+        gleichzeitig kann sie nicht überwachen.</li>
+    </ul>
+
     <h2 id="alarm">So funktioniert der Alarm</h2>
     <p>Während die Überwachung läuft, prüft die App ständig, ob Daten und Ton von der Kamera
       ankommen. Bleiben sie 5 Sekunden aus, meldet die Wiedergabe einen Fehler oder ist das WLAN
       weg, gilt die Verbindung als unterbrochen, und die App verbindet sich selbst neu.</p>
     <ul>
-      <li>Bleibt die Verbindung länger weg als die Wartezeit (in der App: „Zeit bis zum Alarm“;
-        standardmäßig 30 Sekunden, einstellbar von 10 bis 120 Sekunden), beginnt der Alarm.</li>
-      <li>Der Alarm spielt den Alarmton in der Alarmlautstärke des Handys, unabhängig von der
-        Medienlautstärke, und vibriert. Er läuft als Wecker-Alarm, deshalb schaltet „Nicht
-        stören“ ihn nicht stumm, solange Wecker dort erlaubt sind (so ist es voreingestellt). Sind
-        Kopfhörer oder ein Bluetooth-Gerät verbunden, entscheidet Android, wo er zu hören ist; die
-        App erzwingt den Lautsprecher des Handys noch nicht.</li>
-      <li>Er läuft, bis du ihn bestätigst. Kommt die Verbindung vorher zurück, verstummt der Ton
-        (einstellbar), und ein Hinweis sagt, wie lange sie weg war. Bleibt die Kamera nach dem
-        Bestätigen weg, wiederholt sich der Alarm nach 5 Minuten (einstellbar).</li>
-      <li>Gehst du mit dem Handy aus dem WLAN, kommt nach der Wartezeit derselbe Alarm.</li>
-      <li>Sinkt der Akku des Handys unter 15&nbsp;% und es lädt nicht, warnt die App mit einem
-        kurzen Ton.</li>
+      <li><strong>Wann:</strong> Bleibt die Verbindung länger weg als die Wartezeit (in der App:
+        „Zeit bis zum Alarm“; standardmäßig 30 Sekunden, einstellbar von 10 bis 120 Sekunden),
+        beginnt der Alarm.</li>
+      <li><strong>Wie laut:</strong> Der Alarm spielt den Alarmton in der Alarmlautstärke des
+        Handys, unabhängig von der Medienlautstärke, und vibriert. Er läuft als Wecker-Alarm,
+        deshalb schaltet „Nicht stören“ ihn nicht stumm, solange Wecker dort erlaubt sind (so ist
+        es voreingestellt).</li>
+      <li><strong>Wie lange:</strong> Er läuft, bis du ihn bestätigst. Kommt die Verbindung vorher
+        zurück, verstummt der Ton (einstellbar), und ein Hinweis sagt, wie lange sie weg war.
+        Bleibt die Kamera nach dem Bestätigen weg, wiederholt sich der Alarm nach 5 Minuten
+        (einstellbar).</li>
+      <li><strong>Außerhalb des WLANs:</strong> Gehst du mit dem Handy aus dem WLAN, kommt nach der
+        Wartezeit derselbe Alarm.</li>
+      <li><strong>Akku:</strong> Sinkt der Akku des Handys unter 15&nbsp;% und es lädt nicht, warnt
+        die App mit einem kurzen Ton.</li>
     </ul>
+    <p><strong>Probier ihn nach der Einrichtung einmal aus:</strong> Zieh den Stecker der Kamera
+      und warte, bis der Alarm ertönt.</p>
 
-    <h3 id="grenzen">Grenzen</h3>
+    <h2 id="grenzen">Was die App nicht kann</h2>
     <ul>
-      <li>Kam nach dem Start der Überwachung nie eine Verbindung zustande, gibt es keinen Alarm.
-        Die App meldet dann deutlich, dass die Überwachung nicht gestartet ist.</li>
-      <li>Ein stummgeschaltetes oder defektes Mikrofon oder der Privatmodus einer Kamera lassen
-        sich nicht von einem stillen Raum unterscheiden: Der Stream läuft weiter. Kam 30 Minuten
-        lang kein Geräusch, zeigt die App einen Hinweis (keinen Alarm).</li>
-      <li>Android kann die App beenden, etwa um Akku zu sparen. Nimm sie von der Akkuoptimierung
-        aus, wenn die App danach fragt. Meist startet Android die App nach wenigen Sekunden
-        wieder; die Überwachung läuft dann weiter, und war die Lücke lang, ertönt sofort der
-        Alarm. Während der Lücke gibt es keinen Alarm, und nach wiederholten Abstürzen wartet
-        Android 30 Minuten und länger. Nach „Beenden erzwingen“, einem Update der App
-        oder dem Stromsparen mancher Hersteller startet nichts neu, und die App kann nicht
-        warnen.</li>
-      <li>Nach einem Neustart des Handys startet die Überwachung nicht von selbst; die App kann
-        dich erst daran erinnern, wenn das Handy entsperrt ist.</li>
-      <li>Während eines Telefonats pausiert der Ton des Babyphones (einstellbar). Der Alarm bei
-        Verbindungsverlust bleibt aktiv.</li>
-      <li>Probiere den Alarm nach der Einrichtung einmal aus: Zieh den Stecker der Kamera und warte,
-        bis der Alarm ertönt.</li>
+      <li><strong>Keine Verbindung beim Start:</strong> Kam nach dem Start der Überwachung nie eine
+        Verbindung zustande, gibt es keinen Alarm. Die App meldet dann deutlich, dass die
+        Überwachung nicht gestartet ist.</li>
+      <li><strong>Eine stumme Kamera:</strong> Ein stummgeschaltetes oder defektes Mikrofon oder der
+        Privatmodus einer Kamera lassen sich nicht von einem stillen Raum unterscheiden: Der
+        Stream läuft weiter. Kam 30 Minuten lang kein Geräusch, zeigt die App einen Hinweis
+        (keinen Alarm).</li>
+      <li><strong>Android beendet die App:</strong> Android kann die App beenden, etwa um Akku zu
+        sparen. Nimm sie von der Akkuoptimierung aus, wenn die App danach fragt. Meist startet
+        Android die App nach wenigen Sekunden wieder; die Überwachung läuft dann weiter, und war
+        die Lücke lang, ertönt sofort der Alarm. Während der Lücke gibt es keinen Alarm, und nach
+        wiederholten Abstürzen wartet Android 30 Minuten und länger. Nach „Beenden erzwingen“,
+        einem Update der App oder dem Stromsparen mancher Hersteller startet nichts neu, und die
+        App kann nicht warnen.</li>
+      <li><strong>Neustart des Handys:</strong> Danach startet die Überwachung nicht von selbst;
+        die App kann dich erst daran erinnern, wenn das Handy entsperrt ist.</li>
+      <li><strong>Kopfhörer und Bluetooth:</strong> Sind Kopfhörer oder ein Bluetooth-Gerät
+        verbunden, entscheidet Android, wo der Alarm zu hören ist; die App erzwingt den
+        Lautsprecher des Handys noch nicht.</li>
+      <li><strong>Telefonate:</strong> Während eines Telefonats pausiert der Ton des Babyphones
+        (einstellbar) und kommt danach von selbst wieder. Der Alarm bei Verbindungsverlust bleibt
+        aktiv.</li>
     </ul>
 
     <h2 id="kameras">Welche Kameras funktionieren</h2>
     <p>NapReceiver braucht eine Kamera mit lokalem RTSP-Stream, der Ton enthält, am Stromnetz
       (kein Akkubetrieb). Unterstützte Tonformate sind G.711, AAC und Opus, Video als H.264. H.265
       wird auch abgespielt, ist aber weniger erprobt.</p>
-    <p>Mit der App getestet ist bisher die <strong>TP-Link Tapo C110</strong>. Andere Kameras mit
-      lokalem Stream und Ton können funktionieren, wurden aber noch nicht mit NapReceiver
-      ausprobiert. Reine Cloud-Kameras, Akku-Kameras und die üblichen Babyphone-Kameras
-      funktionieren nicht. Die
-      <a href="https://github.com/SanielDous/NapReceiver/blob/main/docs/cameras.md" hreflang="en">Kameraliste</a>
-      auf GitHub (Englisch) nennt, was über verbreitete Modelle bekannt ist.</p>
+    <ul>
+      <li><strong>Mit der App getestet:</strong> TP-Link Tapo C110.</li>
+      <li><strong>Sollten funktionieren, noch nicht ausprobiert:</strong> andere Tapo-Kameras am
+        Stromnetz (etwa C100, C200, C210 und C220) und Reolink-Kameras am Stromnetz wie die
+        E1 Pro. Bei anderen Marken mit lokalem Stream, etwa Dahua, Hikvision oder EZVIZ, ist nicht
+        bestätigt, dass der Stream Ton enthält.</li>
+      <li><strong>Funktionieren nicht:</strong> reine Cloud-Kameras (Ring, Blink, Arlo, Google
+        Nest), Xiaomi-Kameras mit der Original-Firmware, Akku-Kameras jeder Marke und die üblichen
+        Babyphone-Kameras wie Philips Avent, Nanit oder Owlet.</li>
+    </ul>
+    <p>Kauf die Kamera bei einem Händler, der sie zurücknimmt, und prüfe Bild, Ton und Alarm, bevor
+      du dich darauf verlässt.</p>
 
     <h2 id="datenschutz">Datenschutz</h2>
     <ul>
-      <li>Die App hat keinen eigenen Server und enthält keine Nutzungsanalyse, keine
+      <li>Die App hat keinen eigenen Server, kein Konto und enthält keine Nutzungsanalyse, keine
         Absturzberichte und keine Werbung. Sie verbindet sich nur mit der Adresse der Kamera, die du
         einträgst, und fragt, wenn du auf die Kamerasuche tippst, die Geräte in deinem WLAN, ob sie
-        eine Kamera sind. Android kennt keine Berechtigung nur für das lokale Netz, deshalb steht in
-        der Liste der Berechtigungen der App „Voller Netzwerkzugriff“.</li>
-      <li>Benutzername und Passwort der Kamera liegen verschlüsselt auf dem Handy. Aus dem
-        Diagnose-Log entfernt die App sie überall, wo sie sie erkennt; das Log verlässt das Handy
-        nur, wenn du es teilst.</li>
+        eine Kamera sind.</li>
+      <li>Benutzername und Passwort der Kamera liegen verschlüsselt auf dem Handy. Das
+        Diagnose-Log verlässt das Handy nur, wenn du es teilst.</li>
       <li>Weil der Stream unverschlüsselt ist: Gib der Kamera ein eigenes, sicheres Passwort und
         mach sie nie aus dem Internet erreichbar.</li>
-      <li>Diese Seite setzt keine Cookies und lädt keine Tracker, Schriften oder Skripte von
-        anderswo. Sie liegt bei GitHub Pages; GitHub speichert die IP-Adressen der Besucher aus
-        Sicherheitsgründen (siehe Datenschutzerklärung von GitHub).</li>
+      <li>Diese Seite setzt keine Cookies und lädt keine Skripte, Schriften oder Tracker.</li>
     </ul>
+    <p>Die Einzelheiten, auch jede Android-Berechtigung, nach der die App fragt, stehen in der
+      <a href="datenschutz.html">Datenschutzerklärung</a>.</p>
 
     <h2 id="bezug">So bekommst du die App</h2>
+    <p><strong>Noch nicht erhältlich.</strong> Die App ist in Entwicklung und bezeichnet sich selbst
+      noch als Prototyp: Das automatische Wiederverbinden und der Alarm sind neu und kaum erprobt.
+      Verlass dich noch nicht darauf.</p>
     <ul>
-      <li>Noch nicht erhältlich. Die App ist in Entwicklung und bezeichnet sich selbst noch als
-        Prototyp: Das automatische Wiederverbinden und der Alarm sind neu und kaum erprobt.
-        Verlass dich noch nicht darauf. Die
-        erste Version erscheint unter
-        <a href="https://github.com/SanielDous/NapReceiver/releases">GitHub-Releases</a> (APK, ab
-        Android 13).</li>
-      <li>F-Droid: geplant.</li>
-      <li>Google Play: später.</li>
+      <li><strong>Wo:</strong> geplant bei Google Play, ab Android 13.</li>
+      <li><strong>Preis (geplant):</strong> 7&nbsp;Tage testen, danach einmalig rund 5&nbsp;€ in
+        der App.</li>
     </ul>
     <p>Bis dahin: Lies, <a href="babyphone-selbst-zusammenstellen.html">wie du das Babyphone
-      zusammenstellst</a>, oder beobachte die
-      <a href="https://github.com/SanielDous/NapReceiver/releases">Releases auf GitHub</a>, um die
-      erste Version nicht zu verpassen.</p>
-    <p>NapReceiver ist freie Software unter der GNU GPL v3 oder neuer. Der
-      <a href="https://github.com/SanielDous/NapReceiver">Quelltext</a> liegt auf GitHub.</p>
+      zusammenstellst</a>.</p>
   </main>
 
   <footer>
-    <p>NapReceiver · <a href="https://github.com/SanielDous/NapReceiver">Quelltext</a> ·
-      <a href="../index.html" hreflang="en" lang="en">English</a></p>
+    <ul>
+      <li><a href="datenschutz.html">Datenschutz</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Quelltext</a></li>
+      <li><a href="../index.html" hreflang="en" lang="en">English</a></li>
+    </ul>
   </footer>
 </body>
 </html>

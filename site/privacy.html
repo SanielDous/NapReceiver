@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy policy | NapReceiver</title>
+  <meta name="description" content="Privacy policy of the NapReceiver app and this website: no account, no analytics, no internet connection of the app, no cookies.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/privacy.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/privacy.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/datenschutz.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/privacy.html">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header>
+    <a class="brand" href="index.html"><img src="icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Site">
+      <ul>
+        <li><a href="index.html">App</a></li>
+        <li><a href="build-your-own-baby-monitor.html">Guide</a></li>
+        <li class="lang"><a href="de/datenschutz.html" hreflang="de" lang="de">Deutsch</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>Privacy policy</h1>
+    <p class="status">As of 12 December 2026</p>
+    <p class="lead">In short: NapReceiver keeps what you enter on your phone. The app has no
+      account, no analytics, no advertising and no server of its own, and it makes no connection
+      to the internet. This website sets no cookies and runs no scripts.</p>
+    <p class="jump"><a href="#who">Who is responsible</a>&nbsp;· <a href="#app">The app</a>&nbsp;·
+      <a href="#permissions">Permissions</a>&nbsp;· <a href="#play">Google Play</a>&nbsp;·
+      <a href="#site">This website</a>&nbsp;· <a href="#rights">Your rights</a></p>
+
+    <h2 id="who">Who is responsible</h2>
+    <p>NapReceiver is an open-source project, developed by the GitHub user SanielDous. For
+      questions about privacy, open an issue in the
+      <a href="https://github.com/SanielDous/NapReceiver/issues">project on GitHub</a>. Issues there
+      are public, so do not post camera addresses, user names, passwords or other personal data in
+      them.</p>
+
+    <h2 id="app">The app</h2>
+    <h3 id="stored">What stays on your phone</h3>
+    <ul>
+      <li><strong>Your camera:</strong> its name, its stream addresses, the user name and the
+        password you enter. User name and password are stored encrypted, with a key that stays in
+        the Android Keystore of the phone.</li>
+      <li><strong>The settings of the app.</strong></li>
+      <li><strong>Small files for resuming monitoring:</strong> while monitoring runs, the app
+        writes the time since the phone started, the camera in use and the number of starts of
+        the phone into a small file, so that it can resume after Android ended it. After a
+        crash it writes one line with the kind of error and the place in the app's code, never
+        the error message. These files hold no addresses and no credentials.</li>
+      <li><strong>The diagnostic log:</strong> a list of recent events, kept only in the memory
+        of the phone and lost when the app ends. It contains addresses in your home network and
+        the models of phone and camera. The app removes user names and passwords from it wherever
+        it recognises them; that is not a guarantee, so read the log before you pass it on. It
+        leaves the phone only when you share it from the settings or copy it from the debug
+        screen.</li>
+      <li><strong>Picture and sound</strong> of the camera are played, never recorded and never
+        stored.</li>
+    </ul>
+    <p>Android backup is switched off for the app, so none of this goes into a backup of the
+      phone. Uninstalling the app removes all of it.</p>
+
+    <h3 id="connections">What the app connects to</h3>
+    <ul>
+      <li><strong>The camera address you enter or pick,</strong> for the stream. The app does not
+        check that this address is in your home network: if you enter an address on the
+        internet, it connects there.</li>
+      <li><strong>Your own network, when you tap the camera search.</strong> The search runs over
+        Wi-Fi or a network cable, never over mobile data, for at most ten seconds. It asks the
+        devices in your network whether they are a camera and sends no user name or
+        password.</li>
+      <li><strong>The camera you picked, when you ask it for its streams</strong> or when it stops
+        answering at its address and the app looks for it again in your own network. The
+        sign-in goes only to that camera, and the password is sent as a digest, not as plain
+        text.</li>
+    </ul>
+    <p>Apart from that the app connects to nothing: no server of the developers, no analytics, no
+      crash reporting, no advertising.</p>
+
+    <h3 id="file">The settings file</h3>
+    <p>In the settings you can save the settings to a text file and read them in again, for
+      example on a new phone. You choose where the file is saved. It contains the settings of the
+      app and, for each camera, its name, its stream addresses without user name and password,
+      the gain and noise gate, the user name, an identifier the camera reported for finding it
+      again, and which camera is in use. <strong>It contains no passwords.</strong> A camera whose
+      address may hold a password elsewhere, for example in its path, is left out of the file,
+      and the app tells you so. Keep the file private: it holds addresses and user names.</p>
+
+    <h3 id="permissions">The Android permissions and why</h3>
+    <table>
+      <caption>Every permission the app asks Android for</caption>
+      <thead>
+        <tr><th scope="col">Permission</th><th scope="col">What for</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Full network access (<code>INTERNET</code>)</td><td class="wrap">Any network connection at all, also to a camera in your home. Android has no permission for “local network only”.</td></tr>
+        <tr><td>Devices in the local network (<code>ACCESS_LOCAL_NETWORK</code>)</td><td class="wrap">Reaching the camera in your home network. Android 17 and newer ask you for it.</td></tr>
+        <tr><td>Network state (<code>ACCESS_NETWORK_STATE</code>)</td><td class="wrap">Noticing when the Wi-Fi drops or comes back, and finding the Wi-Fi network for the camera search.</td></tr>
+        <tr><td>Wi-Fi state and multicast (<code>ACCESS_WIFI_STATE</code>, <code>CHANGE_WIFI_MULTICAST_STATE</code>)</td><td class="wrap">The camera search: it asks all devices in the network at once and listens for their answers.</td></tr>
+        <tr><td>Foreground service (<code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_MEDIA_PLAYBACK</code>)</td><td class="wrap">Keeping the sound running while the app is closed or the screen is locked.</td></tr>
+        <tr><td>Notifications (<code>POST_NOTIFICATIONS</code>)</td><td class="wrap">The notification while monitoring runs, the alarm and the warnings.</td></tr>
+        <tr><td>Keep awake (<code>WAKE_LOCK</code>)</td><td class="wrap">Keeping the phone awake enough while monitoring, so that reconnects and the alarm come on time.</td></tr>
+        <tr><td>Vibration (<code>VIBRATE</code>)</td><td class="wrap">Vibration with the alarm and on a noise from the camera.</td></tr>
+        <tr><td>Full-screen alarm (<code>USE_FULL_SCREEN_INTENT</code>)</td><td class="wrap">Showing the alarm on the whole screen, like an alarm clock.</td></tr>
+        <tr><td>Start after boot (<code>RECEIVE_BOOT_COMPLETED</code>)</td><td class="wrap">The reminder after a restart of the phone. It shows a notification and starts nothing.</td></tr>
+      </tbody>
+    </table>
+    <p>The app asks for no access to your location, contacts, photos, microphone or camera of the
+      phone.</p>
+
+    <h2 id="play">The app from Google Play (planned)</h2>
+    <p>The app is not available yet. It is planned for Google Play, with 7 days to try it and then
+      a one-time purchase in the app. None of this is built yet; this section says what is
+      planned and will be updated before the app appears there.</p>
+    <ul>
+      <li>Google Play handles the download and the purchase. For that, the
+        <a href="https://policies.google.com/privacy">privacy policy of Google</a> applies.</li>
+      <li>So that the trial does not start again after a reinstall, the app is to store the date
+        the trial began with Google Play services on the phone (Block Store): only that date,
+        without any identifier of you or your phone, and without Block Store's backup to the
+        cloud.</li>
+    </ul>
+
+    <h2 id="site">This website</h2>
+    <ul>
+      <li>This website is hosted on GitHub Pages, a service of GitHub. When you open a page,
+        GitHub processes access data such as your IP address, to deliver the page and for
+        security; see the
+        <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub
+        privacy statement</a>.</li>
+      <li>The site sets no cookies, runs no scripts, contains no analytics and loads no fonts or
+        other files from elsewhere.</li>
+      <li>Links to other sites, such as GitHub, are only followed when you click them.</li>
+    </ul>
+
+    <h2 id="rights">Your rights</h2>
+    <p>Neither the app nor this website sends data about you to the developer, so there is nothing
+      the developer could show you or delete. Data that GitHub or Google process is covered by
+      their privacy statements, where you can also exercise your rights. You can complain to a
+      data protection supervisory authority.</p>
+
+    <h2 id="changes">Changes</h2>
+    <p>When the app or this website changes how it handles data, this policy changes with it. The
+      date at the top shows which version you are reading.</p>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="privacy.html" aria-current="page">Privacy</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Source code</a></li>
+      <li><a href="de/datenschutz.html" hreflang="de" lang="de">Deutsch</a></li>
+    </ul>
+  </footer>
+</body>
+</html>

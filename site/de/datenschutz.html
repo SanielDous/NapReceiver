@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Datenschutzerklärung | NapReceiver</title>
+  <meta name="description" content="Datenschutzerklärung der App NapReceiver und dieser Website: kein Konto, keine Nutzungsanalyse, keine Internetverbindung der App, keine Cookies.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/de/datenschutz.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/privacy.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/datenschutz.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/privacy.html">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Zum Inhalt springen</a>
+  <header>
+    <a class="brand" href="index.html"><img src="../icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Website">
+      <ul>
+        <li><a href="index.html">App</a></li>
+        <li><a href="babyphone-selbst-zusammenstellen.html">Anleitung</a></li>
+        <li class="lang"><a href="../privacy.html" hreflang="en" lang="en">English</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>Datenschutzerklärung</h1>
+    <p class="status">Stand: 12. Dezember 2026</p>
+    <p class="lead">Kurz gesagt: Was du in NapReceiver einträgst, bleibt auf deinem Handy. Die App
+      hat kein Konto, keine Nutzungsanalyse, keine Werbung und keinen eigenen Server, und sie
+      stellt keine Verbindung ins Internet her. Diese Website setzt keine Cookies und führt keine
+      Skripte aus.</p>
+    <p class="jump"><a href="#verantwortlich">Verantwortlich</a>&nbsp;· <a href="#app">Die App</a>&nbsp;·
+      <a href="#berechtigungen">Berechtigungen</a>&nbsp;· <a href="#play">Google Play</a>&nbsp;·
+      <a href="#website">Diese Website</a>&nbsp;· <a href="#rechte">Deine Rechte</a></p>
+
+    <h2 id="verantwortlich">Wer verantwortlich ist</h2>
+    <p>NapReceiver ist ein Open-Source-Projekt, entwickelt vom GitHub-Nutzer SanielDous. Fragen
+      zum Datenschutz stellst du über ein Issue im
+      <a href="https://github.com/SanielDous/NapReceiver/issues" hreflang="en">Projekt auf GitHub</a>.
+      Issues sind dort öffentlich; schreib deshalb keine Adressen von Kameras, Benutzernamen,
+      Passwörter oder andere persönliche Daten hinein.</p>
+
+    <h2 id="app">Die App</h2>
+    <h3 id="gespeichert">Was auf deinem Handy bleibt</h3>
+    <ul>
+      <li><strong>Deine Kamera:</strong> ihr Name, ihre Stream-Adressen, der Benutzername und das
+        Passwort, die du einträgst. Benutzername und Passwort werden verschlüsselt gespeichert,
+        mit einem Schlüssel, der im Android-Keystore des Handys bleibt.</li>
+      <li><strong>Die Einstellungen der App.</strong></li>
+      <li><strong>Kleine Dateien für die Wiederaufnahme der Überwachung:</strong> Während die
+        Überwachung läuft, schreibt die App die Zeit seit dem Start des Handys, die benutzte
+        Kamera und die Zahl der Starts des Handys in eine kleine Datei, damit sie weitermachen
+        kann, nachdem Android sie beendet hat. Nach einem Absturz schreibt sie eine Zeile mit der
+        Art des Fehlers und der Stelle im Code der App, nie den Text der Fehlermeldung. Diese
+        Dateien enthalten keine Adressen und keine Zugangsdaten.</li>
+      <li><strong>Das Diagnose-Log:</strong> eine Liste der letzten Ereignisse, nur im
+        Arbeitsspeicher des Handys, und weg, wenn die App endet. Es enthält Adressen in deinem
+        Heimnetz und die Modelle von Handy und Kamera. Benutzernamen und Passwörter entfernt die
+        App daraus überall, wo sie sie erkennt; eine Garantie ist das nicht, lies das Log deshalb,
+        bevor du es weitergibst. Es verlässt das Handy nur, wenn du es in den Einstellungen teilst
+        oder auf dem Debug-Bildschirm kopierst.</li>
+      <li><strong>Bild und Ton</strong> der Kamera werden abgespielt, nie aufgenommen und nie
+        gespeichert.</li>
+    </ul>
+    <p>Die Android-Sicherung ist für die App abgeschaltet; nichts davon landet in einer Sicherung
+      des Handys. Wenn du die App deinstallierst, ist alles weg.</p>
+
+    <h3 id="verbindungen">Womit sich die App verbindet</h3>
+    <ul>
+      <li><strong>Mit der Adresse der Kamera, die du einträgst oder auswählst,</strong> für den
+        Stream. Die App prüft nicht, ob diese Adresse in deinem Heimnetz liegt: Trägst du eine
+        Adresse im Internet ein, verbindet sie sich dorthin.</li>
+      <li><strong>Mit deinem eigenen Netz, wenn du auf die Kamerasuche tippst.</strong> Die Suche
+        läuft über WLAN oder ein Netzwerkkabel, nie über mobile Daten, und höchstens zehn
+        Sekunden. Sie fragt die Geräte in deinem Netz, ob sie eine Kamera sind, und sendet dabei
+        keinen Benutzernamen und kein Passwort.</li>
+      <li><strong>Mit der gewählten Kamera, wenn du sie nach ihren Streams fragst</strong> oder wenn
+        sie unter ihrer Adresse nicht mehr antwortet und die App sie in deinem eigenen Netz neu
+        sucht. Die Anmeldung geht nur an diese Kamera, und das Passwort wird als Digest gesendet,
+        nicht im Klartext.</li>
+    </ul>
+    <p>Sonst verbindet sich die App mit nichts: kein Server der Entwickler, keine Nutzungsanalyse,
+      keine Absturzberichte, keine Werbung.</p>
+
+    <h3 id="datei">Die Einstellungsdatei</h3>
+    <p>In den Einstellungen kannst du die Einstellungen als Textdatei sichern und wieder einlesen,
+      etwa auf einem neuen Handy. Wo die Datei gespeichert wird, bestimmst du. Sie enthält die
+      Einstellungen der App und zu jeder Kamera ihren Namen, ihre Stream-Adressen ohne
+      Benutzername und Passwort, Verstärkung und Rauschsperre, den Benutzernamen, eine Kennung,
+      die die Kamera zum Wiederfinden gemeldet hat, und welche Kamera benutzt wird.
+      <strong>Passwörter enthält sie nicht.</strong> Eine Kamera, deren Adresse an anderer Stelle
+      ein Passwort enthalten kann, etwa im Pfad, wird nicht in die Datei geschrieben, und die App
+      sagt dir das. Behandle die Datei vertraulich: Sie enthält Adressen und Benutzernamen.</p>
+
+    <h3 id="berechtigungen">Die Android-Berechtigungen und wofür</h3>
+    <table>
+      <caption>Jede Berechtigung, nach der die App Android fragt</caption>
+      <thead>
+        <tr><th scope="col">Berechtigung</th><th scope="col">Wofür</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Voller Netzwerkzugriff (<code>INTERNET</code>)</td><td class="wrap">Jede Netzwerkverbindung überhaupt, auch zu einer Kamera bei dir zu Hause. Android kennt keine Berechtigung nur für das lokale Netz.</td></tr>
+        <tr><td>Geräte im lokalen Netz (<code>ACCESS_LOCAL_NETWORK</code>)</td><td class="wrap">Die Kamera in deinem Heimnetz erreichen. Ab Android 17 fragt Android dich danach.</td></tr>
+        <tr><td>Netzwerkstatus (<code>ACCESS_NETWORK_STATE</code>)</td><td class="wrap">Merken, wenn das WLAN wegfällt oder zurückkommt, und das WLAN für die Kamerasuche finden.</td></tr>
+        <tr><td>WLAN-Status und Multicast (<code>ACCESS_WIFI_STATE</code>, <code>CHANGE_WIFI_MULTICAST_STATE</code>)</td><td class="wrap">Die Kamerasuche: Sie fragt alle Geräte im Netz auf einmal und hört auf ihre Antworten.</td></tr>
+        <tr><td>Vordergrunddienst (<code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_MEDIA_PLAYBACK</code>)</td><td class="wrap">Der Ton läuft weiter, wenn die App geschlossen oder der Bildschirm gesperrt ist.</td></tr>
+        <tr><td>Benachrichtigungen (<code>POST_NOTIFICATIONS</code>)</td><td class="wrap">Die Benachrichtigung während der Überwachung, der Alarm und die Warnungen.</td></tr>
+        <tr><td>Wach halten (<code>WAKE_LOCK</code>)</td><td class="wrap">Das Handy während der Überwachung wach genug halten, damit Wiederverbindung und Alarm rechtzeitig kommen.</td></tr>
+        <tr><td>Vibration (<code>VIBRATE</code>)</td><td class="wrap">Vibration beim Alarm und bei einem Geräusch von der Kamera.</td></tr>
+        <tr><td>Alarm im Vollbild (<code>USE_FULL_SCREEN_INTENT</code>)</td><td class="wrap">Den Alarm wie bei einem Wecker auf dem ganzen Bildschirm zeigen.</td></tr>
+        <tr><td>Start nach dem Hochfahren (<code>RECEIVE_BOOT_COMPLETED</code>)</td><td class="wrap">Die Erinnerung nach einem Neustart des Handys. Sie zeigt eine Benachrichtigung und startet nichts.</td></tr>
+      </tbody>
+    </table>
+    <p>Die App fragt nicht nach deinem Standort, deinen Kontakten, Fotos oder nach Mikrofon und
+      Kamera des Handys.</p>
+
+    <h2 id="play">Die App aus Google Play (geplant)</h2>
+    <p>Die App ist noch nicht erhältlich. Geplant ist sie für Google Play: 7&nbsp;Tage testen,
+      danach ein einmaliger Kauf in der App. Gebaut ist davon noch nichts; dieser Abschnitt nennt,
+      was geplant ist, und wird aktualisiert, bevor die App dort erscheint.</p>
+    <ul>
+      <li>Download und Kauf wickelt Google Play ab. Dafür gilt die
+        <a href="https://policies.google.com/privacy?hl=de">Datenschutzerklärung von Google</a>.</li>
+      <li>Damit die Testzeit nach einer Neuinstallation nicht neu beginnt, soll die App das Datum
+        des Testbeginns bei den Google-Play-Diensten auf dem Handy ablegen (Block Store): nur
+        dieses Datum, ohne eine Kennung von dir oder deinem Handy, und ohne die Sicherung von
+        Block Store in der Cloud.</li>
+    </ul>
+
+    <h2 id="website">Diese Website</h2>
+    <ul>
+      <li>Diese Website liegt bei GitHub Pages, einem Dienst von GitHub. Wenn du eine Seite
+        öffnest, verarbeitet GitHub Zugriffsdaten wie deine IP-Adresse, um die Seite auszuliefern
+        und aus Sicherheitsgründen; siehe die
+        <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" hreflang="en">Datenschutzerklärung
+        von GitHub</a> (Englisch).</li>
+      <li>Die Seite setzt keine Cookies, führt keine Skripte aus, enthält keine Nutzungsanalyse und
+        lädt keine Schriften oder anderen Dateien von anderswo.</li>
+      <li>Links zu anderen Seiten, etwa zu GitHub, werden erst geladen, wenn du sie anklickst.</li>
+    </ul>
+
+    <h2 id="rechte">Deine Rechte</h2>
+    <p>Weder die App noch diese Website senden Daten über dich an den Entwickler; es gibt deshalb
+      nichts, was er dir zeigen oder löschen könnte. Für Daten, die GitHub oder Google
+      verarbeiten, gelten deren Datenschutzerklärungen; dort kannst du auch deine Rechte geltend
+      machen. Du kannst dich bei einer Aufsichtsbehörde für den Datenschutz beschweren.</p>
+
+    <h2 id="aenderungen">Änderungen</h2>
+    <p>Ändert sich, wie die App oder diese Website mit Daten umgeht, ändert sich diese Erklärung
+      mit. Das Datum oben zeigt, welche Fassung du liest.</p>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="datenschutz.html" aria-current="page">Datenschutz</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Quelltext</a></li>
+      <li><a href="../privacy.html" hreflang="en" lang="en">English</a></li>
+    </ul>
+  </footer>
+</body>
+</html>
