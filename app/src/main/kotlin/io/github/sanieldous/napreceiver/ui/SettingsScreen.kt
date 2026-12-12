@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -40,8 +41,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import io.github.sanieldous.napreceiver.R
@@ -96,7 +105,11 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleLarge)
+            Text(
+                stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
             if (monitoring) {
                 Text(
                     stringResource(R.string.settings_apply_on_next_start),
@@ -109,7 +122,7 @@ fun SettingsScreen(
                 tag = "settings_grace",
                 title = R.string.setting_grace_title,
                 description = R.string.setting_grace_text,
-                unit = R.string.unit_seconds,
+                unit = SettingUnit.SECONDS,
                 value = settings.gracePeriodSeconds,
                 default = SettingsSpec.gracePeriodSeconds.default,
                 min = SettingsSpec.gracePeriodSeconds.min,
@@ -165,7 +178,7 @@ fun SettingsScreen(
                     tag = "settings_battery_warning_percent",
                     title = R.string.setting_battery_warning_percent_title,
                     description = null,
-                    unit = R.string.unit_percent,
+                    unit = SettingUnit.PERCENT,
                     value = percent,
                     default = batterySpec.default ?: batterySpec.min,
                     min = batterySpec.min,
@@ -181,7 +194,9 @@ fun SettingsScreen(
                 Text(
                     stringResource(R.string.settings_advanced),
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
                 )
                 TextButton(onClick = { advanced = !advanced }, modifier = Modifier.testTag("settings_advanced")) {
                     Text(stringResource(if (advanced) R.string.action_hide else R.string.action_show))
@@ -193,7 +208,7 @@ fun SettingsScreen(
                     tag = "settings_detection",
                     title = R.string.setting_detection_title,
                     description = R.string.setting_detection_text,
-                    unit = R.string.unit_seconds,
+                    unit = SettingUnit.SECONDS,
                     value = settings.detectionTimeSeconds,
                     default = SettingsSpec.detectionTimeSeconds.default,
                     min = SettingsSpec.detectionTimeSeconds.min,
@@ -225,7 +240,7 @@ fun SettingsScreen(
                         tag = "settings_volume_warning_percent",
                         title = R.string.setting_volume_warning_percent_title,
                         description = null,
-                        unit = R.string.unit_percent,
+                        unit = SettingUnit.PERCENT,
                         value = percent,
                         default = volumeSpec.default ?: volumeSpec.min,
                         min = volumeSpec.min,
@@ -288,7 +303,7 @@ fun SettingsScreen(
                         tag = "settings_ramp_seconds",
                         title = R.string.setting_ramp_seconds_title,
                         description = null,
-                        unit = R.string.unit_seconds,
+                        unit = SettingUnit.SECONDS,
                         value = seconds,
                         default = rampSpec.default ?: rampSpec.min,
                         min = rampSpec.min,
@@ -301,7 +316,7 @@ fun SettingsScreen(
                     tag = "settings_repeat",
                     title = R.string.setting_repeat_title,
                     description = R.string.setting_repeat_text,
-                    unit = R.string.unit_minutes,
+                    unit = SettingUnit.MINUTES,
                     value = settings.alarmRepeatMinutes,
                     default = SettingsSpec.alarmRepeatMinutes.default,
                     min = SettingsSpec.alarmRepeatMinutes.min,
@@ -314,7 +329,7 @@ fun SettingsScreen(
                     tag = "settings_reconnect_delay",
                     title = R.string.setting_reconnect_delay_title,
                     description = R.string.setting_reconnect_delay_text,
-                    unit = R.string.unit_seconds,
+                    unit = SettingUnit.SECONDS,
                     value = settings.maxReconnectDelaySeconds,
                     default = SettingsSpec.maxReconnectDelaySeconds.default,
                     min = SettingsSpec.maxReconnectDelaySeconds.min,
@@ -342,7 +357,7 @@ fun SettingsScreen(
                         tag = "settings_silence_hint_minutes",
                         title = R.string.setting_silence_hint_minutes_title,
                         description = null,
-                        unit = R.string.unit_minutes,
+                        unit = SettingUnit.MINUTES,
                         value = minutes,
                         default = hintSpec.default ?: hintSpec.min,
                         min = hintSpec.min,
@@ -363,7 +378,11 @@ fun SettingsScreen(
 
             HorizontalDivider()
             // S7: settings and cameras as a file, without passwords.
-            Text(stringResource(R.string.settings_file_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.settings_file_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
             Text(stringResource(R.string.settings_file_hint), style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
@@ -401,13 +420,20 @@ fun SettingsScreen(
                 Text(
                     text,
                     color = if (note.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.testTag("settings_file_note"),
+                    // The file picker closes and this is the only answer; TalkBack reads it.
+                    modifier = Modifier
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("settings_file_note"),
                 )
             }
 
             HorizontalDivider()
             // O8, O13: the guided first start and the safety note stay within reach.
-            Text(stringResource(R.string.settings_setup_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.settings_setup_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
             Text(stringResource(R.string.settings_setup_text), style = MaterialTheme.typography.bodySmall)
             // One below the other: long words and large fonts must fit.
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -659,9 +685,17 @@ private fun SwitchSetting(
     warning: Int? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // O11: title and switch are one element, so that TalkBack says which switch it is.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+                .testTag(tag),
+        ) {
             Text(stringResource(title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.testTag(tag))
+            Switch(checked = checked, onCheckedChange = null)
         }
         Text(stringResource(description), style = MaterialTheme.typography.bodySmall)
         warning?.let {
@@ -675,12 +709,19 @@ private fun SwitchSetting(
     }
 }
 
+/** The unit of a number setting: short on screen, spelled out for TalkBack. */
+private enum class SettingUnit(val short: Int, val spoken: Int) {
+    SECONDS(R.string.unit_seconds, R.plurals.spoken_seconds),
+    MINUTES(R.string.unit_minutes, R.plurals.spoken_minutes),
+    PERCENT(R.string.unit_percent, R.plurals.spoken_percent),
+}
+
 @Composable
 private fun NumberSetting(
     tag: String,
     title: Int,
     description: Int?,
-    unit: Int,
+    unit: SettingUnit,
     value: Int,
     default: Int,
     min: Int,
@@ -690,31 +731,71 @@ private fun NumberSetting(
 ) {
     // The slider moves freely; the setting changes when the finger lifts.
     var position by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    val name = stringResource(title)
+    val shown = position.roundToInt()
+    val spoken = pluralStringResource(unit.spoken, shown, shown)
+    val less = stringResource(R.string.setting_less, name)
+    val more = stringResource(R.string.setting_more, name)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             Text(
-                stringResource(unit, position.roundToInt()),
+                stringResource(unit.short, shown),
                 style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.testTag(tag + "_value"),
+                modifier = Modifier
+                    .testTag(tag + "_value")
+                    // The slider says the value; read once is enough.
+                    .clearAndSetSemantics { },
             )
         }
         description?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
-        Slider(
-            value = position,
-            // Whole numbers only, so that the thumb always stands where the value is.
-            onValueChange = { position = it.roundToInt().toFloat() },
-            onValueChangeFinished = { onChange(position.roundToInt().coerceIn(min, max)) },
-            valueRange = min.toFloat()..max.toFloat(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(tag),
-        )
+        // O11: a long range is hard to hit with a finger or with TalkBack's steps; the buttons
+        // change the value by one.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // From what is shown and at once, so that two quick taps count twice.
+            fun step(by: Int) {
+                val next = (position.roundToInt() + by).coerceIn(min, max)
+                position = next.toFloat()
+                onChange(next)
+            }
+            TextButton(
+                onClick = { step(-1) },
+                enabled = shown > min,
+                modifier = Modifier
+                    .semantics { contentDescription = less }
+                    .testTag(tag + "_less"),
+            ) {
+                Text("−", style = MaterialTheme.typography.titleLarge, modifier = Modifier.clearAndSetSemantics { })
+            }
+            Slider(
+                value = position,
+                // Whole numbers only, so that the thumb always stands where the value is.
+                onValueChange = { position = it.roundToInt().toFloat() },
+                onValueChangeFinished = { onChange(position.roundToInt().coerceIn(min, max)) },
+                valueRange = min.toFloat()..max.toFloat(),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics {
+                        contentDescription = name
+                        stateDescription = spoken
+                    }
+                    .testTag(tag),
+            )
+            TextButton(
+                onClick = { step(1) },
+                enabled = shown < max,
+                modifier = Modifier
+                    .semantics { contentDescription = more }
+                    .testTag(tag + "_more"),
+            ) {
+                Text("+", style = MaterialTheme.typography.titleLarge, modifier = Modifier.clearAndSetSemantics { })
+            }
+        }
         warning?.let {
             Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         DefaultLine(
-            text = stringResource(unit, default),
+            text = stringResource(unit.short, default),
             isDefault = value == default,
             onReset = { onChange(default) },
         )

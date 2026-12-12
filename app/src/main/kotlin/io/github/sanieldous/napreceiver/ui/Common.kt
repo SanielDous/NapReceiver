@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,9 +33,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -80,10 +85,16 @@ internal fun VideoView(player: Player?, keepScreenOn: Boolean, modifier: Modifie
     val gestures = rememberTransformableState { zoomBy, pan, _ ->
         zoom = zoom.changedBy(zoomBy, pan.x, pan.y, size.width.toFloat(), size.height.toFloat())
     }
+    // In landscape a picture as wide as the screen is taller than the screen. It takes at most half
+    // the height of the window, so that state and buttons stay in view beside it.
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val maxHeight = if (windowHeight > 0) with(LocalDensity.current) { (windowHeight / 2).toDp() } else Dp.Infinity
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(16f / 9f)
+            .wrapContentWidth()
+            .heightIn(max = maxHeight)
+            .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
             .clipToBounds()
             .onSizeChanged { new ->
                 // Rotation and resizing keep the same part of the picture in view.

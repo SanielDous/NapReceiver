@@ -21,14 +21,54 @@ public enum class ConnectionFailure {
     /** Nothing answers at this address in time. */
     NO_ANSWER,
 
+    /** Nothing answered, and the phone is in no Wi-Fi and on no network cable. */
+    NO_WIFI,
+
     /** The app may not reach devices in the local network (N5a). */
     PERMISSION_MISSING,
+
+    /** The camera answers and says that it has no stream at this path (RTSP 404). */
+    STREAM_NOT_FOUND,
 
     /** The camera answers, but the stream cannot be read. */
     STREAM_UNREADABLE,
 
     /** F15: monitoring is running, and a test would open a second connection to the camera. */
     MONITORING_RUNNING,
+}
+
+/**
+ * A test that got no answer while the phone was in no Wi-Fi and on no cable is named after the
+ * missing Wi-Fi. Every other result stands: the test itself always runs, because monitoring also
+ * works over networks the check does not see (hotspot, VPN).
+ */
+public fun ConnectionTestResult.seenWithoutWifi(noWifi: Boolean): ConnectionTestResult =
+    if (noWifi && this is ConnectionTestResult.Failed && reason == ConnectionFailure.NO_ANSWER) {
+        copy(reason = ConnectionFailure.NO_WIFI)
+    } else {
+        this
+    }
+
+/**
+ * The answers of a camera that the connection test can name. Media3's RTSP client reports a
+ * refused request as the method and the status of the answer, for example "DESCRIBE 404".
+ */
+public object RtspAnswers {
+
+    private val refused = Regex("\\b(?:OPTIONS|DESCRIBE|SETUP|PLAY|PAUSE|GET_PARAMETER|SET_PARAMETER|TEARDOWN) (\\d{3})\\b")
+
+    /** The status of a refused request named in [message], or null if it names none. */
+    public fun statusIn(message: String): Int? = refused.find(message)?.groupValues?.get(1)?.toIntOrNull()
+
+    /** What a refused request with [status] means for the test, or null if it says nothing more. */
+    public fun failureFor(status: Int): ConnectionFailure? = when (status) {
+        STATUS_UNAUTHORIZED -> ConnectionFailure.AUTHENTICATION_FAILED
+        STATUS_NOT_FOUND -> ConnectionFailure.STREAM_NOT_FOUND
+        else -> null
+    }
+
+    private const val STATUS_UNAUTHORIZED = 401
+    private const val STATUS_NOT_FOUND = 404
 }
 
 /** F3: what "Test connection" found out. */

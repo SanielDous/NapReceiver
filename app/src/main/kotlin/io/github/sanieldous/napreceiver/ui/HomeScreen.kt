@@ -22,6 +22,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
@@ -99,7 +103,10 @@ fun HomeScreen(
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
-                modifier = Modifier.testTag("home_state"),
+                // O11: TalkBack says when the state changes, also when nobody looks.
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("home_state"),
             )
 
             if (ui.running && ui.callHint.isNotEmpty()) {
@@ -155,9 +162,13 @@ fun HomeScreen(
 private fun SoundLevel(levelDbfs: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.audio_level, levelDbfs), style = MaterialTheme.typography.bodyMedium)
+        val description = stringResource(R.string.sound_level_bar)
         LinearProgressIndicator(
             progress = { ((levelDbfs - QUIET_DBFS) / -QUIET_DBFS.toFloat()).coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = description }
+                .testTag("home_level_bar"),
         )
     }
 }
