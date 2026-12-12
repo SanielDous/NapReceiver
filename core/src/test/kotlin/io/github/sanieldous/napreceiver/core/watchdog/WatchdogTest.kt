@@ -5,6 +5,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEffect.ShowOutageN
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEffect.StartAlarm
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEffect.StopAlarmSound
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.AlarmAcknowledged
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.AttemptStarted
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.AudioDecoded
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.AudioFormatDetected
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.DataReceived
@@ -759,6 +760,112 @@ class WatchdogTest {
         assertEquals(WatchdogState.ALARM, g.state)
         g.dataOnly(6)
         assertEquals(OutageCause.NO_AUDIO, g.watchdog.snapshot.cause)
+    }
+
+    @Test
+    fun `review of PR 110 a network lost after an attempt that answered is said, not a silent camera`() {
+        val h = Harness()
+        h.connect(continuous = false)
+        h.silence(5)
+        // One attempt gets the camera's answer, and nothing more.
+        h.send(AttemptStarted)
+        h.dataOnly(6)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        // Then the Wi-Fi is gone. Before, the next tick put "sends no sound" back, for good.
+        h.send(NetworkLost)
+        assertEquals(OutageCause.NETWORK_LOST, h.watchdog.snapshot.cause)
+        h.silence(24)
+        assertEquals(WatchdogState.ALARM, h.state, "the alarm comes on time")
+        assertEquals(OutageCause.NETWORK_LOST, h.watchdog.snapshot.cause)
+        assertEquals(StartAlarm(OutageCause.NETWORK_LOST, h.nowMs - 35_000), h.effects.single())
+        h.silence(60)
+        assertEquals(OutageCause.NETWORK_LOST, h.watchdog.snapshot.cause)
+    }
+
+    @Test
+    fun `review of PR 110 a refused login after an answer during the alarm is said`() {
+        val h = Harness()
+        h.connect(continuous = true)
+        h.silence(5 + 30)
+        assertEquals(WatchdogState.ALARM, h.state)
+        h.send(AttemptStarted)
+        h.dataOnly(6)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        h.send(StreamRejected(RejectReason.AUTHENTICATION_FAILED))
+        h.silence(20)
+        assertEquals(OutageCause.AUTHENTICATION_FAILED, h.watchdog.snapshot.cause)
+        assertEquals(WatchdogState.ALARM, h.state)
+    }
+
+    @Test
+    fun `review of PR 110 a player error ends what the silent attempt said`() {
+        val h = Harness()
+        h.connect(continuous = false)
+        h.silence(5)
+        h.send(AttemptStarted)
+        h.dataOnly(6)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        h.send(PlayerError)
+        h.silence(10)
+        assertEquals(OutageCause.PLAYER_ERROR, h.watchdog.snapshot.cause)
+    }
+
+    @Test
+    fun `review of PR 110 an attempt that gets no answer any more says the camera does not answer`() {
+        val h = Harness()
+        h.connect(continuous = false)
+        h.silence(5)
+        h.send(AttemptStarted)
+        h.dataOnly(6)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        // The next attempt hears nothing back, without an error.
+        h.send(AttemptStarted)
+        h.silence(4)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause, "the attempt has not had its time yet")
+        h.silence(1)
+        assertEquals(OutageCause.CONNECT_TIMEOUT, h.watchdog.snapshot.cause)
+        // It answers again without sound: said again.
+        h.send(AttemptStarted)
+        h.dataOnly(6)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+    }
+
+    @Test
+    fun `review of PR 110 a silent camera that answers every new attempt at once keeps its cause`() {
+        val h = Harness()
+        h.connect(continuous = false)
+        h.silence(5)
+        h.send(AttemptStarted)
+        h.dataOnly(6)
+        val causes = mutableSetOf<OutageCause?>()
+        repeat(4) {
+            // The service cuts the attempt and opens the next one, which answers within a second.
+            h.send(AttemptStarted)
+            h.dataOnly(6)
+            causes += h.watchdog.snapshot.cause
+        }
+        assertEquals(setOf<OutageCause?>(OutageCause.NO_AUDIO), causes)
+    }
+
+    @Test
+    fun `review of PR 110 a new attempt changes neither state nor clock`() {
+        val h = Harness()
+        h.send(Start)
+        h.send(AttemptStarted)
+        h.silence(4)
+        h.send(AttemptStarted)
+        assertEquals(WatchdogState.CONNECTING, h.state)
+        h.silence(1)
+        assertEquals(WatchdogState.INTERRUPTED, h.state, "the start is not given more time")
+        val g = Harness()
+        g.connect(continuous = true)
+        g.silence(5)
+        repeat(30) {
+            g.send(AttemptStarted)
+            g.silence(1)
+        }
+        assertEquals(WatchdogState.ALARM, g.state)
+        assertEquals(StartAlarm(OutageCause.NO_DATA, g.nowMs - 35_000), g.effects.single())
     }
 
     @Test

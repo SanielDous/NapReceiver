@@ -111,6 +111,12 @@ public sealed interface WatchdogEvent {
     /** Foreground/background switch begins; the connection is rebuilt on purpose (F14). */
     public data object ModeSwitchStarted : WatchdogEvent
 
+    /**
+     * A new attempt to connect begins, a fresh session of the player. What an earlier attempt
+     * received says nothing about this one (D4). Changes no state and no clock.
+     */
+    public data object AttemptStarted : WatchdogEvent
+
     /** The user acknowledged the alarm (F25, F26). */
     public data object AlarmAcknowledged : WatchdogEvent
 }

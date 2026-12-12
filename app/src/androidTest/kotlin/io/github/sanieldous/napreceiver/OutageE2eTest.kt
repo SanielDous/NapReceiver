@@ -400,6 +400,36 @@ class OutageE2eTest {
     }
 
     /**
+     * Review of PR 110, item 8: after a connection the camera's connection still trickles (RTCP),
+     * but neither picture nor sound comes. Each attempt waits at most the bound for one attempt,
+     * the next follows, and the alarm comes on time.
+     */
+    @Test
+    fun aTricklingConnectionWithoutSoundIsBoundedAndAlarmsOnTime() {
+        SettingsStore(context).save(SHORT.copy(gracePeriodSeconds = TRICKLE_GRACE_S))
+        useRelay(TcpRelay(cameraHost(), cameraPort(), filtering = true))
+        startConnected()
+        DiagnosticLog.clear()
+        val cutAt = SystemClock.elapsedRealtime()
+        relay().rtcpOnly = true
+        waitUntil("the outage is seen", DETECTION_MS + TICKS_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+        // The session of the connection and the next attempt each wait at most 15 s.
+        waitUntil("a second attempt follows", DETECTION_MS + 2 * LONGEST_ATTEMPT_MS + RECONNECT_DELAYS_MS + TICKS_MS) {
+            "reconnect attempt 2 " in DiagnosticLog.text()
+        }
+        assertFalse("no alarm yet", MonitorMode.alarm)
+        waitUntil("the alarm", TRICKLE_GRACE_S * 1_000L + DETECTION_MS + TICKS_MS - (SystemClock.elapsedRealtime() - cutAt)) {
+            MonitorMode.state == WatchdogState.ALARM
+        }
+        assertTrue(
+            "the alarm waited for the grace period",
+            SystemClock.elapsedRealtime() - cutAt >= TRICKLE_GRACE_S * 1_000L - CLOCK_TOLERANCE_MS,
+        )
+        relay().rtcpOnly = false
+        waitUntil("back with the sound", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+    }
+
+    /**
      * Decision of 12.12.2026, issue #93: a change of mode is complete only with sound of the new
      * stream, and while it runs the state says where it goes; card, notification and home screen
      * the same. To the background: AAC, back to the foreground: G.711.
@@ -459,11 +489,12 @@ class OutageE2eTest {
     }
 
     /**
-     * Review item 3: a camera that needs twelve seconds from the start to its first sound, longer
+     * Review item 3: a camera that needs twelve seconds from every PLAY to its first sound, longer
      * than Media3 waits for a packet by default, still connects within the grace period, with its
      * first attempt. The app goes to the background right after the start: the change of mode,
      * due before the first sound, waits for the connection instead of ending the attempt, and
-     * follows once the camera is heard.
+     * follows once the camera is heard. The change and a return after an outage are just as slow
+     * and are not cut either (review of PR 110, item 2).
      */
     @Test
     fun aSlowFirstSoundStillConnectsAlsoWhenTheAppGoesToTheBackground() {
@@ -477,9 +508,6 @@ class OutageE2eTest {
             // The first attempt goes to the main stream; then the screen is locked.
             waitUntil("the first attempt runs", UI_MS) { "connecting to main stream" in DiagnosticLog.text() }
             instrumentation.runOnMainSync { MonitorMode.set(false) }
-            // The first connection keeps its delay; any later one would have its sound at once.
-            waitUntil("the camera answers the first attempt", UI_MS) { relay().answers.get() > 0 }
-            relay().mediaDelayMs = 0
             waitUntil("state is CONNECTED", DEFAULT_GRACE_MS) { MonitorMode.state == WatchdogState.CONNECTED }
             val log = DiagnosticLog.text()
             assertFalse("the first attempt was not cut: $log", "reconnect attempt" in log)
@@ -487,11 +515,26 @@ class OutageE2eTest {
             assertTrue("no failed start: ${MonitorMode.notice}", MonitorMode.notice.isEmpty())
             assertTrue("the first connection is the main stream: $log", "audio/g711" in log)
 
-            // The change it waited for follows; the background stream has its sound at once.
+            // The change it waited for follows, as slow as the start: an outage, but no cut attempt
+            // and no alarm. The log is not cleared: the change may already have begun.
             waitUntil("the change of mode follows", UI_MS) { "mode change, reconnecting to background stream" in DiagnosticLog.text() }
-            waitUntil("the background stream connects", RECONNECT_MS) {
+            waitUntil("the background stream connects", DEFAULT_GRACE_MS) {
                 MonitorMode.state == WatchdogState.CONNECTED && "audio/mp4a-latm" in DiagnosticLog.text()
             }
+            val switchLog = DiagnosticLog.text()
+            assertFalse("the change was not cut: $switchLog", "reconnect attempt" in switchLog)
+            assertFalse("no alarm: $switchLog", "-> ALARM" in switchLog)
+            assertTrue("the change says how long it took: $switchLog", "mode change to the background stream:" in switchLog)
+
+            // A return after an outage is just as slow.
+            DiagnosticLog.clear()
+            relay().cut()
+            waitUntil("the outage is seen", DETECTION_MS + TICKS_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+            relay().pass()
+            waitUntil("the camera is back", DEFAULT_GRACE_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            val returnLog = DiagnosticLog.text()
+            assertFalse("the return was not cut: $returnLog", "reconnect attempt 2 " in returnLog)
+            assertFalse("no alarm: $returnLog", "-> ALARM" in returnLog)
         } finally {
             instrumentation.runOnMainSync { MonitorMode.set(true) }
         }
@@ -571,8 +614,11 @@ class OutageE2eTest {
         const val RECONNECT_MS = 60_000L
         const val SLOW_MARGIN_MS = 15_000L
 
-        /** A few ticks of the watchdog, once a second, and the time to publish the state. */
-        const val TICKS_MS = 3_000L
+        /**
+         * A few ticks of the watchdog, once a second, and the time to publish the state, with room
+         * for a slow runner. An upper bound of a wait, not a sleep.
+         */
+        const val TICKS_MS = 8_000L
 
         /** The service changes to the background stream this long after the app went there. */
         const val BACKGROUND_DELAY_MS = 10_000L
@@ -583,6 +629,13 @@ class OutageE2eTest {
          */
         const val SLOW_FIRST_SOUND_MS = 12_000L
         const val DEFAULT_GRACE_MS = 30_000L
+
+        /** A grace period long enough for the bound of one attempt (15 s) to matter. */
+        const val TRICKLE_GRACE_S = 45
+        const val LONGEST_ATTEMPT_MS = 15_000L
+
+        /** The waits between the first attempts after an outage: 1 and 2 s. */
+        const val RECONNECT_DELAYS_MS = 3_000L
         const val CLOCK_TOLERANCE_MS = 100L
 
         /** What the service and the card need to follow a change; generous for slow runners. */

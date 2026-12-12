@@ -60,6 +60,17 @@ class TcpRelay(
             field = value
         }
 
+    /**
+     * Drops the RTP packets (picture and sound, the even interleaved channels) and passes RTCP on:
+     * a camera whose connection still trickles, but that sends no sound. Needs [filtering].
+     */
+    @Volatile
+    var rtcpOnly: Boolean = false
+        set(value) {
+            check(filtering) { "a relay without filtering cannot drop RTP" }
+            field = value
+        }
+
     private val filtering = filtering || !media || mediaDelayMs > 0
 
     private enum class Mode { PASS, CUT, HANG }
@@ -177,7 +188,8 @@ class TcpRelay(
                     val channel = input.readUnsignedByte()
                     val length = input.readUnsignedShort()
                     val packet = ByteArray(length).also(input::readFully)
-                    if (!media || System.currentTimeMillis() - openedAt < delayMs) {
+                    val rtp = channel % 2 == 0
+                    if (!media || (rtp && rtcpOnly) || System.currentTimeMillis() - openedAt < delayMs) {
                         withheldFrames.incrementAndGet()
                         continue
                     }

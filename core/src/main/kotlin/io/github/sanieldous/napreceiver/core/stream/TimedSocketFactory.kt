@@ -144,8 +144,8 @@ public class SessionTraffic(private val onEnded: () -> Unit = {}) {
     /** True once the camera ended a connection of this session. */
     public val endedByCamera: Boolean get() = ended.get()
 
-    internal fun add(bytes: Int) {
-        received.addAndGet(bytes.toLong())
+    internal fun add(bytes: Long) {
+        received.addAndGet(bytes)
     }
 
     internal fun endedByCamera() {
@@ -174,10 +174,22 @@ internal class CountingSocket(private val traffic: SessionTraffic?) : Socket() {
     private inner class CountingInputStream(input: InputStream, private val session: SessionTraffic) :
         FilterInputStream(input) {
 
-        override fun read(): Int = counted { super.read().also { if (it >= 0) session.add(1) } }
+        override fun read(): Int = counted { super.read().also { if (it >= 0) session.add(1L) } }
 
         override fun read(b: ByteArray, off: Int, len: Int): Int =
-            counted { super.read(b, off, len).also { if (it > 0) session.add(it) } }
+            counted { super.read(b, off, len).also { if (it > 0) session.add(it.toLong()) } }
+
+        // Skipped bytes were received as well.
+        override fun skip(n: Long): Long {
+            val skipped = try {
+                super.skip(n)
+            } catch (e: IOException) {
+                if (!closedHere) session.endedByCamera()
+                throw e
+            }
+            if (skipped > 0) session.add(skipped)
+            return skipped
+        }
 
         private fun counted(read: () -> Int): Int {
             val result = try {

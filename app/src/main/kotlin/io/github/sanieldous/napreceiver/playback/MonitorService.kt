@@ -512,10 +512,13 @@ class MonitorService : MediaSessionService() {
     private var networkCallbackRegistered = false
 
     /**
-     * F19: the connections of the player count what the camera sends, per session. A new session
-     * gets a new count in [connect]; bytes of an earlier one never count for the current one.
+     * F16: a connect without an answer must not hold up stop() and the next attempt. F19: the
+     * connections of the player count what the camera sends, per session. Every attempt gets a
+     * socket factory of its own in [connect], before its media source is made: the source keeps
+     * that factory, so a socket the playback thread opens late for an earlier attempt still counts
+     * for that attempt, never for the current one.
      */
-    private val socketFactory = TimedSocketFactory()
+    private val rtspSources = RtspMediaSource.Factory()
     private var traffic: SessionTraffic? = null
 
     /** Counts the sessions of the player, so that what belongs to an earlier one is recognised. */
@@ -523,9 +526,6 @@ class MonitorService : MediaSessionService() {
 
     /** What the session had received at the last tick at which it was set up. */
     private var tickSessionBytes = 0L
-
-    /** When data of the current session last arrived, for [reconnectIfStuck]. */
-    private var lastSessionDataAtMs = 0L
 
     /** Decoded buffers of the current session at the last tick. */
     private var tickBuffers = 0
@@ -535,6 +535,24 @@ class MonitorService : MediaSessionService() {
      * stream (true) or the background stream (false). Null otherwise; then "connecting" is said.
      */
     private var switchingToForeground: Boolean? = null
+
+    /** When the change of mode under way began, for its log line. */
+    private var switchStartedAtMs = 0L
+
+    /**
+     * Review of PR 110, item 5: one line per change of mode with its direction and how long it
+     * took to the first decoded sound and to the connection, so that a test on the phone shows the
+     * real numbers. No addresses.
+     */
+    private fun switchEnded(foreground: Boolean, snapshot: WatchdogSnapshot) {
+        switchingToForeground = null
+        val now = clock()
+        val direction = if (foreground) "foreground" else "background"
+        val firstSound = levelMeter.firstBufferAtMs.takeIf { levelMeter.session == sessionId && it > 0 }
+        val sound = firstSound?.let { "first sound after ${it - switchStartedAtMs} ms" } ?: "no sound"
+        val end = if (snapshot.state == WatchdogState.CONNECTED) "connected" else "ended as an outage"
+        DiagnosticLog.add(LOG_TAG, "mode change to the $direction stream: $sound, $end after ${now - switchStartedAtMs} ms")
+    }
 
     /**
      * Keeps the processor awake for as long as monitoring is on. The player holds its own lock
@@ -589,10 +607,7 @@ class MonitorService : MediaSessionService() {
         val session = traffic ?: return
         if (!sessionReady) return
         val bytes = session.bytesReceived
-        if (bytes > tickSessionBytes) {
-            lastSessionDataAtMs = clock()
-            feed(WatchdogEvent.DataReceived)
-        }
+        if (bytes > tickSessionBytes) feed(WatchdogEvent.DataReceived)
         tickSessionBytes = bytes
     }
 
@@ -604,9 +619,12 @@ class MonitorService : MediaSessionService() {
     private fun sessionEnded(id: Int, what: String) {
         if (!monitoring || id != sessionId || !sessionAlive) return
         sessionAlive = false
+        val described = sessionReady
         sessionReady = false
-        DiagnosticLog.add(LOG_TAG, what)
-        feed(WatchdogEvent.PlayerError)
+        DiagnosticLog.add(LOG_TAG, what + if (described) "" else " before it described its stream")
+        // A device that takes the connection and closes it before it described a stream has not
+        // answered; the watchdog says so by itself (F16), as for an attempt that runs out.
+        if (described) feed(WatchdogEvent.PlayerError)
         scheduleReconnect()
     }
 
@@ -973,6 +991,24 @@ class MonitorService : MediaSessionService() {
         // F41: an alarm of the interruption that nobody acknowledged sounds again after another death.
         if (monitoring && after.resumeAlarm != before.resumeAlarm) marker.interruptionAlarm = after.resumeAlarm
         effects.forEach(::execute)
+        // F24: the alarm notification names the cause of now, like the app and the card. A cause
+        // that changes while the alarm sounds (another failure, a camera back without sound) is
+        // written into it as well. Not over "connection is back" (E1) or the alarm of an
+        // interruption (F41), which keep their texts.
+        if (after.state == WatchdogState.ALARM && after.cause != before.cause && before.state == WatchdogState.ALARM &&
+            after.alarmSounding && !after.resumeAlarm && backNotice == null &&
+            effects.none { it is WatchdogEffect.StartAlarm }
+        ) {
+            getSystemService(NotificationManager::class.java).notify(
+                NOTIFICATION_ALARM,
+                buildAlarmNotification(
+                    MonitorMode.alarmTitle,
+                    causeText(after.cause ?: OutageCause.CONNECT_TIMEOUT),
+                    after.outageSinceMs,
+                    update = true,
+                ),
+            )
+        }
         // E1: a new outage while the alarm still sounds after "connection is back": the notification
         // says the outage again, not that the connection is back. A change of mode (CONNECTING) is
         // no outage and leaves the notice as it is, unless it ends in one.
@@ -1111,7 +1147,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.resuming = snapshot.state == WatchdogState.INTERRUPTED && snapshot.cause == OutageCause.MONITORING_INTERRUPTED
         MonitorMode.starting = starting(snapshot)
         // Issue #93: the text of a change of mode lasts as long as the change.
-        if (snapshot.state != WatchdogState.CONNECTING) switchingToForeground = null
+        if (snapshot.state != WatchdogState.CONNECTING) switchingToForeground?.let { foreground -> switchEnded(foreground, snapshot) }
         MonitorMode.causeText = if (interruption) {
             getString(R.string.resume_alarm_cause)
         } else {
@@ -1294,19 +1330,15 @@ class MonitorService : MediaSessionService() {
 
     /**
      * An attempt that produced no audio within a few seconds counts as failed, error or not. One
-     * that is getting somewhere gets longer (review item 3): before the first connection of a run,
-     * an attempt whose session is set up, because a camera may need several seconds from PLAY to
-     * the first sound; after the stream worked, one whose session is set up and whose data keeps
-     * coming. That time is bounded by half the grace period, at least the usual few seconds.
+     * whose camera has described its stream (the session is set up, F19) gets longer, because a
+     * camera may need several seconds from PLAY to its first sound: at the start, after a change
+     * of mode and on a return alike (review item 3). See [longestAttemptMs] for the bound.
      */
     private fun reconnectIfStuck() {
         if (!monitoring || !isBroken() || reconnectPending) return
         val now = clock()
         if (now - maxOf(lastAttemptAtMs, lastAudioAtMs) < ATTEMPT_TIMEOUT_MS) return
-        val gettingSomewhere = sessionReady &&
-            (!watchdog.snapshot.connectedOnce || now - lastSessionDataAtMs <= DATA_FLOWING_MS)
-        val longestMs = maxOf(ATTEMPT_TIMEOUT_MS, settings.gracePeriodSeconds * 1_000L / 2)
-        if (gettingSomewhere && now - lastAttemptAtMs < longestMs) return
+        if (sessionReady && now - lastAttemptAtMs < longestAttemptMs(settings.gracePeriodSeconds)) return
         scheduleReconnect()
     }
 
@@ -1415,11 +1447,8 @@ class MonitorService : MediaSessionService() {
         player = ExoPlayer.Builder(this, renderersFactory)
             // Decision 5: RTP always over TCP (interleaved); UDP is not offered (E23, #67).
             .setMediaSourceFactory(
-                RtspMediaSource.Factory()
+                rtspSources
                     .setForceUseRtpTcp(true)
-                    // F16: a connect without an answer must not hold up stop() and the next attempt.
-                    // F19: and the connection counts what the camera sends.
-                    .setSocketFactory(socketFactory)
                     .setTimeoutMs(RTP_TIMEOUT_MS)
                     // Prototype: log the RTSP exchange so that SETUP requests can be inspected (P1).
                     .setDebugLoggingEnabled(true),
@@ -1863,7 +1892,6 @@ class MonitorService : MediaSessionService() {
         reconnectsTotal = 0
         alarmsTotal = 0
         lastAudioAtMs = 0
-        lastSessionDataAtMs = 0
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_START_FAILURE)
         runId++
         looking = false
@@ -2006,6 +2034,17 @@ class MonitorService : MediaSessionService() {
         val (target, audioOnly) = wantedStream()
         if (target == activeUrl && audioOnly == activeAudioOnly) return
         val first = activeUrl.isEmpty()
+        if (!first && watchdog.snapshot.state == WatchdogState.CONNECTING && switchingToForeground != null) {
+            // Review of PR 110, item 6: a change of mode while the previous one still waits for its
+            // sound replaces it at once: one gap, not two. The watchdog keeps the clock of the first
+            // change, so a quick back and forth never gets more than the detection time in all.
+            useStream(target, audioOnly)
+            switchingToForeground = foreground
+            DiagnosticLog.add(LOG_TAG, "mode change replaces the one under way, reconnecting to " + streamName())
+            publishState(watchdog.snapshot)
+            connect()
+            return
+        }
         if (!first && watchdog.snapshot.state != WatchdogState.CONNECTED) {
             // Review item 3: no connection stands, so there is nothing to switch. The attempt
             // under way goes on, also a slow first one when the screen is locked right after the
@@ -2019,6 +2058,7 @@ class MonitorService : MediaSessionService() {
         // F22c: a mode change is no outage, but it must deliver audio again in time.
         if (!first) {
             switchingToForeground = foreground
+            switchStartedAtMs = clock()
             feed(WatchdogEvent.ModeSwitchStarted)
         }
         connect()
@@ -2074,8 +2114,10 @@ class MonitorService : MediaSessionService() {
         val id = ++sessionId
         val session = SessionTraffic { handler.post { sessionEnded(id, "the camera ended the connection") } }
         traffic = session
-        socketFactory.traffic = session
+        rtspSources.setSocketFactory(TimedSocketFactory().also { it.traffic = session })
         tickSessionBytes = 0
+        // The answer of an earlier attempt says nothing about this one (D4).
+        feed(WatchdogEvent.AttemptStarted)
         player.stop()
         // Review item 8: stop() works on the playback thread, after this call returns, and the old
         // session may still decode a buffer until then. The level meter starts counting for the
@@ -2321,8 +2363,16 @@ class MonitorService : MediaSessionService() {
         private const val TICK_MS = 1_000L
         private const val ATTEMPT_TIMEOUT_MS = 5_000L
 
-        /** Data of a session within this time counts as data that keeps coming. */
-        private const val DATA_FLOWING_MS = 2_000L
+        /** The longest an attempt whose camera described its stream may wait for its sound. */
+        private const val LONGEST_ATTEMPT_MS = 15_000L
+
+        /**
+         * Review item 3: [LONGEST_ATTEMPT_MS], independent of the grace period, but no more than
+         * leaves room for two attempts within it, and never less than [ATTEMPT_TIMEOUT_MS]. With
+         * the shortest grace period (10 s) that is 5 s: no longer than any other attempt.
+         */
+        internal fun longestAttemptMs(gracePeriodSeconds: Int): Long =
+            (gracePeriodSeconds * 1_000L / 2).coerceIn(ATTEMPT_TIMEOUT_MS, LONGEST_ATTEMPT_MS)
 
         /**
          * Media3 ends a track of an RTSP session when no RTP packet of it came for this long

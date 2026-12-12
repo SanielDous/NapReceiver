@@ -10,9 +10,9 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 
 /**
  * F19, F30: the sink takes decoded audio only. Media3 hands some encoded formats past the decoder
- * straight to the audio output, when the output supports them (passthrough: AC-3, E-AC-3, DTS,
- * TrueHD and AC-4 in Media3 1.11.1; AAC, Opus and G.711 never) or when offload is switched on (it
- * is off by default). Such audio bypasses the audio processors, so the level meter would neither
+ * straight to the audio output, when the output supports them (passthrough in Media3 1.11.1:
+ * AC-3, E-AC-3 and E-AC-3 JOC, AC-4, DTS, DTS-HD, DTS:X profile 2 and TrueHD; AAC, Opus and G.711
+ * never) or when offload is switched on (it is off by default). Such audio bypasses the audio processors, so the level meter would neither
  * measure it nor count it, and the watchdog would take a camera that is heard for one without
  * sound. Refusing those formats makes the player decode them, if the phone has a decoder.
  */

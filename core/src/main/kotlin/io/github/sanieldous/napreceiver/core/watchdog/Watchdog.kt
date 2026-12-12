@@ -38,10 +38,17 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     private var dataBeforeFirstConnection = false
 
     /**
-     * When the camera first answered since the stream was last connected: the first data of the
-     * attempts after an outage, or of the new session of a change of mode. Null if it has not.
+     * When the camera first answered in the current attempt, after the stream was last connected:
+     * the first data of the attempt, or of the new session of a change of mode. Null if it has not.
+     * Forgotten with every new attempt and every failure, so that only an answer of now counts.
      */
     private var answeredAtMs: Long? = null
+
+    /** When the current attempt began ([WatchdogEvent.AttemptStarted]). */
+    private var attemptSinceMs = 0L
+
+    /** The cause "the camera sends no sound" was set by [tellSilentCamera], not by a failure. */
+    private var toldSilent = false
     private var continuousAudio = false
     private var lastDataAtMs = 0L
     private var lastAudioAtMs = 0L
@@ -72,6 +79,8 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         everConnected = false
         dataBeforeFirstConnection = false
         answeredAtMs = null
+        attemptSinceMs = nowMs
+        toldSilent = false
         continuousAudio = false
         recoverySinceMs = null
         connectingSinceMs = nowMs
@@ -164,12 +173,16 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 if (event.continuous && !continuousAudio) lastAudioAtMs = nowMs
                 continuousAudio = event.continuous
             }
-            WatchdogEvent.PlayerError -> broken(OutageCause.PLAYER_ERROR, nowMs)
-            WatchdogEvent.NetworkLost -> broken(OutageCause.NETWORK_LOST, nowMs)
-            WatchdogEvent.KeepaliveTimeout -> broken(OutageCause.KEEPALIVE_TIMEOUT, nowMs)
+            WatchdogEvent.PlayerError -> failed(OutageCause.PLAYER_ERROR, nowMs)
+            WatchdogEvent.NetworkLost -> failed(OutageCause.NETWORK_LOST, nowMs)
+            WatchdogEvent.KeepaliveTimeout -> failed(OutageCause.KEEPALIVE_TIMEOUT, nowMs)
+            WatchdogEvent.AttemptStarted -> {
+                answeredAtMs = null
+                attemptSinceMs = nowMs
+            }
             is WatchdogEvent.StreamRejected ->
                 if (everConnected) {
-                    broken(event.reason.cause, nowMs)
+                    failed(event.reason.cause, nowMs)
                 } else {
                     effects += WatchdogEffect.ReportStartFailure(event.reason.cause)
                     stop(nowMs, effects)
@@ -239,12 +252,40 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
      * Before the first connection the start already says it at once (F22a).
      */
     private fun tellSilentCamera(nowMs: Long) {
-        val answered = answeredAtMs ?: return
-        if (!everConnected || isRecovering(nowMs)) return
+        if (!everConnected) return
+        val answered = answeredAtMs
+        if (answered == null) {
+            // Review of PR 110: the camera that answered before does not answer this attempt. Said
+            // so once the attempt has had the detection time, instead of "sends no sound".
+            if (toldSilent && snapshot.cause == OutageCause.NO_AUDIO && nowMs - attemptSinceMs >= detectionMs) {
+                toldSilent = false
+                snapshot = snapshot.copy(cause = OutageCause.CONNECT_TIMEOUT)
+            }
+            return
+        }
+        if (isRecovering(nowMs)) return
         if (nowMs - answered < detectionMs || nowMs - lastAudioAtMs < detectionMs) return
         val cause = snapshot.cause
         if (cause == OutageCause.NO_AUDIO || cause == OutageCause.NO_AUDIO_TRACK) return
+        toldSilent = true
         snapshot = snapshot.copy(cause = OutageCause.NO_AUDIO)
+    }
+
+    /**
+     * A failure: the attempt is over, and with it its answer. "The camera sends no sound" said
+     * about that attempt gives way to the cause of the failure; otherwise as [broken].
+     */
+    private fun failed(cause: OutageCause, nowMs: Long) {
+        answeredAtMs = null
+        if (toldSilent) {
+            toldSilent = false
+            if (snapshot.cause == OutageCause.NO_AUDIO &&
+                (snapshot.state == WatchdogState.INTERRUPTED || snapshot.state == WatchdogState.ALARM)
+            ) {
+                snapshot = snapshot.copy(cause = cause)
+            }
+        }
+        broken(cause, nowMs)
     }
 
     private fun startAlarm(effects: MutableList<WatchdogEffect>) {
@@ -297,6 +338,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         // A fresh connection gets a full detection window for audio, whatever arrived first.
         lastAudioAtMs = nowMs
         answeredAtMs = null
+        toldSilent = false
         snapshot = snapshot.copy(
             state = WatchdogState.CONNECTED,
             cause = null,

@@ -154,6 +154,25 @@ class TimedSocketFactoryTest {
     }
 
     @Test
+    fun `skipped bytes count as received`() {
+        ServerSocket(0, 1, ipv4).use { server ->
+            val factory = TimedSocketFactory(LIMIT_MS)
+            val traffic = SessionTraffic()
+            factory.traffic = traffic
+            factory.createSocket(ipv4.hostAddress, server.localPort).use { socket ->
+                server.accept().use { camera ->
+                    camera.getOutputStream().apply { write(ByteArray(10)); flush() }
+                    val input = DataInputStream(socket.getInputStream())
+                    var skipped = 0L
+                    while (skipped < 4) skipped += input.skip(4 - skipped)
+                    input.readFully(ByteArray(6))
+                    assertEquals(10, traffic.bytesReceived)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `the camera ending the connection is told once, the app closing it is not`() {
         ServerSocket(0, 2, ipv4).use { server ->
             val factory = TimedSocketFactory(LIMIT_MS)

@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.playback
 
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
@@ -62,8 +63,17 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
      */
     fun beginSession(id: Int) {
         sessionBuffers = 0
+        firstBufferAtMs = 0
         session = id
     }
+
+    /**
+     * When the first buffer of [session] was decoded, in [SystemClock.elapsedRealtime], 0 before.
+     * For the log of a change of mode (review of PR 110, item 5).
+     */
+    @Volatile
+    var firstBufferAtMs: Long = 0
+        private set
 
     /**
      * T2: frequency whose level is measured besides the overall level, 0 for none. The end-to-end
@@ -108,7 +118,7 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
 
     override fun handleBuffer(buffer: ByteBuffer) {
         totalBuffers++
-        sessionBuffers++
+        if (sessionBuffers++ == 0) firstBufferAtMs = SystemClock.elapsedRealtime()
         if (encoding != C.ENCODING_PCM_16BIT) return
         val shorts = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
         val count = shorts.remaining()
