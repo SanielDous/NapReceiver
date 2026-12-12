@@ -371,6 +371,7 @@ Die Punkte dieses Abschnitts sind keine Rechtsberatung und sollten vor einer Ver
 - **W3 Technik:** Statische Seite aus dem Repository (Ordner `docs` oder eigener Zweig), gebaut und veröffentlicht durch die Pipeline. Englisch und Deutsch.
 - **W4 Passend zum Versprechen der App:** keine Tracker, keine Analyse, keine extern geladenen Schriften oder Skripte.
 - **W5 Zeitpunkt:** Eine einfache Fassung entsteht mit der ersten öffentlichen Version (Meilenstein 5). Vorher reicht die README.
+- **W6 Stand:** Eine erste Fassung liegt im Ordner `site/`: handgeschriebenes HTML und CSS ohne Generator und ohne Skripte, je eine Startseite und die Anleitung aus W1b auf Englisch und Deutsch, `sitemap.xml` und `robots.txt`. Die Pipeline prüft HTML und Links in jedem Pull-Request, der die Seite berührt. Das Veröffentlichen ist abgeschaltet, bis das Repository öffentlich ist; eingeschaltet wird es mit der Variable `PAGES_ENABLED` (Beschreibung in `.github/workflows/site.yml`). Noch offen: Datenschutzerklärung und gegebenenfalls Impressum (W2), Partnerlink (W1c), Bildschirmfotos.
 
 **Zu klären vor der Veröffentlichung**
 

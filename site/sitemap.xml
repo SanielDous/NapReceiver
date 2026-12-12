@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://sanieldous.github.io/NapReceiver/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/"/>
+  </url>
+  <url>
+    <loc>https://sanieldous.github.io/NapReceiver/de/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/"/>
+  </url>
+  <url>
+    <loc>https://sanieldous.github.io/NapReceiver/build-your-own.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/selbst-zusammenstellen.html"/>
+  </url>
+  <url>
+    <loc>https://sanieldous.github.io/NapReceiver/de/selbst-zusammenstellen.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/selbst-zusammenstellen.html"/>
+  </url>
+</urlset>
