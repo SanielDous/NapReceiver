@@ -105,16 +105,14 @@
     <string name="camera_delete_title">Kamera löschen?</string>
     <string name="camera_delete_text">„%1$s“ und der gespeicherte Benutzername samt Passwort werden von diesem Handy entfernt.</string>
     <string name="action_settings">Einstellungen</string>
-    <string name="action_show">Anzeigen</string>
-    <string name="action_hide">Ausblenden</string>
     <string name="action_reset">Zurücksetzen</string>
     <string name="action_reset_all">Alle zurücksetzen</string>
     <string name="settings_title">Einstellungen</string>
-    <string name="settings_advanced">Erweitert</string>
+    <string name="settings_advanced">Erweiterte Einstellungen zeigen</string>
     <string name="settings_default">Standard: %1$s</string>
     <string name="settings_apply_on_next_start">Die Überwachung läuft. Änderungen gelten ab dem nächsten Start.</string>
     <string name="settings_file_title">Einstellungen als Datei sichern</string>
-    <string name="settings_file_hint">Die Datei enthält die Einstellungen und die Kameras mit Adressen und Benutzernamen, aber kein Passwort. Beim Einlesen werden die Einstellungen ersetzt. Von den Kameras der Datei wird die eingelesen, die in Benutzung war: Sie ersetzt dieselbe Kamera auf diesem Handy oder kommt hinzu und ist danach die benutzte Kamera. Ihr Passwort bleibt, wenn es dieselbe Kamera an derselben Adresse mit demselben Benutzernamen ist; sonst muss es neu eingetragen werden.</string>
+    <string name="settings_file_hint">Die Datei enthält die Einstellungen und die Kameras, aber keine Passwörter. Einlesen ersetzt die Einstellungen und holt die Kamera, die beim Sichern benutzt wurde; sie ist danach die benutzte Kamera. Ihr Passwort bleibt nur, wenn Kamera, Adresse und Benutzername gleich sind.</string>
     <string name="action_save_settings_file">In Datei sichern</string>
     <string name="action_read_settings_file">Aus Datei einlesen</string>
     <string name="settings_file_not_while_monitoring">Einlesen geht nur, solange die Überwachung aus ist.</string>
@@ -274,7 +272,7 @@
     <string name="camera_search_unnamed">Kamera ohne Namen</string>
     <string name="camera_search_no_port">Hat auf die Suche geantwortet, aber nicht auf einem üblichen Stream-Port.</string>
     <string name="camera_search_pick">Tippe eine Kamera an, um ihre Adresse zu übernehmen.</string>
-    <string name="camera_search_picked">Die Adresse der Kamera ist eingetragen. Ergänze hinter dem letzten Schrägstrich den Pfad des Streams, zum Beispiel stream1 bei Tapo-Kameras, sowie Benutzername und Passwort.</string>
+    <string name="camera_search_picked">Die Adresse der Kamera ist unten eingetragen. Trage jetzt Benutzername und Passwort der Kamera ein und tippe auf „Kamera nach ihren Streams fragen“.</string>
     <string name="camera_search_moved">Die Adresse zeigt jetzt auf die gewählte Kamera. Der Pfad des Streams ist geblieben.</string>
     <string name="camera_search_background_check">Die Adresse des Hintergrund-Streams wurde nicht geändert und zeigt woandershin. Prüfe, ob sie zu dieser Kamera gehört.</string>
     <string name="action_find_streams">Kamera nach ihren Streams fragen</string>
@@ -383,4 +381,23 @@
     </plurals>
     <string name="sound_level_bar">Tonpegel der Kamera</string>
     <string name="setup_alarm_left">Der Probealarm hat aufgehört, weil du die App verlassen hast.</string>
+    <string name="camera_streams_needs_address">Dafür braucht die App die Adresse der Kamera: Suche oben nach ihr oder trage sie unten von Hand ein.</string>
+    <string name="camera_streams_applied">Die Adressen der Streams sind unten eingetragen. Teste dort die Verbindung und speichere dann.</string>
+    <string name="camera_section_by_hand">Von Hand</string>
+    <string name="camera_by_hand_text">Was die Suche und die Frage an die Kamera finden, steht hier. Du kannst alles auch selbst eintragen oder ändern.</string>
+    <string name="action_show_password">Passwort anzeigen</string>
+    <string name="action_hide_password">Passwort verbergen</string>
+    <string name="camera_discard_title">Änderungen verwerfen?</string>
+    <string name="camera_discard_text">Was du hier geändert hast, ist noch nicht gespeichert.</string>
+    <string name="action_discard">Verwerfen</string>
+    <string name="action_keep_editing">Weiter bearbeiten</string>
+    <string name="settings_advanced_text">Sie erscheinen unten in ihren Gruppen.</string>
+    <string name="settings_group_alarm">Alarm</string>
+    <string name="settings_group_sound">Ton und Anrufe</string>
+    <string name="settings_group_warnings">Warnungen vor dem Start</string>
+    <string name="settings_group_display">Anzeige</string>
+    <string name="settings_group_diagnostics">Diagnose</string>
+    <string name="setup_test_no_camera">Es ist noch keine Kamera eingerichtet, es gibt also nichts zu testen. Richte eine ein oder überspringe diesen Schritt.</string>
+    <string name="setup_media_card">Während der Überwachung zeigt die Medienkarte auf dem Sperrbildschirm den Zustand, und Stummschalten oder Beenden braucht dort zwei Tipps, damit ein einzelner Tipp im Dunkeln nichts verändert.</string>
+    <string name="camera_discard_text_monitoring">Was du hier geändert hast, ist nicht gespeichert, und solange die Überwachung läuft, lässt es sich nicht speichern. Um es zu speichern, beende zuerst die Überwachung, etwa in der Benachrichtigung.</string>
 </resources>

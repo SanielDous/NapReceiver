@@ -248,7 +248,7 @@ class HearingAndChecksUiTest {
         compose.setContent {
             SetupScreen(
                 step = SetupStep.NOTIFICATIONS,
-                situation = SetupSituation(localNetworkPermission = false, hasCamera = false),
+                situation = SetupSituation(localNetworkPermission = false),
                 camera = null,
                 settings = AppSettings(),
                 monitoring = false,
@@ -263,8 +263,9 @@ class HearingAndChecksUiTest {
         compose.onNodeWithTag("setup_full_screen").performScrollTo()
             .assertTextEquals(context.getString(R.string.start_problem_full_screen_title))
         compose.onNodeWithText(context.getString(R.string.start_problem_full_screen_text)).assertExists()
-        // Not done while the alarm screen may not open.
-        compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_skip))
+        // Not done while the alarm screen may not open: the way on is a quiet "Skip".
+        compose.onNodeWithTag("setup_skip").assertTextEquals(context.getString(R.string.action_skip))
+        assertTrue(compose.onAllNodesWithTag("setup_next").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("setup_full_screen_open").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf(StartProblem.FULL_SCREEN_DENIED), asked) }
 
@@ -274,6 +275,7 @@ class HearingAndChecksUiTest {
             compose.onAllNodesWithTag("setup_full_screen").fetchSemanticsNodes().isEmpty()
         }
         compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_continue))
+        assertTrue(compose.onAllNodesWithTag("setup_skip").fetchSemanticsNodes().isEmpty())
 
         // Without notifications only the notifications are asked for.
         compose.runOnIdle { state = READY.copy(notificationsAllowed = false, fullScreenAllowed = false) }

@@ -97,10 +97,7 @@ fun AppScreen(
     var setupStepName by rememberSaveable { mutableStateOf(FirstStart.first.name) }
     var setupFromSettings by rememberSaveable { mutableStateOf(false) }
     var cameraReturn by rememberSaveable { mutableStateOf(Screen.HOME) }
-    val setupSituation = SetupSituation(
-        localNetworkPermission = Build.VERSION.SDK_INT >= ANDROID_17,
-        hasCamera = stored.camera != null,
-    )
+    val setupSituation = SetupSituation(localNetworkPermission = Build.VERSION.SDK_INT >= ANDROID_17)
     val setupStep = FirstStart.resume(SetupStep.valueOf(setupStepName), setupSituation)
 
     fun startProblems(): List<StartProblem> = StartChecks.problems(deviceState(), settings ?: AppSettings())
@@ -249,7 +246,10 @@ fun AppScreen(
     // there Android's back leaves the app.
     val setupBack: (() -> Unit)? = FirstStart.previous(setupStep, setupSituation)?.let { previous -> { setupStepName = previous.name } }
         ?: if (setupFromSettings) ({ screen = Screen.SETTINGS }) else null
-    BackHandler(enabled = screen != Screen.HOME && (screen != Screen.SETUP || setupBack != null)) {
+    // The camera screen takes Android's back itself once it is shown, so that it can ask before
+    // edits are lost (issue #93); which of two handlers runs must not depend on their order.
+    val cameraShown = screen == Screen.CAMERA && stored.loaded
+    BackHandler(enabled = screen != Screen.HOME && !cameraShown && (screen != Screen.SETUP || setupBack != null)) {
         when (screen) {
             Screen.SETUP -> setupBack?.invoke()
             Screen.CAMERA -> screen = cameraReturn
@@ -434,6 +434,8 @@ fun AppScreen(
                         },
                         onDelete = ::delete,
                         onBack = { screen = cameraReturn },
+                        alarmSounding = ui.alarmSounding,
+                        onAcknowledge = { context.startService(MonitorService.acknowledgeIntent(context)) },
                     )
                 }
             }
