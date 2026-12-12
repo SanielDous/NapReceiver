@@ -1,12 +1,15 @@
 name: Release
 
-# Spec 12.7 (R1, R3, R4), set-up and operation in docs/releasing.md.
+# Spec 12.3 and 12.7 (R1, R3, R4), set-up and operation in docs/releasing.md.
 #
 # On every push to main semantic-release reads the commits since the last release tag. Only if a
 # feat, fix, perf or breaking change is among them is the app built: the signed foss APK with the
-# new version goes into a GitHub release. Pushes without such a commit cost about half a minute
-# and build nothing. The build of the merged state and the Gradle cache stay with ci.yml; this
-# workflow only reads the cache.
+# new version is built and checked as a gate, and only if that passes are the tag and the GitHub
+# release created. The GitHub release holds the tag, the source and the release notes, never an
+# app file (decision of 12 Dec 2026, spec 12.3): the finished app is distributed through Google
+# Play only. The APK is not uploaded anywhere and is gone with the runner. Pushes without such a
+# commit cost about half a minute and build nothing. The build of the merged state and the Gradle
+# cache stay with ci.yml; this workflow only reads the cache.
 #
 # Nothing is released and no tag is created unless all of these hold; otherwise the job ends green
 # with a notice:
@@ -16,6 +19,9 @@ name: Release
 #
 # Pull requests that change the release set-up, and manual runs, make a dry run: next version and
 # release notes, a release build with that version, and checks of the APK. Nothing is published.
+# A manual run on main signs the APK and keeps it only if the input keep_signed_apk is switched on:
+# then it is a run artifact for one day, so that the owner can install it on a phone. Artifacts of
+# a public repository can be downloaded by anybody logged in to GitHub, so this is off by default.
 #
 # The four signing secrets are secrets of the GitHub environment "release", whose deployment-branch
 # policy admits only main, without manual approval. The release job always runs in it; the dry run
@@ -35,6 +41,13 @@ on:
       - .releaserc.json
       - app/build.gradle.kts
   workflow_dispatch:
+    inputs:
+      keep_signed_apk:
+        description: >-
+          Keep the signed APK as a run artifact for 1 day (only on main; anybody logged in to
+          GitHub can download it during that day)
+        type: boolean
+        default: false
 
 # Never two release runs at the same time, and never cancel one half way.
 concurrency:
@@ -148,13 +161,17 @@ jobs:
           VERSION: ${{ steps.next.outputs.version }}
           MODE: ${{ steps.key.outputs.file && 'signed' || 'unsigned' }}
         run: bash .github/release/verify-apk.sh "$VERSION" "$MODE"
-      - name: Upload the signed test APK
-        if: steps.key.outputs.file != ''
+      # Only on request: GitHub releases carry no app file (spec 12.3), and a run artifact of a
+      # public repository is open to anybody logged in to GitHub. The owner's way to try a signed
+      # build on a phone until the Play workflows exist.
+      - name: Keep the signed test APK for one day
+        if: steps.key.outputs.file != '' && inputs.keep_signed_apk == true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: napreceiver-release-dry-run
           path: build/release/
-          retention-days: 3
+          retention-days: 1
+          if-no-files-found: error
       - name: Remove the signing key
         if: always() && steps.key.outputs.file != ''
         run: rm -f "$RUNNER_TEMP/release.jks"
@@ -245,6 +262,8 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/release.jks"
+      # The signed build is a gate: a version whose signed build or its checks fail gets no tag and
+      # no release. The APK itself is not published; it stays on the runner.
       - name: Build the signed APK
         if: steps.go.outputs.release == 'true'
         env:
@@ -259,16 +278,16 @@ jobs:
         env:
           VERSION: ${{ steps.next.outputs.version }}
         run: bash .github/release/verify-apk.sh "$VERSION" signed
-      - name: Remove the signing key
+      - name: Remove the signing key and the APK
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks"
+        run: rm -rf "$RUNNER_TEMP/release.jks" build/release app/build/outputs/apk/foss/release
 
       # PLAY STORE (issue #33, spec R4 and R6), not built yet: the App Bundle of the play variant
-      # (:app:bundlePlayRelease, signed with the upload key) belongs here, so that it is attached to
-      # the same release. Uploading it to the Play Store stays a separate, manually started workflow.
+      # comes with the Play workflows. It is not attached to the GitHub release either (spec 12.3).
 
-      # Tags the commit, pushes the tag and creates the GitHub release with notes and the APK.
-      # It stops before the tag if the version is not the one the APK was built with.
+      # Tags the commit, pushes the tag and creates the GitHub release with the release notes; no
+      # file is attached (.releaserc.json has no assets). It stops before the tag if the version is
+      # not the one the APK was built with.
       - name: Publish the release
         if: steps.go.outputs.release == 'true'
         env:
