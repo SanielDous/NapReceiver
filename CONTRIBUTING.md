@@ -19,10 +19,19 @@ Please open an issue before starting larger work.
 - **Credentials never appear in logs.**
 - **All user-visible text lives in resources**, in English and German.
 
+## Languages
+
+Code, commit messages and pull requests are in English. The
+[specification](docs/Spezifikation.md) is in German and is the authoritative description of the
+app. Issues are welcome in English or German.
+
 ## Workflow
 
 1. Create a branch and open a pull request against `main`.
-2. `./gradlew :core:test` and the CI checks must pass.
+2. Run the checks. Locally, `./gradlew :core:test` needs no Android SDK; with the SDK, run
+   `./gradlew :app:lintFossDebug` as well. On the pull request, all CI checks must pass:
+   the unit tests, the build and lint of the app, the end-to-end tests in an emulator
+   (see [e2e/README.md](e2e/README.md)) and the check of the title.
 3. Give the pull request a title in the
    [Conventional Commits](https://www.conventionalcommits.org/) format. Pull
    requests are squash-merged, so the title becomes the commit on `main`, and

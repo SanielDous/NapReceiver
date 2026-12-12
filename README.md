@@ -1,4 +1,8 @@
+<img src="docs/design/app-icon.svg" width="96" height="96" alt="NapReceiver app icon: a sleeping face with signal arcs">
+
 # NapReceiver
+
+[![CI](https://github.com/SanielDous/NapReceiver/actions/workflows/ci.yml/badge.svg)](https://github.com/SanielDous/NapReceiver/actions/workflows/ci.yml)
 
 A lean Android baby monitor for RTSP cameras on your local network.
 
@@ -7,17 +11,87 @@ A lean Android baby monitor for RTSP cameras on your local network.
 - **Connection lost:** never silent. After a grace period the phone raises an alarm.
 
 NapReceiver is a pure receiver. It does not control the camera, does not analyse
-anything and does not depend on any cloud service or account. Nothing leaves
-your local network.
+anything and does not depend on any cloud service or account. It connects only
+to the camera address you enter and, when you ask it to, searches your own
+network for cameras. The details are under
+[Permissions and network behaviour](#permissions-and-network-behaviour).
 
-> **Status: early development.** There is no release yet. The current code is a
-> prototype used to answer open technical questions.
+> **Status: in development, no release yet.** You can build the app yourself,
+> but there is no APK to download and nothing in a store.
 
-## Important safety notice
+## Status
 
-NapReceiver is **not a medical device** and does not replace supervision.
-RTSP inside a home network is transmitted unencrypted. Android may stop any app
-without warning; the app cannot report its own death.
+**Works today** in the code on `main`:
+
+- A guided first start: the safety note, the permissions with a sentence on
+  why, the camera, a connection test, battery optimisation and a test alarm. It
+  can be opened again from the settings.
+- Setting up a camera: name, stream address, user name and password, an
+  optional smaller stream for the background, and a connection test that shows
+  the tracks of the stream.
+- A search for cameras in the Wi-Fi network (ONVIF and a look at the RTSP
+  ports), and asking a camera for its stream addresses.
+- Monitoring: picture and sound while the app is open, sound only while it is
+  closed or the screen is locked, with zoom, a sound level, mute and stop, also
+  from the notification.
+- The watchdog: reconnects by itself, raises an alarm after the grace period
+  (alarm sound on the alarm channel, vibration, a full-screen alarm screen) and
+  repeats it while the camera stays away.
+- Checks before a start (access to the local network, notifications, alarm and
+  media volume, Bluetooth output, battery optimisation, battery level), a
+  battery warning while monitoring, a hint after a long silence, and a
+  vibration on a noise while you may not hear the monitor (during a call, for
+  example).
+- Settings with defaults, saving and reading them as a file (without
+  passwords), a reminder after a restart of the phone, and a diagnostic log
+  you can share.
+
+**Missing** before a first release, among others: hints for phone makers that
+stop background apps, picture-in-picture, a restart of monitoring after Android
+ended the app, a test alarm outside the guided setup, and long tests through
+whole nights. A debug screen from the prototype is still reachable in the app.
+
+**Tried on:** one Pixel 10 with Android 17 and a TP-Link Tapo C110 camera, and
+in the automated tests on an Android 16 emulator with a test camera. No other
+phones or cameras have been tried yet.
+
+## Requirements
+
+- An Android phone with Android 13 or newer. Only Android 17 has been tried on
+  a real phone so far, and the automated tests run on Android 16. The plan is to
+  test the latest three Android versions automatically
+  ([specification](docs/Spezifikation.md), section 4).
+- A camera with a local RTSP stream **that carries sound**, see
+  [Cameras](docs/cameras.md).
+- Phone and camera in the same Wi-Fi network.
+
+## Get it
+
+There is no release yet. Until then the only way is to build the app yourself
+(see [Building](#building)).
+
+Planned channels, in this order:
+
+| Channel | Variant | Status |
+|---|---|---|
+| GitHub releases | `foss` | Planned |
+| F-Droid | `foss` | Planned |
+| Google Play | `play` | Planned, after the other two |
+
+Both variants are identical in version 1 and contain free components only.
+
+## Setting up, in short
+
+1. Set the camera up with the app of its manufacturer and install all updates.
+2. Switch on the camera's local stream (RTSP) with its own user name and a
+   strong password.
+3. Give the camera a fixed address in your router.
+4. Optional: block the camera's access to the internet in your router.
+5. Add the camera in NapReceiver, start monitoring and try the alarm once by
+   pulling the camera's plug.
+
+The full guide, with the consequences of each step, is
+[Setting up a camera](docs/camera-setup.md).
 
 ## Cameras
 
@@ -26,21 +100,121 @@ NapReceiver needs a camera with a local RTSP stream that carries sound.
 - [Setting up a camera](docs/camera-setup.md): prepare any camera so that it works and stays private.
 - [Cameras](docs/cameras.md): which models were tested, which should work and which do not.
 
+## Permissions and network behaviour
+
+The permissions the app asks Android for:
+
+| Permission | What for |
+|---|---|
+| `INTERNET` | Any network connection at all, also to a camera in your home. Android has no permission for "local network only". |
+| `ACCESS_LOCAL_NETWORK` | Reaching devices in your home network. Android 17 and newer ask you for it. |
+| `ACCESS_NETWORK_STATE` | Noticing when the Wi-Fi drops or comes back, and finding the Wi-Fi network for the camera search. |
+| `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | The camera search: it asks all devices in the network at once and listens for their answers. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Keeping the sound running while the app is closed or the screen is locked. |
+| `POST_NOTIFICATIONS` | The notification while monitoring runs, the alarm and the warnings. |
+| `WAKE_LOCK` | Keeping the phone awake enough while monitoring, so that reconnects and the alarm come on time. |
+| `VIBRATE` | Vibration with the alarm and on a noise from the camera. |
+| `USE_FULL_SCREEN_INTENT` | Showing the alarm on the whole screen, like an alarm clock. |
+| `RECEIVE_BOOT_COMPLETED` | The reminder after a restart of the phone. It shows a notification and starts nothing. |
+
+What the app talks to:
+
+- **The camera address you enter or pick.** The app connects to that address
+  and nothing else for the stream. It does not check that the address is in your
+  home network: if you enter an address on the internet, it connects there. A
+  host name instead of a number is looked up by Android as usual.
+- **Your own network, when you ask.** The search runs only when you tap it, for
+  at most ten seconds, over Wi-Fi (or a network cable), never over mobile data.
+  It sends one ONVIF question to all devices (multicast) and tries the RTSP ports
+  554 and 8554 on every address of the phone's own network, in larger networks
+  only the 256 addresses around the phone. It sends no user name or password.
+- **The camera, to ask for its streams or to find it again.** When you ask a
+  camera for its stream addresses, the sign-in goes only to that camera and only
+  if its address is in your own network, and the password is sent as a digest,
+  not as plain text. If the camera stops answering at its address, the app looks
+  for it again in your own network (spec F38).
+
+What the app does not do:
+
+- It contains no analytics, crash-reporting or advertising libraries, and it
+  sends nothing to the developers or anyone else.
+- User name and password are stored encrypted (AES-GCM with a key that stays in
+  the Android Keystore). The key needs no unlock, so that monitoring can
+  reconnect while the phone is locked.
+- Android backup is switched off for the app (`allowBackup="false"`). To move to
+  another phone, save the settings to a file; it holds addresses and user names
+  but no passwords.
+- The diagnostic log is kept in memory on the phone. It leaves the phone only
+  when you share it from the settings or copy it from the debug screen. The app
+  removes credentials from it where it recognises them, but addresses in your
+  home network and the models of phone and camera stay in. Read it before you
+  pass it on.
+
+## Important safety notice
+
+NapReceiver is **not a medical device** and does not replace supervision.
+RTSP inside a home network is transmitted unencrypted. Android may stop any app
+without warning; the app cannot report its own death.
+
+### When NapReceiver stays silent
+
+There are cases in which the phone gives **no alarm**:
+
+- **The phone restarted.** Since Android 15 an app may not start playback by
+  itself after a restart. Monitoring stays off. If you switch on the reminder in
+  the settings, a notification asks you to start again, but only after the
+  phone has been unlocked once. A restart at night, for a system update for
+  example, stays silent until somebody unlocks the phone and taps.
+- **The phone's battery is empty or the phone is off.** The app warns you
+  before that while the phone is not charging (below 15 % by default), but it
+  cannot raise an alarm once the phone is off.
+- **Android ends the app.** If Android ends the app's process despite its
+  foreground service, there is no alarm and monitoring does not start again by
+  itself. Exempting the app from battery optimisation makes this less likely;
+  some phone makers end background apps anyway.
+- **The camera is in privacy mode, or its microphone is muted or broken.** The
+  connection keeps running and sounds like a quiet room. After a long silence
+  (30 minutes by default) the app shows a quiet hint, not an alarm.
+- **The camera cuts off quiet sound.** Some cameras, the Tapo C110 among them,
+  drop quiet sounds themselves before they reach the app.
+
+## Languages
+
+Code, commit messages and pull requests are in English. The
+[specification](docs/Spezifikation.md) is in German and is the authoritative
+description of the app. Issues are welcome in English or German.
+
 ## Building
 
-Requirements: JDK 17 or newer and the Android SDK (platform 37).
+Requirements:
+
+- A JDK 17 or newer. The pipeline runs Gradle on Temurin 21. The `core` module
+  compiles with a Java 17 toolchain and the build does not download one, so a
+  JDK 17 must be installed in any case.
+- The Android SDK with the platform for API 37.2 (`compileSdk` 37, minor API
+  level 2). `minSdk` is 33, `targetSdk` 37.
+
+The commands the pipeline runs:
 
 ```sh
-./gradlew :core:test              # pure Kotlin logic, no Android SDK needed
-./gradlew assembleFossDebug       # debug APK without proprietary components
+./gradlew :core:test                                     # unit tests, no Android SDK needed
+./gradlew :app:lintFossDebug                             # lint
+./gradlew :app:assembleFossDebug :app:assemblePlayDebug  # debug builds of both variants
 ```
 
-Build variants:
+The debug APK lands in `app/build/outputs/apk/foss/debug/` (and `play/debug/`).
+Debug builds have their own application id, `io.github.sanieldous.napreceiver.debug`,
+so they can be installed next to a release build.
 
-| Variant | Purpose |
+The end-to-end tests run the app in an emulator against a test camera; see
+[e2e/README.md](e2e/README.md).
+
+Build variants (identical in version 1):
+
+| Variant | Meant for |
 |---|---|
-| `foss` | GitHub releases and F-Droid. Free dependencies only. |
-| `play` | Google Play. Identical to `foss` in version 1. |
+| `foss` | GitHub releases and F-Droid (both planned). Free dependencies only. |
+| `play` | Google Play (planned). Room for Google's billing library later. |
 
 ## Project layout
 
@@ -48,8 +222,13 @@ Build variants:
 |---|---|
 | `core/` | Android-free logic: watchdog state machine, reconnect policy, settings defaults, audio level |
 | `app/` | Android app: service, player, user interface |
-| `docs/` | Specification (German), camera setup guide and camera list |
+| `docs/` | Specification (German), camera setup guide and camera list; see [docs/README.md](docs/README.md) |
 | `e2e/` | Test camera for the end-to-end tests |
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems
+privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
 
 ## Licence
 
