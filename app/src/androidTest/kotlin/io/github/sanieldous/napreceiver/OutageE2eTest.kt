@@ -283,6 +283,40 @@ class OutageE2eTest {
         }
     }
 
+    /**
+     * F22a, issue #102: the camera answers, but neither sound nor picture ever comes. That is no
+     * connection: the app never says it is connected, and after the grace period it reports that
+     * monitoring did not start, because the camera sends no sound. No alarm.
+     */
+    @Test
+    fun aCameraThatAnswersButSendsNoSoundDoesNotStart() {
+        relay?.close()
+        val camera = Uri.parse(cameraUrl)
+        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, media = false)
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
+
+        waitUntil("the app reports the failed start", GRACE_MS + SLOW_MARGIN_MS) { MonitorMode.notice.isNotEmpty() }
+        val log = DiagnosticLog.text()
+        // The camera did answer, and it did send: the relay held back what it sent.
+        assertTrue("the camera answered", relay().answers.get() > 0)
+        assertTrue("the camera sent picture and sound", relay().withheldFrames.get() > 0)
+        assertFalse("never connected: $log", "-> CONNECTED" in log)
+        assertFalse("no alarm: $log", "-> ALARM" in log)
+        val cause = context.getString(R.string.cause_no_audio)
+        assertEquals(context.getString(R.string.notice_start_failed_title) + ": " + cause, MonitorMode.notice)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertFalse(MonitorMode.alarm)
+        assertFalse(MonitorMode.alarmSounding)
+        // The notification says it as well: "The camera sends no sound. Monitoring did not start. ..."
+        waitUntil("the notification of the failed start is posted", UI_MS) {
+            notifications.activeNotifications.any {
+                it.id == NOTIFICATION_START_FAILURE &&
+                    it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ==
+                    context.getString(R.string.notice_start_failed_text, cause)
+            }
+        }
+    }
+
     private fun relay(): TcpRelay = checkNotNull(relay)
 
     private fun startConnected() {
@@ -331,6 +365,7 @@ class OutageE2eTest {
         /** Stands for any number in the formats of a duration. */
         const val NUMBER_MARKER = 97_531
         const val NOTIFICATION_ONGOING = 1
+        const val NOTIFICATION_START_FAILURE = 3
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
         const val TEST_TONE_HZ = 1000.0

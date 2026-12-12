@@ -129,6 +129,9 @@ class WatchdogTest {
         val h = Harness()
         h.send(Start)
         h.send(AudioFormatDetected(continuous = false))
+        // Issue #102: the first connection needs sound, also for this format.
+        h.send(AudioDecoded)
+        assertEquals(WatchdogState.CONNECTED, h.state)
         h.dataOnly(600)
         assertEquals(WatchdogState.CONNECTED, h.state)
         h.send(KeepaliveTimeout)
@@ -433,6 +436,198 @@ class WatchdogTest {
         assertEquals(WatchdogState.INTERRUPTED, h.state)
         h.silence(2)
         assertEquals(WatchdogState.ALARM, h.state)
+    }
+
+    // --- F22a, issue #102: the first connection of a run needs sound -----------------------------
+
+    /** The formats the service can report, and a camera whose format never becomes known. */
+    private val formats: List<Boolean?> = listOf(true, false, null)
+
+    private fun Harness.startWith(continuous: Boolean?) {
+        send(Start)
+        continuous?.let { send(AudioFormatDetected(it)) }
+    }
+
+    @Test
+    fun `a camera that answers but never sends sound is never connected and the start fails`() {
+        for (continuous in formats) {
+            val h = Harness()
+            h.startWith(continuous)
+            repeat(5 + 30) {
+                h.dataOnly(1)
+                assertTrue(h.state != WatchdogState.CONNECTED, "format $continuous after ${it + 1} s")
+                assertTrue(h.state != WatchdogState.ALARM, "format $continuous after ${it + 1} s")
+            }
+            assertEquals(WatchdogState.OFF, h.state, "format $continuous")
+            assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.NO_AUDIO)), h.effects, "format $continuous")
+        }
+    }
+
+    @Test
+    fun `the failed start comes after the grace period counted from the start, as before`() {
+        val h = Harness()
+        h.startWith(continuous = false)
+        h.dataOnly(5)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        h.dataOnly(24)
+        assertTrue(h.effects.isEmpty())
+        h.dataOnly(1)
+        assertEquals(WatchdogState.OFF, h.state)
+        assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.NO_AUDIO)), h.effects)
+    }
+
+    @Test
+    fun `G711 data before the format is known does not connect, the first sound does`() {
+        val h = Harness()
+        h.send(Start)
+        h.dataOnly(2)
+        assertEquals(WatchdogState.CONNECTING, h.state)
+        h.send(AudioFormatDetected(continuous = true))
+        h.dataOnly(1)
+        assertEquals(WatchdogState.CONNECTING, h.state)
+        h.send(AudioDecoded)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.healthy(60)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `discontinuous format connects with the first sound and then lives on data as before`() {
+        val h = Harness()
+        h.startWith(continuous = false)
+        h.dataOnly(3)
+        assertEquals(WatchdogState.CONNECTING, h.state)
+        h.send(AudioDecoded)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertEquals(h.nowMs, h.watchdog.snapshot.lastTransitionAtMs)
+        h.dataOnly(600)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        // Now the stream worked: losing it is an outage with an alarm.
+        h.silence(5 + 30)
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertEquals(StartAlarm(OutageCause.NO_DATA, h.nowMs - 35_000), h.effects.single())
+    }
+
+    @Test
+    fun `sound that comes only after the detection time is a late start, not an outage`() {
+        for (continuous in formats) {
+            val h = Harness()
+            h.startWith(continuous)
+            h.dataOnly(8)
+            assertEquals(WatchdogState.INTERRUPTED, h.state, "format $continuous")
+            h.healthy(3)
+            assertEquals(WatchdogState.INTERRUPTED, h.state, "format $continuous: stabilisation")
+            h.healthy(1)
+            assertEquals(WatchdogState.CONNECTED, h.state, "format $continuous")
+            assertTrue(h.effects.isEmpty(), "format $continuous")
+            // From here on a lost stream is an alarm.
+            h.silence(5 + 30)
+            assertEquals(WatchdogState.ALARM, h.state, "format $continuous")
+        }
+    }
+
+    @Test
+    fun `data alone does not stretch the failed start, sound under way does`() {
+        val h = Harness()
+        h.startWith(continuous = false)
+        h.dataOnly(28)
+        h.healthy(2)
+        // Grace period over, but the sound began: its stabilisation decides.
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.healthy(2)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `a camera that answers only after the attempt timed out is told as one without sound`() {
+        val h = Harness()
+        h.send(Start)
+        h.silence(5)
+        assertEquals(OutageCause.CONNECT_TIMEOUT, h.watchdog.snapshot.cause)
+        h.dataOnly(1)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        h.silence(24)
+        assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.NO_AUDIO)), h.effects)
+    }
+
+    @Test
+    fun `an error of the player keeps its cause when the camera answered`() {
+        // A path the camera does not know: it answers with an error, which is not "no sound".
+        val h = Harness()
+        h.send(Start)
+        h.send(PlayerError)
+        h.dataOnly(30)
+        assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.PLAYER_ERROR)), h.effects)
+    }
+
+    @Test
+    fun `a stream without an audio track never connects and ends at once`() {
+        // A picture arrives first; with data alone the stream used to count as connected here.
+        val h = Harness()
+        h.send(Start)
+        h.dataOnly(2)
+        assertEquals(WatchdogState.CONNECTING, h.state)
+        h.send(StreamRejected(RejectReason.NO_AUDIO_TRACK))
+        assertEquals(WatchdogState.OFF, h.state)
+        assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.NO_AUDIO_TRACK)), h.effects)
+    }
+
+    @Test
+    fun `a new start after a stop forgets that the camera answered before`() {
+        val h = Harness()
+        h.send(Start)
+        h.dataOnly(2)
+        h.send(Stop)
+        h.send(Start)
+        h.silence(5 + 25)
+        assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.CONNECT_TIMEOUT)), h.effects)
+    }
+
+    @Test
+    fun `mode switch after a real connection of a discontinuous format still completes on data`() {
+        val h = Harness()
+        h.startWith(continuous = false)
+        h.send(AudioDecoded)
+        repeat(20) {
+            h.send(ModeSwitchStarted)
+            assertEquals(WatchdogState.CONNECTING, h.state)
+            h.silence(2)
+            h.dataOnly(1)
+            assertEquals(WatchdogState.CONNECTED, h.state)
+        }
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `mode switch after a real connection that never completes is an outage, not a failed start`() {
+        for (continuous in listOf(true, false)) {
+            val h = Harness()
+            h.startWith(continuous)
+            h.dataOnly(2)
+            h.send(AudioDecoded)
+            h.send(ModeSwitchStarted)
+            h.silence(5)
+            assertEquals(WatchdogState.INTERRUPTED, h.state, "format $continuous")
+            assertEquals(OutageCause.CONNECT_TIMEOUT, h.watchdog.snapshot.cause, "format $continuous")
+            h.silence(25)
+            assertEquals(WatchdogState.ALARM, h.state, "format $continuous")
+            assertTrue(h.effects.none { it is ReportStartFailure }, "format $continuous")
+        }
+    }
+
+    @Test
+    fun `F41 a resumed run is no first start and recovers on data like any outage`() {
+        val h = Harness()
+        h.send(Resume(h.nowMs - 10_000))
+        h.send(AudioFormatDetected(continuous = false))
+        h.dataOnly(3)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.dataOnly(1)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
     }
 
     // --- F41: resuming after the death of the process --------------------------------------------
