@@ -84,7 +84,7 @@ Der dritte Punkt ist der Grund, die App selbst zu bauen. Er hat bei allen Abwäg
     - ein Bild, das sich nicht lesen lässt;
     - ein Fehler des Players während einer Aufnahme;
     - jeder Fehler des Videorenderers im Hintergrund, auch zwischen zwei Bildern: Der Decoder läuft dort nur für das Bild. Die Wiederverbindung danach läuft wie bei jedem Fehler des Players;
-    - der Player wartet auf das Video (Puffern), während ein Bild entsteht oder bis 7 Sekunden danach;
+    - der Player puffert, während ein Bild entsteht oder bis 7 Sekunden danach, und eine Sekunde später kommen die Daten der Kamera weiter an und die Verbindung steht: Dann wartet er auf das Video, nicht auf das Netz. Bricht dagegen die Verbindung ab, ist das Sache des Watchdogs, und das Bild bleibt an;
     - 30 Sekunden verbunden im Hintergrund ohne Videogröße, etwa bei einem Stream ohne Bild. Der Decoder liefe sonst die ganze Nacht umsonst.
     Scheitert der Wechsel der Ausgabe, gibt der Renderer seinen Decoder frei, statt den Fehler an den Player weiterzugeben; der Decoder entsteht danach von selbst neu.
   - **Zeiten:** Nach jedem Wechsel seiner Ausgabe gilt der Videorenderer 5 Sekunden lang als bereit, auch ohne Bild auf der neuen Fläche (Joining-Zeit von Media3). Danach wartet der Player auf das Video, und der Ton steht mit. Ein Bild gibt die Ausgabe deshalb spätestens nach der halben Zeit zurück; ein Unit-Test hält diesen Abstand fest. Nach der Rückgabe braucht der Renderer wieder binnen 5 Sekunden ein Bild auf der alten Ausgabe. Gelingt das nicht, ist das der Fall „Puffern“ oben.

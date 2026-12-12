@@ -1103,6 +1103,24 @@ class MonitorService : MediaSessionService() {
         showState(watchdog.snapshot)
     }
 
+    /**
+     * The player went back to buffering around a picture. If the camera's data still arrives a
+     * moment later and the connection stands, it waited for the video, not for the network: the
+     * picture is off for the run, and with it the decoder, which makes the renderer ready again.
+     * A connection that is lost is the watchdog's business, not the picture's.
+     */
+    private fun checkPictureWait() {
+        val id = sessionId
+        val before = traffic?.bytesReceived ?: return
+        handler.postDelayed({
+            val after = traffic?.bytesReceived ?: return@postDelayed
+            val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
+            if (monitoring && pictureOn && id == sessionId && connected && after > before) {
+                pictureFailed("the player waited for the video around a picture")
+            }
+        }, PICTURE_WAIT_CHECK_MS)
+    }
+
     /** An error of the video renderer, which is mostly its decoder. */
     private fun isVideoRendererError(error: PlaybackException): Boolean {
         val rendererError = (error as? ExoPlaybackException)?.takeIf { it.type == ExoPlaybackException.TYPE_RENDERER }
@@ -1743,12 +1761,10 @@ class MonitorService : MediaSessionService() {
                         if (monitoring) learnDeviceId()
                     }
                     if (playbackState == Player.STATE_IDLE) everReady = false
-                    // F11a: the player waits for the video while a picture is taken or just after
-                    // it, when the renderer still needs a frame on its old output. The sound
+                    // F11a: the player may wait for the video while a picture is taken or just
+                    // after it, when the renderer still needs a frame on its old output. The sound
                     // stops meanwhile; no picture is worth that.
-                    if (rebuffer && monitoring && pictureOn && pictureTaker.watching) {
-                        pictureFailed("the player waited for the video around a picture")
-                    }
+                    if (rebuffer && monitoring && pictureOn && pictureTaker.watching) checkPictureWait()
                     DiagnosticLog.add(LOG_TAG, "playback state $playbackState", detail = routine)
                     // Review item 6: a live stream that ended has no session any more. Treated
                     // like an error, at once, instead of waiting for the watchdog.
@@ -2808,6 +2824,9 @@ class MonitorService : MediaSessionService() {
         private const val CARD_LOCK_MS = 8_000L
         private const val TEST_ALARM_LOCK_MARGIN_MS = 10_000L
         private const val LEVEL_SECONDS = 5
+
+        /** F11a: how long after a wait of the player the camera's data is looked at again. */
+        private const val PICTURE_WAIT_CHECK_MS = 1_000L
         private const val LEVEL_STEPS = 5
         private const val CHANNEL_MONITORING = NotificationChannels.MONITORING
         private const val CHANNEL_ALARM = NotificationChannels.ALARM
