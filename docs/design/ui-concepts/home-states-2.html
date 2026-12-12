@@ -1,0 +1,108 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Startseite A in weiteren Zuständen (2/2)</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--primary:#D0BCFF;--onPrimary:#381E72;--pc:#4F378B;--onPc:#EADDFF;--sc:#4A4458;--onSc:#E8DEF8;
+--surface:#141218;--scLow:#1D1B20;--scMid:#211F26;--scHigh:#2B2930;--scHighest:#36343B;--on:#E6E0E9;--onVar:#CAC4D0;
+--outline:#938F99;--outVar:#49454F;--error:#F2B8B5;--onError:#601410;--ec:#8C1D18;--onEc:#F9DEDC}
+body{background:#0c0c10;color:#e8e8ee;font-family:Roboto,"Segoe UI",Arial,sans-serif;padding:28px 32px}
+h1{font-size:26px;font-weight:600;margin-bottom:4px}
+.sub{font-size:15px;color:#aaa;margin-bottom:20px}
+.row{display:flex;gap:40px;align-items:flex-start}
+.col{width:432px}
+.lab{height:92px;display:flex;gap:12px;align-items:flex-start}
+.badge{flex:none;min-width:40px;padding:0 8px;letter-spacing:-.5px;height:40px;border-radius:20px;background:#FFD180;color:#1A237E;font-weight:700;font-size:22px;display:flex;align-items:center;justify-content:center}
+.badge.rec{box-shadow:0 0 0 3px #0c0c10,0 0 0 6px #FFD180}
+.lab b{display:block;font-size:18px;margin-bottom:3px}
+.lab span{font-size:14px;color:#b9b9c4;line-height:19px}
+.phone{width:432px;height:935px;border-radius:44px;background:#000;padding:10px;box-shadow:0 0 0 2px #3a3a40}
+.phone.land{width:935px;height:432px}
+.screen{width:412px;height:915px;border-radius:34px;overflow:hidden;background:var(--surface);color:var(--on);display:flex;flex-direction:column;position:relative}
+.land .screen{width:915px;height:412px}
+.ic{fill:currentColor;flex:none;display:block}
+.status{height:32px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:14px;color:var(--on)}
+.status i{display:flex;gap:6px;align-items:center;font-style:normal}
+.status i em{display:block;width:16px;height:10px;border-radius:2px;background:var(--on)}
+.gest{height:24px;flex:none;display:flex;align-items:center;justify-content:center}
+.gest:after{content:"";width:108px;height:4px;border-radius:2px;background:var(--onVar)}
+.topbar{height:64px;flex:none;display:flex;align-items:center;padding:0 4px 0 4px;gap:4px}
+.topbar .t{flex:1;font-size:22px;line-height:28px;padding-left:12px}
+.topbar .t.nl{padding-left:0}
+.ib{width:48px;height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;color:var(--onVar)}
+.ib.dis{opacity:.38}
+.content{flex:1;overflow:hidden;padding:0 16px;display:flex;flex-direction:column;gap:12px}
+.card{border-radius:16px;background:var(--scHigh);padding:18px}
+.card.out{background:transparent;border:1px solid var(--outVar)}
+.hero{display:flex;gap:16px;align-items:center}
+.hero .circ{width:56px;height:56px;border-radius:28px;display:flex;align-items:center;justify-content:center;flex:none}
+.label{font-size:14px;line-height:20px;color:var(--onVar);font-weight:500}
+.state{font-size:28px;line-height:34px;font-weight:500}
+.detail{font-size:16px;line-height:24px;margin-top:4px}
+.tone-calm .circ{background:var(--pc);color:var(--onPc)}
+.tone-off{background:var(--scHighest)}
+.tone-off .circ{background:#4a4850;color:var(--onVar)}
+.tone-off .state{color:var(--onVar)}
+.tone-warn{background:var(--ec);color:var(--onEc)}
+.tone-warn .label{color:var(--onEc);opacity:.85}
+.tone-warn .circ{background:var(--onEc);color:var(--ec)}
+.tone-alarm{background:var(--error);color:var(--onError)}
+.tone-alarm .label{color:var(--onError)}
+.tone-alarm .circ{background:var(--onError);color:var(--error)}
+.meter{margin-top:16px;padding-top:14px;border-top:1px solid var(--outVar)}
+.meter .mh{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;margin-bottom:10px;color:var(--onVar)}
+.track{height:12px;border-radius:6px;background:var(--scHighest);overflow:hidden;position:relative}
+.track i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:var(--primary)}
+.video{border-radius:16px;overflow:hidden;flex:none;position:relative}
+.video svg{display:block}
+.novideo{border-radius:16px;background:var(--scLow);display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;color:var(--onVar);font-size:14px;flex:none}
+.hint{font-size:14px;line-height:20px;color:var(--onVar)}
+.small{font-size:12px;line-height:16px;color:var(--onVar)}
+.actions{flex:none;padding:12px 16px 12px;display:flex;flex-direction:column;gap:12px}
+.btnrow{display:flex;gap:32px}
+.actions>.btn{flex:none}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{height:36px;border-radius:8px;border:1px solid var(--outVar);display:flex;align-items:center;gap:8px;padding:0 12px 0 10px;font-size:14px;font-weight:500;color:var(--onVar)}
+.btn{height:64px;border-radius:32px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:16px;font-weight:500;flex:1;padding:0 16px;text-align:center;line-height:20px}
+.btn.filled{background:var(--primary);color:var(--onPrimary)}
+.btn.tonal{background:var(--sc);color:var(--onSc)}
+.btn.outl{border:1px solid var(--outline);color:var(--on)}
+.btn.err{background:var(--error);color:var(--onError);font-size:18px;height:72px;border-radius:36px}
+.btn.std{height:48px;border-radius:24px;font-size:14px;flex:none;padding:0 24px}
+.btn.text{color:var(--primary);background:none}
+.navbar{height:80px;flex:none;background:var(--scMid);display:flex;justify-content:space-around;padding-top:12px}
+.nav{width:100px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;font-weight:500;color:var(--onVar)}
+.nav .pill{width:64px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center}
+.nav.on .pill{background:var(--sc);color:var(--onSc)}
+.nav.on{color:var(--on)}
+.nav.dis{opacity:.38}
+.seg{display:flex;height:56px;border:1px solid var(--outline);border-radius:28px;overflow:hidden;flex:1}
+.seg div{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px;font-weight:500}
+.seg div+div{border-left:1px solid var(--outline)}
+.seg .sel{background:var(--sc);color:var(--onSc)}
+.li{display:flex;align-items:center;gap:16px;min-height:72px;padding:8px 0}
+.li .tx{flex:1}
+.li .h{font-size:16px;line-height:24px}
+.li .s{font-size:14px;line-height:20px;color:var(--onVar)}
+.li .lead{color:var(--onVar)}
+.li.dis{opacity:.38}
+.sw{width:52px;height:32px;border-radius:16px;flex:none;position:relative;border:2px solid var(--outline);background:var(--scHighest)}
+.sw:after{content:"";position:absolute;width:16px;height:16px;border-radius:8px;background:var(--outline);left:6px;top:6px}
+.sw.on{background:var(--primary);border-color:var(--primary)}
+.sw.on:after{width:24px;height:24px;border-radius:12px;background:var(--onPrimary);left:22px;top:2px}
+.subhead{font-size:14px;font-weight:500;color:var(--primary);padding:16px 0 4px}
+.divider{height:1px;background:var(--outVar)}
+.stepper{display:flex;align-items:center;gap:4px}
+.stepper .ib{border:1px solid var(--outline);color:var(--on)}
+.stepper b{min-width:52px;text-align:center;font-size:16px;font-weight:500}
+.banner{border-radius:12px;background:var(--sc);color:var(--onSc);padding:12px 16px;font-size:14px;line-height:20px;display:flex;gap:12px;align-items:center}
+.illu{display:flex;align-items:center;justify-content:center;flex:none}
+.h2{font-size:28px;line-height:36px;font-weight:500}
+.body{font-size:16px;line-height:24px;color:var(--onVar)}
+.dots{display:flex;gap:8px;align-items:center}
+.dots i{width:8px;height:8px;border-radius:4px;background:var(--outVar)}
+.dots i.on{width:24px;background:var(--primary)}
+.prog{height:4px;border-radius:2px;background:var(--scHighest);margin:0 16px;position:relative}
+.prog i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--primary)}
+.pt{display:flex;gap:14px;align-items:flex-start;font-size:15px;line-height:21px}
+.pt .ic{color:var(--primary);margin-top:1px}
+.note{margin-top:22px;background:#1b1b22;border-radius:12px;padding:14px 16px;font-size:14px;line-height:20px;color:#c9c9d4;width:432px}
+.note b{color:#FFD180}
+</style></head><body><h1>Startseite A in weiteren Zuständen (2/2)</h1><div class="sub">Aus sieht nie aus wie eine laufende Überwachung. Der Tonknopf zeigt seinen Zustand mit dem Symbol.</div><div class="row"><div class="col"><div class="lab"><div class="badge">4</div><div><b>Überwachung ist aus</b><span>Graue Karte, gedämpfte Schrift. Unten nur ein gefüllter Knopf „Überwachung starten“.</span></div></div><div class="phone"><div class="screen"><div class="status"><span>22:47</span><i><svg class="ic " width="16" height="16" viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><em></em></i></div><div class="topbar"><div class="t">NapReceiver</div><div class="ib"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg></div><div class="ib"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></div></div><div class="content"><div class="card tone-off"><div class="hero"><div class="circ"><svg class="ic " width="30" height="30" viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg></div><div><div class="label">Kinderzimmer</div><div class="state">Überwachung ist aus</div></div></div></div><div class="novideo" style="width:380px;height:214px"><svg class="ic " width="36" height="36" viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg><span>Kein Bild, solange die Überwachung aus ist</span></div><div class="small" style="margin-top:auto">NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.</div></div><div class="actions"><div class="btn filled"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>Überwachung starten</div></div><div class="gest"></div></div></div></div><div class="col"><div class="lab"><div class="badge">5</div><div><b>Verbunden, stumm</b><span>Warnfarbe und Hinweis; der Knopf wird gefüllt und zeigt den durchgestrichenen Lautsprecher.</span></div></div><div class="phone"><div class="screen"><div class="status"><span>22:47</span><i><svg class="ic " width="16" height="16" viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><em></em></i></div><div class="topbar"><div class="t">NapReceiver</div><div class="ib"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg></div><div class="ib"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></div></div><div class="content"><div class="card tone-warn"><div class="hero"><div class="circ"><svg class="ic " width="30" height="30" viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg></div><div><div class="label">Kinderzimmer</div><div class="state">Verbunden, stumm</div></div></div><div class="meter"><div class="mh"><svg class="ic " width="20" height="20" viewBox="0 0 24 24"><path d="M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z"/></svg>Ton von der Kamera</div><div class="track"><i style="width:58%"></i></div></div></div><div class="hint" style="color:var(--error)">Der Ton ist auf diesem Handy stummgeschaltet. Der Alarm bei Verbindungsverlust bleibt an.</div><div class="video" style="width:380px;height:290px"><svg width="380" height="290" viewBox="0 0 380 214" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="g" cx="50%" cy="55%" r="70%"><stop offset="0" stop-color="#5a5a5e"/><stop offset="1" stop-color="#1e1e21"/></radialGradient></defs><rect width="380" height="214" fill="url(#g)"/><rect x="30" y="34" width="320" height="8" rx="3" fill="#7a7a7f"/><ellipse cx="190" cy="168" rx="150" ry="26" fill="#8a8a8e"/><ellipse cx="200" cy="150" rx="62" ry="24" fill="#a9a9ad"/><circle cx="128" cy="146" r="17" fill="#b9b9bc"/><rect x="40" y="40" width="5" height="150" fill="#6b6b70"/><rect x="64" y="40" width="5" height="150" fill="#6b6b70"/><rect x="88" y="40" width="5" height="150" fill="#6b6b70"/><rect x="112" y="40" width="5" height="150" fill="#6b6b70"/><rect x="136" y="40" width="5" height="150" fill="#6b6b70"/><rect x="160" y="40" width="5" height="150" fill="#6b6b70"/><rect x="184" y="40" width="5" height="150" fill="#6b6b70"/><rect x="208" y="40" width="5" height="150" fill="#6b6b70"/><rect x="232" y="40" width="5" height="150" fill="#6b6b70"/><rect x="256" y="40" width="5" height="150" fill="#6b6b70"/><rect x="280" y="40" width="5" height="150" fill="#6b6b70"/><rect x="304" y="40" width="5" height="150" fill="#6b6b70"/><rect x="328" y="40" width="5" height="150" fill="#6b6b70"/><rect x="30" y="186" width="320" height="8" rx="3" fill="#7a7a7f"/></svg><span style="position:absolute;left:10px;bottom:6px;font-size:11px;color:#d0d0d4">12-12-2026 22:47:03</span></div><div class="chips"><div class="chip"><svg class="ic " width="18" height="18" viewBox="0 0 24 24"><path d="M15.67 4H14V2h-4v2H8.33C7.6 4 7 4.6 7 5.33v15.33C7 21.4 7.6 22 8.33 22h7.33c.74 0 1.34-.6 1.34-1.33V5.33C17 4.6 16.4 4 15.67 4z"/></svg>Akku 64 %</div><div class="chip"><svg class="ic " width="18" height="18" viewBox="0 0 24 24"><path d="M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42C16.07 4.74 14.12 4 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9c0-2.12-.74-4.07-1.97-5.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg>seit 3 min still</div></div><div class="small" style="margin-top:auto">NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.</div></div><div class="actions"><div class="btnrow"><div class="btn filled"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>Ton einschalten</div><div class="btn outl"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>Beenden</div></div></div><div class="gest"></div></div></div></div></div></body></html>
