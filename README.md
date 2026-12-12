@@ -16,8 +16,7 @@ to the camera address you enter and, when you ask it to, searches your own
 network for cameras. The details are under
 [Permissions and network behaviour](#permissions-and-network-behaviour).
 
-> **Status: in development, no release yet.** You can build the app yourself,
-> but there is no APK to download and nothing in a store.
+> **Status: in development, not available yet.** It is planned for Google Play.
 
 ## Status
 
@@ -66,18 +65,10 @@ phones or cameras have been tried yet.
 
 ## Get it
 
-There is no release yet. Until then the only way is to build the app yourself
-(see [Building](#building)).
+NapReceiver is not available yet. It is planned for Google Play.
 
-Planned channels, in this order:
-
-| Channel | Variant | Status |
-|---|---|---|
-| GitHub releases | `foss` | Planned |
-| F-Droid | `foss` | Planned |
-| Google Play | `play` | Planned, after the other two |
-
-Both variants are identical in version 1 and contain free components only.
+The releases on GitHub contain the source code and the release notes, no app
+file. To work on the app, build it from source (see [Building](#building)).
 
 ## Setting up, in short
 
@@ -218,7 +209,7 @@ Build variants (identical in version 1):
 
 | Variant | Meant for |
 |---|---|
-| `foss` | GitHub releases and F-Droid (both planned). Free dependencies only. |
+| `foss` | Building from source and development. Free dependencies only. |
 | `play` | Google Play (planned). Room for Google's billing library later. |
 
 ## Project layout

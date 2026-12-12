@@ -2,7 +2,12 @@
 
 NapReceiver is released by the workflow `.github/workflows/release.yml` with
 [semantic-release](https://semantic-release.gitbook.io/). Background and decisions: spec
-section 12.7 and issue #33.
+sections 12.3 and 12.7, and issue #33.
+
+**A GitHub release contains no app file.** It is the tag, the source code GitHub packs for every
+tag, and the release notes. The finished app will be available only through Google Play
+(decision of 12 December 2026, spec 12.3); the workflows for Play do not exist yet. Anybody can
+build the app from the source (see the [README](../README.md#building)).
 
 ## How it works
 
@@ -11,12 +16,16 @@ Pull requests are squash-merged, so their titles become the commits on `main`
 
 1. Reads the commits since the last release tag and works out whether a new version is due.
 2. If one is due, and only then: builds the `foss` release APK with that version, signs it with
-   the release key and checks it (version, valid signature, not the debug key).
-3. Tags the commit (`v0.4.1`), and creates a GitHub release with the release notes, the APK and
-   its SHA-256 checksum.
+   the release key and checks it (version, valid signature, not the debug key). This build is a
+   gate: if it or its checks fail, no tag and no release are created. The APK is not uploaded,
+   neither to the release nor as a run artifact, and is deleted from the runner.
+3. Tags the commit (`v0.4.1`), and creates a GitHub release with the release notes.
 
 Pushes without a release-relevant commit end after about half a minute and build nothing. The
-debug build of every push to `main` stays in `ci.yml`.
+debug build of every push to `main` stays in `ci.yml`. It is kept as the run artifact
+`napreceiver-foss-debug` for 14 days, for tests on devices. It is signed with the shared debug
+key that is in the repository, so it is no release and not a way to get the app; the README
+does not point to it.
 
 | Commit on `main` | Next version | Release? |
 |---|---|---|
@@ -86,7 +95,9 @@ keytool -genkeypair -v -keystore napreceiver-release.jks -storetype PKCS12 -alia
 `keytool` asks for a password. Use a long random one from a password manager. With PKCS12 the
 key has the same password as the keystore.
 
-Note the fingerprint of the certificate; F-Droid and users can compare it later:
+Note the SHA-256 fingerprint of the certificate. It identifies the key, for example in a later
+check of the workflow (see [Not covered yet](#not-covered-yet)) or if the key is ever offered to
+Google Play as the upload key:
 
 ```powershell
 keytool -list -v -keystore napreceiver-release.jks -alias napreceiver | Select-String SHA256
@@ -94,9 +105,10 @@ keytool -list -v -keystore napreceiver-release.jks -alias napreceiver | Select-S
 
 ### 2. Back the key up
 
-**If the key is lost, no update can be installed over an existing installation.** Every user
-would have to uninstall the app and set it up again. If it leaks, someone else can publish
-updates in your name.
+Today the key signs only the gate build of the release job and the manual dry run; no APK signed
+with it is published. It matters more if it is later used for Google Play (see
+[Not covered yet](#not-covered-yet)): an upload key that is lost or leaked has to be reset
+through Google. If it leaks, someone else can sign builds that look like yours.
 
 - Store `napreceiver-release.jks` and its password in your password manager (as an attachment),
   and keep a second copy offline, for example on a USB stick in a drawer.
@@ -154,13 +166,18 @@ releases nothing.
 
 Actions → Release → Run workflow, branch `main`. The manual run makes a dry run: it shows the
 next version and the release notes, builds the release APK with that version, signs it with the
-key from the secrets and checks the signature. The signed APK is attached to the run for three
-days, so you can install it on a phone. It creates no tag and no release.
+key from the secrets and checks the signature. It creates no tag and no release, and by default
+it keeps nothing.
 
-- It signs only on `main`. A manual run on another branch builds unsigned, so code that was not
-  reviewed is never signed with the release key.
-- Once the repository is public, anybody logged in to GitHub can download that signed test APK
-  during the three days.
+- To install the signed build on your own phone, tick **Keep the signed APK as a run artifact
+  for 1 day** when you start the run. The APK and its checksum are then attached to the run as
+  `napreceiver-release-dry-run` for one day. The repository is public, so anybody logged in to
+  GitHub can download it during that day; that is why it is off by default. This is a stopgap
+  until the Play workflows exist, not a way to distribute the app.
+- The dry run computes a version only when a release is due. Without a `feat`, `fix` or `perf`
+  since the last tag it builds nothing, so there is nothing to keep either.
+- It signs only on `main`. A manual run on another branch builds unsigned and keeps nothing, so
+  code that was not reviewed is never signed with the release key.
 - Pull requests that change the release set-up run the same dry run, but outside the environment
   `release`: they see no signing secrets and never sign.
 
@@ -193,16 +210,19 @@ create a variable of the same name in `release`, because it would take precedenc
 
 Setting the variable starts no run. **The very next push to `main`, of any type, also `docs:`
 or `ci:`, releases 0.1.0**, because all `feat` and `fix` commits since `v0.0.0` count. The
-release gets the tag `v0.1.0`, notes, `NapReceiver-0.1.0-foss.apk` and its `.sha256` file. After
-that, only `feat`, `fix` and `perf` commits bring a new release.
+release gets the tag `v0.1.0` and the release notes, no app file. After that, only `feat`, `fix`
+and `perf` commits bring a new release.
 
 To switch publishing off again, delete the variable or set it to anything else.
 
 ## When a release fails half way
 
+The signed build and its checks run before anything is published. If they fail, there is no tag
+and no release; fix the cause and push again or re-run the job.
+
 semantic-release pushes the tag before it creates the GitHub release. If the run fails after
-the tag (for example while uploading the APK), the tag exists without a release, and a new run
-sees the tag and releases nothing.
+the tag (for example when GitHub does not accept the release), the tag exists without a
+release, and a new run sees the tag and releases nothing.
 
 1. Look at the failed run and fix the cause.
 2. If a GitHub release for the tag exists in a half state, delete it (Releases → the release →
@@ -215,19 +235,24 @@ sees the tag and releases nothing.
 4. Re-run the failed job (Actions → the run → Re-run failed jobs) or push the next commit to
    `main`. The release is then created again with the same version.
 
-Do not delete a tag whose release was already downloaded: the APK of a version must never
-change.
+Do not move a tag once a version built from it has gone anywhere else, for example to Google
+Play: a version number must always stand for the same code. A tag whose release was only
+half created and never reached anyone may be deleted as above.
 
 ## Not covered yet
 
 - **Google Play (spec R4, R6, issue #33).** The App Bundle of the `play` variant is not built
-  yet; its place is marked in the workflow. It needs the decision about the upload key for Play
-  App Signing and comes with the Play workflows.
-- **F-Droid.** F-Droid builds the app itself from the tag. Its build recipe will have to pass
-  the version (`-PappVersion=…`, from the tag name), because the version is not written into
-  `app/build.gradle.kts`. Whether F-Droid can publish our signed APK as a reproducible build has
-  not been tried; that needs the same build tools on both sides. To check when the recipe is
-  written.
+  yet, and it will not be attached to the GitHub release either. It comes with the Play
+  workflows, which also decide how the bundle of a release gets to Play (for example built
+  again from the tag).
+- **Upload key for Play App Signing (open, for the owner).** Google Play signs the app for the
+  users with its own app signing key; we sign the bundle we upload with an upload key. Whether
+  the release key from step 1 becomes that upload key, or a separate upload key is created, is
+  not decided. The release key may serve as the upload key only if the owner decides so.
+- **F-Droid (possible, not planned).** It is not a channel of the project and is not
+  advertised. Because F-Droid builds apps itself from the tag, it stays possible later. A build
+  recipe would have to pass the version (`-PappVersion=…`, from the tag name), because the
+  version is not written into `app/build.gradle.kts`.
 - **Store texts and "What's new"** under `fastlane/metadata/android/` (spec R5) are not
   generated from the release notes.
 - **Follow-ups for the workflow:**
