@@ -224,6 +224,7 @@ Build variants (identical in version 1):
 | `app/` | Android app: service, player, user interface |
 | `docs/` | Specification (German), camera setup guide and camera list; see [docs/README.md](docs/README.md) |
 | `e2e/` | Test camera for the end-to-end tests |
+| `site/` | Project site in English and German (prepared, not published yet) |
 
 ## Contributing and security
 
