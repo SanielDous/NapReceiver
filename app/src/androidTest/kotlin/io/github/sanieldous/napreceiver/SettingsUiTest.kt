@@ -5,8 +5,13 @@ import android.content.Context
 import android.os.Build
 import android.util.Base64
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -91,6 +96,40 @@ class SettingsUiTest {
         compose.onNodeWithTag("settings_reset_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
     }
+
+    /**
+     * O11: a switch is one element with its name, the role of a switch and its state; a slider has
+     * a name and says its value in its unit, and "−" and "+" change it by one.
+     */
+    @Test
+    fun switchesAndSlidersTellTalkBackWhatTheyAre() {
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_vibration")
+
+        compose.onNodeWithTag("settings_vibration")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assert(hasText(context.getString(R.string.setting_vibration_title)))
+            .assertIsOn()
+
+        val grace = AppSettings().gracePeriodSeconds
+        val title = context.getString(R.string.setting_grace_title)
+        compose.onNodeWithTag("settings_grace")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(title)))
+            .assert(spoken(R.plurals.spoken_seconds, grace))
+        compose.onNodeWithTag("settings_grace_more")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.setting_more, title))))
+            .performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load().gracePeriodSeconds == grace + 1 }
+        compose.onNodeWithTag("settings_grace").assert(spoken(R.plurals.spoken_seconds, grace + 1))
+        compose.onNodeWithTag("settings_grace_less").performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load().gracePeriodSeconds == grace }
+    }
+
+    private fun spoken(plural: Int, value: Int) = SemanticsMatcher.expectValue(
+        SemanticsProperties.StateDescription,
+        context.resources.getQuantityString(plural, value, value),
+    )
 
     /** Section 14.3, "Diagnose-Log": off by default, kept when changed, and the log follows it at once. */
     @Test

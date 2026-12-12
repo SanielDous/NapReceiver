@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.os.Build
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsEnabled
@@ -157,6 +158,10 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_main_url").performTextReplacement("http://192.0.2.10/")
         compose.onNodeWithTag("camera_save").performScrollTo().performClick()
 
+        // The screen scrolls back to the first field in error by itself, and the button says why.
+        compose.waitForIdle()
+        compose.onNodeWithText(context.getString(R.string.camera_problem_name)).assertIsDisplayed()
+        compose.onNodeWithTag("camera_check_fields").assertExists()
         compose.onNodeWithText(context.getString(R.string.camera_problem_name)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.camera_problem_main_url))
             .performScrollTo()
@@ -184,13 +189,26 @@ class CameraSetupUiTest {
 
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("wrong")
         compose.onNodeWithTag("camera_test").performScrollTo().performClick()
-        waitForText(context.getString(R.string.cause_authentication_failed))
+        waitForText(context.getString(R.string.camera_test_auth_failed))
+        // The technical line is folded away behind "Details", and it holds no credentials (F4).
+        assertTrue(compose.onAllNodesWithTag("camera_test_technical").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("camera_test_details").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_test_technical").performScrollTo().assertIsDisplayed()
+        val technical = compose.onNodeWithTag("camera_test_technical").fetchSemanticsNode()
+            .config[SemanticsProperties.Text].joinToString()
+        assertFalse(technical, "wrong" in technical || user in technical)
+
+        // A path the camera does not know is named as such: the test camera answers it with 404.
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:8554/empty")
+        compose.onNodeWithTag("camera_test").performScrollTo().performClick()
+        waitForText(context.getString(R.string.camera_test_not_found))
 
         // An address where nothing listens is "no answer", not an unreadable stream.
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:1/cam")
         assertTrue(compose.onAllNodesWithTag("camera_test_result").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("camera_test").performScrollTo().performClick()
-        waitForText(context.getString(R.string.cause_connect_timeout))
+        waitForText(context.getString(R.string.camera_test_no_answer))
     }
 
     /** F10b: the switch tests the camera, is stored with it, and the background then asks for sound alone. */
@@ -207,7 +225,7 @@ class CameraSetupUiTest {
         // With a wrong password the test fails, and the switch stays off.
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("wrong")
         compose.onNodeWithTag("camera_audio_only").performScrollTo().performClick()
-        waitForText(context.getString(R.string.cause_authentication_failed))
+        waitForText(context.getString(R.string.camera_test_auth_failed))
         compose.onNodeWithTag("camera_audio_only").assertIsOff()
 
         // The test camera sends sound alone: the switch goes on and says what the limit is.
