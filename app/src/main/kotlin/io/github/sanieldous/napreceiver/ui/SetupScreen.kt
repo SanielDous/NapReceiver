@@ -46,6 +46,7 @@ import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.FirstStart
 import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
+import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.playback.AlarmPlayer
@@ -89,7 +90,7 @@ fun SetupScreen(
         SetupStep.LOCAL_NETWORK -> device.localNetworkAllowed
         SetupStep.CAMERA -> camera != null
         SetupStep.CONNECTION_TEST -> tested
-        SetupStep.NOTIFICATIONS -> device.notificationsAllowed
+        SetupStep.NOTIFICATIONS -> device.notificationsAllowed && !StartChecks.fullScreenMissing(device)
         SetupStep.BATTERY -> !device.batteryOptimized
         SetupStep.TEST_ALARM -> alarmTried
     }
@@ -187,14 +188,33 @@ fun SetupScreen(
                     onPassed = { tested = true },
                 )
 
-                SetupStep.NOTIFICATIONS -> PermissionStep(
-                    title = R.string.setup_notifications_title,
-                    why = R.string.setup_notifications_why,
-                    detail = null,
-                    allowed = device.notificationsAllowed,
-                    ifRefused = R.string.setup_notifications_if_refused,
-                    onAllow = { onFixStartProblem(StartProblem.NOTIFICATIONS_DENIED) },
-                )
+                SetupStep.NOTIFICATIONS -> {
+                    PermissionStep(
+                        title = R.string.setup_notifications_title,
+                        why = R.string.setup_notifications_why,
+                        detail = null,
+                        allowed = device.notificationsAllowed,
+                        ifRefused = R.string.setup_notifications_if_refused,
+                        onAllow = { onFixStartProblem(StartProblem.NOTIFICATIONS_DENIED) },
+                    )
+                    // G3: notifications alone do not open the alarm screen over the lock screen.
+                    if (StartChecks.fullScreenMissing(device)) {
+                        Text(
+                            stringResource(R.string.start_problem_full_screen_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.testTag("setup_full_screen"),
+                        )
+                        Text(stringResource(R.string.start_problem_full_screen_text), style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(
+                            onClick = { onFixStartProblem(StartProblem.FULL_SCREEN_DENIED) },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("setup_full_screen_open"),
+                        ) {
+                            Text(stringResource(R.string.action_open_setting))
+                        }
+                    }
+                }
 
                 SetupStep.BATTERY -> {
                     Heading(R.string.setup_battery_title)

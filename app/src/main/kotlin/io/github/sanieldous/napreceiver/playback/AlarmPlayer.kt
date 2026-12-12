@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import androidx.annotation.VisibleForTesting
 import io.github.sanieldous.napreceiver.core.alarm.AlarmRamp
 import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
 
@@ -26,7 +27,7 @@ import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
 class AlarmPlayer(private val context: Context) {
 
     private var ringtone: Ringtone? = null
-    private var warningTone: Ringtone? = null
+    private var alarmVibrating = false
     private val handler = Handler(Looper.getMainLooper())
     private var rampStartedAtMs = 0L
     private var rampOverSeconds: Int? = null
@@ -91,16 +92,27 @@ class AlarmPlayer(private val context: Context) {
     }
 
     /**
-     * F28: one short tone for a warning that is no alarm. It plays on the alarm stream, the one
-     * volume the checks before a start look at and that "do not disturb" lets through by default.
-     * It does not loop and does not vibrate. While the alarm itself sounds it stays silent.
+     * F28, F22a: one short tone for a warning that is no alarm. It plays on the alarm stream, the
+     * one volume the checks before a start look at and that "do not disturb" lets through by
+     * default. It does not loop. [vibrate] adds a short buzz, sent as an alarm vibration like
+     * [noiseBuzz]. While the alarm itself sounds it stays silent.
+     *
+     * The tone and the buzz end by themselves and outlive [stop] and this player: a failed start
+     * (F22a) warns at the moment the service ends.
      */
-    fun warn() {
+    fun warn(vibrate: Boolean = false) {
         if (isActive) return
+        warnings++
+        if (vibrate) {
+            vibrator.vibrate(
+                VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400), -1),
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM),
+            )
+        }
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
         runCatching {
             warningTone?.stop()
-            warningTone = RingtoneManager.getRingtone(context, uri)?.apply {
+            warningTone = RingtoneManager.getRingtone(context.applicationContext, uri)?.apply {
                 audioAttributes = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -142,6 +154,7 @@ class AlarmPlayer(private val context: Context) {
     }
 
     private fun vibrate() {
+        alarmVibrating = true
         vibrator.vibrate(
             VibrationEffect.createWaveform(longArrayOf(0, 700, 500), 0),
             VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM),
@@ -211,20 +224,36 @@ class AlarmPlayer(private val context: Context) {
         runCatching { audioManager.setStreamVolume(AudioManager.STREAM_ALARM, before, 0) }
     }
 
+    /** Ends the alarm. A warning (see [warn]) ends by itself. */
     fun stop() {
         handler.removeCallbacks(ramp)
         handler.removeCallbacks(soundCheck)
-        runCatching { warningTone?.stop() }
-        warningTone = null
-        vibrator.cancel()
+        // Cancelling stops every vibration of the app, also the buzz of a warning: only the
+        // vibration of this alarm is a reason to.
+        if (alarmVibrating) {
+            alarmVibrating = false
+            vibrator.cancel()
+        }
         ringtone?.stop()
         ringtone = null
         // After the tone: putting the volume back must not be heard as a drop.
         restoreAlarmVolume()
     }
 
-    private companion object {
-        const val RAMP_STEP_MS = 250L
-        const val SOUND_CHECK_MS = 2_000L
+    companion object {
+        private const val RAMP_STEP_MS = 250L
+        private const val SOUND_CHECK_MS = 2_000L
+
+        /**
+         * The tone of the latest warning. Held here and not by the player, so that it plays to its
+         * end also when the service that asked for it ends at that moment (F22a).
+         */
+        private var warningTone: Ringtone? = null
+
+        /** How many warnings were given in this process, for the tests (T4). */
+        @Volatile
+        @VisibleForTesting
+        var warnings: Int = 0
+            private set
     }
 }

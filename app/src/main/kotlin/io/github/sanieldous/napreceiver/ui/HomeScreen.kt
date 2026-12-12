@@ -55,6 +55,7 @@ fun HomeScreen(
     onOpenDebug: () -> Unit,
     // F42: the hint is on the screen; a notice that rings has done its job.
     onEndedHintShown: () -> Unit = {},
+    onRaiseVolume: () -> Unit = {},
 ) {
     // What the service says, not what the controller believes: a call has a word in it (F33).
     val muted = ui.silent
@@ -123,6 +124,22 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("home_muted_hint"),
                 )
+            } else if (ui.running && ui.volumeZero) {
+                // F11, F33: the media volume of the phone at zero is silence as well, and the app
+                // can help with it: the same way out as in the checks before a start (F27).
+                Text(
+                    (stringResource(R.string.home_volume_zero_hint) + " " + ui.noiseHint).trim(),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("home_volume_zero_hint"),
+                )
+                OutlinedButton(
+                    onClick = onRaiseVolume,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("home_raise_volume"),
+                ) {
+                    Text(stringResource(R.string.action_raise_volume))
+                }
             }
 
             // F30: only while sound really arrives. The last level of a dead stream would lie.

@@ -71,6 +71,8 @@ import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
+import io.github.sanieldous.napreceiver.core.view.ElapsedTime
+import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
@@ -162,7 +164,7 @@ class MonitorService : MediaSessionService() {
     private val resetCard = Runnable {
         cardQuestion = CardQuestion.NONE
         updateButtons()
-        if (monitoring) showState(watchdog.snapshot, MonitorMode.watchdogText)
+        if (monitoring) showState(watchdog.snapshot)
     }
 
     /** While the alarm sounds, the media card offers a button to acknowledge it, and nothing else. */
@@ -174,6 +176,8 @@ class MonitorService : MediaSessionService() {
         acknowledgeOffered = show
         cardQuestion = CardQuestion.NONE
         updateButtons()
+        // The plain notification follows the card: no "stop" beside the alarm, nor during the lock.
+        if (monitoring) showState(watchdog.snapshot)
     }
 
     /**
@@ -185,7 +189,7 @@ class MonitorService : MediaSessionService() {
         if (!monitoring || acknowledgeOffered || clock() < cardLockedUntilMs) return
         cardQuestion = question
         updateButtons()
-        showState(watchdog.snapshot, MonitorMode.watchdogText)
+        showState(watchdog.snapshot)
         handler.removeCallbacks(resetCard)
         handler.postDelayed(resetCard, CARD_QUESTION_MS)
     }
@@ -250,7 +254,8 @@ class MonitorService : MediaSessionService() {
     private fun isMuted(): Boolean = player.volume == 0f
 
     /** F11, F33: whether the monitor is heard on this phone, and if not, why. */
-    private fun hearing(): Hearing = Hearing.of(mutedByUser, inCall && !heardDespiteCall, player.volume)
+    private fun hearing(volumeZero: Boolean): Hearing =
+        Hearing.of(mutedByUser, inCall && !heardDespiteCall, player.volume, mediaVolumeZero = volumeZero)
 
     /** F11: the user has muted the monitor on this phone. */
     private var mutedByUser = false
@@ -277,7 +282,7 @@ class MonitorService : MediaSessionService() {
             }
         }
         applyVolume()
-        showState(watchdog.snapshot, MonitorMode.watchdogText)
+        showState(watchdog.snapshot)
     }
 
     // --- F33, F33a: calls -----------------------------------------------------------------------
@@ -302,7 +307,7 @@ class MonitorService : MediaSessionService() {
         heardDespiteCall = false
         DiagnosticLog.add(LOG_TAG, if (now) "call: sound of the monitor ${settings.callBehavior}" else "call ended, sound back")
         applyVolume()
-        showState(watchdog.snapshot, MonitorMode.watchdogText)
+        showState(watchdog.snapshot)
     }
 
     /** Sets the volume of the monitor. The watchdog listens to the decoded sound, not to this. */
@@ -345,13 +350,23 @@ class MonitorService : MediaSessionService() {
             DiagnosticLog.add(LOG_TAG, "noise from the camera, vibrating (call=$inCall, muted=$mutedByUser, volume zero=$volumeZero)")
             alarmPlayer.noiseBuzz()
         }
-        // What is shown follows, for example once the level can be measured.
-        if (monitoring && active != vibrationShown) showState(watchdog.snapshot, MonitorMode.watchdogText)
+        // What is shown follows, for example once the level can be measured, or when the media
+        // volume reached zero or left it, by its keys or because the sound went to another output.
+        if (monitoring && (active != vibrationShown || volumeZero != volumeZeroShown)) showState(watchdog.snapshot)
     }
 
     /** Whether the app and the media card said last that a noise makes the phone vibrate. */
     private var vibrationShown = false
 
+    /** Whether the media volume was at zero when the app and the media card were last written. */
+    private var volumeZeroShown = false
+
+    /**
+     * F11, F33: the media volume for the output the sound goes to now, as the check before a start
+     * reads it (F27): with headphones or Bluetooth connected, Android reports their volume. It is
+     * asked once a second (see [reportNoise]), which follows the volume keys and a change of the
+     * output alike.
+     */
     private fun mediaVolumeZero(): Boolean {
         val audio = getSystemService(AudioManager::class.java)
         return audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC)
@@ -392,7 +407,7 @@ class MonitorService : MediaSessionService() {
             notifications.cancel(NOTIFICATION_BATTERY)
             MonitorMode.batteryText = ""
             batteryShort = ""
-            showState(watchdog.snapshot, MonitorMode.watchdogText)
+            showState(watchdog.snapshot)
         }
         val warning = batteryWatch.update(battery.percent, battery.onCharger, clock()) ?: return
         val percent = battery.percent ?: 0
@@ -418,7 +433,7 @@ class MonitorService : MediaSessionService() {
                 .setAutoCancel(true)
                 .build(),
         )
-        showState(watchdog.snapshot, MonitorMode.watchdogText)
+        showState(watchdog.snapshot)
     }
 
     /** Loudest level since the notification last showed one. */
@@ -453,7 +468,7 @@ class MonitorService : MediaSessionService() {
         }
         if (text == levelShown) return
         levelShown = text
-        showState(snapshot, MonitorMode.watchdogText)
+        showState(snapshot)
     }
     private var session: MediaSession? = null
     private var monitoring = false
@@ -571,13 +586,19 @@ class MonitorService : MediaSessionService() {
         if (silenceMinutesShown == 0) DiagnosticLog.add(LOG_TAG, "silence hint: no sound for $minutes min")
         if (minutes == 0) DiagnosticLog.add(LOG_TAG, "silence hint ended")
         silenceMinutesShown = minutes
+        // The home screen has room for the question to check; the card and the notification
+        // have one line, which the hint must not fill alone.
         MonitorMode.silenceText = if (due) getString(R.string.silence_hint, minutes) else ""
-        showState(watchdog.snapshot, MonitorMode.watchdogText)
+        silenceShort = if (due) getString(R.string.silence_hint_short, minutes) else ""
+        showState(watchdog.snapshot)
     }
+
+    /** F29a: the short form of the silence hint, for the media card and the notification. */
+    private var silenceShort = ""
 
     /** The hint belongs to a working connection; during an outage only the outage is shown. */
     private fun silenceHintFor(snapshot: WatchdogSnapshot): String =
-        if (snapshot.state == WatchdogState.CONNECTED) MonitorMode.silenceText else ""
+        if (snapshot.state == WatchdogState.CONNECTED) silenceShort else ""
 
     // --- F38: finding the camera again after its address has changed ---------------------------
 
@@ -903,7 +924,7 @@ class MonitorService : MediaSessionService() {
             after.alarmSounding && !after.resumeAlarm && backNotice == null
         ) {
             val seconds = (before.outageSinceMs?.let { clock() - it } ?: 0) / 1000
-            val text = getString(R.string.notice_back_text, seconds.toInt())
+            val text = backText(seconds)
             backNotice = text
             MonitorMode.notice = text
             getSystemService(NotificationManager::class.java).notify(
@@ -962,14 +983,15 @@ class MonitorService : MediaSessionService() {
                 showAcknowledgeButton(false)
                 alarmPlayer.stop()
                 // A noise vibrates again from now on, and the app and the card say so again.
-                showState(watchdog.snapshot, MonitorMode.watchdogText)
+                showState(watchdog.snapshot)
             }
             is WatchdogEffect.ShowOutageNotice -> {
-                val seconds = (effect.outageDurationMs / 1000).toInt()
+                val seconds = effect.outageDurationMs / 1000
                 DiagnosticLog.add(LOG_WATCHDOG, "connection back after $seconds s")
-                MonitorMode.notice = getString(R.string.notice_back_text, seconds)
+                val text = backText(seconds)
+                MonitorMode.notice = text
                 val snapshot = watchdog.snapshot
-                backNotice = if (snapshot.alarmSounding) getString(R.string.notice_back_text, seconds) else null
+                backNotice = if (snapshot.alarmSounding) text else null
                 when {
                     // F41: the alarm of an interruption keeps its reason until it is acknowledged;
                     // the notice comes after that.
@@ -977,31 +999,31 @@ class MonitorService : MediaSessionService() {
                     // E1: the alarm goes on until it is acknowledged; the notice keeps its button.
                     snapshot.alarmSounding -> notifications.notify(
                         NOTIFICATION_ALARM,
-                        buildAlarmNotification(
-                            getString(R.string.notice_back_title),
-                            getString(R.string.notice_back_text, seconds),
-                            outageSinceMs = null,
-                            update = true,
-                        ),
+                        buildAlarmNotification(getString(R.string.notice_back_title), text, outageSinceMs = null, update = true),
                     )
                     else -> notifications.notify(
                         NOTIFICATION_ALARM,
-                        buildNoticeNotification(
-                            getString(R.string.notice_back_title),
-                            getString(R.string.notice_back_text, seconds),
-                        ),
+                        buildNoticeNotification(getString(R.string.notice_back_title), text),
                     )
                 }
             }
             is WatchdogEffect.ReportStartFailure -> {
                 DiagnosticLog.add(LOG_WATCHDOG, "monitoring did not start, cause ${effect.cause}")
-                MonitorMode.notice =
-                    getString(R.string.notice_start_failed_title) + ": " + causeText(effect.cause)
+                val cause = causeText(effect.cause)
+                MonitorMode.notice = getString(R.string.notice_start_failed_title) + ": " + cause
                 notifications.notify(
                     NOTIFICATION_START_FAILURE,
-                    buildNoticeNotification(getString(R.string.notice_start_failed_title), causeText(effect.cause)),
+                    buildNoticeNotification(
+                        getString(R.string.notice_start_failed_title),
+                        getString(R.string.notice_start_failed_text, cause),
+                    ),
                 )
                 stopMonitoring()
+                // F22a: said clearly, also to whoever put the phone away after tapping start. The
+                // tone of the battery warning (F28), on the alarm stream, and a buzz; neither is
+                // cut short by the end of the service.
+                DiagnosticLog.add(LOG_WATCHDOG, "failed start: warning tone and vibration")
+                alarmPlayer.warn(vibrate = true)
             }
         }
     }
@@ -1011,10 +1033,9 @@ class MonitorService : MediaSessionService() {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || notifications.canUseFullScreenIntent()
 
     private fun publishState(snapshot: WatchdogSnapshot) {
-        val text = stateText(snapshot)
         // F41: while the alarm of an interruption sounds, every surface keeps its reason.
         val interruption = snapshot.resumeAlarm && snapshot.alarmSounding
-        MonitorMode.watchdogText = text
+        MonitorMode.watchdogText = stateText(snapshot)
         MonitorMode.state = snapshot.state
         MonitorMode.alarm = snapshot.state == WatchdogState.ALARM || interruption
         MonitorMode.resuming = snapshot.state == WatchdogState.INTERRUPTED && snapshot.cause == OutageCause.MONITORING_INTERRUPTED
@@ -1024,54 +1045,69 @@ class MonitorService : MediaSessionService() {
             snapshot.cause?.let(::causeText).orEmpty()
         }
         // A hint that is still set belongs to the state before this one.
-        if (snapshot.state != WatchdogState.CONNECTED) MonitorMode.silenceText = ""
-        showState(snapshot, text)
+        if (snapshot.state != WatchdogState.CONNECTED) {
+            MonitorMode.silenceText = ""
+            silenceShort = ""
+        }
+        showState(snapshot)
     }
 
-    /** Writes the state into the media card and into the notification. */
-    private fun showState(snapshot: WatchdogSnapshot, text: String) {
-        val cause = MonitorMode.causeText
-        val hint = silenceHintFor(snapshot)
-        // The media card has little room: short state as title, the cause or the hint below it.
-        val title = when (snapshot.state) {
-            WatchdogState.OFF -> getString(R.string.app_name)
-            WatchdogState.CONNECTING -> getString(R.string.watchdog_connecting)
-            WatchdogState.CONNECTED ->
-                getString(if (snapshot.resumeAlarm && snapshot.alarmSounding) R.string.card_alarm else R.string.watchdog_connected)
-            WatchdogState.INTERRUPTED -> getString(R.string.card_interrupted)
-            WatchdogState.ALARM -> getString(R.string.card_alarm)
-        }
+    /** The short state on the media card and as the title of the notification. */
+    private fun stateTitle(snapshot: WatchdogSnapshot): String = when (snapshot.state) {
+        WatchdogState.OFF -> getString(R.string.app_name)
+        WatchdogState.CONNECTING -> getString(R.string.watchdog_connecting)
+        WatchdogState.CONNECTED ->
+            getString(if (snapshot.resumeAlarm && snapshot.alarmSounding) R.string.card_alarm else R.string.watchdog_connected)
+        WatchdogState.INTERRUPTED -> getString(R.string.card_interrupted)
+        WatchdogState.ALARM -> getString(R.string.card_alarm)
+    }
+
+    /**
+     * Writes the state into the media card and into the notification. Both have the same title,
+     * the short state, and the same details below it (section 8.1, "Medienkarte"; F11).
+     */
+    private fun showState(snapshot: WatchdogSnapshot) {
+        val title = stateTitle(snapshot)
         // F11, F33: the state says that sound arrives; what the user hears is said below it. While
         // the monitor is not heard, it also says what still tells of a noise (F33a), if anything.
-        val heard = if (monitoring) hearing() else Hearing.HEARD
-        val vibrates = noiseVibrationOn()
+        val volumeZero = monitoring && mediaVolumeZero()
+        volumeZeroShown = volumeZero
+        val heard = if (monitoring) hearing(volumeZero) else Hearing.HEARD
+        MonitorMode.mediaVolumeZero = heard == Hearing.VOLUME_ZERO
+        val vibrates = noiseVibrationOn(volumeZero)
         vibrationShown = vibrates
         updateHints(vibrates)
-        val muted = when (heard) {
+        val hearingText = when (heard) {
             Hearing.HEARD -> ""
             Hearing.MUTED -> getString(R.string.notification_muted)
             Hearing.PAUSED_FOR_CALL -> getString(R.string.notification_call_paused)
             Hearing.QUIETER_FOR_CALL -> getString(R.string.notification_call_quieter)
-        }.let { silence ->
-            if (silence.isNotEmpty() && vibrates) silence + " · " + getString(R.string.notification_noise_vibrates) else silence
+            Hearing.VOLUME_ZERO -> getString(R.string.notification_volume_zero)
         }
-        // The level only stands while sound really arrives.
-        val level = if (snapshot.state == WatchdogState.CONNECTED) levelShown else ""
-        // What is heard comes first: where the card cuts the text short, it cuts the rest. The
-        // battery warning also has a notification of its own.
-        val details = listOf(muted, batteryShort, hint, level).filter { it.isNotEmpty() }
+        // The battery warning also has a notification of its own; the level only stands while
+        // sound really arrives.
+        val details = StatusLine.join(
+            StatusLine.parts(
+                cause = MonitorMode.causeText,
+                hearing = hearingText,
+                vibrates = if (vibrates) getString(R.string.notification_noise_vibrates) else "",
+                battery = batteryShort,
+                silenceHint = silenceHintFor(snapshot),
+                level = if (snapshot.state == WatchdogState.CONNECTED) levelShown else "",
+            ),
+        )
         // The card shows icons only, so a question it asks stands in words below the title.
         val subtitle = when (cardQuestion) {
             CardQuestion.MUTE -> getString(R.string.card_confirm_mute)
             CardQuestion.STOP -> getString(R.string.card_confirm_stop)
-            CardQuestion.NONE ->
-                (if (cause.isEmpty()) details else listOf(cause, muted, batteryShort).filter { it.isNotEmpty() })
-                    .joinToString(" · ").ifEmpty { getString(R.string.app_name) }
+            CardQuestion.NONE -> details.ifEmpty { getString(R.string.app_name) }
         }
         sessionPlayer.show(title, subtitle)
         if (monitoring) {
-            getSystemService(NotificationManager::class.java)
-                .notify(NOTIFICATION_ID, buildNotification((listOf(text) + details).joinToString(" · ")))
+            // Where Android shows the plain notification instead of the card, its buttons are
+            // words: the question names the one to tap.
+            val text = if (cardQuestion == CardQuestion.STOP) getString(R.string.notification_confirm_stop) else details
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(title, text))
         }
     }
 
@@ -1096,6 +1132,16 @@ class MonitorService : MediaSessionService() {
                 causeText(snapshot.cause ?: OutageCause.NO_DATA)
             },
         )
+    }
+
+    /** F24, F25: "The connection was interrupted for 12 min 34 s", as the alarm screen counts. */
+    private fun backText(seconds: Long): String {
+        val time = when (val elapsed = ElapsedTime.of(seconds)) {
+            is ElapsedTime.Seconds -> getString(R.string.duration_seconds, elapsed.seconds.toInt())
+            is ElapsedTime.Minutes -> getString(R.string.duration_minutes, elapsed.minutes.toInt(), elapsed.seconds.toInt())
+            is ElapsedTime.Hours -> getString(R.string.duration_hours, elapsed.hours.toInt(), elapsed.minutes.toInt())
+        }
+        return getString(R.string.notice_back_text, time)
     }
 
     private fun causeText(cause: OutageCause): String = getString(
@@ -1260,7 +1306,7 @@ class MonitorService : MediaSessionService() {
                 override fun onVolumeChanged(volume: Float) {
                     // The app mutes through the media session, the card through the service.
                     updateButtons()
-                    if (monitoring) showState(watchdog.snapshot, MonitorMode.watchdogText)
+                    if (monitoring) showState(watchdog.snapshot)
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -1387,7 +1433,14 @@ class MonitorService : MediaSessionService() {
                 ACTION_STOP -> stopMonitoring()
                 ACTION_ACKNOWLEDGE -> acknowledgeAlarm()
                 ACTION_MUTE -> toggleMute()
+                // F11: the buttons of the plain notification ask and answer like those of the card.
+                ACTION_ASK_STOP -> askOnCard(CardQuestion.STOP)
+                ACTION_CONFIRM -> answerOnCard(confirmed = true)
+                ACTION_CANCEL -> answerOnCard(confirmed = false)
             }
+            // A button of a notification that outlived its run finds nothing to do.
+            val answer = action == ACTION_ASK_STOP || action == ACTION_CONFIRM || action == ACTION_CANCEL
+            if (answer && !monitoring && endedAlarm == null) stopSelf()
         }
         // F41: while monitoring runs, Android is asked to start the service again if the process
         // dies. Android keeps the value of the last command, so every command while monitoring
@@ -1466,7 +1519,12 @@ class MonitorService : MediaSessionService() {
             soundEndedAlarm(Interruption.Ended.NOT_RESUMED, afterError)
             return
         }
-        if (!goInFront(NOTIFICATION_ID, buildNotification(getString(R.string.watchdog_resuming)))) {
+        // What the card says once the resumed run has begun, in an outage of the interruption.
+        val inFront = goInFront(
+            NOTIFICATION_ID,
+            buildNotification(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted)),
+        )
+        if (!inFront) {
             Interruption.notifyEnded(this, Interruption.Ended.NOT_RESUMED, afterError, ringing = true)
             stopSelf()
             return
@@ -1594,7 +1652,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.notice = ""
         startForeground(
             NOTIFICATION_ID,
-            buildNotification(getString(R.string.watchdog_connecting)),
+            buildNotification(getString(R.string.watchdog_connecting), ""),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
         )
         monitoring = true
@@ -1675,6 +1733,7 @@ class MonitorService : MediaSessionService() {
         )
         silenceMinutesShown = 0
         MonitorMode.silenceText = ""
+        silenceShort = ""
         levelMeter.takeLoudestDbfs()
         DiagnosticLog.add(
             LOG_TAG,
@@ -1763,6 +1822,9 @@ class MonitorService : MediaSessionService() {
         backNotice = null
         MonitorMode.causeText = ""
         MonitorMode.silenceText = ""
+        silenceShort = ""
+        // After the state of the stop was shown, which reads the volume once more.
+        MonitorMode.mediaVolumeZero = false
         MonitorMode.state = WatchdogState.OFF
         MonitorMode.watchdogText = ""
         MonitorMode.alarm = false
@@ -1791,9 +1853,10 @@ class MonitorService : MediaSessionService() {
         currentItem = MediaItem.Builder()
             .setUri(target)
             .setMediaMetadata(
+                // The card shows the state from the session player (SessionPlayer); the item itself
+                // claims nothing about it.
                 MediaMetadata.Builder()
-                    .setTitle(getString(R.string.notification_monitoring_title))
-                    .setArtist(getString(R.string.app_name))
+                    .setTitle(getString(R.string.app_name))
                     .build(),
             )
             .build()
@@ -1949,34 +2012,49 @@ class MonitorService : MediaSessionService() {
             .setAutoCancel(true)
             .build()
 
-    private fun buildNotification(text: String): Notification {
-        val open = openApp()
-        val stop = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, MonitorService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
+    /**
+     * The ongoing notification. [title] is the short state, the same as on the media card, never a
+     * fixed "monitoring is on" that would stand also during an alarm; [text] the details below it.
+     */
+    private fun buildNotification(title: String, text: String): Notification {
         val builder = Notification.Builder(this, CHANNEL_MONITORING)
         // Shows the monitor like a music player, so it is obvious where the sound comes from.
         session?.let { builder.setStyle(Notification.MediaStyle().setMediaSession(it.platformToken)) }
-        return builder
+        builder
             .setSmallIcon(R.drawable.ic_stat_monitor)
-            .setContentTitle(getString(R.string.notification_monitoring_title))
+            .setContentTitle(title)
             .setContentText(text)
-            .setContentIntent(open)
+            .setContentIntent(openApp())
             // Updates never make a sound, whatever the user sets for the channel.
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            // Android takes the buttons of a media card from the session (updateButtons). This
-            // one is for places that show the plain notification.
-            .addAction(
-                Notification.Action.Builder(null, getString(R.string.action_stop), stop).build(),
-            )
-            .build()
+        // Android takes the buttons of a media card from the session (updateButtons). These are
+        // for places that show the plain notification, and they follow the card: "stop" asks
+        // first (F11), "confirm" never stands where "stop" was, and during the alarm and the lock
+        // after it there is none.
+        when {
+            acknowledgeOffered || clock() < cardLockedUntilMs -> Unit
+            cardQuestion == CardQuestion.STOP -> builder
+                .addAction(notificationAction(R.string.action_cancel, ACTION_CANCEL, REQUEST_CANCEL))
+                .addAction(notificationAction(R.string.action_confirm, ACTION_CONFIRM, REQUEST_CONFIRM))
+            else -> builder.addAction(notificationAction(R.string.action_stop, ACTION_ASK_STOP, REQUEST_STOP))
+        }
+        return builder.build()
     }
+
+    private fun notificationAction(name: Int, action: String, request: Int): Notification.Action =
+        Notification.Action.Builder(
+            null,
+            getString(name),
+            PendingIntent.getService(
+                this,
+                request,
+                Intent(this, MonitorService::class.java).setAction(action),
+                PendingIntent.FLAG_IMMUTABLE,
+            ),
+        ).build()
 
     companion object {
         private const val ACTION_START = "io.github.sanieldous.napreceiver.action.START"
@@ -2000,6 +2078,15 @@ class MonitorService : MediaSessionService() {
 
         @VisibleForTesting
         const val ACTION_CANCEL = "io.github.sanieldous.napreceiver.action.CANCEL"
+
+        /** F11: "stop" in the plain notification, which asks first like the card. */
+        @VisibleForTesting
+        const val ACTION_ASK_STOP = "io.github.sanieldous.napreceiver.action.ASK_STOP"
+
+        /** Requests of the service's own pending intents: 0 opens the app, 2 and 3 belong to the alarm. */
+        private const val REQUEST_STOP = 1
+        private const val REQUEST_CONFIRM = 8
+        private const val REQUEST_CANCEL = 9
 
         /** F41: stands for the start without an intent with which Android restarts a sticky service. Debug builds only. */
         @VisibleForTesting
