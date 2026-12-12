@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.core.camera
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ConnectionTestTest {
@@ -27,6 +28,31 @@ class ConnectionTestTest {
     @Test
     fun `a track shows its format name`() {
         assertEquals("H.264", StreamTrack(TrackKind.VIDEO, "video/avc", "1920x1080").formatName)
+    }
+
+    @Test
+    fun `a refused request names its status`() {
+        assertEquals(404, RtspAnswers.statusIn("DESCRIBE 404"))
+        assertEquals(401, RtspAnswers.statusIn("DESCRIBE 401"))
+        assertEquals(454, RtspAnswers.statusIn("SETUP 454"))
+        assertEquals(404, RtspAnswers.statusIn("androidx.media3.exoplayer.rtsp.RtspMediaSource\$RtspPlaybackException: DESCRIBE 404"))
+    }
+
+    @Test
+    fun `other numbers are no status`() {
+        assertNull(RtspAnswers.statusIn(""))
+        assertNull(RtspAnswers.statusIn("failed to connect to /192.0.2.10 (port 404) after 8000ms"))
+        assertNull(RtspAnswers.statusIn("DESCRIBE 4040"))
+        assertNull(RtspAnswers.statusIn("Error 404"))
+    }
+
+    @Test
+    fun `401 is the sign-in and 404 the path`() {
+        assertEquals(ConnectionFailure.AUTHENTICATION_FAILED, RtspAnswers.failureFor(401))
+        assertEquals(ConnectionFailure.STREAM_NOT_FOUND, RtspAnswers.failureFor(404))
+        assertNull(RtspAnswers.failureFor(400))
+        assertNull(RtspAnswers.failureFor(454))
+        assertNull(RtspAnswers.failureFor(500))
     }
 
     @Test

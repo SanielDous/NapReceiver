@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -20,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,8 +30,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -47,6 +58,7 @@ import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -98,7 +110,30 @@ fun CameraScreen(
     var audioOnly by remember { mutableStateOf(camera?.settings?.audioOnlyInBackground ?: false) }
     var audioOnlyTesting by remember { mutableStateOf(false) }
     var audioOnlyNote by remember { mutableStateOf<AudioOnlyNote?>(null) }
+    // Where a check of the fields found problems last, so that the line stands next to that button.
+    var checkedAt by remember { mutableStateOf<CheckedAt?>(null) }
     val scope = rememberCoroutineScope()
+    val scroll = rememberScrollState()
+    // Where each field stands in the scrolling column, to bring the first one with an error into view.
+    val fieldTops = remember { mutableStateMapOf<CameraProblem, Int>() }
+    val fieldMargin = with(LocalDensity.current) { 16.dp.roundToPx() }
+
+    /**
+     * Shows the [shown] problems after a check at [at]. If some of them [block] what was tapped, the
+     * screen scrolls to the first field in error and a line next to the button points there (true:
+     * nothing blocks).
+     */
+    fun checked(shown: Set<CameraProblem>, block: Set<CameraProblem>, at: CheckedAt): Boolean {
+        problems = shown
+        if (block.isEmpty()) {
+            if (checkedAt == at) checkedAt = null
+            return true
+        }
+        checkedAt = at
+        val first = CameraProblem.entries.first { it in block }
+        fieldTops[first]?.let { top -> scope.launch { scroll.animateScrollTo((top - fieldMargin).coerceAtLeast(0)) } }
+        return false
+    }
 
     // F10b: the test result belongs to the addresses it was made with.
     fun addressChanged() {
@@ -176,12 +211,13 @@ fun CameraScreen(
             modifier = Modifier
                 .padding(padding)
                 .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 stringResource(if (camera == null) R.string.camera_title_new else R.string.camera_title_edit),
                 style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
             )
             if (monitoring) {
                 Text(stringResource(R.string.camera_locked_while_monitoring), color = MaterialTheme.colorScheme.error)
@@ -220,6 +256,7 @@ fun CameraScreen(
                 label = R.string.field_camera_name,
                 tag = "camera_name",
                 error = R.string.camera_problem_name.takeIf { CameraProblem.NAME_MISSING in problems },
+                modifier = Modifier.onGloballyPositioned { fieldTops[CameraProblem.NAME_MISSING] = it.positionInParent().y.roundToInt() },
             )
             Field(
                 value = mainUrl,
@@ -235,6 +272,7 @@ fun CameraScreen(
                 placeholder = "rtsp://192.0.2.10:554/stream1",
                 keyboard = KeyboardType.Uri,
                 error = R.string.camera_problem_main_url.takeIf { CameraProblem.MAIN_URL_INVALID in problems },
+                modifier = Modifier.onGloballyPositioned { fieldTops[CameraProblem.MAIN_URL_INVALID] = it.positionInParent().y.roundToInt() },
             )
             Field(
                 value = backgroundUrl,
@@ -250,6 +288,9 @@ fun CameraScreen(
                 hint = R.string.camera_background_hint,
                 error = R.string.camera_problem_background_url
                     .takeIf { CameraProblem.BACKGROUND_URL_INVALID in problems },
+                modifier = Modifier.onGloballyPositioned {
+                    fieldTops[CameraProblem.BACKGROUND_URL_INVALID] = it.positionInParent().y.roundToInt()
+                },
             )
             Field(
                 value = user,
@@ -296,8 +337,8 @@ fun CameraScreen(
                     val candidate = edited().normalized()
                     val addressProblems = candidate.problems() - CameraProblem.NAME_MISSING
                     // A name is not needed for a test, but a name error that is shown stays shown.
-                    problems = addressProblems + problems.intersect(setOf(CameraProblem.NAME_MISSING))
-                    if (addressProblems.isEmpty()) {
+                    val shown = addressProblems + problems.intersect(setOf(CameraProblem.NAME_MISSING))
+                    if (checked(shown, addressProblems, CheckedAt.TEST)) {
                         testing = true
                         testResults = emptyList()
                         scope.launch {
@@ -321,46 +362,61 @@ fun CameraScreen(
             ) {
                 Text(stringResource(if (testing) R.string.camera_test_running else R.string.action_test_connection))
             }
+            if (checkedAt == CheckedAt.TEST && problems.isNotEmpty()) CheckFieldsLine()
             testResults.forEach { (label, result) -> TestResult(label, result, onAllowLocalNetwork) }
 
             // S6: what holds for this camera stands with the camera.
-            Text(stringResource(R.string.camera_section_behaviour), style = MaterialTheme.typography.titleMedium)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.camera_audio_only_title), modifier = Modifier.weight(1f))
-                Switch(
-                    checked = audioOnly,
-                    onCheckedChange = { on ->
-                        if (!on) {
-                            audioOnly = false
-                            audioOnlyNote = null
-                        } else {
-                            // F10b: it is only switched on after a test showed that the camera plays along.
-                            val candidate = edited().normalized()
-                            val addressProblems = candidate.problems() - CameraProblem.NAME_MISSING
-                            problems = addressProblems + problems.intersect(setOf(CameraProblem.NAME_MISSING))
-                            if (addressProblems.isEmpty()) {
-                                audioOnlyTesting = true
+            Text(
+                stringResource(R.string.camera_section_behaviour),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+            val audioOnlyEnabled = !monitoring && !testing && !audioOnlyTesting && !busy
+            // O11: one element for TalkBack, with the name, the role and the state of the switch.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = audioOnly,
+                        enabled = audioOnlyEnabled,
+                        role = Role.Switch,
+                        onValueChange = { on ->
+                            if (!on) {
+                                audioOnly = false
                                 audioOnlyNote = null
-                                scope.launch {
-                                    try {
-                                        val url = candidate.backgroundStreamUrl.ifEmpty { candidate.mainStreamUrl }
-                                        val result = connectionTest(onTestAudioOnly, url)
-                                        // What was typed during the test was not tested.
-                                        if (sameStreams(edited().normalized(), candidate)) {
-                                            audioOnly = result is ConnectionTestResult.Reachable && result.hasAudio
-                                            audioOnlyNote = audioOnlyNote(result)
+                            } else {
+                                // F10b: it is only switched on after a test showed that the camera plays along.
+                                val candidate = edited().normalized()
+                                val addressProblems = candidate.problems() - CameraProblem.NAME_MISSING
+                                val shown = addressProblems + problems.intersect(setOf(CameraProblem.NAME_MISSING))
+                                if (checked(shown, addressProblems, CheckedAt.AUDIO_ONLY)) {
+                                    audioOnlyTesting = true
+                                    audioOnlyNote = null
+                                    scope.launch {
+                                        try {
+                                            val url = candidate.backgroundStreamUrl.ifEmpty { candidate.mainStreamUrl }
+                                            val result = connectionTest(onTestAudioOnly, url)
+                                            // What was typed during the test was not tested.
+                                            if (sameStreams(edited().normalized(), candidate)) {
+                                                audioOnly = result is ConnectionTestResult.Reachable && result.hasAudio
+                                                audioOnlyNote = audioOnlyNote(result)
+                                            }
+                                        } finally {
+                                            audioOnlyTesting = false
                                         }
-                                    } finally {
-                                        audioOnlyTesting = false
                                     }
                                 }
                             }
-                        }
-                    },
-                    enabled = !monitoring && !testing && !audioOnlyTesting && !busy,
-                    modifier = Modifier.testTag("camera_audio_only"),
-                )
+                        },
+                    )
+                    .testTag("camera_audio_only"),
+            ) {
+                Text(stringResource(R.string.camera_audio_only_title), modifier = Modifier.weight(1f))
+                Switch(checked = audioOnly, onCheckedChange = null, enabled = audioOnlyEnabled)
             }
+            if (checkedAt == CheckedAt.AUDIO_ONLY && problems.isNotEmpty()) CheckFieldsLine()
             Text(stringResource(R.string.camera_audio_only_text), style = MaterialTheme.typography.bodySmall)
             if (audioOnlyTesting) {
                 Text(stringResource(R.string.camera_audio_only_testing), style = MaterialTheme.typography.bodySmall)
@@ -382,8 +438,8 @@ fun CameraScreen(
                 Button(
                     onClick = {
                         val result = edited()
-                        problems = result.problems()
-                        if (problems.isEmpty()) onSave(result)
+                        val found = result.problems()
+                        if (checked(found, found, CheckedAt.SAVE)) onSave(result)
                     },
                     enabled = !monitoring && !busy && !testing && !audioOnlyTesting,
                     modifier = Modifier.testTag("camera_save"),
@@ -394,6 +450,7 @@ fun CameraScreen(
                     Text(stringResource(R.string.action_back))
                 }
             }
+            if (checkedAt == CheckedAt.SAVE && problems.isNotEmpty()) CheckFieldsLine()
             if (camera != null) {
                 TextButton(
                     onClick = { confirmDelete = true },
@@ -465,17 +522,40 @@ private fun audioOnlyNote(result: ConnectionTestResult): AudioOnlyNote = when (r
     )
 }
 
+/**
+ * F3: what went wrong and what to do about it. The short causes of the card and the alarm screen
+ * stay short; here there is room to say where to look.
+ */
 private fun failureText(reason: ConnectionFailure): Int = when (reason) {
-    ConnectionFailure.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed
-    ConnectionFailure.NO_ANSWER -> R.string.cause_connect_timeout
+    ConnectionFailure.AUTHENTICATION_FAILED -> R.string.camera_test_auth_failed
+    ConnectionFailure.NO_ANSWER -> R.string.camera_test_no_answer
+    ConnectionFailure.NO_WIFI -> R.string.camera_test_no_wifi
     ConnectionFailure.PERMISSION_MISSING -> R.string.cause_local_network_permission
+    ConnectionFailure.STREAM_NOT_FOUND -> R.string.camera_test_not_found
     ConnectionFailure.STREAM_UNREADABLE -> R.string.camera_test_unreadable
     ConnectionFailure.MONITORING_RUNNING -> R.string.camera_locked_while_monitoring
+}
+
+/** Which check of the fields found problems last: the line that points to them stands there. */
+private enum class CheckedAt { TEST, AUDIO_ONLY, SAVE }
+
+/** Points from a button to the fields in error above it, which may be out of view. */
+@Composable
+private fun CheckFieldsLine() {
+    Text(
+        stringResource(R.string.camera_check_fields),
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag("camera_check_fields"),
+    )
 }
 
 /** F3: whether the connection works and which tracks and formats the stream offers. */
 @Composable
 internal fun TestResult(label: Int, result: ConnectionTestResult, onAllowLocalNetwork: () -> Unit) {
+    // TalkBack reads the outcome when it appears; nothing else on the screen changes then.
+    val announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.testTag("camera_test_result"),
@@ -483,7 +563,7 @@ internal fun TestResult(label: Int, result: ConnectionTestResult, onAllowLocalNe
         Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
         when (result) {
             is ConnectionTestResult.Reachable -> {
-                Text(stringResource(R.string.camera_test_ok))
+                Text(stringResource(R.string.camera_test_ok), modifier = announced)
                 result.tracks.forEach { track ->
                     val kind = when (track.kind) {
                         TrackKind.VIDEO -> R.string.track_video
@@ -494,12 +574,20 @@ internal fun TestResult(label: Int, result: ConnectionTestResult, onAllowLocalNe
                     Text(stringResource(R.string.camera_test_track, stringResource(kind), format))
                 }
                 if (!result.hasAudio) {
-                    Text(stringResource(R.string.camera_test_no_audio), color = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.camera_test_no_audio),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = announced.testTag("camera_test_no_audio"),
+                    )
                 }
             }
 
             is ConnectionTestResult.Failed -> {
-                Text(stringResource(failureText(result.reason)), color = MaterialTheme.colorScheme.error)
+                Text(
+                    stringResource(failureText(result.reason)),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = announced.testTag("camera_test_failure"),
+                )
                 if (result.reason == ConnectionFailure.PERMISSION_MISSING) {
                     // N5a: the message comes with the way to the permission.
                     OutlinedButton(
@@ -510,7 +598,22 @@ internal fun TestResult(label: Int, result: ConnectionTestResult, onAllowLocalNe
                     }
                 }
                 if (result.technical.isNotEmpty()) {
-                    Text(result.technical, style = MaterialTheme.typography.bodySmall)
+                    // For a bug report, not for the night: folded away, and in the log as well.
+                    // It never holds credentials (F4).
+                    var details by remember(result) { mutableStateOf(false) }
+                    TextButton(
+                        onClick = { details = !details },
+                        modifier = Modifier.testTag("camera_test_details"),
+                    ) {
+                        Text(stringResource(R.string.action_details))
+                    }
+                    if (details) {
+                        Text(
+                            result.technical,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.testTag("camera_test_technical"),
+                        )
+                    }
                 }
             }
         }
@@ -528,6 +631,7 @@ private fun Field(
     secret: Boolean = false,
     hint: Int? = null,
     error: Int? = null,
+    modifier: Modifier = Modifier,
 ) {
     val support = error ?: hint
     OutlinedTextField(
@@ -545,7 +649,7 @@ private fun Field(
             autoCorrectEnabled = false,
             keyboardType = keyboard,
         ),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag(tag),
     )
