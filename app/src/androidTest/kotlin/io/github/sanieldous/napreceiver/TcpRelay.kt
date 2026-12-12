@@ -34,7 +34,9 @@ import kotlin.concurrent.thread
  * [filtering]: a camera that comes back after an outage with an answer but without sound.
  *
  * With [mediaDelayMs], every connection gets its picture and sound only that long after it was
- * opened, and what came before is dropped: a camera that needs a while to its first sound.
+ * opened: a camera that needs a while to its first sound. What the camera sent meanwhile is held
+ * and passed on then, so that the first packet carries the timestamp the answer to PLAY announced,
+ * as with a real camera. With [NEVER], picture and sound are dropped and the answers pass.
  */
 class TcpRelay(
     private val upstreamHost: String,
@@ -189,7 +191,14 @@ class TcpRelay(
                     val length = input.readUnsignedShort()
                     val packet = ByteArray(length).also(input::readFully)
                     val rtp = channel % 2 == 0
-                    if (!media || (rtp && rtcpOnly) || System.currentTimeMillis() - openedAt < delayMs) {
+                    // A slow camera: its first packet comes late, with the timestamp its PLAY answer
+                    // announced. So the stream is held, not cut short at its beginning.
+                    if (delayMs < NEVER) {
+                        while (System.currentTimeMillis() - openedAt < delayMs && !closed && !from.isClosed) {
+                            Thread.sleep(HANG_POLL_MS)
+                        }
+                    }
+                    if (!media || (rtp && rtcpOnly) || delayMs >= NEVER) {
                         withheldFrames.incrementAndGet()
                         continue
                     }

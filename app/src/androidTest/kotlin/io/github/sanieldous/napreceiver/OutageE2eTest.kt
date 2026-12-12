@@ -496,11 +496,7 @@ class OutageE2eTest {
      * follows once the camera is heard. The change and a return after an outage are just as slow
      * and are not cut either (review of PR 110, item 2).
      *
-     * G.711 throughout: the background session is the same stream with sound alone (F10b). With
-     * AAC the relay cannot play such a camera: it drops the first twelve seconds of a stream whose
-     * PLAY answer announced the timestamp of its beginning, and Media3 then rejects the audio as a
-     * timestamp discontinuity. A real camera that is slow announces the timestamp of its first
-     * packet.
+     * G.711 throughout: the background session is the same stream with sound alone (F10b).
      */
     @Test
     fun aSlowFirstSoundStillConnectsAlsoWhenTheAppGoesToTheBackground() {
