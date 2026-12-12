@@ -405,7 +405,8 @@ class ResumeAfterDeathTest {
         Interruption.notifyEnded(context, Interruption.Ended.REPEATED, afterError = false, ringing = true)
         alarm = ActivityScenario.launch(endedIntent)
         waitForText(context.getString(R.string.cause_ended_repeated))
-        context.startActivity(Intent(context, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // What onNewIntent does with the intent of the alarm notification of the service.
+        alarm.onActivity { it.follow(Intent(context, AlarmActivity::class.java)) }
         // No alarm of the service sounds: the screen in its alarm mode closes by itself, and the
         // notice, which it no longer stands for, stays.
         waitUntil("the screen follows the new intent and closes", 5_000) { alarm.state == Lifecycle.State.DESTROYED }
