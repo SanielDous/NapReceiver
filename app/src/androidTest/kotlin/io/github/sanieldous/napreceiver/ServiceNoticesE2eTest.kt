@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -193,9 +194,12 @@ class ServiceNoticesE2eTest {
      */
     @Test
     fun theNotificationHasTheTitleOfTheCardAndItsStopAsksFirst() {
-        // A documentation address that never answers: the start stays connecting for a while, then
-        // the watchdog sees an outage.
-        start(cameraUrl.replace("10.0.2.2", UNANSWERED_HOST))
+        // A relay that takes the connection and passes nothing on: the start stays connecting
+        // until the watchdog gives up waiting and sees an outage.
+        val camera = Uri.parse(cameraUrl)
+        val relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT)
+        relay.hang()
+        start(relay.route(cameraUrl))
         val card = connectLikeTheCard()
         try {
             val seen = mutableSetOf<WatchdogState>()
@@ -236,9 +240,11 @@ class ServiceNoticesE2eTest {
             assertTrue(interruptedText, interruptedCause.isNotEmpty() && interruptedText.startsWith(interruptedCause))
         } finally {
             instrumentation.runOnMainSync { card.release() }
+            if (MonitorMode.state != WatchdogState.OFF) context.startService(MonitorService.stopIntent(context))
+            waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+            // Every socket of the relay closes: nothing of the hang lives on into the next start.
+            relay.close()
         }
-        if (MonitorMode.state != WatchdogState.OFF) context.startService(MonitorService.stopIntent(context))
-        waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
 
         start(cameraUrl)
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
@@ -354,8 +360,7 @@ class ServiceNoticesE2eTest {
         const val UI_MS = 15_000L
         const val SLOW_MARGIN_MS = 10_000L
 
-        /** A documentation address (RFC 5737): nothing answers there. */
-        const val UNANSWERED_HOST = "192.0.2.10"
+        const val RTSP_PORT = 554
         const val OUTAGE_SEEN_MS = 45_000L
 
         /** How long the notification may lag behind the card. */
