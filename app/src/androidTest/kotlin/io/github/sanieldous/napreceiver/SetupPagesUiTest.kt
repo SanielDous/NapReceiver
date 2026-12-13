@@ -55,6 +55,7 @@ import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
 import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.ui.FilledButton
+import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapDarkColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.SetupScreen
@@ -354,13 +355,16 @@ class SetupPagesUiTest {
             compose.waitForIdle()
             assertEquals("a graphic in $next", 1, count("setup_graphic"))
             assertEquals("nothing scrolls in $next", 0f, scrollMax(), 0.5f)
+            centred(next)
         }
+        // Small phones: a small graphic where the rule gives one, every statement in view all the same.
         for (next in listOf(Look(360, 640, 1f), Look(320, 640, 1f))) {
             compose.runOnIdle { look = next }
             compose.waitUntil(UI_WAIT_MS) { count("safety_note") == 1 }
             compose.waitForIdle()
             assertTrue("every statement above Understood in $next", bounds("safety_note").bottom <= bounds("setup_acknowledge").top + 1f)
-            if (count("setup_graphic") == 1) assertEquals("nothing scrolls in $next", 0f, scrollMax(), 0.5f)
+            assertEquals("nothing scrolls in $next", 0f, scrollMax(), 0.5f)
+            centred(next)
         }
     }
 
@@ -373,7 +377,8 @@ class SetupPagesUiTest {
     fun nothingInTheSetupIsRedButAcknowledgingTheAlarm() {
         host.device = READY.copy(notificationsAllowed = false)
         host.step = SetupStep.NOTIFICATIONS
-        show()
+        // The dark colours the search looks for, whatever the theme of the app.
+        show(dark = true)
         compose.onNodeWithTag("setup_allow").performClick()
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
@@ -396,7 +401,16 @@ class SetupPagesUiTest {
         redOnlyIn("setup_test_alarm_bar_acknowledge")
     }
 
-    /** No pixel in the red of an alarm outside the buttons [allowed]. */
+    /** What the safety note leaves free lies about evenly above its graphic or headline and below its last statement. */
+    private fun centred(look: Look) {
+        val page = bounds("setup_page")
+        val first = if (count("setup_graphic") == 1) bounds("setup_graphic") else bounds("setup_title")
+        val above = first.top - page.top
+        val below = bounds("setup_acknowledge").top - bounds("safety_note").bottom
+        assertTrue("centred in $look: $above above, $below below", abs(above - below) <= page.height * CENTRED_SHARE)
+    }
+
+    /** No pixel in the red of an alarm outside the buttons [allowed], and some inside each of them. */
     private fun redOnlyIn(vararg allowed: String) {
         compose.waitUntil(UI_WAIT_MS) { count("setup_page") == 1 }
         compose.waitForIdle()
@@ -416,6 +430,16 @@ class SetupPagesUiTest {
             }
         }
         assertEquals("red pixels outside $allowed, the first at $first", 0, stray)
+        // The other way round: the red of each button is found, so that the search can fail at all.
+        for ((index, box) in boxes.withIndex()) {
+            var red = 0
+            for (y in box.top.toInt().coerceAtLeast(0) until box.bottom.toInt().coerceAtMost(image.height)) {
+                for (x in box.left.toInt().coerceAtLeast(0) until box.right.toInt().coerceAtMost(image.width)) {
+                    if (near(NapDarkColors.error, image[x, y])) red++
+                }
+            }
+            assertTrue("the red of ${allowed[index]} is found", red > 0)
+        }
     }
 
     private fun near(expected: Color, actual: Color): Boolean =
@@ -553,13 +577,19 @@ class SetupPagesUiTest {
         }
     }
 
-    private fun show() {
-        compose.setContent { Screen() }
+    private fun show(dark: Boolean? = null) {
+        compose.setContent { Screen(dark) }
+    }
+
+    /** The colours of the app as it chooses them, or explicitly [dark] or light. */
+    @Composable
+    private fun Colours(dark: Boolean?, content: @Composable () -> Unit) {
+        if (dark == null) NapTheme(content) else NapColors(dark, content)
     }
 
     @Composable
-    private fun Screen() {
-        NapTheme {
+    private fun Screen(dark: Boolean? = null) {
+        Colours(dark) {
             Box(Modifier.fillMaxSize().testTag(SCREEN_TAG)) {
                 SetupScreen(
                     step = host.step,
@@ -660,6 +690,9 @@ class SetupPagesUiTest {
         /** Around the edge of a red button its colour blends into the page. */
         const val RED_EDGE_PX = 3f
         const val COLOR_TOLERANCE = 0.06f
+
+        /** How far apart the room above and below the safety note may be, as a share of the page. */
+        const val CENTRED_SHARE = 0.05f
 
         /** Less than a double tap's time apart. */
         const val DOUBLE_TAP_GAP_MS = 120L
