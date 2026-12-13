@@ -70,7 +70,7 @@ class WifiLossE2eTest {
     /**
      * The device test that found the leak, in the emulator: Wi-Fi off during monitoring, mobile
      * data on. The outage is seen no later than the missing data would show it, every attempt
-     * fails at once as "no network connection" and none connects over mobile data, though the
+     * fails at once as "no Wi-Fi" and none connects over mobile data, though the
      * camera could be reached that way. With the Wi-Fi back, monitoring comes back.
      */
     @Test

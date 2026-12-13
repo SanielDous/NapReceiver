@@ -45,6 +45,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -69,13 +70,14 @@ import io.github.sanieldous.napreceiver.ui.MonitorUi
 import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.StateTone
+import java.io.File
+import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.util.Locale
 
 /**
  * Issue #114, home screen A, on single screens with made-up values: the state card in every kind
@@ -165,6 +167,31 @@ class HomeLayoutUiTest {
             if (case.ui.running) compose.onNodeWithTag("home_mute").assertIsEnabled()
             save("portrait-${case.name}")
         }
+    }
+
+    /**
+     * N4a, #128: the causes that say the app's own rule stopped the way to the camera are long. The
+     * short one stands in full in the state, the long text of a failed start in full in the notice.
+     */
+    @Test
+    fun theCausesOfTheWayToTheCameraStandInFull() {
+        var ui by mutableStateOf(MonitorUi())
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { ui }
+        val noWifi = context.getString(R.string.watchdog_interrupted, context.getString(R.string.cause_network_lost))
+        compose.runOnIdle {
+            ui = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = noWifi, battery = BatteryNow(64, onCharger = false))
+        }
+        compose.onNodeWithTag("home_state").assertTextEquals(noWifi)
+        assertFalse(layout(compose.onNodeWithTag("home_state").fetchSemanticsNode()).hasVisualOverflow)
+        save("portrait-interrupted-no-wifi")
+
+        val failed = context.getString(R.string.notice_start_failed_title) + ": " +
+            context.getString(R.string.cause_connect_timeout_vpn_long)
+        compose.runOnIdle { ui = MonitorUi(notice = failed, noticeStartFailed = true) }
+        compose.onNodeWithTag("home_notice").performScrollTo().assertTextEquals(failed)
+        assertFalse(layout(compose.onNodeWithTag("home_notice").fetchSemanticsNode()).hasVisualOverflow)
+        compose.onNodeWithTag("home_notice_dismiss").performScrollTo()
+        save("portrait-start-failed-vpn")
     }
 
     /** The light theme, which follows the phone: the same roles, so the same looks in its colours. */

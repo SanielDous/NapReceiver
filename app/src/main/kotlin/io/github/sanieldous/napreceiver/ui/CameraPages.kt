@@ -1053,4 +1053,9 @@ internal const val SWAP_GUARD_MS = 400L
 
 /** The failures after which the camera was not reached, against those where it answered. */
 private val NOT_REACHED_REASONS =
-    setOf(ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_WIFI, ConnectionFailure.VPN_BLOCKS_HOME_NETWORK)
+    setOf(
+        ConnectionFailure.NO_ANSWER,
+        ConnectionFailure.NO_ANSWER_THROUGH_VPN,
+        ConnectionFailure.NO_WIFI,
+        ConnectionFailure.VPN_BLOCKS_HOME_NETWORK,
+    )

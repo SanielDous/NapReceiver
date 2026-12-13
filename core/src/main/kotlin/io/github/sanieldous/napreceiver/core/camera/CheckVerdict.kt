@@ -29,7 +29,8 @@ public enum class CheckVerdict {
     public companion object {
         /**
          * Whether a check that failed for [reason] may be passed by, saving the camera unchecked:
-         * only when the camera or its stream did not answer (it may be off, or busy), or when the
+         * only when the camera or its stream did not answer (it may be off, or busy; also through a
+         * VPN app, which may have sent the request into its tunnel), or when the
          * phone had no way to it at that moment (no Wi-Fi, or a VPN app that sends everything over
          * mobile data, N4a): the camera may be fine, and monitoring will start once the phone is
          * back in the Wi-Fi or the VPN lets it through. Not after a
@@ -37,8 +38,8 @@ public enum class CheckVerdict {
          * monitoring: then saving would store what is known not to work, or nothing was tried.
          */
         public fun uncheckedSaveAllowed(reason: ConnectionFailure): Boolean = when (reason) {
-            ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_WIFI, ConnectionFailure.VPN_BLOCKS_HOME_NETWORK,
-            ConnectionFailure.STREAM_UNREADABLE,
+            ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN, ConnectionFailure.NO_WIFI,
+            ConnectionFailure.VPN_BLOCKS_HOME_NETWORK, ConnectionFailure.STREAM_UNREADABLE,
             -> true
             ConnectionFailure.AUTHENTICATION_FAILED, ConnectionFailure.STREAM_NOT_FOUND,
             ConnectionFailure.PERMISSION_MISSING, ConnectionFailure.MONITORING_RUNNING,

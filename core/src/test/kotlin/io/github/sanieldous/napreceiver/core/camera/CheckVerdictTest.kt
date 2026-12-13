@@ -51,6 +51,7 @@ class CheckVerdictTest {
         assertEquals(
             setOf(
                 ConnectionFailure.NO_ANSWER,
+                ConnectionFailure.NO_ANSWER_THROUGH_VPN,
                 ConnectionFailure.NO_WIFI,
                 ConnectionFailure.VPN_BLOCKS_HOME_NETWORK,
                 ConnectionFailure.STREAM_UNREADABLE,

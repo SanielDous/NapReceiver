@@ -17,6 +17,7 @@ import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
 import io.github.sanieldous.napreceiver.core.stream.Transport
 import io.github.sanieldous.napreceiver.core.stream.VpnBlocksHomeNetworkException
+import io.github.sanieldous.napreceiver.core.stream.WayKind
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import java.io.IOException
 import java.net.DatagramSocket
@@ -329,6 +330,8 @@ class ThroughVpnNetwork(private val sources: SourceAddresses) : CameraNetwork {
 
     override val checksAfterConnect: Boolean get() = true
 
+    override val kind: WayKind get() = WayKind.THROUGH_VPN
+
     override fun checkConnected(socket: Socket) {
         if (!sources.allow(socket.localAddress)) {
             DiagnosticLog.add("Network", "a connection through the VPN went another way and was closed before use")
@@ -343,6 +346,8 @@ class ThroughVpnNetwork(private val sources: SourceAddresses) : CameraNetwork {
  * Only addresses, never names.
  */
 class HotspotNetwork(private val local: InetAddress) : CameraNetwork {
+    override val kind: WayKind get() = WayKind.HOTSPOT
+
     override fun resolve(host: String): List<InetAddress> {
         if (HomeNetworkRule.ipv4(host) == null) throw UnknownHostException("no names in the hotspot: $host")
         return listOf(InetAddress.getByName(host))

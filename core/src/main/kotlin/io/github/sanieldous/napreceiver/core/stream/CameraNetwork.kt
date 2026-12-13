@@ -1,5 +1,7 @@
 package io.github.sanieldous.napreceiver.core.stream
 
+import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
+import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import java.net.ConnectException
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -37,6 +39,60 @@ public interface CameraNetwork {
      * could not be checked, so such a way gives none (see [TimedSocketFactory.createSocket]).
      */
     public val checksAfterConnect: Boolean get() = false
+
+    /** What kind of way this is, for what the texts say about an attempt that went it. */
+    public val kind: WayKind get() = WayKind.BOUND
+}
+
+/** N4a: the kind of way one attempt took. */
+public enum class WayKind {
+    /** Bound to the Wi-Fi or the network cable. */
+    BOUND,
+
+    /** Unbound, because a VPN app refused the binding; it may go into the VPN's tunnel. */
+    THROUGH_VPN,
+
+    /** From the address of the phone's own hotspot. */
+    HOTSPOT,
+
+    /** No way: the camera was not tried. */
+    NONE,
+}
+
+/**
+ * N4a: when the texts add that a VPN app redirects the connection. Only when the camera did not
+ * answer (the connect timed out, was refused or found no route: all of these are
+ * [OutageCause.CONNECT_TIMEOUT] in monitoring and [ConnectionFailure.NO_ANSWER] in the test) and
+ * the attempt went through a VPN: a VPN app without an exception for the home network sends the
+ * connection into its tunnel, where the camera is not. A camera that answered and then sent no
+ * data or no sound was reached, so the way is not the reason. Text only: timing, alarm and the
+ * watchdog stay as they are.
+ *
+ * The way only says that Android refused the binding; a VPN app that leaves the home network out
+ * lets the connection straight into the Wi-Fi, so the texts say "may be redirecting". Once a
+ * connection of the run stood on that way ([connectedThroughVpnBefore]), the VPN let the camera
+ * through, and a camera that stops answering later gets the ordinary text.
+ */
+public object VpnHint {
+    public fun applies(cause: OutageCause?, way: WayKind, connectedThroughVpnBefore: Boolean = false): Boolean =
+        way == WayKind.THROUGH_VPN && cause == OutageCause.CONNECT_TIMEOUT && !connectedThroughVpnBefore
+
+    /**
+     * Whether the text says that a VPN app sends the connections over mobile data, where the app
+     * does not go (N4a): the VPN refused the binding while running over mobile data, or a
+     * connection through the VPN went elsewhere and was closed before use (no home network on a
+     * way through a VPN). Otherwise "no home network" is told as "no Wi-Fi".
+     */
+    public fun overMobileData(cause: OutageCause?, way: WayKind): Boolean =
+        cause == OutageCause.VPN_BLOCKS_HOME_NETWORK || (cause == OutageCause.NETWORK_LOST && way == WayKind.THROUGH_VPN)
+
+    public fun failure(failure: ConnectionFailure, way: WayKind): ConnectionFailure = when {
+        way != WayKind.THROUGH_VPN -> failure
+        failure == ConnectionFailure.NO_ANSWER -> ConnectionFailure.NO_ANSWER_THROUGH_VPN
+        // A connection through the VPN that went elsewhere was closed before use.
+        failure == ConnectionFailure.NO_WIFI -> ConnectionFailure.VPN_BLOCKS_HOME_NETWORK
+        else -> failure
+    }
 }
 
 /**

@@ -1,10 +1,12 @@
 package io.github.sanieldous.napreceiver.core.stream
 
+import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.stream.Transport.CELLULAR
 import io.github.sanieldous.napreceiver.core.stream.Transport.ETHERNET
 import io.github.sanieldous.napreceiver.core.stream.Transport.OTHER
 import io.github.sanieldous.napreceiver.core.stream.Transport.VPN
 import io.github.sanieldous.napreceiver.core.stream.Transport.WIFI
+import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import java.net.InetAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -156,6 +158,44 @@ class HomeNetworkRuleTest {
         // The search accepts the home network alone, not the far side of a VPN.
         assertFalse(SourceAddresses(listOf(home)).allow(vpn))
     }
+
+    @Test
+    fun `a camera that does not answer through a VPN says so, nothing else does`() {
+        assertTrue(VpnHint.applies(OutageCause.CONNECT_TIMEOUT, WayKind.THROUGH_VPN))
+        // The camera answered: the way is not the reason.
+        for (cause in OutageCause.entries - OutageCause.CONNECT_TIMEOUT) {
+            assertFalse(VpnHint.applies(cause, WayKind.THROUGH_VPN), "$cause")
+        }
+        assertFalse(VpnHint.applies(null, WayKind.THROUGH_VPN))
+        // The VPN let the camera through earlier in this run: a later silence is no VPN matter.
+        assertFalse(VpnHint.applies(OutageCause.CONNECT_TIMEOUT, WayKind.THROUGH_VPN, connectedThroughVpnBefore = true))
+        assertTrue(VpnHint.applies(OutageCause.CONNECT_TIMEOUT, WayKind.THROUGH_VPN, connectedThroughVpnBefore = false))
+        // Back on a bound way, or no way at all: the hint does not stay.
+        for (way in WayKind.entries - WayKind.THROUGH_VPN) {
+            assertFalse(VpnHint.applies(OutageCause.CONNECT_TIMEOUT, way), "$way")
+            assertEquals(ConnectionFailure.NO_ANSWER, VpnHint.failure(ConnectionFailure.NO_ANSWER, way))
+        }
+        assertEquals(ConnectionFailure.NO_ANSWER_THROUGH_VPN, VpnHint.failure(ConnectionFailure.NO_ANSWER, WayKind.THROUGH_VPN))
+        assertEquals(ConnectionFailure.VPN_BLOCKS_HOME_NETWORK, VpnHint.failure(ConnectionFailure.NO_WIFI, WayKind.THROUGH_VPN))
+        for (failure in ConnectionFailure.entries - ConnectionFailure.NO_ANSWER - ConnectionFailure.NO_WIFI) {
+            assertEquals(failure, VpnHint.failure(failure, WayKind.THROUGH_VPN))
+        }
+    }
+
+    @Test
+    fun `when the app's own rule sends nothing, the text says whether a VPN app took the way to mobile data`() {
+        // The VPN refused the Wi-Fi and runs over mobile data: on any way.
+        for (way in WayKind.entries) assertTrue(VpnHint.overMobileData(OutageCause.VPN_BLOCKS_HOME_NETWORK, way), "$way")
+        // A connection through the VPN went elsewhere and was closed before use.
+        assertTrue(VpnHint.overMobileData(OutageCause.NETWORK_LOST, WayKind.THROUGH_VPN))
+        // No Wi-Fi, no cable: "no Wi-Fi", whatever else the phone has.
+        for (way in WayKind.entries - WayKind.THROUGH_VPN) assertFalse(VpnHint.overMobileData(OutageCause.NETWORK_LOST, way), "$way")
+        for (cause in OutageCause.entries - OutageCause.NETWORK_LOST - OutageCause.VPN_BLOCKS_HOME_NETWORK) {
+            assertFalse(VpnHint.overMobileData(cause, WayKind.THROUGH_VPN), "$cause")
+        }
+        assertFalse(VpnHint.overMobileData(null, WayKind.THROUGH_VPN))
+    }
+
     @Test
     fun `prefixes are counted bit by bit`() {
         assertTrue(HomeNetworkRule.onLink("192.168.1.20", 24, "192.168.1.254"))

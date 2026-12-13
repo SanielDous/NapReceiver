@@ -591,7 +591,8 @@ private suspend fun runCheck(
                 refused(result)
             }
 
-            ConnectionFailure.NO_ANSWER -> {
+            // Through a VPN app too the camera was asked; only the text adds the VPN.
+            ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN -> {
                 set(CheckRow.REACHABLE, RowStatus.FAILED)
                 state.outcome = CheckOutcome.NotReached(result)
             }
