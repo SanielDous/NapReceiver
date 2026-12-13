@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.playback
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.device.BatteryNow
 
 /**
  * Tells the service whether the picture is wanted right now. Activity and service live in the
@@ -188,6 +189,13 @@ object MonitorMode {
      */
     @Volatile
     var quietMinutes: Int = 0
+
+    /**
+     * Issue #114: the battery of this phone as the check for the battery warning last read it
+     * (F28), null while monitoring is off or before the first reading. The home screen shows it.
+     */
+    @Volatile
+    var battery: BatteryNow? = null
 
     /** Prototype only: the silence hint comes after two minutes instead of the setting. */
     @Volatile

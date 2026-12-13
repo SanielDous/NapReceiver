@@ -419,6 +419,8 @@ class MonitorService : MediaSessionService() {
         if (!monitoring || ++batteryTicks < BATTERY_CHECK_SECONDS) return
         batteryTicks = 0
         val battery = BatteryReader.read(this)
+        // Issue #114: one reading for the warning and for the home screen.
+        MonitorMode.battery = battery
         val notifications = getSystemService(NotificationManager::class.java)
         if (battery.onCharger && batteryShort.isNotEmpty()) {
             // On the charger the warning has done its job.
@@ -2340,6 +2342,7 @@ class MonitorService : MediaSessionService() {
         batteryWatch = BatteryWatch(settings.lowBatteryPercent, settings.alarmRepeatMinutes * 60_000L)
         batteryShort = ""
         MonitorMode.batteryText = ""
+        MonitorMode.battery = null
         // The first look comes right after the start, the next ones at the usual pace.
         batteryTicks = BATTERY_CHECK_SECONDS - BATTERY_FIRST_CHECK_SECONDS
         cardQuestion = CardQuestion.NONE
@@ -2368,7 +2371,10 @@ class MonitorService : MediaSessionService() {
         activeAudioOnly = false
         activeUrl = ""
         startedAtMs = SystemClock.elapsedRealtime()
-        batteryAtStart = batteryPercent()
+        // The home screen shows the battery from the start on (issue #114), from this reading.
+        val batteryNow = BatteryReader.read(this)
+        MonitorMode.battery = batteryNow
+        batteryAtStart = batteryNow.percent ?: -1
         rebuffers = 0
         rebuffersTotal = 0
         minuteRates.clear()
@@ -2480,6 +2486,7 @@ class MonitorService : MediaSessionService() {
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BATTERY)
         MonitorMode.batteryText = ""
+        MonitorMode.battery = null
         batteryShort = ""
         MonitorMode.alarmSounding = false
         MonitorMode.alarmTitle = ""
@@ -2491,6 +2498,7 @@ class MonitorService : MediaSessionService() {
         backNotice = null
         MonitorMode.causeText = ""
         MonitorMode.silenceText = ""
+        MonitorMode.quietMinutes = 0
         silenceShort = ""
         // After the state of the stop was shown, which reads the volume once more.
         MonitorMode.mediaVolumeZero = false
