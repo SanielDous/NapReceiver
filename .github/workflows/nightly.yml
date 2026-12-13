@@ -9,12 +9,6 @@ on:
     # 02:37 UTC, off the full hour, when the scheduled runs of others crowd GitHub less.
     - cron: '37 2 * * *'
   workflow_dispatch:
-  # TEMPORARY: proves the workflow on its own pull request; removed before the merge.
-  pull_request:
-    paths:
-      - .github/workflows/nightly.yml
-      - .github/actions/e2e-prepare/**
-      - e2e/**
 
 concurrency:
   group: nightly-${{ github.ref }}
@@ -31,7 +25,9 @@ jobs:
   tests:
     name: API ${{ matrix.api }}${{ matrix.optional && ' (may fail)' || '' }}, shard ${{ matrix.shard }} of 3
     # Only main, the default branch: a manual start on another branch does nothing. (The payload of
-    # a scheduled run names no repository, so the name stands here.)
+    # a scheduled run names no repository, so the name stands here.) A pull request that changes
+    # this workflow may add a pull_request trigger for a trial run; the issue step then only
+    # says what it would do.
     if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 80
