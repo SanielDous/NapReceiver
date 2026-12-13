@@ -138,7 +138,8 @@ class HomeScreenUiTest {
     /**
      * "Off" does not look like a running monitor: its card is the grey surface, its words muted.
      * Issue #114: the card of a running monitor is a neutral surface, a warning the error
-     * container, and an alarm the full error colour.
+     * container. An alarm stands on the error container as well, with a border in the full error
+     * colour; the full error colour itself is the button that acknowledges it.
      */
     @Test
     fun monitoringOffIsSetApartFromAConnectedState() {
@@ -147,7 +148,6 @@ class HomeScreenUiTest {
         compose.setContent {
             colors = mapOf(
                 "error" to MaterialTheme.colorScheme.error,
-                "onError" to MaterialTheme.colorScheme.onError,
                 "warning" to MaterialTheme.colorScheme.errorContainer,
                 "onWarning" to MaterialTheme.colorScheme.onErrorContainer,
                 "normal" to MaterialTheme.colorScheme.onSurface,
@@ -228,11 +228,11 @@ class HomeScreenUiTest {
         assertEquals(colors.getValue("onWarning"), stateColor())
 
         // An alarm that sounds after monitoring has ended (F41) is a warning, not a calm "off", and
-        // as every alarm it has the full error colour.
+        // as every alarm its card has a border in the full error colour, unlike an outage.
         compose.runOnIdle { ui = MonitorUi(alarmSounding = true) }
         tone(StateTone.WARNING)
-        assertEquals(colors.getValue("onError"), stateColor())
-        assertTrue("an alarm stands on the error colour", near(colors.getValue("error"), edgePixel()))
+        assertEquals(colors.getValue("onWarning"), stateColor())
+        assertTrue("an alarm has the border of the error colour", near(colors.getValue("error"), edgePixel()))
         compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
         // F41: it is acknowledged first; a start would end it unacknowledged.
         compose.onNodeWithTag("home_start").assertIsNotEnabled()

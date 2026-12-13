@@ -8,16 +8,19 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
@@ -32,15 +35,23 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
@@ -51,6 +62,7 @@ import io.github.sanieldous.napreceiver.device.BatteryNow
 import io.github.sanieldous.napreceiver.ui.HomeChipWarning
 import io.github.sanieldous.napreceiver.ui.HomeScreen
 import io.github.sanieldous.napreceiver.ui.HomeStateTone
+import io.github.sanieldous.napreceiver.ui.LocalHomeInsets
 import io.github.sanieldous.napreceiver.ui.MonitorUi
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.StateTone
@@ -64,8 +76,9 @@ import java.util.Locale
 
 /**
  * Issue #114, home screen A, on single screens with made-up values: the state card in every kind
- * of state, the chips, two columns in landscape, a large font on a small phone, and the alarm.
- * The tests save what they see as pictures with the results (see [save]).
+ * of state, the chips, two columns in landscape, small windows, a large font on a small phone, and
+ * the alarm. The screens get the bars of a phone of their size through [LocalHomeInsets]. The tests
+ * save what they see as pictures with the results (see [save]).
  */
 @RunWith(AndroidJUnit4::class)
 class HomeLayoutUiTest {
@@ -76,11 +89,17 @@ class HomeLayoutUiTest {
     @get:Rule
     val compose = createComposeRule()
 
+    /** Pixels per dp of the screen under test. */
+    private var density = 1f
+
+    private var acknowledged = 0
+    private var noticesDismissed = 0
+
     /** Each kind of state has its tone, its symbol and its words, and a picture says why it is missing. */
     @Test
     fun eachStateHasItsCardSymbolAndWords() {
         var ui by mutableStateOf(MonitorUi())
-        screen(PHONE_WIDTH_DP, PHONE_HEIGHT_DP) { ui }
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { ui }
         val cause = context.getString(R.string.cause_no_data)
         val cases = listOf(
             Case("off", MonitorUi(), StateTone.OFF, R.string.home_icon_off, context.getString(R.string.home_monitoring_off), R.string.home_no_picture_off),
@@ -139,8 +158,23 @@ class HomeLayoutUiTest {
             val level = compose.onAllNodesWithTag("home_level_bar").fetchSemanticsNodes()
             assertEquals(case.name, case.ui.state == WatchdogState.CONNECTED, level.isNotEmpty())
             level.forEach { assertTrue(it.config.getOrNull(SemanticsProperties.LiveRegion) == null) }
+            // With a player, as in the app: mute can be tapped while monitoring runs.
+            if (case.ui.running) compose.onNodeWithTag("home_mute").assertIsEnabled()
             save("portrait-${case.name}")
         }
+    }
+
+    /** The light theme, which follows the phone: the same roles, so the same looks in its colours. */
+    @Test
+    fun theLightThemeKeepsTheLooksOfEachState() {
+        var ui by mutableStateOf(connected)
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, light = true)) { ui }
+        compose.onNodeWithTag("home_state_tone").assert(SemanticsMatcher.expectValue(HomeStateTone, StateTone.CALM))
+        save("light-connected")
+        compose.runOnIdle { ui = alarm }
+        compose.onNodeWithTag("home_state_tone").assert(SemanticsMatcher.expectValue(HomeStateTone, StateTone.WARNING))
+        assertAlarmInReach()
+        save("light-alarm")
     }
 
     /**
@@ -151,7 +185,7 @@ class HomeLayoutUiTest {
     @Test
     fun theChipsSayBatteryAndQuietTimeInTheWordsOfTheNotification() {
         var ui by mutableStateOf(connected)
-        screen(PHONE_WIDTH_DP, PHONE_HEIGHT_DP) { ui }
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { ui }
         compose.onNodeWithTag("home_chip_battery").assertTextEquals(context.getString(R.string.notification_battery, 64))
             .assert(SemanticsMatcher.expectValue(HomeChipWarning, false))
         compose.onNodeWithTag("home_chip_quiet").assertTextEquals(context.getString(R.string.silence_hint_short, 3))
@@ -192,54 +226,143 @@ class HomeLayoutUiTest {
     }
 
     /**
-     * A phone in landscape: the picture on the left, card, chips and buttons on the right, all in
-     * view without scrolling. During an alarm the button to acknowledge stands above the others,
-     * uncovered.
+     * A phone in landscape with its bars: the status bar and the gesture bar, the buttons of
+     * Android at the side, or a cutout at the side. The picture stands on the left, card, chips and
+     * buttons on the right, all in view without scrolling, above the gesture bar.
      */
     @Test
     fun inLandscapeThePictureStandsLeftOfTheCardWithoutScrolling() {
-        var ui by mutableStateOf(connected)
-        screen(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP) { ui }
-        val picture = bounds("video")
-        val card = bounds("home_state_tone")
-        assertTrue("the picture $picture left of the card $card", picture.right <= card.left)
-        assertTrue("the picture fills its column: $picture", picture.width > card.width * 0.8f)
-        val screen = bounds(SCREEN_TAG)
-        for (tag in listOf("home_state", "home_chip_battery", "home_chip_quiet", "home_mute", "home_stop")) {
-            val part = bounds(tag)
-            assertTrue("$tag on the screen: $part in $screen", part.top >= screen.top && part.bottom <= screen.bottom + 1f)
+        screen(Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP, insets = landscapePhones.first().insets)) { connected }
+        for (phone in landscapePhones) {
+            show(Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP, insets = phone.insets))
+            val picture = bounds("video")
+            val card = bounds("home_state_tone")
+            assertTrue("${phone.name}: the picture $picture left of the card $card", picture.right <= card.left)
+            assertTrue("${phone.name}: the picture fills its column: $picture", picture.width > card.width * 0.8f)
+            val screen = bounds(SCREEN_TAG)
+            val above = screen.bottom - phone.bottomDp * density
+            for (tag in listOf("home_state", "home_chip_battery", "home_chip_quiet", "home_mute", "home_stop", "video")) {
+                val part = bounds(tag)
+                assertTrue("${phone.name}: $tag on the screen, above the bar: $part in $screen", part.top >= screen.top && part.bottom <= above + 1f)
+            }
+            assertNoScroll(phone.name)
+            save("landscape-connected-${phone.name}")
         }
-        assertNoScroll()
-        save("landscape-connected")
+    }
 
-        compose.runOnIdle { ui = alarm }
-        assertAcknowledgeAboveTheButtons()
+    /** During an alarm in landscape, with bars: "acknowledge alarm" in view above the gesture bar. */
+    @Test
+    fun inLandscapeTheAlarmIsAcknowledgedAboveTheGestureBar() {
+        val phone = landscapePhones.first()
+        screen(Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP, insets = phone.insets)) { alarm }
+        assertAlarmInReach(bottomDp = phone.bottomDp, stateWhole = true)
         save("landscape-alarm")
+    }
+
+    /** Upright with the bars of a phone: the buttons end above the gesture bar. */
+    @Test
+    fun theButtonsEndAboveTheGestureBar() {
+        var ui by mutableStateOf(connected)
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, insets = WindowInsets(top = STATUS_BAR_DP.dp, bottom = NAVIGATION_BAR_DP.dp))) { ui }
+        val above = bounds(SCREEN_TAG).bottom - NAVIGATION_BAR_DP * density
+        for (tag in listOf("home_mute", "home_stop")) {
+            assertTrue("$tag above the bar", bounds(tag).bottom <= above + 1f)
+        }
+        compose.runOnIdle { ui = alarm }
+        assertAlarmInReach(bottomDp = NAVIGATION_BAR_DP, stateWhole = true)
+        save("portrait-alarm-bars")
     }
 
     /** During an alarm the button to acknowledge stands above mute and stop, and covers nothing. */
     @Test
     fun duringAnAlarmTheAcknowledgeStandsAboveTheButtons() {
-        screen(PHONE_WIDTH_DP, PHONE_HEIGHT_DP) { alarm }
-        assertAcknowledgeAboveTheButtons()
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { alarm }
+        val acknowledge = bounds("home_acknowledge")
+        for (tag in listOf("home_mute", "home_stop")) {
+            assertTrue("acknowledge above $tag", acknowledge.bottom <= bounds(tag).top)
+        }
+        assertAlarmInReach(stateWhole = true)
         val card = bounds("home_state_tone")
         assertTrue("the card is not covered", card.bottom <= bounds("home_acknowledge").top)
     }
 
     /**
+     * Review of PR 119: in every window, down to the smallest of split screen, "acknowledge alarm"
+     * is in view whole and can be tapped, and the state stands above it where there is room. Where
+     * mute and stop would take too much of the window, they scroll with the rest.
+     */
+    @Test
+    fun inEveryWindowTheAlarmCanBeAcknowledged() {
+        var words by mutableStateOf(context.resources)
+        fun look(window: Window) = Look(window.widthDp, window.heightDp, window.fontScale, window.locale)
+        screen(look(smallWindows.first())) {
+            alarm.copy(stateText = words.getString(R.string.watchdog_alarm, words.getString(R.string.cause_no_data)))
+        }
+        for (window in smallWindows) {
+            compose.runOnIdle { words = resources(window.locale) }
+            show(look(window))
+            save("small-${window.name}")
+            assertAlarmInReach(stateWhole = window.state == StateRoom.WHOLE, stateStart = window.state == StateRoom.START, what = window.name)
+        }
+    }
+
+    /**
+     * Review of PR 119: a tap on the empty room of the buttons at the bottom (their margin, the gap
+     * between them) does nothing, also where a button of the content has scrolled behind it.
+     */
+    @Test
+    fun aTapBesideTheButtonsReachesNothingBehindThem() {
+        screen(Look(TAP_WIDTH_DP, TAP_HEIGHT_DP, insets = WindowInsets(bottom = STATUS_BAR_DP.dp))) {
+            connected.copy(volumeZero = true, notice = context.getString(R.string.notice_back_text, "42 s"))
+        }
+        val shield = bounds("home_bottom_actions")
+        // In the margin above mute and stop.
+        val target = Offset(bounds("home_notice_dismiss").center.x, shield.top + MARGIN_TAP_DP * density)
+        assertTrue("the margin is free of buttons", bounds("home_mute").top > target.y)
+        scrollUntilBehind("home_notice_dismiss", target)
+        compose.onRoot().performTouchInput { click(target) }
+        compose.waitForIdle()
+        assertEquals("the hidden button is not hit", 0, noticesDismissed)
+
+        // Where it is in view, the same tap reaches it.
+        val inView = Offset(target.x, shield.top - FREE_TAP_DP * density)
+        scrollUntilBehind("home_notice_dismiss", inView)
+        compose.onRoot().performTouchInput { click(inView) }
+        compose.waitForIdle()
+        assertEquals("the button in view is hit", 1, noticesDismissed)
+    }
+
+    /**
+     * Review of PR 119: the line TalkBack announces stays the same node when the symbol moves from
+     * above the state to beside it, so that the change is announced (German at 360 dp, the change
+     * back to the foreground stream).
+     */
+    @Test
+    fun theStateStaysOneLineWhenItsSymbolMoves() {
+        val words = resources(Locale.GERMAN)
+        var ui by mutableStateOf(MonitorUi(state = WatchdogState.CONNECTING, stateText = words.getString(R.string.watchdog_switching_foreground)))
+        screen(Look(MEDIUM_WIDTH_DP, PHONE_HEIGHT_DP, locale = Locale.GERMAN)) { ui }
+        val before = compose.onNodeWithTag("home_state").fetchSemanticsNode()
+        assertTrue("the symbol above the long word", bounds("home_state_icon", unmerged = true).bottom <= before.boundsInRoot.top)
+
+        compose.runOnIdle { ui = connected.copy(stateText = words.getString(R.string.watchdog_connected)) }
+        val after = compose.onNodeWithTag("home_state").fetchSemanticsNode()
+        assertTrue("the symbol beside the short words", bounds("home_state_icon", unmerged = true).right <= after.boundsInRoot.left)
+        assertEquals("the same line", before.id, after.id)
+    }
+
+    /**
      * O11 in German, whose words are longer: with twice the font size on a phone 320 dp wide and
      * 640 dp high, during an alarm, nothing is cut off, no word of a button is divided, and the
-     * buttons stay on the phone, the one to acknowledge above the others.
+     * buttons stay on the phone, the one to acknowledge in view.
      */
     @Test
     fun aLargeFontOnASmallPhoneKeepsTheButtonsWholeAndInReach() {
-        val german = Configuration(context.resources.configuration).apply { setLocale(Locale.GERMAN) }
-        val germanResources = context.createConfigurationContext(german).resources
-        screen(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = german to germanResources) {
+        val germanResources = resources(Locale.GERMAN)
+        screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = Locale.GERMAN)) {
             alarm.copy(stateText = germanResources.getString(R.string.watchdog_alarm, germanResources.getString(R.string.cause_no_data)))
         }
         save("portrait-large-font-alarm")
-        assertAcknowledgeAboveTheButtons()
         compose.onNodeWithTag("home_state").assertIsDisplayed()
         val screen = bounds(SCREEN_TAG)
         // Every text on the screen is drawn whole within its place.
@@ -273,6 +396,7 @@ class HomeLayoutUiTest {
             val button = bounds(tag)
             assertTrue("$tag stays on the phone: $button", button.left >= screen.left - 1f && button.right <= screen.right + 1f)
         }
+        assertAlarmInReach(stateStart = true)
     }
 
     private fun assertBreaksBetweenWords(words: String, node: SemanticsNode) {
@@ -283,71 +407,154 @@ class HomeLayoutUiTest {
         }
     }
 
-    private fun assertAcknowledgeAboveTheButtons() {
-        val screen = bounds(SCREEN_TAG)
+    /**
+     * "Acknowledge alarm" stands whole between the top bar and the gesture bar ([bottomDp]) and
+     * takes a tap. The state stands above it, whole ([stateWhole]) or with its first line
+     * ([stateStart]). Mute and stop stand below it, or follow the content above it and come into
+     * view by scrolling, uncovered.
+     */
+    private fun assertAlarmInReach(bottomDp: Int = 0, stateWhole: Boolean = false, stateStart: Boolean = false, what: String = "") {
+        val viewTop = bounds("home_top_bar").bottom
+        val viewBottom = bounds(SCREEN_TAG).bottom - bottomDp * density
         val acknowledge = bounds("home_acknowledge")
-        compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
-        for (tag in listOf("home_mute", "home_stop")) {
-            val button = bounds(tag)
-            assertTrue("acknowledge $acknowledge above $tag $button", acknowledge.bottom <= button.top)
-            assertTrue("$tag on the screen: $button", button.bottom <= screen.bottom + 1f)
+        assertTrue("$what: acknowledge $acknowledge whole between $viewTop and $viewBottom", acknowledge.top >= viewTop - 1f && acknowledge.bottom <= viewBottom + 1f)
+        val state = compose.onNodeWithTag("home_state").fetchSemanticsNode()
+        if (stateWhole) assertTrue("$what: the state ${state.boundsInRoot} above $acknowledge", state.boundsInRoot.bottom <= acknowledge.top + 1f)
+        if (stateStart) {
+            val firstLine = state.boundsInRoot.top + layout(state).getLineBottom(0)
+            assertTrue("$what: the first line of the state ${state.boundsInRoot} above $acknowledge", state.boundsInRoot.top >= viewTop - 1f && firstLine <= acknowledge.top + 1f)
         }
-        assertTrue("acknowledge on the screen", acknowledge.top >= screen.top)
+        val before = acknowledged
+        compose.onNodeWithTag("home_acknowledge").performClick()
+        compose.runOnIdle { assertEquals("$what: the tap acknowledges", before + 1, acknowledged) }
+
+        val buttons = listOf("home_mute", "home_stop")
+        val pinned = buttons.all { bounds(it).top >= acknowledge.bottom - 1f && bounds(it).bottom <= viewBottom + 1f }
+        if (pinned) return
+        // Mute and stop scroll with the content: at its end they stand above the acknowledge,
+        // which stays where it is.
+        scrollBy(FAR)
+        assertEquals("$what: acknowledge stays", acknowledge.top, bounds("home_acknowledge").top, 1f)
+        for (tag in buttons) {
+            val end = bounds(tag)
+            assertTrue("$what: $tag $end not behind $acknowledge", end.bottom <= acknowledge.top + 1f)
+            // Where the window has room for the whole button above the acknowledge, it can be
+            // scrolled there.
+            if (end.top < viewTop - 1f && acknowledge.top - viewTop >= end.height) {
+                scrollBy(end.top - viewTop)
+                val shown = bounds(tag)
+                assertTrue("$what: $tag $shown whole in view", shown.top >= viewTop - 1f && shown.bottom <= acknowledge.top + 1f)
+                scrollBy(FAR)
+            }
+        }
+    }
+
+    private fun scrollBy(pixels: Float) {
+        compose.onNodeWithTag("home_content").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, pixels) }
+        compose.waitForIdle()
+    }
+
+    /** Scrolls the content until the middle of [tag] stands at the height of [point]. */
+    private fun scrollUntilBehind(tag: String, point: Offset) {
+        scrollBy(bounds(tag).center.y - point.y)
+        val now = bounds(tag)
+        assertTrue("$tag $now at $point", now.contains(point))
     }
 
     /** The content of the home screen fits: nothing to scroll. */
-    private fun assertNoScroll() {
+    private fun assertNoScroll(what: String) {
         val range = compose.onNodeWithTag("home_content").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-        assertEquals("nothing to scroll", 0f, range.maxValue(), 0.5f)
+        assertEquals("$what: nothing to scroll", 0f, range.maxValue(), 0.5f)
     }
 
-    private fun bounds(tag: String): Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+    private fun bounds(tag: String, unmerged: Boolean = false): Rect =
+        compose.onNodeWithTag(tag, useUnmergedTree = unmerged).fetchSemanticsNode().boundsInRoot
 
     /**
-     * The home screen alone, [widthDp] by [heightDp], at a density that fits it on the emulator,
-     * which stands upright. The bars of that emulator are not those of a phone of this size: the
-     * screen gets no room for them.
+     * How the screen under test is shown: [widthDp] by [heightDp], the font [fontScale] times as
+     * large, in [locale], keeping clear of [insets], in the light theme if [light].
      */
-    private fun screen(
-        widthDp: Int,
-        heightDp: Int,
-        fontScale: Float = 1f,
-        locale: Pair<Configuration, Resources>? = null,
-        ui: () -> MonitorUi,
-    ) {
-        val metrics = context.resources.displayMetrics
-        val density = minOf(metrics.density, metrics.widthPixels / widthDp.toFloat(), metrics.heightPixels * FIT / heightDp)
+    private data class Look(
+        val widthDp: Int,
+        val heightDp: Int,
+        val fontScale: Float = 1f,
+        val locale: Locale? = null,
+        val insets: WindowInsets = WindowInsets(0),
+        val light: Boolean = false,
+    )
+
+    private var look by mutableStateOf(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP))
+
+    /** The resources of the app in [locale], or as the emulator has them. */
+    private fun resources(locale: Locale?): Resources {
+        locale ?: return context.resources
+        val config = Configuration(context.resources.configuration).apply { setLocale(locale) }
+        return context.createConfigurationContext(config).resources
+    }
+
+    /**
+     * The home screen alone, as [first] says, at a density that fits it on the emulator, which
+     * stands upright. The bars of that emulator are not those of a phone of this size: the screen
+     * keeps clear of the insets of the look instead. Only once per test; [show] changes the look.
+     */
+    private fun screen(first: Look, ui: () -> MonitorUi) {
+        look = first
+        density = densityOf(first)
         compose.setContent {
-            val base = LocalContext.current
-            val localized = remember(base) {
-                locale?.let { (_, resources) ->
-                    object : ContextWrapper(base) {
-                        override fun getResources(): Resources = resources
-                    }
-                } ?: base
-            }
-            CompositionLocalProvider(
-                LocalDensity provides Density(density, fontScale),
-                LocalContext provides localized,
-                LocalConfiguration provides (locale?.first ?: LocalConfiguration.current),
-                LocalResources provides (locale?.second ?: LocalResources.current),
-            ) {
-                Box(
-                    Modifier
-                        .size(widthDp.dp, heightDp.dp)
-                        .consumeWindowInsets(WindowInsets.safeDrawing)
-                        .testTag(SCREEN_TAG),
+            val now = look
+            // A new look starts a new screen, unscrolled, as a new window would.
+            key(now) {
+                val base = LocalContext.current
+                val resources = remember(now.locale) { now.locale?.let { resources(it) } }
+                val localized = remember(base, resources) {
+                    resources?.let {
+                        object : ContextWrapper(base) {
+                            override fun getResources(): Resources = it
+                        }
+                    } ?: base
+                }
+                CompositionLocalProvider(
+                    LocalDensity provides Density(densityOf(now), now.fontScale),
+                    LocalContext provides localized,
+                    LocalConfiguration provides (resources?.configuration ?: LocalConfiguration.current),
+                    LocalResources provides (resources ?: LocalResources.current),
+                    LocalHomeInsets provides now.insets,
                 ) {
-                    NapTheme { home(ui()) }
+                    Box(
+                        Modifier
+                            .size(now.widthDp.dp, now.heightDp.dp)
+                            .testTag(SCREEN_TAG),
+                    ) {
+                        if (now.light) MaterialTheme(colorScheme = lightColorScheme()) { home(ui()) } else NapTheme { home(ui()) }
+                    }
                 }
             }
         }
+        compose.waitForIdle()
     }
 
+    /** Shows the screen of [screen] in another [next] look. */
+    private fun show(next: Look) {
+        compose.runOnIdle {
+            look = next
+            density = densityOf(next)
+        }
+        compose.waitForIdle()
+    }
+
+    private fun densityOf(look: Look): Float {
+        val metrics = context.resources.displayMetrics
+        return minOf(metrics.density, metrics.widthPixels / look.widthDp.toFloat(), metrics.heightPixels * FIT / look.heightDp)
+    }
+
+    /** The home screen with a player that plays nothing, so that its buttons look as in the app. */
     @Composable
     private fun home(ui: MonitorUi) {
+        val base = LocalContext.current
+        val player: Player = remember { ExoPlayer.Builder(base).build() }
+        DisposableEffect(player) { onDispose { player.release() } }
         HomeScreen(
-            controller = null,
+            controller = player,
             camera = camera,
             cameraLoaded = true,
             credentialsLost = false,
@@ -355,8 +562,8 @@ class HomeLayoutUiTest {
             keepScreenOn = false,
             onStart = { },
             onStop = { },
-            onAcknowledge = { },
-            onDismissNotice = { },
+            onAcknowledge = { acknowledged++ },
+            onDismissNotice = { noticesDismissed++ },
             onDismissEnded = { },
             onOpenCamera = { },
             onOpenSettings = { },
@@ -393,6 +600,36 @@ class HomeLayoutUiTest {
         val noPicture: Int?,
     )
 
+    /** A phone in landscape with its bars; [bottomDp] is the gesture bar. */
+    private class Phone(val name: String, val insets: WindowInsets, val bottomDp: Int)
+
+    private val landscapePhones = listOf(
+        Phone("gesture-bar", WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp), STATUS_BAR_DP),
+        Phone("side-buttons", WindowInsets(top = STATUS_BAR_DP.dp, right = NAVIGATION_BAR_DP.dp), 0),
+        Phone("cutout", WindowInsets(left = CUTOUT_DP.dp, top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp), STATUS_BAR_DP),
+    )
+
+    /** How much of the state has room above "acknowledge alarm" in a window. */
+    private enum class StateRoom { WHOLE, START, NONE }
+
+    private class Window(
+        val name: String,
+        val widthDp: Int,
+        val heightDp: Int,
+        val fontScale: Float,
+        val locale: Locale?,
+        val state: StateRoom,
+    )
+
+    /** Split screen upright and in landscape, and landscape at twice the font and display size. */
+    private val smallWindows = listOf(
+        Window("400x300", 400, 300, 1f, null, StateRoom.WHOLE),
+        Window("411x190", 411, 190, 1f, null, StateRoom.NONE),
+        Window("300x300", 300, 300, 1f, null, StateRoom.START),
+        Window("300x300-font2-de", 300, 300, 2f, Locale.GERMAN, StateRoom.NONE),
+        Window("732x330-font2-de", 732, 330, 2f, Locale.GERMAN, StateRoom.NONE),
+    )
+
     /** Connected and heard, as the service writes it, with the battery and three quiet minutes. */
     private val connected = MonitorUi(
         state = WatchdogState.CONNECTED,
@@ -422,10 +659,25 @@ class HomeLayoutUiTest {
         const val SCREEN_TAG = "test_screen"
         const val PHONE_WIDTH_DP = 411
         const val PHONE_HEIGHT_DP = 891
+        const val MEDIUM_WIDTH_DP = 360
         const val LANDSCAPE_WIDTH_DP = 915
         const val LANDSCAPE_HEIGHT_DP = 412
         const val SMALL_WIDTH_DP = 320
         const val SMALL_HEIGHT_DP = 640
+        const val TAP_WIDTH_DP = 360
+        const val TAP_HEIGHT_DP = 560
+
+        /** The bars of a phone: status bar and gesture bar, the three buttons of Android, a cutout. */
+        const val STATUS_BAR_DP = 24
+        const val NAVIGATION_BAR_DP = 48
+        const val CUTOUT_DP = 32
+
+        /** Where the tests tap: in the margin above the buttons, and just above them. */
+        const val MARGIN_TAP_DP = 3
+        const val FREE_TAP_DP = 30
+
+        /** Further than any content: scrolls to its end. */
+        const val FAR = 100_000f
 
         /** The share of the emulator's height the screen may take: the window is a little smaller. */
         const val FIT = 0.85f
