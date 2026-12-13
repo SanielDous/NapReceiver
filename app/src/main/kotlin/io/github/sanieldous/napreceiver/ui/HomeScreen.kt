@@ -199,10 +199,6 @@ fun HomeScreen(
                 wide = wide,
                 viewportHeight = constraints.maxHeight,
                 bottomInset = insets.getBottom(density),
-                // The room "acknowledge alarm" takes when an alarm begins, at the usual size.
-                acknowledgeRoom = with(density) {
-                    (ACKNOWLEDGE_DP + 2 * (if (compact) COMPACT_ACTIONS_PADDING_DP else ACTIONS_PADDING_DP)).dp.roundToPx()
-                },
                 top = {
                     // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
                     // for. The reasons for not hearing the camera follow right below its card.
@@ -222,6 +218,9 @@ fun HomeScreen(
                         onAcknowledge()
                     }
                 },
+                // The same button, only measured: the room "acknowledge alarm" takes when an
+                // alarm begins, also while none sounds.
+                acknowledgeProbe = { AcknowledgeButton(compact, tagged = false) {} },
                 buttons = {
                     MainButtons(
                         controller = controller,
@@ -253,7 +252,7 @@ private fun homeInsets(): WindowInsets = LocalHomeInsets.current ?: WindowInsets
 private enum class Part { TOP, PICTURE, REST, DISCLAIMER }
 
 /** The two layers of the home screen: the content that scrolls, and what stays above it. */
-private enum class Layer { CONTENT, OVERLAY }
+private enum class Layer { CONTENT, OVERLAY, PROBE }
 
 /**
  * Issue #114: one layout for both forms of the home screen, so that turning the phone never moves
@@ -268,12 +267,16 @@ private enum class Layer { CONTENT, OVERLAY }
  * can be hit through a gap between them, and the content keeps their room free at its end.
  *
  * Mute and stop stay at the bottom where they and the room of "acknowledge alarm" take at most
- * [MAX_PINNED_SHARE] of the window. That depends on the window and the font only: a tap on mute
- * changes what stands under the state, but never moves the buttons, and an alarm that begins puts
- * its button above them. In a smaller window (split screen, a large font) mute and stop follow the
- * content at its end, so that they never cover the state, and the content keeps the room of
- * "acknowledge alarm" free below them. "Acknowledge alarm" stays in every window: it is the one
- * thing to tap during an alarm (issue #93).
+ * [MAX_PINNED_SHARE] of the window. That room is the button at its real size, measured also while
+ * no alarm sounds, so the decision depends on the window, the font and whether monitoring runs
+ * (one button to start, or mute and stop), never on an alarm or a tap: a tap on mute changes what
+ * stands under the state but does not move buttons that stay at the bottom, an alarm that begins
+ * puts its button above them, and acknowledging leaves its place empty. In a smaller window (split
+ * screen, a large font) mute and stop follow the content at its end, so that they never cover the
+ * state, and the content keeps the room of "acknowledge alarm" free below them, blank while no
+ * alarm sounds. There a hint that appears under the state (muted, for one) moves them down with
+ * the content. "Acknowledge alarm" stays in every window: it is the one thing to tap during an
+ * alarm (issue #93).
  *
  * Portrait: state, picture, chips and notices one below the other. Two columns: the picture on the
  * left, as large as the column and the window allow, with the disclaimer below it; the rest and
@@ -284,7 +287,7 @@ private fun HomeLayout(
     wide: Boolean,
     viewportHeight: Int,
     bottomInset: Int,
-    acknowledgeRoom: Int,
+    acknowledgeProbe: @Composable () -> Unit,
     top: @Composable () -> Unit,
     picture: @Composable () -> Unit,
     rest: @Composable () -> Unit,
@@ -337,7 +340,11 @@ private fun HomeLayout(
         }
         val acknowledgePart = overlay[1].measure(Constraints.fixedWidth(actionsWidth))
         val buttonsPart = overlay[2].measure(Constraints.fixedWidth(actionsWidth))
-        val alarmRoom = max(acknowledgePart.height, acknowledgeRoom)
+        // Measured, never placed, and nothing of it reaches TalkBack or the tests.
+        val probe = subcompose(Layer.PROBE) {
+            Box(Modifier.clearAndSetSemantics {}) { acknowledgeProbe() }
+        }.single().measure(Constraints.fixedWidth(actionsWidth))
+        val alarmRoom = max(acknowledgePart.height, probe.height)
         val pinButtons = buttonsPart.height + alarmRoom <= room * MAX_PINNED_SHARE
         val pinned = acknowledgePart.height + if (pinButtons) buttonsPart.height else 0
         // The content keeps free at its end what stays; where mute and stop scroll, also the room
@@ -1120,7 +1127,12 @@ private fun StopQuestion(onKeep: () -> Unit, onStop: () -> Unit) {
  */
 @Composable
 private fun Acknowledge(ui: MonitorUi, compact: Boolean, onAcknowledge: () -> Unit) {
-    if (!ui.alarmSounding && !ui.testAlarmSounding) return
+    if (ui.alarmSounding || ui.testAlarmSounding) AcknowledgeButton(compact, tagged = true, onAcknowledge)
+}
+
+/** The button of [Acknowledge] with its margin; [tagged] for the one that is shown. */
+@Composable
+private fun AcknowledgeButton(compact: Boolean, tagged: Boolean, onAcknowledge: () -> Unit) {
     val text = stringResource(R.string.action_acknowledge)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -1150,7 +1162,7 @@ private fun Acknowledge(ui: MonitorUi, compact: Boolean, onAcknowledge: () -> Un
             modifier = Modifier
                 .heightIn(min = ACKNOWLEDGE_DP.dp)
                 .fillMaxWidth()
-                .testTag("home_acknowledge"),
+                .then(if (tagged) Modifier.testTag("home_acknowledge") else Modifier),
         ) {
             if (mediumWord <= room) {
                 ButtonLabel(R.drawable.ic_alarm, text, style = style, iconSize = ACKNOWLEDGE_ICON_DP)

@@ -379,6 +379,37 @@ class HomeLayoutUiTest {
     }
 
     /**
+     * Review of PR 119: an alarm neither moves mute and stop nor leaves them where "acknowledge
+     * alarm" stood once it is acknowledged; a second tap of a half-asleep thumb hits nothing.
+     * German at twice the font size, whose button to acknowledge has two lines: in a window where
+     * mute and stop scroll with the content (seen at its end) and in one where they stay.
+     */
+    @Test
+    fun acknowledgingLeavesMuteAndStopWhereTheyWere() {
+        val words = resources(Locale.GERMAN)
+        val base = connected.copy(stateText = words.getString(R.string.watchdog_connected))
+        var ui by mutableStateOf(base)
+        fun look(heightDp: Int) = Look(MEDIUM_WIDTH_DP, heightDp, fontScale = 2f, locale = Locale.GERMAN)
+        screen(look(BAND_HEIGHTS_DP.first())) { ui }
+        for (height in BAND_HEIGHTS_DP) {
+            compose.runOnIdle { ui = base }
+            show(look(height))
+            scrollBy(FAR)
+            val buttons = listOf("home_mute", "home_stop")
+            val before = buttons.map { unclipped(it) }
+            // The test alarm shows the same button as an alarm, and leaves the rest as it is.
+            compose.runOnIdle { ui = base.copy(testAlarmSounding = true) }
+            val acknowledge = unclipped("home_acknowledge")
+            assertEquals("$height: mute and stop stay during the alarm", before, buttons.map { unclipped(it) })
+            before.forEach { assertTrue("$height: $it not under $acknowledge", !it.overlaps(acknowledge)) }
+            save("acknowledge-$height")
+            compose.runOnIdle { ui = base }
+            assertEquals("$height: mute and stop stay after acknowledging", before, buttons.map { unclipped(it) })
+            assertTrue("$height: the acknowledge is gone", compose.onAllNodesWithTag("home_acknowledge").fetchSemanticsNodes().isEmpty())
+        }
+    }
+
+    /**
      * Review of PR 119: a tap on the empty room of the buttons at the bottom (their margin, the gap
      * between them) does nothing, also where a button of the content has scrolled behind it.
      */
@@ -746,6 +777,13 @@ class HomeLayoutUiTest {
         const val PHONE_WIDTH_DP = 411
         const val PHONE_HEIGHT_DP = 891
         const val MEDIUM_WIDTH_DP = 360
+
+        /**
+         * At twice the font size in German, 360 dp wide: mute and stop scroll in the first window,
+         * which a reserved room of the usual 72 dp would have let them stay in, and stay in the
+         * second.
+         */
+        val BAND_HEIGHTS_DP = listOf(540, 720)
 
         /** A window in which mute and stop only just stay at the bottom, 340 dp high with the bar. */
         const val THRESHOLD_HEIGHT_DP = 340
