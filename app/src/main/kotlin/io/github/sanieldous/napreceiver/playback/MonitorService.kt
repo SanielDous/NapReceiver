@@ -72,9 +72,15 @@ import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
+import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
+import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
-import io.github.sanieldous.napreceiver.core.stream.connectTimedOut
+import io.github.sanieldous.napreceiver.core.stream.VpnHint
+import io.github.sanieldous.napreceiver.core.stream.WayKind
+import io.github.sanieldous.napreceiver.core.stream.cameraUnreachable
+import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
+import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
@@ -92,8 +98,12 @@ import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.BatteryReader
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
 import io.github.sanieldous.napreceiver.discovery.CameraLocator
+import io.github.sanieldous.napreceiver.discovery.CameraRoutes
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import io.github.sanieldous.napreceiver.discovery.Located
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.Socket
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -926,30 +936,105 @@ class MonitorService : MediaSessionService() {
     }
 
     /**
-     * F17: a new attempt at once when a network comes back. F21: a lost network is an outage.
-     * When the WLAN drops and mobile data takes over, Android may report only the new network;
-     * the outage is then found by the missing data a few seconds later.
+     * F17: a new attempt at once when a home network comes (back). Only Wi-Fi or a network cable
+     * counts: mobile data or a VPN taking over is no way to the camera (N4a).
+     */
+    private fun homeNetworkAvailable() {
+        if (!monitoring || !isBroken()) return
+        DiagnosticLog.add(LOG_WATCHDOG, "network available, reconnecting at once")
+        attempt = 0
+        // F38: the camera may have a new address in the network that just came back; an
+        // address that was only being tried belongs to the network before.
+        relocation.reset()
+        pendingMove?.let { move ->
+            reconnectsTotal++
+            revertMove(move)
+            return
+        }
+        reconnectsTotal++
+        followMode()
+        connect()
+    }
+
+    /** N4a: the way to the camera; it follows the Wi-Fi and cable networks while monitoring runs. */
+    private val cameraRoutes by lazy { CameraRoutes(this) }
+
+    /** N4a: follows the home networks; asked again before every attempt if Android refused. */
+    private fun followHomeNetworks() {
+        if (!cameraRoutes.following) cameraRoutes.follow(handler, ::homeNetworkAvailable, ::lastHomeNetworkLost)
+    }
+
+    /**
+     * F21: the last Wi-Fi or cable network went, so the stream has. Mobile data or a VPN that
+     * takes over is no way to the camera (N4a); every attempt after this fails at once.
+     */
+    private fun lastHomeNetworkLost() {
+        if (!monitoring) return
+        DiagnosticLog.add(LOG_WATCHDOG, "network lost")
+        feed(WatchdogEvent.NetworkLost)
+    }
+
+    /**
+     * N4a: the kind of way the last attempt took, for the texts of its cause ([VpnHint]). Set by
+     * every attempt, so a hint does not outlast the way it was about.
+     */
+    @Volatile
+    private var wayOfAttempt = WayKind.NONE
+
+    /**
+     * N4a: a connection of this run stood on a way through a VPN, so the VPN lets the camera
+     * through; a camera that stops answering later is not pointed at the VPN. Reset at each start.
+     */
+    @Volatile
+    private var connectedThroughVpn = false
+
+    /** Whether the text of [cause] names a VPN app ([VpnHint]). */
+    private fun vpnHint(cause: OutageCause?): Boolean = VpnHint.applies(cause, wayOfAttempt, connectedThroughVpn)
+
+    /** Any thread. Tests may take every way away from the player alone, or send it through a VPN. */
+    private fun cameraRoute(host: String?): CameraNetwork? {
+        val way = try {
+            when {
+                debuggable() && noHomeNetworkForTests -> null
+                debuggable() && throughVpnForTests -> ThroughVpnForTests
+                else -> cameraRoutes.routeFor(host)
+            }
+        } catch (e: Throwable) {
+            wayChanged(WayKind.NONE)
+            throw e
+        }
+        wayChanged(way?.kind ?: WayKind.NONE)
+        return way
+    }
+
+    private fun wayChanged(kind: WayKind) {
+        if (wayOfAttempt == kind) return
+        wayOfAttempt = kind
+        // A cause that stays the same over a change of the way gets the text of the new way.
+        handler.post {
+            val snapshot = watchdog.snapshot
+            if (!monitoring || (snapshot.cause != OutageCause.CONNECT_TIMEOUT && snapshot.cause != OutageCause.NETWORK_LOST)) return@post
+            publishState(snapshot)
+            // F24: an alarm that sounds names the cause of now, as on a change of the cause. The
+            // update alerts not again (setOnlyAlertOnce); the sound is the alarm player's and goes on.
+            val outage = snapshot.state == WatchdogState.ALARM || snapshot.state == WatchdogState.INTERRUPTED
+            if (outage && snapshot.alarmSounding && !snapshot.resumeAlarm && backNotice == null) {
+                getSystemService(NotificationManager::class.java).notify(
+                    NOTIFICATION_ALARM,
+                    buildAlarmNotification(MonitorMode.alarmTitle, causeText(checkNotNull(snapshot.cause)), snapshot.outageSinceMs, update = true),
+                )
+            }
+        }
+    }
+
+    /**
+     * F21: the default network as a source of a lost network, only while the home networks cannot
+     * be followed. Otherwise a Wi-Fi without internet beside mobile data would see an outage when
+     * mobile data goes, though the camera is still there.
      */
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            if (!monitoring || !isBroken()) return
-            DiagnosticLog.add(LOG_WATCHDOG, "network available, reconnecting at once")
-            attempt = 0
-            // F38: the camera may have a new address in the network that just came back; an
-            // address that was only being tried belongs to the network before.
-            relocation.reset()
-            pendingMove?.let { move ->
-                reconnectsTotal++
-                revertMove(move)
-                return
-            }
-            reconnectsTotal++
-            followMode()
-            connect()
-        }
-
         override fun onLost(network: Network) {
-            if (!monitoring) return
+            if (!monitoring || !NetworkLoss.fromDefaultNetwork(cameraRoutes.following, cameraRoutes.overHotspot)) return
             DiagnosticLog.add(LOG_WATCHDOG, "network lost")
             feed(WatchdogEvent.NetworkLost)
         }
@@ -980,8 +1065,9 @@ class MonitorService : MediaSessionService() {
             )
         }
         if (after.state != before.state || after.cause != before.cause || after.resumeAlarm != before.resumeAlarm) {
-            DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause $it" } ?: ""))
+            DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause ${causeLog(it)}" } ?: ""))
             if (after.state == WatchdogState.CONNECTED) {
+                if (wayOfAttempt == WayKind.THROUGH_VPN) connectedThroughVpn = true
                 attempt = 0
                 relocation.reset()
                 // A change of mode that waited for the connection (applyMode), after this event.
@@ -1080,7 +1166,7 @@ class MonitorService : MediaSessionService() {
                 showAcknowledgeButton(true)
                 DiagnosticLog.add(
                     LOG_WATCHDOG,
-                    "alarm, cause ${effect.cause}, sound available=$sound, " +
+                    "alarm, cause ${causeLog(effect.cause)}, sound available=$sound, " +
                         "full screen allowed=${fullScreenAllowed(notifications)}",
                 )
                 notifications.notify(
@@ -1125,9 +1211,17 @@ class MonitorService : MediaSessionService() {
                 }
             }
             is WatchdogEffect.ReportStartFailure -> {
-                DiagnosticLog.add(LOG_WATCHDOG, "monitoring did not start, cause ${effect.cause}")
+                DiagnosticLog.add(LOG_WATCHDOG, "monitoring did not start, cause ${causeLog(effect.cause)}")
                 val cause = causeText(effect.cause)
-                MonitorMode.tellStartFailed(getString(R.string.notice_start_failed_title) + ": " + cause)
+                // The app has room for why and what to do; the notification below has not.
+                val causeInApp = when {
+                    vpnHint(effect.cause) -> getString(R.string.cause_connect_timeout_vpn_long)
+                    // N4a: the app's own rule sent nothing; it says so, and why.
+                    VpnHint.overMobileData(effect.cause, wayOfAttempt) -> getString(R.string.camera_test_vpn_blocks)
+                    effect.cause == OutageCause.NETWORK_LOST -> getString(R.string.camera_test_no_wifi)
+                    else -> cause
+                }
+                MonitorMode.tellStartFailed(getString(R.string.notice_start_failed_title) + ": " + causeInApp)
                 // F22a: said clearly, but without a tone or a vibration: whoever tapped start may
                 // still stand in the child's room. The channel of the alarm notifications shows it
                 // at the top of the screen without a sound; it stays until tapped or swiped away.
@@ -1304,14 +1398,27 @@ class MonitorService : MediaSessionService() {
         return getString(R.string.notice_back_text, time)
     }
 
+    /** The cause for the log, with the way when the text names it. */
+    private fun causeLog(cause: OutageCause): String =
+        if (vpnHint(cause) || (cause == OutageCause.NETWORK_LOST && VpnHint.overMobileData(cause, wayOfAttempt))) {
+            "$cause, through a VPN"
+        } else {
+            cause.toString()
+        }
+
+    /** The short cause, the same on every surface; it names a VPN app the attempt went through ([VpnHint]). */
     private fun causeText(cause: OutageCause): String = getString(
         when (cause) {
-            OutageCause.CONNECT_TIMEOUT -> R.string.cause_connect_timeout
+            OutageCause.CONNECT_TIMEOUT ->
+                if (vpnHint(cause)) R.string.cause_connect_timeout_vpn else R.string.cause_connect_timeout
             OutageCause.NO_DATA -> R.string.cause_no_data
             OutageCause.NO_AUDIO -> R.string.cause_no_audio
             OutageCause.KEEPALIVE_TIMEOUT -> R.string.cause_no_data
             OutageCause.PLAYER_ERROR -> R.string.cause_player_error
-            OutageCause.NETWORK_LOST -> R.string.cause_network_lost
+            // N4a: no Wi-Fi, or a VPN app that took the way to mobile data; either way the app's own rule.
+            OutageCause.NETWORK_LOST ->
+                if (VpnHint.overMobileData(cause, wayOfAttempt)) R.string.cause_vpn_blocks else R.string.cause_network_lost
+            OutageCause.VPN_BLOCKS_HOME_NETWORK -> R.string.cause_vpn_blocks
             OutageCause.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed
             OutageCause.NO_AUDIO_TRACK -> R.string.cause_no_audio_track
             OutageCause.LOCAL_NETWORK_PERMISSION_MISSING -> R.string.cause_local_network_permission
@@ -1489,14 +1596,19 @@ class MonitorService : MediaSessionService() {
                         revertMove(move)
                         return
                     }
-                    // F16: the camera did not answer the connect within its time limit, at one of
-                    // its addresses at least. That is the attempt timing out, which the watchdog
-                    // sees by itself: as "the camera does not answer", whether the limit or the
-                    // detection time runs out first. It is told only that this attempt got no
-                    // answer, so that "sends no sound" of an earlier one does not stay (D4).
+                    // N4a: no Wi-Fi and no cable, so the camera was not even tried: the network
+                    // is lost (F21), with the clock of the outage as it is.
+                    // F16: the camera did not answer the connect within its time limit, refused it
+                    // or has no route to it, at one of its addresses at least. That is the attempt
+                    // getting no answer, which the watchdog sees by itself: as "the camera does
+                    // not answer", whether the attempt or the detection time ends first. It is
+                    // told only that this attempt got no answer, so that "sends no sound" of an
+                    // earlier one does not stay (D4).
                     when {
                         reason != null -> feed(WatchdogEvent.StreamRejected(reason))
-                        error.connectTimedOut() -> feed(WatchdogEvent.AttemptUnanswered)
+                        error.homeNetworkMissing() -> feed(WatchdogEvent.NetworkLost)
+                        error.vpnBlocksHomeNetwork() -> feed(WatchdogEvent.VpnBlocksHomeNetwork)
+                        error.cameraUnreachable() -> feed(WatchdogEvent.AttemptUnanswered)
                         else -> feed(WatchdogEvent.PlayerError)
                     }
                     // After an error the player stands still, so the next attempt is ours (F16).
@@ -1949,6 +2061,9 @@ class MonitorService : MediaSessionService() {
             // A start fails for good (F22a). A resumed run is an outage and goes on to the alarm.
             if (!monitoring) return
         }
+        // N4a: followed before the first attempt, beginning with the networks there already.
+        followHomeNetworks()
+        connectedThroughVpn = false
         applyMode()
         handler.removeCallbacks(rateLogger)
         lastRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
@@ -2004,6 +2119,7 @@ class MonitorService : MediaSessionService() {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
         }
+        cameraRoutes.stop()
         feed(WatchdogEvent.Stop)
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
@@ -2125,7 +2241,12 @@ class MonitorService : MediaSessionService() {
         val id = ++sessionId
         val session = SessionTraffic { handler.post { sessionEnded(id, "the camera ended the connection") } }
         traffic = session
-        rtspSources.setSocketFactory(TimedSocketFactory().also { it.traffic = session })
+        // N4a: only the way CameraRoutes allows; without one the attempt fails at once. If Android
+        // refused to tell about home networks before, it is asked again now.
+        followHomeNetworks()
+        rtspSources.setSocketFactory(
+            TimedSocketFactory(network = ::cameraRoute).also { it.traffic = session },
+        )
         tickSessionBytes = 0
         // The answer of an earlier attempt says nothing about this one (D4).
         feed(WatchdogEvent.AttemptStarted)
@@ -2407,6 +2528,24 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var locatorForTests: CameraLocating? = null
+
+        /** N4a: tests let the player find no Wi-Fi and no cable, as on a phone without them. Debug builds only. */
+        @Volatile
+        @VisibleForTesting
+        var noHomeNetworkForTests: Boolean = false
+
+        /** N4a: tests let the player go a way of the kind "through a VPN", unbound. Debug builds only. */
+        @Volatile
+        @VisibleForTesting
+        var throughVpnForTests: Boolean = false
+
+        /** Unbound and unchecked like the way through a VPN, for [throughVpnForTests]. */
+        private object ThroughVpnForTests : CameraNetwork {
+            override fun resolve(host: String): List<InetAddress> = InetAddress.getAllByName(host).toList()
+            override fun bind(socket: Socket) = Unit
+            override fun bind(socket: DatagramSocket) = Unit
+            override val kind: WayKind get() = WayKind.THROUGH_VPN
+        }
 
         /** F14: tests may let the change to the background stream follow sooner. Debug builds only. */
         @Volatile

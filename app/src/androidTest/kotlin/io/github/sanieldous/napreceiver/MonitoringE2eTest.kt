@@ -6,7 +6,10 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.TrafficStats
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
@@ -21,17 +24,33 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
+import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
+import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
+import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
+import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
+import io.github.sanieldous.napreceiver.core.stream.WayKind
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.discovery.BoundNetwork
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
+import io.github.sanieldous.napreceiver.discovery.CameraRoutes
 import io.github.sanieldous.napreceiver.discovery.Located
+import io.github.sanieldous.napreceiver.playback.ConnectionTester
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -162,6 +181,110 @@ class MonitoringE2eTest {
             assertTrue("the app tried again: ${DiagnosticLog.text()}", "reconnect attempt 3 " in DiagnosticLog.text())
             assertFalse(MonitorMode.alarm)
         }
+    }
+
+    /**
+     * N4a: without Wi-Fi and without a network cable the app never connects to the camera, not
+     * over mobile data or any other network either. The emulator has Wi-Fi; the test takes it from
+     * the player alone. Every attempt fails at once and reaches nothing, and the start fails as
+     * "no Wi-Fi" with the app's rule after the grace period, as any failed start: a notice, no alarm.
+     */
+    @Test
+    fun withoutWifiTheCameraIsNeverAsked() {
+        ServerSocket(0, LISTEN_QUEUE, InetAddress.getByName(LOOPBACK)).use { listener ->
+            val reached = AtomicInteger()
+            thread(isDaemon = true) {
+                while (!listener.isClosed) runCatching { listener.accept().close() }.onSuccess { reached.incrementAndGet() }
+            }
+            MonitorService.noHomeNetworkForTests = true
+            try {
+                DiagnosticLog.clear()
+                start(cameraUrl.replaceFirst(Regex("@[^/@]+/"), "@$LOOPBACK:${listener.localPort}/"))
+                waitUntil("the app reports the failed start", START_FAILURE_MS) { MonitorMode.notice.isNotEmpty() }
+                // In the app the long text: the app's own rule, not a fault of the network.
+                val cause = context.getString(R.string.camera_test_no_wifi)
+                assertEquals(
+                    DiagnosticLog.text(),
+                    context.getString(R.string.notice_start_failed_title) + ": " + cause,
+                    MonitorMode.notice,
+                )
+                assertTrue("the app tried again: ${DiagnosticLog.text()}", "reconnect attempt 3 " in DiagnosticLog.text())
+                assertEquals("no attempt reached the address", 0, reached.get())
+                assertFalse(MonitorMode.alarm)
+            } finally {
+                MonitorService.noHomeNetworkForTests = false
+            }
+        }
+    }
+
+    /**
+     * N4a, device test of 13.12.2026: with a VPN app in the home Wi-Fi the connection went into
+     * the tunnel and the camera did not answer; the app knew it went through a VPN but said only
+     * "the camera does not answer". The test gives the player a way of the kind "through a VPN"
+     * and an address where nothing listens: the cause of the state names the VPN app, the notice
+     * of the failed start gives the long text, the log names the way, and no alarm sounds.
+     */
+    @Test
+    fun aCameraThatDoesNotAnswerThroughAVpnNamesTheVpn() {
+        val port = ServerSocket(0, 1, InetAddress.getByName(LOOPBACK)).use { it.localPort }
+        MonitorService.throughVpnForTests = true
+        try {
+            DiagnosticLog.clear()
+            start(cameraUrl.replaceFirst(Regex("@[^/@]+/"), "@$LOOPBACK:$port/"))
+            val short = context.getString(R.string.cause_connect_timeout_vpn)
+            waitUntil("the cause names the VPN app", START_FAILURE_MS) { MonitorMode.causeText == short }
+            waitUntil("the app reports the failed start", START_FAILURE_MS) { MonitorMode.notice.isNotEmpty() }
+            assertEquals(
+                DiagnosticLog.text(),
+                context.getString(R.string.notice_start_failed_title) + ": " + context.getString(R.string.cause_connect_timeout_vpn_long),
+                MonitorMode.notice,
+            )
+            val log = DiagnosticLog.text()
+            assertTrue("the log names the way: $log", "monitoring did not start, cause CONNECT_TIMEOUT, through a VPN" in log)
+            assertFalse(MonitorMode.alarm)
+        } finally {
+            MonitorService.throughVpnForTests = false
+        }
+    }
+
+    /** N4a: the connection test names the VPN app as well, and only for a way through one. */
+    @Test
+    fun theConnectionTestNamesAVpnThroughWhichTheCameraDoesNotAnswer() {
+        val port = ServerSocket(0, 1, InetAddress.getByName(LOOPBACK)).use { it.localPort }
+        val url = cameraUrl.replaceFirst(Regex("@[^/@]+/"), "@$LOOPBACK:$port/")
+        fun way(kind: WayKind) = object : CameraNetwork {
+            override fun resolve(host: String): List<InetAddress> = InetAddress.getAllByName(host).toList()
+            override fun bind(socket: Socket) = Unit
+            override fun bind(socket: DatagramSocket) = Unit
+            override val kind: WayKind get() = kind
+        }
+        fun test(kind: WayKind): ConnectionTestResult = runBlocking {
+            withContext(Dispatchers.Main) { ConnectionTester(context) { way(kind) }.test(url) }
+        }
+        val throughVpn = test(WayKind.THROUGH_VPN)
+        assertEquals("$throughVpn", ConnectionFailure.NO_ANSWER_THROUGH_VPN, (throughVpn as? ConnectionTestResult.Failed)?.reason)
+        val bound = test(WayKind.BOUND)
+        assertEquals("$bound", ConnectionFailure.NO_ANSWER, (bound as? ConnectionTestResult.Failed)?.reason)
+    }
+
+    /**
+     * N4a, spec 13.5: the premise of all tests against the test camera. The emulator reports its
+     * network as Wi-Fi, and the test camera on the machine it runs on is reached through it, with
+     * the sockets bound as the player binds them.
+     */
+    @Test
+    fun theTestCameraIsReachedThroughTheWifi() {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val capabilities = checkNotNull(connectivity.getNetworkCapabilities(connectivity.activeNetwork)) { "the emulator has a network" }
+        assertTrue("the default network is Wi-Fi or a cable: $capabilities", CameraRoutes.reachesCamera(capabilities))
+        assertFalse("no mobile data: $capabilities", capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+        val routes = CameraRoutes(context)
+        val camera = Uri.parse(cameraUrl)
+        val way = routes.routeFor(camera.host)
+        assertTrue("bound to the home network: $way", way is BoundNetwork)
+        TimedSocketFactory(network = routes::routeFor)
+            .createSocket(checkNotNull(camera.host), camera.port)
+            .use { socket -> assertTrue(socket.isConnected) }
     }
 
     /**
@@ -559,5 +682,9 @@ class MonitoringE2eTest {
         const val QUESTION_MARGIN_MS = 1_500L
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+
+        // Not getLoopbackAddress(): on Android that is ::1; see TcpRelay.
+        const val LOOPBACK = "127.0.0.1"
+        const val LISTEN_QUEUE = 50
     }
 }
