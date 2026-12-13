@@ -2,6 +2,7 @@ package io.github.sanieldous.napreceiver
 
 import android.content.Context
 import android.os.ParcelFileDescriptor
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -18,11 +19,13 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
@@ -159,7 +162,7 @@ class CameraFlowUiTest {
         val tops = listOf("192.0.2.10", "192.0.2.11", "192.0.2.99").map { compose.onNodeWithTag("camera_search_result_$it").getUnclippedBoundsInRoot().top }
         assertEquals("the device without a port is last", tops.sorted(), tops)
         compose.onNodeWithTag("camera_search_result_192.0.2.11").performClick()
-        compose.onNodeWithTag("camera_find_next").assertIsEnabled().performScrollTo().performClick()
+        compose.onNodeWithTag("camera_find_next").assertIsEnabled().inReach().performClick()
         compose.onNodeWithTag("camera_name").assert(hasEditableText("Reolink"))
         compose.onNodeWithTag("camera_signin_found").assertExists()
     }
@@ -361,8 +364,10 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_check_row_sound").assertTextContains(context.getString(R.string.camera_row_sound_failed))
         // Track named, nothing arrived: said as such, and the track is no "sound".
         compose.onNodeWithTag("camera_check_no_sound").assertTextEquals(context.getString(R.string.camera_check_sound_silent_title))
-        compose.onNodeWithText(context.getString(R.string.camera_test_track, context.getString(R.string.track_audio_silent), "G.711 A-law, 8000 Hz"))
-            .assertExists()
+        val chip = context.getString(R.string.camera_test_track, context.getString(R.string.track_audio_silent), "G.711 A-law, 8000 Hz")
+        val shown = compose.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+        assertTrue("the chip says $chip: $shown", chip in shown)
         // While the same streams are checked again, saving unchecked is not offered either.
         val gate = CompletableDeferred<Unit>()
         check = {
@@ -515,7 +520,7 @@ class CameraFlowUiTest {
         check = { LiveCheck(ConnectionTestResult.Reachable(listOf(AUDIO)), soundArrived = true, preview = null) }
         enterByHand()
         compose.waitUntil(5_000) { has("camera_check_no_picture") }
-        compose.onNodeWithTag("camera_save").assertTextEquals(context.getString(R.string.action_save_anyway)).performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").assertTextEquals(context.getString(R.string.action_save_anyway)).inReach().performClick()
         compose.runOnIdle {
             assertEquals("Test camera", saved?.settings?.name)
             assertFalse(checkNotNull(passed).picture)
@@ -562,16 +567,41 @@ class CameraFlowUiTest {
         for (unmerged in listOf(false, true)) {
             val nodes = compose.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = unmerged).fetchSemanticsNodes()
             for (node in nodes) {
+                // InputText is the text a field holds before it is drawn; Compose keeps it in the
+                // field itself, for the field and for a password manager. Only the password field,
+                // marked as one, may hold the password there.
+                val input = node.config.getOrNull(SemanticsProperties.InputText)?.text.orEmpty()
+                if (PASSWORD in input) {
+                    assertEquals("camera_password", node.config.getOrNull(SemanticsProperties.TestTag))
+                    assertTrue("marked as a password", SemanticsProperties.Password in node.config)
+                }
                 val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
                     listOfNotNull(node.config.getOrNull(SemanticsProperties.EditableText)?.text) +
-                    listOfNotNull(node.config.getOrNull(SemanticsProperties.InputText)?.text) +
                     listOfNotNull(node.config.getOrNull(SemanticsProperties.StateDescription)) +
                     node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
                     listOfNotNull(node.config.getOrNull(SemanticsProperties.TestTag))
                 assertTrue("no password in $texts", texts.none { PASSWORD in it })
             }
         }
+        // What TalkBack and every other accessibility service get: the password is nowhere in it.
+        val told = mutableListOf<String>()
+        compose.waitUntil(5_000) {
+            told.clear()
+            val root = InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow
+            root?.let { collect(it, told) }
+            // The page is there for them once the name typed on it is.
+            told.any { "Test camera" in it }
+        }
+        assertTrue("no password in what accessibility services get: $told", told.none { PASSWORD in it })
         compose.onNode(isRoot()).assertExists()
+    }
+
+    /** Every text an accessibility service can read of [node] and its children. */
+    private fun collect(node: AccessibilityNodeInfo, into: MutableList<String>) {
+        listOfNotNull(node.text, node.contentDescription, node.stateDescription, node.hintText, node.tooltipText, node.paneTitle, node.error, node.viewIdResourceName)
+            .forEach { into += it.toString() }
+        node.extras.keySet().forEach { key -> into += node.extras.get(key).toString() }
+        for (index in 0 until node.childCount) node.getChild(index)?.let { collect(it, into) }
     }
 
     /** An alarm on every page: the button is there at once, and what was typed stays. */
@@ -723,7 +753,8 @@ class CameraFlowUiTest {
         // The background stream is tested with onTest, which answers "no answer" here.
         compose.onNodeWithTag("camera_save").inReach().performClick()
         compose.waitUntil(5_000) { has("camera_save_check_failed") }
-        compose.onNodeWithText(context.getString(R.string.camera_test_background)).assertExists()
+        compose.onNode(hasText(context.getString(R.string.camera_test_background)) and hasAnyAncestor(hasTestTag("camera_test_result")))
+            .assertExists()
     }
 
     @Test
