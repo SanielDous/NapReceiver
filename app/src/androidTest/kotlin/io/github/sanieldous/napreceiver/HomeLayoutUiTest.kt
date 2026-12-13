@@ -315,10 +315,15 @@ class HomeLayoutUiTest {
      */
     @Test
     fun aTapOnTheAcknowledgeWhileTheContentGlidesAcknowledges() {
-        screen(Look(FLING_WIDTH_DP, FLING_HEIGHT_DP)) { alarm }
+        // Enough below the state to glide a while: the hint on the media volume and a notice.
+        screen(Look(FLING_WIDTH_DP, FLING_HEIGHT_DP)) {
+            alarm.copy(volumeZero = true, notice = context.getString(R.string.notice_back_text, "42 s"))
+        }
         val screen = bounds(SCREEN_TAG)
         val top = bounds("home_top_bar").bottom
         val acknowledge = bounds("home_acknowledge")
+        val range = scrolled().second
+        assertTrue("there is room to glide: $range", range > 0f)
         compose.mainClock.autoAdvance = false
         try {
             // A quick flick upwards on the content, between the top bar and the buttons.
@@ -330,9 +335,10 @@ class HomeLayoutUiTest {
                 )
             }
             compose.mainClock.advanceTimeBy(FRAME_MS)
-            val gliding = unclipped("home_state").top
+            val first = scrolled().first
             compose.mainClock.advanceTimeBy(FRAME_MS)
-            assertTrue("the content still glides", unclipped("home_state").top != gliding)
+            val second = scrolled().first
+            assertTrue("the content still glides: $first, then $second of $range", second != first && second < range)
             val before = acknowledged
             compose.onNodeWithTag("home_acknowledge").performClick()
             compose.mainClock.advanceTimeBy(FRAME_MS)
@@ -340,6 +346,12 @@ class HomeLayoutUiTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    /** How far the content is scrolled, and how far it can be. */
+    private fun scrolled(): Pair<Float, Float> {
+        val range = compose.onNodeWithTag("home_content").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        return range.value() to range.maxValue()
     }
 
     /**
@@ -739,7 +751,7 @@ class HomeLayoutUiTest {
         const val SMALL_HEIGHT_DP = 640
         const val TAP_WIDTH_DP = 360
         const val FLING_WIDTH_DP = 360
-        const val FLING_HEIGHT_DP = 400
+        const val FLING_HEIGHT_DP = 480
         const val FLICK_MS = 40L
         const val FRAME_MS = 16L
         const val TAP_HEIGHT_DP = 560
