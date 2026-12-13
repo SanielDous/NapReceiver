@@ -494,6 +494,8 @@ class NavigationUiTest {
                 // Android 17 asks for the local network first; the test allows it, so that page rests.
                 advanceUntil("the next page stands") { count("setup_page") == 1 && count("setup_next") + count("setup_skip") == 1 }
                 if (count("setup_open_camera") == 0) {
+                    // The way on of a page that came takes a tap only a double tap's time later.
+                    compose.mainClock.advanceTimeBy(WAY_ON_GUARD_MS)
                     compose.onNodeWithTag("setup_next").performClick()
                 }
                 advanceUntil("the graphic of the camera step moves") { count("setup_page") == 1 && graphicMoving() }
@@ -653,6 +655,9 @@ class NavigationUiTest {
 
         /** Frames of a moving graphic before the alarm: a third of its loop of 1.2 s. */
         const val GRAPHIC_FRAMES = 25
+
+        /** More than the time in which the way on of a page that came takes no tap. */
+        const val WAY_ON_GUARD_MS = 500L
         const val GESTURE_X = 200f
         const val GESTURE_Y = 800f
         val READY = DeviceState(

@@ -182,6 +182,53 @@ class SetupPicturesTest {
         save("setup-font2-notifications")
     }
 
+    /** A phone 360 dp wide, its bars taken off: every statement of the safety note in view at once. */
+    @Test
+    fun theSafetyNoteOnAUsualPhone() {
+        app(widthDp = USUAL_WIDTH_DP, heightDp = USUAL_HEIGHT_DP)
+        waitForPage()
+        save("setup-safety-note-usual-phone")
+    }
+
+    /** Landscape with twice the font while the test alarm sounds, then the notifications there. */
+    @Test
+    fun aLowWindowWithALargeFont() {
+        host.step = SetupStep.TEST_ALARM
+        host.sounding = true
+        app(widthDp = LANDSCAPE_FONT2_WIDTH_DP, heightDp = LANDSCAPE_HEIGHT_DP, fontScale = 2f)
+        waitForTag("setup_alarm_acknowledge")
+        waitForPage()
+        save("setup-low-font2-test-alarm")
+        instrumentation.runOnMainSync {
+            host.sounding = false
+            host.step = SetupStep.NOTIFICATIONS
+        }
+        waitForPage()
+        save("setup-low-font2-notifications")
+    }
+
+    /** A window 400 by 300, as a phone split in two, while the test alarm sounds. */
+    @Test
+    fun aSmallWindow() {
+        host.step = SetupStep.TEST_ALARM
+        host.sounding = true
+        app(widthDp = LOW_WIDTH_DP, heightDp = LOW_HEIGHT_DP)
+        waitForTag("setup_alarm_acknowledge")
+        waitForPage()
+        save("setup-low-400x300-test-alarm")
+    }
+
+    /** A test alarm left by "back": the bar under the step indicator stops it. */
+    @Test
+    fun theBarOfATestAlarmOnAnotherPage() {
+        host.step = SetupStep.BATTERY
+        host.sounding = true
+        app()
+        waitForTag("setup_test_alarm_bar")
+        waitForPage()
+        save("setup-test-alarm-bar")
+    }
+
     /**
      * The pages as the activity shows them, in German, with a size and a font size of their own
      * where given, at a density that fits them on the emulator.
@@ -295,6 +342,13 @@ class SetupPicturesTest {
         const val SMALL_HEIGHT_DP = 640
         const val LANDSCAPE_WIDTH_DP = 760
         const val LANDSCAPE_HEIGHT_DP = 360
+        const val LANDSCAPE_FONT2_WIDTH_DP = 720
+        const val LOW_WIDTH_DP = 400
+        const val LOW_HEIGHT_DP = 300
+
+        /** A phone of 360 by 640 dp without its status bar and its navigation bar. */
+        const val USUAL_WIDTH_DP = 360
+        const val USUAL_HEIGHT_DP = 568
 
         /** The share of the emulator's height the screen may take: the window is a little smaller. */
         const val FIT = 0.85f

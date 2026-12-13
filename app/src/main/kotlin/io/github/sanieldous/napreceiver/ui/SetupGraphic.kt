@@ -61,6 +61,8 @@ var SemanticsPropertyReceiver.stepGraphicMoving by StepGraphicMoving
 @Composable
 internal fun StepGraphic(step: SetupStep, done: Boolean, busy: Boolean, size: Dp, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    // Read once per page on purpose: a page lasts seconds to minutes, and Android's setting rarely
+    // changes meanwhile; the next page reads it again.
     val moves = remember { animationsOn(context) }
     val loop = moves && busy
     val phase: State<Float>? = if (loop) {
@@ -86,6 +88,8 @@ internal fun StepGraphic(step: SetupStep, done: Boolean, busy: Boolean, size: Dp
             else -> check.snapTo(1f)
         }
     }
+    // The check that draws itself reuses one path instead of making one in every frame.
+    val scratch = remember { CheckScratch() }
     Canvas(
         modifier = modifier
             .size(size)
@@ -104,7 +108,7 @@ internal fun StepGraphic(step: SetupStep, done: Boolean, busy: Boolean, size: Dp
             SetupStep.BATTERY -> battery(u, intro.value)
             SetupStep.TEST_ALARM -> testAlarm(u, p)
         }
-        if (step != SetupStep.SAFETY_NOTE && check.value > 0f) checkBadge(u, check.value)
+        if (step != SetupStep.SAFETY_NOTE && check.value > 0f) checkBadge(u, check.value, scratch)
     }
 }
 
@@ -130,32 +134,22 @@ private fun DrawScope.safetyNote(u: Float, intro: Float) {
             }
         }
     }
-    shield(Offset(72f * u, 70f * u), u)
+    shield(u)
 }
 
-private fun DrawScope.shield(at: Offset, u: Float) {
-    val path = Path().apply {
-        moveTo(at.x - 10f * u, at.y - 8f * u)
-        lineTo(at.x, at.y - 12f * u)
-        lineTo(at.x + 10f * u, at.y - 8f * u)
-        lineTo(at.x + 10f * u, at.y)
-        quadraticTo(at.x + 10f * u, at.y + 9f * u, at.x, at.y + 13f * u)
-        quadraticTo(at.x - 10f * u, at.y + 9f * u, at.x - 10f * u, at.y)
-        close()
+private fun DrawScope.shield(u: Float) {
+    scale(u, pivot = Offset.Zero) {
+        drawPath(SHIELD, AMBER)
+        drawPath(SHIELD_CHECK, INDIGO, style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
-    drawPath(path, AMBER)
-    drawPath(checkPath(at, 6f * u), INDIGO, style = Stroke(width = 2.6f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
 /** A house with the camera and the phone inside it; two dots run from one to the other. */
 private fun DrawScope.localNetwork(u: Float, phase: Float?) {
     drawRoundRect(DEEP, topLeft = Offset(27f * u, 44f * u), size = Size(46f * u, 32f * u), cornerRadius = CornerRadius(4f * u))
-    val roof = Path().apply {
-        moveTo(20f * u, 47f * u)
-        lineTo(50f * u, 22f * u)
-        lineTo(80f * u, 47f * u)
+    scale(u, pivot = Offset.Zero) {
+        drawPath(ROOF, MOON, style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
-    drawPath(roof, MOON, style = Stroke(width = 3f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
     camera(Offset(37f * u, 58f * u), 0.55f * u)
     phone(Offset(64f * u, 60f * u), Size(11f * u, 20f * u), u)
     dots(from = Offset(47f * u, 58f * u), to = Offset(54f * u, 58f * u), count = 2, phase = phase, u = u)
@@ -265,31 +259,30 @@ private fun DrawScope.soundArcs(at: Offset, u: Float, radii: List<Float>, start:
 private fun DrawScope.bell(at: Offset, r: Float, degrees: Float) {
     rotate(degrees, pivot = Offset(at.x, at.y - r)) {
         drawCircle(AMBER, radius = 0.2f * r, center = Offset(at.x, at.y - 1.05f * r))
-        val body = Path().apply {
-            moveTo(at.x - 0.75f * r, at.y + 0.55f * r)
-            lineTo(at.x - 0.75f * r, at.y - 0.1f * r)
-            cubicTo(at.x - 0.75f * r, at.y - 1.05f * r, at.x + 0.75f * r, at.y - 1.05f * r, at.x + 0.75f * r, at.y - 0.1f * r)
-            lineTo(at.x + 0.75f * r, at.y + 0.55f * r)
-            lineTo(at.x + r, at.y + 0.8f * r)
-            lineTo(at.x - r, at.y + 0.8f * r)
-            close()
+        translate(at.x, at.y) {
+            scale(r, pivot = Offset.Zero) { drawPath(BELL_BODY, AMBER) }
         }
-        drawPath(body, AMBER)
         drawCircle(AMBER, radius = 0.25f * r, center = Offset(at.x, at.y + 1.05f * r))
     }
 }
 
 /** The check mark of a step that is done, at the lower right; it draws itself as [progress] grows. */
-private fun DrawScope.checkBadge(u: Float, progress: Float) {
-    val at = Offset(78f * u, 78f * u)
-    drawCircle(AMBER, radius = 11f * u * (0.6f + 0.4f * progress), center = at, alpha = (progress * 2f).coerceAtMost(1f))
-    val full = checkPath(at, 6.5f * u)
-    val part = Path()
-    val measure = PathMeasure().apply { setPath(full, false) }
-    measure.getSegment(0f, measure.length * progress, part, true)
-    drawPath(part, INDIGO, style = Stroke(width = 2.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
+private fun DrawScope.checkBadge(u: Float, progress: Float, scratch: CheckScratch) {
+    drawCircle(AMBER, radius = 11f * u * (0.6f + 0.4f * progress), center = Offset(78f * u, 78f * u), alpha = (progress * 2f).coerceAtMost(1f))
+    scratch.part.rewind()
+    scratch.measure.getSegment(0f, scratch.measure.length * progress, scratch.part, true)
+    scale(u, pivot = Offset.Zero) {
+        drawPath(scratch.part, INDIGO, style = Stroke(width = 2.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
 }
 
+/** What the check of one graphic needs in every frame, made once. */
+private class CheckScratch {
+    val measure = PathMeasure().apply { setPath(BADGE_CHECK, false) }
+    val part = Path()
+}
+
+/** A check mark centred at [at] with the size [r]. */
 private fun checkPath(at: Offset, r: Float): Path = Path().apply {
     moveTo(at.x - r, at.y)
     lineTo(at.x - 0.3f * r, at.y + 0.7f * r)
@@ -325,3 +318,31 @@ private val ICON_ARCS = PathParser().parsePathString(
     "M58.75,31.22A28.5,28.5 0 0,1 75.78,48.25A2.25,2.25 0 0,1 71.55,49.79A24,24 0 0,0 57.21,35.45A2.25,2.25 0 0,1 58.75,31.22z" +
         "M63.07,24.86A36,36 0 0,1 82.14,43.93A2.25,2.25 0 0,1 78,45.69A31.5,31.5 0 0,0 61.31,29A2.25,2.25 0 0,1 63.07,24.86z",
 ).toPath()
+
+/** The shapes, made once on the grid of 100 of the graphic; the bell for a size of 1 around its centre. */
+private val SHIELD = Path().apply {
+    val at = Offset(72f, 70f)
+    moveTo(at.x - 10f, at.y - 8f)
+    lineTo(at.x, at.y - 12f)
+    lineTo(at.x + 10f, at.y - 8f)
+    lineTo(at.x + 10f, at.y)
+    quadraticTo(at.x + 10f, at.y + 9f, at.x, at.y + 13f)
+    quadraticTo(at.x - 10f, at.y + 9f, at.x - 10f, at.y)
+    close()
+}
+private val SHIELD_CHECK = checkPath(Offset(72f, 70f), 6f)
+private val BADGE_CHECK = checkPath(Offset(78f, 78f), 6.5f)
+private val ROOF = Path().apply {
+    moveTo(20f, 47f)
+    lineTo(50f, 22f)
+    lineTo(80f, 47f)
+}
+private val BELL_BODY = Path().apply {
+    moveTo(-0.75f, 0.55f)
+    lineTo(-0.75f, -0.1f)
+    cubicTo(-0.75f, -1.05f, 0.75f, -1.05f, 0.75f, -0.1f)
+    lineTo(0.75f, 0.55f)
+    lineTo(1f, 0.8f)
+    lineTo(-1f, 0.8f)
+    close()
+}

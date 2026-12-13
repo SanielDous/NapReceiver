@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
@@ -12,11 +13,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -34,12 +36,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -53,19 +55,30 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -81,16 +94,23 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
@@ -103,6 +123,8 @@ import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -169,6 +191,11 @@ fun SetupScreen(
             Column {
                 ScreenTopBar(title = stringResource(R.string.settings_setup_title), onBack = onBack, backTag = "setup_back")
                 StepIndicator(number = number, total = total)
+                // O12: a test alarm started on the last page and left by "back" can be stopped on
+                // every page, the way the settings do it.
+                if (testAlarmSounding && step != SetupStep.TEST_ALARM) {
+                    TestAlarmBar(onAcknowledge = onAcknowledgeTestAlarm, tag = "setup_test_alarm_bar")
+                }
             }
         },
         // Edge to edge: the top bar keeps clear of the system bars itself, the pages through the
@@ -193,6 +220,16 @@ fun SetupScreen(
             val leaving = page != pages.targetState
             // Not on the first page shown: there the screen as a whole is new.
             val announce = remember { pages.currentState != pages.targetState }
+            // A page that comes reacts once it stands, so that the second tap of a double tap on
+            // "Continue" does not reach it.
+            val settled = pages.currentState == pages.targetState
+            val wayReady by produceState(initialValue = !announce) {
+                if (!value) {
+                    val start = withFrameMillis { it }
+                    while (withFrameMillis { it } - start < WAY_ON_GUARD_MS) Unit
+                    value = true
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -208,6 +245,8 @@ fun SetupScreen(
                         device = device,
                         resumes = resumes,
                         leaving = leaving,
+                        settled = settled,
+                        wayReady = wayReady,
                         announce = announce,
                         tested = tested,
                         alarmTried = alarmTried,
@@ -243,8 +282,9 @@ private fun pageChange(forward: Boolean, moves: Boolean): ContentTransform {
 }
 
 /**
- * Issue #114: one segment per step, the current one lit, those before it half lit, and "Step 3 of
- * 7" above them. TalkBack reads it as that one phrase.
+ * Issue #114: one segment per step, and "Step 3 of 7" above them; TalkBack reads it as that one
+ * phrase. Three looks that differ in colour and in shape, in the dark and the light theme: the
+ * current step lit, longer and thicker; those before it half lit; those to come a thin line.
  */
 @Composable
 private fun StepIndicator(number: Int, total: Int) {
@@ -269,20 +309,19 @@ private fun StepIndicator(number: Int, total: Int) {
                 .fillMaxWidth()
                 .clearAndSetSemantics { },
         ) {
-            val lit = MaterialTheme.colorScheme.primary
+            val colors = MaterialTheme.colorScheme
             for (segment in 1..total) {
+                val (weight, thickness, color) = when {
+                    segment == number -> Triple(CURRENT_SEGMENT_WEIGHT, 6.dp, colors.primary)
+                    segment < number -> Triple(1f, 4.dp, colors.primary.copy(alpha = DONE_SEGMENT_ALPHA).compositeOver(colors.surface))
+                    else -> Triple(1f, 2.dp, colors.outline)
+                }
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(if (segment == number) 6.dp else 4.dp)
+                        .weight(weight)
+                        .height(thickness)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(
-                            when {
-                                segment == number -> lit
-                                segment < number -> lit.copy(alpha = 0.45f)
-                                else -> MaterialTheme.colorScheme.surfaceVariant
-                            },
-                        ),
+                        .background(color),
                 )
             }
         }
@@ -300,6 +339,8 @@ private fun SetupPage(
     device: DeviceState,
     resumes: Int,
     leaving: Boolean,
+    settled: Boolean,
+    wayReady: Boolean,
     announce: Boolean,
     tested: Boolean,
     alarmTried: Boolean,
@@ -313,9 +354,15 @@ private fun SetupPage(
     onTestAlarm: () -> Unit,
     onAcknowledgeTestAlarm: () -> Unit,
 ) {
-    // A page that goes does nothing more, also for a tap that reaches it while it glides out.
-    val here by rememberUpdatedState(!leaving)
+    // A page that goes does nothing more, also for a tap that reaches it while it glides out, and
+    // a page that comes nothing yet while it glides in (issue #114).
+    val here by rememberUpdatedState(!leaving && settled)
     fun act(block: () -> Unit): () -> Unit = { if (here) block() }
+    // The way on stands where the way on of the page before stood: a tap on it counts only a
+    // double tap's time after the page came, also without animations, where a page stands at once.
+    // Only the way on: the thing of the step stands elsewhere, and "Acknowledge alarm" never waits.
+    val wayOnReady by rememberUpdatedState(wayReady)
+    fun wayOn(block: () -> Unit): () -> Unit = { if (here && wayOnReady) block() }
 
     var expanded by rememberSaveable { mutableStateOf(false) }
     // N5a and notifications: once Android has answered "Allow" and the permission is still missing,
@@ -323,7 +370,9 @@ private fun SetupPage(
     // allowed: no red, nothing moves.
     var asked by rememberSaveable { mutableStateOf(false) }
     var answered by rememberSaveable { mutableStateOf(false) }
-    var askedAt by remember { mutableIntStateOf(NOT_ASKED) }
+    // Counted from this page's composition: built anew (a turned phone, a new process) while Android
+    // still asks, the answer is the first return to the front after it, not one before.
+    var askedAt by remember { mutableIntStateOf(resumes) }
     LaunchedEffect(resumes, asked) {
         if (asked && !answered && resumes > askedAt) answered = true
     }
@@ -400,7 +449,8 @@ private fun SetupPage(
     }
     PageFrame(
         step = step,
-        done = done,
+        // The check on the picture once the test alarm was acknowledged or has ended, not while it sounds.
+        done = done && !sounding,
         busy = busy,
         title = stringResource(title),
         announce = announce && !leaving,
@@ -409,7 +459,7 @@ private fun SetupPage(
         onToggle = act { expanded = !expanded },
         body = {
             when (step) {
-                SetupStep.SAFETY_NOTE -> SafetyNoteText()
+                SetupStep.SAFETY_NOTE -> SafetyNoteText(compact = true)
 
                 SetupStep.LOCAL_NETWORK -> {
                     Why(R.string.setup_network_why)
@@ -488,6 +538,14 @@ private fun SetupPage(
                         Small(stringResource(R.string.setup_alarm_how_to_stop, settings.alarmRepeatMinutes))
                     } else {
                         Why(R.string.setup_alarm_why)
+                        // O12: how the test alarm ended, where the eye is, as its state.
+                        testAlarmEnded?.takeIf { it.number > endsBefore }?.let { end ->
+                            StateLine(
+                                stringResource(endText(end.how)),
+                                if (end.how in ENDED_WELL) StateKind.DONE else StateKind.OPEN,
+                                tag = "setup_alarm_note",
+                            )
+                        }
                         Small(R.string.setup_alarm_detail)
                     }
                     AlarmVolumeWarning(
@@ -501,15 +559,6 @@ private fun SetupPage(
                             stringResource(R.string.setup_alarm_not_while_monitoring),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("setup_alarm_locked"),
-                        )
-                    }
-                    testAlarmEnded?.takeIf { it.number > endsBefore && !sounding }?.let { end ->
-                        Text(
-                            stringResource(endText(end.how)),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                                .testTag("setup_alarm_note"),
                         )
                     }
                     if (!sounding) Small(R.string.setup_alarm_settings_hint)
@@ -575,27 +624,8 @@ private fun SetupPage(
                     )
                 }
 
-                SetupStep.TEST_ALARM -> if (sounding) {
-                    // The button of the home screen during a real alarm, with the same words, and
-                    // felt the same way (issue #114).
-                    Button(
-                        onClick = act {
-                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                            onAcknowledgeTestAlarm()
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 64.dp)
-                            .semantics { filledButton = true }
-                            .testTag("setup_alarm_acknowledge"),
-                    ) {
-                        ButtonContent(R.string.action_acknowledge, R.drawable.ic_alarm)
-                    }
-                } else {
+                // "Acknowledge alarm" is pinned by the frame.
+                SetupStep.TEST_ALARM -> if (!sounding) {
                     // O12: it cannot start while monitoring runs. Once it was tried, "Done" is filled.
                     MainButton(
                         R.string.action_start_test_alarm,
@@ -607,17 +637,34 @@ private fun SetupPage(
                     )
                 }
             }
-            WayOn(step = step, done = done, sounding = sounding, last = last, onNext = act(onNext))
+            WayOn(step = step, done = done, sounding = sounding, last = last, onNext = wayOn(onNext))
         },
+        pinned = if (sounding) acknowledgeTestAlarm(onAcknowledgeTestAlarm) else null,
+    )
+}
+
+/** Issue #114: the one thing to tap while the test alarm sounds, the filled button of its page; it never waits. */
+private fun acknowledgeTestAlarm(onAcknowledge: () -> Unit): @Composable () -> Unit = {
+    AcknowledgeTestAlarmButton(
+        tag = "setup_alarm_acknowledge",
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { filledButton = true },
+        onAcknowledge = onAcknowledge,
     )
 }
 
 /**
- * Issue #114: the frame of every page. The text scrolls, the buttons stay at the bottom, and a line
- * above them shows while there is more text below. The graphic takes what the text and the buttons
- * leave, at most about a third of a phone in portrait; with a large font it is small, and in a low
- * window (landscape, split screen, a large font on a small phone) it goes, so that the state and
- * above all the buttons stay in reach. In a wide and low window the buttons stand beside the text.
+ * Issue #114: the frame of every page. The text scrolls, the buttons stay at the bottom, and while
+ * there is more text below, a line above them and a fade say so. The graphic takes what the text
+ * and the buttons leave, at most about a third of a phone in portrait; with a large font it is
+ * small, and in a low window (landscape, split screen, a large font on a small phone) it goes, so
+ * that the state and above all the buttons stay in reach. On the safety note it is smaller still or
+ * goes where it would push one of the statements out of view. In a wide and low window the buttons
+ * stand beside the text. Where they need more than half of a page (a large font in a low window),
+ * they follow at the end of the text instead; only [pinned], "Acknowledge alarm" while the test
+ * alarm sounds, stays at the bottom in every window, outside what scrolls, so that the first tap
+ * counts also while the text still glides.
  */
 @Composable
 private fun PageFrame(
@@ -631,6 +678,7 @@ private fun PageFrame(
     onToggle: () -> Unit,
     body: @Composable ColumnScope.() -> Unit,
     actions: @Composable ColumnScope.() -> Unit,
+    pinned: (@Composable () -> Unit)? = null,
 ) {
     val headline = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -643,73 +691,147 @@ private fun PageFrame(
         }
     }
     val scroll = rememberScrollState()
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val beside = maxWidth >= BESIDE_MIN_WIDTH && maxWidth > maxHeight
-        val textWidth = if (beside) maxWidth - BESIDE_ACTIONS_WIDTH else maxWidth
-        val graphic = graphicSize(textWidth, maxHeight, LocalDensity.current.fontScale)
-        val text: @Composable (Modifier) -> Unit = { modifier ->
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = modifier
-                    .verticalScroll(scroll)
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-            ) {
-                if (graphic != null) {
-                    StepGraphic(step = step, done = done, busy = busy, size = graphic, modifier = Modifier.padding(bottom = 8.dp))
-                }
-                Text(
-                    title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics {
-                            heading()
-                            liveRegion = LiveRegionMode.Polite
-                        }
-                        .focusRequester(headline)
-                        .focusable()
-                        .testTag("setup_title"),
-                )
-                body()
-                if (without.isNotEmpty()) Without(without, expanded, onToggle)
-            }
-        }
-        val buttons: @Composable (Modifier) -> Unit = { modifier ->
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
-                modifier = modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                actions()
-            }
-        }
-        if (beside) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                text(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-                buttons(
-                    Modifier
-                        .width(BESIDE_ACTIONS_WIDTH)
-                        .fillMaxHeight(),
-                )
-            }
-        } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                text(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                )
-                // Always there, so that the room of the text does not change when it shows.
-                HorizontalDivider(color = if (scroll.canScrollForward) MaterialTheme.colorScheme.outlineVariant else Color.Transparent)
-                buttons(Modifier.fillMaxWidth())
-            }
-        }
+    val fontScale = LocalDensity.current.fontScale
+    val text: @Composable (Dp?, FocusRequester?, Modifier, @Composable ColumnScope.() -> Unit) -> Unit = { graphic, focus, modifier, after ->
+        PageText(step, done, busy, title, graphic, focus, without, expanded, onToggle, body, modifier, after)
     }
+    SubcomposeLayout(modifier = Modifier.fillMaxSize()) { constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val besideWidth = BESIDE_ACTIONS_WIDTH.roundToPx()
+        val beside = width >= BESIDE_MIN_WIDTH.roundToPx() && width > height
+        // The buttons at their real size, measured only.
+        val buttonsHeight = subcompose(FrameSlot.BUTTONS) {
+            Box(Modifier.clearAndSetSemantics { }) { PageButtons(pinned, actions, Modifier) }
+        }.first().measure(Constraints(maxWidth = if (beside) besideWidth else width)).height
+        val folded = buttonsHeight > if (beside) height else (height * MAX_BUTTONS_SHARE).toInt()
+        val side = beside && !folded
+        val textWidth = if (side) width - besideWidth else width
+        var graphic = graphicSize(textWidth.toDp(), height.toDp(), fontScale)
+        if (graphic != null && step == SetupStep.SAFETY_NOTE) {
+            // O13: every statement in view on a usual phone; the picture gets only what they leave.
+            val textHeight = subcompose(FrameSlot.SAFETY_TEXT) {
+                Box(Modifier.clearAndSetSemantics { }) { text(null, null, Modifier) {} }
+            }.first().measure(Constraints(maxWidth = textWidth)).height
+            val room = height - (if (side || folded) 0 else buttonsHeight)
+            val left = (room - textHeight).toDp() - GRAPHIC_GAP
+            graphic = minOf(graphic, left).takeIf { it >= GRAPHIC_MIN }
+        }
+        val page = subcompose(FrameSlot.PAGE) {
+            val fade = MaterialTheme.colorScheme.background
+            val line = MaterialTheme.colorScheme.outlineVariant
+            val viewport = Modifier.moreBelow(scroll, fade)
+            when {
+                folded -> Column(modifier = Modifier.fillMaxSize()) {
+                    text(graphic, headline, Modifier.weight(1f).fillMaxWidth().then(viewport).verticalScroll(scroll)) {
+                        PageButtons(null, actions, Modifier.fillMaxWidth().padding(top = 8.dp))
+                    }
+                    if (pinned != null) {
+                        MoreBelowLine(scroll, line)
+                        PageButtons(pinned, {}, Modifier.fillMaxWidth())
+                    }
+                }
+
+                side -> Row(modifier = Modifier.fillMaxSize()) {
+                    text(graphic, headline, Modifier.weight(1f).fillMaxHeight().then(viewport).verticalScroll(scroll)) {}
+                    PageButtons(pinned, actions, Modifier.width(BESIDE_ACTIONS_WIDTH).fillMaxHeight())
+                }
+
+                else -> Column(modifier = Modifier.fillMaxSize()) {
+                    text(graphic, headline, Modifier.weight(1f).fillMaxWidth().then(viewport).verticalScroll(scroll)) {}
+                    MoreBelowLine(scroll, line)
+                    PageButtons(pinned, actions, Modifier.fillMaxWidth())
+                }
+            }
+        }.first().measure(Constraints.fixed(width, height))
+        layout(width, height) { page.place(0, 0) }
+    }
+}
+
+private enum class FrameSlot { BUTTONS, SAFETY_TEXT, PAGE }
+
+/** The graphic, the headline, the text of the step, "What happens without it?", and [after] that. */
+@Composable
+private fun PageText(
+    step: SetupStep,
+    done: Boolean,
+    busy: Boolean,
+    title: String,
+    graphic: Dp?,
+    focus: FocusRequester?,
+    without: List<Int>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    body: @Composable ColumnScope.() -> Unit,
+    modifier: Modifier,
+    after: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+    ) {
+        if (graphic != null) {
+            StepGraphic(step = step, done = done, busy = busy, size = graphic, modifier = Modifier.padding(bottom = 8.dp))
+        }
+        // Long German words are divided at a large font instead of broken anywhere, in the
+        // language of the app.
+        val locale = LocalConfiguration.current.locales[0].toLanguageTag()
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall.copy(
+                hyphens = Hyphens.Auto,
+                lineBreak = LineBreak.Heading,
+                localeList = LocaleList(Locale(locale)),
+            ),
+            textAlign = TextAlign.Center,
+            // A heading TalkBack moves to after a page change; it is read then, so no live region.
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { heading() }
+                .then(if (focus != null) Modifier.focusRequester(focus).focusable() else Modifier)
+                .testTag("setup_title"),
+        )
+        body()
+        if (without.isNotEmpty()) Without(without, expanded, onToggle)
+        after()
+    }
+}
+
+/** The buttons of a page, [pinned] first, from the bottom up. */
+@Composable
+private fun PageButtons(pinned: (@Composable () -> Unit)?, actions: @Composable ColumnScope.() -> Unit, modifier: Modifier) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        pinned?.invoke()
+        actions()
+    }
+}
+
+/** A fade at the bottom of what scrolls while more follows below; read while drawing. */
+private fun Modifier.moreBelow(scroll: ScrollState, background: Color): Modifier = drawWithContent {
+    drawContent()
+    if (scroll.canScrollForward) {
+        val height = MORE_BELOW_FADE.toPx().coerceAtMost(size.height / 3f)
+        drawRect(
+            brush = Brush.verticalGradient(listOf(Color.Transparent, background), startY = size.height - height, endY = size.height),
+            topLeft = Offset(0f, size.height - height),
+            size = Size(size.width, height),
+        )
+    }
+}
+
+/** The line above the buttons while more text follows; always there, so that nothing moves when it shows. */
+@Composable
+private fun MoreBelowLine(scroll: ScrollState, color: Color) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .drawBehind { if (scroll.canScrollForward) drawRect(color) },
+    )
 }
 
 /**
@@ -799,6 +921,7 @@ private fun ButtonContent(text: Int, icon: Int) {
  * Issue #114: "What happens without it?", folded at first, unfolded where a permission was refused.
  * TalkBack hears whether it is open.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Without(texts: List<Int>, expanded: Boolean, onToggle: () -> Unit) {
     val state = stringResource(if (expanded) R.string.settings_expanded else R.string.settings_collapsed)
@@ -818,13 +941,25 @@ private fun Without(texts: List<Int>, expanded: Boolean, onToggle: () -> Unit) {
                 modifier = Modifier.rotate(if (expanded) 180f else 0f),
             )
         }
-        AnimatedVisibility(visible = expanded) {
+        // Unfolded, also by a refusal, it comes into view in full once it stands, also on a small
+        // phone; not when it was open already as the page came.
+        val shown = remember { MutableTransitionState(expanded) }
+        shown.targetState = expanded
+        val view = remember { BringIntoViewRequester() }
+        LaunchedEffect(shown) {
+            snapshotFlow { shown.isIdle && shown.currentState }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { open -> if (open) view.bringIntoView() }
+        }
+        AnimatedVisibility(visibleState = shown) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp)
+                    .bringIntoViewRequester(view)
                     .testTag("setup_without_text"),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(16.dp)) {
@@ -835,40 +970,47 @@ private fun Without(texts: List<Int>, expanded: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** O13: the same words at the first start and in the settings, one line with a symbol each. */
+/**
+ * O13: the same words at the first start and in the settings, one line with a symbol each. The
+ * setup gives them a [compact] size, so that all of them stand in view on a usual phone (issue #114).
+ */
 @Composable
-fun SafetyNoteText() {
+fun SafetyNoteText(compact: Boolean = false) {
+    val style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
     Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("safety_note"),
     ) {
-        SafetyLine(R.drawable.ic_info) {
+        SafetyLine(R.drawable.ic_info, style) {
             Text(
-                buildAnnotatedString {
+                style = style,
+                text = buildAnnotatedString {
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(stringResource(R.string.setup_safety_medical)) }
                     append(" ")
                     append(stringResource(R.string.setup_safety_supervision))
                 },
             )
         }
-        SafetyLine(R.drawable.ic_alarm_bell) { Text(stringResource(R.string.setup_safety_alarm_meaning)) }
-        SafetyLine(R.drawable.ic_wifi) { Text(stringResource(R.string.setup_safety_unencrypted)) }
-        SafetyLine(R.drawable.ic_power) { Text(stringResource(R.string.setup_safety_no_alarm)) }
+        SafetyLine(R.drawable.ic_alarm_bell, style) { Text(stringResource(R.string.setup_safety_alarm_meaning), style = style) }
+        SafetyLine(R.drawable.ic_wifi, style) { Text(stringResource(R.string.setup_safety_unencrypted), style = style) }
+        SafetyLine(R.drawable.ic_power, style) { Text(stringResource(R.string.setup_safety_no_alarm), style = style) }
     }
 }
 
 @Composable
-private fun SafetyLine(icon: Int, text: @Composable () -> Unit) {
+private fun SafetyLine(icon: Int, style: TextStyle, text: @Composable () -> Unit) {
+    // As large as the text, also at a large font.
+    val size = with(LocalDensity.current) { (style.fontSize * SAFETY_ICON_SHARE).toDp() }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
         Icon(
             painterResource(icon),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier
-                .padding(top = 2.dp)
-                .size(20.dp),
+                .padding(top = 1.dp)
+                .size(size),
         )
         Box(modifier = Modifier.weight(1f)) { text() }
     }
@@ -1042,7 +1184,26 @@ private fun withoutOf(step: SetupStep): List<Int> = when (step) {
 private val CONFIRMS = setOf(SetupStep.LOCAL_NETWORK, SetupStep.CAMERA, SetupStep.CONNECTION_TEST, SetupStep.NOTIFICATIONS, SetupStep.BATTERY)
 
 private const val DEVICE_REFRESH_MS = 500L
-private const val NOT_ASKED = -1
+
+/** Issue #114: a double tap's time, in which the way on of a page that came takes no tap. */
+private const val WAY_ON_GUARD_MS = 400L
+
+/** Issue #114: the share of a page the buttons may take at the bottom before they follow the text. */
+private const val MAX_BUTTONS_SHARE = 0.5f
+
+/** Issue #114: the fade that says more text follows, and the room between the graphic and the headline. */
+private val MORE_BELOW_FADE = 32.dp
+private val GRAPHIC_GAP = 20.dp
+
+/** Issue #114, the step indicator: the current segment is longer; those done are half lit. */
+private const val CURRENT_SEGMENT_WEIGHT = 1.6f
+private const val DONE_SEGMENT_ALPHA = 0.55f
+
+/** O13: the symbols of the safety note, a little larger than the letters of its text. */
+private const val SAFETY_ICON_SHARE = 1.25f
+
+/** O12: the ends of the test alarm that leave it heard, said with a check. */
+private val ENDED_WELL = setOf(TestAlarm.End.ACKNOWLEDGED, TestAlarm.End.STOPPED, TestAlarm.End.BY_ITSELF)
 
 /** Issue #114, shared axis X: how long a page change takes, how long the old page fades, how far it slides. */
 private const val PAGE_MS = 300

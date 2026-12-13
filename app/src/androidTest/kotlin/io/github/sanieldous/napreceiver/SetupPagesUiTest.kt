@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,13 +21,18 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -119,7 +125,10 @@ class SetupPagesUiTest {
             compose.runOnIdle { host.device = device }
             for (step in SetupStep.entries) {
                 compose.runOnIdle { host.step = step }
-                compose.waitUntil(UI_WAIT_MS) { filled() == 1 }
+                // Counted on the page alone, once the page before has gone.
+                compose.waitUntil(UI_WAIT_MS) { count("setup_page") == 1 }
+                compose.waitForIdle()
+                assertEquals("filled buttons on $step", 1, filled())
             }
         }
     }
@@ -253,6 +262,132 @@ class SetupPagesUiTest {
         compose.onNodeWithTag("setup_graphic").assertIsDisplayed()
     }
 
+    /**
+     * A double tap on "Understood" leads one page on: the second tap lands on "Skip" of the next
+     * page, which stands where "Understood" stood, and does nothing. A tap later counts.
+     */
+    @Test
+    fun aDoubleTapOnTheWayOnDoesNotSkipTheNextPage() {
+        show()
+        val steps = FirstStart.steps(host.situation)
+        val spot = bounds("setup_acknowledge").center
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("setup_acknowledge").performClick()
+            compose.mainClock.advanceTimeBy(DOUBLE_TAP_GAP_MS)
+            assertTrue("the second tap lands on Skip", bounds("setup_skip").contains(spot))
+            compose.onRoot().performTouchInput { click(spot) }
+            compose.mainClock.advanceTimeBy(DOUBLE_TAP_GAP_MS)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.runOnIdle { assertEquals(steps[1], host.step) }
+        compose.onNodeWithTag("setup_skip").performClick()
+        compose.runOnIdle { assertEquals(steps[2], host.step) }
+    }
+
+    /**
+     * A large font in a low window, and a low window: the buttons need more than half the page and
+     * follow the text; "Acknowledge alarm" stays whole at the bottom, and every button can be
+     * reached and tapped.
+     */
+    @Test
+    fun inALowWindowTheButtonsFollowTheTextAndAcknowledgingStaysPinned() {
+        var look by mutableStateOf(Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP, fontScale = 2f))
+        host.device = READY.copy(notificationsAllowed = false)
+        compose.setContent { Sized(look) { Screen() } }
+        for (next in listOf(Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP, fontScale = 2f), Look(LOW_WIDTH_DP, LOW_HEIGHT_DP, fontScale = 1f))) {
+            compose.runOnIdle {
+                look = next
+                host.step = SetupStep.TEST_ALARM
+                host.sounding = true
+            }
+            compose.waitUntil(UI_WAIT_MS) { count("setup_page") == 1 && count("setup_alarm_acknowledge") == 1 }
+            assertWhole("setup_alarm_acknowledge", next)
+            compose.onNodeWithTag("setup_alarm_acknowledge").performClick()
+            compose.runOnIdle { assertTrue("acknowledged in $next", !host.sounding) }
+
+            compose.runOnIdle { host.step = SetupStep.NOTIFICATIONS }
+            compose.waitUntil(UI_WAIT_MS) { count("setup_page") == 1 && count("setup_allow") == 1 }
+            for (tag in listOf("setup_allow", "setup_skip")) {
+                runCatching { compose.onNodeWithTag(tag).performScrollTo() }
+                assertWhole(tag, next)
+            }
+            compose.onNodeWithTag("setup_allow").performClick()
+            compose.runOnIdle { assertEquals(StartProblem.NOTIFICATIONS_DENIED, host.asked.lastOrNull()) }
+        }
+    }
+
+    /** O13: on a usual phone with the usual font, all statements of the safety note stand in view at once. */
+    @Test
+    fun theSafetyNoteStandsWholeOnAUsualPhone() {
+        compose.setContent { Sized(Look(USUAL_WIDTH_DP, USUAL_HEIGHT_DP, fontScale = 1f)) { Screen() } }
+        compose.waitUntil(UI_WAIT_MS) { count("safety_note") == 1 }
+        val note = bounds("safety_note")
+        val understood = bounds("setup_acknowledge")
+        assertTrue("the note $note ends above Understood $understood", note.bottom <= understood.top + 1f)
+        assertTrue("the note begins on the screen", note.top >= bounds(SCREEN_TAG).top)
+    }
+
+    /**
+     * Built anew while Android's question is still open, the page does not yet say "refused": that
+     * waits for the return to the front that brings the answer.
+     */
+    @Test
+    fun aPageBuiltAnewWhileAndroidAsksWaitsForTheAnswer() {
+        host.device = READY.copy(notificationsAllowed = false)
+        host.step = SetupStep.NOTIFICATIONS
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { Screen() }
+        compose.onNodeWithTag("setup_allow").performClick()
+        // Android's question covers the app; meanwhile the activity is built anew.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitUntil(UI_WAIT_MS) { count("setup_state") == 1 }
+        compose.waitForIdle()
+        assertEquals("not refused before the answer", 0, count("setup_without_text"))
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitUntil(UI_WAIT_MS) { count("setup_without_text") == 1 }
+        expanded(true)
+    }
+
+    /**
+     * O12: a test alarm started on the last page and left by "back" is stopped from every other
+     * page, by a bar under the step indicator.
+     */
+    @Test
+    fun aTestAlarmLeftByBackIsStoppedFromTheBar() {
+        host.step = SetupStep.TEST_ALARM
+        show()
+        assertEquals(0, count("setup_test_alarm_bar"))
+        compose.onNodeWithTag("setup_alarm_start").performClick()
+        compose.waitUntil(UI_WAIT_MS) { count("setup_alarm_sounding") == 1 }
+        assertEquals("the page has its own button", 0, count("setup_test_alarm_bar"))
+        compose.onNodeWithTag("setup_back").performClick()
+        compose.waitUntil(UI_WAIT_MS) { count("setup_test_alarm_bar") == 1 }
+        assertTrue(bounds("setup_test_alarm_bar").top >= bounds("setup_step_count").bottom - 1f)
+        compose.onNodeWithTag("setup_test_alarm_bar_acknowledge").performClick()
+        compose.runOnIdle { assertTrue(!host.sounding) }
+        compose.waitUntil(UI_WAIT_MS) { count("setup_test_alarm_bar") == 0 }
+    }
+
+    /** [tag] whole in the window of [look], not cut by it, and with nothing of it outside. */
+    private fun assertWhole(tag: String, look: Look) {
+        val screen = bounds(SCREEN_TAG)
+        val button = bounds(tag)
+        assertTrue(
+            "$tag whole in $look: $button in $screen",
+            button.top >= screen.top - 1f && button.bottom <= screen.bottom + 1f && button.left >= screen.left - 1f && button.right <= screen.right + 1f,
+        )
+        compose.onNodeWithTag(tag).assertIsDisplayed()
+    }
+
+    /** The bounds of [tag] in the root, not cut by what it lies in. */
+    private fun bounds(tag: String): Rect {
+        val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        return Rect(node.positionInRoot, node.size.toSize())
+    }
+
     private fun buttonsInReach() {
         compose.waitUntil(UI_WAIT_MS) { count("setup_graphic") == 0 }
         val screen = compose.onNodeWithTag(SCREEN_TAG).fetchSemanticsNode().boundsInRoot
@@ -361,6 +496,13 @@ class SetupPagesUiTest {
         const val LANDSCAPE_HEIGHT_DP = 360
         const val PORTRAIT_WIDTH_DP = 411
         const val PORTRAIT_HEIGHT_DP = 860
+        const val LOW_WIDTH_DP = 400
+        const val LOW_HEIGHT_DP = 300
+        const val USUAL_WIDTH_DP = 360
+        const val USUAL_HEIGHT_DP = 640
+
+        /** Less than a double tap's time apart. */
+        const val DOUBLE_TAP_GAP_MS = 120L
 
         /** The share of the emulator's height the screen may take: the window is a little smaller. */
         const val FIT = 0.85f

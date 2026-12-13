@@ -36,8 +36,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,12 +72,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -635,11 +631,11 @@ private fun NextStartNote() {
  * O12, issue #114: while the test alarm sounds, a bar under the top of the list, the search and
  * every page says so and acknowledges it, the way of the button of a real alarm; wherever the user
  * scrolls or goes in the settings, a way to stop it stays in view. [announce] is false on "Alarm",
- * whose row of the test alarm already tells TalkBack.
+ * whose row of the test alarm already tells TalkBack. The setup shows the same bar on its pages
+ * before the last while the test alarm sounds; [tag] begins its test tags.
  */
 @Composable
-private fun TestAlarmBar(onAcknowledge: () -> Unit, announce: Boolean = true) {
-    val haptics = LocalHapticFeedback.current
+internal fun TestAlarmBar(onAcknowledge: () -> Unit, announce: Boolean = true, tag: String = "settings_test_alarm_bar") {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -647,7 +643,7 @@ private fun TestAlarmBar(onAcknowledge: () -> Unit, announce: Boolean = true) {
             .background(MaterialTheme.colorScheme.errorContainer)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .testTag("settings_test_alarm_bar"),
+            .testTag(tag),
     ) {
         Text(
             stringResource(R.string.settings_test_alarm_bar),
@@ -658,18 +654,7 @@ private fun TestAlarmBar(onAcknowledge: () -> Unit, announce: Boolean = true) {
                 .padding(end = 8.dp)
                 .semantics { if (announce) liveRegion = LiveRegionMode.Polite },
         )
-        Button(
-            onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                onAcknowledge()
-            },
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("settings_test_alarm_bar_acknowledge"),
-        ) {
-            Text(stringResource(R.string.action_acknowledge))
-        }
+        AcknowledgeTestAlarmButton(tag = "${tag}_acknowledge", compact = true, onAcknowledge = onAcknowledge)
     }
 }
 
