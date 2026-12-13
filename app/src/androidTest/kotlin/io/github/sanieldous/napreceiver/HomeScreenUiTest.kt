@@ -181,7 +181,8 @@ class HomeScreenUiTest {
             ui = MonitorUi(
                 state = WatchdogState.INTERRUPTED,
                 starting = true,
-                stateText = context.getString(R.string.watchdog_connecting_cause, cause),
+                stateText = context.getString(R.string.watchdog_connecting),
+                stateCause = cause,
             )
         }
         tone(StateTone.CALM)
@@ -209,9 +210,12 @@ class HomeScreenUiTest {
         }
         tone(StateTone.CALM)
         // The same outage after a connection is a warning.
-        compose.runOnIdle { ui = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = context.getString(R.string.watchdog_interrupted, "x")) }
+        compose.runOnIdle { ui = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = context.getString(R.string.card_interrupted), stateCause = "x") }
         tone(StateTone.WARNING)
         assertEquals(colors.getValue("onWarning"), stateColor())
+        // The cause below the state is drawn in the colour of the state, on the same card.
+        compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.card_interrupted))
+        assertEquals(colors.getValue("onWarning"), textColor("home_state_detail"))
         assertTrue("an outage stands on the warning container", near(colors.getValue("warning"), edgePixel()))
 
         // PR #108: not hearing the camera is said in the state, in the warning colour.
@@ -509,7 +513,7 @@ class HomeScreenUiTest {
             }
         }
         val border = with(compose.density) { (ALARM_BORDER_DP / 2).dp.roundToPx() }
-        val interrupted = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = context.getString(R.string.watchdog_interrupted, "x"))
+        val interrupted = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = context.getString(R.string.card_interrupted), stateCause = "x")
         val notAlarms = mapOf(
             "off" to MonitorUi(),
             "connected" to connected,
@@ -555,10 +559,13 @@ class HomeScreenUiTest {
         compose.waitForIdle()
         val outage = edgePixel(insideBorder())
         assertTrue("an outage is amber", near(colors.getValue("warning"), outage))
-        compose.runOnIdle { ui = interrupted.copy(alarm = true, stateText = context.getString(R.string.watchdog_alarm, "x")) }
+        compose.runOnIdle { ui = interrupted.copy(alarm = true, stateText = context.getString(R.string.card_alarm), stateCause = "x") }
         tone(StateTone.WARNING)
         val alarm = edgePixel(insideBorder())
         assertTrue("an alarm is red", near(colors.getValue("alarm"), alarm))
+        // During an alarm the cause stays as legible as the state: the same colour on the red card.
+        assertEquals(colors.getValue("onAlarm"), stateColor())
+        assertEquals(colors.getValue("onAlarm"), textColor("home_state_detail"))
         assertFalse("an outage and an alarm have different cards", near(outage, alarm))
         assertNotEquals(colors.getValue("onWarning"), colors.getValue("onAlarm"))
     }

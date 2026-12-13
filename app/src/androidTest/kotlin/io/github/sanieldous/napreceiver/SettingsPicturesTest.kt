@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver
 
+import io.github.sanieldous.napreceiver.core.view.StateWords
 import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
@@ -114,7 +115,7 @@ class SettingsPicturesTest {
                 MonitorMode.alarmSounding = false
                 MonitorMode.testAlarmSounding = false
                 MonitorMode.state = WatchdogState.OFF
-                MonitorMode.watchdogText = ""
+                MonitorMode.stateWords = StateWords.NONE
             }
             // Closed first: the app would set the theme of its settings again as it recomposes.
             scenario?.close()
@@ -272,7 +273,8 @@ class SettingsPicturesTest {
         val german = resources(Locale.GERMAN)
         instrumentation.runOnMainSync {
             MonitorMode.state = WatchdogState.ALARM
-            MonitorMode.watchdogText = german.getString(R.string.watchdog_alarm, german.getString(R.string.cause_no_data))
+            val cause = german.getString(R.string.cause_no_data)
+            MonitorMode.stateWords = StateWords(german.getString(R.string.card_alarm), cause, german.getString(R.string.watchdog_alarm, cause))
             MonitorMode.alarm = true
             MonitorMode.alarmSounding = true
         }

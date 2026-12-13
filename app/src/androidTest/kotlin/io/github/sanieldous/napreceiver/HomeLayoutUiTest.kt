@@ -113,7 +113,8 @@ class HomeLayoutUiTest {
                 MonitorUi(
                     state = WatchdogState.INTERRUPTED,
                     starting = true,
-                    stateText = context.getString(R.string.watchdog_connecting_cause, cause),
+                    stateText = context.getString(R.string.watchdog_connecting),
+                    stateCause = cause,
                     battery = BatteryNow(64, onCharger = false),
                 ),
                 StateTone.CALM,
@@ -134,19 +135,26 @@ class HomeLayoutUiTest {
                 "interrupted",
                 MonitorUi(
                     state = WatchdogState.INTERRUPTED,
-                    stateText = context.getString(R.string.watchdog_interrupted, cause),
+                    stateText = context.getString(R.string.card_interrupted),
+                    stateCause = cause,
                     battery = BatteryNow(64, onCharger = false),
                 ),
                 StateTone.WARNING,
                 R.string.home_icon_interrupted,
-                context.getString(R.string.watchdog_interrupted, cause),
+                context.getString(R.string.card_interrupted),
                 R.string.home_no_picture_lost,
             ),
-            Case("alarm", alarm, StateTone.WARNING, R.string.home_icon_alarm, context.getString(R.string.watchdog_alarm, cause), R.string.home_no_picture_lost),
+            Case("alarm", alarm, StateTone.WARNING, R.string.home_icon_alarm, context.getString(R.string.card_alarm), R.string.home_no_picture_lost),
         )
         for (case in cases) {
             compose.runOnIdle { ui = case.ui }
             compose.onNodeWithTag("home_state").assertTextEquals(case.state)
+            // Section 8.1: the state alone is the headline; a cause stands below it, of every state.
+            if (case.ui.stateCause.isEmpty()) {
+                assertTrue(case.name, compose.onAllNodesWithTag("home_state_detail").fetchSemanticsNodes().isEmpty())
+            } else {
+                compose.onNodeWithTag("home_state_detail").assertTextEquals(case.ui.stateCause)
+            }
             // On a phone of usual size the state breaks between words, never inside one.
             assertBreaksBetweenWords(case.state, compose.onNodeWithTag("home_state").fetchSemanticsNode())
             compose.onNodeWithTag("home_state_tone").assert(SemanticsMatcher.expectValue(HomeStateTone, case.tone))
@@ -171,18 +179,26 @@ class HomeLayoutUiTest {
 
     /**
      * N4a, #128: the causes that say the app's own rule stopped the way to the camera are long. The
-     * short one stands in full in the state, the long text of a failed start in full in the notice.
+     * short one stands in full below the state, the long text of a failed start in full in the notice.
      */
     @Test
     fun theCausesOfTheWayToTheCameraStandInFull() {
         var ui by mutableStateOf(MonitorUi())
         screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { ui }
-        val noWifi = context.getString(R.string.watchdog_interrupted, context.getString(R.string.cause_network_lost))
+        val interrupted = context.getString(R.string.card_interrupted)
+        val noWifi = context.getString(R.string.cause_network_lost)
         compose.runOnIdle {
-            ui = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = noWifi, battery = BatteryNow(64, onCharger = false))
+            ui = MonitorUi(
+                state = WatchdogState.INTERRUPTED,
+                stateText = interrupted,
+                stateCause = noWifi,
+                battery = BatteryNow(64, onCharger = false),
+            )
         }
-        compose.onNodeWithTag("home_state").assertTextEquals(noWifi)
-        assertFalse(layout(compose.onNodeWithTag("home_state").fetchSemanticsNode()).hasVisualOverflow)
+        // The state alone is the headline; the cause stands whole on the smaller line below it.
+        compose.onNodeWithTag("home_state").assertTextEquals(interrupted)
+        compose.onNodeWithTag("home_state_detail").assertTextEquals(noWifi)
+        assertFalse(layout(compose.onNodeWithTag("home_state_detail").fetchSemanticsNode()).hasVisualOverflow)
         save("portrait-interrupted-no-wifi")
 
         val failed = context.getString(R.string.notice_start_failed_title) + ": " +
@@ -237,7 +253,8 @@ class HomeLayoutUiTest {
         compose.runOnIdle {
             ui = MonitorUi(
                 state = WatchdogState.INTERRUPTED,
-                stateText = context.getString(R.string.watchdog_interrupted, "x"),
+                stateText = context.getString(R.string.card_interrupted),
+                stateCause = "x",
                 battery = BatteryNow(64, onCharger = false),
                 quietMinutes = 3,
             )
@@ -326,7 +343,7 @@ class HomeLayoutUiTest {
         var words by mutableStateOf(context.resources)
         fun look(window: Window) = Look(window.widthDp, window.heightDp, window.fontScale, window.locale)
         screen(look(smallWindows.first())) {
-            alarm.copy(stateText = words.getString(R.string.watchdog_alarm, words.getString(R.string.cause_no_data)))
+            alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_no_data))
         }
         for (window in smallWindows) {
             compose.runOnIdle { words = resources(window.locale) }
@@ -491,7 +508,7 @@ class HomeLayoutUiTest {
     fun aLargeFontOnASmallPhoneKeepsTheButtonsWholeAndInReach() {
         val germanResources = resources(Locale.GERMAN)
         screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = Locale.GERMAN)) {
-            alarm.copy(stateText = germanResources.getString(R.string.watchdog_alarm, germanResources.getString(R.string.cause_no_data)))
+            alarm.copy(stateText = germanResources.getString(R.string.card_alarm), stateCause = germanResources.getString(R.string.cause_no_data))
         }
         save("portrait-large-font-alarm")
         compose.onNodeWithTag("home_state").assertIsDisplayed()
@@ -797,7 +814,8 @@ class HomeLayoutUiTest {
     /** An alarm while monitoring runs, its sound playing. */
     private val alarm = MonitorUi(
         state = WatchdogState.ALARM,
-        stateText = context.getString(R.string.watchdog_alarm, context.getString(R.string.cause_no_data)),
+        stateText = context.getString(R.string.card_alarm),
+        stateCause = context.getString(R.string.cause_no_data),
         alarm = true,
         alarmSounding = true,
         battery = BatteryNow(64, onCharger = false),

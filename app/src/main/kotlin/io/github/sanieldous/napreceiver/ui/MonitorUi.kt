@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.device.BatteryNow
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -14,7 +15,10 @@ import kotlinx.coroutines.delay
 /** What the screens show of the running service. */
 data class MonitorUi(
     val state: WatchdogState = WatchdogState.OFF,
+    /** The state alone, the large line of the home card ("Interrupted", "Alarm", "Connecting…"). */
     val stateText: String = "",
+    /** Why, on the smaller line below the state; empty where the state has no reason to say. */
+    val stateCause: String = "",
     /** The connection stands, and [stateText] says why the user does not hear the monitor (issue #93). */
     val hearingInState: Boolean = false,
     val alarm: Boolean = false,
@@ -77,9 +81,11 @@ private fun readMonitorUi(): MonitorUi {
     return readMonitorUi(notice)
 }
 
-private fun readMonitorUi(notice: MonitorMode.Notice) = MonitorUi(
+private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = MonitorMode.stateWords) = MonitorUi(
     state = MonitorMode.state,
-    stateText = MonitorMode.watchdogText,
+    // State and cause from one read: never the state of one moment with the cause of another.
+    stateText = words.headline,
+    stateCause = words.cause,
     hearingInState = MonitorMode.hearingInState,
     alarm = MonitorMode.alarm,
     alarmSounding = MonitorMode.alarmSounding,

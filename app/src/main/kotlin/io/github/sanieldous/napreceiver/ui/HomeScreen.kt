@@ -108,6 +108,7 @@ import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.start.StartChecks
+import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import kotlin.math.max
 import kotlin.math.min
@@ -692,11 +693,11 @@ private fun StateHead(
     container: Color,
     compact: Boolean,
 ) {
-    // F22a: "Connecting…" during the grace period of a start names the cause of its failed attempt
-    // on a second line. The state stays the largest line; the cause follows smaller, like a reason.
-    val text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off)
-    val state = text.substringBefore('\n')
-    val detail = text.substringAfter('\n', "")
+    // Section 8.1: the state alone is the largest line; its cause, of every state that has one
+    // ("Interrupted", "Alarm", and "Connecting…" of a start whose first attempt failed, F22a),
+    // follows on a second line, smaller, like a reason.
+    val state = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off)
+    val detail = if (ui.running) ui.stateCause else ""
     val large = MaterialTheme.typography.headlineMedium
     val smaller = MaterialTheme.typography.headlineSmall
     val measurer = rememberTextMeasurer()
@@ -751,7 +752,7 @@ private fun StateTexts(name: String, tone: StateTone, state: String, detail: Str
         // O11: TalkBack hears the cause with the state, in the one announcement of the line. The
         // second line appears and goes with the cause; a live region of its own would not be
         // announced as it appears, or the cause twice.
-        StateHeadline(state, style, content, spoken = if (detail.isEmpty()) state else "$state. $detail")
+        StateHeadline(state, style, content, spoken = StateWords(state, detail).spoken)
         if (detail.isNotEmpty()) {
             Text(
                 text = detail,

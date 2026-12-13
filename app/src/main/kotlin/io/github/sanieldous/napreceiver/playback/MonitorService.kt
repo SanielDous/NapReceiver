@@ -92,6 +92,7 @@ import io.github.sanieldous.napreceiver.core.stream.cameraUnreachable
 import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
 import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
+import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
@@ -1569,7 +1570,7 @@ class MonitorService : MediaSessionService() {
         val working = snapshot.state == WatchdogState.CONNECTED && !(snapshot.resumeAlarm && snapshot.alarmSounding)
         val hearingInTitle = StatusLine.hearingInTitle(connected = working, hearing = heard)
         val title = if (hearingInTitle) connectedTitle(heard) else stateTitle(snapshot)
-        MonitorMode.watchdogText = if (hearingInTitle) title else stateText(snapshot)
+        MonitorMode.stateWords = if (hearingInTitle) StateWords(title) else stateWords(snapshot)
         MonitorMode.hearingInState = hearingInTitle
         val vibrates = noiseVibrationOn(volumeZero)
         vibrationShown = vibrates
@@ -1613,22 +1614,32 @@ class MonitorService : MediaSessionService() {
         }
     }
 
-    private fun stateText(snapshot: WatchdogSnapshot): String = when (snapshot.state) {
-        WatchdogState.OFF -> ""
-        WatchdogState.CONNECTING -> connectingText()
+    /**
+     * The state in words: the state alone and its cause apart, for the card of the home screen,
+     * and both in one text for the rest (section 8.1).
+     */
+    private fun stateWords(snapshot: WatchdogSnapshot): StateWords = when (snapshot.state) {
+        WatchdogState.OFF -> StateWords.NONE
+        WatchdogState.CONNECTING -> StateWords(connectingText())
         // Only while the user hears it; otherwise showState() names why not (issue #93).
-        WatchdogState.CONNECTED -> getString(
-            if (snapshot.resumeAlarm && snapshot.alarmSounding) R.string.watchdog_connected_resume_alarm else R.string.watchdog_connected,
+        WatchdogState.CONNECTED -> StateWords(
+            getString(
+                if (snapshot.resumeAlarm && snapshot.alarmSounding) R.string.watchdog_connected_resume_alarm else R.string.watchdog_connected,
+            ),
         )
         WatchdogState.INTERRUPTED -> when {
             // F22a: still the start; the cause on its own line, as on the card.
-            starting(snapshot) ->
-                getString(R.string.watchdog_connecting_cause, causeText(snapshot.cause ?: OutageCause.CONNECT_TIMEOUT))
+            starting(snapshot) -> causeCalled(
+                R.string.watchdog_connecting,
+                R.string.watchdog_connecting_cause,
+                causeText(snapshot.cause ?: OutageCause.CONNECT_TIMEOUT),
+            )
             // F41: before any alarm a resume is said calmly.
-            snapshot.cause == OutageCause.MONITORING_INTERRUPTED -> getString(R.string.watchdog_resuming)
-            else -> getString(R.string.watchdog_interrupted, causeText(snapshot.cause ?: OutageCause.NO_DATA))
+            snapshot.cause == OutageCause.MONITORING_INTERRUPTED -> StateWords(getString(R.string.watchdog_resuming))
+            else -> causeCalled(R.string.card_interrupted, R.string.watchdog_interrupted, causeText(snapshot.cause ?: OutageCause.NO_DATA))
         }
-        WatchdogState.ALARM -> getString(
+        WatchdogState.ALARM -> causeCalled(
+            R.string.card_alarm,
             R.string.watchdog_alarm,
             if (snapshot.resumeAlarm && snapshot.alarmSounding) {
                 getString(R.string.resume_alarm_cause)
@@ -1637,6 +1648,10 @@ class MonitorService : MediaSessionService() {
             },
         )
     }
+
+    /** A state with its [cause]: [headline] alone for the card, [joined] with the cause for the rest. */
+    private fun causeCalled(headline: Int, joined: Int, cause: String): StateWords =
+        StateWords(getString(headline), cause, getString(joined, cause))
 
     /** F24, F25: "The connection was interrupted for 12 min 34 s", as the alarm screen counts. */
     private fun backText(seconds: Long): String {
@@ -2621,7 +2636,7 @@ class MonitorService : MediaSessionService() {
         // After the state of the stop was shown, which reads the volume once more.
         MonitorMode.mediaVolumeZero = false
         MonitorMode.state = WatchdogState.OFF
-        MonitorMode.watchdogText = ""
+        MonitorMode.stateWords = StateWords.NONE
         MonitorMode.hearingInState = false
         MonitorMode.alarm = false
     }

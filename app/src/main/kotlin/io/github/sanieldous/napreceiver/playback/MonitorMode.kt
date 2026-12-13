@@ -2,6 +2,7 @@ package io.github.sanieldous.napreceiver.playback
 
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
+import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.device.BatteryNow
 
@@ -27,9 +28,16 @@ object MonitorMode {
     @Volatile
     var state: WatchdogState = WatchdogState.OFF
 
-    /** State of the watchdog as text, for the screen. Empty while monitoring is off. */
+    /**
+     * State of the watchdog in words, for the screens: state and cause apart for the home card,
+     * their one text for the rest. [StateWords.NONE] while monitoring is off. One object, so that
+     * a reader never gets the state of one moment with the cause of another.
+     */
     @Volatile
-    var watchdogText: String = ""
+    var stateWords: StateWords = StateWords.NONE
+
+    /** State of the watchdog as one text. Empty while monitoring is off. */
+    val watchdogText: String get() = stateWords.text
 
     /**
      * The connection stands, but the user does not hear the monitor, and [watchdogText] says why
