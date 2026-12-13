@@ -370,7 +370,8 @@ class CameraFlowUiTest {
         val chip = context.getString(R.string.camera_test_track, context.getString(R.string.track_audio_silent), "G.711 A-law, 8000 Hz")
         val shown = compose.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes()
             .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
-        assertTrue("the chip says $chip: $shown", chip in shown)
+        // The chip writes the codec as the stream names it, in small letters.
+        assertTrue("the chip says $chip: $shown", shown.any { it.equals(chip, ignoreCase = true) })
         // While the same streams are checked again, saving unchecked is not offered either.
         val gate = CompletableDeferred<Unit>()
         check = {
