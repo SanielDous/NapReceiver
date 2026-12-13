@@ -1,0 +1,137 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.os.SystemClock
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Issue #93: the alarm has a channel of its own, apart from what only informs, and every channel
+ * says in Android's settings what it is for. An install from before, where alarm and notices shared
+ * one channel, loses none of what stands on it.
+ */
+@RunWith(AndroidJUnit4::class)
+class NotificationChannelsTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val notifications = context.getSystemService(NotificationManager::class.java)
+
+    @Before
+    fun setUp() {
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        notifications.cancelAll()
+    }
+
+    @After
+    fun tearDown() {
+        notifications.cancelAll()
+        runCatching { notifications.deleteNotificationChannel(OLD_CHANNEL) }
+    }
+
+    @Test
+    fun theAlarmHasAChannelOfItsOwnAndEveryChannelSaysWhatItIsFor() {
+        NotificationChannels.ensure(context)
+        val alarm = channel(NotificationChannels.ALARM)
+        val notices = channel(NotificationChannels.NOTICES)
+        assertNotEquals(NotificationChannels.ALARM, NotificationChannels.NOTICES)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, alarm.importance)
+        assertNull("the sound comes from the app on the alarm stream", alarm.sound)
+        // Its visibility on the lock screen is not asked: Android lets only the user set it on a
+        // channel. The notification itself is public.
+        assertEquals("notices show at the top of the screen", NotificationManager.IMPORTANCE_HIGH, notices.importance)
+        assertNull("notices make no sound", notices.sound)
+        assertFalse("notices do not vibrate", notices.shouldVibrate())
+        assertEquals(NotificationManager.IMPORTANCE_LOW, channel(NotificationChannels.MONITORING).importance)
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, channel(NotificationChannels.RESUMED).importance)
+        assertTrue("the end of monitoring rings", channel(NotificationChannels.ENDED).sound != null)
+        for (id in ALL) {
+            val description = channel(id).description
+            assertTrue("$id says what it is for", !description.isNullOrBlank())
+        }
+        assertEquals(context.getString(R.string.channel_alarm_text), alarm.description)
+        assertNull("the channel of before is gone", notifications.getNotificationChannel(OLD_CHANNEL))
+    }
+
+    /**
+     * An alarm and a notice on the channel of before: each moves to its own channel with its id,
+     * and the channel of before goes.
+     */
+    @Test
+    fun whatStoodOnTheSharedChannelMovesAndTheOldChannelGoes() {
+        notifications.createNotificationChannel(
+            NotificationChannel(OLD_CHANNEL, "Alarm and connection notices", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null)
+            },
+        )
+        notifications.notify(
+            ALARM_ID,
+            Notification.Builder(context, OLD_CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_monitor)
+                .setContentTitle("No connection to the camera")
+                .setCategory(Notification.CATEGORY_ALARM)
+                .build(),
+        )
+        notifications.notify(
+            NOTICE_ID,
+            Notification.Builder(context, OLD_CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_monitor)
+                .setContentTitle("Connection back")
+                .build(),
+        )
+        waitUntil { notifications.activeNotifications.count { it.notification.channelId == OLD_CHANNEL } == 2 }
+
+        NotificationChannels.ensure(context)
+
+        waitUntil { notifications.activeNotifications.none { it.notification.channelId == OLD_CHANNEL } }
+        val alarm = notifications.activeNotifications.single { it.id == ALARM_ID }.notification
+        val notice = notifications.activeNotifications.single { it.id == NOTICE_ID }.notification
+        assertEquals(NotificationChannels.ALARM, alarm.channelId)
+        assertEquals("No connection to the camera", alarm.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals(NotificationChannels.NOTICES, notice.channelId)
+        assertEquals("Connection back", notice.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertNull(notifications.getNotificationChannel(OLD_CHANNEL))
+    }
+
+    private fun channel(id: String): NotificationChannel = checkNotNull(notifications.getNotificationChannel(id)) { "no channel $id" }
+
+    private fun waitUntil(condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + WAIT_MS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return
+            SystemClock.sleep(POLL_MS)
+        }
+        throw AssertionError("timed out: ${notifications.activeNotifications.map { "${it.id} on ${it.notification.channelId}" }}")
+    }
+
+    private companion object {
+        const val OLD_CHANNEL = "alarm"
+        const val ALARM_ID = 2
+        const val NOTICE_ID = 3
+        const val WAIT_MS = 10_000L
+        const val POLL_MS = 100L
+        val ALL = listOf(
+            NotificationChannels.MONITORING,
+            NotificationChannels.ALARM,
+            NotificationChannels.NOTICES,
+            NotificationChannels.WARNING,
+            NotificationChannels.RESUMED,
+            NotificationChannels.RESTART,
+            NotificationChannels.ENDED,
+        )
+    }
+}

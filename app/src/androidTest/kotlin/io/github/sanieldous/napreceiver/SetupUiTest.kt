@@ -1,6 +1,8 @@
 package io.github.sanieldous.napreceiver
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioManager
 import android.os.Build
@@ -36,6 +38,7 @@ import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import io.github.sanieldous.napreceiver.playback.RestartNotice
 import io.github.sanieldous.napreceiver.ui.FilledButton
 import org.junit.After
@@ -81,6 +84,11 @@ class SetupUiTest {
     fun tearDown() {
         try {
             instrumentation.runOnMainSync { MonitorMode.alarmSounding = false }
+            if (MonitorMode.testAlarmSounding) {
+                context.startService(MonitorService.acknowledgeTestIntent(context))
+                compose.waitUntil(10_000) { !MonitorMode.testAlarmSounding }
+            }
+            MonitorService.testAlarmLimitForTestsMs = null
             if (MonitorMode.state != WatchdogState.OFF) {
                 context.startService(MonitorService.stopIntent(context))
                 compose.waitUntil(10_000) { MonitorMode.state == WatchdogState.OFF }
@@ -316,16 +324,26 @@ class SetupUiTest {
         skipToHome()
     }
 
-    /** The test alarm sounds through the alarm of the app and ends with the button. */
+    /**
+     * O12: the test alarm sounds through the service, the way of a real alarm, with its notification
+     * on the alarm channel said as a test. It is no alarm of monitoring: the setup stays open, and
+     * the button ends it.
+     */
     @Test
-    fun theTestAlarmStartsAndIsAcknowledged() {
+    fun theTestAlarmSoundsThroughTheServiceAndIsAcknowledged() {
         SetupMarker(context).finished = true
         open()
         toTestAlarmFromTheSettings()
         compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
         waitForTag("setup_alarm_sounding")
-        // It is no alarm of the service: nothing elsewhere may take it for one.
-        assertFalse(MonitorMode.alarmSounding)
+        assertTrue(MonitorMode.testAlarmSounding)
+        assertFalse("nothing may take it for an alarm of monitoring", MonitorMode.alarmSounding)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        compose.waitUntil(10_000) { testAlarmNotification() != null }
+        val shown = checkNotNull(testAlarmNotification())
+        assertEquals(context.getString(R.string.test_alarm_title), shown.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(Notification.CATEGORY_ALARM, shown.category)
+        assertTrue("it opens the alarm screen", shown.fullScreenIntent != null)
         // O8: while it sounds, acknowledging is the one filled button and "Done" waits outlined.
         val filled = SemanticsMatcher.expectValue(FilledButton, true)
         compose.onNodeWithTag("setup_alarm_acknowledge").assert(filled)
@@ -334,13 +352,19 @@ class SetupUiTest {
         compose.onNodeWithTag("setup_alarm_acknowledge").performScrollTo().performClick()
         waitForText(context.getString(R.string.setup_alarm_acknowledged))
         assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
+        compose.waitUntil(10_000) { testAlarmNotification() == null }
+        assertFalse(MonitorMode.testAlarmSounding)
         compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_done)).assert(filled)
         assertEquals(1, compose.onAllNodes(filled).fetchSemanticsNodes().size)
     }
 
-    /** The test alarm ends when the step is left, and says so in the log. */
+    /**
+     * O12: leaving the step does not end the test, so that the alarm screen can be seen over the
+     * lock screen; it ends by itself. The limit is shortened for the test.
+     */
     @Test
-    fun theTestAlarmEndsWhenTheStepIsLeft() {
+    fun theTestAlarmGoesOnWhenTheStepIsLeftAndEndsByItself() {
+        MonitorService.testAlarmLimitForTestsMs = TEST_ALARM_LIMIT_MS
         SetupMarker(context).finished = true
         open()
         toTestAlarmFromTheSettings()
@@ -348,8 +372,11 @@ class SetupUiTest {
         compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
         waitForTag("setup_alarm_sounding")
         compose.onNodeWithTag("setup_back").performClick()
-        compose.waitUntil(10_000) { "test alarm ended" in DiagnosticLog.text() }
-        assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
+        compose.waitForIdle()
+        assertTrue("the step left, the test sounds on", MonitorMode.testAlarmSounding)
+        compose.waitUntil(TEST_ALARM_LIMIT_MS + 10_000) { !MonitorMode.testAlarmSounding }
+        assertTrue(DiagnosticLog.text(), "test alarm ended: BY_ITSELF" in DiagnosticLog.text())
+        compose.waitUntil(10_000) { testAlarmNotification() == null }
     }
 
     /** A test alarm stops when monitoring starts, and cannot be started while it runs. */
@@ -367,8 +394,34 @@ class SetupUiTest {
         compose.waitUntil(10_000) { MonitorMode.state != WatchdogState.OFF }
         waitForTag("setup_alarm_locked")
         assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
-        assertTrue("test alarm ended" in DiagnosticLog.text())
+        assertFalse(MonitorMode.testAlarmSounding)
+        assertTrue(DiagnosticLog.text(), "test alarm ended: MONITORING_STARTED" in DiagnosticLog.text())
+        compose.waitUntil(10_000) { testAlarmNotification() == null }
         compose.onNodeWithTag("setup_alarm_start").performScrollTo().assertIsNotEnabled()
+
+        // Asked for all the same, the service refuses it.
+        context.startService(MonitorService.testAlarmIntent(context))
+        compose.waitUntil(10_000) { "test alarm refused: MONITORING" in DiagnosticLog.text() }
+        assertFalse(MonitorMode.testAlarmSounding)
+        assertTrue(MonitorMode.state != WatchdogState.OFF)
+    }
+
+    /** O12: the button in the settings sounds the same test, and the settings stay open. */
+    @Test
+    fun theTestAlarmOfTheSettingsKeepsTheSettingsOpen() {
+        SetupMarker(context).finished = true
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_test_alarm_start")
+        compose.onNodeWithTag("settings_test_alarm_start").performScrollTo().performClick()
+        waitForTag("settings_test_alarm_sounding")
+        assertTrue(MonitorMode.testAlarmSounding)
+        compose.waitUntil(10_000) { testAlarmNotification() != null }
+        compose.onNodeWithTag("settings_test_alarm_acknowledge").performScrollTo().performClick()
+        waitForTag("settings_test_alarm_note")
+        assertFalse(MonitorMode.testAlarmSounding)
+        assertTrue(compose.onAllNodesWithTag("settings_show_setup").fetchSemanticsNodes().isNotEmpty())
     }
 
     /** With "always at full volume" the test raises the alarm volume and puts it back afterwards. */
@@ -424,6 +477,12 @@ class SetupUiTest {
         waitForTag("home_acknowledge")
         assertTrue(compose.onAllNodesWithTag("setup").fetchSemanticsNodes().isEmpty())
     }
+
+    /** The notification of the test alarm, on the channel of the alarm. */
+    private fun testAlarmNotification(): Notification? =
+        context.getSystemService(NotificationManager::class.java).activeNotifications
+            .firstOrNull { it.notification.channelId == NotificationChannels.ALARM }
+            ?.notification
 
     private fun toTestAlarmFromTheSettings() {
         waitForTag("home_settings")
@@ -531,6 +590,7 @@ class SetupUiTest {
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
         const val MAX_STEPS = 8
         const val SETTLE_MS = 2_000L
+        const val TEST_ALARM_LIMIT_MS = 8_000L
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

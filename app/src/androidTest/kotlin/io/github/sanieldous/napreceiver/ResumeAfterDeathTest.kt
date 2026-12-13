@@ -39,6 +39,7 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -114,9 +115,22 @@ class ResumeAfterDeathTest {
         val now = SystemClock.elapsedRealtime()
         marker.startRun(id, now - 3_000)
         noteCrash(now - 2_000)
+        // A "connection is back" the dead process left behind.
+        notifications.notify(
+            MonitorService.NOTIFICATION_BACK,
+            Notification.Builder(context, NotificationChannels.NOTICES)
+                .setSmallIcon(R.drawable.ic_stat_monitor)
+                .setContentTitle(context.getString(R.string.notice_back_title))
+                .build(),
+        )
+        waitUntil("the old notice stands", 5_000) { notifications.activeNotifications.any { it.id == MonitorService.NOTIFICATION_BACK } }
 
         restart()
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertFalse(
+            "the old notice does not stand beside the resumed run",
+            notifications.activeNotifications.any { it.id == MonitorService.NOTIFICATION_BACK },
+        )
         assertFalse("no alarm for a gap shorter than the grace period", MonitorMode.alarmSounding)
         val notice = notice()
         assertEquals(context.getString(R.string.notice_resumed_title), notice.extras.getString(Notification.EXTRA_TITLE))
@@ -381,9 +395,11 @@ class ResumeAfterDeathTest {
 
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
-        // The sound stops a moment before the notice takes the place of the alarm notification.
-        waitUntil("the notice without a button is posted", 5_000) { alarmNotification()?.actions.isNullOrEmpty() }
-        val back = checkNotNull(alarmNotification())
+        // The sound stops a moment before the notice takes the place of the alarm notification,
+        // under an id of its own; the alarm notification is cancelled.
+        waitUntil("the notice without a button is posted", 5_000) { backNotification() != null && alarmNotification() == null }
+        val back = checkNotNull(backNotification())
+        assertTrue(back.actions.isNullOrEmpty())
         assertEquals(context.getString(R.string.notice_back_title), back.extras.getString(Notification.EXTRA_TITLE))
     }
 
@@ -427,8 +443,8 @@ class ResumeAfterDeathTest {
             assertTrue(backShownWithButton())
 
             context.startService(MonitorService.acknowledgeIntent(context))
-            waitUntil("the notice without a button is posted", 10_000) { alarmNotification()?.actions.isNullOrEmpty() }
-            assertEquals(context.getString(R.string.notice_back_title), alarmNotification()?.extras?.getString(Notification.EXTRA_TITLE))
+            waitUntil("the notice without a button is posted", 10_000) { backNotification() != null && alarmNotification() == null }
+            assertEquals(context.getString(R.string.notice_back_title), backNotification()?.extras?.getString(Notification.EXTRA_TITLE))
         } finally {
             instrumentation.runOnMainSync { MonitorMode.set(true) }
         }
@@ -771,6 +787,119 @@ class ResumeAfterDeathTest {
         assertEquals(2, handed.size)
     }
 
+    /**
+     * Issue #98: monitoring ran when the app was updated. The receiver of the update starts the
+     * service, which resumes as after a death, says that the app was updated, without a sound, and
+     * counts no death: an update is no loop, and a crash noted before it is not taken for its cause.
+     * What this does not prove: that Android sends the broadcast after a real update, and that it
+     * lets the service go in front from it on every phone.
+     */
+    @Test
+    fun anUpdateResumesMonitoringAndSaysSoQuietly() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        val now = SystemClock.elapsedRealtime()
+        marker.startRun(id, now - 3_000)
+        noteCrash(now - 2_000)
+
+        update()
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertFalse("no alarm for a short gap", MonitorMode.alarmSounding)
+        val notice = notice()
+        assertEquals(context.getString(R.string.notice_resumed_title), notice.extras.getString(Notification.EXTRA_TITLE))
+        val text = notice.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue(text, context.getString(R.string.notice_after_update) in text)
+        assertFalse(text, context.getString(R.string.notice_after_error) in text)
+        assertEquals(text, MonitorMode.notice)
+        // Without a sound: the update was no fault, and nothing is to be done.
+        assertEquals(Notification.GROUP_ALERT_SUMMARY, notice.groupAlertBehavior)
+        assertTrue(notice.group != null)
+        val log = DiagnosticLog.text()
+        assertTrue(log, "started after an update of the app" in log)
+        assertEquals("an update is no death", 0, marker.record().deathsInRow)
+        assertEquals("nor a crash", 0, marker.record().crashesInRow)
+    }
+
+    /** Issue #98: monitoring that was stopped in the app stays off after an update. */
+    @Test
+    fun anUpdateAfterAStopStartsNothing() {
+        storeCamera()
+        open()
+        waitForTag("home_start")
+        update()
+        settle(2_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertTrue(DiagnosticLog.text(), "app updated, monitoring was running=false" in DiagnosticLog.text())
+        assertFalse(noticeShown())
+    }
+
+    /**
+     * Issue #98: where the phone does not let the service start from the update, the notice that
+     * monitoring ended rings like an alarm clock (F41), and names the update.
+     */
+    @Test
+    fun anUpdateThatMayNotStartTheServiceRingsThatMonitoringEnded() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        marker.startRun(id, SystemClock.elapsedRealtime() - 3_000)
+        UpdateReceiver.refuseStartForTests = true
+        try {
+            update()
+        } finally {
+            UpdateReceiver.refuseStartForTests = false
+        }
+        val notice = notice()
+        assertEquals(NotificationChannels.ENDED, notice.channelId)
+        val text = notice.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue(text, context.getString(R.string.notice_after_update) in text)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertTrue(DiagnosticLog.text(), "not allowed to start monitoring again" in DiagnosticLog.text())
+    }
+
+    /**
+     * O12: an acknowledge of the test alarm that comes after the test ended (a second tap, or after
+     * the minute) never counts as a command handed over after a death. With a run that looks dead
+     * (F42), nothing resumes.
+     */
+    @Test
+    fun aLateAcknowledgeOfTheTestAlarmResumesNothing() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        marker.startRun(id, SystemClock.elapsedRealtime() - 3_000)
+        context.startService(MonitorService.acknowledgeTestIntent(context))
+        waitUntil("the acknowledge is taken", 10_000) { "test alarm acknowledged after it ended" in DiagnosticLog.text() }
+        settle(2_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertFalse(DiagnosticLog.text(), "started again by Android" in DiagnosticLog.text())
+    }
+
+    /**
+     * Issue #98: a run that fell silent long before the update (stopped from outside, F42) is
+     * resumed all the same, but the notice does not blame the update.
+     */
+    @Test
+    fun anUpdateLongAfterTheRunEndedSaysItHadEndedBefore() {
+        val id = storeCamera()
+        open()
+        waitForTag("home_start")
+        val now = SystemClock.elapsedRealtime()
+        marker.startRun(id, now - 60 * 60_000L)
+        marker.heartbeat(now - ResumePolicy.UPDATE_TAKES_AT_MOST.inWholeMilliseconds - 60_000)
+
+        update()
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        // Longer than the time to the alarm: the alarm of the interruption sounds at once.
+        assertTrue(MonitorMode.alarmSounding)
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+        val text = notice().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue(text, context.getString(R.string.notice_after_update_late) in text)
+        assertFalse(text, context.getString(R.string.notice_after_update) in text)
+    }
+
     private fun open() {
         DiagnosticLog.clear()
         scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -786,6 +915,14 @@ class ResumeAfterDeathTest {
         context.startService(
             Intent(context, MonitorService::class.java).setAction(MonitorService.ACTION_RESTARTED_FOR_TESTS),
         )
+    }
+
+    /**
+     * What Android sends the new version after an update. Only the system may send it, so the test
+     * hands it to the receiver itself, on the main thread like Android.
+     */
+    private fun update() {
+        instrumentation.runOnMainSync { UpdateReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED)) }
     }
 
     /**
@@ -814,6 +951,9 @@ class ResumeAfterDeathTest {
             .putInt("bootCount", marker.bootCount() ?: -1)
             .commit()
     }
+
+    private fun backNotification(): Notification? =
+        notifications.activeNotifications.firstOrNull { it.id == MonitorService.NOTIFICATION_BACK }?.notification
 
     private fun alarmNotification(): Notification? =
         notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ALARM }?.notification

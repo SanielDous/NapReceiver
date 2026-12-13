@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.PowerManager
 import androidx.annotation.VisibleForTesting
 import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import kotlin.math.ceil
 
 /** Reads from Android what the checks before a start need to know (F27 to F29, N5a). */
@@ -35,6 +36,9 @@ class DeviceChecks(private val context: Context) {
             localNetworkAllowed = Build.VERSION.SDK_INT < SDK_LOCAL_NETWORK ||
                 context.checkSelfPermission(PERMISSION_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED,
             notificationsAllowed = notifications.areNotificationsEnabled(),
+            // Issue #93: the alarm has a channel of its own, which can be switched off alone.
+            alarmChannelBlocked = NotificationChannels.alarmBlocked(context),
+            noticeChannelsBlocked = NotificationChannels.blockedNoticeChannels(context).isNotEmpty(),
             // G3: the Play Store may take it away from apps without a call or alarm clock function.
             fullScreenAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
                 notifications.canUseFullScreenIntent(),

@@ -40,6 +40,10 @@ data class MonitorUi(
     val resuming: Boolean = false,
     /** F22a: the run has not connected yet and its grace period runs. */
     val starting: Boolean = false,
+    /** O12: the test alarm of the service sounds. It is no alarm: [alarmSounding] stays false. */
+    val testAlarmSounding: Boolean = false,
+    /** O12: how the last test alarm ended, or why it did not start. */
+    val testAlarmEnded: MonitorMode.TestAlarmEnded? = null,
 ) {
     val running: Boolean get() = state != WatchdogState.OFF
 
@@ -61,14 +65,20 @@ fun rememberMonitorUi(): MonitorUi {
     return ui
 }
 
-private fun readMonitorUi() = MonitorUi(
+private fun readMonitorUi(): MonitorUi {
+    // Text and kind of the notice from one read: never the text of one with the kind of another.
+    val notice = MonitorMode.currentNotice
+    return readMonitorUi(notice)
+}
+
+private fun readMonitorUi(notice: MonitorMode.Notice) = MonitorUi(
     state = MonitorMode.state,
     stateText = MonitorMode.watchdogText,
     hearingInState = MonitorMode.hearingInState,
     alarm = MonitorMode.alarm,
     alarmSounding = MonitorMode.alarmSounding,
-    notice = MonitorMode.notice,
-    noticeStartFailed = MonitorMode.noticeStartFailed,
+    notice = notice.text,
+    noticeStartFailed = notice.startFailed,
     silenceHint = MonitorMode.silenceText,
     callHint = MonitorMode.callText,
     noiseHint = MonitorMode.noiseText,
@@ -80,6 +90,8 @@ private fun readMonitorUi() = MonitorUi(
     endedUnexpectedly = MonitorMode.endedUnexpectedly,
     resuming = MonitorMode.resuming,
     starting = MonitorMode.starting,
+    testAlarmSounding = MonitorMode.testAlarmSounding,
+    testAlarmEnded = MonitorMode.testAlarmEnded,
 )
 
 /** True while the sound of the monitor is muted on this phone. */

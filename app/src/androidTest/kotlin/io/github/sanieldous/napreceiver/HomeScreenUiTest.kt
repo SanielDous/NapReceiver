@@ -187,6 +187,16 @@ class HomeScreenUiTest {
         // The state is the large line; the cause follows below it, smaller.
         compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.watchdog_connecting))
         compose.onNodeWithTag("home_state_detail").assertTextEquals(cause)
+        // O11: TalkBack hears the cause with the state, once: the line below is not read on its own.
+        compose.onNodeWithTag("home_state").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.ContentDescription,
+                listOf(context.getString(R.string.watchdog_connecting) + ". " + cause),
+            ),
+        )
+        compose.onNodeWithTag("home_state").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+        compose.onNodeWithTag("home_state_detail").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+        compose.onNodeWithTag("home_state_detail").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
         assertTrue(
             "the cause is smaller than the state",
             fontSize(compose.onNodeWithTag("home_state_detail").fetchSemanticsNode()) <
@@ -214,6 +224,14 @@ class HomeScreenUiTest {
         compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
         // F41: it is acknowledged first; a start would end it unacknowledged.
         compose.onNodeWithTag("home_start").assertIsNotEnabled()
+
+        // O12: a test alarm is acknowledged with the same button, but it is no alarm: "off" stays
+        // calm, and nothing else gives way to it.
+        compose.runOnIdle { ui = MonitorUi(testAlarmSounding = true) }
+        tone(StateTone.OFF)
+        compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
+        compose.onNodeWithTag("home_start").assertIsEnabled()
+        compose.onNodeWithTag("home_settings").assertIsEnabled()
 
         // Monitoring ended by itself (F42), or a start failed: "off" is a warning until dismissed,
         // without the grey surface, also when the hint that says why is out of view.
