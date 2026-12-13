@@ -810,14 +810,12 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_last_check").assertExists()
         // A change of the name alone is saved at once, without a check.
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
-        compose.onNodeWithTag("camera_save").inReach().performClick()
-        compose.waitUntil(5_000) { has("camera_save_no_sound") }
+        compose.tapAfterTyping("camera_save") { has("camera_save_no_sound") }
         compose.runOnIdle { assertNull("not saved without sound", saved) }
 
         // Not reached: saving without the check is offered, with the notice.
         check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null) }
-        compose.onNodeWithTag("camera_save").inReach().performClick()
-        compose.waitUntil(5_000) { has("camera_save_check_failed") }
+        compose.tapAfterTyping("camera_save") { has("camera_save_check_failed") }
         compose.onNodeWithTag("camera_save_unchecked").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(Credentials("tester", "secret2"), saved?.credentials) }
 
@@ -825,8 +823,7 @@ class CameraFlowUiTest {
         saved = null
         check = { LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) }
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret3")
-        compose.onNodeWithTag("camera_save").inReach().performClick()
-        compose.waitUntil(5_000) { saved != null }
+        compose.tapAfterTyping("camera_save") { saved != null }
         compose.runOnIdle { assertEquals("rtsp://192.0.2.10:554/stream1", passed?.mainUrl) }
     }
 
@@ -846,8 +843,7 @@ class CameraFlowUiTest {
         }
         screen(STORED)
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
-        compose.onNodeWithTag("camera_save").inReach().performClick()
-        compose.waitUntil(5_000) { has("camera_save_checking") }
+        compose.tapAfterTyping("camera_save") { has("camera_save_checking") }
         compose.onNodeWithTag("camera_name").assertIsNotEnabled()
         compose.onNodeWithTag("camera_password").assertIsNotEnabled()
         compose.onNodeWithTag("camera_save_check_cancel").performScrollTo().performClick()
@@ -856,8 +852,7 @@ class CameraFlowUiTest {
 
         // Back during the check: the question comes, the check stops, nothing is saved.
         cancelled = false
-        compose.onNodeWithTag("camera_save").inReach().performClick()
-        compose.waitUntil(5_000) { has("camera_save_checking") }
+        compose.tapAfterTyping("camera_save") { has("camera_save_checking") }
         compose.onNodeWithTag("camera_back").performClick()
         compose.waitUntil(5_000) { has("camera_discard") }
         compose.waitUntil(5_000) { cancelled }
@@ -873,8 +868,7 @@ class CameraFlowUiTest {
         check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.AUTHENTICATION_FAILED, "401"), false, null) }
         screen(STORED)
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("wrong")
-        compose.onNodeWithTag("camera_save").inReach().performClick()
-        compose.waitUntil(5_000) { has("camera_save_check_failed") }
+        compose.tapAfterTyping("camera_save") { has("camera_save_check_failed") }
         assertFalse("no saving unchecked after a refusal", has("camera_save_unchecked"))
         // It says what to do instead, and does not offer what is not there.
         compose.onNodeWithTag("camera_save_check_failed").assertTextEquals(
@@ -889,8 +883,7 @@ class CameraFlowUiTest {
         check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null) }
         screen(STORED)
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
-        compose.onNodeWithTag("camera_save").inReach().performClick()
-        compose.waitUntil(5_000) { has("camera_save_check_failed") }
+        compose.tapAfterTyping("camera_save") { has("camera_save_check_failed") }
         compose.onNodeWithTag("camera_save_check_failed").assertTextEquals(
             context.getString(R.string.camera_save_check_failed) + " " + context.getString(R.string.camera_save_check_failed_unchecked),
         )
@@ -910,16 +903,14 @@ class CameraFlowUiTest {
         }
         screen(STORED)
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
-        compose.onNodeWithTag("camera_save").inReach().performClick()
-        compose.waitUntil(5_000) { has("camera_save_checking") }
+        compose.tapAfterTyping("camera_save") { has("camera_save_checking") }
         compose.runOnIdle { owner.registry.currentState = Lifecycle.State.CREATED }
         compose.waitUntil(5_000) { cancelled == 1 }
         compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
         compose.onNodeWithTag("camera_save_interrupted").assertExists()
         assertFalse(has("camera_save_checking"))
 
-        compose.onNodeWithTag("camera_save").inReach().performClick()
-        compose.waitUntil(5_000) { has("camera_save_checking") }
+        compose.tapAfterTyping("camera_save") { has("camera_save_checking") }
         assertFalse("a new check, a new start", has("camera_save_interrupted"))
         compose.runOnIdle { monitoring = true }
         compose.waitUntil(5_000) { cancelled == 2 }
@@ -946,8 +937,7 @@ class CameraFlowUiTest {
         screen(background)
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
         // The background stream is tested with onTest, which answers "no answer" here.
-        compose.onNodeWithTag("camera_save").inReach().performClick()
-        compose.waitUntil(5_000) { has("camera_save_check_failed") }
+        compose.tapAfterTyping("camera_save") { has("camera_save_check_failed") }
         compose.onNode(hasText(context.getString(R.string.camera_test_background)) and hasAnyAncestor(hasTestTag("camera_test_result")))
             .assertExists()
     }
@@ -956,7 +946,7 @@ class CameraFlowUiTest {
     fun aStoredCameraWithAChangedNameIsSavedWithoutACheck() {
         screen(STORED)
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Nursery")
-        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.tapAfterTyping("camera_save") { saved != null }
         compose.runOnIdle {
             assertEquals("Nursery", saved?.settings?.name)
             assertTrue("nothing checked", checked.isEmpty())
