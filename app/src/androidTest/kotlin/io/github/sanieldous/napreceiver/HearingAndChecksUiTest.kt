@@ -266,7 +266,7 @@ class HearingAndChecksUiTest {
         // Not done while the alarm screen may not open: the way on is a quiet "Skip".
         compose.onNodeWithTag("setup_skip").assertTextEquals(context.getString(R.string.action_skip))
         assertTrue(compose.onAllNodesWithTag("setup_next").fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithTag("setup_full_screen_open").performScrollTo().performClick()
+        compose.onNodeWithTag("setup_full_screen_open").performClick()
         compose.runOnIdle { assertEquals(listOf(StartProblem.FULL_SCREEN_DENIED), asked) }
 
         // Allowed in Android's setting: the line goes, the step is done.

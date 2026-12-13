@@ -101,7 +101,8 @@ internal fun TestAlarmControls(
     }
 }
 
-private fun endText(how: TestAlarm.End): Int = when (how) {
+/** How a test alarm ended, in the words of the screen it was started from. */
+internal fun endText(how: TestAlarm.End): Int = when (how) {
     TestAlarm.End.ACKNOWLEDGED, TestAlarm.End.STOPPED -> R.string.setup_alarm_acknowledged
     TestAlarm.End.BY_ITSELF -> R.string.setup_alarm_ended_by_itself
     TestAlarm.End.MONITORING_STARTED -> R.string.test_alarm_ended_monitoring
