@@ -50,8 +50,23 @@ public object LogRedaction {
      * when it was written passes a larger limit, so that it is not cut a second time.
      */
     public fun redact(text: String, secrets: KnownSecrets = KnownSecrets.NONE, maxLineChars: Int = MAX_LINE_CHARS): String {
+        // Where the notes of cut lines stand, by position: the text itself may hold the same words.
+        val notes = ArrayList<IntRange>()
         val capped = if (text.lineSequence().any { it.length > maxLineChars }) {
-            text.lineSequence().joinToString("\n") { capped(it, secrets, maxLineChars) }
+            val builder = StringBuilder(text.length)
+            text.lineSequence().forEachIndexed { index, line ->
+                if (index > 0) builder.append('\n')
+                val keep = kept(line, secrets, maxLineChars)
+                if (keep == line.length) {
+                    builder.append(line)
+                } else {
+                    builder.append(line, 0, keep)
+                    val start = builder.length
+                    builder.append("[${line.length - keep} characters left out]")
+                    notes += start until builder.length
+                }
+            }
+            builder.toString()
         } else {
             text
         }
@@ -63,7 +78,7 @@ public object LogRedaction {
         authorization.findAll(capped).forEach { match -> cuts += Cut(match.groups[1]!!.range, " $REMOVED") }
         namedValues(capped, cuts)
         secrets.ranges(capped).forEach { cuts += Cut(it, REMOVED) }
-        return applied(capped, cuts)
+        return applied(capped, outsideNotes(capped, cuts, notes), notes)
     }
 
     /**
@@ -82,12 +97,12 @@ public object LogRedaction {
     }
 
     /**
-     * The start of an overlong line. A word cut in two is dropped whole, and so is a known secret
-     * the cut would fall into, found on the whole line: a secret may hold spaces. No part of an
-     * address or a known secret is left at the cut.
+     * How much of [line] is kept: all of it up to [maxLineChars], else its start. A word cut in two
+     * is dropped whole, and so is a known secret the cut would fall into, found on the whole line:
+     * a secret may hold spaces. No part of an address or a known secret is left at the cut.
      */
-    private fun capped(line: String, secrets: KnownSecrets, maxLineChars: Int): String {
-        if (line.length <= maxLineChars) return line
+    private fun kept(line: String, secrets: KnownSecrets, maxLineChars: Int): Int {
+        if (line.length <= maxLineChars) return line.length
         val known = secrets.ranges(line).toList()
         var keep = maxLineChars
         while (true) {
@@ -97,7 +112,47 @@ public object LogRedaction {
             val split = known.filter { it.first < keep && it.last >= keep }.minOfOrNull { it.first } ?: break
             keep = split
         }
-        return line.substring(0, keep) + "[${line.length - keep} characters left out]"
+        return keep
+    }
+
+    /**
+     * The cuts without the notes of cut lines. A value that is removed to the end of its line (an
+     * unquoted or unclosed quoted value, an authorization) would take the note along. Nothing of
+     * the line itself stands in a note: the app wrote it behind what it kept. So a cut that reaches
+     * into a note ends before it, and what it covers behind the note and its line break (an
+     * authorization goes on over lines of Base64) stays removed. A cut that begins at a note keeps
+     * nothing before it, and one that begins inside a note is left as it is.
+     */
+    private fun outsideNotes(text: String, cuts: List<Cut>, notes: List<IntRange>): List<Cut> {
+        if (notes.isEmpty()) return cuts
+        val result = ArrayList<Cut>(cuts.size)
+        for (cut in cuts) {
+            var first = cut.range.first
+            var replacement = cut.replacement
+            var index = firstNoteFrom(notes, first)
+            while (index < notes.size && notes[index].first <= cut.range.last) {
+                val note = notes[index]
+                result += Cut(first until note.first, replacement)
+                // The line break behind a note is the one the lines were joined with.
+                first = note.last + 1
+                if (first < text.length && text[first] == '\n') first++
+                replacement = REMOVED
+                index++
+            }
+            if (first <= cut.range.last) result += Cut(first..cut.range.last, replacement)
+        }
+        return result
+    }
+
+    /** The index of the first note that begins at [position] or after it, or the number of notes. */
+    private fun firstNoteFrom(notes: List<IntRange>, position: Int): Int {
+        var low = 0
+        var high = notes.size
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (notes[middle].first >= position) high = middle else low = middle + 1
+        }
+        return low
     }
 
     private fun namedValues(text: String, cuts: MutableList<Cut>) {
@@ -136,9 +191,14 @@ public object LogRedaction {
 
     private class Cut(val range: IntRange, val replacement: String)
 
-    /** Overlapping cuts become one; it keeps the replacement of a cut that covers it all. */
-    private fun applied(text: String, cuts: List<Cut>): String {
+    /**
+     * Overlapping cuts become one; it keeps the replacement of a cut that covers it all. One that
+     * ends right at the note of a cut line is set apart from it by a space: glued to it, the note
+     * would read as the rest of an unquoted value when the line is redacted again for sharing.
+     */
+    private fun applied(text: String, cuts: List<Cut>, notes: List<IntRange>): String {
         if (cuts.isEmpty()) return text
+        var nextNote = 0
         val sorted = cuts.filter { !it.range.isEmpty() }.sortedWith(compareBy({ it.range.first }, { -it.range.last }))
         val result = StringBuilder(text.length)
         var position = 0
@@ -160,6 +220,8 @@ public object LogRedaction {
             val coversAll = widest.range.first == first.range.first && widest.range.last == end
             result.append(if (coversAll) widest.replacement else REMOVED)
             position = end + 1
+            while (nextNote < notes.size && notes[nextNote].first < position) nextNote++
+            if (nextNote < notes.size && notes[nextNote].first == position) result.append(' ')
         }
         return result.append(text, position, text.length).toString()
     }
