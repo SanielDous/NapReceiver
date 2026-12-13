@@ -3,7 +3,8 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    # The workflows, and the composite action they share for the end-to-end tests.
+    directories: [/, /.github/actions/*]
     schedule:
       interval: weekly
     commit-message:
