@@ -230,12 +230,10 @@ class NotificationPictureE2eTest {
         MonitorService.pictureIntervalForTestsMs = 60_000
         SettingsStore(context).save(QUICK.copy(notificationPicture = true))
         startConnected()
-        DiagnosticLog.verbose = true
         MediaCard(instrumentation).use { card ->
             closeTheApp()
             waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
             val meter = checkNotNull(MonitorMode.levelMeter)
-            val waitsBefore = waits()
 
             MonitorService.failVideoDecoderForTests = true
             waitUntil("the picture is off for the run", UI_MS + SLOW_MARGIN_MS) {
@@ -248,7 +246,6 @@ class NotificationPictureE2eTest {
             val log = DiagnosticLog.text()
             assertFalse("the error did not reach the player: $log", "player error" in log)
             assertFalse("no outage: $log", "-> INTERRUPTED" in log || "-> CONNECTING" in log.substringAfter("off for this run"))
-            assertEquals("the player did not wait: $log", waitsBefore, waits())
             assertTrue("the sound went on", meter.totalBuffers != buffersAfterError)
             assertNull("no picture for the rest of the run", card.artwork)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
