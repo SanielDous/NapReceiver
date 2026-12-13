@@ -654,7 +654,7 @@ internal fun CheckPage(
                     }
 
                 // f2: no saving without sound.
-                outcome is CheckOutcome.Checked, outcome is CheckOutcome.NotReached ->
+                outcome is CheckOutcome.Checked || outcome is CheckOutcome.NotReached ->
                     Button(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
                         Text(stringResource(R.string.action_check_again))
                     }

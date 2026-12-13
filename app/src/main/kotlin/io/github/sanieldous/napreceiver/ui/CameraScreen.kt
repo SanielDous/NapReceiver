@@ -754,7 +754,8 @@ internal fun PageColumn(
 ) {
     BoxWithConstraints(modifier = modifier.testTag(tag)) {
         val fontScale = LocalDensity.current.fontScale
-        val pin = pinned != null && maxHeight >= (PIN_MIN_HEIGHT_DP + PIN_PER_FONT_DP * fontScale).dp
+        val windowHeight = maxHeight
+        val pin = pinned != null && windowHeight >= (PIN_MIN_HEIGHT_DP + PIN_PER_FONT_DP * fontScale).dp
         val page: @Composable (Dp) -> Unit = { viewportHeight ->
             Column(
                 modifier = Modifier
@@ -781,7 +782,7 @@ internal fun PageColumn(
                     .fillMaxSize()
                     .then(focus?.run { Modifier.viewport() } ?: Modifier)
                     .verticalScroll(scroll),
-            ) { page(maxHeight) }
+            ) { page(windowHeight) }
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
                 BoxWithConstraints(
