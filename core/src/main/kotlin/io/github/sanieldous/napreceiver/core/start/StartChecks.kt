@@ -112,12 +112,17 @@ public object StartChecks {
         val lowVolume = settings.lowMediaVolumePercent
         if (lowVolume != null && state.mediaVolumePercent < lowVolume) add(StartProblem.MEDIA_VOLUME_LOW)
         if (settings.warnOnBluetoothOutput && state.bluetoothOutput) add(StartProblem.BLUETOOTH_OUTPUT)
-        val lowBattery = settings.lowBatteryPercent
-        val battery = state.batteryPercent
-        if (lowBattery != null && battery != null && battery < lowBattery && !state.charging) {
-            add(StartProblem.BATTERY_LOW)
-        }
+        if (batteryLow(state.batteryPercent, state.charging, settings.lowBatteryPercent)) add(StartProblem.BATTERY_LOW)
     }
+
+    /**
+     * F28: the battery of the phone is below the limit of the settings and the phone is not on the
+     * charger. The same rule warns before a start and gives the battery on the home screen its
+     * warning look (issue #114). False while the warning is switched off or the phone does not
+     * tell its level.
+     */
+    public fun batteryLow(percent: Int?, charging: Boolean, lowBatteryPercent: Int?): Boolean =
+        lowBatteryPercent != null && percent != null && percent < lowBatteryPercent && !charging
 
     /**
      * Below this share of its maximum the alarm volume counts as low (issue #93, decision of

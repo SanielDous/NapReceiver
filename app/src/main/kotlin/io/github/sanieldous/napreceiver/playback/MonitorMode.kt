@@ -182,6 +182,13 @@ object MonitorMode {
     @Volatile
     var silenceText: String = ""
 
+    /**
+     * Issue #114: whole minutes without sound from the camera, by the same count as the hint
+     * (F29a), while the connection stands and the level can be measured; 0 otherwise.
+     */
+    @Volatile
+    var quietMinutes: Int = 0
+
     /** Prototype only: the silence hint comes after two minutes instead of the setting. */
     @Volatile
     var shortSilenceHint: Boolean = false

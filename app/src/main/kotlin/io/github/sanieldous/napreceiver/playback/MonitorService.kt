@@ -679,6 +679,9 @@ class MonitorService : MediaSessionService() {
         val measurable = levelMeter.measurable
         if (!measurable) silenceHint.reset()
         val due = measurable && silenceHint.update(clock(), connected, loudest)
+        // Issue #114: the home screen says how long it has been quiet, from the same count, also
+        // before the hint is due. Nothing while there is no sound to count.
+        MonitorMode.quietMinutes = if (measurable && connected) silenceHint.silentFor.inWholeMinutes.toInt() else 0
         val minutes = if (due) silenceHint.silentFor.inWholeMinutes.toInt() else 0
         if (minutes == silenceMinutesShown) return
         // The log gets the beginning and the end only, not every minute.
@@ -1404,6 +1407,7 @@ class MonitorService : MediaSessionService() {
         // A hint that is still set belongs to the state before this one.
         if (snapshot.state != WatchdogState.CONNECTED) {
             MonitorMode.silenceText = ""
+            MonitorMode.quietMinutes = 0
             silenceShort = ""
         }
         showState(snapshot)
@@ -2376,6 +2380,7 @@ class MonitorService : MediaSessionService() {
         )
         silenceMinutesShown = 0
         MonitorMode.silenceText = ""
+        MonitorMode.quietMinutes = 0
         silenceShort = ""
         levelMeter.takeLoudestDbfs()
         DiagnosticLog.add(

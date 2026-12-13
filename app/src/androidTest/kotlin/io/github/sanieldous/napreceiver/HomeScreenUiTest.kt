@@ -136,8 +136,9 @@ class HomeScreenUiTest {
     }
 
     /**
-     * "Off" does not look like a running monitor: it is drawn on a grey surface of its own, in a
-     * muted colour. A warning keeps its warning colour.
+     * "Off" does not look like a running monitor: its card is the grey surface, its words muted.
+     * Issue #114: the card of a running monitor is a neutral surface, a warning the error
+     * container, and an alarm the full error colour.
      */
     @Test
     fun monitoringOffIsSetApartFromAConnectedState() {
@@ -146,7 +147,11 @@ class HomeScreenUiTest {
         compose.setContent {
             colors = mapOf(
                 "error" to MaterialTheme.colorScheme.error,
+                "onError" to MaterialTheme.colorScheme.onError,
+                "warning" to MaterialTheme.colorScheme.errorContainer,
+                "onWarning" to MaterialTheme.colorScheme.onErrorContainer,
                 "normal" to MaterialTheme.colorScheme.onSurface,
+                "calm" to MaterialTheme.colorScheme.surfaceContainer,
                 "off" to MaterialTheme.colorScheme.onSurfaceVariant,
                 "surface" to MaterialTheme.colorScheme.surfaceVariant,
                 "background" to MaterialTheme.colorScheme.background,
@@ -157,7 +162,7 @@ class HomeScreenUiTest {
         tone(StateTone.OFF)
         val off = stateColor()
         assertEquals(colors.getValue("off"), off)
-        // What is drawn beside the words, at the edge of the line: the grey surface.
+        // What is drawn beside the words, at the edge of the card: the grey surface.
         val offPixel = edgePixel()
         assertTrue("off stands on the grey surface, not $offPixel", near(colors.getValue("surface"), offPixel))
         assertFalse("the grey differs from the screen", near(colors.getValue("background"), offPixel))
@@ -169,7 +174,8 @@ class HomeScreenUiTest {
         assertEquals(colors.getValue("normal"), calm)
         assertNotEquals("off and connected look different", off, calm)
         val calmPixel = edgePixel()
-        assertTrue("connected has no surface, not $calmPixel", near(colors.getValue("background"), calmPixel))
+        assertTrue("connected stands on the neutral card, not $calmPixel", near(colors.getValue("calm"), calmPixel))
+        assertFalse("the card of off differs from that of connected", near(offPixel, calmPixel))
 
         // Connecting is a running monitor as well, not "off".
         compose.runOnIdle { ui = MonitorUi(state = WatchdogState.CONNECTING, stateText = context.getString(R.string.watchdog_connecting)) }
@@ -211,18 +217,22 @@ class HomeScreenUiTest {
         // The same outage after a connection is a warning.
         compose.runOnIdle { ui = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = context.getString(R.string.watchdog_interrupted, "x")) }
         tone(StateTone.WARNING)
+        assertEquals(colors.getValue("onWarning"), stateColor())
+        assertTrue("an outage stands on the error container", near(colors.getValue("warning"), edgePixel()))
 
         // PR #108: not hearing the camera is said in the state, in the warning colour.
         val muted = context.getString(R.string.watchdog_connected_muted)
         compose.runOnIdle { ui = connected.copy(silent = true, stateText = muted, hearingInState = true) }
         compose.onNodeWithTag("home_state").assertTextEquals(muted)
         tone(StateTone.WARNING)
-        assertEquals(colors.getValue("error"), stateColor())
+        assertEquals(colors.getValue("onWarning"), stateColor())
 
-        // An alarm that sounds after monitoring has ended (F41) is a warning, not a calm "off".
+        // An alarm that sounds after monitoring has ended (F41) is a warning, not a calm "off", and
+        // as every alarm it has the full error colour.
         compose.runOnIdle { ui = MonitorUi(alarmSounding = true) }
         tone(StateTone.WARNING)
-        assertEquals(colors.getValue("error"), stateColor())
+        assertEquals(colors.getValue("onError"), stateColor())
+        assertTrue("an alarm stands on the error colour", near(colors.getValue("error"), edgePixel()))
         compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
         // F41: it is acknowledged first; a start would end it unacknowledged.
         compose.onNodeWithTag("home_start").assertIsNotEnabled()
@@ -240,11 +250,11 @@ class HomeScreenUiTest {
         compose.runOnIdle { ui = MonitorUi(endedUnexpectedly = true) }
         compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.home_monitoring_off))
         tone(StateTone.WARNING)
-        assertEquals(colors.getValue("error"), stateColor())
-        assertTrue("no grey surface", near(colors.getValue("background"), edgePixel()))
+        assertEquals(colors.getValue("onWarning"), stateColor())
+        assertTrue("no grey surface", near(colors.getValue("warning"), edgePixel()))
         compose.runOnIdle { ui = MonitorUi(notice = "The camera rejects the user name or password.", noticeStartFailed = true) }
         tone(StateTone.WARNING)
-        assertEquals(colors.getValue("error"), stateColor())
+        assertEquals(colors.getValue("onWarning"), stateColor())
         // A notice that only informs, left from before a stop, leaves "off" as it is.
         compose.runOnIdle { ui = MonitorUi(notice = context.getString(R.string.notice_back_text, "42 s")) }
         tone(StateTone.OFF)
@@ -490,10 +500,7 @@ class HomeScreenUiTest {
         compose.onNodeWithTag("home_state_tone").assert(SemanticsMatcher.expectValue(HomeStateTone, expected))
     }
 
-    /**
-     * A pixel at the right edge of the state line, halfway down: beside the short words of these
-     * states, and inside the grey surface where there is one.
-     */
+    /** A pixel at the right edge of the state card, halfway down: the colour of the card. */
     private fun edgePixel(): Color {
         val image = compose.onNodeWithTag("home_state_tone").captureToImage().toPixelMap()
         return image[image.width - 1 - EDGE_PX, image.height / 2]

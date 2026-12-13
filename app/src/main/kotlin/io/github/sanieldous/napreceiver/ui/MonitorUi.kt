@@ -7,8 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.device.BatteryNow
+import io.github.sanieldous.napreceiver.device.BatteryReader
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import kotlinx.coroutines.delay
 
@@ -44,6 +47,10 @@ data class MonitorUi(
     val testAlarmSounding: Boolean = false,
     /** O12: how the last test alarm ended, or why it did not start. */
     val testAlarmEnded: MonitorMode.TestAlarmEnded? = null,
+    /** Issue #114: the battery of this phone, as the checks before a start read it; null until read. */
+    val battery: BatteryNow? = null,
+    /** Issue #114: whole minutes without sound from the camera (F29a), 0 without sound data. */
+    val quietMinutes: Int = 0,
 ) {
     val running: Boolean get() = state != WatchdogState.OFF
 
@@ -55,23 +62,28 @@ data class MonitorUi(
 /** Reads the state of the service a few times per second. Activity and service share a process. */
 @Composable
 fun rememberMonitorUi(): MonitorUi {
-    var ui by remember { mutableStateOf(readMonitorUi()) }
-    LaunchedEffect(Unit) {
+    val context = LocalContext.current.applicationContext
+    var ui by remember { mutableStateOf(readMonitorUi(battery = null)) }
+    LaunchedEffect(context) {
+        // The battery changes slowly, and reading it asks Android: a few times a minute is enough.
+        var battery: BatteryNow? = null
+        var tick = 0
         while (true) {
-            ui = readMonitorUi()
+            if (tick++ % BATTERY_EVERY_TICKS == 0) battery = BatteryReader.read(context)
+            ui = readMonitorUi(battery)
             delay(REFRESH_MS)
         }
     }
     return ui
 }
 
-private fun readMonitorUi(): MonitorUi {
+private fun readMonitorUi(battery: BatteryNow?): MonitorUi {
     // Text and kind of the notice from one read: never the text of one with the kind of another.
     val notice = MonitorMode.currentNotice
-    return readMonitorUi(notice)
+    return readMonitorUi(notice, battery)
 }
 
-private fun readMonitorUi(notice: MonitorMode.Notice) = MonitorUi(
+private fun readMonitorUi(notice: MonitorMode.Notice, battery: BatteryNow?) = MonitorUi(
     state = MonitorMode.state,
     stateText = MonitorMode.watchdogText,
     hearingInState = MonitorMode.hearingInState,
@@ -92,6 +104,8 @@ private fun readMonitorUi(notice: MonitorMode.Notice) = MonitorUi(
     starting = MonitorMode.starting,
     testAlarmSounding = MonitorMode.testAlarmSounding,
     testAlarmEnded = MonitorMode.testAlarmEnded,
+    battery = battery,
+    quietMinutes = MonitorMode.quietMinutes,
 )
 
 /** True while the sound of the monitor is muted on this phone. */
@@ -112,3 +126,6 @@ fun rememberMuted(player: Player?): Boolean {
 }
 
 private const val REFRESH_MS = 250L
+
+/** The battery is read every 20th time, that is every 5 seconds. */
+private const val BATTERY_EVERY_TICKS = 20

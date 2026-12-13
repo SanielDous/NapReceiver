@@ -506,6 +506,7 @@ fun AppScreen(
                         },
                         onOpenSettings = { screen = Screen.SETTINGS },
                         onRaiseVolume = { onFixStartProblem(StartProblem.MEDIA_VOLUME_LOW) },
+                        lowBatteryPercent = (settings ?: AppSettings()).lowBatteryPercent,
                     )
 
                     Screen.SETTINGS -> settings?.let { current ->
