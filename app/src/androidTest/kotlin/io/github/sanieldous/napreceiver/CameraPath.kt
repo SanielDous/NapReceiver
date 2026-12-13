@@ -30,7 +30,24 @@ internal fun ComposeTestRule.enterCamera(name: String, url: String, user: String
     onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(url)
     onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
     onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
-    onNodeWithTag("camera_signin_next").performScrollTo().performClick()
+    tapAfterTyping("camera_signin_next") { hasCameraTag("camera_check") }
+}
+
+/**
+ * Taps [tag] right after typing, until [done]. Typing opens the keyboard, and edge to edge the page
+ * makes room for it while it slides in: a button scrolled into view a moment before can stand
+ * elsewhere when the tap arrives, and the tap then hits nothing (the cause of the timeouts of
+ * `aCameraWithoutOnvifSaysSoAndKeepsTheAddress` and of the connection test before #114). Each
+ * try waits [tryMs] for its result, so that a tap that worked is not repeated.
+ */
+internal fun ComposeTestRule.tapAfterTyping(tag: String, tryMs: Long = TAP_TRY_MS, done: () -> Boolean) {
+    repeat(TAP_TRIES) {
+        if (done()) return
+        runCatching { onNodeWithTag(tag).performScrollTo().performClick() }
+        val worked = runCatching { waitUntil(tryMs) { runCatching(done).getOrDefault(false) } }.isSuccess
+        if (worked) return
+    }
+    waitUntil(tryMs) { done() }
 }
 
 /**
@@ -52,6 +69,8 @@ internal fun ComposeTestRule.hasCameraTag(tag: String): Boolean =
     onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
 internal const val CAMERA_WAIT_MS = 10_000L
+private const val TAP_TRIES = 4
+private const val TAP_TRY_MS = 2_000L
 
 /** A check plays the stream and waits for its sound: longer than a test of the connection. */
 internal const val CHECK_WAIT_MS = 40_000L
