@@ -229,6 +229,12 @@ class RestartNoticeTest {
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertEquals(0, starts())
         assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
+
+        // Nothing else logs the history tap. A real tap in the same app shows that a start would
+        // have been counted, so that none counted above means none happened.
+        tap()
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertEquals(1, starts())
     }
 
     /** A tap while the app is open starts monitoring as well; one more while it runs changes nothing. */

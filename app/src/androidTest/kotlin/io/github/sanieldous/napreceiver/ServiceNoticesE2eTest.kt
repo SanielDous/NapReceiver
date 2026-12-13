@@ -225,6 +225,8 @@ class ServiceNoticesE2eTest {
             SystemClock.sleep(POLL_MS)
         }
         val log = DiagnosticLog.text()
+        // The log holds the failed start, so that no vibration in it means none was asked for.
+        assertTrue(log, "monitoring did not start, cause AUTHENTICATION_FAILED" in log)
         assertFalse(log, "vibrating" in log)
         // Still there for whoever opens the app later.
         assertEquals(context.getString(R.string.notice_start_failed_title) + ": " + cause, MonitorMode.notice)

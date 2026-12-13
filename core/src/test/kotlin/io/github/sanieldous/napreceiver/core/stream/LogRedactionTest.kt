@@ -171,7 +171,11 @@ class LogRedactionTest {
         assertTrue(redacted.endsWith("characters left out]"), redacted.takeLast(80))
         assertFalse("user" in redacted || "secret" in redacted)
         val known = "z".repeat(1995) + " Se/cr#t pw and more " + "y".repeat(100)
-        assertFalse("Se/" in LogRedaction.redact(known, secrets))
+        val cutKnown = LogRedaction.redact(known, secrets)
+        // Cut right before the secret: what is left of the line is there, and the secret is not.
+        assertTrue(cutKnown.startsWith("z".repeat(1995) + " ["), cutKnown.takeLast(80))
+        assertTrue(cutKnown.endsWith("characters left out]"), cutKnown.takeLast(80))
+        assertFalse("Se/" in cutKnown)
         assertEquals("short line", LogRedaction.redact("short line", secrets))
     }
 
@@ -186,6 +190,11 @@ class LogRedactionTest {
             for (offset in limit - form.length - 2..limit + 2) {
                 val line = "x".repeat(offset) + form + " " + "y".repeat(300)
                 val redacted = LogRedaction.redact(line, known)
+                // The line is there: the secret was replaced, or the line was cut before it.
+                assertTrue(
+                    "<removed>" in redacted || redacted.endsWith("characters left out]"),
+                    "$form at $offset: ${redacted.takeLast(60)}",
+                )
                 for (word in words) assertFalse(word in redacted, "$form at $offset: ${redacted.takeLast(60)}")
             }
         }
@@ -199,6 +208,12 @@ class LogRedactionTest {
         for (offset in 1890..1999) {
             val line = "x".repeat(offset) + " password=\"correct horse battery staple\" " + "y".repeat(300)
             val redacted = LogRedaction.redact(line)
+            // The line keeps its start up to the credential, which is removed or cut away.
+            assertTrue(redacted.startsWith("x".repeat(offset) + " "), "at $offset: ${redacted.takeLast(60)}")
+            assertTrue(
+                "password=<removed>" in redacted || redacted.endsWith("characters left out]"),
+                "at $offset: ${redacted.takeLast(60)}",
+            )
             assertFalse("horse" in redacted || "battery" in redacted || "correct" in redacted, "at $offset")
         }
     }
@@ -208,16 +223,24 @@ class LogRedactionTest {
         val password = "correct horse battery staple"
         val known = KnownSecrets.NONE.plus("admin", password)
         val limit = LogRedaction.MAX_LINE_CHARS
+        var withPassword = 0
         for (offset in limit - password.length - 40..limit + 2) {
             val line = "x".repeat(offset) + " " + password + " " + "y".repeat(300)
             // Written before the password was known, then shared with it known.
             val stored = "12:00:00.000 Test: " + LogRedaction.redact(line)
             val shared = LogRedaction.redact(stored, known, maxLineChars = 2 * limit)
+            // The shared line is the stored one, not cut a second time.
+            assertTrue(shared.startsWith("12:00:00.000 Test: "), "at $offset")
+            assertTrue(shared.endsWith("characters left out]"), "at $offset: ${shared.takeLast(60)}")
             if (password in stored) {
+                withPassword++
+                assertTrue("<removed>" in shared, "at $offset: ${shared.takeLast(60)}")
                 for (word in password.split(' ')) assertFalse(word in shared, "at $offset: ${shared.takeLast(60)}")
             }
             assertFalse(password in shared, "at $offset")
         }
+        // Some of the stored lines hold the whole password, so that the check above is made at all.
+        assertTrue(withPassword > 0)
     }
 
     @Test
