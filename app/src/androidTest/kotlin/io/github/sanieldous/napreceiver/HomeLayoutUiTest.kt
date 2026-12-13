@@ -251,15 +251,18 @@ class HomeLayoutUiTest {
             val layout = layout(node)
             for (line in 0 until layout.lineCount) {
                 assertTrue("\"$text\" is not cut off", !layout.isLineEllipsized(line))
-                // The drawn characters of the line, without the space where it wraps.
+                // The drawn characters of the line, without the space where it wraps. Only their
+                // width: where a centred text is placed is not what its reported layout says.
                 val first = layout.getLineStart(line)
                 val last = layout.getLineEnd(line, visibleEnd = true) - 1
                 if (last < first) continue
                 val left = layout.getBoundingBox(first).left
                 val right = layout.getBoundingBox(last).right
-                assertTrue("line $line of \"$text\" fits: $left to $right in ${layout.size}", left >= -1f && right <= layout.size.width + 1f)
+                assertTrue("line $line of \"$text\" fits: $left to $right in ${layout.size}", right - left <= layout.size.width + 1f)
             }
             assertTrue("\"$text\" is drawn whole", layout.getLineBottom(layout.lineCount - 1) <= layout.size.height + 1f)
+            val bounds = node.boundsInRoot
+            assertTrue("\"$text\" stays on the phone: $bounds", bounds.left >= screen.left - 1f && bounds.right <= screen.right + 1f)
         }
         // The words on the buttons wrap between words, never inside one.
         for (label in listOf(R.string.action_acknowledge, R.string.action_mute, R.string.action_stop)) {
