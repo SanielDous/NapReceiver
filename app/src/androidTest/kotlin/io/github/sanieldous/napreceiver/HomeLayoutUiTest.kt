@@ -246,11 +246,10 @@ class HomeLayoutUiTest {
         texts.forEach { node ->
             val text = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("")
             val layout = layout(node)
+            assertTrue("\"$text\" fits its place", !layout.hasVisualOverflow)
             for (line in 0 until layout.lineCount) {
-                assertTrue("line $line of \"$text\" fits", layout.getLineRight(line) <= layout.size.width + 1f)
                 assertTrue("\"$text\" is not cut off", !layout.isLineEllipsized(line))
             }
-            assertTrue("\"$text\" is drawn whole", layout.getLineBottom(layout.lineCount - 1) <= layout.size.height + 1f)
         }
         // The words on the buttons wrap between words, never inside one.
         for (label in listOf(R.string.action_acknowledge, R.string.action_mute, R.string.action_stop)) {

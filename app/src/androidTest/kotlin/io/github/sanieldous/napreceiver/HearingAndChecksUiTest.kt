@@ -55,7 +55,10 @@ class HearingAndChecksUiTest {
     @get:Rule
     val compose = createComposeRule()
 
-    /** F27, F33: the media volume at zero is said in the error colour, with the way out. */
+    /**
+     * F27, F33: the media volume at zero is said in the warning colour, with the way out. Issue #114:
+     * the state stands on the error container, in its colour.
+     */
     @Test
     fun theHomeScreenSaysThatTheMediaVolumeIsAtZeroAndRaisesIt() {
         var raised = 0
@@ -64,7 +67,7 @@ class HearingAndChecksUiTest {
         var error = Color.Unspecified
         var normal = Color.Unspecified
         compose.setContent {
-            error = MaterialTheme.colorScheme.error
+            error = MaterialTheme.colorScheme.onErrorContainer
             normal = MaterialTheme.colorScheme.onSurface
             HomeScreen(
                 controller = null,

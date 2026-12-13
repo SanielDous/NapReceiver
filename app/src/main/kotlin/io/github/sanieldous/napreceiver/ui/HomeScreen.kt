@@ -672,11 +672,12 @@ private fun SoundLevel(levelDbfs: Int, warning: Boolean, content: Color) {
         Box(
             Modifier
                 .fillMaxWidth()
+                // The tag first: what stands after this is cleared.
+                .testTag("home_level_bar")
                 .clearAndSetSemantics {
                     contentDescription = description
                     stateDescription = loudness
-                }
-                .testTag("home_level_bar"),
+                },
         ) {
             LinearProgressIndicator(
                 progress = { ((levelDbfs - QUIET_DBFS) / -QUIET_DBFS.toFloat()).coerceIn(0f, 1f) },
