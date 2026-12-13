@@ -505,8 +505,9 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_user").assertIsFocused()
         compose.onNodeWithTag("camera_user").performTextInput("st")
 
-        // Higher again: pinned, and still the same field.
-        compose.runOnIdle { height = TALL_WINDOW }
+        // Higher again: pinned, and still the same field. The whole window, as the open keyboard
+        // takes its room from the page too.
+        compose.runOnIdle { height = null }
         compose.waitUntil(5_000) { has("camera_pinned") }
         compose.onNodeWithTag("camera_user").assertIsFocused()
         compose.onNodeWithTag("camera_user").performTextInput("er")
