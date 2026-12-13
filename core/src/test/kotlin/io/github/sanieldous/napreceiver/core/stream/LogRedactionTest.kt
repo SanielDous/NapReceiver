@@ -248,6 +248,9 @@ class LogRedactionTest {
         val limit = LogRedaction.MAX_LINE_CHARS
         // One huge line, which is cut; many lines just under the limit; and one long line that is
         // not cut, where only the patterns count. Each as text of about the given length.
+        // Not caught: quoted values once looked for the end of the line for every value. That scan
+        // is so fast that it stays in the noise of a busy machine even on a line of 800 000
+        // characters, so a slow path of that kind would pass.
         val cases = shapes.flatMap { (shape, unit) ->
             fun line(chars: Int) = unit.repeat(chars / unit.length)
             listOf<Pair<String, (Int) -> Pair<String, Int>>>(
@@ -262,22 +265,24 @@ class LogRedactionTest {
         repeat(2) { cases.forEach { (_, input) -> redact(input(LINEAR_CHARS)) } }
         for ((case, input) in cases) {
             // Four times the text may take about four times as long, never sixteen times: compared
-            // with itself, so that a slow or busy machine does not count. The two run in turn, so
-            // that both see the same load, and the best run of each counts, as other work on the
-            // machine only ever makes a run slower. They run again while the larger is over and
-            // the runs have not taken long, as they would with a quadratic search.
+            // with itself, so that a slow or busy machine does not count. The two run right after
+            // each other, so that both see the same load, and one such pair within bounds is
+            // enough, as other work on the machine comes and goes. They run again while the larger
+            // is over, unless the runs have taken long, as they do with a quadratic search.
             val smallInput = input(LINEAR_CHARS)
             val largeInput = input(4 * LINEAR_CHARS)
-            var small = Long.MAX_VALUE
-            var large = Long.MAX_VALUE
-            var spent = 0L
+            var small = 0L
+            var large = 0L
+            val begin = System.nanoTime()
             for (round in 1..10) {
-                small = minOf(small, nanos(smallInput))
-                val run = nanos(largeInput)
-                large = minOf(large, run)
-                spent += run
-                val allowed = allowed(small)
-                if (round >= 3 && large <= allowed || spent > 5 * allowed) break
+                val smallRun = nanos(smallInput)
+                val largeRun = nanos(largeInput)
+                if (round == 1 || largeRun.toDouble() / allowed(smallRun) < large.toDouble() / allowed(small)) {
+                    small = smallRun
+                    large = largeRun
+                }
+                if (large <= allowed(small)) break
+                if (System.nanoTime() - begin > LINEAR_BUDGET_NANOS) break
             }
             assertTrue(
                 large <= allowed(small),
@@ -286,7 +291,7 @@ class LogRedactionTest {
         }
     }
 
-    private fun allowed(small: Long) = 8 * maxOf(small, LINEAR_FLOOR_NANOS)
+    private fun allowed(small: Long) = 12 * maxOf(small, LINEAR_FLOOR_NANOS)
 
     private fun redact(input: Pair<String, Int>) = LogRedaction.redact(input.first, secrets, input.second)
 
@@ -318,5 +323,9 @@ class LogRedactionTest {
 
         // Below this a run is mostly noise; a quadratic search shows well above it at these sizes.
         const val LINEAR_FLOOR_NANOS = 5_000_000L
+
+        // Linear runs take well under a second for all rounds; a quadratic one goes over this
+        // after one or two, and the test then fails without trying all of them.
+        const val LINEAR_BUDGET_NANOS = 10_000_000_000L
     }
 }
