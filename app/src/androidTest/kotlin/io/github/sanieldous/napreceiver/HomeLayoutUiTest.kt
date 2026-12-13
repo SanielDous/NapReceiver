@@ -47,6 +47,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -304,6 +305,40 @@ class HomeLayoutUiTest {
             show(look(window))
             save("small-${window.name}")
             assertAlarmInReach(stateWhole = window.state == StateRoom.WHOLE, stateStart = window.state == StateRoom.START, what = window.name)
+        }
+    }
+
+    /**
+     * Review of PR 119: the first tap on "acknowledge alarm" acknowledges, also while the content
+     * still glides after a flick. A scrolling area takes the first tap during a fling for itself, to
+     * stop it; the buttons that stay at the bottom must not belong to it.
+     */
+    @Test
+    fun aTapOnTheAcknowledgeWhileTheContentGlidesAcknowledges() {
+        screen(Look(FLING_WIDTH_DP, FLING_HEIGHT_DP)) { alarm }
+        val screen = bounds(SCREEN_TAG)
+        val top = bounds("home_top_bar").bottom
+        val acknowledge = bounds("home_acknowledge")
+        compose.mainClock.autoAdvance = false
+        try {
+            // A quick flick upwards on the content, between the top bar and the buttons.
+            compose.onRoot().performTouchInput {
+                swipe(
+                    start = Offset(screen.center.x, acknowledge.top - 4f),
+                    end = Offset(screen.center.x, top + 4f),
+                    durationMillis = FLICK_MS,
+                )
+            }
+            compose.mainClock.advanceTimeBy(FRAME_MS)
+            val gliding = unclipped("home_state").top
+            compose.mainClock.advanceTimeBy(FRAME_MS)
+            assertTrue("the content still glides", unclipped("home_state").top != gliding)
+            val before = acknowledged
+            compose.onNodeWithTag("home_acknowledge").performClick()
+            compose.mainClock.advanceTimeBy(FRAME_MS)
+            assertEquals("the first tap acknowledges", before + 1, acknowledged)
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -672,6 +707,10 @@ class HomeLayoutUiTest {
         const val SMALL_WIDTH_DP = 320
         const val SMALL_HEIGHT_DP = 640
         const val TAP_WIDTH_DP = 360
+        const val FLING_WIDTH_DP = 360
+        const val FLING_HEIGHT_DP = 400
+        const val FLICK_MS = 40L
+        const val FRAME_MS = 16L
         const val TAP_HEIGHT_DP = 560
 
         /** The bars of a phone: status bar and gesture bar, the three buttons of Android, a cutout. */
