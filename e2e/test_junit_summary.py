@@ -5,10 +5,12 @@ import contextlib
 import importlib.util
 import io
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # no __pycache__ next to the scripts
 spec = importlib.util.spec_from_file_location("junit_summary", Path(__file__).with_name("junit-summary.py"))
 summary = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(summary)
