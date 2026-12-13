@@ -201,7 +201,12 @@ class CameraSetupUiTest {
         if (keyboard) assertTrue("the keyboard stays open for the field in error", keyboardShown())
         compose.onNodeWithTag("camera_check_fields").assertExists()
         compose.onNodeWithText(context.getString(R.string.camera_problem_name)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.camera_problem_main_url))
+        val address = compose.onNodeWithTag("camera_main_url").fetchSemanticsNode().config
+        assertTrue(
+            "the address is in error: ${address.getOrNull(SemanticsProperties.EditableText)} ${address.getOrNull(SemanticsProperties.Error)}",
+            address.getOrNull(SemanticsProperties.Error) != null,
+        )
+        compose.onNodeWithText(context.getString(R.string.camera_problem_main_url), useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
         assertTrue(CameraStore(context).isEmpty())

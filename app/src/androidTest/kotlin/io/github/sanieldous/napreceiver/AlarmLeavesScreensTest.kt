@@ -188,7 +188,8 @@ class AlarmLeavesScreensTest {
         compose.onNodeWithTag("camera_find").assertExists()
         // "Enter by hand" stays offered, during the search as after it.
         compose.onNodeWithTag("camera_by_hand").assertExists()
-        compose.onNodeWithTag("camera_acknowledge").performClick()
+        // The service ends the alarm; here the test does.
+        alarm(false)
         waitUntilGone("camera_acknowledge")
         compose.onNodeWithTag("camera_find").assertExists()
     }

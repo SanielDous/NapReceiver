@@ -399,8 +399,8 @@ private fun SectionsHeader(page: CameraPage) {
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .padding(bottom = 8.dp)
-            .clearAndSetSemantics { contentDescription = description }
-            .testTag("camera_sections"),
+            .testTag("camera_sections")
+            .clearAndSetSemantics { contentDescription = description },
     ) {
         // With a large font on a narrow phone three names do not fit side by side: then only the
         // name of the part one is in stands below the bars.

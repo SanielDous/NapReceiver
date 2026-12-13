@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.then
 import androidx.compose.ui.text.intl.LocaleList
@@ -264,8 +266,9 @@ class CameraPicturesTest {
         save("camera-large-check-bottom")
     }
 
+    /** By its action, not by a tap: an open keyboard may cover the button on a small screen. */
     private fun next() {
-        compose.onNodeWithTag("camera_signin_next").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_signin_next").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
     }
 
     private fun back() {

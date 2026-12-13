@@ -164,7 +164,8 @@ class ScreensUiTest {
     /** O11: the switch of the camera screen is one element with its name, its role and its state. */
     @Test
     fun theSwitchOfTheCameraScreenHasANameARoleAndAState() {
-        compose.setContent { NewCameraScreen(camera = STORED.copy(settings = STORED.settings.copy(mainUrl = "", backgroundUrl = ""))) }
+        val empty = STORED.settings.copy(mainUrl = "", backgroundUrl = "", audioOnlyInBackground = false)
+        compose.setContent { NewCameraScreen(camera = STORED.copy(settings = empty)) }
         compose.onNodeWithTag("camera_audio_only")
             .performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))

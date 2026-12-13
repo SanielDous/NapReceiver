@@ -1,6 +1,7 @@
 package io.github.sanieldous.napreceiver
 
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -340,6 +341,17 @@ class CameraFlowUiTest {
     /** Frame-exact (NavigationUiTest): an alarm while a page slides in shows the button in the next frame. */
     @Test
     fun anAlarmDuringTheChangeOfAPageShowsTheButtonAtOnce() {
+        // The pages slide only with animations on in Android; the emulator of the pipeline has them off.
+        val scale = shell("settings get global animator_duration_scale").trim()
+        shell("settings put global animator_duration_scale 1")
+        try {
+            alarmDuringTheChangeOfAPage()
+        } finally {
+            shell("settings put global animator_duration_scale ${scale.takeIf { it.toFloatOrNull() != null } ?: "1"}")
+        }
+    }
+
+    private fun alarmDuringTheChangeOfAPage() {
         search.value = SearchState(finished = true)
         screen()
         compose.onNodeWithTag("camera_by_hand").performScrollTo()
@@ -410,6 +422,11 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(PASSWORD)
         compose.onNodeWithTag("camera_signin_next").performScrollTo().performClick()
     }
+
+    private fun shell(command: String): String =
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).let { descriptor ->
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
+        }
 
     private fun has(tag: String): Boolean = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 

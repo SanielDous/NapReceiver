@@ -265,8 +265,8 @@ private fun Radar(running: Boolean, modifier: Modifier = Modifier) {
         Canvas(
             modifier = Modifier
                 .size(120.dp)
-                .clearAndSetSemantics { }
-                .testTag("camera_find_radar"),
+                .testTag("camera_find_radar")
+                .clearAndSetSemantics { },
         ) {
             val center = Offset(size.width / 2, size.height * 0.85f)
             drawCircle(color, radius = 6.dp.toPx(), center = center)
@@ -876,8 +876,8 @@ private fun LevelLine(preview: PreviewHolder) {
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 8.dp)
-                .clearAndSetSemantics { contentDescription = label }
-                .testTag("camera_check_level"),
+                .testTag("camera_check_level")
+                .clearAndSetSemantics { contentDescription = label },
         )
     }
 }
