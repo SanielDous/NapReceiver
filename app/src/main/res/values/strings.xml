@@ -407,7 +407,7 @@
     <string name="settings_group_warnings">Warnings before the start</string>
     <string name="settings_group_display">Display</string>
     <string name="settings_group_diagnostics">Diagnostics</string>
-    <string name="settings_group_file">Settings file and reset</string>
+    <string name="settings_group_file">Backup and reset</string>
     <string name="settings_expanded">Expanded</string>
     <string name="settings_collapsed">Collapsed</string>
     <string name="settings_search">Search settings</string>
@@ -427,7 +427,7 @@
     <string name="settings_summary_silence_hint">Hint after %1$d min of silence</string>
     <string name="settings_summary_silence_hint_off">No hint after silence</string>
     <string name="settings_summary_battery">Battery below %1$d %%</string>
-    <string name="settings_summary_battery_off">No battery warning</string>
+    <string name="settings_summary_battery_off">Battery: off</string>
     <string name="settings_summary_media_volume">Media volume</string>
     <string name="settings_summary_alarm_volume">Alarm volume</string>
     <string name="settings_summary_bluetooth">Bluetooth</string>
@@ -441,6 +441,11 @@
     <string name="settings_summary_debug">Debug screen</string>
     <string name="settings_summary_file">Save or load without passwords, reset all</string>
     <string name="settings_share_log_text">Passes the log as text to an app you choose.</string>
+    <string name="settings_summary_alarm_volume_off">Alarm volume: off</string>
+    <string name="settings_summary_media_volume_off">Media volume: off</string>
+    <string name="settings_summary_bluetooth_off">Bluetooth: off</string>
+    <string name="settings_search_hint">Search</string>
+    <string name="settings_test_alarm_bar">Test alarm sounding</string>
     <string name="setup_test_no_camera">No camera is set up yet, so there is nothing to test. Set one up, or skip this step.</string>
     <string name="setup_media_card">During monitoring the media card on the lock screen shows the state, and muting or stopping there takes two taps, so that a single touch in the dark changes nothing.</string>
     <string name="camera_discard_text_monitoring">What you changed here is not saved, and it cannot be saved while monitoring runs. To save it, stop monitoring first, for example in the notification.</string>

@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,10 +74,12 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -90,6 +95,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
@@ -122,7 +128,9 @@ import kotlinx.coroutines.withContext
  * the search are built from it, so that no setting can be missing from one of them.
  *
  * [nav] holds where the settings stand; [page] is the page this call draws (in a transition, the
- * one that comes and the one that goes are drawn at once). A page that [leaving] does nothing more.
+ * one that comes and the one that goes are drawn at once). A page that is [leaving] stays as it was
+ * and changes nothing more: its rows, its arrow, the test alarm and the pickers it would open no
+ * longer act.
  */
 @Composable
 fun SettingsScreen(
@@ -161,7 +169,8 @@ fun SettingsScreen(
         settings = settings,
         default = default,
         monitoring = monitoring,
-        onChange = onChange,
+        leaving = leaving,
+        onChange = { change -> go { onChange(change) } },
         fileNote = fileNote,
         fileNoteNames = fileNoteNames,
         onExport = { go { exporter.launch(EXPORT_FILE_NAME) } },
@@ -172,14 +181,14 @@ fun SettingsScreen(
         onSafetyNote = { go { safetyNote = true } },
         testAlarmSounding = testAlarmSounding,
         testAlarmEnded = testAlarmEnded,
-        onTestAlarm = onTestAlarm,
-        onAcknowledgeTestAlarm = onAcknowledgeTestAlarm,
+        onTestAlarm = { go(onTestAlarm) },
+        onAcknowledgeTestAlarm = { go(onAcknowledgeTestAlarm) },
     )
 
     val category = page.category
     when {
         category != null -> CategoryPage(category, rows, nav, leaving, onBack = { go { nav.back() } })
-        page.search -> SearchPage(nav, leaving, onBack = { go { nav.back() } }, onOpen = { item -> go { nav.openResult(item) } })
+        page.search -> SearchPage(nav, rows, leaving, onBack = { go { nav.back() } }, onOpen = { item -> go { nav.openResult(item) } })
         else -> ListPage(
             rows = rows,
             nav = nav,
@@ -248,6 +257,8 @@ class SettingsNav internal constructor(
     query: String = "",
     open: Collection<SettingsCategory> = emptyList(),
     listScroll: Int = 0,
+    searchScroll: Int = 0,
+    pageScrollValues: List<Int> = SettingsCategory.entries.map { 0 },
 ) {
     var category by mutableStateOf(category)
         private set
@@ -256,8 +267,12 @@ class SettingsNav internal constructor(
     var query by mutableStateOf(query)
     private val expanded = mutableStateListOf<SettingsCategory>().apply { addAll(open) }
 
-    /** Back on the list it stands where it was left. */
+    /** Back on the list it stands where it was left; so do the results and a page back from the debug screen. */
     val listScroll = ScrollState(listScroll)
+    val searchScroll = ScrollState(searchScroll)
+    private val pageScrolls = SettingsCategory.entries.associateWith { ScrollState(pageScrollValues.getOrElse(it.ordinal) { 0 }) }
+
+    fun pageScroll(category: SettingsCategory): ScrollState = checkNotNull(pageScrolls[category])
 
     /** The row a result of the search leads to: it is brought into view and lit up once. */
     var target by mutableStateOf<SettingsItem?>(null)
@@ -271,11 +286,18 @@ class SettingsNav internal constructor(
         if (category in expanded) expanded.remove(category) else expanded.add(category)
     }
 
+    /** Opens the page of [category] at its top. */
     fun open(category: SettingsCategory) {
+        target = null
+        pageScroll(category).toTop()
         this.category = category
     }
 
+    /** Opens the search, empty. The words of the one before stay until it is gone. */
     fun openSearch() {
+        target = null
+        query = ""
+        searchScroll.toTop()
         searching = true
     }
 
@@ -283,27 +305,27 @@ class SettingsNav internal constructor(
     fun openResult(item: SettingsItem) {
         val at = item.category
         if (item.advanced && at != null && at !in expanded) expanded.add(at)
+        if (at != null) pageScroll(at).toTop()
         target = item
-        if (at == null) {
-            searching = false
-            query = ""
-        } else {
-            category = at
-        }
+        if (at == null) searching = false else category = at
     }
 
     /** One page back; false on the list, where back leaves the settings. */
-    fun back(): Boolean = when {
-        category != null -> {
-            category = null
-            true
+    fun back(): Boolean {
+        // A row the search led to is lit once, on the way there only.
+        target = null
+        return when {
+            category != null -> {
+                category = null
+                true
+            }
+            searching -> {
+                // The words stay until the search is gone; the next search begins empty.
+                searching = false
+                true
+            }
+            else -> false
         }
-        searching -> {
-            searching = false
-            query = ""
-            true
-        }
-        else -> false
     }
 
     /** The settings were closed: the next visit begins at the top of the list. */
@@ -314,6 +336,8 @@ class SettingsNav internal constructor(
         expanded.clear()
         target = null
         listScroll.scrollTo(0)
+        searchScroll.scrollTo(0)
+        for (scroll in pageScrolls.values) scroll.scrollTo(0)
     }
 
     companion object {
@@ -325,6 +349,8 @@ class SettingsNav internal constructor(
                     nav.query,
                     nav.expanded.joinToString(",") { it.name },
                     nav.listScroll.value,
+                    nav.searchScroll.value,
+                    nav.pageScrolls.values.joinToString(",") { it.value.toString() },
                 )
             },
             restore = { saved ->
@@ -334,10 +360,17 @@ class SettingsNav internal constructor(
                     query = saved[2] as String,
                     open = (saved[3] as String).split(',').filter { it.isNotEmpty() }.map(SettingsCategory::valueOf),
                     listScroll = saved[4] as Int,
+                    searchScroll = saved[5] as Int,
+                    pageScrollValues = (saved[6] as String).split(',').map { it.toInt() },
                 )
             },
         )
     }
+}
+
+/** At once, without a frame of its own: the page that opens stands at its top from its first frame. */
+private fun ScrollState.toTop() {
+    dispatchRawDelta(-value.toFloat())
 }
 
 @Composable
@@ -348,6 +381,7 @@ private class Rows(
     val settings: AppSettings,
     val default: AppSettings,
     val monitoring: Boolean,
+    val leaving: Boolean,
     val onChange: ((AppSettings) -> AppSettings) -> Unit,
     val fileNote: FileNote?,
     val fileNoteNames: String,
@@ -376,10 +410,13 @@ private fun ListPage(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
-            SettingsTopBar(title = stringResource(R.string.settings_title), onBack = onBack, backTag = "settings_back") {
-                IconButton(onClick = onSearch, modifier = Modifier.testTag("settings_search")) {
-                    Icon(painterResource(R.drawable.ic_search), contentDescription = stringResource(R.string.settings_search))
+            Column {
+                SettingsTopBar(title = stringResource(R.string.settings_title), onBack = onBack, backTag = "settings_back") {
+                    IconButton(onClick = onSearch, modifier = Modifier.testTag("settings_search")) {
+                        Icon(painterResource(R.drawable.ic_search), contentDescription = stringResource(R.string.settings_search))
+                    }
                 }
+                if (rows.testAlarmSounding) TestAlarmBar(rows.onAcknowledgeTestAlarm)
             }
         },
         // Edge to edge: clear of the system bars, a cutout and the keyboard.
@@ -407,10 +444,18 @@ private fun ListPage(
 /** The page of one category: its rows, then "Advanced", closed until it is opened. */
 @Composable
 private fun CategoryPage(category: SettingsCategory, rows: Rows, nav: SettingsNav, leaving: Boolean, onBack: () -> Unit) {
-    val scroll = rememberScrollState()
+    val scroll = nav.pageScroll(category)
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        topBar = { SettingsTopBar(title = stringResource(category.title), onBack = onBack, backTag = "settings_page_back") },
+        topBar = {
+            Column {
+                SettingsTopBar(title = stringResource(category.title), onBack = onBack, backTag = "settings_page_back")
+                // The page "Alarm" has the control in its own row of the test alarm.
+                if (rows.testAlarmSounding && SettingsItem.TEST_ALARM !in SettingsItem.of(category)) {
+                    TestAlarmBar(rows.onAcknowledgeTestAlarm)
+                }
+            }
+        },
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { padding ->
         Column(
@@ -449,7 +494,7 @@ private fun CategoryPage(category: SettingsCategory, rows: Rows, nav: SettingsNa
  * names its category and opens its page there.
  */
 @Composable
-private fun SearchPage(nav: SettingsNav, leaving: Boolean, onBack: () -> Unit, onOpen: (SettingsItem) -> Unit) {
+private fun SearchPage(nav: SettingsNav, rows: Rows, leaving: Boolean, onBack: () -> Unit, onOpen: (SettingsItem) -> Unit) {
     // The resources of the language shown, also after it changes.
     val resources = LocalResources.current
     val words = remember(resources) {
@@ -457,6 +502,7 @@ private fun SearchPage(nav: SettingsNav, leaving: Boolean, onBack: () -> Unit, o
     }
     val found = remember(nav.query, words) { SettingsSearch.find(nav.query, words) }
     val focus = remember { FocusRequester() }
+    val searchName = stringResource(R.string.settings_search)
     val keyboard = LocalSoftwareKeyboardController.current
     // The keyboard comes with the field; it goes with the page, also when an alarm takes it away.
     LaunchedEffect(Unit) {
@@ -468,42 +514,47 @@ private fun SearchPage(nav: SettingsNav, leaving: Boolean, onBack: () -> Unit, o
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                    .heightIn(min = 64.dp)
-                    .padding(horizontal = 4.dp),
-            ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("settings_search_back")) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
-                }
-                TextField(
-                    value = nav.query,
-                    onValueChange = { if (!leaving) nav.query = it },
-                    singleLine = true,
-                    placeholder = { Text(stringResource(R.string.settings_search)) },
-                    trailingIcon = if (nav.query.isEmpty()) {
-                        null
-                    } else {
-                        {
-                            IconButton(onClick = { nav.query = "" }, modifier = Modifier.testTag("settings_search_clear")) {
-                                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.settings_search_clear))
-                            }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                    ),
+            Column {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(focus)
-                        .testTag("settings_search_field"),
-                )
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = 4.dp),
+                ) {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("settings_search_back")) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
+                    }
+                    TextField(
+                        value = nav.query,
+                        onValueChange = { if (!leaving) nav.query = it },
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.settings_search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        trailingIcon = if (nav.query.isEmpty()) {
+                            null
+                        } else {
+                            {
+                                IconButton(onClick = { if (!leaving) nav.query = "" }, modifier = Modifier.testTag("settings_search_clear")) {
+                                    Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.settings_search_clear))
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(focus)
+                            // The name stays for TalkBack once words are typed and the hint is gone.
+                            .semantics { contentDescription = searchName }
+                            .testTag("settings_search_field"),
+                    )
+                }
+                if (rows.testAlarmSounding) TestAlarmBar(rows.onAcknowledgeTestAlarm)
             }
         },
         // Clear of the keyboard as well: the results stand above it.
@@ -512,7 +563,7 @@ private fun SearchPage(nav: SettingsNav, leaving: Boolean, onBack: () -> Unit, o
         Column(
             modifier = Modifier
                 .padding(padding)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(nav.searchScroll),
         ) {
             if (nav.query.isNotBlank() && found.isEmpty()) {
                 Text(
@@ -556,7 +607,8 @@ private fun SettingsTopBar(title: String, onBack: () -> Unit, backTag: String, a
         }
         Text(
             title,
-            style = MaterialTheme.typography.titleLarge,
+            // Long German words break at a syllable, not anywhere.
+            style = MaterialTheme.typography.titleLarge.copy(hyphens = Hyphens.Auto),
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 8.dp, vertical = 12.dp)
@@ -576,6 +628,48 @@ private fun NextStartNote() {
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("settings_next_start"),
     )
+}
+
+/**
+ * O12, issue #114: while the test alarm sounds, a bar under the top of the list, the search and
+ * every page but "Alarm" (which has the control in its row) says so and acknowledges it, the way of
+ * the button of a real alarm. Leaving the page "Alarm" never leaves a test alarm without a way to
+ * stop it.
+ */
+@Composable
+private fun TestAlarmBar(onAcknowledge: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("settings_test_alarm_bar"),
+    ) {
+        Text(
+            stringResource(R.string.settings_test_alarm_bar),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        Button(
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                onAcknowledge()
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("settings_test_alarm_bar_acknowledge"),
+        ) {
+            Text(stringResource(R.string.action_acknowledge))
+        }
+    }
 }
 
 /** A category on the list: one element for TalkBack with its name and its values, opening its page. */
@@ -598,7 +692,7 @@ private fun CategoryRow(category: SettingsCategory, summary: String, onClick: ()
         )
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(stringResource(category.title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(category.title), style = MaterialTheme.typography.titleMedium.copy(hyphens = Hyphens.Auto))
             Text(
                 summary,
                 style = MaterialTheme.typography.bodyMedium,
@@ -695,18 +789,24 @@ private fun Lit(item: SettingsItem, nav: SettingsNav, scroll: ScrollState, leavi
     val wanted = nav.target == item && !leaving
     LaunchedEffect(wanted) {
         if (!wanted) return@LaunchedEffect
-        // Laid out once, so that its place is known.
-        withFrameNanos { }
-        scroll.animateScrollTo((top - margin).roundToInt().coerceAtLeast(0))
-        light.snapTo(1f)
-        light.animateTo(0f, tween(LIT_MS))
-        if (nav.target == item) nav.target = null
+        try {
+            // Laid out once, so that its place is known.
+            withFrameNanos { }
+            scroll.animateScrollTo((top - margin).roundToInt().coerceAtLeast(0))
+            light.snapTo(1f)
+            light.animateTo(0f, tween(LIT_MS))
+        } finally {
+            // Once only, also when the page goes or a finger stops the scroll: the next normal
+            // visit of the page begins at its top.
+            if (nav.target == item) nav.target = null
+        }
     }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .onGloballyPositioned { top = it.positionInParent().y }
-            .drawBehind { if (light.value > 0f) drawRect(color.copy(alpha = light.value)) },
+            // Lit only while it fades: a fade that was cut off leaves nothing behind.
+            .drawBehind { if (light.isRunning && light.value > 0f) drawRect(color.copy(alpha = light.value)) },
     ) {
         content()
     }
@@ -743,6 +843,7 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
         SettingsItem.ALARM_SOUND -> Padded {
             AlarmSoundSetting(
                 soundUri = settings.alarmSoundUri,
+                active = !rows.leaving,
                 onChange = { uri -> onChange { current -> current.copy(alarmSoundUri = uri) } },
             )
         }
@@ -1203,9 +1304,10 @@ private fun summary(category: SettingsCategory, settings: AppSettings): String {
         SettingsCategory.WARNINGS -> listOfNotNull(
             settings.lowBatteryPercent?.let { stringResource(R.string.settings_summary_battery, it) }
                 ?: stringResource(R.string.settings_summary_battery_off),
-            stringResource(R.string.settings_summary_alarm_volume).takeIf { settings.warnOnLowAlarmVolume },
-            stringResource(R.string.settings_summary_media_volume).takeIf { settings.lowMediaVolumePercent != null },
-            stringResource(R.string.settings_summary_bluetooth).takeIf { settings.warnOnBluetoothOutput },
+            // S5: a warning that is off is named, so that it shows on the list.
+            stringResource(if (settings.warnOnLowAlarmVolume) R.string.settings_summary_alarm_volume else R.string.settings_summary_alarm_volume_off),
+            stringResource(if (settings.lowMediaVolumePercent != null) R.string.settings_summary_media_volume else R.string.settings_summary_media_volume_off),
+            stringResource(if (settings.warnOnBluetoothOutput) R.string.settings_summary_bluetooth else R.string.settings_summary_bluetooth_off),
         )
         SettingsCategory.DISPLAY -> listOfNotNull(
             stringResource(if (settings.theme == Theme.FOLLOW_SYSTEM) R.string.settings_summary_follow_system else R.string.settings_summary_dark),
@@ -1356,7 +1458,7 @@ enum class FileNote(val failed: Boolean = false) {
  * picker of the system. Without a choice the alarm sound set on the phone is used.
  */
 @Composable
-private fun AlarmSoundSetting(soundUri: String?, onChange: (String?) -> Unit) {
+private fun AlarmSoundSetting(soundUri: String?, active: Boolean, onChange: (String?) -> Unit) {
     val context = LocalContext.current
     var notUsable by rememberSaveable { mutableStateOf(false) }
     val title by produceState<String?>(initialValue = null, soundUri) {
@@ -1405,7 +1507,9 @@ private fun AlarmSoundSetting(soundUri: String?, onChange: (String?) -> Unit) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(
-                onClick = {
+                onClick = onClick@{
+                    // A page that goes opens nothing more.
+                    if (!active) return@onClick
                     val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
                         .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
                         .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)

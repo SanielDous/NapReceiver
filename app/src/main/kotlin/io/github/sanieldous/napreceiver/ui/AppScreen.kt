@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -418,7 +419,8 @@ fun AppScreen(
     // spec it started with, which would fade the home screen in with the button to acknowledge.
     // Only then: at rest the home screen is whole and on top already, and new content would lose
     // what it holds (an open question, the scroll position, the picture, TalkBack's place).
-    val entry = remember { AlarmEntry() }
+    // Kept with the content keys (below) through the death of the process.
+    val entry = rememberSaveable(saver = AlarmEntry.Saver) { AlarmEntry() }
     val moving = entry.transition?.let { it.currentState != it.targetState } ?: false
     if (alarmSounding && !entry.sounding && shown == Screen.HOME && moving) entry.generation++
     entry.sounding = alarmSounding
@@ -486,6 +488,9 @@ fun AppScreen(
                 }
             },
             modifier = Modifier.fillMaxSize(),
+            // A key that is the same in a new process, so that what a screen keeps with
+            // rememberSaveable (typed fields, the request of a file or sound picker) comes back.
+            contentKey = { it.key },
         ) { target ->
             // The screen that is left stays for its transition, as it was, and does nothing more.
             val leaving = target != transition.targetState
@@ -761,7 +766,10 @@ private const val START_CHECK_REFRESH_MS = 500L
  * Issue #114: what the screen area shows. [generation] grows when an alarm begins in the middle of
  * a transition, so that the home screen comes in as new content then (see [AlarmEntry]).
  */
-private data class Shown(val screen: Screen, val generation: Int, val page: SettingsPage? = null)
+private data class Shown(val screen: Screen, val generation: Int, val page: SettingsPage? = null) {
+    /** One string for one value: the hash of an enum differs from process to process, that of a string does not. */
+    val key: String get() = listOf(screen.name, generation, page?.category?.name, page?.search).joinToString("/")
+}
 
 /** Issue #114, settings A: the page of the settings that [screen] shows; null on the other screens. */
 private fun settingsPageOf(screen: Screen, nav: SettingsNav): SettingsPage? = nav.page.takeIf { screen == Screen.SETTINGS }
@@ -779,6 +787,11 @@ private class AlarmEntry {
     var sounding = false
     var generation = 0
     var transition: Transition<Shown>? = null
+
+    companion object {
+        /** The generation is part of the content keys, so it outlives the process with them. */
+        val Saver: Saver<AlarmEntry, Int> = Saver(save = { it.generation }, restore = { AlarmEntry().apply { generation = it } })
+    }
 }
 
 /** A value the screen that leaves keeps, written while it is shown. Not a state: nothing reads it then. */

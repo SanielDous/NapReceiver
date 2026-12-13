@@ -422,6 +422,41 @@ class SetupUiTest {
         assertTrue(compose.onAllNodesWithTag("settings_page_back").fetchSemanticsNodes().isNotEmpty())
     }
 
+    /**
+     * Issue #114: away from the page "Alarm" the test alarm keeps a way to stop it: a bar at the top
+     * of the list, the search and the other pages, also when the settings are opened anew from home.
+     */
+    @Test
+    fun theTestAlarmCanBeAcknowledgedFromEveryPageOfTheSettings() {
+        SetupMarker(context).finished = true
+        open()
+        compose.openSetting("settings_test_alarm_start").performClick()
+        waitForTag("settings_test_alarm_sounding")
+        // On the page "Alarm" its own row has the control, once.
+        assertTrue(compose.onAllNodesWithTag("settings_test_alarm_bar").fetchSemanticsNodes().isEmpty())
+
+        compose.onNodeWithTag("settings_page_back").performClick()
+        waitForTag("settings_test_alarm_bar_acknowledge")
+        compose.onNodeWithTag("settings_search").performClick()
+        waitForTag("settings_search_field")
+        waitForTag("settings_test_alarm_bar_acknowledge")
+        compose.onNodeWithTag("settings_search_back").performClick()
+        compose.openSetting("settings_theme_system")
+        waitForTag("settings_test_alarm_bar_acknowledge")
+
+        // Home, and the settings opened again while it sounds.
+        compose.onNodeWithTag("settings_page_back").performClick()
+        waitForTag("settings_back")
+        compose.onNodeWithTag("settings_back").performClick()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_test_alarm_bar_acknowledge")
+        assertTrue(MonitorMode.testAlarmSounding)
+        compose.onNodeWithTag("settings_test_alarm_bar_acknowledge").performClick()
+        compose.waitUntil(10_000) { !MonitorMode.testAlarmSounding }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("settings_test_alarm_bar").fetchSemanticsNodes().isEmpty() }
+    }
+
     /** With "always at full volume" the test raises the alarm volume and puts it back afterwards. */
     @Test
     fun theTestAlarmPutsTheAlarmVolumeBack() {

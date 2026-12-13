@@ -19,6 +19,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -472,8 +473,10 @@ class ScreensUiTest {
                 context.getString(R.string.settings_summary_vibration_off),
             ).joinToString(" · "),
         )
-        compose.runOnIdle { settings = settings.copy(lowBatteryPercent = null, theme = Theme.FOLLOW_SYSTEM) }
+        compose.runOnIdle { settings = settings.copy(lowBatteryPercent = null, theme = Theme.FOLLOW_SYSTEM, warnOnBluetoothOutput = false) }
         value(SettingsCategory.WARNINGS).assertTextContains(context.getString(R.string.settings_summary_battery_off), substring = true)
+        // A warning that is off is named on the list.
+        value(SettingsCategory.WARNINGS).assertTextContains(context.getString(R.string.settings_summary_bluetooth_off), substring = true)
         value(SettingsCategory.DISPLAY).assertTextContains(context.getString(R.string.settings_summary_follow_system), substring = true)
     }
 
@@ -505,6 +508,32 @@ class ScreensUiTest {
         compose.onNodeWithTag("settings_search_field").performTextInput("setup")
         compose.onNodeWithTag("settings_search_result_show_setup").performClick()
         compose.onNodeWithTag("settings_show_setup").assertIsDisplayed()
+    }
+
+    /**
+     * Issue #114: a row the search led to is lit once. Left before its light is out, the page opens
+     * the next time at its top, not at that row again.
+     */
+    @Test
+    fun aRowFoundBySearchIsLitOnlyOnce() {
+        compose.setContent { DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(360.dp, 640.dp))) { Settings() } }
+        compose.onNodeWithTag("settings_search").performClick()
+        compose.onNodeWithTag("settings_search_field").performTextInput("longest wait")
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("settings_search_result_reconnect_delay").performClick()
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            compose.onNodeWithTag("settings_page_back").performClick()
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        // Back on the results where they were, then the list, then the page as usual.
+        compose.onNodeWithTag("settings_search_result_reconnect_delay").assertIsDisplayed()
+        compose.onNodeWithTag("settings_search_back").performClick()
+        compose.onNodeWithTag(SettingsCategory.ALARM.tag).performClick()
+        compose.onNodeWithTag("settings_grace").assertIsDisplayed()
+        compose.onNodeWithTag("settings_reconnect_delay").assertIsNotDisplayed()
     }
 
     /** The same in German, with umlauts typed or not. */

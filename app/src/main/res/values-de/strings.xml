@@ -405,7 +405,7 @@
     <string name="settings_group_warnings">Warnungen vor dem Start</string>
     <string name="settings_group_display">Anzeige</string>
     <string name="settings_group_diagnostics">Diagnose</string>
-    <string name="settings_group_file">Einstellungsdatei und Zurücksetzen</string>
+    <string name="settings_group_file">Sichern und zurücksetzen</string>
     <string name="settings_expanded">Ausgeklappt</string>
     <string name="settings_collapsed">Eingeklappt</string>
     <string name="settings_search">Einstellungen durchsuchen</string>
@@ -425,7 +425,7 @@
     <string name="settings_summary_silence_hint">Hinweis nach %1$d min Stille</string>
     <string name="settings_summary_silence_hint_off">Kein Hinweis bei Stille</string>
     <string name="settings_summary_battery">Akku unter %1$d %%</string>
-    <string name="settings_summary_battery_off">Keine Akkuwarnung</string>
+    <string name="settings_summary_battery_off">Akku: aus</string>
     <string name="settings_summary_media_volume">Medienlautstärke</string>
     <string name="settings_summary_alarm_volume">Alarmlautstärke</string>
     <string name="settings_summary_bluetooth">Bluetooth</string>
@@ -439,6 +439,11 @@
     <string name="settings_summary_debug">Debug-Bildschirm</string>
     <string name="settings_summary_file">Sichern oder einlesen ohne Passwörter, alles zurücksetzen</string>
     <string name="settings_share_log_text">Gibt das Log als Text an eine App deiner Wahl.</string>
+    <string name="settings_summary_alarm_volume_off">Alarmlautstärke: aus</string>
+    <string name="settings_summary_media_volume_off">Medienlautstärke: aus</string>
+    <string name="settings_summary_bluetooth_off">Bluetooth: aus</string>
+    <string name="settings_search_hint">Suchen</string>
+    <string name="settings_test_alarm_bar">Probealarm läuft</string>
     <string name="setup_test_no_camera">Es ist noch keine Kamera eingerichtet, es gibt also nichts zu testen. Richte eine ein oder überspringe diesen Schritt.</string>
     <string name="setup_media_card">Während der Überwachung zeigt die Medienkarte auf dem Sperrbildschirm den Zustand, und Stummschalten oder Beenden braucht dort zwei Tipps, damit ein einzelner Tipp im Dunkeln nichts verändert.</string>
     <string name="camera_discard_text_monitoring">Was du hier geändert hast, ist nicht gespeichert, und solange die Überwachung läuft, lässt es sich nicht speichern. Um es zu speichern, beende zuerst die Überwachung, etwa in der Benachrichtigung.</string>

@@ -273,6 +273,41 @@ class NavigationUiTest {
         sameHomeWhenTheAlarmEnds()
     }
 
+    /** The same while a page of the settings goes back to their list. */
+    @Test
+    fun anAlarmDuringTheWayBackFromAPageOfTheSettingsBringsTheHomeScreenAtOnce() {
+        open()
+        compose.openSetting("settings_grace")
+        waitUntilCount("screen_area", 1)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("settings_page_back").performClick()
+            advanceUntil("the list comes back") { count("settings_back") == 1 && count("screen_area") == 2 }
+            alarmMidway()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        sameHomeWhenTheAlarmEnds()
+    }
+
+    /**
+     * A back gesture that began on a page of the settings keeps its handler when an alarm brings the
+     * home screen: let go, it changes nothing, and the app stays in front.
+     */
+    @Test
+    fun aBackGestureOnAPageLetGoDuringAnAlarmKeepsTheAppInFront() {
+        open()
+        compose.openSetting("settings_grace")
+        gesture(progress = 0.5f)
+        alarm(true)
+        waitForTag("home_acknowledge")
+        systemBack()
+        settle(SETTLE_MS)
+        assertEquals(Lifecycle.State.RESUMED, checkNotNull(scenario).state)
+        compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
+        assertEquals(0, count("settings_page_back") + count("settings_back"))
+    }
+
     /** The same during the search, with the keyboard open: the field goes at once, and the keyboard with it. */
     @Test
     fun anAlarmDuringTheSearchBringsTheHomeScreenAtOnce() {
