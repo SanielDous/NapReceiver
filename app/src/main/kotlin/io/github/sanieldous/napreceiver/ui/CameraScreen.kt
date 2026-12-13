@@ -34,6 +34,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -137,6 +139,7 @@ fun CameraScreen(
     // Where each field stands in the scrolling column, to bring the first one with an error into view.
     // Only read in click handlers, so a plain map: writing it during layout recomposes nothing.
     val fieldTops = remember { HashMap<CameraProblem, Int>() }
+    val fieldFocus = remember { CameraProblem.entries.associateWith { FocusRequester() } }
     val fieldMargin = with(LocalDensity.current) { 16.dp.roundToPx() }
 
     /**
@@ -153,6 +156,10 @@ fun CameraScreen(
         }
         checkedAt = at
         val first = CameraProblem.entries.first { it in block }
+        // The field in error takes the focus. Otherwise the field typed into last keeps it, and with
+        // the keyboard open Android keeps that field in view: it moved the window back to it, so
+        // that the field in error and its message stood out of view, and nothing seemed to happen.
+        runCatching { fieldFocus.getValue(first).requestFocus() }
         fieldTops[first]?.let { top -> scope.launch { scroll.animateScrollTo((top - fieldMargin).coerceAtLeast(0)) } }
         return false
     }
@@ -436,7 +443,9 @@ fun CameraScreen(
                 label = R.string.field_camera_name,
                 tag = "camera_name",
                 error = R.string.camera_problem_name.takeIf { CameraProblem.NAME_MISSING in problems },
-                modifier = Modifier.onGloballyPositioned { fieldTops[CameraProblem.NAME_MISSING] = it.positionInParent().y.roundToInt() },
+                modifier = Modifier
+                    .focusRequester(fieldFocus.getValue(CameraProblem.NAME_MISSING))
+                    .onGloballyPositioned { fieldTops[CameraProblem.NAME_MISSING] = it.positionInParent().y.roundToInt() },
             )
             Field(
                 value = mainUrl,
@@ -457,7 +466,9 @@ fun CameraScreen(
                 placeholder = "rtsp://192.0.2.10:554/stream1",
                 keyboard = KeyboardType.Uri,
                 error = R.string.camera_problem_main_url.takeIf { CameraProblem.MAIN_URL_INVALID in problems },
-                modifier = Modifier.onGloballyPositioned { fieldTops[CameraProblem.MAIN_URL_INVALID] = it.positionInParent().y.roundToInt() },
+                modifier = Modifier
+                    .focusRequester(fieldFocus.getValue(CameraProblem.MAIN_URL_INVALID))
+                    .onGloballyPositioned { fieldTops[CameraProblem.MAIN_URL_INVALID] = it.positionInParent().y.roundToInt() },
             )
             Field(
                 value = backgroundUrl,
@@ -473,9 +484,9 @@ fun CameraScreen(
                 hint = R.string.camera_background_hint,
                 error = R.string.camera_problem_background_url
                     .takeIf { CameraProblem.BACKGROUND_URL_INVALID in problems },
-                modifier = Modifier.onGloballyPositioned {
-                    fieldTops[CameraProblem.BACKGROUND_URL_INVALID] = it.positionInParent().y.roundToInt()
-                },
+                modifier = Modifier
+                    .focusRequester(fieldFocus.getValue(CameraProblem.BACKGROUND_URL_INVALID))
+                    .onGloballyPositioned { fieldTops[CameraProblem.BACKGROUND_URL_INVALID] = it.positionInParent().y.roundToInt() },
             )
 
             // F3: tests what is typed here, saved or not. F15: never beside a running monitoring.

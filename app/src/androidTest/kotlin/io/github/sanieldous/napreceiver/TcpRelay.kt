@@ -28,15 +28,52 @@ import kotlin.concurrent.thread
  *
  * Without [media], it plays a camera that answers but sends nothing (issue #102): the RTSP
  * exchange passes in both directions, but the picture and sound the camera interleaves into the
- * connection (RFC 2326, 10.12) never reach the app. The relay itself still receives them, and it
- * runs in the app's process, so they count as data received by the app, as the answers of such a
- * camera would.
+ * connection (RFC 2326, 10.12) never reach the app. The relay itself still receives them; it runs
+ * in the app's process, so they count for the traffic counter of the app, but not for the
+ * connection of the player. [media] can be switched while the relay runs, if it was created with
+ * [filtering]: a camera that comes back after an outage with an answer but without sound.
+ *
+ * With [mediaDelayMs], every connection gets its picture and sound only that long after it was
+ * opened: a camera that needs a while to its first sound. What the camera sent meanwhile is held
+ * and passed on then, so that the first packet carries the timestamp the answer to PLAY announced,
+ * as with a real camera. With [NEVER], picture and sound are dropped and the answers pass.
  */
 class TcpRelay(
     private val upstreamHost: String,
     private val upstreamPort: Int,
-    private val media: Boolean = true,
+    media: Boolean = true,
+    mediaDelayMs: Long = 0,
+    filtering: Boolean = false,
 ) : AutoCloseable {
+
+    /**
+     * How long after it was opened a connection gets picture and sound. A connection takes the
+     * value it finds when it opens; a change holds for the connections opened after it, so that
+     * the session that runs keeps its sound while the next one has none ([NEVER]).
+     */
+    @Volatile
+    var mediaDelayMs: Long = mediaDelayMs
+
+    /** Whether picture and sound of the camera reach the app. */
+    @Volatile
+    var media: Boolean = media
+        set(value) {
+            check(filtering) { "a relay without filtering cannot switch its media" }
+            field = value
+        }
+
+    /**
+     * Drops the RTP packets (picture and sound, the even interleaved channels) and passes RTCP on:
+     * a camera whose connection still trickles, but that sends no sound. Needs [filtering].
+     */
+    @Volatile
+    var rtcpOnly: Boolean = false
+        set(value) {
+            check(filtering) { "a relay without filtering cannot drop RTP" }
+            field = value
+        }
+
+    private val filtering = filtering || !media || mediaDelayMs > 0
 
     private enum class Mode { PASS, CUT, HANG }
 
@@ -132,30 +169,53 @@ class TcpRelay(
             return
         }
         pump(client, upstream)
-        if (media) pump(upstream, client) else pumpWithoutMedia(upstream, client)
+        if (filtering) pumpFiltered(upstream, client) else pump(upstream, client)
     }
 
-    /** Passes the RTSP messages of the camera on and drops every interleaved frame. */
-    private fun pumpWithoutMedia(from: Socket, to: Socket) = start("relay-pump") {
+    /**
+     * Passes the RTSP messages of the camera on, and its interleaved frames only while [media] is
+     * on and [mediaDelayMs] since the connection was opened have passed; the others are dropped.
+     */
+    private fun pumpFiltered(from: Socket, to: Socket) = start("relay-pump") {
+        val openedAt = System.currentTimeMillis()
+        val delayMs = mediaDelayMs
         try {
             val input = DataInputStream(BufferedInputStream(from.getInputStream()))
             val output = to.getOutputStream()
             while (true) {
                 val first = input.read()
                 if (first < 0) break
-                if (first == INTERLEAVED) {
+                val message = if (first == INTERLEAVED) {
                     // Channel, then the length of the RTP or RTCP packet that follows.
-                    input.readUnsignedByte()
-                    input.readFully(ByteArray(input.readUnsignedShort()))
-                    withheldFrames.incrementAndGet()
+                    val channel = input.readUnsignedByte()
+                    val length = input.readUnsignedShort()
+                    val packet = ByteArray(length).also(input::readFully)
+                    val rtp = channel % 2 == 0
+                    // A slow camera: its first packet comes late, with the timestamp its PLAY answer
+                    // announced. So the stream is held, not cut short at its beginning.
+                    if (delayMs < NEVER) {
+                        while (System.currentTimeMillis() - openedAt < delayMs && !closed && !from.isClosed) {
+                            Thread.sleep(HANG_POLL_MS)
+                        }
+                    }
+                    if (!media || (rtp && rtcpOnly) || delayMs >= NEVER) {
+                        withheldFrames.incrementAndGet()
+                        continue
+                    }
+                    byteArrayOf(first.toByte(), channel.toByte(), (length shr 8).toByte(), length.toByte()) + packet
                 } else {
-                    output.write(rtspMessage(first, input))
-                    output.flush()
                     answers.incrementAndGet()
+                    rtspMessage(first, input)
                 }
+                while (mode == Mode.HANG && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
+                if (from.isClosed || to.isClosed) break
+                output.write(message)
+                output.flush()
             }
         } catch (_: IOException) {
             // The other side is gone or the relay dropped the connection.
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         } finally {
             drop(from)
             drop(to)
@@ -216,13 +276,16 @@ class TcpRelay(
         sockets -= socket
     }
 
-    private companion object {
-        const val LOOPBACK = "127.0.0.1"
-        const val INTERLEAVED = '$'.code
-        const val BACKLOG = 50
-        const val BUFFER_BYTES = 16 * 1024
-        const val CONNECT_TIMEOUT_MS = 5_000
-        const val HANG_POLL_MS = 20L
-        const val CLOSE_TIMEOUT_MS = 10_000L
+    companion object {
+        /** A [mediaDelayMs] for connections that never get picture or sound. */
+        const val NEVER = Long.MAX_VALUE / 2
+
+        private const val LOOPBACK = "127.0.0.1"
+        private const val INTERLEAVED = '$'.code
+        private const val BACKLOG = 50
+        private const val BUFFER_BYTES = 16 * 1024
+        private const val CONNECT_TIMEOUT_MS = 5_000
+        private const val HANG_POLL_MS = 20L
+        private const val CLOSE_TIMEOUT_MS = 10_000L
     }
 }

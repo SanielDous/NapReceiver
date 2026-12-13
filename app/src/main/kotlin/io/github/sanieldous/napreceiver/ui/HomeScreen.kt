@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -168,7 +169,8 @@ fun HomeScreen(
             if (ui.notice.isNotEmpty()) {
                 Text(
                     text = ui.notice,
-                    color = MaterialTheme.colorScheme.error,
+                    // F22a: a failed start is a warning; "connection back" and the like inform.
+                    color = if (ui.noticeStartFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.testTag("home_notice"),
                 )
@@ -205,16 +207,18 @@ val HomeStateTone = SemanticsPropertyKey<StateTone>("HomeStateTone")
 var SemanticsPropertyReceiver.homeStateTone by HomeStateTone
 
 /**
- * F41: a resume before any alarm is said calmly. Issue #93: a connection the user does not hear is
- * a warning as well. An alarm that sounds after monitoring has ended (F41) is a warning, not "off",
- * and so is "off" after monitoring ended by itself (F42) or a start failed, until that is dismissed:
- * the hint that says so may be out of view.
+ * F41: a resume before any alarm is said calmly. F22a: so is a start that has not connected yet,
+ * "connecting" until its grace period ends, and a change of mode (F22c) is no warning either.
+ * Issue #93: a connection the user does not hear is a warning as well. An alarm that sounds after
+ * monitoring has ended (F41) is a warning, not "off", and so is "off" after monitoring ended by
+ * itself (F42) or a start failed (F22a), until that is dismissed: the hint that says so may be out
+ * of view. A notice that only informs (connection back, new address) leaves "off" as it is.
  */
 internal fun stateTone(ui: MonitorUi): StateTone = when {
     ui.alarm || ui.alarmSounding -> StateTone.WARNING
-    !ui.running && (ui.endedUnexpectedly || ui.notice.isNotEmpty()) -> StateTone.WARNING
+    !ui.running && (ui.endedUnexpectedly || (ui.noticeStartFailed && ui.notice.isNotEmpty())) -> StateTone.WARNING
     !ui.running -> StateTone.OFF
-    ui.hearingInState || (ui.state == WatchdogState.INTERRUPTED && !ui.resuming) -> StateTone.WARNING
+    ui.hearingInState || (ui.state == WatchdogState.INTERRUPTED && !ui.resuming && !ui.starting) -> StateTone.WARNING
     else -> StateTone.CALM
 }
 
@@ -240,14 +244,37 @@ private fun StateLine(ui: MonitorUi) {
 @Composable
 private fun StateText(ui: MonitorUi, tone: StateTone) {
     val off = tone == StateTone.OFF
+    // F22a: "Connecting…" during the grace period of a start names the cause of its failed attempt
+    // on a second line. The state stays the largest line; the cause follows smaller, like a reason.
+    val text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off)
+    val state = text.substringBefore('\n')
+    val detail = text.substringAfter('\n', "")
+    val color = when (tone) {
+        StateTone.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
+        StateTone.CALM -> MaterialTheme.colorScheme.onSurface
+        StateTone.WARNING -> MaterialTheme.colorScheme.error
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        StateHeadline(state, color, off)
+        if (detail.isNotEmpty()) {
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodyLarge,
+                color = color,
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("home_state_detail"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StateHeadline(text: String, color: Color, off: Boolean) {
     Text(
-        text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off),
+        text = text,
         style = MaterialTheme.typography.headlineSmall,
-        color = when (tone) {
-            StateTone.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
-            StateTone.CALM -> MaterialTheme.colorScheme.onSurface
-            StateTone.WARNING -> MaterialTheme.colorScheme.error
-        },
+        color = color,
         modifier = Modifier
             .fillMaxWidth()
             // "Off" stands on a surface of its own, so that it never looks like a running monitor.
@@ -430,8 +457,11 @@ private fun BottomActions(
                     Text(stringResource(R.string.action_setup_camera))
                 }
 
+                // F41: while the alarm that says monitoring ended sounds, it is acknowledged first.
+                // A start would end it unacknowledged, or do nothing at all behind a check.
                 else -> Button(
                     onClick = { onStart(camera) },
+                    enabled = !ui.alarmSounding,
                     modifier = tall
                         .weight(1f)
                         .testTag("home_start"),

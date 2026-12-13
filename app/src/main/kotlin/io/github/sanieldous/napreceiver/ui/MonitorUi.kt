@@ -22,6 +22,8 @@ data class MonitorUi(
     /** True while the alarm sound plays, that is until the user acknowledges it. */
     val alarmSounding: Boolean = false,
     val notice: String = "",
+    /** F22a: [notice] says that monitoring did not start; any other notice is an information. */
+    val noticeStartFailed: Boolean = false,
     val silenceHint: String = "",
     val callHint: String = "",
     val noiseHint: String = "",
@@ -36,6 +38,8 @@ data class MonitorUi(
     val endedUnexpectedly: Boolean = false,
     /** F41: monitoring is being resumed after an interruption, no alarm due yet. */
     val resuming: Boolean = false,
+    /** F22a: the run has not connected yet and its grace period runs. */
+    val starting: Boolean = false,
 ) {
     val running: Boolean get() = state != WatchdogState.OFF
 
@@ -64,6 +68,7 @@ private fun readMonitorUi() = MonitorUi(
     alarm = MonitorMode.alarm,
     alarmSounding = MonitorMode.alarmSounding,
     notice = MonitorMode.notice,
+    noticeStartFailed = MonitorMode.noticeStartFailed,
     silenceHint = MonitorMode.silenceText,
     callHint = MonitorMode.callText,
     noiseHint = MonitorMode.noiseText,
@@ -74,6 +79,7 @@ private fun readMonitorUi() = MonitorUi(
     levelDbfs = MonitorMode.levelMeter?.currentDbfs?.toInt() ?: MonitorUi.SILENT_DBFS,
     endedUnexpectedly = MonitorMode.endedUnexpectedly,
     resuming = MonitorMode.resuming,
+    starting = MonitorMode.starting,
 )
 
 /** True while the sound of the monitor is muted on this phone. */

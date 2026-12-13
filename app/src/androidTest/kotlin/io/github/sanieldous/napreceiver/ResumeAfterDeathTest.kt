@@ -461,6 +461,35 @@ class ResumeAfterDeathTest {
         assertTrue(MonitorMode.alarmSounding)
     }
 
+    /**
+     * E1 off: an outage that reaches the alarm while the alarm goes on says the cause of now, also
+     * when it changed during the grace period. No new alarm starts that would write it.
+     */
+    @Test
+    fun anOutageThatReachesTheAlarmWhileTheAlarmGoesOnSaysItsCause() {
+        SettingsStore(context).save(AppSettings(silenceAlarmOnReconnect = false))
+        // The background stream does not answer: a change of mode becomes an outage.
+        val id = storeCamera(background = cameraUrl.replace(":8554/", ":1/"))
+        open()
+        waitForTag("home_start")
+        alarmWithTheStreamBack(id)
+
+        instrumentation.runOnMainSync { MonitorMode.set(false) }
+        try {
+            waitUntil("state is INTERRUPTED", 30_000) { MonitorMode.state == WatchdogState.INTERRUPTED }
+            // The default grace period, and the ticks of the watchdog.
+            waitUntil("state is ALARM", 45_000) { MonitorMode.state == WatchdogState.ALARM }
+            assertTrue(MonitorMode.alarmSounding)
+            waitUntil("the alarm notification says the cause of now", 5_000) {
+                val extras = alarmNotification()?.extras
+                extras?.getString(Notification.EXTRA_TITLE) == context.getString(R.string.alarm_title) &&
+                    extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == MonitorMode.causeText
+            }
+        } finally {
+            instrumentation.runOnMainSync { MonitorMode.set(true) }
+        }
+    }
+
     /** F42: opened on another screen, the app goes to the home screen to say that monitoring ended. */
     @Test
     fun theHintIsShownAlsoWhenTheAppWasOnTheSettings() {
