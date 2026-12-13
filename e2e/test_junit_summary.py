@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Self-test of junit-summary.py on sample JUnit XML. Run: python3 -I e2e/test_junit_summary.py"""
+
+import contextlib
+import importlib.util
+import io
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("junit_summary", Path(__file__).with_name("junit-summary.py"))
+summary = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(summary)
+
+PACKAGE = "io.github.sanieldous.napreceiver"
+
+
+def suite(*cases):
+    """cases: (class, method, outcome[, message]) with outcome passed, failed, error or skipped."""
+    body = []
+    for case in cases:
+        classname, method, outcome = case[:3]
+        inner = ""
+        if outcome in ("failed", "error"):
+            tag = "failure" if outcome == "failed" else "error"
+            inner = f"<{tag} message=\"short\">{case[3]}\n\tat {PACKAGE}.{classname}.{method}</{tag}>"
+        elif outcome == "skipped":
+            inner = "<skipped/>"
+        body.append(f'<testcase classname="{PACKAGE}.{classname}" name="{method}">{inner}</testcase>')
+    return f'<?xml version="1.0"?><testsuite>{"".join(body)}</testsuite>'
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+class JunitSummaryTest(unittest.TestCase):
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+        os.environ.pop("GITHUB_ACTIONS", None)
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def run_summary(self, *arguments):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = summary.main(list(arguments))
+        return status, output.getvalue()
+
+    def test_a_single_run_lists_its_failures(self):
+        write(self.root / "a" / "TEST-x.xml", suite(
+            ("OutageE2eTest", "ok", "passed"),
+            ("OutageE2eTest", "broken", "failed", "java.lang.AssertionError: expected ALARM"),
+            ("SetupUiTest", "onlyOn37", "skipped"),
+        ))
+        status, text = self.run_summary("Shard 1", str(self.root))
+        self.assertEqual(0, status)
+        self.assertIn("3 tests: 1 passed, 1 failed, 1 skipped", text)
+        self.assertIn("#### Failed: `OutageE2eTest.broken`", text)
+        self.assertIn("expected ALARM", text)
+
+    def test_no_results_fail(self):
+        status, text = self.run_summary("Shard 1", str(self.root / "missing"))
+        self.assertEqual(1, status)
+        self.assertIn("No JUnit results found.", text)
+
+    def test_repeats_tell_flaky_from_always_failing_across_shards(self):
+        for run in (1, 2, 3):
+            # Shard 1 of each run: one test fails in every run, one only in run 2.
+            write(self.root / "nightly-results-36-shard-1" / f"rep-{run}" / "results" / "TEST-a.xml", suite(
+                ("OutageE2eTest", "alwaysBroken", "failed", f"java.lang.AssertionError: run {run}"),
+                ("OutageE2eTest", "sometimes", "error" if run == 2 else "passed", "timeout in run 2"),
+                ("OutageE2eTest", "fine", "passed"),
+            ))
+            # Shard 3 of the same run, in another artifact.
+            write(self.root / "nightly-results-36-shard-3" / f"rep-{run}" / "results" / "deep" / "TEST-b.xml", suite(
+                ("SetupUiTest", "onlyOn37", "skipped"),
+                ("HomeScreenUiTest", "shows", "passed"),
+            ))
+        out = self.root / "report.md"
+        status, text = self.run_summary("--repeats", "--out", str(out), "API 36", str(self.root))
+        self.assertEqual(0, status)
+        self.assertIn("3 runs of the same tests.", text)
+        self.assertIn("- Run 2: 5 tests: 2 passed, 2 failed, 1 skipped", text)
+        self.assertIn("Failed in every run: 1. Flaky, failed in some runs only: 1.", text)
+        self.assertIn("#### Failed: `OutageE2eTest.alwaysBroken` (failed in run 1, 2, 3 of 3)", text)
+        self.assertIn("run 1", text)  # the message of the first failure
+        self.assertIn("#### Flaky: `OutageE2eTest.sometimes` (failed in run 2 of 3)", text)
+        self.assertIn("timeout in run 2", text)
+        self.assertNotIn("fine", text)
+        self.assertNotIn("onlyOn37", text)
+        self.assertEqual(text.strip(), out.read_text(encoding="utf-8").strip())
+
+    def test_a_run_without_results_fails_the_summary(self):
+        write(self.root / "rep-1" / "TEST-a.xml", suite(("OutageE2eTest", "fine", "passed")))
+        (self.root / "rep-2").mkdir()
+        status, text = self.run_summary("--repeats", "API 37.0", str(self.root))
+        self.assertEqual(1, status)
+        self.assertIn("- Run 2: no results", text)
+        self.assertIn("Failed in every run: 0. Flaky, failed in some runs only: 0.", text)
+
+    def test_a_shard_that_broke_off_fails_the_summary_although_its_run_has_results(self):
+        for shard in (1, 2):
+            write(self.root / f"shard-{shard}" / "rep-1" / "TEST-a.xml", suite(("OutageE2eTest", "fine", "passed")))
+        write(self.root / "shard-1" / "rep-2" / "TEST-a.xml", suite(("OutageE2eTest", "fine", "passed")))
+        (self.root / "shard-2" / "rep-2" / "results").mkdir(parents=True)
+        status, text = self.run_summary("--repeats", "API 36", str(self.root))
+        self.assertEqual(1, status)
+        self.assertIn("- No results in `shard-2/rep-2`", text)
+
+    def test_repeats_without_any_run_fail(self):
+        status, text = self.run_summary("--repeats", "API 36", str(self.root))
+        self.assertEqual(1, status)
+        self.assertIn("No JUnit results found.", text)
+
+    def test_annotations_in_actions(self):
+        write(self.root / "rep-1" / "TEST-a.xml", suite(("OutageE2eTest", "a", "failed", "50% done: x")))
+        write(self.root / "rep-2" / "TEST-a.xml", suite(("OutageE2eTest", "a", "passed")))
+        os.environ["GITHUB_ACTIONS"] = "true"
+        status, text = self.run_summary("--repeats", "API 36", str(self.root))
+        self.assertEqual(0, status)
+        self.assertIn("::error title=Flaky%3A OutageE2eTest.a::50%25 done: x", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
