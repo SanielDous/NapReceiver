@@ -183,7 +183,7 @@ class CameraSetupUiTest {
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
         compose.enterCameraByHand()
-        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("http://192.0.2.10/")
+        typeSettled("camera_main_url", "http://192.0.2.10/")
         // As a user taps on: with the keyboard open for the field just typed into, which Android
         // keeps in view.
         val keyboard = waitForKeyboard()
@@ -514,8 +514,10 @@ class CameraSetupUiTest {
         // Typed and taken back again is no change.
         compose.onNodeWithTag("home_setup_camera").performClick()
         compose.enterCameraByHand()
-        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("")
+        // The search may have found the test camera by now, and its address stands in the field.
+        typeSettled("camera_main_url", "")
+        typeSettled("camera_name", "Test camera")
+        typeSettled("camera_name", "")
         compose.tapAfterTyping("camera_back") { compose.hasCameraTag("camera_find") }
         compose.tapAfterTyping("camera_back") {
             compose.hasCameraTag("home_setup_camera") || compose.hasCameraTag("camera_discard")
@@ -560,6 +562,24 @@ class CameraSetupUiTest {
             runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
         }
     }
+
+    /**
+     * Types [text] into the field [tag] once its keyboard is there. Text put in while the keyboard
+     * is still connecting can be overwritten by what the keyboard last knew of the field: a field
+     * the app had filled (the address of a camera the search found) then got its old text back.
+     * A person types through the keyboard and never meets this.
+     */
+    private fun typeSettled(tag: String, text: String) {
+        compose.onNodeWithTag(tag).performScrollTo().performClick()
+        waitForKeyboard()
+        compose.onNodeWithTag(tag).performTextReplacement(text)
+        compose.waitUntil(UI_WAIT_MS) { fieldText(tag) == text }
+        compose.waitForIdle()
+        assertEquals("the field $tag keeps what was typed", text, fieldText(tag))
+    }
+
+    private fun fieldText(tag: String): String? =
+        compose.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
 
     /**
      * Waits until the keyboard is shown and has slid in; true if it is. An emulator without a
