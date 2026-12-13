@@ -1,0 +1,163 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Kamera einrichten: zwei Formen für denselben Ablauf</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--primary:#D0BCFF;--onPrimary:#381E72;--pc:#4F378B;--onPc:#EADDFF;--sc:#4A4458;--onSc:#E8DEF8;
+--surface:#141218;--scLow:#1D1B20;--scMid:#211F26;--scHigh:#2B2930;--scHighest:#36343B;--on:#E6E0E9;--onVar:#CAC4D0;
+--outline:#938F99;--outVar:#49454F;--error:#F2B8B5;--onError:#601410;--ec:#8C1D18;--onEc:#F9DEDC}
+body{background:#0c0c10;color:#e8e8ee;font-family:Roboto,"Segoe UI",Arial,sans-serif;padding:28px 32px}
+h1{font-size:26px;font-weight:600;margin-bottom:4px}
+.sub{font-size:15px;color:#aaa;margin-bottom:20px}
+.row{display:flex;gap:40px;align-items:flex-start}
+.col{width:432px}
+.lab{height:92px;display:flex;gap:12px;align-items:flex-start}
+.badge{flex:none;min-width:40px;padding:0 8px;letter-spacing:-.5px;height:40px;border-radius:20px;background:#FFD180;color:#1A237E;font-weight:700;font-size:22px;display:flex;align-items:center;justify-content:center}
+.badge.rec{box-shadow:0 0 0 3px #0c0c10,0 0 0 6px #FFD180}
+.lab b{display:block;font-size:18px;margin-bottom:3px}
+.lab span{font-size:14px;color:#b9b9c4;line-height:19px}
+.phone{width:432px;height:935px;border-radius:44px;background:#000;padding:10px;box-shadow:0 0 0 2px #3a3a40}
+.phone.land{width:935px;height:432px}
+.screen{width:412px;height:915px;border-radius:34px;overflow:hidden;background:var(--surface);color:var(--on);display:flex;flex-direction:column;position:relative}
+.land .screen{width:915px;height:412px}
+.ic{fill:currentColor;flex:none;display:block}
+.status{height:32px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:14px;color:var(--on)}
+.status i{display:flex;gap:6px;align-items:center;font-style:normal}
+.status i em{display:block;width:16px;height:10px;border-radius:2px;background:var(--on)}
+.gest{height:24px;flex:none;display:flex;align-items:center;justify-content:center}
+.gest:after{content:"";width:108px;height:4px;border-radius:2px;background:var(--onVar)}
+.topbar{height:64px;flex:none;display:flex;align-items:center;padding:0 4px 0 4px;gap:4px}
+.topbar .t{flex:1;font-size:22px;line-height:28px;padding-left:12px}
+.topbar .t.nl{padding-left:0}
+.ib{width:48px;height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;color:var(--onVar)}
+.ib.dis{opacity:.38}
+.content{flex:1;overflow:hidden;padding:0 16px;display:flex;flex-direction:column;gap:12px}
+.card{border-radius:16px;background:var(--scHigh);padding:18px}
+.card.out{background:transparent;border:1px solid var(--outVar)}
+.hero{display:flex;gap:16px;align-items:center}
+.hero .circ{width:56px;height:56px;border-radius:28px;display:flex;align-items:center;justify-content:center;flex:none}
+.label{font-size:14px;line-height:20px;color:var(--onVar);font-weight:500}
+.state{font-size:28px;line-height:34px;font-weight:500}
+.detail{font-size:16px;line-height:24px;margin-top:4px}
+.tone-calm .circ{background:var(--pc);color:var(--onPc)}
+.tone-off{background:var(--scHighest)}
+.tone-off .circ{background:#4a4850;color:var(--onVar)}
+.tone-off .state{color:var(--onVar)}
+.tone-warn{background:var(--ec);color:var(--onEc)}
+.tone-warn .label{color:var(--onEc);opacity:.85}
+.tone-warn .circ{background:var(--onEc);color:var(--ec)}
+.tone-alarm{background:var(--error);color:var(--onError)}
+.tone-alarm .label{color:var(--onError)}
+.tone-alarm .circ{background:var(--onError);color:var(--error)}
+.meter{margin-top:16px;padding-top:14px;border-top:1px solid var(--outVar)}
+.meter .mh{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;margin-bottom:10px;color:var(--onVar)}
+.track{height:12px;border-radius:6px;background:var(--scHighest);overflow:hidden;position:relative}
+.track i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:var(--primary)}
+.video{border-radius:16px;overflow:hidden;flex:none;position:relative}
+.video svg{display:block}
+.novideo{border-radius:16px;background:var(--scLow);display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;color:var(--onVar);font-size:14px;flex:none}
+.hint{font-size:14px;line-height:20px;color:var(--onVar)}
+.small{font-size:12px;line-height:16px;color:var(--onVar)}
+.actions{flex:none;padding:12px 16px 12px;display:flex;flex-direction:column;gap:12px}
+.btnrow{display:flex;gap:32px}
+.actions>.btn{flex:none}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{height:36px;border-radius:8px;border:1px solid var(--outVar);display:flex;align-items:center;gap:8px;padding:0 12px 0 10px;font-size:14px;font-weight:500;color:var(--onVar)}
+.btn{height:64px;border-radius:32px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:16px;font-weight:500;flex:1;padding:0 16px;text-align:center;line-height:20px}
+.btn.filled{background:var(--primary);color:var(--onPrimary)}
+.btn.tonal{background:var(--sc);color:var(--onSc)}
+.btn.outl{border:1px solid var(--outline);color:var(--on)}
+.btn.err{background:var(--error);color:var(--onError);font-size:18px;height:72px;border-radius:36px}
+.btn.std{height:48px;border-radius:24px;font-size:14px;flex:none;padding:0 24px}
+.btn.text{color:var(--primary);background:none}
+.navbar{height:80px;flex:none;background:var(--scMid);display:flex;justify-content:space-around;padding-top:12px}
+.nav{width:100px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;font-weight:500;color:var(--onVar)}
+.nav .pill{width:64px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center}
+.nav.on .pill{background:var(--sc);color:var(--onSc)}
+.nav.on{color:var(--on)}
+.nav.dis{opacity:.38}
+.seg{display:flex;height:56px;border:1px solid var(--outline);border-radius:28px;overflow:hidden;flex:1}
+.seg div{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px;font-weight:500}
+.seg div+div{border-left:1px solid var(--outline)}
+.seg .sel{background:var(--sc);color:var(--onSc)}
+.li{display:flex;align-items:center;gap:16px;min-height:72px;padding:8px 0}
+.li .tx{flex:1}
+.li .h{font-size:16px;line-height:24px}
+.li .s{font-size:14px;line-height:20px;color:var(--onVar)}
+.li .lead{color:var(--onVar)}
+.li.dis{opacity:.38}
+.sw{width:52px;height:32px;border-radius:16px;flex:none;position:relative;border:2px solid var(--outline);background:var(--scHighest)}
+.sw:after{content:"";position:absolute;width:16px;height:16px;border-radius:8px;background:var(--outline);left:6px;top:6px}
+.sw.on{background:var(--primary);border-color:var(--primary)}
+.sw.on:after{width:24px;height:24px;border-radius:12px;background:var(--onPrimary);left:22px;top:2px}
+.subhead{font-size:14px;font-weight:500;color:var(--primary);padding:16px 0 4px}
+.divider{height:1px;background:var(--outVar)}
+.stepper{display:flex;align-items:center;gap:4px}
+.stepper .ib{border:1px solid var(--outline);color:var(--on)}
+.stepper b{min-width:52px;text-align:center;font-size:16px;font-weight:500}
+.banner{border-radius:12px;background:var(--sc);color:var(--onSc);padding:12px 16px;font-size:14px;line-height:20px;display:flex;gap:12px;align-items:center}
+.illu{display:flex;align-items:center;justify-content:center;flex:none}
+.h2{font-size:28px;line-height:36px;font-weight:500}
+.body{font-size:16px;line-height:24px;color:var(--onVar)}
+.dots{display:flex;gap:8px;align-items:center}
+.dots i{width:8px;height:8px;border-radius:4px;background:var(--outVar)}
+.dots i.on{width:24px;background:var(--primary)}
+.prog{height:4px;border-radius:2px;background:var(--scHighest);margin:0 16px;position:relative}
+.prog i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--primary)}
+.pt{display:flex;gap:14px;align-items:flex-start;font-size:15px;line-height:21px}
+.pt .ic{color:var(--primary);margin-top:1px}
+.note{margin-top:22px;background:#1b1b22;border-radius:12px;padding:14px 16px;font-size:14px;line-height:20px;color:#c9c9d4;width:432px}
+.note b{color:#FFD180}
+
+.grid{display:grid;grid-template-rows:auto auto auto;grid-auto-flow:column;grid-auto-columns:432px;column-gap:40px}
+.grid .lab{height:auto;min-height:0;margin-bottom:14px}
+.grid .note{margin-top:16px}
+.note p+p{margin-top:8px}
+.st{display:flex;gap:10px;align-items:center;justify-content:center;font-size:16px;font-weight:500;line-height:22px}
+.st.ok{color:var(--primary)}
+.st.no{color:var(--onVar)}
+.why{display:flex;align-items:center;justify-content:center;gap:4px;color:var(--primary);font-size:14px;font-weight:500;height:40px}
+.whybox{background:var(--scLow);border-radius:12px;padding:12px 14px;font-size:14px;line-height:20px;color:var(--onVar);text-align:left}
+.tf{position:relative;height:56px;border:1px solid var(--outline);border-radius:4px;display:flex;align-items:center;padding:0 12px 0 16px;font-size:16px;flex:none}
+.tf .fl{position:absolute;left:12px;top:-9px;padding:0 4px;font-size:12px;line-height:16px;background:var(--surface);color:var(--onVar)}
+.tf .v{flex:1;white-space:nowrap;overflow:hidden}
+.tf .v.ph{color:var(--onVar)}
+.tf.focus{border:2px solid var(--primary)}
+.tf.focus .fl{color:var(--primary)}
+.tf.err{border:2px solid var(--error)}
+.tf.err .fl{color:var(--error)}
+.tf .ib{width:40px;height:40px}
+.sup{font-size:12px;line-height:16px;color:var(--onVar);padding:4px 16px 0}
+.sup.err{color:var(--error)}
+.fg{display:flex;flex-direction:column}
+.steps3{display:flex;gap:6px;padding:0 16px}
+.steps3 div{flex:1;display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--onVar);font-weight:500}
+.steps3 i{height:4px;border-radius:2px;background:var(--scHighest)}
+.steps3 .on i{background:var(--primary)}
+.steps3 .on{color:var(--on)}
+.found{border-radius:16px;background:var(--scHigh);padding:14px 16px;display:flex;gap:14px;align-items:center}
+.found .tx{flex:1}
+.found .h{font-size:16px;line-height:22px;font-weight:500}
+.found .s{font-size:13px;line-height:18px;color:var(--onVar)}
+.found.sel{outline:2px solid var(--primary)}
+.found.dim{opacity:.55}
+.camic{width:44px;height:44px;border-radius:22px;background:var(--pc);color:var(--onPc);display:flex;align-items:center;justify-content:center;flex:none}
+.chk{display:flex;gap:12px;align-items:flex-start;font-size:15px;line-height:21px}
+.chk .ic{margin-top:0}
+.chk .okc{color:var(--primary)}
+.chk .run{color:var(--onVar)}
+.chk.dim{color:var(--onVar)}
+.infobox{border-radius:12px;background:var(--scLow);padding:12px 14px;font-size:14px;line-height:20px;color:var(--onVar);display:flex;gap:12px}
+.infobox .ic{color:var(--primary);margin-top:1px}
+.errbox{border-radius:12px;background:var(--ec);color:var(--onEc);padding:12px 14px;font-size:14px;line-height:20px;display:flex;gap:12px}
+.errbox b{display:block;font-size:15px;margin-bottom:2px}
+.secthead{font-size:14px;font-weight:500;color:var(--primary);padding:6px 0 0}
+.tracks{display:flex;gap:8px;flex-wrap:wrap}
+.trk{height:32px;border-radius:8px;background:var(--sc);color:var(--onSc);display:flex;align-items:center;gap:6px;padding:0 10px;font-size:13px;font-weight:500}
+.trk.bad{background:var(--ec);color:var(--onEc)}
+.vchip{height:32px;border-radius:8px;border:1px solid var(--outVar);display:inline-flex;align-items:center;padding:0 12px;font-size:14px;font-weight:500;color:var(--onVar)}
+.vchip.sel{background:var(--sc);color:var(--onSc);border-color:transparent}
+.mini .phone{zoom:.62}
+.swt{border-collapse:collapse;font-size:12px;color:#d8d8e0}
+.swt td{padding:2px 6px 2px 0;white-space:nowrap}
+.swt i{display:inline-block;width:16px;height:16px;border-radius:4px;vertical-align:middle;margin-right:5px;box-shadow:0 0 0 1px #ffffff30}
+.swt th{text-align:left;font-weight:600;padding:4px 6px 4px 0;color:#fff}
+.iconbox{display:flex;gap:16px;align-items:center;margin-bottom:14px}
+</style></head><body><h1>Kamera einrichten: zwei Formen für denselben Ablauf</h1><div class="sub">Gleicher Moment (Kamera gefunden, jetzt anmelden). Gold: meine Empfehlung.</div><div class="grid"><div class="lab"><div class="badge rec">A</div><div><b>Seiten wie die Einrichtung</b><span>Eine Sache je Seite, ein gefüllter Knopf, große Grafik bei Suche und Prüfen. Zurück geht eine Seite zurück.</span></div></div><div class="phone"><div class="screen"><div class="status"><span>22:47</span><i><svg class="ic " width="16" height="16" viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><em></em></i></div><div class="topbar"><div class="ib"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></div><div class="t nl" style="font-size:20px">Kamera einrichten</div></div><div class="steps3"><div class="on"><i></i>Finden</div><div class="on"><i></i>Anmelden</div><div class=""><i></i>Prüfen</div></div><div class="content" style="padding:18px 20px 0;gap:14px"><div class="found"><div class="camic"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg></div><div class="tx"><div class="h">Tapo C110</div><div class="s">TP-Link · 192.0.2.10 · gefunden</div></div></div><div class="fg"><div class="tf"><span class="fl">Name</span><span class="v">Kinderzimmer</span></div><div class="sup">So heißt die Kamera in der App.</div></div><div class="fg"><div class="tf"><span class="fl">Benutzername der Kamera</span><span class="v">babycam</span></div></div><div class="fg"><div class="tf"><span class="fl">Passwort</span><span class="v">••••••••</span><div class="ib"><svg class="ic " width="22" height="22" viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg></div></div></div><div class="infobox"><svg class="ic " width="20" height="20" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg><span>Gemeint ist das <b style="color:var(--on)">Konto der Kamera</b>, nicht dein Konto beim Hersteller. Tapo: Gerät → Geräteeinstellungen → Erweiterte Einstellungen → Kamerakonto.</span></div></div><div class="actions" style="padding:12px 24px 12px;gap:8px"><div class="btn filled" style="height:56px;border-radius:28px;flex:none">Weiter</div><div class="btn text" style="height:48px;border-radius:28px;flex:none">Andere Kamera wählen</div></div><div class="gest"></div></div></div><div class="note"><p><b>Dafür:</b> gleiche Sprache wie die Einrichtung, wenig auf einmal, Tastatur verdeckt nichts Wichtiges, Fehler stehen genau dort, wo sie entstehen.</p><p><b>Dagegen:</b> mehr Seiten; wer viel ändern will, blättert. Dafür gibt es g (Bearbeiten auf einer Seite).</p></div><div class="lab"><div class="badge">B</div><div><b>Eine Seite, schrittweise aufgedeckt</b><span>Drei Abschnitte untereinander; erledigte klappen zu einer Zeile zusammen, der aktuelle ist offen.</span></div></div><div class="phone"><div class="screen"><div class="status"><span>22:47</span><i><svg class="ic " width="16" height="16" viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><em></em></i></div><div class="topbar"><div class="ib"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></div><div class="t nl">Kamera einrichten</div></div><div class="content" style="padding:12px 16px 0;gap:10px"><div class="card" style="padding:12px 16px;display:flex;gap:12px;align-items:center"><span style="color:var(--primary)"><svg class="ic " width="22" height="22" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg></span><div style="flex:1"><div class="h" style="font-size:15px;font-weight:500">1 Kamera finden</div><div class="s" style="font-size:13px;color:var(--onVar)">Tapo C110 · 192.0.2.10</div></div><span style="color:var(--primary);font-size:14px;font-weight:500">Ändern</span></div><div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:14px;background:var(--scLow);outline:1px solid var(--outVar)"><div class="h" style="font-size:15px;font-weight:500">2 Anmelden</div><div class="fg"><div class="tf"><span class="fl" style="background:var(--scLow)">Name</span><span class="v">Kinderzimmer</span></div></div><div class="fg"><div class="tf"><span class="fl" style="background:var(--scLow)">Benutzername der Kamera</span><span class="v">babycam</span></div></div><div class="fg"><div class="tf"><span class="fl" style="background:var(--scLow)">Passwort</span><span class="v">••••••••</span><div class="ib"><svg class="ic " width="22" height="22" viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg></div></div></div><div class="small">Das Konto der Kamera, nicht das beim Hersteller (Tapo: Kamerakonto).</div><div class="btn filled" style="height:48px;flex:none">Weiter</div></div><div class="card" style="padding:12px 16px;opacity:.6"><div class="h" style="font-size:15px;font-weight:500">3 Prüfen und speichern</div></div><div class="card" style="padding:12px 16px;opacity:.6"><div class="h" style="font-size:15px;font-weight:500">Von Hand eintragen</div></div></div><div class="gest"></div></div></div><div class="note"><p><b>Dafür:</b> alles auf einer Seite, Überblick, nah an der heutigen Kamera-Seite.</p><p><b>Dagegen:</b> lang, sobald die Tastatur offen ist; Suche und Prüfen haben keinen Platz für Animation; zwei gefüllte Knöpfe drohen (Weiter im Abschnitt, Speichern unten).</p></div></div></body></html>

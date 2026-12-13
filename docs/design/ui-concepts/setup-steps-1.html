@@ -1,0 +1,163 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Einrichtung B: alle Schritte (1 bis 4 von 7)</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--primary:#D0BCFF;--onPrimary:#381E72;--pc:#4F378B;--onPc:#EADDFF;--sc:#4A4458;--onSc:#E8DEF8;
+--surface:#141218;--scLow:#1D1B20;--scMid:#211F26;--scHigh:#2B2930;--scHighest:#36343B;--on:#E6E0E9;--onVar:#CAC4D0;
+--outline:#938F99;--outVar:#49454F;--error:#F2B8B5;--onError:#601410;--ec:#8C1D18;--onEc:#F9DEDC}
+body{background:#0c0c10;color:#e8e8ee;font-family:Roboto,"Segoe UI",Arial,sans-serif;padding:28px 32px}
+h1{font-size:26px;font-weight:600;margin-bottom:4px}
+.sub{font-size:15px;color:#aaa;margin-bottom:20px}
+.row{display:flex;gap:40px;align-items:flex-start}
+.col{width:432px}
+.lab{height:92px;display:flex;gap:12px;align-items:flex-start}
+.badge{flex:none;min-width:40px;padding:0 8px;letter-spacing:-.5px;height:40px;border-radius:20px;background:#FFD180;color:#1A237E;font-weight:700;font-size:22px;display:flex;align-items:center;justify-content:center}
+.badge.rec{box-shadow:0 0 0 3px #0c0c10,0 0 0 6px #FFD180}
+.lab b{display:block;font-size:18px;margin-bottom:3px}
+.lab span{font-size:14px;color:#b9b9c4;line-height:19px}
+.phone{width:432px;height:935px;border-radius:44px;background:#000;padding:10px;box-shadow:0 0 0 2px #3a3a40}
+.phone.land{width:935px;height:432px}
+.screen{width:412px;height:915px;border-radius:34px;overflow:hidden;background:var(--surface);color:var(--on);display:flex;flex-direction:column;position:relative}
+.land .screen{width:915px;height:412px}
+.ic{fill:currentColor;flex:none;display:block}
+.status{height:32px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:14px;color:var(--on)}
+.status i{display:flex;gap:6px;align-items:center;font-style:normal}
+.status i em{display:block;width:16px;height:10px;border-radius:2px;background:var(--on)}
+.gest{height:24px;flex:none;display:flex;align-items:center;justify-content:center}
+.gest:after{content:"";width:108px;height:4px;border-radius:2px;background:var(--onVar)}
+.topbar{height:64px;flex:none;display:flex;align-items:center;padding:0 4px 0 4px;gap:4px}
+.topbar .t{flex:1;font-size:22px;line-height:28px;padding-left:12px}
+.topbar .t.nl{padding-left:0}
+.ib{width:48px;height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;color:var(--onVar)}
+.ib.dis{opacity:.38}
+.content{flex:1;overflow:hidden;padding:0 16px;display:flex;flex-direction:column;gap:12px}
+.card{border-radius:16px;background:var(--scHigh);padding:18px}
+.card.out{background:transparent;border:1px solid var(--outVar)}
+.hero{display:flex;gap:16px;align-items:center}
+.hero .circ{width:56px;height:56px;border-radius:28px;display:flex;align-items:center;justify-content:center;flex:none}
+.label{font-size:14px;line-height:20px;color:var(--onVar);font-weight:500}
+.state{font-size:28px;line-height:34px;font-weight:500}
+.detail{font-size:16px;line-height:24px;margin-top:4px}
+.tone-calm .circ{background:var(--pc);color:var(--onPc)}
+.tone-off{background:var(--scHighest)}
+.tone-off .circ{background:#4a4850;color:var(--onVar)}
+.tone-off .state{color:var(--onVar)}
+.tone-warn{background:var(--ec);color:var(--onEc)}
+.tone-warn .label{color:var(--onEc);opacity:.85}
+.tone-warn .circ{background:var(--onEc);color:var(--ec)}
+.tone-alarm{background:var(--error);color:var(--onError)}
+.tone-alarm .label{color:var(--onError)}
+.tone-alarm .circ{background:var(--onError);color:var(--error)}
+.meter{margin-top:16px;padding-top:14px;border-top:1px solid var(--outVar)}
+.meter .mh{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;margin-bottom:10px;color:var(--onVar)}
+.track{height:12px;border-radius:6px;background:var(--scHighest);overflow:hidden;position:relative}
+.track i{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:var(--primary)}
+.video{border-radius:16px;overflow:hidden;flex:none;position:relative}
+.video svg{display:block}
+.novideo{border-radius:16px;background:var(--scLow);display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;color:var(--onVar);font-size:14px;flex:none}
+.hint{font-size:14px;line-height:20px;color:var(--onVar)}
+.small{font-size:12px;line-height:16px;color:var(--onVar)}
+.actions{flex:none;padding:12px 16px 12px;display:flex;flex-direction:column;gap:12px}
+.btnrow{display:flex;gap:32px}
+.actions>.btn{flex:none}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{height:36px;border-radius:8px;border:1px solid var(--outVar);display:flex;align-items:center;gap:8px;padding:0 12px 0 10px;font-size:14px;font-weight:500;color:var(--onVar)}
+.btn{height:64px;border-radius:32px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:16px;font-weight:500;flex:1;padding:0 16px;text-align:center;line-height:20px}
+.btn.filled{background:var(--primary);color:var(--onPrimary)}
+.btn.tonal{background:var(--sc);color:var(--onSc)}
+.btn.outl{border:1px solid var(--outline);color:var(--on)}
+.btn.err{background:var(--error);color:var(--onError);font-size:18px;height:72px;border-radius:36px}
+.btn.std{height:48px;border-radius:24px;font-size:14px;flex:none;padding:0 24px}
+.btn.text{color:var(--primary);background:none}
+.navbar{height:80px;flex:none;background:var(--scMid);display:flex;justify-content:space-around;padding-top:12px}
+.nav{width:100px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;font-weight:500;color:var(--onVar)}
+.nav .pill{width:64px;height:32px;border-radius:16px;display:flex;align-items:center;justify-content:center}
+.nav.on .pill{background:var(--sc);color:var(--onSc)}
+.nav.on{color:var(--on)}
+.nav.dis{opacity:.38}
+.seg{display:flex;height:56px;border:1px solid var(--outline);border-radius:28px;overflow:hidden;flex:1}
+.seg div{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px;font-weight:500}
+.seg div+div{border-left:1px solid var(--outline)}
+.seg .sel{background:var(--sc);color:var(--onSc)}
+.li{display:flex;align-items:center;gap:16px;min-height:72px;padding:8px 0}
+.li .tx{flex:1}
+.li .h{font-size:16px;line-height:24px}
+.li .s{font-size:14px;line-height:20px;color:var(--onVar)}
+.li .lead{color:var(--onVar)}
+.li.dis{opacity:.38}
+.sw{width:52px;height:32px;border-radius:16px;flex:none;position:relative;border:2px solid var(--outline);background:var(--scHighest)}
+.sw:after{content:"";position:absolute;width:16px;height:16px;border-radius:8px;background:var(--outline);left:6px;top:6px}
+.sw.on{background:var(--primary);border-color:var(--primary)}
+.sw.on:after{width:24px;height:24px;border-radius:12px;background:var(--onPrimary);left:22px;top:2px}
+.subhead{font-size:14px;font-weight:500;color:var(--primary);padding:16px 0 4px}
+.divider{height:1px;background:var(--outVar)}
+.stepper{display:flex;align-items:center;gap:4px}
+.stepper .ib{border:1px solid var(--outline);color:var(--on)}
+.stepper b{min-width:52px;text-align:center;font-size:16px;font-weight:500}
+.banner{border-radius:12px;background:var(--sc);color:var(--onSc);padding:12px 16px;font-size:14px;line-height:20px;display:flex;gap:12px;align-items:center}
+.illu{display:flex;align-items:center;justify-content:center;flex:none}
+.h2{font-size:28px;line-height:36px;font-weight:500}
+.body{font-size:16px;line-height:24px;color:var(--onVar)}
+.dots{display:flex;gap:8px;align-items:center}
+.dots i{width:8px;height:8px;border-radius:4px;background:var(--outVar)}
+.dots i.on{width:24px;background:var(--primary)}
+.prog{height:4px;border-radius:2px;background:var(--scHighest);margin:0 16px;position:relative}
+.prog i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--primary)}
+.pt{display:flex;gap:14px;align-items:flex-start;font-size:15px;line-height:21px}
+.pt .ic{color:var(--primary);margin-top:1px}
+.note{margin-top:22px;background:#1b1b22;border-radius:12px;padding:14px 16px;font-size:14px;line-height:20px;color:#c9c9d4;width:432px}
+.note b{color:#FFD180}
+
+.grid{display:grid;grid-template-rows:auto auto auto;grid-auto-flow:column;grid-auto-columns:432px;column-gap:40px}
+.grid .lab{height:auto;min-height:0;margin-bottom:14px}
+.grid .note{margin-top:16px}
+.note p+p{margin-top:8px}
+.st{display:flex;gap:10px;align-items:center;justify-content:center;font-size:16px;font-weight:500;line-height:22px}
+.st.ok{color:var(--primary)}
+.st.no{color:var(--onVar)}
+.why{display:flex;align-items:center;justify-content:center;gap:4px;color:var(--primary);font-size:14px;font-weight:500;height:40px}
+.whybox{background:var(--scLow);border-radius:12px;padding:12px 14px;font-size:14px;line-height:20px;color:var(--onVar);text-align:left}
+.tf{position:relative;height:56px;border:1px solid var(--outline);border-radius:4px;display:flex;align-items:center;padding:0 12px 0 16px;font-size:16px;flex:none}
+.tf .fl{position:absolute;left:12px;top:-9px;padding:0 4px;font-size:12px;line-height:16px;background:var(--surface);color:var(--onVar)}
+.tf .v{flex:1;white-space:nowrap;overflow:hidden}
+.tf .v.ph{color:var(--onVar)}
+.tf.focus{border:2px solid var(--primary)}
+.tf.focus .fl{color:var(--primary)}
+.tf.err{border:2px solid var(--error)}
+.tf.err .fl{color:var(--error)}
+.tf .ib{width:40px;height:40px}
+.sup{font-size:12px;line-height:16px;color:var(--onVar);padding:4px 16px 0}
+.sup.err{color:var(--error)}
+.fg{display:flex;flex-direction:column}
+.steps3{display:flex;gap:6px;padding:0 16px}
+.steps3 div{flex:1;display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--onVar);font-weight:500}
+.steps3 i{height:4px;border-radius:2px;background:var(--scHighest)}
+.steps3 .on i{background:var(--primary)}
+.steps3 .on{color:var(--on)}
+.found{border-radius:16px;background:var(--scHigh);padding:14px 16px;display:flex;gap:14px;align-items:center}
+.found .tx{flex:1}
+.found .h{font-size:16px;line-height:22px;font-weight:500}
+.found .s{font-size:13px;line-height:18px;color:var(--onVar)}
+.found.sel{outline:2px solid var(--primary)}
+.found.dim{opacity:.55}
+.camic{width:44px;height:44px;border-radius:22px;background:var(--pc);color:var(--onPc);display:flex;align-items:center;justify-content:center;flex:none}
+.chk{display:flex;gap:12px;align-items:flex-start;font-size:15px;line-height:21px}
+.chk .ic{margin-top:0}
+.chk .okc{color:var(--primary)}
+.chk .run{color:var(--onVar)}
+.chk.dim{color:var(--onVar)}
+.infobox{border-radius:12px;background:var(--scLow);padding:12px 14px;font-size:14px;line-height:20px;color:var(--onVar);display:flex;gap:12px}
+.infobox .ic{color:var(--primary);margin-top:1px}
+.errbox{border-radius:12px;background:var(--ec);color:var(--onEc);padding:12px 14px;font-size:14px;line-height:20px;display:flex;gap:12px}
+.errbox b{display:block;font-size:15px;margin-bottom:2px}
+.secthead{font-size:14px;font-weight:500;color:var(--primary);padding:6px 0 0}
+.tracks{display:flex;gap:8px;flex-wrap:wrap}
+.trk{height:32px;border-radius:8px;background:var(--sc);color:var(--onSc);display:flex;align-items:center;gap:6px;padding:0 10px;font-size:13px;font-weight:500}
+.trk.bad{background:var(--ec);color:var(--onEc)}
+.vchip{height:32px;border-radius:8px;border:1px solid var(--outVar);display:inline-flex;align-items:center;padding:0 12px;font-size:14px;font-weight:500;color:var(--onVar)}
+.vchip.sel{background:var(--sc);color:var(--onSc);border-color:transparent}
+.mini .phone{zoom:.62}
+.swt{border-collapse:collapse;font-size:12px;color:#d8d8e0}
+.swt td{padding:2px 6px 2px 0;white-space:nowrap}
+.swt i{display:inline-block;width:16px;height:16px;border-radius:4px;vertical-align:middle;margin-right:5px;box-shadow:0 0 0 1px #ffffff30}
+.swt th{text-align:left;font-weight:600;padding:4px 6px 4px 0;color:#fff}
+.iconbox{display:flex;gap:16px;align-items:center;margin-bottom:14px}
+</style></head><body><h1>Einrichtung B: alle Schritte (1 bis 4 von 7)</h1><div class="sub">Android 17 hat 7 Schritte, ältere Versionen 6 (ohne „Lokales Netzwerk“). Ein gefüllter Knopf für die Handlung, darunter leise „Überspringen“. Seitenwechsel: Shared axis X.</div><div class="grid"><div class="lab"><div class="badge">1</div><div><b>Hinweis zur Sicherheit</b><span>Pflicht, ohne „Überspringen“. Alle fünf Aussagen von heute in vier Zeilen.</span></div></div><div class="phone"><div class="screen"><div class="status"><span>22:47</span><i><svg class="ic " width="16" height="16" viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><em></em></i></div><div class="topbar"><div style="width:16px"></div><div class="t nl" style="font-size:20px">Einrichtung</div><div style="padding-right:16px;font-size:14px;color:var(--onVar)">Schritt 1 von 7</div></div><div class="prog"><i style="width:14%"></i></div><div class="content" style="padding:16px 24px 0;gap:14px"><div class="illu"><svg width="130" height="130" viewBox="0 0 260 260"><circle cx="130" cy="130" r="124" fill="#1A237E"/><g transform="translate(14 8) scale(2.2)"><path fill="#E8EAF6" d="M29,58a20,20 0 1,1 40,0a20,20 0 1,1 -40,0z"/><path fill="#1A237E" d="M46.64,57.05A6,6 0 0,1 35.36,57.05A1.4,1.4 0 0,1 37.99,56.09A3.2,3.2 0 0,0 44.01,56.09A1.4,1.4 0 0,1 46.64,57.05zM62.64,57.05A6,6 0 0,1 51.36,57.05A1.4,1.4 0 0,1 53.99,56.09A3.2,3.2 0 0,0 60.01,56.09A1.4,1.4 0 0,1 62.64,57.05zM53.9,67.11A6.4,6.4 0 0,1 44.1,67.11A1.2,1.2 0 0,1 45.94,65.57A4,4 0 0,0 52.06,65.57A1.2,1.2 0 0,1 53.9,67.11z"/><path fill="#E8EAF6" d="M55.55,36.72A6,6 0 1,0 49.64,44.99A5.2,5.2 0 0,1 55.55,36.72z"/><path fill="#FFD180" d="M58.75,31.22A28.5,28.5 0 0,1 75.78,48.25A2.25,2.25 0 0,1 71.55,49.79A24,24 0 0,0 57.21,35.45A2.25,2.25 0 0,1 58.75,31.22zM63.07,24.86A36,36 0 0,1 82.14,43.93A2.25,2.25 0 0,1 78,45.69A31.5,31.5 0 0,0 61.31,29A2.25,2.25 0 0,1 63.07,24.86z"/></g><g transform="translate(160 150) scale(3.4)"><path fill="#FFD180" d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/><path fill="#1A237E" d="M10 16.2l-3.5-3.5 1.4-1.4 2.1 2.1 5.1-5.1 1.4 1.4z"/></g></svg></div><div class="h2" style="text-align:center">Bitte zuerst lesen</div><div style="display:flex;flex-direction:column;gap:14px"><div class="pt"><svg class="ic " width="22" height="22" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg><span><b>NapReceiver ist kein Medizinprodukt.</b> Die App hilft beim Zuhören, ersetzt aber keine Aufsicht.</span></div><div class="pt"><svg class="ic " width="22" height="22" viewBox="0 0 24 24"><path d="M7.58 4.08L6.15 2.65C3.75 4.48 2.17 7.3 2.03 10.5h2c.15-2.65 1.51-4.97 3.55-6.42zm12.39 6.42h2c-.15-3.2-1.73-6.02-4.12-7.85l-1.42 1.43c2.02 1.45 3.39 3.77 3.54 6.42zM18 11c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2v-5zm-6 11c.14 0 .27-.01.4-.04.65-.14 1.18-.58 1.44-1.18.1-.24.15-.5.15-.78h-4c.01 1.1.9 2 2.01 2z"/></svg><span>Der Alarm meldet eine verlorene Verbindung zur Kamera. Über dein Kind sagt er nichts.</span></div><div class="pt"><svg class="ic " width="22" height="22" viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><span>Bild und Ton laufen unverschlüsselt durch dein Heimnetz (RTSP). Wer in deinem WLAN ist, könnte mitsehen und mithören: Schütze es mit einem guten Passwort.</span></div><div class="pt"><svg class="ic " width="22" height="22" viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg><span>Beendet Android die App oder geht das Handy aus, gibt es keinen Alarm.</span></div></div></div><div class="actions" style="padding:12px 24px 16px"><div class="btn filled" style="height:56px;border-radius:28px;flex:none">Verstanden</div></div><div class="gest"></div></div></div><div class="note"><p><b>Animation:</b> Die Bögen am Gesicht pulsieren einmal langsam (ca. 1,5 s), dann Ruhe.</p><p><b>Danach:</b> „Verstanden“ führt weiter. Zurück-Taste von Android verlässt hier die App, wie heute.</p></div><div class="lab"><div class="badge">2</div><div><b>Lokales Netzwerk</b><span>Nur ab Android 17. Auf älteren Handys fehlt der Schritt, dann „von 6“.</span></div></div><div class="phone"><div class="screen"><div class="status"><span>22:47</span><i><svg class="ic " width="16" height="16" viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><em></em></i></div><div class="topbar"><div class="ib"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></div><div class="t nl" style="font-size:20px">Einrichtung</div><div style="padding-right:16px;font-size:14px;color:var(--onVar)">Schritt 2 von 7</div></div><div class="prog"><i style="width:29%"></i></div><div class="content" style="padding:20px 24px 0;gap:14px"><div class="illu"><svg width="190" height="190" viewBox="0 0 260 260"><circle cx="130" cy="130" r="124" fill="#1A237E"/><path d="M50 130 L130 62 L210 130" fill="none" stroke="#E8EAF6" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/><rect x="66" y="124" width="128" height="88" rx="6" fill="#0F1440"/><g transform="translate(74 132) scale(0.5)"><ellipse cx="45" cy="98" rx="38" ry="8" fill="#0F1440"/><rect x="18" y="78" width="54" height="20" rx="6" fill="#C5CAE9"/><circle cx="45" cy="45" r="40" fill="#E8EAF6"/><circle cx="45" cy="45" r="20" fill="#1A237E"/><circle cx="45" cy="45" r="9" fill="#3949AB"/><circle cx="51" cy="39" r="3" fill="#E8EAF6"/></g><g fill="#FFD180"><circle cx="128" cy="166" r="4"/><circle cx="140" cy="166" r="4" opacity=".7"/></g><rect x="150" y="136" width="36" height="64" rx="10" fill="#0F1440" stroke="#E8EAF6" stroke-width="4"/><g transform="translate(154 150) scale(.3)"><path fill="#E8EAF6" d="M29,58a20,20 0 1,1 40,0a20,20 0 1,1 -40,0z"/><path fill="#1A237E" d="M46.64,57.05A6,6 0 0,1 35.36,57.05A1.4,1.4 0 0,1 37.99,56.09A3.2,3.2 0 0,0 44.01,56.09A1.4,1.4 0 0,1 46.64,57.05zM62.64,57.05A6,6 0 0,1 51.36,57.05A1.4,1.4 0 0,1 53.99,56.09A3.2,3.2 0 0,0 60.01,56.09A1.4,1.4 0 0,1 62.64,57.05zM53.9,67.11A6.4,6.4 0 0,1 44.1,67.11A1.2,1.2 0 0,1 45.94,65.57A4,4 0 0,0 52.06,65.57A1.2,1.2 0 0,1 53.9,67.11z"/><path fill="#E8EAF6" d="M55.55,36.72A6,6 0 1,0 49.64,44.99A5.2,5.2 0 0,1 55.55,36.72z"/></g></svg></div><div class="h2" style="text-align:center">Geräte im lokalen Netzwerk</div><div class="body" style="text-align:center">Die Kamera ist ein Gerät in deinem Heimnetz. Ohne diesen Zugriff erreicht die App sie nicht. Nichts geht ins Internet.</div><div class="st no"><svg class="ic " width="22" height="22" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg><span>Noch nicht erlaubt.</span></div><div class="hint" style="text-align:center">Fragt Android nicht mehr, öffnet „Erlauben“ die Einstellungen der App.</div><div class="why">Was passiert ohne?<svg class="ic " width="20" height="20" viewBox="0 0 24 24"><path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg></div></div><div class="actions" style="padding:12px 24px 12px;gap:8px"><div class="btn filled" style="height:56px;border-radius:28px;flex:none"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>Erlauben</div><div class="btn text" style="height:48px;border-radius:28px;flex:none">Überspringen</div></div><div class="gest"></div></div></div><div class="note"><p><b>Animation:</b> Zwei Punkte laufen im Haus von der Kamera zum Handy (Schleife, 1,2 s).</p><p><b>Was passiert ohne?</b> Die App erreicht die Kamera nicht, die Überwachung kann nicht starten. Die App verbindet sich nur mit der Adresse deiner Kamera; nur wenn du suchst, fragt sie die Geräte im Heimnetz, ob sie eine Kamera sind.</p><p><b>Danach:</b> Erlaubt: Haken am Bild, Zeile „Erlaubt.“, unten „Weiter“. Abgelehnt: „Noch nicht erlaubt.“ bleibt, „Erlauben“ öffnet die Einstellungen der App.</p></div><div class="lab"><div class="badge">3</div><div><b>Kamera</b><span>Öffnet das Einrichten der Kamera (Teil 2 unten). Nach dem Speichern geht es hierher zurück.</span></div></div><div class="phone"><div class="screen"><div class="status"><span>22:47</span><i><svg class="ic " width="16" height="16" viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><em></em></i></div><div class="topbar"><div class="ib"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></div><div class="t nl" style="font-size:20px">Einrichtung</div><div style="padding-right:16px;font-size:14px;color:var(--onVar)">Schritt 3 von 7</div></div><div class="prog"><i style="width:43%"></i></div><div class="content" style="padding:20px 24px 0;gap:14px"><div class="illu"><svg width="190" height="190" viewBox="0 0 260 260"><circle cx="130" cy="130" r="124" fill="#1A237E"/><g transform="translate(30 70)"><ellipse cx="45" cy="98" rx="38" ry="8" fill="#0F1440"/><rect x="18" y="78" width="54" height="20" rx="6" fill="#C5CAE9"/><circle cx="45" cy="45" r="40" fill="#E8EAF6"/><circle cx="45" cy="45" r="20" fill="#1A237E"/><circle cx="45" cy="45" r="9" fill="#3949AB"/><circle cx="51" cy="39" r="3" fill="#E8EAF6"/></g><g fill="#FFD180"><circle cx="128" cy="118" r="5"/><circle cx="146" cy="118" r="5" opacity=".75"/><circle cx="164" cy="118" r="5" opacity=".5"/></g><rect x="178" y="76" width="56" height="100" rx="10" fill="#0F1440" stroke="#E8EAF6" stroke-width="4"/><g transform="translate(187 104) scale(.5)"><path fill="#E8EAF6" d="M29,58a20,20 0 1,1 40,0a20,20 0 1,1 -40,0z"/><path fill="#1A237E" d="M46.64,57.05A6,6 0 0,1 35.36,57.05A1.4,1.4 0 0,1 37.99,56.09A3.2,3.2 0 0,0 44.01,56.09A1.4,1.4 0 0,1 46.64,57.05zM62.64,57.05A6,6 0 0,1 51.36,57.05A1.4,1.4 0 0,1 53.99,56.09A3.2,3.2 0 0,0 60.01,56.09A1.4,1.4 0 0,1 62.64,57.05zM53.9,67.11A6.4,6.4 0 0,1 44.1,67.11A1.2,1.2 0 0,1 45.94,65.57A4,4 0 0,0 52.06,65.57A1.2,1.2 0 0,1 53.9,67.11z"/><path fill="#E8EAF6" d="M55.55,36.72A6,6 0 1,0 49.64,44.99A5.2,5.2 0 0,1 55.55,36.72z"/></g></svg></div><div class="h2" style="text-align:center">Deine Kamera</div><div class="body" style="text-align:center">Die App braucht die Adresse der Kamera, um ihr zuzuhören. Meist findet sie die Kamera von selbst.</div><div class="st no"><svg class="ic " width="22" height="22" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg><span>Noch keine Kamera eingerichtet.</span></div><div class="why">Was passiert ohne?<svg class="ic " width="20" height="20" viewBox="0 0 24 24"><path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg></div></div><div class="actions" style="padding:12px 24px 12px;gap:8px"><div class="btn filled" style="height:56px;border-radius:28px;flex:none"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>Kamera einrichten</div><div class="btn text" style="height:48px;border-radius:28px;flex:none">Überspringen</div></div><div class="gest"></div></div></div><div class="note"><p><b>Animation:</b> Drei Punkte laufen von der Kamera zum Handy (Schleife, 1,2 s).</p><p><b>Was passiert ohne?</b> Ohne Kamera gibt es nichts zu überwachen und nichts zu testen. Du kannst sie später über das Kamera-Symbol oben auf der Startseite einrichten.</p><p><b>Danach:</b> „Kamera: Kinderzimmer“ mit Haken, unten „Weiter“; „Kamera ändern“ bleibt als umrandeter Knopf.</p></div><div class="lab"><div class="badge">4</div><div><b>Verbindung testen</b><span>Zählt immer mit. Hat das Einrichten der Kamera schon erfolgreich getestet, ist der Schritt gleich erledigt.</span></div></div><div class="phone"><div class="screen"><div class="status"><span>22:47</span><i><svg class="ic " width="16" height="16" viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg><em></em></i></div><div class="topbar"><div class="ib"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></div><div class="t nl" style="font-size:20px">Einrichtung</div><div style="padding-right:16px;font-size:14px;color:var(--onVar)">Schritt 4 von 7</div></div><div class="prog"><i style="width:57%"></i></div><div class="content" style="padding:20px 24px 0;gap:14px"><div class="illu"><svg width="190" height="190" viewBox="0 0 260 260"><circle cx="130" cy="130" r="124" fill="#1A237E"/><g transform="translate(34 74) scale(1.0)"><ellipse cx="45" cy="98" rx="38" ry="8" fill="#0F1440"/><rect x="18" y="78" width="54" height="20" rx="6" fill="#C5CAE9"/><circle cx="45" cy="45" r="40" fill="#E8EAF6"/><circle cx="45" cy="45" r="20" fill="#1A237E"/><circle cx="45" cy="45" r="9" fill="#3949AB"/><circle cx="51" cy="39" r="3" fill="#E8EAF6"/></g><g fill="none" stroke="#FFD180" stroke-width="7" stroke-linecap="round"><path d="M150 100a40 40 0 0 1 0 56"/><path d="M170 84a64 64 0 0 1 0 88" opacity=".7"/><path d="M190 68a88 88 0 0 1 0 120" opacity=".4"/></g></svg></div><div class="h2" style="text-align:center">Verbindung testen</div><div class="body" style="text-align:center">Der Test zeigt, ob die App die Kamera erreicht und ihren Ton empfängt.</div><div class="st no"><svg class="ic " width="22" height="22" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg><span>Kamera: Kinderzimmer</span></div><div class="why">Was passiert ohne?<svg class="ic " width="20" height="20" viewBox="0 0 24 24"><path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg></div></div><div class="actions" style="padding:12px 24px 12px;gap:8px"><div class="btn filled" style="height:56px;border-radius:28px;flex:none"><svg class="ic " width="24" height="24" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>Verbindung testen</div><div class="btn text" style="height:48px;border-radius:28px;flex:none">Überspringen</div></div><div class="gest"></div></div></div><div class="note"><p><b>Animation:</b> Während des Tests schwingen die Schallbögen; bei Erfolg zeichnet sich ein Haken.</p><p><b>Was passiert ohne?</b> Du merkst erst beim Start der Überwachung, ob Ton ankommt. Testen kannst du später auf der Kamera-Seite.</p><p><b>Danach:</b> Erfolg: „Bild und Ton kommen an“ mit den Spuren (Video H.264, Ton AAC), unten „Weiter“. Fehlschlag: Grund und Abhilfe wie in Teil 2 f, „Mit Zurück kannst du die Kamera ändern“. Ohne Kamera: „Es gibt nichts zu testen“ und „Kamera einrichten“.</p></div></div></body></html>
