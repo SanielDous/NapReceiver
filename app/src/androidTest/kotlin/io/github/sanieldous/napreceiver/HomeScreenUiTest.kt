@@ -31,6 +31,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -464,11 +466,14 @@ class HomeScreenUiTest {
         assertEquals("the name on one line", 1, titleLayout.lineCount)
         assertFalse("the name is not cut off", titleLayout.isLineEllipsized(0))
         assertTrue("the name fits its width", titleLayout.getLineRight(0) <= titleLayout.size.width + 1f)
-        val target = 48 * context.resources.displayMetrics.density
         for (tag in listOf("home_camera", "home_settings")) {
-            val bounds = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            // The symbol is drawn 40 dp large; the area that takes a tap is 48 dp.
+            val node = compose.onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .assertTouchWidthIsEqualTo(48.dp)
+                .assertTouchHeightIsEqualTo(48.dp)
+            val bounds = node.fetchSemanticsNode().boundsInRoot
             assertTrue("$tag stays on the phone: $bounds", bounds.left >= 0f && bounds.right <= phoneWidth + 1f)
-            assertTrue("$tag is 48 dp to tap: $bounds", bounds.width >= target - 1f && bounds.height >= target - 1f)
             assertTrue("$tag stands beside the name", bounds.left >= title.boundsInRoot.right - 1f)
         }
     }
