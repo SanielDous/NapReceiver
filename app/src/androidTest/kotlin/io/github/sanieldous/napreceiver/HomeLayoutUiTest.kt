@@ -399,9 +399,6 @@ class HomeLayoutUiTest {
             scrollBy(FAR)
             val buttons = listOf("home_mute", "home_stop")
             val before = buttons.map { unclipped(it) }
-            // Which of the two cases this window is: mute and stop at the bottom, or scrolling.
-            val pinned = before.all { it.bottom <= bounds(SCREEN_TAG).bottom + 1f } && scrolled().second == 0f
-            Log.i("HomeLayoutUiTest", "$height dp: mute and stop ${if (pinned) "stay" else "scroll"}")
             // The test alarm shows the same button as an alarm, and leaves the rest as it is.
             compose.runOnIdle { ui = base.copy(testAlarmSounding = true) }
             val acknowledge = unclipped("home_acknowledge")
