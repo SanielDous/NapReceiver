@@ -444,6 +444,7 @@ class MonitorService : MediaSessionService() {
             NOTIFICATION_BATTERY,
             Notification.Builder(this, CHANNEL_WARNING)
                 .setSmallIcon(R.drawable.ic_stat_monitor)
+                .setColor(getColor(R.color.notification_warning))
                 .setContentTitle(getString(R.string.notice_battery_title))
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))
@@ -2716,6 +2717,8 @@ class MonitorService : MediaSessionService() {
         )
         return Notification.Builder(this, CHANNEL_ALARM)
             .setSmallIcon(R.drawable.ic_stat_monitor)
+            // Issue #114: red belongs to the alarm alone.
+            .setColor(getColor(R.color.notification_alarm))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
@@ -2752,6 +2755,7 @@ class MonitorService : MediaSessionService() {
     private fun buildNoticeNotification(title: String, text: String): Notification =
         Notification.Builder(this, CHANNEL_NOTICES)
             .setSmallIcon(R.drawable.ic_stat_monitor)
+            .setColor(getColor(R.color.notification_accent))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
@@ -2776,6 +2780,7 @@ class MonitorService : MediaSessionService() {
         }
         builder
             .setSmallIcon(R.drawable.ic_stat_monitor)
+            .setColor(getColor(R.color.notification_accent))
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openApp())

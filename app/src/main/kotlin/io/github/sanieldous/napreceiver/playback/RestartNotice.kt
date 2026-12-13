@@ -68,6 +68,7 @@ object RestartNotice {
             NOTIFICATION_ID,
             Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_monitor)
+                .setColor(context.getColor(R.color.notification_warning))
                 .setContentTitle(context.getString(R.string.notice_restart_title))
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))

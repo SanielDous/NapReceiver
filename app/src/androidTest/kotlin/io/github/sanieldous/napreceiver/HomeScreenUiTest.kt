@@ -63,6 +63,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.ui.HomeScreen
 import io.github.sanieldous.napreceiver.ui.HomeStateTone
 import io.github.sanieldous.napreceiver.ui.MonitorUi
+import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.SetupScreen
 import io.github.sanieldous.napreceiver.ui.StartCheckDialog
 import io.github.sanieldous.napreceiver.ui.StateTone
@@ -137,8 +138,8 @@ class HomeScreenUiTest {
 
     /**
      * "Off" does not look like a running monitor: its card is the grey surface, its words muted.
-     * Issue #114: the card of a running monitor is a neutral surface, a warning the error
-     * container. An alarm stands on the error container as well, with a border in the full error
+     * Issue #114: the card of a running monitor is a neutral surface, a warning the amber warning
+     * container. An alarm stands on the red error container, with a border in the full error
      * colour; the full error colour itself is the button that acknowledges it.
      */
     @Test
@@ -146,17 +147,10 @@ class HomeScreenUiTest {
         var ui by mutableStateOf(MonitorUi())
         var colors = emptyMap<String, Color>()
         compose.setContent {
-            colors = mapOf(
-                "error" to MaterialTheme.colorScheme.error,
-                "warning" to MaterialTheme.colorScheme.errorContainer,
-                "onWarning" to MaterialTheme.colorScheme.onErrorContainer,
-                "normal" to MaterialTheme.colorScheme.onSurface,
-                "calm" to MaterialTheme.colorScheme.surfaceContainer,
-                "off" to MaterialTheme.colorScheme.onSurfaceVariant,
-                "surface" to MaterialTheme.colorScheme.surfaceVariant,
-                "background" to MaterialTheme.colorScheme.background,
-            )
-            home(ui)
+            NapTheme {
+                colors = themeColors()
+                home(ui)
+            }
         }
         compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.home_monitoring_off))
         tone(StateTone.OFF)
@@ -218,7 +212,7 @@ class HomeScreenUiTest {
         compose.runOnIdle { ui = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = context.getString(R.string.watchdog_interrupted, "x")) }
         tone(StateTone.WARNING)
         assertEquals(colors.getValue("onWarning"), stateColor())
-        assertTrue("an outage stands on the error container", near(colors.getValue("warning"), edgePixel()))
+        assertTrue("an outage stands on the warning container", near(colors.getValue("warning"), edgePixel()))
 
         // PR #108: not hearing the camera is said in the state, in the warning colour.
         val muted = context.getString(R.string.watchdog_connected_muted)
@@ -228,13 +222,14 @@ class HomeScreenUiTest {
         assertEquals(colors.getValue("onWarning"), stateColor())
 
         // An alarm that sounds after monitoring has ended (F41) is a warning, not a calm "off", and
-        // as every alarm its card has a border in the full error colour, unlike an outage.
+        // as every alarm its card is red, with a border in the full error colour, unlike an outage.
         compose.runOnIdle { ui = MonitorUi(alarmSounding = true) }
         tone(StateTone.WARNING)
-        assertEquals(colors.getValue("onWarning"), stateColor())
+        assertEquals(colors.getValue("onAlarm"), stateColor())
         // In the middle of the border, 3 dp wide, whatever the density of the emulator.
         val border = with(compose.density) { (ALARM_BORDER_DP / 2).dp.roundToPx() }
         assertTrue("an alarm has the border of the error colour", near(colors.getValue("error"), edgePixel(border)))
+        assertTrue("an alarm stands on the error container", near(colors.getValue("alarm"), edgePixel(insideBorder())))
         compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
         // F41: it is acknowledged first; a start would end it unacknowledged.
         compose.onNodeWithTag("home_start").assertIsNotEnabled()
@@ -497,6 +492,80 @@ class HomeScreenUiTest {
     }.getOrDefault(false)
 
     private fun textNode(text: Int) = compose.onNode(hasText(context.getString(text)))
+
+    /**
+     * Issue #114: red belongs to the alarm alone. The card of an outage is amber and that of an
+     * alarm red, and they differ at a glance; no other state of the card, a test alarm included,
+     * has a red surface, red words or a red border.
+     */
+    @Test
+    fun onlyTheAlarmIsRed() {
+        var ui by mutableStateOf(MonitorUi())
+        var colors = emptyMap<String, Color>()
+        compose.setContent {
+            NapTheme {
+                colors = themeColors()
+                home(ui)
+            }
+        }
+        val border = with(compose.density) { (ALARM_BORDER_DP / 2).dp.roundToPx() }
+        val interrupted = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = context.getString(R.string.watchdog_interrupted, "x"))
+        val notAlarms = mapOf(
+            "off" to MonitorUi(),
+            "connected" to connected,
+            "connecting" to MonitorUi(state = WatchdogState.CONNECTING, stateText = context.getString(R.string.watchdog_connecting)),
+            "interrupted" to interrupted,
+            "muted" to connected.copy(silent = true, stateText = context.getString(R.string.watchdog_connected_muted), hearingInState = true),
+            "volume zero" to connected.copy(
+                volumeZero = true,
+                stateText = context.getString(R.string.watchdog_connected_volume_zero),
+                hearingInState = true,
+            ),
+            "ended by itself" to MonitorUi(endedUnexpectedly = true),
+            "start failed" to MonitorUi(notice = "The camera rejects the user name or password.", noticeStartFailed = true),
+            "test alarm" to MonitorUi(testAlarmSounding = true),
+        )
+        notAlarms.forEach { (name, state) ->
+            compose.runOnIdle { ui = state }
+            compose.waitForIdle()
+            val card = edgePixel(insideBorder())
+            val edge = edgePixel(border)
+            listOf("error", "alarm").forEach { red ->
+                assertFalse("$name: the card is not $red", near(colors.getValue(red), card))
+                assertFalse("$name: no $red border", near(colors.getValue(red), edge))
+            }
+            assertNotEquals("$name: the words are not those of an alarm", colors.getValue("onAlarm"), stateColor())
+            assertNotEquals("$name: the words are not red", colors.getValue("error"), stateColor())
+        }
+
+        compose.runOnIdle { ui = interrupted }
+        compose.waitForIdle()
+        val outage = edgePixel(insideBorder())
+        assertTrue("an outage is amber", near(colors.getValue("warning"), outage))
+        compose.runOnIdle { ui = interrupted.copy(alarm = true, stateText = context.getString(R.string.watchdog_alarm, "x")) }
+        tone(StateTone.WARNING)
+        val alarm = edgePixel(insideBorder())
+        assertTrue("an alarm is red", near(colors.getValue("alarm"), alarm))
+        assertFalse("an outage and an alarm have different cards", near(outage, alarm))
+        assertNotEquals(colors.getValue("onWarning"), colors.getValue("onAlarm"))
+    }
+
+    @Composable
+    private fun themeColors() = mapOf(
+        "error" to MaterialTheme.colorScheme.error,
+        "alarm" to MaterialTheme.colorScheme.errorContainer,
+        "onAlarm" to MaterialTheme.colorScheme.onErrorContainer,
+        "warning" to NapTheme.extended.warningContainer,
+        "onWarning" to NapTheme.extended.onWarningContainer,
+        "normal" to MaterialTheme.colorScheme.onSurface,
+        "calm" to MaterialTheme.colorScheme.surfaceContainer,
+        "off" to MaterialTheme.colorScheme.onSurfaceVariant,
+        "surface" to MaterialTheme.colorScheme.surfaceVariant,
+        "background" to MaterialTheme.colorScheme.background,
+    )
+
+    /** Pixels from the edge of the card to a point clear of the border of an alarm. */
+    private fun insideBorder(): Int = with(compose.density) { (ALARM_BORDER_DP + 4).dp.roundToPx() }
 
     private fun tone(expected: StateTone) {
         compose.onNodeWithTag("home_state_tone").assert(SemanticsMatcher.expectValue(HomeStateTone, expected))

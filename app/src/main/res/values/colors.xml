@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Issue #114: the colours of the scheme "Nachtindigo und Bernstein" that Android uses
+         outside of Compose. They match core/theme/NapPalette. -->
+    <!-- The background of the app icon, the seed of the scheme. -->
     <color name="launcher_background">#FF1A237E</color>
+    <!-- The dark surface: the window before Compose draws, and the splash screen, so that a
+         start in the dark does not flash white. -->
+    <color name="window_background">#FF131318</color>
+    <!-- Accent of the notifications: primary for what informs, amber for a warning, red for the
+         alarm alone. The light tones; Android lightens them in a dark shade where needed. -->
+    <color name="notification_accent">#FF4C56AF</color>
+    <color name="notification_warning">#FF835400</color>
+    <color name="notification_alarm">#FFBA1A1A</color>
 </resources>

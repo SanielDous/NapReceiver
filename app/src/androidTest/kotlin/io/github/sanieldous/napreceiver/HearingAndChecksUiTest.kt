@@ -33,6 +33,7 @@ import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.ui.HomeScreen
 import io.github.sanieldous.napreceiver.ui.MonitorUi
+import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.SetupScreen
 import io.github.sanieldous.napreceiver.ui.StartCheckDialog
 import org.junit.Assert.assertEquals
@@ -57,17 +58,17 @@ class HearingAndChecksUiTest {
 
     /**
      * F27, F33: the media volume at zero is said in the warning colour, with the way out. Issue #114:
-     * the state stands on the error container, in its colour.
+     * the state stands on the amber warning container, in its colour, not in the red of an alarm.
      */
     @Test
     fun theHomeScreenSaysThatTheMediaVolumeIsAtZeroAndRaisesIt() {
         var raised = 0
         val zeroState = context.getString(R.string.watchdog_connected_volume_zero)
         var ui by mutableStateOf(connected.copy(volumeZero = true, stateText = zeroState, hearingInState = true))
-        var error = Color.Unspecified
+        var warning = Color.Unspecified
         var normal = Color.Unspecified
         compose.setContent {
-            error = MaterialTheme.colorScheme.onErrorContainer
+            warning = NapTheme.extended.onWarningContainer
             normal = MaterialTheme.colorScheme.onSurface
             HomeScreen(
                 controller = null,
@@ -90,7 +91,7 @@ class HearingAndChecksUiTest {
         compose.onNodeWithTag("home_volume_zero_hint").performScrollTo().assertTextEquals(hint)
         // Issue #93, decision of 12.12.: the state names it, in the warning colour.
         compose.onNodeWithTag("home_state").assertTextEquals(zeroState)
-        assertEquals(error, stateColor())
+        assertEquals(warning, stateColor())
         compose.onNodeWithTag("home_raise_volume").performScrollTo().assertTextEquals(context.getString(R.string.action_raise_volume))
         compose.onNodeWithTag("home_raise_volume").performClick()
         compose.runOnIdle { assertEquals(1, raised) }

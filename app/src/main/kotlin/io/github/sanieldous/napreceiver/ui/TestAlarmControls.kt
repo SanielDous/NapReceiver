@@ -62,7 +62,10 @@ internal fun TestAlarmControls(
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     onAcknowledge()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 64.dp)

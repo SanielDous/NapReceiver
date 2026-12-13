@@ -623,23 +623,26 @@ internal fun stateSymbol(ui: MonitorUi): StateSymbol = when {
 
 /**
  * Issue #114, home screen A: the state on a card whose colour carries its tone. Calm is a neutral
- * surface, "off" the grey surface it always had (issue #93), a warning and an alarm the error
- * container. An alarm has a thick border and a bell in the full error colour as well; the full
- * error colour itself belongs to the button that acknowledges it, the one thing to tap. Only
- * Material roles, so that another colour scheme changes the theme and nothing here. The level of
- * the sound stands on the card while sound arrives (F30). In a [compact] window there is less room
- * around it.
+ * surface, "off" the grey surface it always had (issue #93), a warning the amber warning container
+ * and an alarm the red error container: red belongs to the alarm alone. An alarm has a thick
+ * border and a bell in the full error colour as well, which also tell it from a warning without
+ * the colours; the full error colour itself belongs to the button that acknowledges it, the one
+ * thing to tap. Only roles of the theme, so that another colour scheme changes the theme and
+ * nothing here. The level of the sound stands on the card while sound arrives (F30). In a
+ * [compact] window there is less room around it.
  */
 @Composable
 private fun StateCard(ui: MonitorUi, name: String, compact: Boolean) {
     val tone = stateTone(ui)
     val symbol = stateSymbol(ui)
     val colors = MaterialTheme.colorScheme
+    val extended = NapTheme.extended
     val alarm = ui.alarm || ui.alarmSounding
-    val (container, content) = when (tone) {
-        StateTone.WARNING -> colors.errorContainer to colors.onErrorContainer
-        StateTone.OFF -> colors.surfaceVariant to colors.onSurfaceVariant
-        StateTone.CALM -> colors.surfaceContainer to colors.onSurface
+    val (container, content) = when {
+        alarm -> colors.errorContainer to colors.onErrorContainer
+        tone == StateTone.WARNING -> extended.warningContainer to extended.onWarningContainer
+        tone == StateTone.OFF -> colors.surfaceVariant to colors.onSurfaceVariant
+        else -> colors.surfaceContainer to colors.onSurface
     }
     val spacing = if (compact) COMPACT_SPACING_DP.dp else 12.dp
     Card(
@@ -765,7 +768,7 @@ private fun StateTexts(name: String, tone: StateTone, state: String, detail: Str
 /**
  * The round symbol of the state. Its shape says the kind of state also to someone who cannot tell
  * the colours apart. TalkBack does not read it: the state beside it says the same in words. An
- * alarm has its bell in the full error colour, an outage its broken link on the error container.
+ * alarm has its bell in the full error colour, an outage its broken link on the warning container.
  */
 @Composable
 private fun StateBadge(symbol: StateSymbol, tone: StateTone, content: Color, container: Color, alarm: Boolean, size: Int) {
@@ -835,7 +838,7 @@ private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Uni
         // with it: the same way out as in the checks before a start (F27).
         Text(
             (stringResource(R.string.home_volume_zero_hint) + " " + ui.noiseHint).trim(),
-            color = MaterialTheme.colorScheme.error,
+            color = NapTheme.extended.warning,
             modifier = Modifier.testTag("home_volume_zero_hint"),
         )
         OutlinedButton(
@@ -848,11 +851,11 @@ private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Uni
         }
     } else if (ui.running && ui.callHint.isNotEmpty()) {
         // F33: silence because of a call is said as such; it ends by itself.
-        Text(ui.callHint, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("home_call_hint"))
+        Text(ui.callHint, color = NapTheme.extended.warning, modifier = Modifier.testTag("home_call_hint"))
     } else if (ui.running && muted) {
         Text(
             (stringResource(R.string.home_muted_hint) + " " + ui.noiseHint).trim(),
-            color = MaterialTheme.colorScheme.error,
+            color = NapTheme.extended.warning,
             modifier = Modifier.testTag("home_muted_hint"),
         )
     }
@@ -1023,10 +1026,11 @@ private fun Chips(ui: MonitorUi, lowBatteryPercent: Int?) {
 @Composable
 private fun InfoChip(@DrawableRes icon: Int, text: String, warning: Boolean, tag: String) {
     val colors = MaterialTheme.colorScheme
+    val extended = NapTheme.extended
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (warning) colors.errorContainer else Color.Transparent,
-        contentColor = if (warning) colors.onErrorContainer else colors.onSurfaceVariant,
+        color = if (warning) extended.warningContainer else Color.Transparent,
+        contentColor = if (warning) extended.onWarningContainer else colors.onSurfaceVariant,
         border = if (warning) null else BorderStroke(1.dp, colors.outline),
         modifier = Modifier
             .semantics(mergeDescendants = true) { homeChipWarning = warning }
@@ -1061,7 +1065,7 @@ private fun Notices(
     if (ui.batteryWarning.isNotEmpty()) {
         Text(
             text = ui.batteryWarning,
-            color = MaterialTheme.colorScheme.error,
+            color = NapTheme.extended.warning,
             modifier = Modifier.testTag("home_battery_warning"),
         )
     }
@@ -1071,7 +1075,7 @@ private fun Notices(
         LaunchedEffect(Unit) { onEndedHintShown() }
         Text(
             text = stringResource(R.string.home_ended_hint),
-            color = MaterialTheme.colorScheme.error,
+            color = NapTheme.extended.warning,
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.testTag("home_ended_hint"),
         )
@@ -1084,7 +1088,7 @@ private fun Notices(
         Text(
             text = ui.notice,
             // F22a: a failed start is a warning; "connection back" and the like inform.
-            color = if (ui.noticeStartFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            color = if (ui.noticeStartFailed) NapTheme.extended.warning else MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.testTag("home_notice"),
         )
@@ -1094,7 +1098,7 @@ private fun Notices(
     }
 
     if (credentialsLost) {
-        Text(stringResource(R.string.camera_credentials_lost), color = MaterialTheme.colorScheme.error)
+        Text(stringResource(R.string.camera_credentials_lost), color = NapTheme.extended.warning)
     }
 }
 

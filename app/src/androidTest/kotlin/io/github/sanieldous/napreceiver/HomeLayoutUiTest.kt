@@ -9,8 +9,6 @@ import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -68,6 +66,7 @@ import io.github.sanieldous.napreceiver.ui.HomeScreen
 import io.github.sanieldous.napreceiver.ui.HomeStateTone
 import io.github.sanieldous.napreceiver.ui.LocalHomeInsets
 import io.github.sanieldous.napreceiver.ui.MonitorUi
+import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.StateTone
 import org.junit.Assert.assertEquals
@@ -648,7 +647,7 @@ class HomeLayoutUiTest {
                             .size(now.widthDp.dp, now.heightDp.dp)
                             .testTag(SCREEN_TAG),
                     ) {
-                        if (now.light) MaterialTheme(colorScheme = lightColorScheme()) { home(ui()) } else NapTheme { home(ui()) }
+                        if (now.light) NapColors(dark = false) { home(ui()) } else NapTheme { home(ui()) }
                     }
                 }
             }
