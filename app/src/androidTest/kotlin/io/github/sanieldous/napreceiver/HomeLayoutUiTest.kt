@@ -238,6 +238,7 @@ class HomeLayoutUiTest {
         screen(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = german to germanResources) {
             alarm.copy(stateText = germanResources.getString(R.string.watchdog_alarm, germanResources.getString(R.string.cause_no_data)))
         }
+        save("portrait-large-font-alarm")
         assertAcknowledgeAboveTheButtons()
         compose.onNodeWithTag("home_state").assertIsDisplayed()
         val screen = bounds(SCREEN_TAG)
@@ -248,7 +249,10 @@ class HomeLayoutUiTest {
         texts.forEach { node ->
             val text = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("")
             val layout = layout(node)
-            assertTrue("\"$text\" fits its place", !layout.hasVisualOverflow)
+            assertTrue(
+                "\"$text\" fits its place: ${layout.size} for ${layout.multiParagraph.width} x ${layout.multiParagraph.height}",
+                !layout.hasVisualOverflow,
+            )
             for (line in 0 until layout.lineCount) {
                 assertTrue("\"$text\" is not cut off", !layout.isLineEllipsized(line))
             }
@@ -262,7 +266,6 @@ class HomeLayoutUiTest {
             val button = bounds(tag)
             assertTrue("$tag stays on the phone: $button", button.left >= screen.left - 1f && button.right <= screen.right + 1f)
         }
-        save("portrait-large-font-alarm")
     }
 
     private fun assertBreaksBetweenWords(words: String, node: SemanticsNode) {
