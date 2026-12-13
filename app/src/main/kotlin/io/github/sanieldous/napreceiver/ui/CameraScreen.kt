@@ -19,11 +19,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,14 +43,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -67,6 +72,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.Camera
@@ -255,6 +261,7 @@ fun CameraScreen(
                 onSave = onSave,
                 onCheckPassed = onCheckPassed,
                 onDelete = { confirmDelete = true },
+                discardAsked = confirmDiscard,
                 modifier = content,
             )
         }
@@ -369,9 +376,20 @@ internal class CameraForm(val stored: Camera?, val id: String, savedName: Mutabl
 
     // What the screen showed when it opened, in the form that saving compares: whatever differs
     // from it would be lost by leaving.
-    private val opened = edited()
+    private var opened = edited()
 
     fun changed(): Boolean = edited() != opened
+
+    /**
+     * Issue #114: what the app fills in by itself (a camera picked, the streams it names, an address
+     * to start from by hand) is no change of the user's: as long as nothing was typed, leaving does
+     * not ask. On top of something typed it changes nothing about that.
+     */
+    fun fillByApp(fill: () -> Unit) {
+        val untouched = !changed()
+        fill()
+        if (untouched) opened = edited()
+    }
 }
 
 @Composable
@@ -405,20 +423,22 @@ private fun SectionsHeader(page: CameraPage) {
         // With a large font on a narrow phone three names do not fit side by side: then only the
         // name of the part one is in stands below the bars.
         val fontScale = LocalDensity.current.fontScale
+        // In a low window (landscape) the header takes one line: the bars, and the name of the part.
+        if (LocalConfiguration.current.screenHeightDp < LOW_WINDOW_DP) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                    names.indices.forEach { index -> SectionBar(index <= page.ordinal, Modifier.weight(1f)) }
+                }
+                SectionLabel(names[page.ordinal], current = true)
+            }
+            return@BoxWithConstraints
+        }
         val compact = maxWidth / names.size < (SECTION_LABEL_DP * fontScale).dp
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 names.forEachIndexed { index, label ->
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Spacer(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(
-                                    if (index <= page.ordinal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                ),
-                        )
+                        SectionBar(index <= page.ordinal, Modifier.fillMaxWidth())
                         if (!compact) SectionLabel(label, current = index == page.ordinal)
                     }
                 }
@@ -426,6 +446,16 @@ private fun SectionsHeader(page: CameraPage) {
             if (compact) SectionLabel(names[page.ordinal], current = true)
         }
     }
+}
+
+@Composable
+private fun SectionBar(reached: Boolean, modifier: Modifier) {
+    Spacer(
+        modifier
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(if (reached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant),
+    )
 }
 
 @Composable
@@ -442,6 +472,9 @@ private fun SectionLabel(label: String, current: Boolean) {
 
 /** Width a name of a part needs at the usual font size, in dp. */
 private const val SECTION_LABEL_DP = 72
+
+/** Below this height of the window the header of the assistant takes one line. */
+private const val LOW_WINDOW_DP = 480
 
 /**
  * Brings the first field in error into view and gives it the focus (the fix of #110): otherwise
@@ -622,6 +655,8 @@ internal fun PasswordField(
     hint: Int? = null,
     error: Int? = null,
     imeAction: ImeAction = ImeAction.Done,
+    enabled: Boolean = true,
+    onDone: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Field(
@@ -634,6 +669,8 @@ internal fun PasswordField(
         hint = hint,
         error = error,
         imeAction = imeAction,
+        enabled = enabled,
+        onDone = onDone,
         trailing = {
             IconButton(
                 onClick = { form.passwordShown = !form.passwordShown },
@@ -664,12 +701,15 @@ internal fun Field(
     error: Int? = null,
     imeAction: ImeAction = ImeAction.Next,
     trailing: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+    onDone: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val support = error ?: hint
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
+        enabled = enabled,
         label = { Text(stringResource(label)) },
         placeholder = placeholder?.let { text -> { Text(text) } },
         trailingIcon = trailing,
@@ -686,6 +726,8 @@ internal fun Field(
             keyboardType = keyboard,
             imeAction = imeAction,
         ),
+        // Issue #114: "Done" on the last field does what the button of the page does.
+        keyboardActions = if (onDone != null) KeyboardActions(onDone = { onDone() }) else KeyboardActions.Default,
         modifier = modifier
             .fillMaxWidth()
             .testTag(tag),
@@ -693,10 +735,12 @@ internal fun Field(
 }
 
 /**
- * Issue #114: the column of a page. It scrolls, and when its content is shorter than the window,
- * [bottom] (the buttons of the page) stands at the bottom, where the thumb is. When the content is
- * longer, the buttons follow it, so that they stay reachable with a large font, in landscape and
- * above the keyboard.
+ * Issue #114: the column of a page. It scrolls; [pinned] (the main action of the page, with what
+ * belongs right next to it) stands at the bottom, above the keyboard and the navigation bar, as in
+ * the setup. A line above it shows while there is more of the page below. [bottom] (the other
+ * buttons) ends the page and, when the content is shorter than the window, stands at its bottom,
+ * where the thumb is. In a very low window (landscape with the keyboard, a large font on a small
+ * phone) nothing is pinned: everything scrolls together, so that the content keeps some room.
  */
 @Composable
 internal fun PageColumn(
@@ -704,17 +748,14 @@ internal fun PageColumn(
     focus: FieldFocus?,
     tag: String,
     modifier: Modifier = Modifier,
+    pinned: (@Composable () -> Unit)? = null,
     bottom: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
     BoxWithConstraints(modifier = modifier.testTag(tag)) {
-        val viewportHeight = maxHeight
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(focus?.run { Modifier.viewport() } ?: Modifier)
-                .verticalScroll(scroll),
-        ) {
+        val fontScale = LocalDensity.current.fontScale
+        val pin = pinned != null && maxHeight >= (PIN_MIN_HEIGHT_DP + PIN_PER_FONT_DP * fontScale).dp
+        val page: @Composable (Dp) -> Unit = { viewportHeight ->
             Column(
                 modifier = Modifier
                     .heightIn(min = viewportHeight)
@@ -728,8 +769,48 @@ internal fun PageColumn(
                         .fillMaxWidth()
                         .padding(top = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) { bottom() }
+                ) {
+                    if (!pin) pinned?.invoke()
+                    bottom()
+                }
+            }
+        }
+        if (!pin) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(focus?.run { Modifier.viewport() } ?: Modifier)
+                    .verticalScroll(scroll),
+            ) { page(maxHeight) }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    val viewportHeight = maxHeight
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(focus?.run { Modifier.viewport() } ?: Modifier)
+                            .verticalScroll(scroll),
+                    ) { page(viewportHeight) }
+                }
+                // Always there, so that the room of the page does not change when it shows.
+                HorizontalDivider(color = if (scroll.canScrollForward) MaterialTheme.colorScheme.outlineVariant else Color.Transparent)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("camera_pinned"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) { pinned?.invoke() }
             }
         }
     }
 }
+
+/** How high the room of a page must be for its main action to be pinned: a part fixed, a part growing with the font. */
+private const val PIN_MIN_HEIGHT_DP = 160
+private const val PIN_PER_FONT_DP = 60

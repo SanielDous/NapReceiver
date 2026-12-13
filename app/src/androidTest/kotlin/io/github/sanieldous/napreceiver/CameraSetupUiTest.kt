@@ -12,13 +12,13 @@ import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -34,9 +34,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
+import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
-import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.device.DeviceChecks
@@ -122,7 +122,7 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_check_level").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("camera_check_noise").performScrollTo().assertIsDisplayed()
         assertEquals("the live picture plays", 1, LivePreview.open.get())
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
 
         // Back on the home screen, with the name of the camera and the start button.
         waitForTag("home_start")
@@ -187,7 +187,7 @@ class CameraSetupUiTest {
         // As a user taps on: with the keyboard open for the field just typed into, which Android
         // keeps in view.
         val keyboard = waitForKeyboard()
-        compose.onNodeWithTag("camera_signin_next").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
 
         // The screen goes back to the first field in error by itself and gives it the focus, and
         // the button says why.
@@ -254,8 +254,8 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:8554/empty")
         compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
         waitForText(context.getString(R.string.camera_test_not_found_setup))
-        // Whoever cannot wait saves without the check (as before #114); here it is not needed.
-        compose.onNodeWithTag("camera_save_unchecked").performScrollTo().assertIsEnabled()
+        // The camera says the path does not exist: saving it unchecked is not offered, it would not work.
+        assertTrue(compose.onAllNodesWithTag("camera_save_unchecked").fetchSemanticsNodes().isEmpty())
 
         // An address where nothing listens is "no answer", not an unreadable stream.
         compose.onNodeWithTag("camera_back").performClick()
@@ -263,6 +263,8 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:1/cam")
         compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
         waitForText(context.getString(R.string.camera_test_no_answer))
+        // Whoever cannot wait (the camera is off) saves without the check, as before #114.
+        compose.onNodeWithTag("camera_save_unchecked").performScrollTo().assertIsEnabled()
         assertTrue(CameraStore(context).isEmpty())
     }
 
@@ -291,7 +293,7 @@ class CameraSetupUiTest {
         waitForText(context.getString(R.string.camera_audio_only_passed))
         compose.onNodeWithTag("camera_audio_only").assertIsOn()
 
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
         waitForTag("home_start")
         assertTrue(checkNotNull(CameraStore(context).selected()).settings.audioOnlyInBackground)
 
@@ -402,7 +404,7 @@ class CameraSetupUiTest {
         // F39: it ends by itself.
         compose.waitUntil(15_000) { compose.hasCameraTag("camera_find_again") }
         compose.onNodeWithTag("camera_search_result_10.0.2.2").performScrollTo().performClick()
-        compose.onNodeWithTag("camera_find_next").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
 
         waitForTag("camera_signin_found")
         compose.onNodeWithTag("camera_signin_found").assert(hasMergedText(context.getString(R.string.camera_found_here, "10.0.2.2")))
@@ -412,7 +414,7 @@ class CameraSetupUiTest {
         compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
 
         compose.waitUntil(CHECK_WAIT_MS) { compose.hasCameraTag("camera_check_no_streams") }
-        compose.onNodeWithTag("camera_check_by_hand").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_check_by_hand").inReach().performClick()
         waitForTag("camera_host")
         compose.onNodeWithTag("camera_host").assertTextContains("10.0.2.2")
         compose.onNodeWithTag("camera_port").assertTextContains("8554")
@@ -420,7 +422,7 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_path").performScrollTo().performTextReplacement("/cam")
         compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
         compose.waitUntil(CHECK_WAIT_MS) { compose.hasCameraTag("camera_check_passed") }
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
         waitForTag("home_start")
         assertEquals("rtsp://10.0.2.2:8554/cam", checkNotNull(CameraStore(context).selected()).settings.mainUrl)
     }

@@ -8,6 +8,7 @@ import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.CredentialCipher
+import io.github.sanieldous.napreceiver.data.LastCheck
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,6 +54,32 @@ class CameraStoreTest {
 
     /** A new object each time: nothing may depend on what an earlier object remembered. */
     private fun store() = CameraStore(context, PREFERENCES, cipher)
+
+    /**
+     * Issue #114, review of #124 (finding 7): "last checked" never claims a check that the current
+     * streams and sign-in did not pass. A new name keeps it; a sign-in or address saved without a
+     * check takes it away.
+     */
+    @Test
+    fun theLastCheckGoesWhenStreamsOrSignInAreSavedWithoutACheck() {
+        val check = LastCheck(1_000L, camera.settings.mainUrl, picture = true)
+        store().save(camera, check)
+        assertEquals(check, store().lastCheck(camera.id))
+
+        store().save(camera.copy(settings = camera.settings.copy(name = "Kinderzimmer")), null)
+        assertEquals("a new name keeps it", check, store().lastCheck(camera.id))
+
+        store().save(camera.copy(credentials = Credentials("viewer-name", "another password")), null)
+        assertNull("a new sign-in without a check takes it away", store().lastCheck(camera.id))
+
+        store().save(camera, check)
+        store().save(camera.copy(settings = camera.settings.copy(mainUrl = "rtsp://192.0.2.11:554/stream1")), null)
+        assertNull("a new address without a check takes it away", store().lastCheck(camera.id))
+
+        // A check made at another address does not count for this one.
+        store().save(camera, LastCheck(2_000L, "rtsp://192.0.2.11:554/stream1", picture = true))
+        assertNull(store().lastCheck(camera.id))
+    }
 
     @Test
     fun aSavedCameraComesBackUnchanged() {

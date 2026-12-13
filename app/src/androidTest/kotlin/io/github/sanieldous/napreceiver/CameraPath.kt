@@ -1,5 +1,7 @@
 package io.github.sanieldous.napreceiver
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,7 +17,7 @@ import androidx.compose.ui.test.performTextReplacement
  */
 internal fun ComposeTestRule.enterCameraByHand(whole: Boolean = true) {
     waitUntil(CAMERA_WAIT_MS) { hasCameraTag("camera_by_hand") }
-    onNodeWithTag("camera_by_hand").performScrollTo().performClick()
+    onNodeWithTag("camera_by_hand").inReach().performClick()
     waitUntil(CAMERA_WAIT_MS) { hasCameraTag("camera_name") }
     if (whole && !hasCameraTag("camera_main_url")) {
         onNodeWithTag("camera_paste_url").performScrollTo().performClick()
@@ -61,10 +63,23 @@ internal fun ComposeTestRule.saveCheckedCamera(unchecked: Boolean = false) {
         hasCameraTag("camera_save") || (unchecked && hasCameraTag("camera_check_failed"))
     }
     if (hasCameraTag("camera_save")) {
-        onNodeWithTag("camera_save").performScrollTo().performClick()
+        onNodeWithTag("camera_save").inReach().performClick()
     } else {
         onNodeWithTag("camera_save_unchecked").performScrollTo().performClick()
     }
+}
+
+/**
+ * Issue #114: brings the node into reach. A button pinned at the bottom of a page is in reach
+ * already and has nothing to scroll; one in a scrolling page (a low window) is scrolled to.
+ */
+internal fun SemanticsNodeInteraction.inReach(): SemanticsNodeInteraction {
+    var parent = fetchSemanticsNode().parent
+    while (parent != null) {
+        if (SemanticsActions.ScrollBy in parent.config) return performScrollTo()
+        parent = parent.parent
+    }
+    return this
 }
 
 internal fun ComposeTestRule.hasCameraTag(tag: String): Boolean =

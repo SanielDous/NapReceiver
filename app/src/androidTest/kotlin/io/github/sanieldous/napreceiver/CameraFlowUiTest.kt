@@ -2,6 +2,8 @@ package io.github.sanieldous.napreceiver
 
 import android.content.Context
 import android.os.ParcelFileDescriptor
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,9 +22,17 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
@@ -38,9 +48,13 @@ import io.github.sanieldous.napreceiver.discovery.FoundStream
 import io.github.sanieldous.napreceiver.discovery.SearchProblem
 import io.github.sanieldous.napreceiver.discovery.SearchState
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
+import io.github.sanieldous.napreceiver.playback.LevelMeter
 import io.github.sanieldous.napreceiver.playback.LiveCheck
+import io.github.sanieldous.napreceiver.playback.LivePreview
 import io.github.sanieldous.napreceiver.ui.CameraScreen
 import io.github.sanieldous.napreceiver.ui.FilledButton
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.transformWhile
@@ -67,40 +81,57 @@ class CameraFlowUiTest {
 
     private val search = MutableStateFlow(SearchState())
     private var checked = mutableListOf<String>()
-    private var check: (String) -> LiveCheck = { LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) }
+    private var check: suspend (String) -> LiveCheck = { LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) }
     private var streams: StreamsResult = StreamsResult.NoAnswer
     private var saved: Camera? = null
     private var passed: LastCheck? = null
     private var allowed = 0
     private var sounding by mutableStateOf(false)
+    private var monitoring by mutableStateOf(false)
+    private var left = 0
+    private val asked = mutableListOf<String>()
+
+    // The lifecycle the screen sees, so that a test can send the app to the background.
+    private val owner = object : LifecycleOwner {
+        val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+        override val lifecycle: Lifecycle get() = registry
+    }
 
     private fun screen(camera: Camera? = null) {
         compose.setContent {
-            CameraScreen(
-                camera = camera,
-                newId = { "new" },
-                credentialsLost = false,
-                monitoring = false,
-                busy = false,
-                saveFailed = false,
-                onTest = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
-                onTestAudioOnly = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
-                onAllowLocalNetwork = { allowed++ },
-                // Ends with the first state that says so, like the real search.
-                onSearch = { search.takeWhileIncluding { !it.finished } },
-                onFindStreams = { _, _, _, _, _ -> streams },
-                onSave = { saved = it },
-                onDelete = { },
-                onBack = { },
-                alarmSounding = sounding,
-                onAcknowledge = { sounding = false },
-                onCheck = { url ->
-                    checked += url
-                    check(url)
-                },
-                onCheckPassed = { passed = it },
-            )
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) { CameraUnderTest(camera) }
         }
+    }
+
+    @Composable
+    private fun CameraUnderTest(camera: Camera?) {
+        CameraScreen(
+            camera = camera,
+            newId = { "new" },
+            credentialsLost = false,
+            monitoring = monitoring,
+            busy = false,
+            saveFailed = false,
+            onTest = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
+            onTestAudioOnly = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
+            onAllowLocalNetwork = { allowed++ },
+            // Ends with the first state that says so, like the real search.
+            onSearch = { search.takeWhileIncluding { !it.finished } },
+            onFindStreams = { host, _, _, _, _ ->
+                asked += host
+                streams
+            },
+            onSave = { saved = it },
+            onDelete = { },
+            onBack = { left++ },
+            alarmSounding = sounding,
+            onAcknowledge = { sounding = false },
+            onCheck = { url ->
+                checked += url
+                check(url)
+            },
+            onCheckPassed = { passed = it },
+        )
     }
 
     /** Owner, 13.12.2026: "Enter by hand" during the search, with results, and without. */
@@ -108,14 +139,14 @@ class CameraFlowUiTest {
     fun enteringByHandIsAlwaysOffered() {
         screen()
         compose.onNodeWithTag("camera_find_radar").assertExists()
-        compose.onNodeWithTag("camera_by_hand").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("camera_by_hand").inReach().assertIsDisplayed()
         // a: what is found shows while the search goes on.
         search.value = SearchState(cameras = listOf(TAPO))
         compose.onNodeWithTag("camera_search_result_192.0.2.10").assertExists()
-        compose.onNodeWithTag("camera_by_hand").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("camera_by_hand").inReach().assertIsDisplayed()
         search.value = SearchState(cameras = listOf(TAPO), finished = true)
         compose.onNodeWithTag("camera_find_title").assertTextEquals(context.resources.getQuantityString(R.plurals.camera_find_found, 1, 1))
-        compose.onNodeWithTag("camera_by_hand").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("camera_by_hand").inReach().assertIsDisplayed()
     }
 
     /** c: several cameras; a device without a port for streams is greyed at the end and cannot be picked. */
@@ -133,6 +164,94 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_signin_found").assertExists()
     }
 
+    /**
+     * c, review of #124, finding 5: while the search runs nothing is picked for the user, also when
+     * one camera has come so far; a second may still come. "Continue" needs a choice.
+     */
+    @Test
+    fun nothingIsPickedWhileTheSearchRuns() {
+        screen()
+        search.value = SearchState(cameras = listOf(TAPO))
+        compose.onNodeWithTag("camera_find_next").assertIsNotEnabled()
+        search.value = SearchState(cameras = listOf(TAPO, REOLINK))
+        search.value = SearchState(cameras = listOf(TAPO, REOLINK), finished = true)
+        compose.onNodeWithTag("camera_find_next").assertIsNotEnabled()
+        // A single camera is picked only once the search has ended.
+        search.value = SearchState(cameras = listOf(TAPO), finished = true)
+        compose.onNodeWithTag("camera_find_again").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_find_next").assertIsEnabled()
+    }
+
+    /** Review of #124, finding 5: "by hand" starts only from a camera the user chose, and what the app filled in is no change. */
+    @Test
+    fun byHandStartsOnlyFromACameraTheUserChose() {
+        search.value = SearchState(cameras = listOf(TAPO), finished = true)
+        screen()
+        // Picked by the app alone: by hand starts empty.
+        compose.onNodeWithTag("camera_by_hand").inReach().performClick()
+        compose.onNodeWithTag("camera_host").assert(hasEditableText(""))
+        compose.onNodeWithTag("camera_back").performClick()
+        compose.onNodeWithTag("camera_back").performClick()
+        compose.runOnIdle { assertEquals("left without a question", 1, left) }
+    }
+
+    /** Review of #124, finding 5: tapped by the user, the camera is the start, and leaving untouched asks nothing. */
+    @Test
+    fun byHandStartsFromTheCameraTapped() {
+        search.value = SearchState(cameras = listOf(TAPO, REOLINK), finished = true)
+        screen()
+        compose.onNodeWithTag("camera_search_result_192.0.2.11").performClick()
+        compose.onNodeWithTag("camera_by_hand").inReach().performClick()
+        compose.onNodeWithTag("camera_host").assert(hasEditableText("192.0.2.11"))
+        compose.onNodeWithTag("camera_back").performClick()
+        compose.onNodeWithTag("camera_back").performClick()
+        assertFalse("nothing typed, nothing asked", has("camera_discard"))
+        compose.runOnIdle { assertEquals(1, left) }
+    }
+
+    /**
+     * Review of #124, finding 6: an address typed letter by letter does not move a sign-in out of it
+     * before it is whole; when the field is left it moves, and an empty part empties nothing.
+     */
+    @Test
+    fun anAddressTypedLetterByLetterKeepsTheSignIn() {
+        search.value = SearchState(finished = true)
+        screen()
+        compose.enterCameraByHand()
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(PASSWORD)
+        val typed = "rtsp://bob@192.0.2.10:554/stream1"
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performClick()
+        for (char in typed) compose.onNodeWithTag("camera_main_url").performTextInput(char.toString())
+        compose.onNodeWithTag("camera_main_url").assert(hasEditableText(typed))
+        compose.onNodeWithTag("camera_user").assert(hasEditableText("tester"))
+        // Left: the user name moves, the password typed before stays.
+        compose.onNodeWithTag("camera_user").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_main_url").assert(hasEditableText("rtsp://192.0.2.10:554/stream1"))
+        compose.onNodeWithTag("camera_user").assert(hasEditableText("bob"))
+        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_check_passed") }
+        compose.runOnIdle { assertEquals(listOf("rtsp://bob:secret@192.0.2.10:554/stream1"), checked) }
+    }
+
+    /** Review of #124, finding 6: a pasted address with an @ in its password keeps the password whole. */
+    @Test
+    fun aPastedPasswordWithAnAtStaysWhole() {
+        search.value = SearchState(finished = true)
+        screen()
+        compose.enterCameraByHand()
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://tester:p@ss@192.0.2.10:554/stream1")
+        compose.onNodeWithTag("camera_main_url").assert(hasEditableText("rtsp://192.0.2.10:554/stream1"))
+        compose.onNodeWithTag("camera_credentials_moved").assertExists()
+        // "Done" on the keyboard of the password goes on, like the button.
+        compose.onNodeWithTag("camera_password").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_password").performImeAction()
+        compose.waitUntil(5_000) { has("camera_check_passed") }
+        compose.runOnIdle { assertEquals(listOf("rtsp://tester:p%40ss@192.0.2.10:554/stream1"), checked) }
+    }
+
     /** d: nothing found says what to check; N5a: a missing permission is offered. */
     @Test
     fun withNothingFoundThePageSaysWhatToCheck() {
@@ -140,13 +259,13 @@ class CameraFlowUiTest {
         screen()
         compose.onNodeWithTag("camera_find_none").assertIsDisplayed()
         compose.onNodeWithTag("camera_find_again").assert(SemanticsMatcher.expectValue(FilledButton, true))
-        compose.onNodeWithTag("camera_by_hand").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("camera_by_hand").inReach().assertIsDisplayed()
 
         search.value = SearchState(finished = true, problem = SearchProblem.PERMISSION_MISSING)
-        compose.onNodeWithTag("camera_find_again").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_find_again").inReach().performClick()
         compose.onNodeWithTag("camera_find_allow").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, allowed) }
-        compose.onNodeWithTag("camera_by_hand").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("camera_by_hand").inReach().assertIsDisplayed()
     }
 
     /** b1, b2, b3: a found camera is signed in to, asked for its streams, checked and saved. */
@@ -161,12 +280,12 @@ class CameraFlowUiTest {
         )
         screen()
         // One camera found is picked already.
-        compose.onNodeWithTag("camera_find_next").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
         compose.onNodeWithTag("camera_name").assert(hasEditableText("Tapo C110"))
         compose.onNodeWithTag("camera_account_hint").assertExists()
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
-        compose.onNodeWithTag("camera_signin_next").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
 
         compose.waitUntil(5_000) { has("camera_check_passed") }
         for (row in listOf("reachable", "signed_in", "streams", "picture", "sound")) compose.onNodeWithTag("camera_check_row_$row").assertExists()
@@ -177,7 +296,7 @@ class CameraFlowUiTest {
         compose.runOnIdle {
             assertEquals(listOf("rtsp://tester:secret@192.0.2.10:554/stream2", "rtsp://tester:secret@192.0.2.10:554/stream1"), checked)
         }
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
         compose.runOnIdle {
             val camera = checkNotNull(saved)
             assertEquals("rtsp://192.0.2.10:554/stream1", camera.settings.mainUrl)
@@ -211,7 +330,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_user").assert(hasEditableText("tester"))
         compose.onNodeWithTag("camera_credentials_moved").assertExists()
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_signin_next").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
         compose.waitUntil(5_000) { has("camera_check_passed") }
         compose.runOnIdle { assertEquals(listOf("rtsp://tester:secret@192.0.2.10:8554/cam"), checked) }
     }
@@ -240,9 +359,154 @@ class CameraFlowUiTest {
         assertFalse(has("camera_save"))
         assertFalse(has("camera_save_unchecked"))
         compose.onNodeWithTag("camera_check_row_sound").assertTextContains(context.getString(R.string.camera_row_sound_failed))
-        compose.onNodeWithTag("camera_check_again").performScrollTo().performClick()
+        // Track named, nothing arrived: said as such, and the track is no "sound".
+        compose.onNodeWithTag("camera_check_no_sound").assertTextEquals(context.getString(R.string.camera_check_sound_silent_title))
+        compose.onNodeWithText(context.getString(R.string.camera_test_track, context.getString(R.string.track_audio_silent), "G.711 A-law, 8000 Hz"))
+            .assertExists()
+        // While the same streams are checked again, saving unchecked is not offered either.
+        val gate = CompletableDeferred<Unit>()
+        check = {
+            gate.await()
+            LiveCheck(PICTURE_AND_SOUND, soundArrived = false, preview = null)
+        }
+        compose.onNodeWithTag("camera_check_again").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_check_cancel") }
+        assertFalse("not offered during the check", has("camera_save_unchecked"))
+        gate.complete(Unit)
         compose.waitUntil(5_000) { has("camera_check_no_sound") }
         compose.runOnIdle { assertEquals(2, checked.size) }
+    }
+
+    /** f2: a stream without an audio track says that, not that its sound got lost. */
+    @Test
+    fun aStreamWithoutAnAudioTrackSaysSo() {
+        check = { LiveCheck(ConnectionTestResult.Reachable(listOf(VIDEO)), soundArrived = false, preview = null) }
+        enterByHand()
+        compose.waitUntil(5_000) { has("camera_check_no_sound") }
+        compose.onNodeWithTag("camera_check_no_sound").assertTextEquals(context.getString(R.string.camera_check_no_audio_track_title))
+        assertFalse(has("camera_save_unchecked"))
+    }
+
+    /** f1: after a refused sign-in, the same sign-in is not offered for saving unchecked while it is tried again. */
+    @Test
+    fun aRefusedSignInIsNotSavedUncheckedDuringTheNextTry() {
+        check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.AUTHENTICATION_FAILED, "401"), false, null) }
+        enterByHand()
+        compose.waitUntil(5_000) { has("camera_sign_in_refused") }
+        val gate = CompletableDeferred<Unit>()
+        check = {
+            gate.await()
+            LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null)
+        }
+        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_check_cancel") }
+        assertFalse("not offered for a refused sign-in", has("camera_save_unchecked"))
+        gate.complete(Unit)
+        compose.waitUntil(5_000) { has("camera_check_failed") }
+        assertFalse(has("camera_save_unchecked"))
+    }
+
+    /**
+     * Review of #124, finding 1: "Enter by hand" after a camera was picked and its streams found
+     * forgets that camera. The camera typed is checked alone, its sign-in goes to no other host,
+     * and neither the background stream nor the id of the camera picked before is saved with it.
+     */
+    @Test
+    fun byHandAfterAPickedCameraChecksOnlyTheTypedCamera() {
+        search.value = SearchState(cameras = listOf(TAPO), finished = true)
+        streams = StreamsResult.Found(
+            listOf(
+                FoundStream("small", 640, 360, "rtsp://192.0.2.10:554/stream2"),
+                FoundStream("large", 1920, 1080, "rtsp://192.0.2.10:554/stream1"),
+            ),
+        )
+        screen()
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(PASSWORD)
+        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_check_passed") }
+        compose.onNodeWithTag("camera_check_streams").assertExists()
+
+        // Back to the search, and on by hand with another camera.
+        compose.onNodeWithTag("camera_back").performClick()
+        compose.onNodeWithTag("camera_back").performClick()
+        compose.onNodeWithTag("camera_by_hand").inReach().performClick()
+        compose.onNodeWithTag("camera_paste_url").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.20:554/live")
+        compose.runOnIdle { checked.clear() }
+        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_check_passed") }
+        compose.runOnIdle {
+            assertEquals(listOf("rtsp://tester:secret@192.0.2.20:554/live"), checked)
+            assertTrue("no other host is asked: $asked", asked.all { it == "192.0.2.10" })
+        }
+        assertFalse("no streams of the camera picked before", has("camera_check_streams"))
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.runOnIdle {
+            val camera = checkNotNull(saved)
+            assertEquals("rtsp://192.0.2.20:554/live", camera.settings.mainUrl)
+            assertEquals("", camera.settings.backgroundUrl)
+            assertNull(camera.settings.deviceId)
+        }
+    }
+
+    /** Review of #124, finding 2: the app goes to the background during a check: it stops, and nothing plays on. */
+    @Test
+    fun aCheckStopsWhenTheAppGoesToTheBackground() {
+        var cancelled = false
+        check = {
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled = true
+            }
+        }
+        enterByHand()
+        compose.waitUntil(5_000) { checked.isNotEmpty() }
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.CREATED }
+        compose.waitUntil(5_000) { cancelled }
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
+        compose.onNodeWithTag("camera_check_interrupted").assertExists()
+        // Checked again by hand, it runs.
+        check = { LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) }
+        compose.onNodeWithTag("camera_check_again").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_check_passed") }
+    }
+
+    /** Review of #124, finding 2: monitoring starts during a check: it stops. */
+    @Test
+    fun aCheckStopsWhenMonitoringStarts() {
+        var cancelled = false
+        check = {
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled = true
+            }
+        }
+        enterByHand()
+        compose.waitUntil(5_000) { checked.isNotEmpty() }
+        compose.runOnIdle { monitoring = true }
+        compose.waitUntil(5_000) { cancelled }
+        compose.onNodeWithTag("camera_check_interrupted").assertExists()
+    }
+
+    /** Review of #124, finding 2: a check that ends while the app is in the background keeps no player. */
+    @Test
+    fun aCheckEndingInTheBackgroundKeepsNoPlayer() {
+        val before = LivePreview.open.get()
+        check = {
+            val preview = LivePreview(ExoPlayer.Builder(context).build(), LevelMeter())
+            owner.registry.currentState = Lifecycle.State.CREATED
+            LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = preview)
+        }
+        enterByHand()
+        compose.waitUntil(5_000) { checked.isNotEmpty() }
+        compose.runOnIdle {
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            assertEquals("the player is released", before, LivePreview.open.get())
+        }
     }
 
     /** f3: sound without a picture can be saved, and the page says so clearly. */
@@ -283,7 +547,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_main_url").assert(hasEditableText("rtsp://192.0.2.10:554/stream1"))
         compose.onNodeWithTag("camera_back").performClick()
         compose.onNodeWithTag("camera_find").assertExists()
-        compose.onNodeWithTag("camera_by_hand").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_by_hand").inReach().performClick()
         compose.onNodeWithTag("camera_user").assert(hasEditableText("tester"))
         assertEquals(6, text("camera_password").length)
     }
@@ -300,6 +564,8 @@ class CameraFlowUiTest {
             for (node in nodes) {
                 val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
                     listOfNotNull(node.config.getOrNull(SemanticsProperties.EditableText)?.text) +
+                    listOfNotNull(node.config.getOrNull(SemanticsProperties.InputText)?.text) +
+                    listOfNotNull(node.config.getOrNull(SemanticsProperties.StateDescription)) +
                     node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
                     listOfNotNull(node.config.getOrNull(SemanticsProperties.TestTag))
                 assertTrue("no password in $texts", texts.none { PASSWORD in it })
@@ -315,7 +581,7 @@ class CameraFlowUiTest {
         for (page in listOf("camera_find", "camera_sign_in", "camera_check")) {
             when (page) {
                 "camera_sign_in" -> {
-                    compose.onNodeWithTag("camera_by_hand").performScrollTo().performClick()
+                    compose.onNodeWithTag("camera_by_hand").inReach().performClick()
                     compose.onNodeWithTag("camera_paste_url").performScrollTo().performClick()
                     compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
                     compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
@@ -323,7 +589,7 @@ class CameraFlowUiTest {
                 }
 
                 "camera_check" -> {
-                    compose.onNodeWithTag("camera_signin_next").performScrollTo().performClick()
+                    compose.onNodeWithTag("camera_signin_next").inReach().performClick()
                     compose.waitUntil(5_000) { has("camera_check_passed") }
                 }
             }
@@ -354,7 +620,7 @@ class CameraFlowUiTest {
     private fun alarmDuringTheChangeOfAPage() {
         search.value = SearchState(finished = true)
         screen()
-        compose.onNodeWithTag("camera_by_hand").performScrollTo()
+        compose.onNodeWithTag("camera_by_hand").inReach()
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         compose.onNodeWithTag("camera_by_hand").performClick()
@@ -380,13 +646,13 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_last_check").assertExists()
         // A change of the name alone is saved at once, without a check.
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
         compose.waitUntil(5_000) { has("camera_save_no_sound") }
         compose.runOnIdle { assertNull("not saved without sound", saved) }
 
         // Not reached: saving without the check is offered, with the notice.
         check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null) }
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
         compose.waitUntil(5_000) { has("camera_save_check_failed") }
         compose.onNodeWithTag("camera_save_unchecked").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(Credentials("tester", "secret2"), saved?.credentials) }
@@ -395,16 +661,76 @@ class CameraFlowUiTest {
         saved = null
         check = { LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) }
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret3")
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
         compose.waitUntil(5_000) { saved != null }
         compose.runOnIdle { assertEquals("rtsp://192.0.2.10:554/stream1", passed?.mainUrl) }
+    }
+
+    /**
+     * Review of #124, finding 3: during the check before saving the fields are locked and the check
+     * can be stopped; asked whether to leave, it stops, and nothing is saved behind the question.
+     */
+    @Test
+    fun theCheckBeforeSavingLocksTheFieldsAndStops() {
+        var cancelled = false
+        check = {
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled = true
+            }
+        }
+        screen(STORED)
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_save_checking") }
+        compose.onNodeWithTag("camera_name").assertIsNotEnabled()
+        compose.onNodeWithTag("camera_password").assertIsNotEnabled()
+        compose.onNodeWithTag("camera_save_check_cancel").performScrollTo().performClick()
+        compose.waitUntil(5_000) { cancelled }
+        compose.onNodeWithTag("camera_name").assertIsEnabled()
+
+        // Back during the check: the question comes, the check stops, nothing is saved.
+        cancelled = false
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_save_checking") }
+        compose.onNodeWithTag("camera_back").performClick()
+        compose.waitUntil(5_000) { has("camera_discard") }
+        compose.waitUntil(5_000) { cancelled }
+        compose.runOnIdle { assertNull("nothing saved behind the question", saved) }
+    }
+
+    /**
+     * Review of #124, finding 4: the stored camera follows the rules of the assistant. A refused
+     * sign-in is not saved unchecked; a failing background stream is named as such.
+     */
+    @Test
+    fun aStoredCameraIsNotSavedUncheckedAfterARefusal() {
+        check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.AUTHENTICATION_FAILED, "401"), false, null) }
+        screen(STORED)
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("wrong")
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_save_check_failed") }
+        assertFalse("no saving unchecked after a refusal", has("camera_save_unchecked"))
+        compose.runOnIdle { assertNull(saved) }
+    }
+
+    @Test
+    fun aStoredCameraNamesAFailingBackgroundStream() {
+        val background = STORED.copy(settings = STORED.settings.copy(backgroundUrl = "rtsp://192.0.2.10:554/stream2"))
+        screen(background)
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
+        // The background stream is tested with onTest, which answers "no answer" here.
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_save_check_failed") }
+        compose.onNodeWithText(context.getString(R.string.camera_test_background)).assertExists()
     }
 
     @Test
     fun aStoredCameraWithAChangedNameIsSavedWithoutACheck() {
         screen(STORED)
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Nursery")
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
         compose.runOnIdle {
             assertEquals("Nursery", saved?.settings?.name)
             assertTrue("nothing checked", checked.isEmpty())
@@ -420,7 +746,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(PASSWORD)
-        compose.onNodeWithTag("camera_signin_next").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
     }
 
     private fun shell(command: String): String =

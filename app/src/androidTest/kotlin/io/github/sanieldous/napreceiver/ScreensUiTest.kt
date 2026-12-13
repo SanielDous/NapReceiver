@@ -13,8 +13,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
-import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -303,7 +303,7 @@ class ScreensUiTest {
     fun whileMonitoringRunsTheQuestionSaysThatSavingMustWait() {
         var left = 0
         compose.setContent { NewCameraScreen(camera = STORED, monitoring = true, onBack = { left++ }) }
-        compose.onNodeWithTag("camera_save").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("camera_save").inReach().assertIsNotEnabled()
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester2")
         compose.onNodeWithTag("camera_back").performClick()
         compose.onNodeWithTag("camera_discard_text").assertTextEquals(context.getString(R.string.camera_discard_text_monitoring))
@@ -372,7 +372,7 @@ class ScreensUiTest {
         main.performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
         background.performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream2")
         compose.onNodeWithTag("camera_audio_only").performScrollTo().assertIsOn()
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
         compose.runOnIdle { assertEquals(stored, saved) }
         compose.onNodeWithTag("camera_back").performClick()
         assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
@@ -387,7 +387,7 @@ class ScreensUiTest {
     fun aFoundCameraWithoutANameGetsItsModel() {
         compose.setContent { NewCameraScreen(found = listOf(FoundCamera(host = "192.0.2.10", model = "Test model", rtspPorts = listOf(554)))) }
         compose.onNodeWithTag("camera_search_result_192.0.2.10").performClick()
-        compose.onNodeWithTag("camera_find_next").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
         compose.onNodeWithTag("camera_name").performScrollTo().assert(hasEditableText("Test model"))
     }
 
@@ -395,13 +395,13 @@ class ScreensUiTest {
     fun aFoundCameraWithoutNameOrModelIsCalledCamera() {
         compose.setContent { NewCameraScreen(found = listOf(FoundCamera(host = "192.0.2.10", rtspPorts = listOf(554)))) }
         compose.onNodeWithTag("camera_search_result_192.0.2.10").performClick()
-        compose.onNodeWithTag("camera_find_next").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
         compose.onNodeWithTag("camera_name").performScrollTo().assert(hasEditableText(context.getString(R.string.default_camera_name)))
     }
 
     /** Issue #114: from the page "find" of the assistant to the fields by hand, the whole address in one. */
     private fun byHand() {
-        compose.onNodeWithTag("camera_by_hand").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_by_hand").inReach().performClick()
         compose.onNodeWithTag("camera_name").assertExists()
     }
 

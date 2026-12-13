@@ -293,7 +293,7 @@ class RestartNoticeTest {
         assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
         assertEquals(EDITED_NAME, fieldText("camera_name"))
 
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
         waitForTag("start_check")
         compose.onNodeWithTag("home_title").assertExists()
         assertEquals(EDITED_NAME, CameraStore(context).selected()?.settings?.name)

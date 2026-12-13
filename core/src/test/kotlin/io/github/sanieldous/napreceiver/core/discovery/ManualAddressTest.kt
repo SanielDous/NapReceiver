@@ -50,4 +50,44 @@ class ManualAddressTest {
         assertEquals("/h264Preview_01_main", ManualAddress.suggestedPath("Reolink"))
         assertNull(ManualAddress.suggestedPath("Other"))
     }
+
+    @Test
+    fun `credentials in a pasted address go to their fields`() {
+        val taken = ManualAddress.takeCredentials("rtsp://tester:secret@192.0.2.10:554/stream1", "", "")
+        assertEquals(ManualAddress.Taken("rtsp://192.0.2.10:554/stream1", "tester", "secret", moved = true), taken)
+    }
+
+    @Test
+    fun `a password with an at sign, a colon or encoded characters stays whole`() {
+        // The sign-in ends at the last @ before the host.
+        assertEquals(
+            ManualAddress.Taken("rtsp://192.0.2.10/stream1", "tester", "se@cret", moved = true),
+            ManualAddress.takeCredentials("rtsp://tester:se@cret@192.0.2.10/stream1", "", ""),
+        )
+        // Only the first colon divides user name and password.
+        assertEquals("se:cr:et", ManualAddress.takeCredentials("rtsp://tester:se:cr:et@192.0.2.10/stream1", "", "").password)
+        // Percent-encoded characters are decoded, as the app encodes them.
+        val encoded = ManualAddress.takeCredentials("rtsp://test%40er:s%2Fe%3Fc%23r%25et@192.0.2.10/stream1", "", "")
+        assertEquals("test@er", encoded.user)
+        assertEquals("s/e?c#r%et", encoded.password)
+        assertEquals("rtsp://192.0.2.10/stream1", encoded.url)
+    }
+
+    @Test
+    fun `an empty part never empties a filled field`() {
+        val userOnly = ManualAddress.takeCredentials("rtsp://tester@192.0.2.10/stream1", "old", "typed before")
+        assertEquals(ManualAddress.Taken("rtsp://192.0.2.10/stream1", "tester", "typed before", moved = true), userOnly)
+        val empty = ManualAddress.takeCredentials("rtsp://:@192.0.2.10/stream1", "tester", "secret")
+        assertEquals("tester", empty.user)
+        assertEquals("secret", empty.password)
+    }
+
+    @Test
+    fun `an address without credentials leaves everything as it is`() {
+        val typed = "rtsp://192.0.2.10/stream1"
+        assertEquals(ManualAddress.Taken(typed, "tester", "secret", moved = false), ManualAddress.takeCredentials(typed, "tester", "secret"))
+        // An @ behind the host may hide a password with a /: nothing is taken out of it (F4).
+        val behind = "rtsp://tester:se/cret@192.0.2.10/stream1"
+        assertEquals(false, ManualAddress.takeCredentials(behind, "", "").moved)
+    }
 }

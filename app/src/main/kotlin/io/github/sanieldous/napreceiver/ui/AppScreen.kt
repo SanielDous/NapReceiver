@@ -58,7 +58,6 @@ import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
-import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.LastCheck
@@ -247,11 +246,9 @@ fun AppScreen(
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
-                    cameras.save(camera)
+                    // Issue #114: with the check that passed, or without one.
+                    cameras.save(camera, check)
                     cameras.selectedId = camera.id
-                    // Issue #114: the check that passed belongs to the address it was made at.
-                    check?.takeIf { it.mainUrl == RtspUrl.withoutCredentials(camera.normalized().settings.mainUrl) }
-                        ?.let { cameras.saveLastCheck(camera.id, it) }
                 }.onFailure {
                     DiagnosticLog.add("CameraStore", "camera not saved: ${it.javaClass.simpleName}")
                 }.isSuccess

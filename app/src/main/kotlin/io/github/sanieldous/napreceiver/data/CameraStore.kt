@@ -100,6 +100,31 @@ class CameraStore(
         return LastCheck(at, url, preferences.getBoolean(key(id, CHECKED_PICTURE), false))
     }
 
+    /**
+     * Issue #114: saves the camera with [check], the check that passed for it, if any. The check
+     * belongs to the address it was made at. Streams or sign-in saved without a check take the last
+     * one away: "last checked" must never claim a check that the current sign-in did not pass.
+     */
+    fun save(camera: Camera, check: LastCheck?): Unit = synchronized(LOCK) {
+        val before = get(camera.id)?.normalized()
+        save(camera)
+        val now = camera.normalized()
+        val passed = check?.takeIf { it.mainUrl == RtspUrl.withoutCredentials(now.settings.mainUrl) }
+        val sameStreams = before != null && before.mainStreamUrl == now.mainStreamUrl && before.backgroundStreamUrl == now.backgroundStreamUrl
+        when {
+            passed != null -> saveLastCheck(camera.id, passed)
+            !sameStreams -> clearLastCheck(camera.id)
+        }
+    }
+
+    private fun clearLastCheck(id: String) {
+        preferences.edit().apply {
+            remove(key(id, CHECKED_AT))
+            remove(key(id, CHECKED_URL))
+            remove(key(id, CHECKED_PICTURE))
+        }.apply()
+    }
+
     fun saveLastCheck(id: String, check: LastCheck): Unit = synchronized(LOCK) {
         if (id !in ids()) return
         preferences.edit().apply {

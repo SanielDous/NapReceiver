@@ -14,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -51,6 +52,7 @@ import io.github.sanieldous.napreceiver.data.LastCheck
 import io.github.sanieldous.napreceiver.discovery.SearchState
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
 import io.github.sanieldous.napreceiver.playback.LiveCheck
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -79,6 +81,8 @@ internal fun CameraEditPage(
     onSave: (Camera) -> Unit,
     onCheckPassed: (LastCheck) -> Unit,
     onDelete: () -> Unit,
+    // Issue #114: the question about leaving is open; a check before saving stops for it.
+    discardAsked: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var searching by remember { mutableStateOf(false) }
@@ -94,6 +98,7 @@ internal fun CameraEditPage(
     var audioOnlyNote by remember { mutableStateOf<AudioOnlyNote?>(null) }
     var saveChecking by remember { mutableStateOf(false) }
     var saveCheck by remember { mutableStateOf<SaveCheck?>(null) }
+    val saveJob = remember { arrayOfNulls<Job>(1) }
     // Where a check of the fields found problems last, so that the line stands next to that button.
     var checkedAt by remember { mutableStateOf<CheckedAt?>(null) }
     val scope = rememberCoroutineScope()
@@ -154,9 +159,11 @@ internal fun CameraEditPage(
             onSave(edited)
             return
         }
+        // The fields stay as they are while the check runs (they are locked), so what is saved
+        // at its end is what was checked.
         saveChecking = true
         saveCheck = null
-        scope.launch {
+        saveJob[0] = scope.launch {
             try {
                 val background = candidate.backgroundStreamUrl.takeIf { it.isNotEmpty() && it != candidate.mainStreamUrl }
                 // One after the other: many cameras allow few connections.
@@ -164,22 +171,38 @@ internal fun CameraEditPage(
                 val live = liveCheck(onCheck, candidate.mainStreamUrl)
                 // The picture is not shown here; the player goes at once.
                 live.preview?.release()
-                // What was typed during the check was not checked.
-                if (!sameStreams(form.edited().normalized(), candidate)) return@launch
+                val now = form.edited()
+                // Belt and braces: what differs from what was checked is not saved as checked.
+                if (!sameStreams(now.normalized(), candidate)) return@launch
                 val verdict = CheckVerdict.of(live.result, live.soundArrived)
-                val failed = (live.result as? ConnectionTestResult.Failed) ?: (backgroundResult as? ConnectionTestResult.Failed)
+                val mainFailed = live.result as? ConnectionTestResult.Failed
+                val backgroundFailed = backgroundResult as? ConnectionTestResult.Failed
                 when {
-                    verdict == CheckVerdict.NO_SOUND -> saveCheck = SaveCheck.NoSound
-                    failed != null -> saveCheck = SaveCheck.Failed(failed)
+                    verdict == CheckVerdict.NO_SOUND -> saveCheck = SaveCheck.NoSound(
+                        silentTrack = (live.result as? ConnectionTestResult.Reachable)?.hasAudio == true,
+                    )
+                    mainFailed != null -> saveCheck = SaveCheck.Failed(mainFailed, background = false)
+                    backgroundFailed != null -> saveCheck = SaveCheck.Failed(backgroundFailed, background = true)
                     else -> {
                         onCheckPassed(LastCheck(System.currentTimeMillis(), candidate.settings.mainUrl, verdict == CheckVerdict.PICTURE_AND_SOUND))
-                        onSave(edited)
+                        onSave(now)
                     }
                 }
             } finally {
                 saveChecking = false
+                saveJob[0] = null
             }
         }
+    }
+
+    // Issue #114: "Cancel", or the question about leaving: the check stops, and nothing is saved.
+    fun cancelCheck() {
+        saveJob[0]?.cancel()
+        saveJob[0] = null
+        saveChecking = false
+    }
+    LaunchedEffect(discardAsked) {
+        if (discardAsked) cancelCheck()
     }
 
     LaunchedEffect(alarmSounding, searching, pickingStreams) {
@@ -259,18 +282,29 @@ internal fun CameraEditPage(
         bottom = {
             if (saveFailed) Text(stringResource(R.string.camera_save_failed), color = MaterialTheme.colorScheme.error)
             if (saveChecking) {
+                // The fields are locked meanwhile; the check can be stopped.
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Text(
                     stringResource(R.string.camera_save_checking),
                     modifier = Modifier
                         .semantics { liveRegion = LiveRegionMode.Polite }
                         .testTag("camera_save_checking"),
                 )
+                OutlinedButton(
+                    onClick = ::cancelCheck,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("camera_save_check_cancel"),
+                ) {
+                    Text(stringResource(R.string.camera_save_check_cancel))
+                }
             }
             when (val check = saveCheck) {
-                SaveCheck.NoSound -> {
+                is SaveCheck.NoSound -> {
                     // colour: warning
                     Text(
-                        stringResource(R.string.camera_check_no_sound),
+                        stringResource(if (check.silentTrack) R.string.camera_check_sound_silent else R.string.camera_check_no_sound),
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier
                             .semantics { liveRegion = LiveRegionMode.Polite }
@@ -283,7 +317,8 @@ internal fun CameraEditPage(
                         stringResource(R.string.camera_save_check_failed),
                         modifier = Modifier.testTag("camera_save_check_failed"),
                     )
-                    TestResult(null, check.failure, onAllowLocalNetwork, streamsButton = true)
+                    // Which stream failed, when it is the one for the background.
+                    TestResult(R.string.camera_test_background.takeIf { check.background }, check.failure, onAllowLocalNetwork, streamsButton = true)
                 }
 
                 null -> Unit
@@ -335,7 +370,8 @@ internal fun CameraEditPage(
                     Text(stringResource(R.string.action_save))
                 }
             }
-            if (saveCheck is SaveCheck.Failed) {
+            // The same rule as in the assistant: only a camera that did not answer can be saved unchecked.
+            if ((saveCheck as? SaveCheck.Failed)?.let { CheckVerdict.uncheckedSaveAllowed(it.failure.reason) } == true) {
                 OutlinedButton(
                     onClick = { save(unchecked = true) },
                     enabled = idle,
@@ -357,7 +393,7 @@ internal fun CameraEditPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .clickable(enabled = !monitoring && !busy, role = Role.Button, onClick = onDelete)
+                    .clickable(enabled = !monitoring && !busy && !saveChecking, role = Role.Button, onClick = onDelete)
                     .padding(vertical = 8.dp)
                     .testTag("camera_delete"),
             ) {
@@ -380,6 +416,7 @@ internal fun CameraEditPage(
             onChange = { form.name = it },
             label = R.string.field_camera_name,
             tag = "camera_name",
+            enabled = !saveChecking,
             error = R.string.camera_problem_name.takeIf { CameraProblem.NAME_MISSING in form.problems },
             modifier = with(focus) { Modifier.target(CameraProblem.NAME_MISSING) },
         )
@@ -394,6 +431,7 @@ internal fun CameraEditPage(
             label = R.string.field_user,
             tag = "camera_user",
             keyboard = KeyboardType.Email,
+            enabled = !saveChecking,
         )
         PasswordField(
             form = form,
@@ -403,6 +441,7 @@ internal fun CameraEditPage(
                 signInChanged()
             },
             hint = R.string.camera_password_hint,
+            enabled = !saveChecking,
         )
 
         Heading(R.string.camera_edit_section_streams)
@@ -544,6 +583,7 @@ internal fun CameraEditPage(
             tag = "camera_main_url",
             placeholder = "rtsp://192.0.2.10:554/stream1",
             keyboard = KeyboardType.Uri,
+            enabled = !saveChecking,
             error = R.string.camera_problem_main_url.takeIf { CameraProblem.MAIN_URL_INVALID in form.problems },
             modifier = with(focus) { Modifier.target(CameraProblem.MAIN_URL_INVALID) },
         )
@@ -559,6 +599,7 @@ internal fun CameraEditPage(
             placeholder = "rtsp://192.0.2.10:554/stream2",
             keyboard = KeyboardType.Uri,
             hint = R.string.camera_background_hint,
+            enabled = !saveChecking,
             error = R.string.camera_problem_background_url.takeIf { CameraProblem.BACKGROUND_URL_INVALID in form.problems },
             imeAction = ImeAction.Done,
             modifier = with(focus) { Modifier.target(CameraProblem.BACKGROUND_URL_INVALID) },
@@ -639,9 +680,11 @@ private fun streamName(url: String): String {
 
 /** What the check before saving came to, where it stops the saving. */
 private sealed interface SaveCheck {
-    data object NoSound : SaveCheck
+    /** [silentTrack]: the stream names an audio track, but nothing of it arrived. */
+    data class NoSound(val silentTrack: Boolean) : SaveCheck
 
-    data class Failed(val failure: ConnectionTestResult.Failed) : SaveCheck
+    /** [background]: the background stream failed, the main stream did not. */
+    data class Failed(val failure: ConnectionTestResult.Failed, val background: Boolean) : SaveCheck
 }
 
 private data class AudioOnlyNote(val text: Int, val error: Boolean)

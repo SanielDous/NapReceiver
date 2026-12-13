@@ -28,6 +28,19 @@ public enum class CheckVerdict {
 
     public companion object {
         /**
+         * Whether a check that failed for [reason] may be passed by, saving the camera unchecked:
+         * only when the camera or its stream did not answer (it may be off, or busy). Not after a
+         * refused sign-in, a path the camera does not know, a missing permission or a running
+         * monitoring: then saving would store what is known not to work, or nothing was tried.
+         */
+        public fun uncheckedSaveAllowed(reason: ConnectionFailure): Boolean = when (reason) {
+            ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_WIFI, ConnectionFailure.STREAM_UNREADABLE -> true
+            ConnectionFailure.AUTHENTICATION_FAILED, ConnectionFailure.STREAM_NOT_FOUND,
+            ConnectionFailure.PERMISSION_MISSING, ConnectionFailure.MONITORING_RUNNING,
+            -> false
+        }
+
+        /**
          * [soundArrived]: decoded sound of the stream reached the level meter in time. A track the
          * stream names is not enough, because the watchdog counts decoded sound (F19).
          */

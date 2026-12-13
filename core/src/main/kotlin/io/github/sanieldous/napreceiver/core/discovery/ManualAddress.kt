@@ -1,5 +1,7 @@
 package io.github.sanieldous.napreceiver.core.discovery
 
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+
 /**
  * Issue #114, camera variant A, "by hand": the stream address typed as address, port and path in
  * fields of their own, with a path suggested for the manufacturers the app knows (O6, the same
@@ -43,6 +45,25 @@ public object ManualAddress {
         val host = PickedAddress.hostOf(url) ?: return null
         val rest = PATTERN.find(url.trim())?.groupValues?.get(REST).orEmpty()
         return Parts(host, PickedAddress.portOf(url).toString(), rest)
+    }
+
+    /** User name, password and address after [takeCredentials]; [moved]: credentials were taken out. */
+    public data class Taken(val url: String, val user: String, val password: String, val moved: Boolean)
+
+    /**
+     * F4: the user name and password in a pasted address go to their own fields, and the address
+     * keeps only the rest. The sign-in is what stands before the last `@` before the host, so that
+     * a password with an `@` stays whole. A part that is empty in the address never empties a field
+     * that is already filled: `rtsp://tester@192.0.2.10` keeps the password typed before.
+     */
+    public fun takeCredentials(typed: String, user: String, password: String): Taken {
+        val credentials = RtspUrl.credentialsIn(typed.trim()) ?: return Taken(typed, user, password, moved = false)
+        return Taken(
+            url = RtspUrl.withoutCredentials(typed.trim()),
+            user = credentials.first.ifEmpty { user },
+            password = credentials.second.ifEmpty { password },
+            moved = true,
+        )
     }
 
     private const val MAX_PORT = 65_535

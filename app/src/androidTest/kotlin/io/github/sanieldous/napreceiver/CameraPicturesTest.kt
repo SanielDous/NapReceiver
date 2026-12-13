@@ -115,12 +115,12 @@ class CameraPicturesTest {
         save("camera-find-several")
 
         search.value = SearchState(finished = true)
-        compose.onNodeWithTag("camera_find_again").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_find_again").inReach().performClick()
         waitFor("camera_find_none")
         save("camera-find-none")
 
         search.value = SearchState(finished = true, problem = SearchProblem.PERMISSION_MISSING)
-        compose.onNodeWithTag("camera_find_again").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_find_again").inReach().performClick()
         waitFor("camera_find_allow")
         save("camera-find-permission")
     }
@@ -137,7 +137,7 @@ class CameraPicturesTest {
         )
         screen()
         waitFor("camera_find_next")
-        compose.onNodeWithTag("camera_find_next").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
         waitFor("camera_signin_found")
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
@@ -169,7 +169,7 @@ class CameraPicturesTest {
         search.value = SearchState(cameras = listOf(TAPO), finished = true)
         screen()
         waitFor("camera_find_next")
-        compose.onNodeWithTag("camera_find_next").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
         waitFor("camera_signin_found")
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
@@ -222,7 +222,7 @@ class CameraPicturesTest {
         save("camera-edit-bottom")
         check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null) }
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
         waitFor("camera_save_check_failed")
         compose.onNodeWithTag("camera_save_unchecked").performScrollTo()
         save("camera-edit-check-failed")
@@ -235,7 +235,7 @@ class CameraPicturesTest {
         screen(size = DpSize(LANDSCAPE_WIDTH_DP.dp, LANDSCAPE_HEIGHT_DP.dp))
         waitFor("camera_find_again")
         save("camera-landscape-find")
-        compose.onNodeWithTag("camera_by_hand").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_by_hand").inReach().performClick()
         waitFor("camera_name")
         save("camera-landscape-byhand")
         compose.onNodeWithTag("camera_paste_url").performScrollTo().performClick()
@@ -253,7 +253,7 @@ class CameraPicturesTest {
         screen(size = DpSize(NARROW_WIDTH_DP.dp, NARROW_HEIGHT_DP.dp), fontScale = 2f)
         waitFor("camera_find_none")
         save("camera-large-find")
-        compose.onNodeWithTag("camera_by_hand").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_by_hand").inReach().performClick()
         waitFor("camera_name")
         save("camera-large-byhand")
         compose.onNodeWithTag("camera_paste_url").performScrollTo().performClick()
@@ -262,13 +262,13 @@ class CameraPicturesTest {
         next()
         waitFor("camera_check_passed")
         save("camera-large-check")
-        compose.onNodeWithTag("camera_save").performScrollTo()
+        compose.onNodeWithTag("camera_save").inReach()
         save("camera-large-check-bottom")
     }
 
     /** By its action, not by a tap: an open keyboard may cover the button on a small screen. */
     private fun next() {
-        compose.onNodeWithTag("camera_signin_next").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("camera_signin_next").inReach().performSemanticsAction(SemanticsActions.OnClick)
     }
 
     private fun back() {

@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -90,18 +91,36 @@ internal fun FindPage(
     // Devices without a stream port cannot be picked; they stand greyed at the end (c).
     val cameras = search.cameras.sortedBy { !it.usable() }
     val usable = cameras.filter { it.usable() }
-    // One camera found is picked already; with more the user picks.
-    LaunchedEffect(usable.map { it.host }) {
-        if (state.selectedHost == null || usable.none { it.host == state.selectedHost }) {
-            state.selectedHost = usable.singleOrNull()?.host
+    // c: the user picks. Only a single camera, once the search has ended, is picked already: while
+    // it runs a second one may still come, and a tap must never land on a camera that moved there.
+    LaunchedEffect(usable.map { it.host }, search.finished) {
+        if (state.selectedHost != null && usable.none { it.host == state.selectedHost }) {
+            state.selectedHost = null
+            state.chosen = false
         }
+        if (!state.chosen) state.selectedHost = usable.singleOrNull()?.host?.takeIf { search.finished }
     }
     val running = !search.finished
+    // d: with nothing found, searching again is the way most likely to help.
+    val againFilled = search.finished && cameras.isEmpty() && search.problem == null
+    val again: @Composable () -> Unit = {
+        val againModifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics { filledButton = againFilled }
+            .testTag("camera_find_again")
+        if (againFilled) {
+            Button(onClick = onSearchAgain, modifier = againModifier) { Text(stringResource(R.string.action_search_again)) }
+        } else {
+            OutlinedButton(onClick = onSearchAgain, modifier = againModifier) { Text(stringResource(R.string.action_search_again)) }
+        }
+    }
     PageColumn(
         scroll = rememberScrollState(),
         focus = null,
         tag = "camera_find",
-        bottom = {
+        // The way on, and "Enter by hand", always at the bottom (owner, 13.12.2026).
+        pinned = {
             val selected = usable.firstOrNull { it.host == state.selectedHost }
             if (usable.isNotEmpty()) {
                 Button(
@@ -116,22 +135,7 @@ internal fun FindPage(
                     Text(stringResource(R.string.action_continue))
                 }
             }
-            if (search.finished) {
-                // d: with nothing found, searching again is the way most likely to help.
-                val filled = cameras.isEmpty() && search.problem == null
-                val again: @Composable () -> Unit = { Text(stringResource(R.string.action_search_again)) }
-                val againModifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .semantics { filledButton = filled }
-                    .testTag("camera_find_again")
-                if (filled) {
-                    Button(onClick = onSearchAgain, modifier = againModifier) { again() }
-                } else {
-                    OutlinedButton(onClick = onSearchAgain, modifier = againModifier) { again() }
-                }
-            }
-            // Always offered (owner, 13.12.2026).
+            if (againFilled) again()
             OutlinedButton(
                 onClick = onByHand,
                 modifier = Modifier
@@ -142,6 +146,9 @@ internal fun FindPage(
             ) {
                 Text(stringResource(R.string.action_by_hand))
             }
+        },
+        bottom = {
+            if (search.finished && !againFilled) again()
         },
     ) {
         if (cameras.isEmpty() || running) {
@@ -190,10 +197,13 @@ internal fun FindPage(
                             }
                             .testTag("camera_find_title"),
                     )
-                    if (usable.size > 1) Text(stringResource(R.string.camera_find_which))
+                    if (usable.size > 1 || (usable.isNotEmpty() && state.selectedHost == null)) Text(stringResource(R.string.camera_find_which))
                     Column(modifier = Modifier.selectableGroup()) {
                         cameras.forEach { camera ->
-                            FoundRow(camera, selected = camera.host == state.selectedHost) { state.selectedHost = camera.host }
+                            FoundRow(camera, selected = camera.host == state.selectedHost) {
+                                state.selectedHost = camera.host
+                                state.chosen = true
+                            }
                         }
                     }
                     if (running) {
@@ -305,7 +315,28 @@ internal fun SignInPage(
     val byHand = state.byHand
     val urlProblem = CameraProblem.MAIN_URL_INVALID in form.problems
 
+    // F4: a whole address in the field of the host goes into the fields of its parts, its sign-in
+    // into the fields of the sign-in. Not while it is typed letter by letter: only when pasted, when
+    // the field is left, or on "Continue".
+    fun splitHost() {
+        val typed = state.host.trim()
+        if (!RtspUrl.isRtsp(typed)) return
+        val parts = ManualAddress.split(typed) ?: return
+        moveCredentials(form, state, typed)
+        state.host = parts.host
+        state.port = parts.port
+        state.path = parts.path
+        state.composeUrl(form)
+    }
+
+    fun takeCredentials() {
+        if (state.wholeUrl) moveCredentials(form, state, form.mainUrl)
+    }
+
     fun next() {
+        if (byHand) {
+            if (state.wholeUrl) takeCredentials() else splitHost()
+        }
         state.composeUrl(form)
         val problems = form.edited().normalized().problems()
         form.problems = problems
@@ -327,7 +358,7 @@ internal fun SignInPage(
         scroll = scroll,
         focus = focus,
         tag = "camera_sign_in",
-        bottom = {
+        pinned = {
             if (state.fieldsChecked && form.problems.isNotEmpty()) CheckFieldsLine()
             Button(
                 onClick = ::next,
@@ -338,6 +369,8 @@ internal fun SignInPage(
             ) {
                 Text(stringResource(if (state.refused != null) R.string.action_try_again else R.string.action_continue))
             }
+        },
+        bottom = {
             TextButton(
                 onClick = onOther,
                 modifier = Modifier
@@ -412,16 +445,10 @@ internal fun SignInPage(
             Field(
                 value = state.host,
                 onChange = { typed ->
+                    val pasted = typed.length - state.host.length >= PASTED_MIN
+                    state.host = typed
                     // A whole address pasted into the first field is split into its fields.
-                    val parts = ManualAddress.split(typed).takeIf { RtspUrl.isRtsp(typed.trim()) }
-                    if (parts != null) {
-                        moveCredentials(form, state, typed)
-                        state.host = parts.host
-                        state.port = parts.port
-                        state.path = parts.path
-                    } else {
-                        state.host = typed
-                    }
+                    if (pasted) splitHost()
                     state.composeUrl(form)
                     signInChanged()
                 },
@@ -431,7 +458,8 @@ internal fun SignInPage(
                 keyboard = KeyboardType.Uri,
                 hint = R.string.camera_host_hint,
                 error = R.string.camera_problem_host.takeIf { urlProblem },
-                modifier = with(focus) { Modifier.target(CameraProblem.MAIN_URL_INVALID) },
+                modifier = with(focus) { Modifier.target(CameraProblem.MAIN_URL_INVALID) }
+                    .onFocusChanged { if (!it.isFocused) splitHost() },
             )
             Field(
                 value = state.port,
@@ -471,9 +499,12 @@ internal fun SignInPage(
             Field(
                 value = form.mainUrl,
                 onChange = { typed ->
+                    val pasted = typed.length - form.mainUrl.length >= PASTED_MIN
                     form.mainUrl = typed
-                    // F4: what stands before the @ goes to the fields for the sign-in, not into the address.
-                    if (RtspUrl.credentialsIn(typed.trim()) != null) moveCredentials(form, state, typed)
+                    // F4: what stands before the @ goes to the fields for the sign-in, not into the
+                    // address; when pasted, when the field is left, or on "Continue", never while
+                    // it is typed: a password with an @ would be cut in two.
+                    if (pasted) takeCredentials()
                     signInChanged()
                 },
                 label = R.string.field_url,
@@ -481,7 +512,8 @@ internal fun SignInPage(
                 placeholder = "rtsp://192.0.2.10:554/stream1",
                 keyboard = KeyboardType.Uri,
                 error = R.string.camera_problem_main_url.takeIf { urlProblem },
-                modifier = with(focus) { Modifier.target(CameraProblem.MAIN_URL_INVALID) },
+                modifier = with(focus) { Modifier.target(CameraProblem.MAIN_URL_INVALID) }
+                    .onFocusChanged { if (!it.isFocused) takeCredentials() },
             )
             TextButton(
                 onClick = {
@@ -527,6 +559,7 @@ internal fun SignInPage(
             },
             error = R.string.camera_sign_in_refused.takeIf { state.refused != null },
             imeAction = ImeAction.Done,
+            onDone = ::next,
         )
         // b1, f1: the hint stays in view, also with the password in error.
         Text(
@@ -555,12 +588,16 @@ internal fun SignInPage(
     }
 }
 
-/** F4: user name and password typed or pasted into an address go to their own fields. */
+/**
+ * F4: user name and password in an address go to their own fields ([ManualAddress.takeCredentials]:
+ * the last @ before the host ends them, and an empty part never empties a field already filled).
+ */
 private fun moveCredentials(form: CameraForm, state: AssistantState, typed: String) {
-    val credentials = RtspUrl.credentialsIn(typed.trim()) ?: return
-    form.user = credentials.first
-    form.password = credentials.second
-    if (state.wholeUrl) form.mainUrl = RtspUrl.withoutCredentials(typed.trim())
+    val taken = ManualAddress.takeCredentials(typed, form.user, form.password)
+    if (!taken.moved) return
+    form.user = taken.user
+    form.password = taken.password
+    if (state.wholeUrl) form.mainUrl = taken.url
     state.credentialsMoved = true
 }
 
@@ -587,66 +624,72 @@ internal fun CheckPage(
 ) {
     val outcome = state.outcome
     val canSave = !monitoring && !busy
+    // f1, f2: after a refused sign-in or a stream without sound, saving these unchecked is not
+    // offered again, also not while they are checked once more.
+    val blocked = state.blockedFor == form.streamsKey()
+    val uncheckedAllowed = !blocked && form.namesStream()
+    val wide = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
     PageColumn(
         scroll = rememberScrollState(),
         focus = null,
         tag = "camera_check",
-        bottom = {
+        // Issue #114: the main action of each state at the bottom, in reach above the navigation bar.
+        pinned = {
             if (monitoring) Text(stringResource(R.string.camera_locked_while_monitoring), color = MaterialTheme.colorScheme.error)
             if (saveFailed) Text(stringResource(R.string.camera_save_failed), color = MaterialTheme.colorScheme.error)
-            val wide = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-            when (outcome) {
-                null -> {
-                    OutlinedButton(onClick = onSignIn, modifier = wide.testTag("camera_check_cancel")) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                    if (form.namesStream()) UncheckedSave(canSave, onSave)
+            when {
+                state.interrupted -> Button(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
+                    Text(stringResource(R.string.action_check_again))
                 }
 
-                is CheckOutcome.Checked -> when (outcome.verdict) {
-                    CheckVerdict.PICTURE_AND_SOUND, CheckVerdict.SOUND_ONLY -> {
-                        Button(onClick = { onSave(true) }, enabled = canSave, modifier = wide.testTag("camera_save")) {
-                            Text(
-                                stringResource(
-                                    if (outcome.verdict == CheckVerdict.SOUND_ONLY) R.string.action_save_anyway else R.string.action_save,
-                                ),
-                            )
-                        }
-                        if (state.foundStreams != null) {
-                            TextButton(onClick = onPickStreams, modifier = wide.testTag("camera_check_streams")) {
-                                Text(stringResource(if (outcome.verdict == CheckVerdict.SOUND_ONLY) R.string.action_other_stream else R.string.action_change_streams))
-                            }
-                        }
-                        if (preview.ended) {
-                            TextButton(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
-                                Text(stringResource(R.string.action_check_again))
-                            }
-                        }
+                outcome == null -> OutlinedButton(onClick = onSignIn, modifier = wide.testTag("camera_check_cancel")) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+
+                outcome is CheckOutcome.Checked && outcome.verdict.passed ->
+                    Button(onClick = { onSave(true) }, enabled = canSave, modifier = wide.testTag("camera_save")) {
+                        Text(stringResource(if (outcome.verdict == CheckVerdict.SOUND_ONLY) R.string.action_save_anyway else R.string.action_save))
                     }
 
-                    // f2: no saving without sound.
-                    CheckVerdict.NO_SOUND, CheckVerdict.NOT_REACHED -> {
-                        Button(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
+                // f2: no saving without sound.
+                outcome is CheckOutcome.Checked, outcome is CheckOutcome.NotReached ->
+                    Button(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
+                        Text(stringResource(R.string.action_check_again))
+                    }
+
+                outcome is CheckOutcome.NoStreams -> Button(onClick = onByHand, modifier = wide.testTag("camera_check_by_hand")) {
+                    Text(stringResource(R.string.action_by_hand))
+                }
+            }
+        },
+        bottom = {
+            when (outcome) {
+                null -> if (!state.interrupted && uncheckedAllowed) UncheckedSave(canSave, onSave)
+
+                is CheckOutcome.Checked -> if (outcome.verdict.passed) {
+                    if (state.foundStreams != null) {
+                        TextButton(onClick = onPickStreams, modifier = wide.testTag("camera_check_streams")) {
+                            Text(stringResource(if (outcome.verdict == CheckVerdict.SOUND_ONLY) R.string.action_other_stream else R.string.action_change_streams))
+                        }
+                    }
+                    if (preview.ended) {
+                        TextButton(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
                             Text(stringResource(R.string.action_check_again))
                         }
-                        if (state.foundStreams != null) {
-                            OutlinedButton(onClick = onPickStreams, modifier = wide.testTag("camera_check_streams")) {
-                                Text(stringResource(R.string.action_other_stream))
-                            }
-                        } else {
-                            OutlinedButton(onClick = onSignIn, modifier = wide.testTag("camera_check_sign_in")) {
-                                Text(stringResource(R.string.camera_section_sign_in))
-                            }
-                        }
+                    }
+                } else if (state.foundStreams != null) {
+                    OutlinedButton(onClick = onPickStreams, modifier = wide.testTag("camera_check_streams")) {
+                        Text(stringResource(R.string.action_other_stream))
+                    }
+                } else {
+                    OutlinedButton(onClick = onSignIn, modifier = wide.testTag("camera_check_sign_in")) {
+                        Text(stringResource(R.string.camera_section_sign_in))
                     }
                 }
 
                 is CheckOutcome.NotReached -> {
-                    Button(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
-                        Text(stringResource(R.string.action_check_again))
-                    }
                     if (!state.byHand) {
                         OutlinedButton(onClick = onByHand, modifier = wide.testTag("camera_check_by_hand")) {
                             Text(stringResource(R.string.action_by_hand))
@@ -656,22 +699,25 @@ internal fun CheckPage(
                             Text(stringResource(R.string.camera_section_sign_in))
                         }
                     }
-                    // Whoever cannot wait (the camera is off) saves without the check, as before.
-                    if (outcome.failure.reason != ConnectionFailure.MONITORING_RUNNING && form.namesStream()) UncheckedSave(canSave, onSave)
+                    // Whoever cannot wait (the camera is off) saves without the check, as before;
+                    // not after an answer that says it would not work (CheckVerdict.uncheckedSaveAllowed).
+                    if (uncheckedAllowed && CheckVerdict.uncheckedSaveAllowed(outcome.failure.reason)) UncheckedSave(canSave, onSave)
                 }
 
-                is CheckOutcome.NoStreams -> {
-                    Button(onClick = onByHand, modifier = wide.testTag("camera_check_by_hand")) {
-                        Text(stringResource(R.string.action_by_hand))
-                    }
-                    OutlinedButton(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
-                        Text(stringResource(R.string.action_check_again))
-                    }
+                is CheckOutcome.NoStreams -> OutlinedButton(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
+                    Text(stringResource(R.string.action_check_again))
                 }
             }
         },
     ) {
-        if (state.rows.isEmpty() && outcome == null) {
+        if (state.interrupted) {
+            Text(
+                stringResource(R.string.camera_check_interrupted),
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("camera_check_interrupted"),
+            )
+        } else if (state.rows.isEmpty() && outcome == null) {
             Text(
                 stringResource(R.string.camera_check_connecting, PickedAddress.hostOf(form.mainUrl).orEmpty()),
                 modifier = Modifier.testTag("camera_check_connecting"),
@@ -782,10 +828,15 @@ private fun rowText(status: RowStatus, running: Int, done: Int, failed: Int): St
 @Composable
 private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder) {
     val playing = preview.current
+    // f2: a stream without an audio track, and one whose track sends nothing, are told apart.
+    val silentTrack = outcome.verdict == CheckVerdict.NO_SOUND && outcome.tracks.any { it.kind == TrackKind.AUDIO }
     when (outcome.verdict) {
         CheckVerdict.PICTURE_AND_SOUND -> PageTitle(R.string.camera_check_passed_title, tag = "camera_check_passed")
         CheckVerdict.SOUND_ONLY -> PageTitle(R.string.camera_check_no_picture_title, tag = "camera_check_no_picture")
-        CheckVerdict.NO_SOUND, CheckVerdict.NOT_REACHED -> PageTitle(R.string.camera_check_no_sound_title, tag = "camera_check_no_sound")
+        CheckVerdict.NO_SOUND, CheckVerdict.NOT_REACHED -> PageTitle(
+            if (silentTrack) R.string.camera_check_sound_silent_title else R.string.camera_check_no_audio_track_title,
+            tag = "camera_check_no_sound",
+        )
     }
     if (playing != null && outcome.verdict != CheckVerdict.SOUND_ONLY) {
         VideoView(playing.player, keepScreenOn = false, modifier = Modifier.testTag("camera_check_video"))
@@ -817,21 +868,21 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder)
         outcome.tracks.forEach { track ->
             val kind = when (track.kind) {
                 TrackKind.VIDEO -> R.string.track_video
-                TrackKind.AUDIO -> R.string.track_audio
+                // A track that sent nothing is named as what it is, not as sound.
+                TrackKind.AUDIO -> if (silentTrack) R.string.track_audio_silent else R.string.track_audio
                 TrackKind.OTHER -> R.string.track_other
             }
             val format = listOf(track.formatName, track.detail).filter { it.isNotEmpty() }.joinToString(", ")
             Chip(stringResource(R.string.camera_test_track, stringResource(kind), format))
         }
         if (outcome.background) Chip(stringResource(R.string.camera_chip_background))
-        if (outcome.verdict == CheckVerdict.NO_SOUND) Chip(stringResource(R.string.camera_chip_no_sound))
     }
     when (outcome.verdict) {
         // f3: monitoring works, and the page says what is missing.
         CheckVerdict.SOUND_ONLY -> Text(stringResource(R.string.camera_check_no_picture))
         // f2 // colour: warning
         CheckVerdict.NO_SOUND -> Text(
-            stringResource(R.string.camera_check_no_sound),
+            stringResource(if (silentTrack) R.string.camera_check_sound_silent else R.string.camera_check_no_sound),
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
@@ -914,3 +965,6 @@ private const val LEVEL_FLOOR_DBFS = -60.0
 
 /** A port has at most five digits. */
 private const val PORT_DIGITS = 5
+
+/** Text that grows by this many characters at once was pasted, not typed. */
+private const val PASTED_MIN = 2
