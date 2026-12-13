@@ -256,7 +256,11 @@ class OutageE2eTest {
 
             relay().pass()
             waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-            assertFalse("no alarm: ${DiagnosticLog.text()}", "-> ALARM" in DiagnosticLog.text())
+            val log = DiagnosticLog.text()
+            // The log holds the outage and its end, so that no alarm in it means none came.
+            assertTrue("the outage is logged: $log", "CONNECTED -> INTERRUPTED" in log)
+            assertTrue("its end is logged: $log", "INTERRUPTED -> CONNECTED" in log)
+            assertFalse("no alarm: $log", "-> ALARM" in log)
             assertFalse(MonitorMode.alarm)
             assertFalse(MonitorMode.alarmSounding)
             waitUntil("the card says that sound arrives", UI_MS) { card.title == context.getString(R.string.watchdog_connected) }
@@ -320,7 +324,11 @@ class OutageE2eTest {
                 "the alarm waited for the grace period",
                 SystemClock.elapsedRealtime() - cutAt >= GRACE_MS - CLOCK_TOLERANCE_MS,
             )
-            assertFalse("never connected in between: ${DiagnosticLog.text()}", "-> CONNECTED" in DiagnosticLog.text())
+            val log = DiagnosticLog.text()
+            // The log holds the outage and the alarm, so that no connection in it means none came.
+            assertTrue("the outage is logged: $log", "CONNECTED -> INTERRUPTED" in log)
+            assertTrue("the alarm is logged: $log", "INTERRUPTED -> ALARM" in log)
+            assertFalse("never connected in between: $log", "-> CONNECTED" in log)
             waitUntil("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
         }
         relay().pass()
@@ -344,6 +352,9 @@ class OutageE2eTest {
         // The camera did answer, and it did send: the relay held back what it sent.
         assertTrue("the camera answered", relay().answers.get() > 0)
         assertTrue("the camera sent picture and sound", relay().withheldFrames.get() > 0)
+        // The log holds the start and its end, so that no connection and no alarm in it means none came.
+        assertTrue("the start is logged: $log", "start monitoring," in log)
+        assertTrue("the failed start is logged: $log", "monitoring did not start, cause " in log)
         assertFalse("never connected: $log", "-> CONNECTED" in log)
         assertFalse("no alarm: $log", "-> ALARM" in log)
         val cause = context.getString(R.string.cause_no_audio)
