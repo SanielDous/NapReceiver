@@ -18,10 +18,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -65,6 +67,7 @@ class NavigationUiTest {
             instrumentation.runOnMainSync {
                 MonitorMode.alarmSounding = false
                 MonitorMode.testAlarmSounding = false
+                MonitorMode.state = WatchdogState.OFF
             }
             scenario?.close()
         } finally {
@@ -205,6 +208,7 @@ class NavigationUiTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+        sameHomeWhenTheAlarmEnds()
     }
 
     /** The same on the way back from the settings, while the home screen fades in. */
@@ -223,6 +227,7 @@ class NavigationUiTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+        sameHomeWhenTheAlarmEnds()
     }
 
     /**
@@ -249,13 +254,88 @@ class NavigationUiTest {
 
             gesture(progress = 0.5f)
             compose.waitUntil(UI_WAIT_MS) { width() < whole * 0.97f }
-            onDispatcher { it.onBackPressed() }
+            systemBack()
             waitForTag("home_state")
             waitUntilGone("settings_back")
             compose.waitUntil(UI_WAIT_MS) { abs(width() - whole) < 1f }
         } finally {
             shell("settings put global animator_duration_scale ${scale.takeIf { it.toFloatOrNull() != null } ?: "1"}")
         }
+    }
+
+    /**
+     * An alarm that begins while the home screen is at rest keeps the home screen as it is: nothing
+     * is built anew, so an open question, the scroll position and the picture stay, and TalkBack
+     * keeps its place on the state. Its end keeps it as well.
+     */
+    @Test
+    fun anAlarmKeepsTheHomeScreenAtRestAsItIs() {
+        open()
+        waitForTag("home_title")
+        val before = id("home_title")
+        alarm(true)
+        waitForTag("home_acknowledge")
+        assertEquals("the same home screen during the alarm", before, id("home_title"))
+        alarm(false)
+        waitUntilGone("home_acknowledge")
+        assertEquals("the same home screen after the alarm", before, id("home_title"))
+    }
+
+    /** "Stop" asked during an alarm stays until it is answered, also when the alarm ends meanwhile. */
+    @Test
+    fun theStopQuestionAskedDuringAnAlarmStaysWhenTheAlarmEnds() {
+        instrumentation.runOnMainSync { MonitorMode.state = WatchdogState.CONNECTED }
+        open()
+        alarm(true)
+        waitForTag("home_acknowledge")
+        waitForTag("home_stop")
+        compose.onNodeWithTag("home_stop").performClick()
+        waitForTag("home_stop_question")
+        alarm(false)
+        waitUntilGone("home_acknowledge")
+        settle(SETTLE_MS)
+        assertEquals("the question stays", 1, count("home_stop_question"))
+    }
+
+    /**
+     * A back gesture that began on the settings keeps its handler when an alarm brings the home
+     * screen: let go, it changes nothing, and the app stays in front with the button to acknowledge.
+     */
+    @Test
+    fun aBackGestureLetGoDuringAnAlarmKeepsTheAppInFront() {
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_back")
+        gesture(progress = 0.5f)
+        alarm(true)
+        waitForTag("home_acknowledge")
+        systemBack()
+        settle(SETTLE_MS)
+        assertEquals(Lifecycle.State.RESUMED, checkNotNull(scenario).state)
+        compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
+        assertEquals(0, count("settings_back"))
+    }
+
+    /** After an alarm that began during a transition, its end builds nothing anew. */
+    private fun sameHomeWhenTheAlarmEnds() {
+        waitUntilCount("screen_area", 1)
+        val before = id("home_title")
+        alarm(false)
+        waitUntilGone("home_acknowledge")
+        settle(SETTLE_MS)
+        assertEquals("the same home screen after the alarm", before, id("home_title"))
+    }
+
+    private fun alarm(sounding: Boolean) {
+        instrumentation.runOnMainSync { MonitorMode.alarmSounding = sounding }
+    }
+
+    private fun id(tag: String): Int = compose.onNodeWithTag(tag).fetchSemanticsNode().id
+
+    /** Lets time pass while the screens keep working. */
+    private fun settle(ms: Long) {
+        runCatching { compose.waitUntil(ms) { false } }
     }
 
     /** Sets the alarm and lets frames pass until the app shows it; then checks that one frame. */
@@ -331,6 +411,9 @@ class NavigationUiTest {
 
     private companion object {
         const val UI_WAIT_MS = 10_000L
+
+        /** Longer than a read of the service by the screens (250 ms). */
+        const val SETTLE_MS = 1_000L
 
         /** Frames of 16 ms: well beyond the 300 ms of a transition and the 250 ms of a read. */
         const val MAX_FRAMES = 40

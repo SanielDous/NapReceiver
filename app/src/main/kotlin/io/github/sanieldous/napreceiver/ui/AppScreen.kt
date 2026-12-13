@@ -6,8 +6,12 @@ import android.provider.Settings
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
@@ -367,7 +371,12 @@ fun AppScreen(
     // The camera screen takes Android's back itself once it is shown, so that it can ask before
     // edits are lost (issue #93); which of two handlers runs must not depend on their order.
     val cameraShown = screen == Screen.CAMERA && stored.loaded
-    PredictiveBackHandler(enabled = screen != Screen.HOME && !cameraShown && (screen != Screen.SETUP || setupBack != null)) { events ->
+    // A gesture that has begun keeps its handler to the end, also when an alarm brings the home
+    // screen meanwhile: taking it away would hand the end of the gesture to Android, which would
+    // send the app to the background during the alarm. Let go on the home screen, it changes nothing.
+    PredictiveBackHandler(
+        enabled = backGesture || (screen != Screen.HOME && !cameraShown && (screen != Screen.SETUP || setupBack != null)),
+    ) { events ->
         val from = screen
         val moves = animationsOn(context)
         backFrom = from
@@ -396,11 +405,17 @@ fun AppScreen(
 
     val followSystem = settings?.theme == Theme.FOLLOW_SYSTEM
     SideEffect { ThemeChoice.followSystem = followSystem }
-    // Issue #114: an alarm on the home screen is a state of its own. When it begins, the home screen
-    // comes in as new content, at once, fully drawn and on top, also in the middle of a transition
-    // to or from another screen: a transition keeps the spec it started with, which would fade the
-    // home screen in with the button to acknowledge.
-    val transition = updateTransition(Shown(shown, alarm = alarmSounding && shown == Screen.HOME), label = "screen")
+    // Issue #114: an alarm that begins in the middle of a transition to or from another screen
+    // brings the home screen as new content, at once, fully drawn and on top: a transition keeps the
+    // spec it started with, which would fade the home screen in with the button to acknowledge.
+    // Only then: at rest the home screen is whole and on top already, and new content would lose
+    // what it holds (an open question, the scroll position, the picture, TalkBack's place).
+    val entry = remember { AlarmEntry() }
+    val moving = entry.transition?.let { it.currentState != it.targetState } ?: false
+    if (alarmSounding && !entry.sounding && shown == Screen.HOME && moving) entry.generation++
+    entry.sounding = alarmSounding
+    val transition = updateTransition(Shown(shown, entry.generation), label = "screen")
+    entry.transition = transition
     // The screen that was left by the back gesture is whole again once the next one has come.
     LaunchedEffect(transition.currentState, transition.targetState, backGesture) {
         if (!backGesture && transition.currentState == transition.targetState) {
@@ -442,16 +457,17 @@ fun AppScreen(
         // screen it leaves may stand in front of the button to acknowledge it, not even for a moment.
         transition.AnimatedContent(
             transitionSpec = {
-                val alarmNow = alarmSounding || targetState.alarm
                 val before = initialState.screen
                 val after = targetState.screen
+                // The camera screen fades in by itself (below), so that an alarm can draw it whole.
+                val fade = if (after == Screen.CAMERA) EnterTransition.None else fadeIn(tween(SCREEN_MS))
                 when {
-                    alarmNow -> EnterTransition.None togetherWith ExitTransition.None
+                    alarmSounding -> EnterTransition.None togetherWith ExitTransition.None
                     (before to after) in OPENS_ABOVE -> (
-                        fadeIn(tween(SCREEN_MS)) + slideInHorizontally(tween(SCREEN_MS)) { it / SLIDE_PART }
+                        fade + slideInHorizontally(tween(SCREEN_MS)) { it / SLIDE_PART }
                         ) togetherWith fadeOut(tween(SCREEN_MS / 2))
                     (after to before) in OPENS_ABOVE ->
-                        fadeIn(tween(SCREEN_MS)) togetherWith (
+                        fade togetherWith (
                             fadeOut(tween(SCREEN_MS)) + slideOutHorizontally(tween(SCREEN_MS)) { it / SLIDE_PART }
                             )
                     else -> EnterTransition.None togetherWith ExitTransition.None
@@ -467,10 +483,25 @@ fun AppScreen(
             // Only the screen the back gesture leaves, while it is drawn and while it goes: a screen
             // opened again at once comes in whole.
             val scaled = backFrom == target.screen && (backGesture || leaving)
+            // The camera screen keeps its own button to acknowledge during an alarm: an alarm that
+            // begins while it fades in draws it whole at once. Only its way in; it leaves as the others.
+            val enterAlpha = if (target.screen == Screen.CAMERA) {
+                // It fades only where it opens above the screen before, as the others do.
+                val fades = (transition.segment.initialState.screen to Screen.CAMERA) in OPENS_ABOVE
+                this.transition.animateFloat(
+                    transitionSpec = { if (fades) tween(SCREEN_MS) else snap() },
+                    label = "camera alpha",
+                ) { state ->
+                    if (state == EnterExitState.PreEnter) 0f else 1f
+                }
+            } else {
+                null
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        if (enterAlpha != null) alpha = if (alarmSounding) 1f else enterAlpha.value
                         if (scaled) {
                             val progress = backProgress.floatValue
                             val scale = 1f - BACK_SCALE * progress
@@ -712,8 +743,21 @@ fun AppScreen(
 
 private const val START_CHECK_REFRESH_MS = 500L
 
-/** Issue #114: what the screen area shows; the home screen during an alarm is a state of its own. */
-private data class Shown(val screen: Screen, val alarm: Boolean)
+/**
+ * Issue #114: what the screen area shows. [generation] grows when an alarm begins in the middle of
+ * a transition, so that the home screen comes in as new content then (see [AlarmEntry]).
+ */
+private data class Shown(val screen: Screen, val generation: Int)
+
+/**
+ * Issue #114: whether an alarm sounded at the last composition, and the transition of the screens,
+ * to see an alarm begin while a transition runs. Not a state: read and written in composition only.
+ */
+private class AlarmEntry {
+    var sounding = false
+    var generation = 0
+    var transition: Transition<Shown>? = null
+}
 
 /** A value the screen that leaves keeps, written while it is shown. Not a state: nothing reads it then. */
 private class Kept<T>(var value: T)
