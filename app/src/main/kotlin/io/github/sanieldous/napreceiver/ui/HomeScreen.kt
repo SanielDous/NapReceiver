@@ -511,7 +511,13 @@ private fun StateHead(ui: MonitorUi, name: String, tone: StateTone, symbol: Stat
         val room = constraints.maxWidth
         val besideRoom = room - with(density) { (SYMBOL_DP + SYMBOL_GAP_DP).dp.roundToPx() }
         val word = remember(state, large, measurer) { longestWordWidth(measurer, state, large) }
-        val style = (if (word <= room) large else smaller).copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Heading)
+        // Divided only where a word fits no line even in the smaller size; elsewhere the lines
+        // break between words.
+        val smallerWord = remember(state, smaller, measurer) { longestWordWidth(measurer, state, smaller) }
+        val style = (if (word <= room) large else smaller).copy(
+            hyphens = if (word <= room || smallerWord <= room) Hyphens.None else Hyphens.Auto,
+            lineBreak = LineBreak.Heading,
+        )
         val texts = @Composable {
             Column {
                 Text(
