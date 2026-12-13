@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Runs the end-to-end tests several times in a row on the running emulator, for the nightly run
+# (nightly.yml). A test that fails in some runs but not in all is flaky; junit-summary.py --repeats
+# tells it apart from a test that always fails.
+#
+# Usage: repeat-tests.sh <runs> <output directory> [Gradle argument ...]
+#
+# The results of run k land in <output directory>/rep-k: the JUnit XML with a logcat per test
+# and the HTML report. Every run is started, also after a failed one. Exits with 1 if any run
+# failed, after all runs.
+set -uo pipefail
+
+runs=$1
+out=$2
+shift 2
+
+results=app/build/outputs/androidTest-results
+reports=app/build/reports/androidTests
+status=0
+mkdir -p "$out"
+for k in $(seq 1 "$runs"); do
+  echo "::group::Run $k of $runs"
+  rm -rf "$results" "$reports"
+  # --rerun: the task would otherwise count as up to date after the first run.
+  if ! ./gradlew :app:connectedFossDebugAndroidTest --rerun --console=plain "$@"; then
+    echo "Run $k of $runs failed."
+    status=1
+  fi
+  mkdir -p "$out/rep-$k"
+  [[ -d "$results" ]] && mv "$results" "$out/rep-$k/results"
+  [[ -d "$reports" ]] && mv "$reports" "$out/rep-$k/report"
+  echo "::endgroup::"
+done
+exit "$status"

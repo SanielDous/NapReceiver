@@ -17,5 +17,26 @@ test class lands there. Each shard keeps its results as the artifact `e2e-result
 run lists the failed tests, written by `junit-summary.py`. The check `End-to-end tests` passes
 only when all three shards passed.
 
-The script uses Docker's host network, which works on Linux. On Docker Desktop (Windows, macOS)
-host networking has to be enabled in its settings first.
+Pull requests and the nightly run share the steps before the emulator starts (Java, Gradle, the
+build and the test camera) in the composite action `.github/actions/e2e-prepare`.
+
+## Nightly run
+
+`.github/workflows/nightly.yml` runs every night on `main`, and can be started by hand there. It
+runs the whole suite on API 36, the version of the pull requests, and on API 37.0, the
+`targetSdk`, each in the same three shards. Each shard runs its tests three times in a row on one
+emulator (`repeat-tests.sh`); the results of run k land in `rep-k`, kept as the artifact
+`nightly-results-<api>-shard-<n>`. `junit-summary.py --repeats` lists the tests that failed in
+every run apart from the flaky ones that failed in some runs only, per shard and for the whole
+night. A red night opens the issue "Nightly tests failing" (label `nightly`) or adds a comment to
+the open one; the next green night closes it (`nightly-issue.sh`, which with `--dry-run` only says
+what it would do). API 37.0 may fail without turning the night red: its emulator boots, but
+its H.264 decoder fails, so every test with a picture fails there (see the comment in
+`nightly.yml`). The summary also says whether Docker Hub has a newer test camera image
+(`camera-image-check.py`); the pinned image changes only by hand.
+
+`python3 -I e2e/test_junit_summary.py` checks the summary script on sample results; the nightly
+run starts with it.
+
+`start-camera.sh` uses Docker's host network, which works on Linux. On Docker Desktop (Windows,
+macOS) host networking has to be enabled in its settings first.

@@ -1,0 +1,29 @@
+name: Prepare the end-to-end tests
+description: >
+  Everything the end-to-end tests need before the emulator starts (spec section 13): Java and
+  Gradle, hardware acceleration for the emulator, the app and its tests built, and the test camera
+  running. Used by the pull request jobs in ci.yml and by the nightly run in nightly.yml, so that
+  both test the same build against the same camera. Expects the repository checked out.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: 21
+    - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+    - name: Enable hardware acceleration for the emulator
+      shell: bash
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    # A change that does not compile fails here, before the emulator is started. Each job builds
+    # for itself: the jobs run side by side, so this costs no waiting time.
+    - name: Build the app and its tests
+      shell: bash
+      run: ./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest --console=plain
+    - name: Start the test camera
+      shell: bash
+      run: bash e2e/start-camera.sh

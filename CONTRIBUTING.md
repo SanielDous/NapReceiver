@@ -31,7 +31,9 @@ app. Issues are welcome in English or German.
 2. Run the checks. Locally, `./gradlew :core:test` needs no Android SDK; with the SDK, run
    `./gradlew :app:lintFossDebug` as well. On the pull request, all CI checks must pass:
    the unit tests, the build and lint of the app, the end-to-end tests in an emulator
-   (see [e2e/README.md](e2e/README.md)) and the check of the title.
+   (see [e2e/README.md](e2e/README.md)) and the check of the title. A nightly run on `main`
+   repeats the end-to-end tests on more Android versions and reports flaky tests in the issue
+   "Nightly tests failing".
 3. Give the pull request a title in the
    [Conventional Commits](https://www.conventionalcommits.org/) format. Pull
    requests are squash-merged, so the title becomes the commit on `main`, and
