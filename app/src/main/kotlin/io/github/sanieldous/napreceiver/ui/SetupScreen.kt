@@ -83,7 +83,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -108,7 +107,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.camera.Camera
@@ -165,17 +164,16 @@ fun SetupScreen(
         }
     }
     var resumes by remember { mutableIntStateOf(0) }
-    val view = LocalView.current
-    DisposableEffect(view) {
-        val lifecycle = view.findViewTreeLifecycleOwner()?.lifecycle
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 device = currentDeviceState()
                 resumes++
             }
         }
-        lifecycle?.addObserver(observer)
-        onDispose { lifecycle?.removeObserver(observer) }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
     var tested by rememberSaveable(camera) { mutableStateOf(false) }
     var alarmTried by rememberSaveable { mutableStateOf(false) }

@@ -34,6 +34,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
@@ -331,24 +334,32 @@ class SetupPagesUiTest {
 
     /**
      * Built anew while Android's question is still open, the page does not yet say "refused": that
-     * waits for the return to the front that brings the answer.
+     * waits for the return to the front that brings the answer. The lifecycle is the test's own, so
+     * that the page can be built anew while it is paused.
      */
     @Test
     fun aPageBuiltAnewWhileAndroidAsksWaitsForTheAnswer() {
         host.device = READY.copy(notificationsAllowed = false)
         host.step = SetupStep.NOTIFICATIONS
+        val owner = compose.runOnUiThread { Owner().apply { registry.currentState = Lifecycle.State.RESUMED } }
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { Screen() }
+        restoration.setContent { CompositionLocalProvider(LocalLifecycleOwner provides owner) { Screen() } }
         compose.onNodeWithTag("setup_allow").performClick()
-        // Android's question covers the app; meanwhile the activity is built anew.
-        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        // Android's question covers the app; meanwhile the page is built anew.
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.STARTED }
         restoration.emulateSavedInstanceStateRestore()
         compose.waitUntil(UI_WAIT_MS) { count("setup_state") == 1 }
         compose.waitForIdle()
         assertEquals("not refused before the answer", 0, count("setup_without_text"))
-        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
         compose.waitUntil(UI_WAIT_MS) { count("setup_without_text") == 1 }
         expanded(true)
+    }
+
+    /** A lifecycle the test moves itself. */
+    private class Owner : LifecycleOwner {
+        val registry = LifecycleRegistry(this)
+        override val lifecycle: Lifecycle get() = registry
     }
 
     /**
