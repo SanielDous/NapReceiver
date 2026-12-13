@@ -73,9 +73,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -450,10 +450,10 @@ private fun CategoryPage(category: SettingsCategory, rows: Rows, nav: SettingsNa
  */
 @Composable
 private fun SearchPage(nav: SettingsNav, leaving: Boolean, onBack: () -> Unit, onOpen: (SettingsItem) -> Unit) {
-    val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val words = remember(context, configuration) {
-        { item: SettingsItem -> searchWords(item) { id -> context.getString(id) } }
+    // The resources of the language shown, also after it changes.
+    val resources = LocalResources.current
+    val words = remember(resources) {
+        { item: SettingsItem -> searchWords(item) { id -> resources.getString(id) } }
     }
     val found = remember(nav.query, words) { SettingsSearch.find(nav.query, words) }
     val focus = remember { FocusRequester() }

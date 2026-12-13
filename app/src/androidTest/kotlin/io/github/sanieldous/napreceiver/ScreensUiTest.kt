@@ -409,7 +409,7 @@ class ScreensUiTest {
         compose.onNodeWithTag("settings_show_setup").performScrollTo()
         compose.onNodeWithTag("settings_safety_note").performScrollTo()
 
-        compose.onNodeWithTag(SettingsCategory.ALARM.tag).performClick()
+        compose.onNodeWithTag(SettingsCategory.ALARM.tag).performScrollTo().performClick()
         compose.onNodeWithTag("settings_page_back").assertExists()
         compose.onNodeWithTag("screen_title").assertTextEquals(context.getString(R.string.settings_group_alarm))
         compose.onNodeWithTag("settings_grace").assertExists()
@@ -527,8 +527,9 @@ class ScreensUiTest {
     fun theListKeepsItsPlaceWhileAPageIsOpen() {
         compose.setContent { DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(360.dp, 320.dp))) { Settings() } }
         compose.onNodeWithTag("settings_safety_note").performScrollTo()
+        compose.onNodeWithTag(SettingsCategory.FILE.tag).performScrollTo()
         val before = top("settings_safety_note")
-        compose.onNodeWithTag(SettingsCategory.FILE.tag).performScrollTo().performClick()
+        compose.onNodeWithTag(SettingsCategory.FILE.tag).performClick()
         compose.onNodeWithTag("settings_page_back").performClick()
         compose.onNodeWithTag("settings_safety_note").assertIsDisplayed()
         assertEquals(before.value, top("settings_safety_note").value, 1f)
