@@ -259,6 +259,7 @@ class TimedSocketFactoryTest {
             }
         }
     }
+
     @Test
     fun `a way that went elsewhere ends the attempt, closes the socket and tries no other address`() {
         ServerSocket(0, 2, ipv4).use { server ->
@@ -332,6 +333,7 @@ class TimedSocketFactoryTest {
         assertFalse(IOException("Source error", SocketException("Connection reset")).cameraUnreachable())
         assertFalse(SocketTimeoutException("a read, not the connect").cameraUnreachable())
     }
+
     @Test
     fun `what the camera sends counts for the session the socket was opened in`() {
         ServerSocket(0, 1, ipv4).use { server ->

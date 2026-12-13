@@ -220,8 +220,8 @@ class MonitoringE2eTest {
      * N4a, device test of 13.12.2026: with a VPN app in the home Wi-Fi the connection went into
      * the tunnel and the camera did not answer; the app knew it went through a VPN but said only
      * "the camera does not answer". The test gives the player a way of the kind "through a VPN"
-     * and an address where nothing listens: every surface names the VPN app, the start fails as
-     * any start (no alarm, same timing), and the log says it.
+     * and an address where nothing listens: the cause of the state names the VPN app, the notice
+     * of the failed start gives the long text, the log names the way, and no alarm sounds.
      */
     @Test
     fun aCameraThatDoesNotAnswerThroughAVpnNamesTheVpn() {
@@ -285,6 +285,7 @@ class MonitoringE2eTest {
             .createSocket(checkNotNull(camera.host), camera.port)
             .use { socket -> assertTrue(socket.isConnected) }
     }
+
     /**
      * Scenario 4, acceptance test 5, F12: the app is swiped away from the recent apps. Its task is
      * removed, the process stays, and monitoring goes on: the tone still arrives.

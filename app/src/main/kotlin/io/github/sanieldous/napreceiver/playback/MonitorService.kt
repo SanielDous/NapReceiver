@@ -981,6 +981,16 @@ class MonitorService : MediaSessionService() {
     @Volatile
     private var wayOfAttempt = WayKind.NONE
 
+    /**
+     * N4a: a connection of this run stood on a way through a VPN, so the VPN lets the camera
+     * through; a camera that stops answering later is not pointed at the VPN. Reset at each start.
+     */
+    @Volatile
+    private var connectedThroughVpn = false
+
+    /** Whether the text of [cause] names a VPN app ([VpnHint]). */
+    private fun vpnHint(cause: OutageCause?): Boolean = VpnHint.applies(cause, wayOfAttempt, connectedThroughVpn)
+
     /** Any thread. Tests may take every way away from the player alone, or send it through a VPN. */
     private fun cameraRoute(host: String?): CameraNetwork? {
         val way = try {
@@ -1001,7 +1011,20 @@ class MonitorService : MediaSessionService() {
         if (wayOfAttempt == kind) return
         wayOfAttempt = kind
         // A cause that stays the same over a change of the way gets the text of the new way.
-        handler.post { if (monitoring && watchdog.snapshot.cause == OutageCause.CONNECT_TIMEOUT) publishState(watchdog.snapshot) }
+        handler.post {
+            val snapshot = watchdog.snapshot
+            if (!monitoring || snapshot.cause != OutageCause.CONNECT_TIMEOUT) return@post
+            publishState(snapshot)
+            // F24: an alarm that sounds names the cause of now, as on a change of the cause. The
+            // update alerts not again (setOnlyAlertOnce); the sound is the alarm player's and goes on.
+            val outage = snapshot.state == WatchdogState.ALARM || snapshot.state == WatchdogState.INTERRUPTED
+            if (outage && snapshot.alarmSounding && !snapshot.resumeAlarm && backNotice == null) {
+                getSystemService(NotificationManager::class.java).notify(
+                    NOTIFICATION_ALARM,
+                    buildAlarmNotification(MonitorMode.alarmTitle, causeText(OutageCause.CONNECT_TIMEOUT), snapshot.outageSinceMs, update = true),
+                )
+            }
+        }
     }
 
     /**
@@ -1044,6 +1067,7 @@ class MonitorService : MediaSessionService() {
         if (after.state != before.state || after.cause != before.cause || after.resumeAlarm != before.resumeAlarm) {
             DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause ${causeLog(it)}" } ?: ""))
             if (after.state == WatchdogState.CONNECTED) {
+                if (wayOfAttempt == WayKind.THROUGH_VPN) connectedThroughVpn = true
                 attempt = 0
                 relocation.reset()
                 // A change of mode that waited for the connection (applyMode), after this event.
@@ -1190,7 +1214,7 @@ class MonitorService : MediaSessionService() {
                 DiagnosticLog.add(LOG_WATCHDOG, "monitoring did not start, cause ${causeLog(effect.cause)}")
                 val cause = causeText(effect.cause)
                 // The app has room for what to do about a VPN app; the notification below has not.
-                val causeInApp = if (VpnHint.applies(effect.cause, wayOfAttempt)) {
+                val causeInApp = if (vpnHint(effect.cause)) {
                     getString(R.string.cause_connect_timeout_vpn_long)
                 } else {
                     cause
@@ -1374,13 +1398,13 @@ class MonitorService : MediaSessionService() {
 
     /** The cause for the log, with the way when the text names it. */
     private fun causeLog(cause: OutageCause): String =
-        if (VpnHint.applies(cause, wayOfAttempt)) "$cause, through a VPN" else cause.toString()
+        if (vpnHint(cause)) "$cause, through a VPN" else cause.toString()
 
     /** The short cause, the same on every surface; it names a VPN app the attempt went through ([VpnHint]). */
     private fun causeText(cause: OutageCause): String = getString(
         when (cause) {
             OutageCause.CONNECT_TIMEOUT ->
-                if (VpnHint.applies(cause, wayOfAttempt)) R.string.cause_connect_timeout_vpn else R.string.cause_connect_timeout
+                if (vpnHint(cause)) R.string.cause_connect_timeout_vpn else R.string.cause_connect_timeout
             OutageCause.NO_DATA -> R.string.cause_no_data
             OutageCause.NO_AUDIO -> R.string.cause_no_audio
             OutageCause.KEEPALIVE_TIMEOUT -> R.string.cause_no_data
@@ -2031,6 +2055,7 @@ class MonitorService : MediaSessionService() {
         }
         // N4a: followed before the first attempt, beginning with the networks there already.
         followHomeNetworks()
+        connectedThroughVpn = false
         applyMode()
         handler.removeCallbacks(rateLogger)
         lastRxBytes = TrafficStats.getUidRxBytes(Process.myUid())

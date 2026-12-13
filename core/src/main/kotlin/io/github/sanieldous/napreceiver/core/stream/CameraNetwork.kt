@@ -67,14 +67,20 @@ public enum class WayKind {
  * connection into its tunnel, where the camera is not. A camera that answered and then sent no
  * data or no sound was reached, so the way is not the reason. Text only: timing, alarm and the
  * watchdog stay as they are.
+ *
+ * The way only says that Android refused the binding; a VPN app that leaves the home network out
+ * lets the connection straight into the Wi-Fi, so the texts say "may be redirecting". Once a
+ * connection of the run stood on that way ([connectedThroughVpnBefore]), the VPN let the camera
+ * through, and a camera that stops answering later gets the ordinary text.
  */
 public object VpnHint {
-    public fun applies(cause: OutageCause?, way: WayKind): Boolean =
-        way == WayKind.THROUGH_VPN && cause == OutageCause.CONNECT_TIMEOUT
+    public fun applies(cause: OutageCause?, way: WayKind, connectedThroughVpnBefore: Boolean = false): Boolean =
+        way == WayKind.THROUGH_VPN && cause == OutageCause.CONNECT_TIMEOUT && !connectedThroughVpnBefore
 
     public fun failure(failure: ConnectionFailure, way: WayKind): ConnectionFailure =
         if (way == WayKind.THROUGH_VPN && failure == ConnectionFailure.NO_ANSWER) ConnectionFailure.NO_ANSWER_THROUGH_VPN else failure
 }
+
 /**
  * N4a: the local addresses a connection through a VPN may leave from: those of the home network and
  * of the VPN at the time the way was chosen. A connection from any other address went elsewhere,

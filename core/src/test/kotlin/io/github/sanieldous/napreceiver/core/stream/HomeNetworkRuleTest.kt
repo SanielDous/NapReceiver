@@ -158,6 +158,7 @@ class HomeNetworkRuleTest {
         // The search accepts the home network alone, not the far side of a VPN.
         assertFalse(SourceAddresses(listOf(home)).allow(vpn))
     }
+
     @Test
     fun `a camera that does not answer through a VPN says so, nothing else does`() {
         assertTrue(VpnHint.applies(OutageCause.CONNECT_TIMEOUT, WayKind.THROUGH_VPN))
@@ -166,6 +167,9 @@ class HomeNetworkRuleTest {
             assertFalse(VpnHint.applies(cause, WayKind.THROUGH_VPN), "$cause")
         }
         assertFalse(VpnHint.applies(null, WayKind.THROUGH_VPN))
+        // The VPN let the camera through earlier in this run: a later silence is no VPN matter.
+        assertFalse(VpnHint.applies(OutageCause.CONNECT_TIMEOUT, WayKind.THROUGH_VPN, connectedThroughVpnBefore = true))
+        assertTrue(VpnHint.applies(OutageCause.CONNECT_TIMEOUT, WayKind.THROUGH_VPN, connectedThroughVpnBefore = false))
         // Back on a bound way, or no way at all: the hint does not stay.
         for (way in WayKind.entries - WayKind.THROUGH_VPN) {
             assertFalse(VpnHint.applies(OutageCause.CONNECT_TIMEOUT, way), "$way")
