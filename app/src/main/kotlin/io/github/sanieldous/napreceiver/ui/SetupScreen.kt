@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -98,6 +99,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
@@ -772,24 +774,27 @@ private fun PageText(
         if (graphic != null) {
             StepGraphic(step = step, done = done, busy = busy, size = graphic, modifier = Modifier.padding(bottom = 8.dp))
         }
-        // Long German words are divided at a large font instead of broken anywhere, in the
-        // language of the app.
+        // A long German word that fits no line (a large font) is divided by a hyphen, in the
+        // language of the app; otherwise the lines break between words only.
         val locale = LocalConfiguration.current.locales[0].toLanguageTag()
-        Text(
-            title,
-            style = MaterialTheme.typography.headlineSmall.copy(
-                hyphens = Hyphens.Auto,
-                lineBreak = LineBreak.Heading,
-                localeList = LocaleList(Locale(locale)),
-            ),
-            textAlign = TextAlign.Center,
-            // A heading TalkBack moves to after a page change; it is read then, so no live region.
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { heading() }
-                .then(if (focus != null) Modifier.focusRequester(focus).focusable() else Modifier)
-                .testTag("setup_title"),
-        )
+        val base = MaterialTheme.typography.headlineSmall.copy(lineBreak = LineBreak.Heading, localeList = LocaleList(Locale(locale)))
+        val measurer = rememberTextMeasurer()
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val word = remember(title, base, measurer) {
+                title.split(WORD_GAP).maxOfOrNull { measurer.measure(it, base).size.width } ?: 0
+            }
+            Text(
+                title,
+                style = base.copy(hyphens = if (word > constraints.maxWidth) Hyphens.Auto else Hyphens.None),
+                textAlign = TextAlign.Center,
+                // A heading TalkBack moves to after a page change; it is read then, so no live region.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { heading() }
+                    .then(if (focus != null) Modifier.focusRequester(focus).focusable() else Modifier)
+                    .testTag("setup_title"),
+            )
+        }
         body()
         if (without.isNotEmpty()) Without(without, expanded, onToggle)
         after()
@@ -1182,6 +1187,9 @@ private fun withoutOf(step: SetupStep): List<Int> = when (step) {
 private val CONFIRMS = setOf(SetupStep.LOCAL_NETWORK, SetupStep.CAMERA, SetupStep.CONNECTION_TEST, SetupStep.NOTIFICATIONS, SetupStep.BATTERY)
 
 private const val DEVICE_REFRESH_MS = 500L
+
+/** Where the headline may break between words. */
+private val WORD_GAP = Regex("\\s+")
 
 /** Issue #114: a double tap's time, in which the way on of a page that came takes no tap. */
 private const val WAY_ON_GUARD_MS = 400L
