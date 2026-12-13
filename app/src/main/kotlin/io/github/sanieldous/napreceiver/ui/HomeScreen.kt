@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.ui
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,7 +56,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,11 +67,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -194,6 +199,10 @@ fun HomeScreen(
                 wide = wide,
                 viewportHeight = constraints.maxHeight,
                 bottomInset = insets.getBottom(density),
+                // The room "acknowledge alarm" takes when an alarm begins, at the usual size.
+                acknowledgeRoom = with(density) {
+                    (ACKNOWLEDGE_DP + 2 * (if (compact) COMPACT_ACTIONS_PADDING_DP else ACTIONS_PADDING_DP)).dp.roundToPx()
+                },
                 top = {
                     // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
                     // for. The reasons for not hearing the camera follow right below its card.
@@ -241,7 +250,10 @@ internal val LocalHomeInsets = staticCompositionLocalOf<WindowInsets?> { null }
 private fun homeInsets(): WindowInsets = LocalHomeInsets.current ?: WindowInsets.safeDrawing
 
 /** The parts of the home screen, as [HomeLayout] places them. */
-private enum class Part { TOP, PICTURE, REST, DISCLAIMER, ACKNOWLEDGE, BUTTONS, SHIELD }
+private enum class Part { TOP, PICTURE, REST, DISCLAIMER }
+
+/** The two layers of the home screen: the content that scrolls, and what stays above it. */
+private enum class Layer { CONTENT, OVERLAY }
 
 /**
  * Issue #114: one layout for both forms of the home screen, so that turning the phone never moves
@@ -250,14 +262,18 @@ private enum class Part { TOP, PICTURE, REST, DISCLAIMER, ACKNOWLEDGE, BUTTONS, 
  * font), but the buttons at the bottom stay where they are, above the content, and so does the
  * left column in two columns. In portrait the disclaimer stands right above the buttons.
  *
- * The buttons stay where everything fits, or where the state still stands whole above them and
- * they take at most [MAX_PINNED_SHARE] of the window. In a smaller window (split screen, a large
- * font) they scroll with the content, at its end, so that they never cover the state and can
- * always be reached. "Acknowledge alarm" stays in every window, alone if need be: it is the one
- * thing to tap during an alarm (issue #93).
+ * The buttons are not part of what scrolls: a scrolling area takes the first tap during a fling
+ * for itself, to stop it, and "acknowledge alarm" must take the first tap (review of PR 119). They
+ * lie above the content, on a surface that takes every tap, so that nothing scrolled behind them
+ * can be hit through a gap between them, and the content keeps their room free at its end.
  *
- * What stays at the bottom stands on a surface that takes every tap: nothing scrolled behind it can
- * be hit through a gap between the buttons.
+ * Mute and stop stay at the bottom where they and the room of "acknowledge alarm" take at most
+ * [MAX_PINNED_SHARE] of the window. That depends on the window and the font only: a tap on mute
+ * changes what stands under the state, but never moves the buttons, and an alarm that begins puts
+ * its button above them. In a smaller window (split screen, a large font) mute and stop follow the
+ * content at its end, so that they never cover the state, and the content keeps the room of
+ * "acknowledge alarm" free below them. "Acknowledge alarm" stays in every window: it is the one
+ * thing to tap during an alarm (issue #93).
  *
  * Portrait: state, picture, chips and notices one below the other. Two columns: the picture on the
  * left, as large as the column and the window allow, with the disclaimer below it; the rest and
@@ -268,6 +284,7 @@ private fun HomeLayout(
     wide: Boolean,
     viewportHeight: Int,
     bottomInset: Int,
+    acknowledgeRoom: Int,
     top: @Composable () -> Unit,
     picture: @Composable () -> Unit,
     rest: @Composable () -> Unit,
@@ -277,6 +294,109 @@ private fun HomeLayout(
 ) {
     val scroll = rememberScrollState()
     val background = MaterialTheme.colorScheme.background
+    // Where the content leaves room for buttons that scroll with it, in its own coordinates. The
+    // content writes it as it is measured, before the buttons are placed.
+    val flowAt = remember { mutableIntStateOf(0) }
+    SubcomposeLayout(
+        Modifier
+            .fillMaxSize()
+            .clipToBounds(),
+    ) { constraints ->
+        val width = constraints.maxWidth
+        val edge = EDGE_DP.dp.roundToPx()
+        val columnGap = COLUMN_GAP_DP.dp.roundToPx()
+        // The room between the top bar and the gesture bar.
+        val room = (viewportHeight - bottomInset).coerceAtLeast(0)
+        val leftWidth = if (wide) ((width - 2 * edge - columnGap) * PICTURE_SHARE).toInt() else 0
+        val columnX = if (wide) edge + leftWidth + columnGap else edge
+        // The buttons have a margin of their own, and a background as wide as their column.
+        val actionsX = columnX - edge
+        val actionsWidth = width - actionsX
+        val overlay = subcompose(Layer.OVERLAY) {
+            // The surface below what stays at the bottom: what scrolls behind it does not show
+            // through, and a tap on it reaches nothing behind it.
+            Box(
+                Modifier
+                    .background(background)
+                    .pointerInput(Unit) {}
+                    .testTag("home_bottom_actions"),
+            )
+            // The buttons after the content, before the top bar (O11); acknowledging first.
+            Box(
+                Modifier.semantics {
+                    isTraversalGroup = true
+                    traversalIndex = ACKNOWLEDGE_ORDER
+                },
+            ) { acknowledge() }
+            Box(
+                Modifier.semantics {
+                    isTraversalGroup = true
+                    traversalIndex = 1f
+                },
+            ) { buttons() }
+        }
+        val acknowledgePart = overlay[1].measure(Constraints.fixedWidth(actionsWidth))
+        val buttonsPart = overlay[2].measure(Constraints.fixedWidth(actionsWidth))
+        val alarmRoom = max(acknowledgePart.height, acknowledgeRoom)
+        val pinButtons = buttonsPart.height + alarmRoom <= room * MAX_PINNED_SHARE
+        val pinned = acknowledgePart.height + if (pinButtons) buttonsPart.height else 0
+        // The content keeps free at its end what stays; where mute and stop scroll, also the room
+        // of "acknowledge alarm", so that it never comes to stand on them.
+        val kept = if (pinButtons) pinned else alarmRoom
+        val content = subcompose(Layer.CONTENT) {
+            HomeContent(
+                wide = wide,
+                viewportHeight = viewportHeight,
+                room = room,
+                leftWidth = leftWidth,
+                columnX = columnX,
+                kept = kept,
+                bottomInset = bottomInset,
+                flowHeight = if (pinButtons) 0 else buttonsPart.height,
+                scroll = scroll,
+                flowAt = flowAt,
+                top = top,
+                picture = picture,
+                rest = rest,
+                disclaimer = disclaimer,
+            )
+        }.single().measure(Constraints.fixed(width, viewportHeight))
+        val shield = overlay[0].measure(Constraints.fixed(actionsWidth, pinned + bottomInset))
+        layout(width, viewportHeight) {
+            content.place(0, 0)
+            // Read here, so that scrolling only places the buttons again.
+            if (!pinButtons) buttonsPart.place(actionsX, flowAt.intValue - scroll.value)
+            // Above what scrolls behind them. A button to acknowledge higher than the window
+            // starts at its top.
+            val pinnedY = max(0, room - pinned)
+            shield.place(actionsX, viewportHeight - shield.height)
+            acknowledgePart.place(actionsX, pinnedY)
+            if (pinButtons) buttonsPart.place(actionsX, pinnedY + acknowledgePart.height)
+        }
+    }
+}
+
+/**
+ * What scrolls on the home screen, see [HomeLayout]. It keeps [kept] free at its end above the
+ * gesture bar, and [flowHeight] for mute and stop where they scroll with it; [flowAt] says where.
+ */
+@Composable
+private fun HomeContent(
+    wide: Boolean,
+    viewportHeight: Int,
+    room: Int,
+    leftWidth: Int,
+    columnX: Int,
+    kept: Int,
+    bottomInset: Int,
+    flowHeight: Int,
+    scroll: ScrollState,
+    flowAt: MutableIntState,
+    top: @Composable () -> Unit,
+    picture: @Composable () -> Unit,
+    rest: @Composable () -> Unit,
+    disclaimer: @Composable () -> Unit,
+) {
     Layout(
         content = {
             Column(
@@ -292,35 +412,9 @@ private fun HomeLayout(
             Box(Modifier.layoutId(Part.PICTURE), propagateMinConstraints = true) { picture() }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.layoutId(Part.REST)) { rest() }
             Box(Modifier.layoutId(Part.DISCLAIMER)) { disclaimer() }
-            // The surface below what stays at the bottom: what scrolls behind it does not show
-            // through, and a tap on it reaches nothing behind it.
-            Box(
-                Modifier
-                    .layoutId(Part.SHIELD)
-                    .background(background)
-                    .pointerInput(Unit) {}
-                    .testTag("home_bottom_actions"),
-            )
-            // The buttons after the content, before the top bar (O11); acknowledging first.
-            Box(
-                Modifier
-                    .layoutId(Part.ACKNOWLEDGE)
-                    .semantics {
-                        isTraversalGroup = true
-                        traversalIndex = ACKNOWLEDGE_ORDER
-                    },
-            ) { acknowledge() }
-            Box(
-                Modifier
-                    .layoutId(Part.BUTTONS)
-                    .semantics {
-                        isTraversalGroup = true
-                        traversalIndex = 1f
-                    },
-            ) { buttons() }
         },
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .verticalScroll(scroll)
             .testTag("home_content"),
     ) { measurables, constraints ->
@@ -328,16 +422,7 @@ private fun HomeLayout(
         val width = constraints.maxWidth
         val edge = EDGE_DP.dp.roundToPx()
         val gap = GAP_DP.dp.roundToPx()
-        // The room between the top bar and the gesture bar.
-        val room = (viewportHeight - bottomInset).coerceAtLeast(0)
-        val leftWidth = if (wide) ((width - 2 * edge - COLUMN_GAP_DP.dp.roundToPx()) * PICTURE_SHARE).toInt() else 0
-        val columnX = if (wide) edge + leftWidth + COLUMN_GAP_DP.dp.roundToPx() else edge
         val columnWidth = (width - edge - columnX).coerceAtLeast(0)
-        // The buttons have a margin of their own, and a background as wide as their column.
-        val actionsX = columnX - edge
-        val actionsWidth = width - actionsX
-        val acknowledgePart = part(Part.ACKNOWLEDGE).measure(Constraints.fixedWidth(actionsWidth))
-        val buttonsPart = part(Part.BUTTONS).measure(Constraints.fixedWidth(actionsWidth))
         val topPart = part(Part.TOP).measure(Constraints.fixedWidth(columnWidth))
         val restPart = part(Part.REST).measure(Constraints.fixedWidth(columnWidth))
         // In two columns the disclaimer stands below the picture, where the left column has room.
@@ -358,48 +443,32 @@ private fun HomeLayout(
         val restTop = if (wide) topY + topPart.height else pictureY + pictureHeight
         val restY = if (restPart.height > 0) restTop + gap else restTop
         val restBottom = restY + restPart.height
-        val ownDisclaimer = if (wide) 0 else gap + disclaimerPart.height
-        // What stays at the bottom: all buttons where everything fits the window, or where the
-        // state still stands whole above them and they take at most a share of the window; else
-        // "acknowledge alarm" alone.
-        val allButtons = acknowledgePart.height + buttonsPart.height
-        val fitsAll = restBottom + ownDisclaimer + gap + allButtons <= room
-        val stateAbove = topY + topPart.height + gap + allButtons <= room
-        val pinButtons = fitsAll || (stateAbove && allButtons <= room * MAX_PINNED_SHARE)
-        val pinned = if (pinButtons) allButtons else acknowledgePart.height
+        val flows = flowHeight > 0
         // Portrait: the disclaimer right above the buttons, or below the rest where that is longer.
         // Buttons that scroll follow it at the end of the content, right above what stays.
-        val disclaimerY = if (pinButtons) max(restBottom + gap, room - pinned - disclaimerPart.height - gap) else restBottom + gap
-        val flowButtonsY = if (wide) restBottom else disclaimerY + disclaimerPart.height
+        val disclaimerY = if (flows) restBottom + gap else max(restBottom + gap, room - kept - disclaimerPart.height - gap)
+        val flowY = if (wide) restBottom else disclaimerY + disclaimerPart.height
+        if (flowAt.intValue != flowY) flowAt.intValue = flowY
         val contentBottom = when {
-            !pinButtons -> flowButtonsY + buttonsPart.height
+            flows -> flowY + flowHeight
             wide -> restBottom + gap
             else -> disclaimerY + disclaimerPart.height + gap
         }
-        val height = max(contentBottom + pinned + bottomInset, viewportHeight)
-        val shield = part(Part.SHIELD).measure(Constraints.fixed(actionsWidth, pinned + bottomInset))
+        val height = max(contentBottom + kept + bottomInset, viewportHeight)
         layout(width, height) {
-            // Read here, so that scrolling only places the parts again.
-            val scrolled = scroll.value
             topPart.place(columnX, topY)
             restPart.place(columnX, restY)
             if (wide) {
-                // The left column stays where it is while the right one scrolls.
+                // The left column stays where it is while the right one scrolls. Read here, so
+                // that scrolling only places it again.
                 val left = pictureHeight + gap + disclaimerPart.height
-                val leftY = scrolled + max(topY, (room - left) / 2)
+                val leftY = scroll.value + max(topY, (room - left) / 2)
                 picturePart.place(edge + (leftWidth - pictureWidth) / 2, leftY)
                 disclaimerPart.place(edge, leftY + pictureHeight + gap)
             } else {
                 picturePart.place(columnX, pictureY)
                 disclaimerPart.place(columnX, disclaimerY)
             }
-            if (!pinButtons) buttonsPart.place(actionsX, flowButtonsY)
-            // Last, so that they stand above what scrolls behind them. A button to acknowledge
-            // higher than the window starts at its top.
-            val pinnedY = scrolled + max(0, room - pinned)
-            shield.place(actionsX, scrolled + viewportHeight - shield.height)
-            acknowledgePart.place(actionsX, pinnedY)
-            if (pinButtons) buttonsPart.place(actionsX, pinnedY + acknowledgePart.height)
         }
     }
 }
@@ -1062,10 +1131,22 @@ private fun Acknowledge(ui: MonitorUi, compact: Boolean, onAcknowledge: () -> Un
             .fillMaxWidth()
             .padding(horizontal = EDGE_DP.dp, vertical = (if (compact) COMPACT_ACTIONS_PADDING_DP else ACTIONS_PADDING_DP).dp),
     ) {
-        // The larger words where their longest one fits beside the bell; else a step smaller, so
-        // that no word is divided (German, twice the font size, a narrow phone).
-        val room = constraints.maxWidth - with(density) { (ACKNOWLEDGE_ICON_DP + 8 + 2 * BUTTON_PADDING_DP).dp.roundToPx() }
+        // The larger words where their longest one fits beside the bell; else a step smaller, and
+        // where even that does not fit (a tiny window, twice the font size, German) as small as it
+        // has to be, so that no word is divided and the button stays whole in the window.
+        val room = (constraints.maxWidth - with(density) { (ACKNOWLEDGE_ICON_DP + 8 + 2 * BUTTON_PADDING_DP).dp.roundToPx() })
+            .coerceAtLeast(1)
         val word = remember(text, large, measurer) { longestWordWidth(measurer, text, large) }
+        val mediumWord = remember(text, medium, measurer) { longestWordWidth(measurer, text, medium) }
+        val style = when {
+            word <= room -> large
+            mediumWord <= room -> medium
+            else -> {
+                // A little to spare: the width of a word does not shrink exactly with its size.
+                val share = room.toFloat() / mediumWord * FIT_SPARE
+                medium.copy(fontSize = medium.fontSize * share, lineHeight = medium.lineHeight * share)
+            }
+        }
         Button(
             onClick = onAcknowledge,
             colors = ButtonDefaults.buttonColors(
@@ -1079,7 +1160,7 @@ private fun Acknowledge(ui: MonitorUi, compact: Boolean, onAcknowledge: () -> Un
                 .fillMaxWidth()
                 .testTag("home_acknowledge"),
         ) {
-            ButtonLabel(R.drawable.ic_alarm, text, style = if (word <= room) large else medium, iconSize = ACKNOWLEDGE_ICON_DP)
+            ButtonLabel(R.drawable.ic_alarm, text, style = style, iconSize = ACKNOWLEDGE_ICON_DP)
         }
     }
 }
@@ -1289,6 +1370,9 @@ private const val ACKNOWLEDGE_DP = 72
 private const val PILL_RADIUS_DP = 32
 private const val BUTTON_ICON_DP = 20
 private const val ACKNOWLEDGE_ICON_DP = 28
+
+/** The share of the room a shrunk label of "acknowledge alarm" takes, to be sure it fits. */
+private const val FIT_SPARE = 0.92f
 private const val BUTTON_PADDING_DP = 16
 private const val ACTIONS_PADDING_DP = 8
 private const val COMPACT_ACTIONS_PADDING_DP = 6

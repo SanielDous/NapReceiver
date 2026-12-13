@@ -343,6 +343,26 @@ class HomeLayoutUiTest {
     }
 
     /**
+     * Review of PR 119: a tap on mute never moves mute and stop from under the thumb, also in a
+     * window where they only just stay at the bottom and the hint "muted" appears under the state.
+     */
+    @Test
+    fun muteLeavesTheButtonsWhereTheyAre() {
+        var ui by mutableStateOf(connected)
+        screen(Look(MEDIUM_WIDTH_DP, THRESHOLD_HEIGHT_DP)) { ui }
+        val mute = unclipped("home_mute")
+        val stop = unclipped("home_stop")
+        assertTrue("mute and stop stay at the bottom: $mute", mute.bottom <= bounds(SCREEN_TAG).bottom + 1f && mute.top >= bounds("home_top_bar").bottom)
+        // What the service says after the tap.
+        compose.runOnIdle { ui = connected.copy(silent = true, hearingInState = true, stateText = context.getString(R.string.watchdog_connected_muted)) }
+        compose.onNodeWithTag("home_muted_hint").assertExists()
+        assertEquals("mute stays", mute, unclipped("home_mute"))
+        assertEquals("stop stays", stop, unclipped("home_stop"))
+        compose.runOnIdle { ui = connected }
+        assertEquals("mute stays after unmuting", mute, unclipped("home_mute"))
+    }
+
+    /**
      * Review of PR 119: a tap on the empty room of the buttons at the bottom (their margin, the gap
      * between them) does nothing, also where a button of the content has scrolled behind it.
      */
@@ -452,33 +472,35 @@ class HomeLayoutUiTest {
     private fun assertAlarmInReach(bottomDp: Int = 0, stateWhole: Boolean = false, stateStart: Boolean = false, what: String = "") {
         val viewTop = bounds("home_top_bar").bottom
         val viewBottom = bounds(SCREEN_TAG).bottom - bottomDp * density
-        val acknowledge = bounds("home_acknowledge")
+        // Where it is and how large it is, not only the part that is in view.
+        val acknowledge = unclipped("home_acknowledge")
         assertTrue("$what: acknowledge $acknowledge whole between $viewTop and $viewBottom", acknowledge.top >= viewTop - 1f && acknowledge.bottom <= viewBottom + 1f)
         val state = compose.onNodeWithTag("home_state").fetchSemanticsNode()
-        if (stateWhole) assertTrue("$what: the state ${state.boundsInRoot} above $acknowledge", state.boundsInRoot.bottom <= acknowledge.top + 1f)
+        val stateBounds = unclipped("home_state")
+        if (stateWhole) assertTrue("$what: the state $stateBounds above $acknowledge", stateBounds.top >= viewTop - 1f && stateBounds.bottom <= acknowledge.top + 1f)
         if (stateStart) {
-            val firstLine = state.boundsInRoot.top + layout(state).getLineBottom(0)
-            assertTrue("$what: the first line of the state ${state.boundsInRoot} above $acknowledge", state.boundsInRoot.top >= viewTop - 1f && firstLine <= acknowledge.top + 1f)
+            val firstLine = stateBounds.top + layout(state).getLineBottom(0)
+            assertTrue("$what: the first line of the state $stateBounds above $acknowledge", stateBounds.top >= viewTop - 1f && firstLine <= acknowledge.top + 1f)
         }
         val before = acknowledged
         compose.onNodeWithTag("home_acknowledge").performClick()
         compose.runOnIdle { assertEquals("$what: the tap acknowledges", before + 1, acknowledged) }
 
         val buttons = listOf("home_mute", "home_stop")
-        val pinned = buttons.all { bounds(it).top >= acknowledge.bottom - 1f && bounds(it).bottom <= viewBottom + 1f }
+        val pinned = buttons.all { unclipped(it).top >= acknowledge.bottom - 1f && unclipped(it).bottom <= viewBottom + 1f }
         if (pinned) return
         // Mute and stop scroll with the content: at its end they stand above the acknowledge,
         // which stays where it is.
         scrollBy(FAR)
-        assertEquals("$what: acknowledge stays", acknowledge.top, bounds("home_acknowledge").top, 1f)
+        assertEquals("$what: acknowledge stays", acknowledge.top, unclipped("home_acknowledge").top, 1f)
         for (tag in buttons) {
-            val end = bounds(tag)
+            val end = unclipped(tag)
             assertTrue("$what: $tag $end not behind $acknowledge", end.bottom <= acknowledge.top + 1f)
             // Where the window has room for the whole button above the acknowledge, it can be
             // scrolled there.
             if (end.top < viewTop - 1f && acknowledge.top - viewTop >= end.height) {
                 scrollBy(end.top - viewTop)
-                val shown = bounds(tag)
+                val shown = unclipped(tag)
                 assertTrue("$what: $tag $shown whole in view", shown.top >= viewTop - 1f && shown.bottom <= acknowledge.top + 1f)
                 scrollBy(FAR)
             }
@@ -663,13 +685,19 @@ class HomeLayoutUiTest {
         val state: StateRoom,
     )
 
-    /** Split screen upright and in landscape, and landscape at twice the font and display size. */
+    /**
+     * Split screen upright and in landscape, landscape at twice the font and display size, and the
+     * smallest windows Android gives an app, at twice the font size.
+     */
     private val smallWindows = listOf(
         Window("400x300", 400, 300, 1f, null, StateRoom.WHOLE),
         Window("411x190", 411, 190, 1f, null, StateRoom.NONE),
         Window("300x300", 300, 300, 1f, null, StateRoom.START),
         Window("300x300-font2-de", 300, 300, 2f, Locale.GERMAN, StateRoom.NONE),
-        Window("732x330-font2-de", 732, 330, 2f, Locale.GERMAN, StateRoom.NONE),
+        Window("732x330-font2-de", 732, 330, 2f, Locale.GERMAN, StateRoom.START),
+        Window("250x220-font2-de", 250, 220, 2f, Locale.GERMAN, StateRoom.NONE),
+        Window("200x220-font2-de", 200, 220, 2f, Locale.GERMAN, StateRoom.NONE),
+        Window("200x190-font2-de", 200, 190, 2f, Locale.GERMAN, StateRoom.NONE),
     )
 
     /** Connected and heard, as the service writes it, with the battery and three quiet minutes. */
@@ -702,6 +730,9 @@ class HomeLayoutUiTest {
         const val PHONE_WIDTH_DP = 411
         const val PHONE_HEIGHT_DP = 891
         const val MEDIUM_WIDTH_DP = 360
+
+        /** A window in which mute and stop only just stay at the bottom, 340 dp high with the bar. */
+        const val THRESHOLD_HEIGHT_DP = 340
         const val LANDSCAPE_WIDTH_DP = 915
         const val LANDSCAPE_HEIGHT_DP = 412
         const val SMALL_WIDTH_DP = 320
