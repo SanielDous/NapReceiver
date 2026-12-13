@@ -123,6 +123,8 @@ class HomeLayoutUiTest {
         for (case in cases) {
             compose.runOnIdle { ui = case.ui }
             compose.onNodeWithTag("home_state").assertTextEquals(case.state)
+            // On a phone of usual size the state breaks between words, never inside one.
+            assertBreaksBetweenWords(case.state, compose.onNodeWithTag("home_state").fetchSemanticsNode())
             compose.onNodeWithTag("home_state_tone").assert(SemanticsMatcher.expectValue(HomeStateTone, case.tone))
             compose.onNodeWithTag("home_state_icon", useUnmergedTree = true)
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(case.symbol))))
@@ -254,18 +256,21 @@ class HomeLayoutUiTest {
         // The words on the buttons wrap between words, never inside one.
         for (label in listOf(R.string.action_acknowledge, R.string.action_mute, R.string.action_stop)) {
             val words = germanResources.getString(label)
-            val node = compose.onNode(hasText(words), useUnmergedTree = true).fetchSemanticsNode()
-            val layout = layout(node)
-            for (line in 0 until layout.lineCount - 1) {
-                val end = layout.getLineEnd(line)
-                assertTrue("\"$words\" breaks between words", words[end - 1] == ' ' || words.getOrNull(end) == ' ')
-            }
+            assertBreaksBetweenWords(words, compose.onNode(hasText(words), useUnmergedTree = true).fetchSemanticsNode())
         }
         for (tag in listOf("home_acknowledge", "home_mute", "home_stop")) {
             val button = bounds(tag)
             assertTrue("$tag stays on the phone: $button", button.left >= screen.left - 1f && button.right <= screen.right + 1f)
         }
         save("portrait-large-font-alarm")
+    }
+
+    private fun assertBreaksBetweenWords(words: String, node: SemanticsNode) {
+        val layout = layout(node)
+        for (line in 0 until layout.lineCount - 1) {
+            val end = layout.getLineEnd(line)
+            assertTrue("\"$words\" breaks between words", words[end - 1] == ' ' || words.getOrNull(end) == ' ')
+        }
     }
 
     private fun assertAcknowledgeAboveTheButtons() {
