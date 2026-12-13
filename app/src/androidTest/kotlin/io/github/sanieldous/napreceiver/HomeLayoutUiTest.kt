@@ -399,6 +399,9 @@ class HomeLayoutUiTest {
             scrollBy(FAR)
             val buttons = listOf("home_mute", "home_stop")
             val before = buttons.map { unclipped(it) }
+            // Which of the two cases this window is: mute and stop at the bottom, or scrolling.
+            val pinned = before.all { it.bottom <= bounds(SCREEN_TAG).bottom + 1f } && scrolled().second == 0f
+            Log.i("HomeLayoutUiTest", "$height dp: mute and stop ${if (pinned) "stay" else "scroll"}")
             // The test alarm shows the same button as an alarm, and leaves the rest as it is.
             compose.runOnIdle { ui = base.copy(testAlarmSounding = true) }
             val acknowledge = unclipped("home_acknowledge")
@@ -791,11 +794,11 @@ class HomeLayoutUiTest {
         const val MEDIUM_WIDTH_DP = 360
 
         /**
-         * At twice the font size in German, 360 dp wide: mute and stop scroll in the first window,
-         * which a reserved room of the usual 72 dp would have let them stay in, and stay in the
-         * second.
+         * At twice the font size in German, 360 dp wide: mute and stop scroll in the first window
+         * and stay at the bottom in the others; in the second only because the two lines of
+         * "acknowledge alarm" are counted all the time.
          */
-        val BAND_HEIGHTS_DP = listOf(540, 720)
+        val BAND_HEIGHTS_DP = listOf(440, 540, 720)
 
         /** A window in which mute and stop only just stay at the bottom, 340 dp high with the bar. */
         const val THRESHOLD_HEIGHT_DP = 340
