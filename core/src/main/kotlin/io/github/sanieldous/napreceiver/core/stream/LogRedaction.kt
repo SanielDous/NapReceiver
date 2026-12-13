@@ -30,8 +30,11 @@ public object LogRedaction {
 
     // Up to the last `@` of the word: a password that was typed with a `/` or an `@` in it must
     // not survive in part. A scheme may follow anything but a letter (`...rtsp://`, `2rtsp://`);
-    // its length is bounded and the rest is possessive, so that no part of the text is read twice.
-    private val userInfo = Regex("""(?i)(?<![a-z])[a-z][a-z0-9+.-]{0,$MAX_SCHEME}+://((?:[^\s@]*+@)++)""")
+    // its length is bounded and the rest is possessive. The match takes the rest of the word, also
+    // when it holds no `@` (the group is then empty): a later scheme in the same word could only
+    // find an `@` this match already reaches, and the search goes on after the word instead of
+    // reading it again from every `://` in it, which took time quadratic in the length of the word.
+    private val userInfo = Regex("""(?i)(?<![a-z])[a-z][a-z0-9+.-]{0,$MAX_SCHEME}+://((?:[^\s@]*+@)*+)\S*+""")
 
     // The value to the end of the line, and the following lines that are pure Base64: Android
     // breaks long Base64 into lines of 76 characters.
@@ -53,7 +56,10 @@ public object LogRedaction {
             text
         }
         val cuts = ArrayList<Cut>()
-        userInfo.findAll(capped).forEach { match -> cuts += Cut(match.groups[1]!!.range, "") }
+        userInfo.findAll(capped).forEach { match ->
+            val range = match.groups[1]!!.range
+            if (!range.isEmpty()) cuts += Cut(range, "")
+        }
         authorization.findAll(capped).forEach { match -> cuts += Cut(match.groups[1]!!.range, " $REMOVED") }
         namedValues(capped, cuts)
         secrets.ranges(capped).forEach { cuts += Cut(it, REMOVED) }
@@ -113,14 +119,15 @@ public object LogRedaction {
 
     /**
      * A quoted value to its quote, or to the end of the line if the quote is not closed (it may
-     * have been cut); any other value to the next `&` or space.
+     * have been cut); any other value to the next `&` or space. Read only as far as the value goes,
+     * so that many values on one long line do not each read the line to its end.
      */
     private fun valueEnd(text: String, start: Int): Int {
         val quote = text.getOrNull(start)
         if (quote == '"' || quote == '\'') {
-            val lineEnd = text.indexOf('\n', start).let { if (it < 0) text.length else it }
-            val close = text.indexOf(quote, start + 1)
-            return if (close in 0 until lineEnd) close + 1 else lineEnd
+            var end = start + 1
+            while (end < text.length && text[end] != quote && text[end] != '\n') end++
+            return if (end < text.length && text[end] == quote) end + 1 else end
         }
         var end = start
         while (end < text.length && text[end] != '&' && !text[end].isWhitespace()) end++

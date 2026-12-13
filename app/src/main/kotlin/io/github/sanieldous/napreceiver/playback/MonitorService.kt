@@ -62,6 +62,7 @@ import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
+import io.github.sanieldous.napreceiver.core.reconnect.AttemptTime
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
 import io.github.sanieldous.napreceiver.core.resume.ResumeDecision
 import io.github.sanieldous.napreceiver.core.resume.ResumePolicy
@@ -71,8 +72,9 @@ import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
-import io.github.sanieldous.napreceiver.core.stream.ConnectTimeoutException
+import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
+import io.github.sanieldous.napreceiver.core.stream.connectTimedOut
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
@@ -508,9 +510,50 @@ class MonitorService : MediaSessionService() {
     private var alarmsTotal = 0
     private var lastAttemptAtMs = 0L
     private var lastAudioAtMs = 0L
-    private var tickRxBytes = 0L
-    private var tickBuffers = 0
     private var networkCallbackRegistered = false
+
+    /**
+     * F16: a connect without an answer must not hold up stop() and the next attempt. F19: the
+     * connections of the player count what the camera sends, per session. Every attempt gets a
+     * socket factory of its own in [connect], before its media source is made: the source keeps
+     * that factory, so a socket the playback thread opens late for an earlier attempt still counts
+     * for that attempt, never for the current one.
+     */
+    private val rtspSources = RtspMediaSource.Factory()
+    private var traffic: SessionTraffic? = null
+
+    /** Counts the sessions of the player, so that what belongs to an earlier one is recognised. */
+    private var sessionId = 0
+
+    /** What the session had received at the last tick at which it was set up. */
+    private var tickSessionBytes = 0L
+
+    /** Decoded buffers of the current session at the last tick. */
+    private var tickBuffers = 0
+
+    /**
+     * Issue #93: a change of mode out of a working connection is under way, to the foreground
+     * stream (true) or the background stream (false). Null otherwise; then "connecting" is said.
+     */
+    private var switchingToForeground: Boolean? = null
+
+    /** When the change of mode under way began, for its log line. */
+    private var switchStartedAtMs = 0L
+
+    /**
+     * Review of PR 110, item 5: one line per change of mode with its direction and how long it
+     * took to the first decoded sound and to the connection, so that a test on the phone shows the
+     * real numbers. No addresses.
+     */
+    private fun switchEnded(foreground: Boolean, snapshot: WatchdogSnapshot) {
+        switchingToForeground = null
+        val now = clock()
+        val direction = if (foreground) "foreground" else "background"
+        val firstSound = levelMeter.firstBufferAtMs.takeIf { levelMeter.session == sessionId && it > 0 }
+        val sound = firstSound?.let { "first sound after ${it - switchStartedAtMs} ms" } ?: "no sound"
+        val end = if (snapshot.state == WatchdogState.CONNECTED) "connected" else "ended as an outage"
+        DiagnosticLog.add(LOG_TAG, "mode change to the $direction stream: $sound, $end after ${now - switchStartedAtMs} ms")
+    }
 
     /**
      * Keeps the processor awake for as long as monitoring is on. The player holds its own lock
@@ -522,21 +565,20 @@ class MonitorService : MediaSessionService() {
     private fun clock(): Long = SystemClock.elapsedRealtime()
 
     /**
-     * Once per second: tells the watchdog whether data and decoded audio arrived since the last
-     * tick and lets it evaluate its timeouts. Data flow is taken from the traffic counter of the
-     * app, audio progress from the level meter in front of the speaker (F19).
+     * Once per second: tells the watchdog whether data and decoded audio of the current session
+     * arrived since the last tick and lets it evaluate its timeouts. Data flow is what the
+     * connection of the player received ([SessionTraffic]), audio progress what the level meter in
+     * front of the speaker counted for this session (F19).
      */
     private val ticker = object : Runnable {
         override fun run() {
             if (!monitoring) return
-            val rx = TrafficStats.getUidRxBytes(Process.myUid())
-            // F38: not while a look for the camera is out; see quietUntilMs.
-            if (rx > tickRxBytes && clock() >= quietUntilMs && sessionReady) feed(WatchdogEvent.DataReceived)
+            countSessionData()
             // F33: the end of a call must never be missed, so it is also asked for, not only awaited.
             callChanged(callNow())
-            tickRxBytes = rx
-            val buffers = levelMeter.totalBuffers
-            if (buffers != tickBuffers) {
+            // Item 8 of the review: only sound of this session is proof of it, see connect().
+            val buffers = if (levelMeter.session == sessionId) levelMeter.sessionBuffers else 0
+            if (buffers > tickBuffers) {
                 lastAudioAtMs = clock()
                 feed(WatchdogEvent.AudioDecoded)
             }
@@ -552,17 +594,43 @@ class MonitorService : MediaSessionService() {
     }
 
     /**
-     * F19: the traffic counter counts every byte the app receives, also the answer of an address
-     * that refuses the connection and traffic that has nothing to do with the camera. Bytes are
-     * taken for data of the stream only while this attempt has its session: from the moment the
-     * player knows the tracks until the next attempt, an error, or the end of the stream, which is
-     * what Media3 reports when the camera closes the connection. Media3 1.11.1 learns the tracks
-     * from the answer to DESCRIBE, before SETUP and PLAY; so a camera that answers DESCRIBE and
-     * then hangs counts as set up until the player reports an error, and its bytes and any others
-     * count; so does a connection that hangs later without being closed. A refused attempt never
-     * gets that far.
+     * F19: the bytes of the session count as data of the stream only once the camera described its
+     * stream: from the moment the player knows the tracks until the next attempt, an error of the
+     * player, or the end of the session (the camera ends the connection, or Media3 ends the
+     * stream). Media3 1.11.1 learns the tracks from the answer to DESCRIBE, before SETUP and PLAY.
+     * An address that refuses the connection or the request never gets that far, so its answer is
+     * no data; the bytes received before the tracks were known count with the first tick after.
      */
     private var sessionReady = false
+
+    /** F19: hands the data of the current session to the watchdog. */
+    private fun countSessionData() {
+        val session = traffic ?: return
+        if (!sessionReady) return
+        val bytes = session.bytesReceived
+        if (bytes > tickSessionBytes) feed(WatchdogEvent.DataReceived)
+        tickSessionBytes = bytes
+    }
+
+    /**
+     * The session is over without an error of the player: the camera ended the connection, which
+     * Media3 1.11.1 does not report at all, or Media3 ended the stream. Like an error (F20): the
+     * watchdog is told, and the next attempt follows the usual waits (F16).
+     */
+    private fun sessionEnded(id: Int, what: String) {
+        if (!monitoring || id != sessionId || !sessionAlive) return
+        sessionAlive = false
+        val described = sessionReady
+        sessionReady = false
+        DiagnosticLog.add(LOG_TAG, what + if (described) "" else " before it described its stream")
+        // A device that takes the connection and closes it before it described a stream has not
+        // answered; the watchdog says so by itself (F16), as for an attempt that runs out.
+        if (described) feed(WatchdogEvent.PlayerError)
+        scheduleReconnect()
+    }
+
+    /** The current session has not failed or ended yet; see [sessionEnded]. */
+    private var sessionAlive = false
 
     private val marker by lazy { MonitoringMarker(this) }
     private var lastHeartbeatMs = 0L
@@ -629,13 +697,6 @@ class MonitorService : MediaSessionService() {
     private var deviceIdAsked = false
     private var looking = false
 
-    /**
-     * While a look is out, bytes that arrive do not count as stream data: the answers of other
-     * devices to the question are bytes too, and they must never look like a camera that is back.
-     * Decoded sound counts as always.
-     */
-    private var quietUntilMs = 0L
-
     /** An address the camera was found at, until sound has arrived from there. */
     private class PendingMove(
         val oldMain: String,
@@ -674,8 +735,9 @@ class MonitorService : MediaSessionService() {
         if (getSystemService(ConnectivityManager::class.java).activeNetwork == null) return
         val refused = watchdog.snapshot.cause == OutageCause.AUTHENTICATION_FAILED
         if (!relocation.due(deviceId.isNotEmpty(), attempt, refused, clock())) return
+        // The answers of other devices to the question never reach the connection of the player,
+        // so they are no data of the camera (F19).
         looking = true
-        quietUntilMs = clock() + LOOK_QUIET_MS
         val run = runId
         val id = deviceId
         val oldPort = PickedAddress.portOf(mainUrl)
@@ -685,7 +747,6 @@ class MonitorService : MediaSessionService() {
             handler.post {
                 if (run != runId) return@post
                 looking = false
-                quietUntilMs = clock() + LOOK_SETTLE_MS
                 if (monitoring) cameraLocated(result, oldHost)
             }
         }
@@ -797,7 +858,15 @@ class MonitorService : MediaSessionService() {
         }
         lookForMovedCamera()
         reconnectsTotal++
+        followMode()
         connect()
+    }
+
+    /** A change of mode that waited for the connection; a switch to the background keeps its delay. */
+    private val modeAfterConnect = Runnable {
+        if (monitoring && watchdog.snapshot.state == WatchdogState.CONNECTED && !handler.hasCallbacks(delayedMode)) {
+            applyMode()
+        }
     }
 
     /** Switching to the background stream waits a little, so that a short look away costs no gap. */
@@ -875,6 +944,7 @@ class MonitorService : MediaSessionService() {
                 return
             }
             reconnectsTotal++
+            followMode()
             connect()
         }
 
@@ -895,16 +965,9 @@ class MonitorService : MediaSessionService() {
         val before = watchdog.snapshot
         val effects = watchdog.handle(event, clock())
         val after = watchdog.snapshot
-        if (after.state != before.state || after.cause != before.cause || after.resumeAlarm != before.resumeAlarm) {
-            DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause $it" } ?: ""))
-            if (after.state == WatchdogState.CONNECTED) {
-                attempt = 0
-                relocation.reset()
-            }
-            publishState(after)
-        }
         // F41: an outage that goes on is kept in the marker, so that a process that dies during it
-        // does not start its clock again. Rare, so it is written right away.
+        // does not start its clock again. Rare, so it is written right away, and before the state
+        // is published: whoever sees "connected" finds the outage over in the marker as well.
         if (monitoring && (after.interruptedSinceMs != before.interruptedSinceMs || after.cause != before.cause)) {
             val since = after.outageSinceMs
             val detected = after.interruptedSinceMs
@@ -916,9 +979,45 @@ class MonitorService : MediaSessionService() {
                 },
             )
         }
+        if (after.state != before.state || after.cause != before.cause || after.resumeAlarm != before.resumeAlarm) {
+            DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause $it" } ?: ""))
+            if (after.state == WatchdogState.CONNECTED) {
+                attempt = 0
+                relocation.reset()
+                // A change of mode that waited for the connection (applyMode), after this event.
+                handler.removeCallbacks(modeAfterConnect)
+                handler.post(modeAfterConnect)
+            }
+            publishState(after)
+        }
         // F41: an alarm of the interruption that nobody acknowledged sounds again after another death.
         if (monitoring && after.resumeAlarm != before.resumeAlarm) marker.interruptionAlarm = after.resumeAlarm
         effects.forEach(::execute)
+        // F24: the alarm notification names the cause of now, like the app and the card. A cause
+        // that changes while the alarm sounds (another failure, a camera back without sound) is
+        // written into it as well, during the grace period of a new outage too, and so is the cause
+        // of an outage that reaches the alarm while the alarm of an earlier one still sounds (with
+        // "silence on reconnect" off): no new alarm starts that would write it. Not over
+        // "connection is back" (E1) or the alarm of an interruption (F41), which keep their texts.
+        val outage = after.state == WatchdogState.ALARM ||
+            (after.state == WatchdogState.INTERRUPTED && before.state == WatchdogState.INTERRUPTED)
+        val alarmReached = before.state == WatchdogState.INTERRUPTED && after.state == WatchdogState.ALARM
+        if (outage && (after.cause != before.cause || alarmReached) &&
+            after.alarmSounding && !after.resumeAlarm && backNotice == null &&
+            effects.none { it is WatchdogEffect.StartAlarm }
+        ) {
+            // The alarm screen counts from the outage of now as well.
+            if (alarmReached) after.outageSinceMs?.let { MonitorMode.outageSinceMs = it }
+            getSystemService(NotificationManager::class.java).notify(
+                NOTIFICATION_ALARM,
+                buildAlarmNotification(
+                    MonitorMode.alarmTitle,
+                    causeText(after.cause ?: OutageCause.CONNECT_TIMEOUT),
+                    after.outageSinceMs,
+                    update = true,
+                ),
+            )
+        }
         // E1: a new outage while the alarm still sounds after "connection is back": the notification
         // says the outage again, not that the connection is back. A change of mode (CONNECTING) is
         // no outage and leaves the notice as it is, unless it ends in one.
@@ -1028,7 +1127,7 @@ class MonitorService : MediaSessionService() {
             is WatchdogEffect.ReportStartFailure -> {
                 DiagnosticLog.add(LOG_WATCHDOG, "monitoring did not start, cause ${effect.cause}")
                 val cause = causeText(effect.cause)
-                MonitorMode.notice = getString(R.string.notice_start_failed_title) + ": " + cause
+                MonitorMode.tellStartFailed(getString(R.string.notice_start_failed_title) + ": " + cause)
                 // F22a: said clearly, but without a tone or a vibration: whoever tapped start may
                 // still stand in the child's room. The channel of the alarm notifications shows it
                 // at the top of the screen without a sound; it stays until tapped or swiped away.
@@ -1055,6 +1154,9 @@ class MonitorService : MediaSessionService() {
         MonitorMode.state = snapshot.state
         MonitorMode.alarm = snapshot.state == WatchdogState.ALARM || interruption
         MonitorMode.resuming = snapshot.state == WatchdogState.INTERRUPTED && snapshot.cause == OutageCause.MONITORING_INTERRUPTED
+        MonitorMode.starting = starting(snapshot)
+        // Issue #93: the text of a change of mode lasts as long as the change.
+        if (snapshot.state != WatchdogState.CONNECTING) switchingToForeground?.let { foreground -> switchEnded(foreground, snapshot) }
         MonitorMode.causeText = if (interruption) {
             getString(R.string.resume_alarm_cause)
         } else {
@@ -1068,13 +1170,33 @@ class MonitorService : MediaSessionService() {
         showState(snapshot)
     }
 
+    /**
+     * F22a, review item 4: a run that never connected is still starting, also once the watchdog
+     * counts its grace period: it is "connecting", never "interrupted", and the cause stands below.
+     */
+    private fun starting(snapshot: WatchdogSnapshot): Boolean =
+        snapshot.state == WatchdogState.INTERRUPTED && !snapshot.connectedOnce
+
+    /**
+     * "Connecting", or during a change of mode out of a working connection where it goes (decision
+     * of 12.12.2026, issue #93).
+     */
+    private fun connectingText(): String = getString(
+        when (switchingToForeground) {
+            true -> R.string.watchdog_switching_foreground
+            false -> R.string.watchdog_switching_background
+            null -> R.string.watchdog_connecting
+        },
+    )
+
     /** The short state on the media card and as the title of the notification. */
     private fun stateTitle(snapshot: WatchdogSnapshot): String = when (snapshot.state) {
         WatchdogState.OFF -> getString(R.string.app_name)
-        WatchdogState.CONNECTING -> getString(R.string.watchdog_connecting)
+        WatchdogState.CONNECTING -> connectingText()
         WatchdogState.CONNECTED ->
             getString(if (snapshot.resumeAlarm && snapshot.alarmSounding) R.string.card_alarm else R.string.watchdog_connected)
-        WatchdogState.INTERRUPTED -> getString(R.string.card_interrupted)
+        WatchdogState.INTERRUPTED ->
+            getString(if (starting(snapshot)) R.string.watchdog_connecting else R.string.card_interrupted)
         WatchdogState.ALARM -> getString(R.string.card_alarm)
     }
 
@@ -1149,16 +1271,18 @@ class MonitorService : MediaSessionService() {
 
     private fun stateText(snapshot: WatchdogSnapshot): String = when (snapshot.state) {
         WatchdogState.OFF -> ""
-        WatchdogState.CONNECTING -> getString(R.string.watchdog_connecting)
+        WatchdogState.CONNECTING -> connectingText()
         // Only while the user hears it; otherwise showState() names why not (issue #93).
         WatchdogState.CONNECTED -> getString(
             if (snapshot.resumeAlarm && snapshot.alarmSounding) R.string.watchdog_connected_resume_alarm else R.string.watchdog_connected,
         )
-        // F41: before any alarm a resume is said calmly.
-        WatchdogState.INTERRUPTED -> if (snapshot.cause == OutageCause.MONITORING_INTERRUPTED) {
-            getString(R.string.watchdog_resuming)
-        } else {
-            getString(R.string.watchdog_interrupted, causeText(snapshot.cause ?: OutageCause.NO_DATA))
+        WatchdogState.INTERRUPTED -> when {
+            // F22a: still the start; the cause on its own line, as on the card.
+            starting(snapshot) ->
+                getString(R.string.watchdog_connecting_cause, causeText(snapshot.cause ?: OutageCause.CONNECT_TIMEOUT))
+            // F41: before any alarm a resume is said calmly.
+            snapshot.cause == OutageCause.MONITORING_INTERRUPTED -> getString(R.string.watchdog_resuming)
+            else -> getString(R.string.watchdog_interrupted, causeText(snapshot.cause ?: OutageCause.NO_DATA))
         }
         WatchdogState.ALARM -> getString(
             R.string.watchdog_alarm,
@@ -1213,10 +1337,18 @@ class MonitorService : MediaSessionService() {
         handler.postDelayed(reconnect, delayMs)
     }
 
-    /** An attempt that produced no audio within a few seconds counts as failed, error or not. */
+    /**
+     * An attempt that produced no audio within a few seconds counts as failed, error or not. One
+     * whose camera has described its stream (the session is set up, F19) gets longer, because a
+     * camera may need several seconds from PLAY to its first sound: at the start, after a change
+     * of mode and on a return alike (review item 3). See [AttemptTime.longestMs] for the bound.
+     */
     private fun reconnectIfStuck() {
         if (!monitoring || !isBroken() || reconnectPending) return
-        if (clock() - maxOf(lastAttemptAtMs, lastAudioAtMs) >= ATTEMPT_TIMEOUT_MS) scheduleReconnect()
+        val now = clock()
+        if (now - maxOf(lastAttemptAtMs, lastAudioAtMs) < AttemptTime.USUAL_MS) return
+        if (sessionReady && now - lastAttemptAtMs < AttemptTime.longestMs(settings.gracePeriodSeconds)) return
+        scheduleReconnect()
     }
 
     /** Retrying cannot fix these; the camera answers, but refuses (F22a). */
@@ -1291,9 +1423,11 @@ class MonitorService : MediaSessionService() {
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink = DefaultAudioSink.Builder(context)
-                .setAudioProcessors(arrayOf(TeeAudioProcessor(levelMeter)))
-                .build()
+            ): AudioSink = DecodedOnlyAudioSink(
+                DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(TeeAudioProcessor(levelMeter)))
+                    .build(),
+            )
 
             // The video decoder can be switched off in the background, see GatedVideoRenderer.
             override fun buildVideoRenderers(
@@ -1322,10 +1456,9 @@ class MonitorService : MediaSessionService() {
         player = ExoPlayer.Builder(this, renderersFactory)
             // Decision 5: RTP always over TCP (interleaved); UDP is not offered (E23, #67).
             .setMediaSourceFactory(
-                RtspMediaSource.Factory()
+                rtspSources
                     .setForceUseRtpTcp(true)
-                    // F16: a connect without an answer must not hold up stop() and the next attempt.
-                    .setSocketFactory(TimedSocketFactory())
+                    .setTimeoutMs(RTP_TIMEOUT_MS)
                     // Prototype: log the RTSP exchange so that SETUP requests can be inspected (P1).
                     .setDebugLoggingEnabled(true),
             )
@@ -1346,6 +1479,7 @@ class MonitorService : MediaSessionService() {
                 override fun onPlayerError(error: PlaybackException) {
                     DiagnosticLog.add(LOG_TAG, "player error ${error.errorCodeName}", error)
                     sessionReady = false
+                    sessionAlive = false
                     if (!monitoring) return
                     val reason = rejectReason(error)
                     // F38: whatever refuses at a new address is not the camera. Back at once,
@@ -1355,13 +1489,15 @@ class MonitorService : MediaSessionService() {
                         revertMove(move)
                         return
                     }
-                    // F16: the camera did not answer the connect within its time limit. That is the
-                    // attempt timing out, which the watchdog sees by itself: as "the camera does not
-                    // answer", whether the limit or the detection time runs out first.
-                    val noAnswer = generateSequence<Throwable>(error) { it.cause }.any { it is ConnectTimeoutException }
+                    // F16: the camera did not answer the connect within its time limit, at one of
+                    // its addresses at least. That is the attempt timing out, which the watchdog
+                    // sees by itself: as "the camera does not answer", whether the limit or the
+                    // detection time runs out first. It is told only that this attempt got no
+                    // answer, so that "sends no sound" of an earlier one does not stay (D4).
                     when {
                         reason != null -> feed(WatchdogEvent.StreamRejected(reason))
-                        !noAnswer -> feed(WatchdogEvent.PlayerError)
+                        error.connectTimedOut() -> feed(WatchdogEvent.AttemptUnanswered)
+                        else -> feed(WatchdogEvent.PlayerError)
                     }
                     // After an error the player stands still, so the next attempt is ours (F16).
                     scheduleReconnect()
@@ -1380,10 +1516,10 @@ class MonitorService : MediaSessionService() {
                         if (monitoring) learnDeviceId()
                     }
                     if (playbackState == Player.STATE_IDLE) everReady = false
-                    // F19: a live stream that ended has no session any more. When the camera
-                    // closes the connection, Media3 ends the stream instead of reporting an error.
-                    if (playbackState == Player.STATE_ENDED) sessionReady = false
                     DiagnosticLog.add(LOG_TAG, "playback state $playbackState", detail = routine)
+                    // Review item 6: a live stream that ended has no session any more. Treated
+                    // like an error, at once, instead of waiting for the watchdog.
+                    if (playbackState == Player.STATE_ENDED) sessionEnded(sessionId, "the stream ended")
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
@@ -1421,7 +1557,8 @@ class MonitorService : MediaSessionService() {
                     updateVideoDecoding()
                     applyMode()
                 } else {
-                    handler.postDelayed(delayedMode, BACKGROUND_DELAY_MS)
+                    val delayMs = (if (debuggable()) backgroundDelayForTestsMs else null) ?: BACKGROUND_DELAY_MS
+                    handler.postDelayed(delayedMode, delayMs)
                 }
             }
         }
@@ -1766,12 +1903,9 @@ class MonitorService : MediaSessionService() {
         reconnectsTotal = 0
         alarmsTotal = 0
         lastAudioAtMs = 0
-        tickBuffers = levelMeter.totalBuffers
-        tickRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_START_FAILURE)
         runId++
         looking = false
-        quietUntilMs = 0
         pendingMove = null
         cameraId = camera
         deviceId = device
@@ -1858,6 +1992,7 @@ class MonitorService : MediaSessionService() {
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(reconnect)
         handler.removeCallbacks(delayedMode)
+        handler.removeCallbacks(modeAfterConnect)
         handler.removeCallbacks(rateLogger)
         reconnectPending = false
         // Answers to questions that are still out belong to the run that ends here.
@@ -1880,6 +2015,8 @@ class MonitorService : MediaSessionService() {
         MonitorMode.alarmTitle = ""
         MonitorMode.alarmOfInterruption = false
         MonitorMode.resuming = false
+        MonitorMode.starting = false
+        switchingToForeground = null
         pendingResumeNotice = false
         backNotice = null
         MonitorMode.causeText = ""
@@ -1905,12 +2042,51 @@ class MonitorService : MediaSessionService() {
      */
     private fun applyMode() {
         val foreground = MonitorMode.foreground
-        val target = if (foreground) mainUrl else backgroundUrl.ifBlank { mainUrl }
-        // F10b: the track selection only changes together with a fresh session, in connect(). Cameras refuse
-        // to drop or add a track in a running one (F10a).
-        val audioOnly = !foreground && audioOnlyInBackground
+        val (target, audioOnly) = wantedStream()
         if (target == activeUrl && audioOnly == activeAudioOnly) return
         val first = activeUrl.isEmpty()
+        if (!first && watchdog.snapshot.state == WatchdogState.CONNECTING && switchingToForeground != null) {
+            // Review of PR 110, item 6: a change of mode while the previous one still waits for its
+            // sound replaces it at once: one gap, not two. The watchdog keeps the clock of the first
+            // change, so a quick back and forth never gets more than the detection time in all.
+            useStream(target, audioOnly)
+            switchingToForeground = foreground
+            DiagnosticLog.add(LOG_TAG, "mode change replaces the one under way, reconnecting to " + streamName())
+            publishState(watchdog.snapshot)
+            connect()
+            return
+        }
+        if (!first && watchdog.snapshot.state != WatchdogState.CONNECTED) {
+            // Review item 3: no connection stands, so there is nothing to switch. The attempt
+            // under way goes on, also a slow first one when the screen is locked right after the
+            // start. A failed attempt is followed by one to the stream of the new mode (followMode);
+            // a connection that comes about switches then (feed).
+            DiagnosticLog.add(LOG_TAG, "mode change waits until the camera is connected")
+            return
+        }
+        useStream(target, audioOnly)
+        DiagnosticLog.add(LOG_TAG, (if (first) "connecting to " else "mode change, reconnecting to ") + streamName())
+        // F22c: a mode change is no outage, but it must deliver audio again in time.
+        if (!first) {
+            switchingToForeground = foreground
+            switchStartedAtMs = clock()
+            feed(WatchdogEvent.ModeSwitchStarted)
+        }
+        connect()
+    }
+
+    /**
+     * The stream of the current mode and whether only its audio is wanted. F10b: the track
+     * selection only changes together with a fresh session, in connect(). Cameras refuse to drop
+     * or add a track in a running one (F10a).
+     */
+    private fun wantedStream(): Pair<String, Boolean> {
+        val foreground = MonitorMode.foreground
+        val target = if (foreground) mainUrl else backgroundUrl.ifBlank { mainUrl }
+        return target to (!foreground && audioOnlyInBackground)
+    }
+
+    private fun useStream(target: String, audioOnly: Boolean) {
         activeUrl = target
         activeAudioOnly = audioOnly
         // The card shows the state from the session player (SessionPlayer). The item has no
@@ -1919,11 +2095,17 @@ class MonitorService : MediaSessionService() {
         currentItem = MediaItem.Builder()
             .setUri(target)
             .build()
-        val stream = (if (target == mainUrl) "main" else "background") + if (audioOnly) " stream (audio only)" else " stream"
-        DiagnosticLog.add(LOG_TAG, (if (first) "connecting to " else "mode change, reconnecting to ") + stream)
-        // F22c: a mode change is no outage, but it must deliver audio again in time.
-        if (!first) feed(WatchdogEvent.ModeSwitchStarted)
-        connect()
+    }
+
+    private fun streamName(): String =
+        (if (activeUrl == mainUrl) "main" else "background") + if (activeAudioOnly) " stream (audio only)" else " stream"
+
+    /** A new attempt while no connection stands goes to the stream of the mode of now; see applyMode. */
+    private fun followMode() {
+        val (target, audioOnly) = wantedStream()
+        if (activeUrl.isEmpty() || (target == activeUrl && audioOnly == activeAudioOnly)) return
+        useStream(target, audioOnly)
+        DiagnosticLog.add(LOG_TAG, "the next attempt goes to the " + streamName())
     }
 
     /**
@@ -1937,14 +2119,28 @@ class MonitorService : MediaSessionService() {
         reconnectPending = false
         lastAttemptAtMs = clock()
         sessionReady = false
+        sessionAlive = true
+        // F19: the new session counts on its own. The old connection is closed on the playback
+        // thread after this, and whatever it still receives stays with the old count.
+        val id = ++sessionId
+        val session = SessionTraffic { handler.post { sessionEnded(id, "the camera ended the connection") } }
+        traffic = session
+        rtspSources.setSocketFactory(TimedSocketFactory().also { it.traffic = session })
+        tickSessionBytes = 0
+        // The answer of an earlier attempt says nothing about this one (D4).
+        feed(WatchdogEvent.AttemptStarted)
         player.stop()
+        // Review item 8: stop() works on the playback thread, after this call returns, and the old
+        // session may still decode a buffer until then. The level meter starts counting for the
+        // new session on that thread, behind the stop, so only sound of the new session is proof
+        // of it: of the first connection, of a change of mode and of a return.
+        player.createMessage { _, _ -> levelMeter.beginSession(id) }.send()
+        tickBuffers = 0
         // F10b: set between two sessions. On a running session the player would ask the camera to
         // change its tracks, and cameras refuse that (F10a).
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, activeAudioOnly)
             .build()
-        // Audio that was decoded before this point belongs to the old connection.
-        tickBuffers = levelMeter.totalBuffers
         player.setMediaItem(item, true)
         player.prepare()
         player.playWhenReady = true
@@ -2164,8 +2360,7 @@ class MonitorService : MediaSessionService() {
         private const val CHANNEL_WARNING = "warning"
         private const val NOTIFICATION_BATTERY = 4
         private const val NOTIFICATION_MOVED = 5
-        private const val LOOK_QUIET_MS = 8_000L
-        private const val LOOK_SETTLE_MS = 1_500L
+
         private const val MOVE_ATTEMPTS = 2
         private const val BATTERY_CHECK_SECONDS = 30
         private const val BATTERY_FIRST_CHECK_SECONDS = 5
@@ -2177,7 +2372,16 @@ class MonitorService : MediaSessionService() {
         private const val MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY = 50
         private val SHORT_SILENCE_HINT = 2.minutes
         private const val TICK_MS = 1_000L
-        private const val ATTEMPT_TIMEOUT_MS = 5_000L
+        /**
+         * Media3 ends a track of an RTSP session when no RTP packet of it came for this long
+         * (`RtspMediaSource.Factory.setTimeoutMs`, 8 seconds by default), for good: in 1.11.1 the
+         * loader of that track is cancelled and nothing of it is read again in this session. That
+         * would end the sound of a camera that sends nothing during silence (F19a) after 8 seconds
+         * of quiet, and a camera that needs longer than that from PLAY to its first packet would
+         * never start (review item 3). The app sees an outage by itself (F19), so Media3 waits
+         * for a day.
+         */
+        private const val RTP_TIMEOUT_MS = 24 * 60 * 60 * 1_000L
         private const val RECOVERING_MS = 2_000L
         private const val BACKGROUND_DELAY_MS = 10_000L
         private const val SDK_LOCAL_NETWORK = 37
@@ -2203,6 +2407,11 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var locatorForTests: CameraLocating? = null
+
+        /** F14: tests may let the change to the background stream follow sooner. Debug builds only. */
+        @Volatile
+        @VisibleForTesting
+        var backgroundDelayForTestsMs: Long? = null
 
         /**
          * The player commands a controller of the media session gets. Without the right to change

@@ -191,6 +191,8 @@ class ServiceNoticesE2eTest {
         waitUntil("the app reports the failed start", 20_000) { MonitorMode.notice.isNotEmpty() }
         val cause = context.getString(R.string.cause_authentication_failed)
         assertEquals(context.getString(R.string.notice_start_failed_title) + ": " + cause, MonitorMode.notice)
+        // The home screen shows "off" as a warning for this notice only.
+        assertTrue("the notice says the start failed", MonitorMode.noticeStartFailed)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertFalse(MonitorMode.alarm)
         assertFalse(MonitorMode.alarmSounding)
@@ -225,6 +227,8 @@ class ServiceNoticesE2eTest {
             SystemClock.sleep(POLL_MS)
         }
         val log = DiagnosticLog.text()
+        // The log holds the failed start, so that no vibration in it means none was asked for.
+        assertTrue(log, "monitoring did not start, cause AUTHENTICATION_FAILED" in log)
         assertFalse(log, "vibrating" in log)
         // Still there for whoever opens the app later.
         assertEquals(context.getString(R.string.notice_start_failed_title) + ": " + cause, MonitorMode.notice)
@@ -233,6 +237,7 @@ class ServiceNoticesE2eTest {
         start(cameraUrl)
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         assertTrue("the notice of the failed start is gone", startFailure() == null)
+        assertFalse(MonitorMode.noticeStartFailed)
     }
 
     /**
@@ -253,6 +258,8 @@ class ServiceNoticesE2eTest {
             val seen = mutableSetOf<WatchdogState>()
             var interruptedText = ""
             var interruptedCause = ""
+            var interruptedHome = ""
+            var interruptedStarting = false
             val deadline = SystemClock.elapsedRealtime() + OUTAGE_SEEN_MS
             while (SystemClock.elapsedRealtime() < deadline && WatchdogState.INTERRUPTED !in seen) {
                 if (MonitorMode.state == WatchdogState.OFF) break
@@ -269,6 +276,8 @@ class ServiceNoticesE2eTest {
                         if (state == WatchdogState.INTERRUPTED) {
                             interruptedText = ongoingText()
                             interruptedCause = MonitorMode.causeText
+                            interruptedHome = MonitorMode.watchdogText
+                            interruptedStarting = MonitorMode.starting
                         }
                     } else {
                         SystemClock.sleep(POLL_MS / 2)
@@ -283,9 +292,15 @@ class ServiceNoticesE2eTest {
                 SystemClock.sleep(POLL_MS)
             }
             assertTrue("connecting was shown: $seen", WatchdogState.CONNECTING in seen)
-            assertTrue("interrupted was shown: $seen", WatchdogState.INTERRUPTED in seen)
-            // The cause stands first, as on the card.
+            assertTrue("the grace period of the start was shown: $seen", WatchdogState.INTERRUPTED in seen)
+            // Never "interrupted" before the first connection; the cause stands first, as on the card.
+            assertTrue("still starting", interruptedStarting)
             assertTrue(interruptedText, interruptedCause.isNotEmpty() && interruptedText.startsWith(interruptedCause))
+            assertEquals(
+                "the home screen says connecting, with the cause below",
+                context.getString(R.string.watchdog_connecting_cause, interruptedCause),
+                interruptedHome,
+            )
         } finally {
             instrumentation.runOnMainSync { card.release() }
             if (MonitorMode.state != WatchdogState.OFF) context.startService(MonitorService.stopIntent(context))
@@ -332,13 +347,16 @@ class ServiceNoticesE2eTest {
         assertFalse(MonitorMode.alarm)
     }
 
-    /** F11: the short state the card and the notification both show. */
+    /**
+     * F11: the short state the card and the notification both show. F22a, review item 4: a start
+     * that has not connected yet still says "connecting" once the watchdog counts its grace period.
+     */
     private fun expectedTitle(state: WatchdogState): String = context.getString(
         when (state) {
             WatchdogState.OFF -> R.string.app_name
             WatchdogState.CONNECTING -> R.string.watchdog_connecting
             WatchdogState.CONNECTED -> R.string.watchdog_connected
-            WatchdogState.INTERRUPTED -> R.string.card_interrupted
+            WatchdogState.INTERRUPTED -> if (MonitorMode.starting) R.string.watchdog_connecting else R.string.card_interrupted
             WatchdogState.ALARM -> R.string.card_alarm
         },
     )

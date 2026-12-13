@@ -62,9 +62,15 @@ public object RtspAnswers {
     /** The status of a refused request named in [message], or null if it names none. */
     public fun statusIn(message: String): Int? = refused.find(message)?.groupValues?.get(1)?.toIntOrNull()
 
-    /** F22a: whether one of [messages], of an error and its causes, says the camera refused the login. */
+    /**
+     * F22a: whether one of [messages], of an error and its causes, says the camera refused the
+     * login. Media3 1.11.1 reports a 401 without a `WWW-Authenticate` header, which tells no way
+     * to log in, as a malformed answer instead of "DESCRIBE 401"; that is a refusal as well.
+     */
     public fun refusedLogin(messages: Sequence<String?>): Boolean =
-        messages.any { message -> message != null && statusIn(message) == STATUS_UNAUTHORIZED }
+        messages.any { message ->
+            message != null && (statusIn(message) == STATUS_UNAUTHORIZED || UNAUTHORIZED_WITHOUT_CHALLENGE in message)
+        }
 
     /** What a refused request with [status] means for the test, or null if it says nothing more. */
     public fun failureFor(status: Int): ConnectionFailure? = when (status) {
@@ -75,6 +81,9 @@ public object RtspAnswers {
 
     private const val STATUS_UNAUTHORIZED = 401
     private const val STATUS_NOT_FOUND = 404
+
+    /** The text of Media3's `ParserException` for a 401 that names no way to log in. */
+    private const val UNAUTHORIZED_WITHOUT_CHALLENGE = "Missing WWW-Authenticate header in a 401 response"
 }
 
 /** F3: what "Test connection" found out. */

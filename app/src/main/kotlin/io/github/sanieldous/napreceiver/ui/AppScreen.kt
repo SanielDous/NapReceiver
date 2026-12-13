@@ -239,7 +239,8 @@ fun AppScreen(
         settingsStore.save(changed)
     }
 
-    fun delete(camera: Camera) {
+    /** [onDeleted] runs only once the camera is really gone, not when the delete failed or waited. */
+    fun delete(camera: Camera, onDeleted: () -> Unit = {}) {
         if (busy) return
         busy = true
         scope.launch {
@@ -254,6 +255,8 @@ fun AppScreen(
                 }
             }
             if (next != null) {
+                // Before the screen changes, so that nothing waiting for that change sees it first.
+                onDeleted()
                 stored = next
                 screen = cameraReturn
             }
@@ -480,12 +483,14 @@ fun AppScreen(
                             }
                         },
                         onDelete = { camera ->
-                            // The camera the reminder meant is gone: nothing starts after it.
-                            if (startWaitsForCamera) {
-                                startWaitsForCamera = false
-                                onStartRequestTaken()
+                            // The camera the reminder meant is gone: nothing starts after it. Only
+                            // once it is gone; a delete that failed leaves the start waiting.
+                            delete(camera) {
+                                if (startWaitsForCamera) {
+                                    startWaitsForCamera = false
+                                    onStartRequestTaken()
+                                }
                             }
-                            delete(camera)
                         },
                         onBack = { screen = cameraReturn },
                         alarmSounding = ui.alarmSounding,

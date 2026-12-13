@@ -211,6 +211,8 @@ class OutageE2eTest {
             assertFalse(MonitorMode.alarm)
             // The service stops the sound first and writes the notice right after it.
             waitUntil("the notice says how long it was", UI_MS) { isBackNotice(MonitorMode.notice) }
+            // An information: after a stop it would leave "off" calm on the home screen.
+            assertFalse("the notice is no failed start", MonitorMode.noticeStartFailed)
             waitUntil("the notification about the outage stands", UI_MS) {
                 notifications.activeNotifications.any {
                     it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ==
@@ -254,7 +256,11 @@ class OutageE2eTest {
 
             relay().pass()
             waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-            assertFalse("no alarm: ${DiagnosticLog.text()}", "-> ALARM" in DiagnosticLog.text())
+            val log = DiagnosticLog.text()
+            // The log holds the outage and its end, so that no alarm in it means none came.
+            assertTrue("the outage is logged: $log", "CONNECTED -> INTERRUPTED" in log)
+            assertTrue("its end is logged: $log", "INTERRUPTED -> CONNECTED" in log)
+            assertFalse("no alarm: $log", "-> ALARM" in log)
             assertFalse(MonitorMode.alarm)
             assertFalse(MonitorMode.alarmSounding)
             waitUntil("the card says that sound arrives", UI_MS) { card.title == context.getString(R.string.watchdog_connected) }
@@ -308,13 +314,21 @@ class OutageE2eTest {
             DiagnosticLog.clear()
             val cutAt = SystemClock.elapsedRealtime()
             relay().cut()
-            waitUntil("the outage is seen", DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
-            waitUntil("the alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
+            // Review item 6: the end of the connection is seen at once, no later than the
+            // detection time; the alarm follows the grace period, with a few ticks to spare.
+            waitUntil("the outage is seen", DETECTION_MS + TICKS_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+            waitUntil("the alarm", GRACE_MS + DETECTION_MS + TICKS_MS - (SystemClock.elapsedRealtime() - cutAt)) {
+                MonitorMode.state == WatchdogState.ALARM
+            }
             assertTrue(
                 "the alarm waited for the grace period",
                 SystemClock.elapsedRealtime() - cutAt >= GRACE_MS - CLOCK_TOLERANCE_MS,
             )
-            assertFalse("never connected in between: ${DiagnosticLog.text()}", "-> CONNECTED" in DiagnosticLog.text())
+            val log = DiagnosticLog.text()
+            // The log holds the outage and the alarm, so that no connection in it means none came.
+            assertTrue("the outage is logged: $log", "CONNECTED -> INTERRUPTED" in log)
+            assertTrue("the alarm is logged: $log", "INTERRUPTED -> ALARM" in log)
+            assertFalse("never connected in between: $log", "-> CONNECTED" in log)
             waitUntil("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
         }
         relay().pass()
@@ -338,6 +352,9 @@ class OutageE2eTest {
         // The camera did answer, and it did send: the relay held back what it sent.
         assertTrue("the camera answered", relay().answers.get() > 0)
         assertTrue("the camera sent picture and sound", relay().withheldFrames.get() > 0)
+        // The log holds the start and its end, so that no connection and no alarm in it means none came.
+        assertTrue("the start is logged: $log", "start monitoring," in log)
+        assertTrue("the failed start is logged: $log", "monitoring did not start, cause " in log)
         assertFalse("never connected: $log", "-> CONNECTED" in log)
         assertFalse("no alarm: $log", "-> ALARM" in log)
         val cause = context.getString(R.string.cause_no_audio)
@@ -355,7 +372,212 @@ class OutageE2eTest {
         }
     }
 
+    /**
+     * Decision of 12.12.2026, review D4: after an outage the camera answers again, but sends no
+     * sound. That is no return: the outage goes on and says that the camera sends no sound, the
+     * alarm comes after the grace period, and only the sound ends it. G.711, sent continuously.
+     */
+    @Test
+    fun aCameraBackWithoutSoundStaysAnOutageG711() = backWithoutSound(cameraUrl)
+
+    /** As [aCameraBackWithoutSoundStaysAnOutageG711], for AAC, which is not sent continuously. */
+    @Test
+    fun aCameraBackWithoutSoundStaysAnOutageAac() = backWithoutSound(aacUrl)
+
+    private fun backWithoutSound(url: String) {
+        useRelay(TcpRelay(cameraHost(), cameraPort(), filtering = true))
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(url), ""))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+
+        DiagnosticLog.clear()
+        relay().media = false
+        relay().cut()
+        waitUntil("the outage is seen", DETECTION_MS + TICKS_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+        relay().pass()
+        val noSound = context.getString(R.string.cause_no_audio)
+        waitUntil("the camera answers again and is said to send no sound", GRACE_MS + SLOW_MARGIN_MS) {
+            MonitorMode.causeText == noSound
+        }
+        waitUntil("the alarm", GRACE_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
+        waitUntil("the alarm says why", UI_MS) { noSound in MonitorMode.watchdogText }
+        assertTrue("the camera answered", relay().answers.get() > 0)
+        assertFalse("never back without sound: ${DiagnosticLog.text()}", "-> CONNECTED" in DiagnosticLog.text())
+
+        relay().media = true
+        val meter = checkNotNull(MonitorMode.levelMeter)
+        meter.probeHz = TEST_TONE_HZ
+        waitUntil("back with the sound", RECONNECT_MS) {
+            MonitorMode.state == WatchdogState.CONNECTED && meter.probeDbfs > TONE_HEARD_DBFS
+        }
+        waitUntil("the alarm sound ends", UI_MS) { !MonitorMode.alarmSounding }
+    }
+
+    /**
+     * Review of PR 110, item 8: after a connection the camera's connection still trickles (RTCP),
+     * but neither picture nor sound comes. Each attempt waits at most the bound for one attempt,
+     * the next follows, and the alarm comes on time.
+     */
+    @Test
+    fun aTricklingConnectionWithoutSoundIsBoundedAndAlarmsOnTime() {
+        SettingsStore(context).save(SHORT.copy(gracePeriodSeconds = TRICKLE_GRACE_S))
+        useRelay(TcpRelay(cameraHost(), cameraPort(), filtering = true))
+        startConnected()
+        DiagnosticLog.clear()
+        val cutAt = SystemClock.elapsedRealtime()
+        relay().rtcpOnly = true
+        waitUntil("the outage is seen", DETECTION_MS + TICKS_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+        // The session of the connection and the next attempt each wait 15 s, not less, not much more.
+        waitUntil("a first attempt follows", LONGEST_ATTEMPT_MS + TICKS_MS) { "reconnect attempt 1 " in DiagnosticLog.text() }
+        val firstAt = SystemClock.elapsedRealtime()
+        waitUntil("a second attempt follows", FIRST_RECONNECT_DELAY_MS + LONGEST_ATTEMPT_MS + TICKS_MS) {
+            "reconnect attempt 2 " in DiagnosticLog.text()
+        }
+        val attemptMs = SystemClock.elapsedRealtime() - firstAt - FIRST_RECONNECT_DELAY_MS
+        assertTrue(
+            "the attempt waited for its sound for 15 s, not $attemptMs ms",
+            attemptMs in LONGEST_ATTEMPT_MS - POLL_MS - CLOCK_TOLERANCE_MS..LONGEST_ATTEMPT_MS + ATTEMPT_MARGIN_MS,
+        )
+        assertFalse("no alarm yet", MonitorMode.alarm)
+        waitUntil("the alarm", TRICKLE_GRACE_S * 1_000L + DETECTION_MS + TICKS_MS - (SystemClock.elapsedRealtime() - cutAt)) {
+            MonitorMode.state == WatchdogState.ALARM
+        }
+        assertTrue(
+            "the alarm waited for the grace period",
+            SystemClock.elapsedRealtime() - cutAt >= TRICKLE_GRACE_S * 1_000L - CLOCK_TOLERANCE_MS,
+        )
+        relay().rtcpOnly = false
+        waitUntil("back with the sound", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+    }
+
+    /**
+     * Decision of 12.12.2026, issue #93: a change of mode is complete only with sound of the new
+     * stream, and while it runs the state says where it goes; card, notification and home screen
+     * the same. To the background: AAC, back to the foreground: G.711.
+     */
+    @Test
+    fun aChangeOfModeSaysWhereItGoesAndEndsOnlyWithSound() {
+        useRelay(TcpRelay(cameraHost(), cameraPort(), filtering = true))
+        ContextCompat.startForegroundService(
+            context,
+            MonitorService.startIntent(context, relay().route(cameraUrl), relay().route(aacUrl)),
+        )
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        MediaCard(instrumentation).use { card ->
+            try {
+                // The session that runs keeps its sound; the next one gets none.
+                DiagnosticLog.clear()
+                relay().mediaDelayMs = TcpRelay.NEVER
+                instrumentation.runOnMainSync { MonitorMode.set(false) }
+                val toBackground = context.getString(R.string.watchdog_switching_background)
+                waitUntil("the change to the background is said everywhere", BACKGROUND_DELAY_MS + UI_MS) {
+                    MonitorMode.watchdogText == toBackground && card.title == toBackground && ongoingTitle() == toBackground
+                }
+                // Without sound the change does not complete: an outage of a camera without sound.
+                waitUntil("the change without sound is an outage", DETECTION_MS + TICKS_MS + UI_MS) {
+                    MonitorMode.state == WatchdogState.INTERRUPTED
+                }
+                assertFalse("no change on data alone: ${DiagnosticLog.text()}", "-> CONNECTED" in DiagnosticLog.text())
+                waitUntil("the card says interrupted", UI_MS) { card.title == context.getString(R.string.card_interrupted) }
+
+                relay().mediaDelayMs = 0
+                waitUntil("the background stream connects with sound", RECONNECT_MS) {
+                    MonitorMode.state == WatchdogState.CONNECTED
+                }
+                assertTrue("the background stream is AAC: ${DiagnosticLog.text()}", "audio/mp4a-latm" in DiagnosticLog.text())
+
+                DiagnosticLog.clear()
+                relay().mediaDelayMs = TcpRelay.NEVER
+                instrumentation.runOnMainSync { MonitorMode.set(true) }
+                val toForeground = context.getString(R.string.watchdog_switching_foreground)
+                waitUntil("the change to the foreground is said everywhere", UI_MS) {
+                    MonitorMode.watchdogText == toForeground && card.title == toForeground && ongoingTitle() == toForeground
+                }
+                waitUntil("the change without sound is an outage", DETECTION_MS + TICKS_MS + UI_MS) {
+                    MonitorMode.state == WatchdogState.INTERRUPTED
+                }
+                assertFalse("no change on data alone: ${DiagnosticLog.text()}", "-> CONNECTED" in DiagnosticLog.text())
+                relay().mediaDelayMs = 0
+                waitUntil("the foreground stream connects with sound", RECONNECT_MS) {
+                    MonitorMode.state == WatchdogState.CONNECTED
+                }
+                assertTrue("the foreground stream is G.711: ${DiagnosticLog.text()}", "audio/g711" in DiagnosticLog.text())
+                waitUntil("the card says that sound arrives", UI_MS) { card.title == context.getString(R.string.watchdog_connected) }
+            } finally {
+                instrumentation.runOnMainSync { MonitorMode.set(true) }
+            }
+        }
+    }
+
+    /**
+     * Review item 3: a camera that needs 9.5 seconds from every PLAY to its first sound, longer
+     * than Media3 waits for a packet by default, still connects within the grace period, with its
+     * first attempt. The app goes to the background right after the start: the change of mode,
+     * due before the first sound (sooner than usual here), waits for the connection instead of
+     * ending the attempt, and
+     * follows once the camera is heard. The change and a return after an outage are just as slow
+     * and are not cut either (review of PR 110, item 2).
+     *
+     * G.711 throughout: the background session is the same stream with sound alone (F10b).
+     */
+    @Test
+    fun aSlowFirstSoundStillConnectsAlsoWhenTheAppGoesToTheBackground() {
+        SettingsStore(context).save(AppSettings())
+        useRelay(TcpRelay(cameraHost(), cameraPort(), mediaDelayMs = SLOW_FIRST_SOUND_MS))
+        MonitorService.backgroundDelayForTestsMs = SOON_BACKGROUND_DELAY_MS
+        try {
+            ContextCompat.startForegroundService(
+                context,
+                MonitorService.startIntent(context, relay().route(cameraUrl), "", audioOnlyInBackground = true),
+            )
+            // The first attempt goes to the main stream; then the screen is locked.
+            waitUntil("the first attempt runs", UI_MS) { "connecting to main stream" in DiagnosticLog.text() }
+            instrumentation.runOnMainSync { MonitorMode.set(false) }
+            // From the log: the change that waited follows within milliseconds, so the state may
+            // say "connected" for too short a time to be seen.
+            waitUntil("the first connection", DEFAULT_GRACE_MS) { "-> CONNECTED" in DiagnosticLog.text() }
+            val log = DiagnosticLog.text()
+            assertFalse("the first attempt was not cut: $log", "reconnect attempt" in log)
+            assertTrue("the change of mode waited: $log", "mode change waits until the camera is connected" in log)
+            assertTrue("no failed start: ${MonitorMode.notice}", MonitorMode.notice.isEmpty())
+            assertTrue("the first connection is the main stream: $log", "audio/g711" in log)
+
+            // The change it waited for follows, as slow as the start: an outage, but no cut attempt
+            // and no alarm. The log is not cleared: the change may already have begun.
+            waitUntil("the change of mode follows", UI_MS) { "mode change, reconnecting to main stream (audio only)" in DiagnosticLog.text() }
+            waitUntil("the stream with sound alone connects", DEFAULT_GRACE_MS) {
+                MonitorMode.state == WatchdogState.CONNECTED &&
+                    "mode change to the background stream:" in DiagnosticLog.text()
+            }
+            val switchLog = DiagnosticLog.text()
+            assertFalse("the change was not cut: $switchLog", "reconnect attempt" in switchLog)
+            assertFalse("no alarm: $switchLog", "-> ALARM" in switchLog)
+            assertTrue("the change says how long it took: $switchLog", "mode change to the background stream:" in switchLog)
+
+            // A return after an outage is just as slow.
+            DiagnosticLog.clear()
+            relay().cut()
+            waitUntil("the outage is seen", DETECTION_MS + TICKS_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+            relay().pass()
+            waitUntil("the camera is back", DEFAULT_GRACE_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            val returnLog = DiagnosticLog.text()
+            assertFalse("the return was not cut: $returnLog", "reconnect attempt 2 " in returnLog)
+            assertFalse("no alarm: $returnLog", "-> ALARM" in returnLog)
+        } finally {
+            MonitorService.backgroundDelayForTestsMs = null
+            instrumentation.runOnMainSync { MonitorMode.set(true) }
+        }
+    }
+
     private fun relay(): TcpRelay = checkNotNull(relay)
+
+    private fun useRelay(next: TcpRelay) {
+        relay?.close()
+        relay = next
+    }
+
+    private fun cameraHost(): String = checkNotNull(Uri.parse(cameraUrl).host)
+
+    private fun cameraPort(): Int = Uri.parse(cameraUrl).port.takeIf { it > 0 } ?: RTSP_PORT
 
     private fun startConnected() {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
@@ -419,6 +641,35 @@ class OutageE2eTest {
         const val CARD_LOCK_MS = 8_000L
         const val RECONNECT_MS = 60_000L
         const val SLOW_MARGIN_MS = 15_000L
+
+        /**
+         * A few ticks of the watchdog, once a second, and the time to publish the state, with room
+         * for a slow runner. An upper bound of a wait, not a sleep.
+         */
+        const val TICKS_MS = 8_000L
+
+        /** The service changes to the background stream this long after the app went there. */
+        const val BACKGROUND_DELAY_MS = 10_000L
+
+        /**
+         * Longer than Media3 waits for a packet by default (8 s), and well within the bound of one
+         * attempt (15 s), with room for a slow runner.
+         */
+        const val SLOW_FIRST_SOUND_MS = 9_500L
+
+        /** Shorter than [SLOW_FIRST_SOUND_MS]: the change of mode is due before the first sound. */
+        const val SOON_BACKGROUND_DELAY_MS = 3_000L
+        const val DEFAULT_GRACE_MS = 30_000L
+
+        /** A grace period long enough for the bound of one attempt (15 s) to matter. */
+        const val TRICKLE_GRACE_S = 45
+        const val LONGEST_ATTEMPT_MS = 15_000L
+
+        /** The ticks that notice an attempt is over, and a slow runner: an attempt ends by 20 s. */
+        const val ATTEMPT_MARGIN_MS = 5_000L
+
+        /** The wait before the first attempt after an outage. */
+        const val FIRST_RECONNECT_DELAY_MS = 1_000L
         const val CLOCK_TOLERANCE_MS = 100L
 
         /** What the service and the card need to follow a change; generous for slow runners. */
