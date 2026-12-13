@@ -1,0 +1,43 @@
+package io.github.sanieldous.napreceiver.core.camera
+
+/**
+ * Issue #114, decision of 13.12.2026: what the check of a camera says about saving it. The app is
+ * of no use without sound and of some use without a picture: a camera without sound cannot be
+ * saved, one without a picture can. A check that did not get through decides nothing; then the
+ * camera can still be saved unchecked, with a clear notice, as before the check existed.
+ */
+public enum class CheckVerdict {
+    /** Picture and decoded sound arrived. */
+    PICTURE_AND_SOUND,
+
+    /** Decoded sound arrived, but the stream has no picture. Monitoring works. */
+    SOUND_ONLY,
+
+    /** The stream plays, but no sound arrives: no track, or none this phone can decode. */
+    NO_SOUND,
+
+    /** The check did not reach the stream; the result of the test says why. */
+    NOT_REACHED,
+    ;
+
+    /** Whether the camera can be saved as checked. */
+    public val passed: Boolean get() = this == PICTURE_AND_SOUND || this == SOUND_ONLY
+
+    /** Whether the camera can be saved without a passed check: everything but a camera found without sound. */
+    public val uncheckedSaveAllowed: Boolean get() = this != NO_SOUND
+
+    public companion object {
+        /**
+         * [soundArrived]: decoded sound of the stream reached the level meter in time. A track the
+         * stream names is not enough, because the watchdog counts decoded sound (F19).
+         */
+        public fun of(result: ConnectionTestResult, soundArrived: Boolean): CheckVerdict = when (result) {
+            is ConnectionTestResult.Failed -> NOT_REACHED
+            is ConnectionTestResult.Reachable -> when {
+                !result.hasAudio || !soundArrived -> NO_SOUND
+                result.tracks.any { it.kind == TrackKind.VIDEO } -> PICTURE_AND_SOUND
+                else -> SOUND_ONLY
+            }
+        }
+    }
+}
