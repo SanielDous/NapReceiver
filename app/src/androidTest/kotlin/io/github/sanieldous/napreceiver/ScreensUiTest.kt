@@ -519,6 +519,8 @@ class ScreensUiTest {
         compose.setContent { DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(360.dp, 640.dp))) { Settings() } }
         compose.onNodeWithTag("settings_search").performClick()
         compose.onNodeWithTag("settings_search_field").performTextInput("longest wait")
+        // The results are there before the clock stops.
+        compose.onNodeWithTag("settings_search_result_reconnect_delay").assertExists()
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithTag("settings_search_result_reconnect_delay").performClick()
