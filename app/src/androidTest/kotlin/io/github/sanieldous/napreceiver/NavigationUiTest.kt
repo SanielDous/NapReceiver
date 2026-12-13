@@ -2,6 +2,9 @@ package io.github.sanieldous.napreceiver
 
 import android.Manifest
 import android.content.Context
+import android.os.ParcelFileDescriptor
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -23,11 +26,13 @@ import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 /**
  * Issue #114, navigation B: the home screen is the one main screen. The symbols in its top bar
@@ -183,6 +188,121 @@ class NavigationUiTest {
         assertTrue("the last button of the settings above the navigation bar: $reset", reset.bottom <= limit)
     }
 
+    /**
+     * An alarm that begins while the settings slide in brings the home screen in the frame the app
+     * sees it: the button to acknowledge is there, nothing of the settings is left, and the home
+     * screen is new content without a transition, not the one fading out.
+     */
+    @Test
+    fun anAlarmDuringTheWayIntoTheSettingsBringsTheHomeScreenAtOnce() {
+        open()
+        waitForTag("home_settings")
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("home_settings").performClick()
+            advanceUntil("the settings slide in") { count("settings_back") == 1 && count("screen_area") == 2 }
+            alarmMidway()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    /** The same on the way back from the settings, while the home screen fades in. */
+    @Test
+    fun anAlarmDuringTheWayBackFromTheSettingsBringsTheHomeScreenAtOnce() {
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_back")
+        waitUntilCount("screen_area", 1)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("settings_back").performClick()
+            advanceUntil("the home screen fades in") { count("home_state") == 1 && count("screen_area") == 2 }
+            alarmMidway()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    /**
+     * Predictive back: while the gesture is drawn the settings shrink; a gesture that is taken back
+     * leaves them whole and open. Let go, it leads home. Needs animations on in Android.
+     */
+    @Test
+    fun aBackGestureThatIsTakenBackLeavesTheSettingsWhole() {
+        val scale = shell("settings get global animator_duration_scale").trim()
+        shell("settings put global animator_duration_scale 1")
+        try {
+            open()
+            waitForTag("home_settings")
+            compose.onNodeWithTag("home_settings").performClick()
+            waitForTag("settings_back")
+            waitUntilCount("screen_area", 1)
+            val whole = compose.onNodeWithTag("screen_area").fetchSemanticsNode().boundsInRoot.width
+
+            gesture(progress = 0.5f)
+            compose.waitUntil(UI_WAIT_MS) { width() < whole * 0.97f }
+            onDispatcher { it.dispatchOnBackCancelled() }
+            compose.waitUntil(UI_WAIT_MS) { abs(width() - whole) < 1f }
+            compose.onNodeWithTag("settings_back").assertIsDisplayed()
+
+            gesture(progress = 0.5f)
+            compose.waitUntil(UI_WAIT_MS) { width() < whole * 0.97f }
+            onDispatcher { it.onBackPressed() }
+            waitForTag("home_state")
+            waitUntilGone("settings_back")
+            compose.waitUntil(UI_WAIT_MS) { abs(width() - whole) < 1f }
+        } finally {
+            shell("settings put global animator_duration_scale ${scale.takeIf { it.toFloatOrNull() != null } ?: "1"}")
+        }
+    }
+
+    /** Sets the alarm and lets frames pass until the app shows it; then checks that one frame. */
+    private fun alarmMidway() {
+        instrumentation.runOnMainSync { MonitorMode.alarmSounding = true }
+        // The screens read the service a few times per second, within the 300 ms of the transition.
+        advanceUntil("the alarm is seen") { count("home_acknowledge") > 0 }
+        assertEquals("nothing of the settings is left", 0, count("settings_back") + count("settings_reset_all"))
+        assertEquals("only the home screen is drawn", 1, count("screen_area"))
+        compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
+    }
+
+    private fun advanceUntil(what: String, condition: () -> Boolean) {
+        repeat(MAX_FRAMES) {
+            if (condition()) return
+            compose.mainClock.advanceTimeByFrame()
+        }
+        assertTrue("$what within $MAX_FRAMES frames", condition())
+    }
+
+    private fun count(tag: String): Int =
+        runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size }.getOrDefault(0)
+
+    private fun waitUntilCount(tag: String, expected: Int) {
+        compose.waitUntil(UI_WAIT_MS) { count(tag) == expected }
+    }
+
+    /** The width the screen is drawn with; nothing while two screens stand in the transition. */
+    private fun width(): Float =
+        runCatching { compose.onNodeWithTag("screen_area").fetchSemanticsNode().boundsInRoot.width }.getOrDefault(-1f)
+
+    private fun gesture(progress: Float) {
+        onDispatcher {
+            it.dispatchOnBackStarted(BackEventCompat(0f, GESTURE_Y, 0f, BackEventCompat.EDGE_LEFT))
+            it.dispatchOnBackProgressed(BackEventCompat(GESTURE_X, GESTURE_Y, progress, BackEventCompat.EDGE_LEFT))
+        }
+    }
+
+    private fun onDispatcher(block: (OnBackPressedDispatcher) -> Unit) {
+        checkNotNull(scenario).onActivity { block(it.onBackPressedDispatcher) }
+    }
+
+    private fun shell(command: String): String =
+        instrumentation.uiAutomation.executeShellCommand(command).let { descriptor ->
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
+        }
+
     private fun systemBack() {
         checkNotNull(scenario).onActivity { it.onBackPressedDispatcher.onBackPressed() }
     }
@@ -211,6 +331,11 @@ class NavigationUiTest {
 
     private companion object {
         const val UI_WAIT_MS = 10_000L
+
+        /** Frames of 16 ms: well beyond the 300 ms of a transition and the 250 ms of a read. */
+        const val MAX_FRAMES = 40
+        const val GESTURE_X = 200f
+        const val GESTURE_Y = 800f
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

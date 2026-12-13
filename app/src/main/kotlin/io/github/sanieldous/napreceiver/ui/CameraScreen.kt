@@ -107,6 +107,8 @@ fun CameraScreen(
     // Issue #93: a start of monitoring waits until the screen is left (a tap on the reminder after
     // a restart of the phone). The screen is left the usual way, with the question about edits.
     startWaiting: Boolean = false,
+    // Issue #114: the screen is on its way out (a transition); Android's back is no longer its own.
+    leaving: Boolean = false,
 ) {
     // One id for the whole visit, so that saving twice cannot create two cameras.
     val id = rememberSaveable { camera?.id ?: newId() }
@@ -216,7 +218,7 @@ fun CameraScreen(
 
     // Android's back goes the same way as the arrow at the top. The screen takes it itself; the
     // way back of the app leaves it to the screen (AppScreen).
-    BackHandler { leave() }
+    BackHandler(enabled = !leaving) { leave() }
 
     // Once per start that waits: "keep editing" keeps the screen, and the start follows whenever
     // the screen is left later, by saving or by leaving it.

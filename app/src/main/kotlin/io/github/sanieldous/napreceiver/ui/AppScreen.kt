@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
@@ -395,7 +396,11 @@ fun AppScreen(
 
     val followSystem = settings?.theme == Theme.FOLLOW_SYSTEM
     SideEffect { ThemeChoice.followSystem = followSystem }
-    val transition = updateTransition(shown, label = "screen")
+    // Issue #114: an alarm on the home screen is a state of its own. When it begins, the home screen
+    // comes in as new content, at once, fully drawn and on top, also in the middle of a transition
+    // to or from another screen: a transition keeps the spec it started with, which would fade the
+    // home screen in with the button to acknowledge.
+    val transition = updateTransition(Shown(shown, alarm = alarmSounding && shown == Screen.HOME), label = "screen")
     // The screen that was left by the back gesture is whole again once the next one has come.
     LaunchedEffect(transition.currentState, transition.targetState, backGesture) {
         if (!backGesture && transition.currentState == transition.targetState) {
@@ -437,13 +442,15 @@ fun AppScreen(
         // screen it leaves may stand in front of the button to acknowledge it, not even for a moment.
         transition.AnimatedContent(
             transitionSpec = {
-                val alarmNow = alarmSounding
+                val alarmNow = alarmSounding || targetState.alarm
+                val before = initialState.screen
+                val after = targetState.screen
                 when {
                     alarmNow -> EnterTransition.None togetherWith ExitTransition.None
-                    (initialState to targetState) in OPENS_ABOVE -> (
+                    (before to after) in OPENS_ABOVE -> (
                         fadeIn(tween(SCREEN_MS)) + slideInHorizontally(tween(SCREEN_MS)) { it / SLIDE_PART }
                         ) togetherWith fadeOut(tween(SCREEN_MS / 2))
-                    (targetState to initialState) in OPENS_ABOVE ->
+                    (after to before) in OPENS_ABOVE ->
                         fadeIn(tween(SCREEN_MS)) togetherWith (
                             fadeOut(tween(SCREEN_MS)) + slideOutHorizontally(tween(SCREEN_MS)) { it / SLIDE_PART }
                             )
@@ -452,20 +459,30 @@ fun AppScreen(
             },
             modifier = Modifier.fillMaxSize(),
         ) { target ->
+            // The screen that is left stays for its transition, as it was, and does nothing more.
+            val leaving = target != transition.targetState
+            // While an alarm sounds nothing of a screen that is left is drawn, not even for a
+            // moment, and a question it had open goes with it at once.
+            if (leaving && alarmSounding) return@AnimatedContent
+            // Only the screen the back gesture leaves, while it is drawn and while it goes: a screen
+            // opened again at once comes in whole.
+            val scaled = backFrom == target.screen && (backGesture || leaving)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        if (backFrom == target) {
+                        if (scaled) {
                             val progress = backProgress.floatValue
                             val scale = 1f - BACK_SCALE * progress
                             scaleX = scale
                             scaleY = scale
                             translationX = (if (backFromLeft) 1f else -1f) * backShift * progress
                         }
-                    },
+                    }
+                    // After the layer, so that the tests see the size it draws.
+                    .testTag("screen_area"),
             ) {
-                when (target) {
+                when (target.screen) {
                     // O8: not before it is known whether the setup opens instead, so that it does not flash past.
                     // At once where it cannot: the button to acknowledge an alarm must never wait.
                     Screen.HOME -> if (setupChecked || setupFinishedAtStart || ui.running) HomeScreen(
@@ -595,12 +612,17 @@ fun AppScreen(
                         }
                     }
 
-                    Screen.CAMERA -> if (stored.loaded) {
-                        key(stored.camera?.id) {
+                    Screen.CAMERA -> {
+                        // While it leaves, the screen keeps the camera it showed: after a delete it
+                        // must not turn into the next camera or an empty form on its way out.
+                        val kept = remember { Kept(stored) }
+                        if (!leaving) kept.value = stored
+                        val showing = kept.value
+                        if (showing.loaded) key(showing.camera?.id) {
                             CameraScreen(
-                                camera = stored.camera,
+                                camera = showing.camera,
                                 newId = cameras::newId,
-                                credentialsLost = stored.credentialsLost,
+                                credentialsLost = showing.credentialsLost,
                                 monitoring = ui.running,
                                 busy = busy,
                                 saveFailed = saveFailed,
@@ -634,7 +656,8 @@ fun AppScreen(
                                 onBack = { screen = cameraReturn },
                                 alarmSounding = ui.alarmSounding,
                                 onAcknowledge = ::acknowledge,
-                                startWaiting = startWaitsForCamera,
+                                startWaiting = startWaitsForCamera && !leaving,
+                                leaving = leaving,
                             )
                         }
                     }
@@ -687,6 +710,12 @@ fun AppScreen(
 }
 
 private const val START_CHECK_REFRESH_MS = 500L
+
+/** Issue #114: what the screen area shows; the home screen during an alarm is a state of its own. */
+private data class Shown(val screen: Screen, val alarm: Boolean)
+
+/** A value the screen that leaves keeps, written while it is shown. Not a state: nothing reads it then. */
+private class Kept<T>(var value: T)
 
 /** The screens that give way to the home screen when an alarm sounds. */
 private val ALARM_LEAVES = setOf(Screen.SETUP, Screen.SETTINGS, Screen.DEBUG)
