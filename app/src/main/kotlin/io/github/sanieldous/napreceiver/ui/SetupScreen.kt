@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -62,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -610,10 +613,11 @@ private fun SetupPage(
 }
 
 /**
- * Issue #114: the frame of every page. The graphic takes about a third of the height in portrait;
- * with a large font it is small, and in a low window (landscape, split screen, a large font on a
- * small phone) it goes, so that the text and above all the buttons stay in reach. The text scrolls,
- * the buttons stay at the bottom.
+ * Issue #114: the frame of every page. The text scrolls, the buttons stay at the bottom, and a line
+ * above them shows while there is more text below. The graphic takes what the text and the buttons
+ * leave, at most about a third of a phone in portrait; with a large font it is small, and in a low
+ * window (landscape, split screen, a large font on a small phone) it goes, so that the state and
+ * above all the buttons stay in reach. In a wide and low window the buttons stand beside the text.
  */
 @Composable
 private fun PageFrame(
@@ -638,16 +642,17 @@ private fun PageFrame(
             runCatching { headline.requestFocus() }
         }
     }
+    val scroll = rememberScrollState()
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val graphic = graphicSize(maxWidth, maxHeight, LocalDensity.current.fontScale)
-        Column(modifier = Modifier.fillMaxSize()) {
+        val beside = maxWidth >= BESIDE_MIN_WIDTH && maxWidth > maxHeight
+        val textWidth = if (beside) maxWidth - BESIDE_ACTIONS_WIDTH else maxWidth
+        val graphic = graphicSize(textWidth, maxHeight, LocalDensity.current.fontScale)
+        val text: @Composable (Modifier) -> Unit = { modifier ->
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                modifier = modifier
+                    .verticalScroll(scroll)
                     .padding(horizontal = 24.dp, vertical = 16.dp),
             ) {
                 if (graphic != null) {
@@ -670,24 +675,51 @@ private fun PageFrame(
                 body()
                 if (without.isNotEmpty()) Without(without, expanded, onToggle)
             }
+        }
+        val buttons: @Composable (Modifier) -> Unit = { modifier ->
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+                modifier = modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 actions()
+            }
+        }
+        if (beside) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                text(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+                buttons(
+                    Modifier
+                        .width(BESIDE_ACTIONS_WIDTH)
+                        .fillMaxHeight(),
+                )
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                text(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
+                // Always there, so that the room of the text does not change when it shows.
+                HorizontalDivider(color = if (scroll.canScrollForward) MaterialTheme.colorScheme.outlineVariant else Color.Transparent)
+                buttons(Modifier.fillMaxWidth())
             }
         }
     }
 }
 
-/** Issue #114: the size of the graphic in a page of [width] by [height], or null where it goes. */
+/**
+ * Issue #114: the size of the graphic on a page of [width] by [height], or null where it goes. It
+ * gets what is left once the text and the buttons have their room, which grows with the font.
+ */
 private fun graphicSize(width: Dp, height: Dp, fontScale: Float): Dp? {
-    val large = fontScale >= LARGE_FONT
-    if (height < GRAPHIC_MIN_HEIGHT || (large && height < GRAPHIC_MIN_HEIGHT_LARGE_FONT)) return null
-    val side = minOf(height * GRAPHIC_SHARE, width * GRAPHIC_WIDTH_SHARE, GRAPHIC_MAX)
-    return if (large) minOf(side, GRAPHIC_LARGE_FONT_MAX) else side
+    val left = (height - GRAPHIC_RESERVE * maxOf(1f, fontScale)) * GRAPHIC_SHARE
+    val side = minOf(left, width * GRAPHIC_WIDTH_SHARE, if (fontScale >= LARGE_FONT) GRAPHIC_LARGE_FONT_MAX else GRAPHIC_MAX)
+    return side.takeIf { it >= GRAPHIC_MIN }
 }
 
 /** The way on: "Understood" on the safety note, otherwise "Skip" until the step is done, then "Continue" or "Done". */
@@ -1017,11 +1049,18 @@ private const val PAGE_MS = 300
 private const val PAGE_FADE_OUT_MS = 90
 private const val PAGE_SLIDE_PART = 10
 
-/** Issue #114: the share of the page height the graphic takes, and where it shrinks or goes. */
-private const val GRAPHIC_SHARE = 0.32f
+/**
+ * Issue #114: the room the text and the buttons keep below the graphic at the usual font, the share
+ * of the rest the graphic takes, and its sizes.
+ */
+private val GRAPHIC_RESERVE = 340.dp
+private const val GRAPHIC_SHARE = 0.6f
 private const val GRAPHIC_WIDTH_SHARE = 0.6f
-private val GRAPHIC_MAX = 240.dp
-private val GRAPHIC_MIN_HEIGHT = 440.dp
-private val GRAPHIC_MIN_HEIGHT_LARGE_FONT = 600.dp
-private val GRAPHIC_LARGE_FONT_MAX = 96.dp
+private val GRAPHIC_MAX = 220.dp
+private val GRAPHIC_MIN = 72.dp
+private val GRAPHIC_LARGE_FONT_MAX = 120.dp
 private const val LARGE_FONT = 1.5f
+
+/** Issue #114: from this width a low page has its buttons beside the text, in a column this wide. */
+private val BESIDE_MIN_WIDTH = 560.dp
+private val BESIDE_ACTIONS_WIDTH = 280.dp

@@ -9,7 +9,10 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -120,11 +123,15 @@ class SetupPicturesTest {
         checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
         waitForTag("setup_without_text")
         waitForPage()
+        compose.onNodeWithTag("setup_state").performScrollTo()
         save("setup-state-refused")
+        compose.onNodeWithTag("setup_without_text").performScrollTo()
+        save("setup-state-refused-unfolded")
 
         instrumentation.runOnMainSync { host.device = NOTHING_YET.copy(notificationsAllowed = true, fullScreenAllowed = false) }
         waitForTag("setup_full_screen")
         waitForPage()
+        compose.onNodeWithTag("setup_full_screen").performScrollTo()
         save("setup-state-partial")
     }
 
@@ -210,7 +217,9 @@ class SetupPicturesTest {
         ) {
             val size = if (widthDp != null && heightDp != null) Modifier.size(widthDp.dp, heightDp.dp) else Modifier.fillMaxSize()
             NapTheme {
-                Box(size.testTag(SCREEN_TAG)) {
+                // The bars of the emulator are not those of a phone of this size, and at another
+                // density they would take a share of the screen no phone has: the pages show without.
+                Box(size.consumeWindowInsets(WindowInsets.safeDrawing).testTag(SCREEN_TAG)) {
                     SetupScreen(
                         step = host.step,
                         situation = host.situation,

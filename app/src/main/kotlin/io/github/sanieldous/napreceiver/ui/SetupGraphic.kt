@@ -156,9 +156,9 @@ private fun DrawScope.localNetwork(u: Float, phase: Float?) {
         lineTo(80f * u, 47f * u)
     }
     drawPath(roof, MOON, style = Stroke(width = 3f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    camera(Offset(38f * u, 58f * u), 0.55f * u)
-    phone(Offset(62f * u, 60f * u), Size(11f * u, 20f * u), u)
-    dots(from = Offset(45f * u, 58f * u), to = Offset(54f * u, 58f * u), count = 2, phase = phase, u = u)
+    camera(Offset(37f * u, 58f * u), 0.55f * u)
+    phone(Offset(64f * u, 60f * u), Size(11f * u, 20f * u), u)
+    dots(from = Offset(47f * u, 58f * u), to = Offset(54f * u, 58f * u), count = 2, phase = phase, u = u)
 }
 
 /** The camera at the left, the phone at the right; three dots run from one to the other. */
