@@ -43,7 +43,9 @@ internal fun ComposeTestRule.enterCamera(name: String, url: String, user: String
 internal fun ComposeTestRule.tapAfterTyping(tag: String, tryMs: Long = TAP_TRY_MS, done: () -> Boolean) {
     repeat(TAP_TRIES) {
         if (done()) return
-        runCatching { onNodeWithTag(tag).performScrollTo().performClick() }
+        // A button outside a scrolling page, like the arrow at the top, has nothing to scroll.
+        runCatching { onNodeWithTag(tag).performScrollTo() }
+        runCatching { onNodeWithTag(tag).performClick() }
         val worked = runCatching { waitUntil(tryMs) { runCatching(done).getOrDefault(false) } }.isSuccess
         if (worked) return
     }
