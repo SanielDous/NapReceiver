@@ -1,0 +1,396 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.util.Log
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.settings.Theme
+import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.ui.AppScreen
+import io.github.sanieldous.napreceiver.ui.ThemeChoice
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.Locale
+
+/**
+ * Issue #114, settings A and navigation B: walks the settings and the way to them as the app shows
+ * them, in German, with a made-up camera, and saves what it sees as pictures with the results (see
+ * [save]). The owner sees the screens there without a phone. The walk checks that each screen is
+ * there; a picture that cannot be saved fails nothing.
+ */
+@RunWith(AndroidJUnit4::class)
+class SettingsPicturesTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+
+    /** The v2 rule, like the other UI tests: the old rules crash (see `CameraSetupUiTest`). */
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Before
+    fun setUp() {
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        clear()
+        SetupMarker(context).finished = true
+        DeviceChecks.fixedForTests = READY
+        val cameras = CameraStore(context)
+        cameras.save(camera)
+        cameras.selectedId = camera.id
+    }
+
+    @After
+    fun tearDown() {
+        try {
+            instrumentation.runOnMainSync {
+                MonitorMode.alarmSounding = false
+                MonitorMode.testAlarmSounding = false
+                MonitorMode.state = WatchdogState.OFF
+                ThemeChoice.followSystem = false
+            }
+        } finally {
+            clear()
+            DeviceChecks.fixedForTests = null
+        }
+    }
+
+    /** The top bar of the home screen, the list, the pages, "Advanced", and the debug screen. */
+    @Test
+    fun theListThePagesAndTheDebugScreen() {
+        app()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_camera").assertIsDisplayed()
+        compose.onNodeWithTag("home_settings").assertIsDisplayed().assertIsEnabled()
+        save("nav-home")
+
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForList()
+        save("settings-list-dark")
+
+        openPage("settings_group_alarm")
+        save("settings-alarm")
+        compose.onNodeWithTag("settings_advanced_alarm").performScrollTo().performClick()
+        waitForTag("settings_reconnect_delay")
+        compose.onNodeWithTag("settings_advanced_alarm").performScrollTo()
+        compose.waitForIdle()
+        save("settings-alarm-advanced")
+        backToList()
+
+        openPage("settings_group_warnings")
+        save("settings-warnings")
+        backToList()
+        openPage("settings_group_display")
+        save("settings-display")
+        backToList()
+        openPage("settings_group_file")
+        save("settings-file")
+        backToList()
+
+        openPage("settings_group_diagnostics")
+        compose.onNodeWithTag("settings_debug").performScrollTo().performClick()
+        waitForTag("debug_screen")
+        settle()
+        save("nav-debug")
+    }
+
+    /** The list in the light theme, with "follow the phone" on a light phone. */
+    @Test
+    fun theListInTheLightTheme() {
+        SettingsStore(context).save(AppSettings(theme = Theme.FOLLOW_SYSTEM))
+        app()
+        waitForTag("home_settings")
+        compose.waitUntil(UI_WAIT_MS) { ThemeChoice.followSystem }
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForList()
+        save("settings-list-light")
+    }
+
+    /** The search in German with several results, and the page a result opens with its row lit. */
+    @Test
+    fun theSearchInGermanAndAPageItOpens() {
+        app()
+        search("Lautstärke")
+        save("settings-search-de")
+
+        // A row under "Advanced" far down its page, so that the page scrolls to it.
+        val result = RAMP_RESULT.takeIf { count(it) > 0 } ?: results().first()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag(result).performClick()
+            var frames = 0
+            while (frames++ < MAX_FRAMES && !(count("settings_page_back") == 1 && count("screen_area") == 1)) {
+                compose.mainClock.advanceTimeByFrame()
+            }
+            // The page has come and scrolls to the row, which is lit and fades.
+            compose.mainClock.advanceTimeBy(LIT_AFTER_MS)
+            compose.onNodeWithTag("settings_page_back").assertIsDisplayed()
+            save("settings-search-hit")
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        waitUntilCount("screen_area", 1)
+        compose.onNodeWithTag("settings_page_back").assertIsDisplayed()
+    }
+
+    /** The search in English, once, with several results. */
+    @Test
+    fun theSearchInEnglish() {
+        app(locale = Locale.ENGLISH)
+        search("warn")
+        save("settings-search-en")
+    }
+
+    /** The bar of the test alarm on the list, while it sounds; the service is not asked for a sound. */
+    @Test
+    fun theBarOfTheTestAlarmOnTheList() {
+        app()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForList()
+        instrumentation.runOnMainSync { MonitorMode.testAlarmSounding = true }
+        waitForTag("settings_test_alarm_bar")
+        compose.onNodeWithTag("settings_test_alarm_bar_acknowledge").assertIsDisplayed()
+        save("settings-test-alarm-bar")
+    }
+
+    /** The list at twice the font size on a phone 320 dp wide, in German. */
+    @Test
+    fun theListWithALargeFontOnANarrowPhone() {
+        app(widthDp = SMALL_WIDTH_DP, heightDp = SMALL_HEIGHT_DP, fontScale = 2f)
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForList()
+        save("settings-list-font2-320")
+    }
+
+    /** During an alarm the symbol of the settings on the home screen is locked. */
+    @Test
+    fun theSettingsSymbolIsLockedDuringAnAlarm() {
+        app()
+        waitForTag("home_settings")
+        instrumentation.runOnMainSync { MonitorMode.alarmSounding = true }
+        waitForTag("home_acknowledge")
+        compose.waitUntil(UI_WAIT_MS) {
+            runCatching { compose.onNodeWithTag("home_settings").assertIsNotEnabled() }.isSuccess
+        }
+        save("nav-home-alarm")
+    }
+
+    private fun search(query: String) {
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForList()
+        compose.onNodeWithTag("settings_search").performClick()
+        waitForTag("settings_search_field")
+        compose.onNodeWithTag("settings_search_field").performTextInput(query)
+        compose.waitUntil(UI_WAIT_MS) { results().size >= 2 }
+        // The keyboard goes, so that the picture shows the results it would cover.
+        runCatching { compose.onNodeWithTag("settings_search_field").performImeAction() }
+        settle()
+    }
+
+    /** The tags of the results of the search, in their order. */
+    private fun results(): List<String> =
+        runCatching {
+            compose.onAllNodes(isResult).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }
+        }.getOrDefault(emptyList())
+
+    private val isResult = SemanticsMatcher("a result of the search") { node ->
+        node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(RESULT_PREFIX) == true
+    }
+
+    private fun openPage(tag: String) {
+        compose.onNodeWithTag(tag).performScrollTo().performClick()
+        waitForTag("settings_page_back")
+        waitUntilCount("screen_area", 1)
+        compose.waitForIdle()
+    }
+
+    private fun backToList() {
+        compose.onNodeWithTag("settings_page_back").performClick()
+        waitForList()
+    }
+
+    private fun waitForList() {
+        waitForTag("settings_back")
+        waitUntilCount("settings_page_back", 0)
+        waitUntilCount("screen_area", 1)
+        compose.waitForIdle()
+    }
+
+    /**
+     * The app as the activity shows it, in [locale] (German unless said), on a light phone. With a
+     * size the screen is that big in dp, at a density that fits it on the emulator, with [fontScale].
+     */
+    private fun app(locale: Locale = Locale.GERMAN, widthDp: Int? = null, heightDp: Int? = null, fontScale: Float = 1f) {
+        val cameras = CameraStore(context)
+        val settingsStore = SettingsStore(context)
+        compose.setContent {
+            val base = LocalContext.current
+            val resources = remember(locale) { resources(locale) }
+            val localized = remember(base, resources) {
+                object : ContextWrapper(base) {
+                    override fun getResources(): Resources = resources
+                }
+            }
+            val metrics = context.resources.displayMetrics
+            val density = if (widthDp != null && heightDp != null) {
+                minOf(metrics.density, metrics.widthPixels / widthDp.toFloat(), metrics.heightPixels * FIT / heightDp)
+            } else {
+                metrics.density
+            }
+            CompositionLocalProvider(
+                LocalDensity provides Density(density, fontScale),
+                LocalContext provides localized,
+                LocalConfiguration provides resources.configuration,
+                LocalResources provides resources,
+            ) {
+                val size = if (widthDp != null && heightDp != null) Modifier.size(widthDp.dp, heightDp.dp) else Modifier.fillMaxSize()
+                Box(size.testTag(SCREEN_TAG)) {
+                    AppScreen(
+                        controller = null,
+                        cameras = cameras,
+                        settingsStore = settingsStore,
+                        deviceState = { READY },
+                        onFixStartProblem = { },
+                        startRequested = false,
+                        onStartRequestTaken = { },
+                        onStart = { },
+                        onStop = { },
+                        onVideoWanted = { },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    /** The resources of the app in [locale], on a phone in light mode. */
+    private fun resources(locale: Locale): Resources {
+        val config = Configuration(context.resources.configuration).apply {
+            setLocale(locale)
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+        }
+        return context.createConfigurationContext(config).resources
+    }
+
+    /**
+     * Saves what the screen shows as a PNG where the test runner collects extra output; Gradle
+     * copies it next to the results, and the pipeline keeps it with them. The owner sees the
+     * screens there without a phone. Nothing fails if that is not possible.
+     */
+    private fun save(name: String) {
+        val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        runCatching {
+            val image = compose.onNodeWithTag(SCREEN_TAG).captureToImage().asAndroidBitmap()
+            val file = File(dir, "$name.png")
+            file.parentFile?.mkdirs()
+            file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it) }
+        }.onFailure { Log.w("SettingsPicturesTest", "picture $name not saved: ${it.javaClass.simpleName}") }
+    }
+
+    /** Lets time pass while the screens keep working: the keyboard goes, the screen reads the service. */
+    private fun settle() {
+        runCatching { compose.waitUntil(SETTLE_MS) { false } }
+    }
+
+    private fun count(tag: String): Int =
+        runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size }.getOrDefault(0)
+
+    private fun waitUntilCount(tag: String, expected: Int) {
+        compose.waitUntil(UI_WAIT_MS) { count(tag) == expected }
+    }
+
+    private fun waitForTag(tag: String) {
+        compose.waitUntil(UI_WAIT_MS) { count(tag) > 0 }
+    }
+
+    private fun clear() {
+        context.getSharedPreferences("cameras", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    /** A made-up camera at a documentation address, with the credentials of the test camera. */
+    private val camera = Camera(
+        id = "settings-pictures-test",
+        settings = CameraSettings(name = "Kinderzimmer", mainUrl = "rtsp://192.0.2.10:554/stream1"),
+        credentials = Credentials("tester", "secret"),
+    )
+
+    private companion object {
+        const val SCREEN_TAG = "test_screen"
+        const val RESULT_PREFIX = "settings_search_result_"
+        const val RAMP_RESULT = RESULT_PREFIX + "ramp"
+        const val UI_WAIT_MS = 10_000L
+        const val SETTLE_MS = 1_000L
+        const val SMALL_WIDTH_DP = 320
+        const val SMALL_HEIGHT_DP = 640
+
+        /** The share of the emulator's height the screen may take: the window is a little smaller. */
+        const val FIT = 0.85f
+        const val PNG_QUALITY = 100
+
+        /** Frames of 16 ms: well beyond the 300 ms of a transition. */
+        const val MAX_FRAMES = 60
+
+        /** After the page has come: the scroll to the row is done, and the row still lit. */
+        const val LIT_AFTER_MS = 500L
+        val READY = DeviceState(
+            mediaVolumePercent = 80,
+            alarmVolumePercent = 70,
+            bluetoothOutput = false,
+            batteryPercent = 90,
+            batteryOptimized = false,
+            charging = true,
+            localNetworkAllowed = true,
+            notificationsAllowed = true,
+        )
+    }
+}
