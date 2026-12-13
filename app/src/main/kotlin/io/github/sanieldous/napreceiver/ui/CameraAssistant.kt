@@ -591,8 +591,15 @@ private suspend fun runCheck(
                 refused(result)
             }
 
-            ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_WIFI -> {
+            ConnectionFailure.NO_ANSWER -> {
                 set(CheckRow.REACHABLE, RowStatus.FAILED)
+                state.outcome = CheckOutcome.NotReached(result)
+            }
+
+            // N4a: the phone had no way to the camera, so the camera was not asked; no row of the
+            // camera failed, the text says what to do with the phone.
+            ConnectionFailure.NO_WIFI, ConnectionFailure.VPN_BLOCKS_HOME_NETWORK -> {
+                state.rows = emptyList()
                 state.outcome = CheckOutcome.NotReached(result)
             }
 

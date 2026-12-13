@@ -18,7 +18,8 @@ shard1=(
   AlarmPlayerTest
 )
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
-# SystemClock.elapsedRealtime(), which fails when the emulator has not been up that long.
+# SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
+# never have to.
 shard2=(
   RestartNoticeTest
   SettingsUiTest

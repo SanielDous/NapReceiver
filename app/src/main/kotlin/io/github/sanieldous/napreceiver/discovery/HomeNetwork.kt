@@ -2,70 +2,81 @@ package io.github.sanieldous.napreceiver.discovery
 
 import android.content.Context
 import android.content.pm.PackageManager
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.os.Build
 import androidx.core.content.ContextCompat
+import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
+import java.net.DatagramSocket
 import java.net.Inet4Address
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.resume
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 
 /**
- * F36: the network the cameras are in. The search and the questions to a camera go through Wi-Fi
- * or a network cable and never through mobile data, also when Android prefers another network for
- * the internet.
+ * F36, N4a: the network the cameras are in, for the search and the questions to a camera. They
+ * go the way [CameraRoutes] chooses: bound to the Wi-Fi or the network cable, or through a VPN
+ * that runs over them, and never through mobile data, also when Android prefers another network
+ * for the internet.
  */
 class HomeNetwork(context: Context) {
 
     private val context = context.applicationContext
+    private val routes = CameraRoutes(this.context)
 
-    class Found(val network: Network, val address: Inet4Address, val prefixLength: Int) {
+    /**
+     * The home network as the search sees it: the way into it, and the phone's own IPv4 address
+     * there with its prefix length.
+     */
+    class Found(val route: CameraNetwork, val address: Inet4Address, val prefixLength: Int) {
         val addressText: String get() = address.hostAddress.orEmpty()
+
+        /** A TCP socket that goes this way, not yet connected. */
+        fun socket(): Socket = Socket().also { socket ->
+            try {
+                route.bind(socket)
+            } catch (e: Throwable) {
+                runCatching { socket.close() }
+                throw e
+            }
+        }
+
+        /**
+         * N4a: call right after [socket] connected, before anything is sent: closes it and throws
+         * if it did not go this way (through a VPN to its far side or to mobile data).
+         */
+        fun check(socket: Socket) {
+            if (socket.inetAddress?.isLoopbackAddress != true) route.checkConnected(socket)
+        }
+
+        /** A UDP socket on the phone's address in the home network that goes this way. */
+        fun datagramSocket(): DatagramSocket = DatagramSocket(null).also { socket ->
+            try {
+                socket.bind(InetSocketAddress(address, 0))
+                route.bind(socket)
+            } catch (e: Throwable) {
+                socket.close()
+                throw e
+            }
+        }
+
+        /** The IPv4 address of [host], looked up the same way. Null if it has none. */
+        fun ipv4Of(host: String): Inet4Address? =
+            runCatching { route.resolve(host) }.getOrNull()?.firstOrNull { it is Inet4Address } as? Inet4Address
+
+        /** The first address of [host], looked up the same way. */
+        fun addressOf(host: String): InetAddress = route.resolve(host).first()
     }
 
     fun localNetworkAllowed(): Boolean =
         Build.VERSION.SDK_INT < ANDROID_17 ||
             ContextCompat.checkSelfPermission(context, PERMISSION_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
 
-    /** Null if the phone is in no such network or has no IPv4 address there. */
-    suspend fun find(): Found? {
-        val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        val request = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            // A phone on a network cable is in the home network too.
-            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
-            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-        var registered: ConnectivityManager.NetworkCallback? = null
-        val network = try {
-            withTimeoutOrNull(NETWORK_WAIT_MS) {
-                suspendCancellableCoroutine<Network?> { continuation ->
-                    val answered = AtomicBoolean(false)
-                    val callback = object : ConnectivityManager.NetworkCallback() {
-                        override fun onAvailable(network: Network) {
-                            if (answered.compareAndSet(false, true)) continuation.resume(network)
-                        }
-                    }
-                    registered = callback
-                    runCatching { connectivity.registerNetworkCallback(request, callback) }
-                        .onFailure { if (answered.compareAndSet(false, true)) continuation.resume(null) }
-                }
-            }
-        } finally {
-            registered?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
-        } ?: return null
-        val properties = connectivity.getLinkProperties(network) ?: return null
-        return properties.linkAddresses.firstNotNullOfOrNull { link ->
-            (link.address as? Inet4Address)?.let { Found(network, it, link.prefixLength) }
-        }
-    }
+    /**
+     * Null if the phone is in no Wi-Fi and on no cable, has no IPv4 address there, or a VPN
+     * blocks the way into it (N4a). The phone's own hotspot is not searched (F36).
+     */
+    suspend fun find(): Found? = routes.homeForSearch()
 
     private companion object {
-        const val NETWORK_WAIT_MS = 1_000L
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }

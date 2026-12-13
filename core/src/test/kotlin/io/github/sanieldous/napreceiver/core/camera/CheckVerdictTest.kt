@@ -46,9 +46,17 @@ class CheckVerdictTest {
     }
 
     @Test
-    fun `only a camera that did not answer can be saved unchecked`() {
+    fun `only a camera that did not answer or could not be asked can be saved unchecked`() {
         val allowed = ConnectionFailure.entries.filter { CheckVerdict.uncheckedSaveAllowed(it) }.toSet()
-        assertEquals(setOf(ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_WIFI, ConnectionFailure.STREAM_UNREADABLE), allowed)
+        assertEquals(
+            setOf(
+                ConnectionFailure.NO_ANSWER,
+                ConnectionFailure.NO_WIFI,
+                ConnectionFailure.VPN_BLOCKS_HOME_NETWORK,
+                ConnectionFailure.STREAM_UNREADABLE,
+            ),
+            allowed,
+        )
         assertFalse(CheckVerdict.uncheckedSaveAllowed(ConnectionFailure.AUTHENTICATION_FAILED))
         assertFalse(CheckVerdict.uncheckedSaveAllowed(ConnectionFailure.PERMISSION_MISSING))
     }

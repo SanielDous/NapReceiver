@@ -2,6 +2,7 @@ package io.github.sanieldous.napreceiver.playback
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -22,17 +23,23 @@ import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.camera.StreamTrack
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
-import io.github.sanieldous.napreceiver.core.camera.seenWithoutWifi
+import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
+import io.github.sanieldous.napreceiver.core.stream.VpnBlocksHomeNetworkException
+import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
+import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
-import io.github.sanieldous.napreceiver.discovery.HomeNetwork
+import io.github.sanieldous.napreceiver.discovery.CameraRoutes
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.PortUnreachableException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -46,7 +53,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 @OptIn(UnstableApi::class)
 class ConnectionTester(private val context: Context) {
 
-    private val homeNetwork = HomeNetwork(context)
+    private val routes = CameraRoutes(context)
 
     /** [url] carries the credentials. They never reach the result or the log. */
     suspend fun test(url: String): ConnectionTestResult = run(url, audioOnly = false)
@@ -65,16 +72,14 @@ class ConnectionTester(private val context: Context) {
         if (localNetworkPermissionMissing()) {
             return ConnectionTestResult.Failed(ConnectionFailure.PERMISSION_MISSING)
         }
-        // Only a hint for the answer: monitoring itself also runs over a hotspot, a VPN or a network
-        // the check does not see in time, so the test runs in any case. If nothing answers and the
-        // phone is in no Wi-Fi, that is the likely reason.
-        val noWifi = homeNetwork.find() == null
         // F4 before anything is logged; then the player logs like the one of monitoring, the RTSP
         // exchange only into the detailed log (section 14.3).
         DiagnosticLog.protectCredentialsIn(url)
+        val kind = if (audioOnly) "audio only test" else "connection test"
+        blockedWay(url, kind)?.let { return ConnectionTestResult.Failed(it) }
         DiagnosticLog.captureMedia3()
         val player = ExoPlayer.Builder(context.applicationContext)
-            .setMediaSourceFactory(RtspMediaSource.Factory().setForceUseRtpTcp(true).setDebugLoggingEnabled(true))
+            .setMediaSourceFactory(cameraSource())
             .build()
         return try {
             player.volume = 0f
@@ -127,10 +132,8 @@ class ConnectionTester(private val context: Context) {
                 // The camera described its stream but then sent nothing in time.
                 ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
             }
-            val kind = if (audioOnly) "audio only test" else "connection test"
-            val named = result.seenWithoutWifi(noWifi)
-            DiagnosticLog.add(LOG_TAG, "$kind: ${describe(named)}")
-            named
+            DiagnosticLog.add(LOG_TAG, "$kind: ${describe(result)}")
+            result
         } finally {
             player.release()
         }
@@ -150,8 +153,10 @@ class ConnectionTester(private val context: Context) {
         if (localNetworkPermissionMissing()) {
             return LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.PERMISSION_MISSING), soundArrived = false, preview = null)
         }
-        val noWifi = homeNetwork.find() == null
         DiagnosticLog.protectCredentialsIn(url)
+        blockedWay(url, "live check")?.let {
+            return LiveCheck(ConnectionTestResult.Failed(it), soundArrived = false, preview = null)
+        }
         DiagnosticLog.captureMedia3()
         val level = LevelMeter()
         // The level meter taps the decoded sound, as in monitoring (F30); sound that passes the
@@ -161,14 +166,14 @@ class ConnectionTester(private val context: Context) {
                 DecodedOnlyAudioSink(DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(TeeAudioProcessor(level))).build())
         }
         val player = ExoPlayer.Builder(context.applicationContext, renderers)
-            .setMediaSourceFactory(RtspMediaSource.Factory().setForceUseRtpTcp(true).setDebugLoggingEnabled(true))
+            .setMediaSourceFactory(cameraSource())
             .build()
         val preview = LivePreview(player, level)
         var kept = false
         try {
             player.volume = 0f
             level.beginSession(1)
-            val result = awaitReady(player, url).seenWithoutWifi(noWifi)
+            val result = awaitReady(player, url)
             var sound = false
             if (result is ConnectionTestResult.Reachable && result.hasAudio) {
                 sound = withTimeoutOrNull(SOUND_WAIT_MS) {
@@ -183,6 +188,34 @@ class ConnectionTester(private val context: Context) {
             if (!kept) preview.release()
         }
     }
+
+    /**
+     * N4a: the tests and the check go the way monitoring goes. Without one the camera is not asked
+     * at all, because the request carries its credentials: the reason, or null if there is a way.
+     */
+    private suspend fun blockedWay(url: String, kind: String): ConnectionFailure? {
+        val blocked = try {
+            val way = withContext(Dispatchers.IO) { routes.routeFor(Uri.parse(url).host) }
+            if (way == null) ConnectionFailure.NO_WIFI else null
+        } catch (_: VpnBlocksHomeNetworkException) {
+            ConnectionFailure.VPN_BLOCKS_HOME_NETWORK
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Android failed to tell about its networks: no way known, so the camera is not asked.
+            DiagnosticLog.add(LOG_TAG, "$kind: the networks could not be read", e)
+            ConnectionFailure.NO_WIFI
+        }
+        if (blocked != null) DiagnosticLog.add(LOG_TAG, "$kind: $blocked, the camera was not asked")
+        return blocked
+    }
+
+    /** N4a: every socket of the player goes the way [CameraRoutes] chooses, checked again per socket. */
+    private fun cameraSource(): RtspMediaSource.Factory =
+        RtspMediaSource.Factory()
+            .setForceUseRtpTcp(true)
+            .setSocketFactory(TimedSocketFactory(network = routes::routeFor))
+            .setDebugLoggingEnabled(true)
 
     /**
      * Waits until [player] plays [url] or fails, at most [TIMEOUT_MS]. The tracks are known after the
@@ -246,6 +279,9 @@ class ConnectionTester(private val context: Context) {
             }
             current = current.cause
         }
+        // N4a: the way went away during the test.
+        if (error.vpnBlocksHomeNetwork()) return ConnectionTestResult.Failed(ConnectionFailure.VPN_BLOCKS_HOME_NETWORK)
+        if (error.homeNetworkMissing()) return ConnectionTestResult.Failed(ConnectionFailure.NO_WIFI)
         // The RTSP source reports a refused or unreachable address as a plain I/O error, so the
         // kind of exception decides, not only the error code.
         val unreachable = generateSequence<Throwable>(error) { it.cause }.any {

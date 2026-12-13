@@ -171,7 +171,11 @@ class LogRedactionTest {
         assertTrue(redacted.endsWith("characters left out]"), redacted.takeLast(80))
         assertFalse("user" in redacted || "secret" in redacted)
         val known = "z".repeat(1995) + " Se/cr#t pw and more " + "y".repeat(100)
-        assertFalse("Se/" in LogRedaction.redact(known, secrets))
+        val cutKnown = LogRedaction.redact(known, secrets)
+        // Cut right before the secret: what is left of the line is there, and the secret is not.
+        assertTrue(cutKnown.startsWith("z".repeat(1995) + " ["), cutKnown.takeLast(80))
+        assertTrue(cutKnown.endsWith("characters left out]"), cutKnown.takeLast(80))
+        assertFalse("Se/" in cutKnown)
         assertEquals("short line", LogRedaction.redact("short line", secrets))
     }
 
@@ -186,6 +190,8 @@ class LogRedactionTest {
             for (offset in limit - form.length - 2..limit + 2) {
                 val line = "x".repeat(offset) + form + " " + "y".repeat(300)
                 val redacted = LogRedaction.redact(line, known)
+                // Every such line is cut, and says so, also where a value is removed to its end.
+                assertTrue(redacted.endsWith(" characters left out]"), "$form at $offset: ${redacted.takeLast(60)}")
                 for (word in words) assertFalse(word in redacted, "$form at $offset: ${redacted.takeLast(60)}")
             }
         }
@@ -196,10 +202,96 @@ class LogRedactionTest {
         assertEquals("password=<removed>", LogRedaction.redact("password=\"open cret"))
         assertEquals("password=<removed>\nnext", LogRedaction.redact("password='open cret\nnext"))
         // Without knowing the password: the pattern still takes the cut value.
+        var removed = 0
         for (offset in 1890..1999) {
             val line = "x".repeat(offset) + " password=\"correct horse battery staple\" " + "y".repeat(300)
             val redacted = LogRedaction.redact(line)
+            // The line keeps its start up to the credential, which is removed or cut away, and says
+            // that it was cut.
+            assertTrue(redacted.startsWith("x".repeat(offset) + " "), "at $offset: ${redacted.takeLast(60)}")
+            assertTrue(redacted.endsWith(" characters left out]"), "at $offset: ${redacted.takeLast(60)}")
+            if ("password=" in redacted) {
+                removed++
+                assertTrue("password=<removed> [" in redacted, "at $offset: ${redacted.takeLast(60)}")
+            }
             assertFalse("horse" in redacted || "battery" in redacted || "correct" in redacted, "at $offset")
+        }
+        // Some of the lines are cut inside the value, so that the check above is made at all.
+        assertTrue(removed > 0)
+    }
+
+    @Test
+    fun `a value removed to the end of a cut line keeps the note, also when the line is shared`() {
+        val tail = " " + "y".repeat(300)
+        val cases = mapOf(
+            // Cut inside the quotes: the value has no end on the line.
+            "x".repeat(1961) + " password=\"correct horse battery staple\"" + tail to
+                "x".repeat(1961) + " password=<removed> [308 characters left out]",
+            // An unquoted value would run on into the note up to its first space.
+            "x".repeat(1965) + " pw=" + "a".repeat(31) + tail to "x".repeat(1965) + " pw=<removed> [301 characters left out]",
+        )
+        for ((line, expected) in cases) {
+            val stored = "12:00:00.000 Test: " + LogRedaction.redact(line)
+            assertEquals("12:00:00.000 Test: $expected", stored)
+            // DiagnosticLog.sharedText(): redacted once more with a limit that cuts nothing.
+            assertEquals(stored, LogRedaction.redact(stored, secrets, maxLineChars = 2 * LogRedaction.MAX_LINE_CHARS))
+        }
+        // An authorization keeps the note where the line is cut. Shared, the pattern takes the rest
+        // of the line again, note and all: only its position tells the note apart from text a camera
+        // sent, and the stored line has no positions.
+        val authorization = "x".repeat(1970) + " Authorization: Basic " + "QWxh".repeat(10) + tail
+        val stored = LogRedaction.redact(authorization)
+        assertEquals("x".repeat(1970) + " Authorization: <removed> [341 characters left out]", stored)
+        assertEquals(
+            "x".repeat(1970) + " Authorization: <removed>",
+            LogRedaction.redact(stored, secrets, maxLineChars = 2 * LogRedaction.MAX_LINE_CHARS),
+        )
+    }
+
+    @Test
+    fun `an authorization cut with its note still loses the lines of Base64 that follow`() {
+        val next = "Qz7Vb9Kd2Wm5Hr8T".repeat(4) + "Qz7Vb9Kd2Wm5"
+        val text = "x".repeat(1970) + " Authorization: Basic " + "QWxh".repeat(10) + " " + "y".repeat(300) +
+            "\n" + next + "\nUser-Agent: test"
+        val redacted = LogRedaction.redact(text)
+        assertEquals("x".repeat(1970) + " Authorization: <removed> [341 characters left out]\n<removed>\nUser-Agent: test", redacted)
+    }
+
+    @Test
+    fun `no part of a value removed to the end of a cut line is left, wherever the cut falls`() {
+        val secret = "Qz7Vb9Kd2Wm5Hr8T"
+        val spaced = "Qz7V b9Kd 2Wm5 Hr8T"
+        val forms = listOf(
+            "password=\"$spaced\"" to spaced,
+            "password='$spaced'" to spaced,
+            "password=$secret" to secret,
+            "Authorization: Basic $secret" to secret,
+            "Authorization: Digest username=\"viewer\", response=\"$spaced\"" to spaced,
+        )
+        for ((form, value) in forms) {
+            val fragments = value.windowed(4)
+            for (known in listOf(KnownSecrets.NONE, KnownSecrets.NONE.plus("viewer", value))) {
+                for (limit in listOf(LogRedaction.MAX_LINE_CHARS, 2 * LogRedaction.MAX_LINE_CHARS)) {
+                    for (offset in limit - form.length - 5..limit + 5) {
+                        val line = "x".repeat(offset) + " " + form + " " + "y".repeat(300)
+                        val redacted = LogRedaction.redact(line, known, maxLineChars = limit)
+                        // Written cut at 2000, then shared at 4000, as the app does.
+                        val shared = LogRedaction.redact(
+                            LogRedaction.redact(line, known),
+                            known,
+                            maxLineChars = 2 * LogRedaction.MAX_LINE_CHARS,
+                        )
+                        for (text in listOf(redacted, shared)) {
+                            val where = "$form, limit $limit, at $offset: ${text.takeLast(80)}"
+                            // Shared, an authorization loses the note again; see the test above.
+                            if (text === redacted || !form.startsWith("Authorization")) {
+                                assertTrue(text.endsWith(" characters left out]"), where)
+                            }
+                            for (fragment in fragments) assertFalse(fragment in text, "$fragment in $where")
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -208,16 +300,24 @@ class LogRedactionTest {
         val password = "correct horse battery staple"
         val known = KnownSecrets.NONE.plus("admin", password)
         val limit = LogRedaction.MAX_LINE_CHARS
+        var withPassword = 0
         for (offset in limit - password.length - 40..limit + 2) {
             val line = "x".repeat(offset) + " " + password + " " + "y".repeat(300)
             // Written before the password was known, then shared with it known.
             val stored = "12:00:00.000 Test: " + LogRedaction.redact(line)
             val shared = LogRedaction.redact(stored, known, maxLineChars = 2 * limit)
+            // The shared line is the stored one, not cut a second time.
+            assertTrue(shared.startsWith("12:00:00.000 Test: "), "at $offset")
+            assertTrue(shared.endsWith("characters left out]"), "at $offset: ${shared.takeLast(60)}")
             if (password in stored) {
+                withPassword++
+                assertTrue("<removed>" in shared, "at $offset: ${shared.takeLast(60)}")
                 for (word in password.split(' ')) assertFalse(word in shared, "at $offset: ${shared.takeLast(60)}")
             }
             assertFalse(password in shared, "at $offset")
         }
+        // Some of the stored lines hold the whole password, so that the check above is made at all.
+        assertTrue(withPassword > 0)
     }
 
     @Test

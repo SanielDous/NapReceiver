@@ -20,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.resume.GapLength
 import io.github.sanieldous.napreceiver.core.resume.ResumePolicy
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
@@ -152,8 +153,10 @@ class ResumeAfterDeathTest {
         val id = storeCamera()
         open()
         waitForTag("home_start")
-        marker.startRun(id, SystemClock.elapsedRealtime() - 180_000)
+        val signOfLife = signOfLifeAgo(LONG_GAP_MS)
+        marker.startRun(id, signOfLife)
 
+        val restartedAt = SystemClock.elapsedRealtime()
         restart()
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
         assertEquals(context.getString(R.string.alarm_title_interrupted), MonitorMode.alarmTitle)
@@ -169,9 +172,17 @@ class ResumeAfterDeathTest {
         assertEquals(context.getString(R.string.watchdog_connected_resume_alarm), MonitorMode.watchdogText)
         assertEquals(context.getString(R.string.resume_alarm_cause), MonitorMode.causeText)
         val text = notice().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-        // Counted from the latest possible death, 6 s after the last sign of life: 174 s and the time
-        // the runner took, about 3 min; a slow runner may need some seconds more to get here.
-        assertTrue(text, text in listOf(3, 4).map { context.getString(R.string.notice_resumed_minutes, it) })
+        // Taken once the notice is there: the service publishes the state a moment before it reads
+        // its clock for the gap.
+        val connectedBy = SystemClock.elapsedRealtime()
+        // Counted from the latest possible death, 6 s after the last sign of life, to the connection,
+        // which came between the restart and the moment the test saw the notice: about 3 min.
+        val latestDeath = signOfLife + (ResumePolicy.HEARTBEAT_INTERVAL + ResumePolicy.HEARTBEAT_SLACK).inWholeMilliseconds
+        val shortest = GapLength.of(restartedAt - latestDeath)
+        val longest = GapLength.of(connectedBy - latestDeath)
+        assertTrue("$shortest, $longest", shortest.inMinutes && longest.inMinutes)
+        val expected = (shortest.amount..longest.amount).map { context.getString(R.string.notice_resumed_minutes, it) }
+        assertTrue("$text, expected one of $expected", text in expected)
 
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
@@ -258,6 +269,8 @@ class ResumeAfterDeathTest {
         assertEquals(context.getString(R.string.alarm_title_ended), MonitorMode.alarmTitle)
         assertEquals(context.getString(R.string.cause_ended_repeated), MonitorMode.causeText)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
+        // The log holds the decision, so that no start in it means none happened.
+        assertTrue(DiagnosticLog.text(), "started again by Android after the process ended: GiveUp" in DiagnosticLog.text())
         assertEquals(0, starts())
         // The notice is there from the start, whatever happens to the alarm.
         assertEquals(context.getString(R.string.notice_ended_title), notice().extras.getString(Notification.EXTRA_TITLE))
@@ -327,6 +340,10 @@ class ResumeAfterDeathTest {
         settle(2_000)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertFalse(MonitorMode.alarmSounding)
+        // The log holds the attempt and its refusal, so that no start in it means none happened.
+        val log = DiagnosticLog.text()
+        assertTrue(log, "started again by Android after the process ended: Resume" in log)
+        assertTrue(log, "not allowed to go in front: IllegalStateException" in log)
         assertEquals(0, starts())
         // The death was counted before the attempt, without a sign of life of the attempt.
         val record = marker.record()
@@ -527,7 +544,7 @@ class ResumeAfterDeathTest {
         val id = storeCamera()
         open()
         waitForTag("home_start")
-        marker.startRun(id, SystemClock.elapsedRealtime() - 120_000)
+        marker.startRun(id, signOfLifeAgo(120_000))
 
         restart()
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
@@ -908,6 +925,24 @@ class ResumeAfterDeathTest {
         instrumentation.runOnMainSync { UpdateReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED)) }
     }
 
+    /**
+     * A sign of life [agoMs] back on the clock that counts from the start of the phone. That clock
+     * cannot go back before the start, and a sign of life at or before it counts as none of this
+     * start (ResumePolicy.sameBoot): on a device that has not been up that long yet, the test
+     * waits until it has, so that the run is the same however long the device has been up.
+     */
+    private fun signOfLifeAgo(agoMs: Long): Long {
+        // settle() swallows whatever ends its wait early, so the clock decides when it is enough.
+        while (true) {
+            val wait = agoMs + UPTIME_MARGIN_MS - SystemClock.elapsedRealtime()
+            if (wait <= 0) break
+            settle(wait)
+        }
+        val signOfLife = SystemClock.elapsedRealtime() - agoMs
+        check(signOfLife > 0) { "the device has not been up for $agoMs ms" }
+        return signOfLife
+    }
+
     /** What the handler of uncaught exceptions leaves behind; the crash itself would end the tests. */
     private fun noteCrash(atMs: Long) {
         context.getSharedPreferences("crash", Context.MODE_PRIVATE).edit()
@@ -988,6 +1023,12 @@ class ResumeAfterDeathTest {
 
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+
+        /** Longer than detection and grace period, and long enough to be told in minutes. */
+        const val LONG_GAP_MS = 180_000L
+
+        /** How much longer than a dated sign of life the device must have been up. */
+        const val UPTIME_MARGIN_MS = 1_000L
 
         /** The id of the alarm notification of the service. */
         const val NOTIFICATION_ALARM = 2

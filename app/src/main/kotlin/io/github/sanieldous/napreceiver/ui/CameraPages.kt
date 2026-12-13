@@ -780,7 +780,7 @@ internal fun CheckPage(
             is CheckOutcome.Checked -> CheckedResult(outcome, preview)
             is CheckOutcome.NotReached -> {
                 PageTitle(
-                    if (outcome.failure.reason == ConnectionFailure.NO_ANSWER || outcome.failure.reason == ConnectionFailure.NO_WIFI) {
+                    if (outcome.failure.reason in NOT_REACHED_REASONS) {
                         R.string.camera_check_not_reached_title
                     } else {
                         R.string.camera_check_failed_title
@@ -1050,3 +1050,7 @@ internal fun rememberSwapGuard(key: Any): () -> Boolean {
 
 /** A double tap's time, as in the setup. */
 internal const val SWAP_GUARD_MS = 400L
+
+/** The failures after which the camera was not reached, against those where it answered. */
+private val NOT_REACHED_REASONS =
+    setOf(ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_WIFI, ConnectionFailure.VPN_BLOCKS_HOME_NETWORK)

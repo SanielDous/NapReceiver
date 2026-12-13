@@ -84,25 +84,15 @@ jobs:
         shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - name: Enable hardware acceleration for the emulator
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      # A change that does not compile fails here, before the emulator is started. Each shard
-      # builds for itself: the shards run side by side, so this costs no waiting time.
-      - name: Build the app and its tests
-        run: ./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest --console=plain
       - name: Pick the test classes of this shard
         run: echo "SHARD_ARGS=$(bash e2e/shard-args.sh ${{ matrix.shard }})" >> "$GITHUB_ENV"
-      - name: Start the test camera
-        run: bash e2e/start-camera.sh
-      # Decision in issue #7: pull requests run one Android version. T4a: the version stands here.
+      # Java, Gradle, KVM, the build and the test camera; the nightly run uses the same steps.
+      - name: Prepare the tests
+        uses: ./.github/actions/e2e-prepare
+      # Decision in issue #7: pull requests run one Android version. T4a: the version stands here;
+      # the nightly run (nightly.yml) adds the next one.
+      # The Wi-Fi is switched on first: a test that switches it off (WifiLossE2eTest) and was
+      # killed on the way leaves it off on a reused emulator.
       - name: Run the tests in the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -110,7 +100,9 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: ./gradlew :app:connectedFossDebugAndroidTest --console=plain "$SHARD_ARGS"
+          script: |
+            adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
+            ./gradlew :app:connectedFossDebugAndroidTest --console=plain "$SHARD_ARGS"
       # T5: keep what is needed to understand a failure, and name the failed tests in the log and
       # in the summary of the run.
       - name: List the failed tests

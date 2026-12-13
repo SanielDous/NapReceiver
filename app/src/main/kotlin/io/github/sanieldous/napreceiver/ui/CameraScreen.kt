@@ -553,6 +553,7 @@ internal fun failureText(reason: ConnectionFailure, streamsButton: Boolean = fal
     ConnectionFailure.AUTHENTICATION_FAILED -> R.string.camera_test_auth_failed
     ConnectionFailure.NO_ANSWER -> R.string.camera_test_no_answer
     ConnectionFailure.NO_WIFI -> R.string.camera_test_no_wifi
+    ConnectionFailure.VPN_BLOCKS_HOME_NETWORK -> R.string.camera_test_vpn_blocks
     ConnectionFailure.PERMISSION_MISSING -> R.string.camera_local_network_permission
     // Only where the button stands that the text names.
     ConnectionFailure.STREAM_NOT_FOUND -> if (streamsButton) R.string.camera_test_not_found else R.string.camera_test_not_found_setup
