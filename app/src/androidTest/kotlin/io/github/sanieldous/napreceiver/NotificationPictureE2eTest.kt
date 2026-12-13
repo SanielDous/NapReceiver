@@ -265,6 +265,8 @@ class NotificationPictureE2eTest {
         startConnected()
         DiagnosticLog.verbose = true
         MediaCard(instrumentation).use { card ->
+            // CONNECTED comes with the first sound; the player may still be buffering then.
+            waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
             val inFront = waits()
             holdTheDecoder(SHORT_HOLD_MS)
             waitUntil("in front, the player waited for the video", UI_MS) { waits() > inFront }
