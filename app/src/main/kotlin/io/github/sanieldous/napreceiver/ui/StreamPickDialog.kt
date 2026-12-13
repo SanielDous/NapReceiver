@@ -111,7 +111,7 @@ fun StreamPickDialog(
                     StreamsResult.SignInMissing -> Problem(R.string.camera_streams_sign_in_missing, "camera_streams_sign_in_missing")
                     StreamsResult.NoWifi -> Problem(R.string.camera_search_no_wifi, "camera_streams_no_wifi")
                     StreamsResult.PermissionMissing -> {
-                        Problem(R.string.cause_local_network_permission, "camera_streams_permission")
+                        Problem(R.string.camera_local_network_permission, "camera_streams_permission")
                         OutlinedButton(onClick = onAllowLocalNetwork) { Text(stringResource(R.string.action_allow)) }
                     }
                 }

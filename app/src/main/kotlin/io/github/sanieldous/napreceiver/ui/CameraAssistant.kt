@@ -163,8 +163,11 @@ internal fun CameraAssistant(
                 },
             )
         } finally {
-            state.checkRunning = false
-            state.checkJob = null
+            // A check that was replaced meanwhile leaves the state of the new one alone.
+            if (state.checkJob === coroutineContext[Job]) {
+                state.checkRunning = false
+                state.checkJob = null
+            }
         }
     }
 
@@ -488,9 +491,6 @@ private suspend fun runCheck(
                     state.outcome = CheckOutcome.NoStreams(StreamsResult.NoAnswer)
                     return
                 }
-                set(CheckRow.REACHABLE, RowStatus.DONE)
-                set(CheckRow.SIGNED_IN, RowStatus.DONE)
-                set(CheckRow.STREAMS, RowStatus.DONE, result.streams.size)
                 // F4: only streams at the host that was asked; the sign-in goes nowhere else.
                 val own = result.streams.filter { PickedAddress.hostOf(it.url) == host }
                 if (own.isEmpty()) {
@@ -499,6 +499,9 @@ private suspend fun runCheck(
                     state.outcome = CheckOutcome.NoStreams(StreamsResult.NoAnswer)
                     return
                 }
+                set(CheckRow.REACHABLE, RowStatus.DONE)
+                set(CheckRow.SIGNED_IN, RowStatus.DONE)
+                set(CheckRow.STREAMS, RowStatus.DONE, own.size)
                 state.foundStreams = own
                 val (main, background) = chosenStreams(own)
                 form.fillByApp {
@@ -557,12 +560,13 @@ private suspend fun runCheck(
     val live = liveCheck(onCheck, main)
     // F15: gone to the background or monitoring started meanwhile: the player goes at once, and a
     // check that was stopped for it ends here.
-    if (mayKeep() && currentCoroutineContext().isActive) {
-        preview.keep(live.preview)
-    } else {
+    if (!currentCoroutineContext().isActive) {
         live.preview?.release()
         currentCoroutineContext().ensureActive()
     }
+    preview.keep(live.preview)
+    // Through the holder, so that the page says that the live picture has ended.
+    if (!mayKeep()) preview.release(ended = true)
     when (val result = live.result) {
         is ConnectionTestResult.Reachable -> {
             set(CheckRow.REACHABLE, RowStatus.DONE)

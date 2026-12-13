@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
@@ -13,6 +16,9 @@ import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -65,6 +71,8 @@ class CameraPicturesTest {
     private var check: suspend (String) -> LiveCheck = { LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) }
     private var streams: StreamsResult = StreamsResult.NoAnswer
     private var saveTest: suspend (String) -> ConnectionTestResult = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) }
+    private var monitoring by mutableStateOf(false)
+    private var testAlarm by mutableStateOf(false)
 
     private fun screen(camera: Camera? = null, size: DpSize? = null, fontScale: Float = 1f) {
         compose.setContent {
@@ -76,7 +84,7 @@ class CameraPicturesTest {
                             camera = camera,
                             newId = { "new" },
                             credentialsLost = false,
-                            monitoring = false,
+                            monitoring = monitoring,
                             busy = false,
                             saveFailed = false,
                             onTest = { saveTest(it) },
@@ -94,6 +102,7 @@ class CameraPicturesTest {
                             onBack = { },
                             onCheck = { check(it) },
                             lastCheck = LastCheck(LAST_CHECK_AT, STORED.settings.mainUrl, picture = true).takeIf { camera != null },
+                            testAlarmSounding = testAlarm,
                         )
                     }
                 }
@@ -154,6 +163,17 @@ class CameraPicturesTest {
         next()
         waitFor("camera_check_passed")
         save("camera-check-passed")
+
+        // F15: monitoring started during the check; it stops, and the page says so.
+        check = { awaitCancellation() }
+        back()
+        next()
+        waitFor("camera_check_row_streams")
+        monitoring = true
+        waitFor("camera_check_interrupted")
+        monitoring = false
+        waitFor("camera_check_interrupted")
+        save("camera-check-interrupted")
 
         // f1
         check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.AUTHENTICATION_FAILED, "401 Unauthorized"), false, null) }
@@ -262,8 +282,37 @@ class CameraPicturesTest {
         next()
         waitFor("camera_check_passed")
         save("camera-large-check")
-        compose.onNodeWithTag("camera_save").inReach()
+        // The end of the page, scrolled there: the action stays pinned below it.
+        compose.onNode(hasScrollAction() and hasAnyAncestor(hasTestTag("camera_check")))
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, SCROLL_TO_END_PX) }
         save("camera-large-check-bottom")
+    }
+
+    /** Landscape in a window high enough for the main action to stay pinned at the bottom. */
+    @Test
+    fun inAHighLandscapeWindow() {
+        search.value = SearchState(finished = true)
+        screen(size = DpSize(WIDE_LANDSCAPE_WIDTH_DP.dp, WIDE_LANDSCAPE_HEIGHT_DP.dp))
+        waitFor("camera_find_none")
+        compose.onNodeWithTag("camera_by_hand").inReach().performClick()
+        waitFor("camera_name")
+        compose.onNodeWithTag("camera_paste_url").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Kinderzimmer")
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
+        next()
+        waitFor("camera_check_passed")
+        waitFor("camera_pinned")
+        save("camera-landscape-pinned")
+    }
+
+    /** O8: a test alarm from the setup still sounds; the camera screen ends it with the bar of the settings. */
+    @Test
+    fun theTestAlarmBar() {
+        testAlarm = true
+        search.value = SearchState(cameras = listOf(TAPO, REOLINK), finished = true)
+        screen()
+        waitFor("camera_test_alarm_bar")
+        save("camera-test-alarm-bar")
     }
 
     /** By its action, not by a tap: an open keyboard may cover the button on a small screen. */
@@ -305,6 +354,9 @@ class CameraPicturesTest {
         const val LANDSCAPE_HEIGHT_DP = 360
         const val NARROW_WIDTH_DP = 320
         const val NARROW_HEIGHT_DP = 640
+        const val WIDE_LANDSCAPE_WIDTH_DP = 1280
+        const val WIDE_LANDSCAPE_HEIGHT_DP = 720
+        const val SCROLL_TO_END_PX = 100_000f
 
         /** 12 December 2026, 21:40 UTC: a made-up time of the last check. */
         const val LAST_CHECK_AT = 1_797_111_600_000L

@@ -3,18 +3,26 @@ package io.github.sanieldous.napreceiver
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -31,6 +39,9 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -56,6 +67,9 @@ import io.github.sanieldous.napreceiver.playback.LiveCheck
 import io.github.sanieldous.napreceiver.playback.LivePreview
 import io.github.sanieldous.napreceiver.ui.CameraScreen
 import io.github.sanieldous.napreceiver.ui.FilledButton
+import io.github.sanieldous.napreceiver.ui.SLOW_CHECK_MS
+import io.github.sanieldous.napreceiver.ui.checkTime
+import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
@@ -94,6 +108,9 @@ class CameraFlowUiTest {
     private var testAlarm by mutableStateOf(false)
     private var left = 0
     private val asked = mutableListOf<String>()
+    private var height by mutableStateOf<Dp?>(null)
+    private var german = false
+    private var lastCheck: LastCheck? = null
 
     // The lifecycle the screen sees, so that a test can send the app to the background.
     private val owner = object : LifecycleOwner {
@@ -103,7 +120,16 @@ class CameraFlowUiTest {
 
     private fun screen(camera: Camera? = null) {
         compose.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides owner) { CameraUnderTest(camera) }
+            val window = height?.let { Modifier.fillMaxWidth().height(it) } ?: Modifier.fillMaxSize()
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                if (german) {
+                    DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("de"))) {
+                        Box(window) { CameraUnderTest(camera) }
+                    }
+                } else {
+                    Box(window) { CameraUnderTest(camera) }
+                }
+            }
         }
     }
 
@@ -137,6 +163,7 @@ class CameraFlowUiTest {
                 check(url)
             },
             onCheckPassed = { passed = it },
+            lastCheck = lastCheck,
         )
     }
 
@@ -269,7 +296,8 @@ class CameraFlowUiTest {
 
         search.value = SearchState(finished = true, problem = SearchProblem.PERMISSION_MISSING)
         compose.onNodeWithTag("camera_find_again").inReach().performClick()
-        compose.onNodeWithTag("camera_find_allow").performScrollTo().performClick()
+        // N5a: allowing is the main action of the page, filled.
+        compose.onNodeWithTag("camera_find_allow").inReach().assert(SemanticsMatcher.expectValue(FilledButton, true)).performClick()
         compose.runOnIdle { assertEquals(1, allowed) }
         compose.onNodeWithTag("camera_by_hand").inReach().assertIsDisplayed()
     }
@@ -408,6 +436,82 @@ class CameraFlowUiTest {
             assertTrue("the real alarm still sounds", sounding)
         }
         assertFalse(has("camera_test_alarm_bar"))
+    }
+
+    /**
+     * Review of #124, G: saving unchecked is no way out of a check that is still under way; it is
+     * offered once the check has gone on for a while without an answer.
+     */
+    @Test
+    fun savingUncheckedWaitsForASlowCheck() {
+        check = { awaitCancellation() }
+        enterByHand()
+        compose.waitUntil(5_000) { has("camera_check_cancel") }
+        assertFalse("not at once", has("camera_save_unchecked"))
+        compose.waitUntil(SLOW_CHECK_MS + 5_000) { has("camera_save_unchecked") }
+    }
+
+    /** Review of #124, F: the row counts the streams of this camera only, after the host filter. */
+    @Test
+    fun theRowCountsOnlyTheStreamsOfThisCamera() {
+        search.value = SearchState(cameras = listOf(TAPO), finished = true)
+        streams = StreamsResult.Found(
+            listOf(
+                FoundStream("large", 1920, 1080, "rtsp://192.0.2.10:554/stream1"),
+                FoundStream("elsewhere", 1920, 1080, "rtsp://192.0.2.77:554/stream1"),
+            ),
+        )
+        screen()
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(PASSWORD)
+        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_check_passed") }
+        compose.onNodeWithTag("camera_check_row_streams")
+            .assertTextEquals(context.resources.getQuantityString(R.plurals.camera_row_streams, 1, 1))
+        compose.runOnIdle { assertEquals(listOf("rtsp://tester:secret@192.0.2.10:554/stream1"), checked) }
+    }
+
+    /**
+     * Review of #124, A: the main action moves between the bottom of the window and the end of the
+     * page when the window gets lower (a keyboard opening); a field keeps its focus meanwhile, and
+     * what is typed arrives, through the keyboard as well.
+     */
+    @Test
+    fun aFieldKeepsItsFocusWhenTheMainActionMoves() {
+        search.value = SearchState(finished = true)
+        height = TALL_WINDOW
+        screen()
+        compose.enterCameraByHand(whole = false)
+        compose.waitUntil(5_000) { has("camera_pinned") }
+        // A window just above the height that pins the action, measured: the keyboard of the
+        // emulator then takes it below.
+        val density = compose.density.density
+        val page = compose.onNodeWithTag("camera_sign_in").fetchSemanticsNode().boundsInRoot.height / density
+        val threshold = PIN_MIN_HEIGHT_DP + PIN_PER_FONT_DP * compose.density.fontScale
+        compose.runOnIdle { height = TALL_WINDOW - (page - threshold).dp + 4.dp }
+        compose.waitUntil(5_000) { has("camera_pinned") }
+
+        compose.onNodeWithTag("camera_user").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_user").assertIsFocused()
+        // Through the keyboard, key by key.
+        InstrumentationRegistry.getInstrumentation().sendStringSync("te")
+        compose.waitForIdle()
+        compose.onNodeWithTag("camera_user").assertIsFocused().assert(hasEditableText("te"))
+
+        // Lower: the action goes to the end of the page; the field keeps the focus.
+        compose.runOnIdle { height = LOW_WINDOW }
+        compose.waitUntil(5_000) { !has("camera_pinned") }
+        compose.onNodeWithTag("camera_user").assertIsFocused()
+        InstrumentationRegistry.getInstrumentation().sendStringSync("st")
+        compose.waitForIdle()
+
+        // Higher again: pinned, and still the same field.
+        compose.runOnIdle { height = TALL_WINDOW }
+        compose.waitUntil(5_000) { has("camera_pinned") }
+        compose.onNodeWithTag("camera_user").assertIsFocused()
+        compose.onNodeWithTag("camera_user").performTextInput("er")
+        compose.onNodeWithTag("camera_user").assertIsFocused().assert(hasEditableText("tester"))
     }
 
     /** f2: a stream without an audio track says that, not that its sound got lost. */
@@ -561,7 +665,9 @@ class CameraFlowUiTest {
         check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null) }
         enterByHand()
         compose.waitUntil(5_000) { has("camera_check_failed") }
-        compose.onNodeWithTag("camera_test_failure").assertTextEquals(context.getString(R.string.camera_test_no_answer))
+        // The row says that the camera did not answer; title and text do not say it again.
+        compose.onNodeWithTag("camera_check_failed").assertTextEquals(context.getString(R.string.camera_check_not_reached_title))
+        compose.onNodeWithTag("camera_test_failure").assertTextEquals(context.getString(R.string.camera_check_not_reached_text))
         compose.onNodeWithTag("camera_save_unchecked").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals("rtsp://192.0.2.10:554/stream1", saved?.settings?.mainUrl)
@@ -770,7 +876,68 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_save").inReach().performClick()
         compose.waitUntil(5_000) { has("camera_save_check_failed") }
         assertFalse("no saving unchecked after a refusal", has("camera_save_unchecked"))
+        // It says what to do instead, and does not offer what is not there.
+        compose.onNodeWithTag("camera_save_check_failed").assertTextEquals(
+            context.getString(R.string.camera_save_check_failed) + " " + context.getString(R.string.camera_save_check_failed_sign_in),
+        )
         compose.runOnIdle { assertNull(saved) }
+    }
+
+    /** Review of #124, B: where saving unchecked is offered, the sentence says so. */
+    @Test
+    fun aStoredCameraNotReachedOffersSavingUnchecked() {
+        check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null) }
+        screen(STORED)
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_save_check_failed") }
+        compose.onNodeWithTag("camera_save_check_failed").assertTextEquals(
+            context.getString(R.string.camera_save_check_failed) + " " + context.getString(R.string.camera_save_check_failed_unchecked),
+        )
+        compose.onNodeWithTag("camera_save_unchecked").performScrollTo().assertIsEnabled()
+    }
+
+    /** Review of #124, D: the check before saving stops when the app goes to the background or monitoring starts. */
+    @Test
+    fun theCheckBeforeSavingStopsInTheBackgroundAndForMonitoring() {
+        var cancelled = 0
+        check = {
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled++
+            }
+        }
+        screen(STORED)
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_save_checking") }
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.CREATED }
+        compose.waitUntil(5_000) { cancelled == 1 }
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
+        compose.onNodeWithTag("camera_save_interrupted").assertExists()
+        assertFalse(has("camera_save_checking"))
+
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_save_checking") }
+        assertFalse("a new check, a new start", has("camera_save_interrupted"))
+        compose.runOnIdle { monitoring = true }
+        compose.waitUntil(5_000) { cancelled == 2 }
+        compose.onNodeWithTag("camera_save_interrupted").assertExists()
+        compose.runOnIdle { assertNull("nothing saved", saved) }
+    }
+
+    /** Review of #124, G: the time of the last check is written in the language of the app. */
+    @Test
+    fun theLastCheckIsDatedInTheLanguageOfTheApp() {
+        german = true
+        lastCheck = LastCheck(LAST_CHECK_AT, STORED.settings.mainUrl, picture = true)
+        screen(STORED)
+        val shown = compose.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+        assertTrue("a German month: $shown", shown.any { "Dez." in it && "192.0.2.10" in it })
+        assertTrue("Dez." in checkTime(LAST_CHECK_AT, Locale.GERMANY, hours24 = true))
+        assertTrue("Dec" in checkTime(LAST_CHECK_AT, Locale.US, hours24 = false))
     }
 
     @Test
@@ -825,6 +992,16 @@ class CameraFlowUiTest {
     }
 
     private companion object {
+        val TALL_WINDOW = 520.dp
+        val LOW_WINDOW = 240.dp
+
+        // As in PageColumn: the height a page needs for its main action to be pinned.
+        const val PIN_MIN_HEIGHT_DP = 160
+        const val PIN_PER_FONT_DP = 60
+
+        /** 12 December 2026, 21:40 UTC. */
+        const val LAST_CHECK_AT = 1_797_111_600_000L
+
         const val PASSWORD = "secret"
         val VIDEO = StreamTrack(TrackKind.VIDEO, "H.264", "1920x1080")
         val AUDIO = StreamTrack(TrackKind.AUDIO, "G.711 A-law", "8000 Hz")

@@ -110,10 +110,15 @@ class CameraStore(
         save(camera)
         val now = camera.normalized()
         val passed = check?.takeIf { it.mainUrl == RtspUrl.withoutCredentials(now.settings.mainUrl) }
-        val sameStreams = before != null && before.mainStreamUrl == now.mainStreamUrl && before.backgroundStreamUrl == now.backgroundStreamUrl
+        // A check holds for these streams with this sign-in; a change of either without a new
+        // check takes it away.
+        val unchanged = before != null &&
+            before.settings.mainUrl == now.settings.mainUrl &&
+            before.settings.backgroundUrl == now.settings.backgroundUrl &&
+            before.credentials == now.credentials
         when {
             passed != null -> saveLastCheck(camera.id, passed)
-            !sameStreams -> clearLastCheck(camera.id)
+            !unchanged -> clearLastCheck(camera.id)
         }
     }
 

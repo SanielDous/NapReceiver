@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -70,8 +71,10 @@ import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.discovery.SearchProblem
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Issue #114, a, c, d: the search runs at once and shows what it finds as it finds it. "Enter by
@@ -135,6 +138,19 @@ internal fun FindPage(
                     Text(stringResource(R.string.action_continue))
                 }
             }
+            // N5a: without the permission, allowing it is the way on.
+            if (search.problem == SearchProblem.PERMISSION_MISSING) {
+                Button(
+                    onClick = onAllowLocalNetwork,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .semantics { filledButton = true }
+                        .testTag("camera_find_allow"),
+                ) {
+                    Text(stringResource(R.string.action_allow))
+                }
+            }
             if (againFilled) again()
             OutlinedButton(
                 onClick = onByHand,
@@ -164,10 +180,7 @@ internal fun FindPage(
             // so and offers it; entering by hand stays possible below.
             SearchProblem.PERMISSION_MISSING -> {
                 PageTitle(R.string.camera_find_permission_title)
-                Text(stringResource(R.string.cause_local_network_permission), modifier = Modifier.testTag("camera_find_permission"))
-                OutlinedButton(onClick = onAllowLocalNetwork, modifier = Modifier.testTag("camera_find_allow")) {
-                    Text(stringResource(R.string.action_allow))
-                }
+                Text(stringResource(R.string.camera_local_network_permission), modifier = Modifier.testTag("camera_find_permission"))
             }
 
             null -> when {
@@ -631,6 +644,18 @@ internal fun CheckPage(
     val wide = Modifier
         .fillMaxWidth()
         .heightIn(min = 48.dp)
+    // Saving unchecked is no way out of a check that is still under way: it is offered only once
+    // the check has gone on for a while without an answer.
+    val waiting = outcome == null && !state.interrupted
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(state.checkRun, waiting) {
+        slow = false
+        if (waiting) {
+            // On the clock of the wall, not of the frames: it is about how long someone waits.
+            withContext(Dispatchers.Default) { delay(SLOW_CHECK_MS) }
+            slow = true
+        }
+    }
     PageColumn(
         scroll = rememberScrollState(),
         focus = null,
@@ -666,7 +691,7 @@ internal fun CheckPage(
         },
         bottom = {
             when (outcome) {
-                null -> if (!state.interrupted && uncheckedAllowed) UncheckedSave(canSave, onSave)
+                null -> if (!state.interrupted && uncheckedAllowed && slow) UncheckedSave(canSave, onSave)
 
                 is CheckOutcome.Checked -> if (outcome.verdict.passed) {
                     if (state.foundStreams != null) {
@@ -685,18 +710,23 @@ internal fun CheckPage(
                     }
                 } else {
                     OutlinedButton(onClick = onSignIn, modifier = wide.testTag("camera_check_sign_in")) {
-                        Text(stringResource(R.string.camera_section_sign_in))
+                        Text(stringResource(R.string.action_back_to_sign_in))
                     }
                 }
 
                 is CheckOutcome.NotReached -> {
+                    if (outcome.failure.reason == ConnectionFailure.STREAM_NOT_FOUND && state.foundStreams != null) {
+                        OutlinedButton(onClick = onPickStreams, modifier = wide.testTag("camera_check_streams")) {
+                            Text(stringResource(R.string.action_other_stream))
+                        }
+                    }
                     if (!state.byHand) {
                         OutlinedButton(onClick = onByHand, modifier = wide.testTag("camera_check_by_hand")) {
                             Text(stringResource(R.string.action_by_hand))
                         }
                     } else {
                         OutlinedButton(onClick = onSignIn, modifier = wide.testTag("camera_check_sign_in")) {
-                            Text(stringResource(R.string.camera_section_sign_in))
+                            Text(stringResource(R.string.action_back_to_sign_in))
                         }
                     }
                     // Whoever cannot wait (the camera is off) saves without the check, as before;
@@ -740,7 +770,18 @@ internal fun CheckPage(
                     },
                     tag = "camera_check_failed",
                 )
-                TestResult(null, outcome.failure, onAllowLocalNetwork)
+                // The row above says that the camera did not answer; the text says what to do. A
+                // stream the camera does not know points to the buttons of this page.
+                val text = when (outcome.failure.reason) {
+                    ConnectionFailure.NO_ANSWER -> R.string.camera_check_not_reached_text
+                    ConnectionFailure.STREAM_NOT_FOUND -> when {
+                        state.byHand -> R.string.camera_check_not_found_by_hand
+                        state.foundStreams != null -> R.string.camera_check_not_found_found
+                        else -> R.string.camera_check_not_found_other
+                    }
+                    else -> null
+                }
+                TestResult(null, outcome.failure, onAllowLocalNetwork, text = text)
             }
 
             is CheckOutcome.NoStreams -> {
@@ -748,7 +789,7 @@ internal fun CheckPage(
                 val text = when (outcome.result) {
                     StreamsResult.OutsideHomeNetwork -> R.string.camera_streams_outside
                     StreamsResult.NoWifi -> R.string.camera_search_no_wifi
-                    StreamsResult.PermissionMissing -> R.string.cause_local_network_permission
+                    StreamsResult.PermissionMissing -> R.string.camera_local_network_permission
                     else -> R.string.camera_streams_none
                 }
                 Text(stringResource(text))
@@ -896,7 +937,8 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder)
             modifier = Modifier.testTag("camera_check_background_failed"),
         )
         Text(stringResource(R.string.camera_check_background_failed))
-        Text(stringResource(failureText(failure.reason)), style = MaterialTheme.typography.bodySmall)
+        val text = if (failure.reason == ConnectionFailure.STREAM_NOT_FOUND) R.string.camera_check_not_found_plain else failureText(failure.reason)
+        Text(stringResource(text), style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -967,3 +1009,6 @@ private const val PORT_DIGITS = 5
 
 /** Text that grows by this many characters at once was pasted, not typed. */
 private const val PASTED_MIN = 2
+
+/** How long a check runs without an answer before saving it unchecked is offered. */
+internal const val SLOW_CHECK_MS = 8_000L

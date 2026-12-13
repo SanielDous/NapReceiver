@@ -68,7 +68,7 @@ fun CameraSearchDialog(
                         Text(stringResource(R.string.camera_search_no_wifi), color = NapTheme.extended.warning)
 
                     SearchProblem.PERMISSION_MISSING -> {
-                        Text(stringResource(R.string.cause_local_network_permission), color = NapTheme.extended.warning)
+                        Text(stringResource(R.string.camera_local_network_permission), color = NapTheme.extended.warning)
                         OutlinedButton(onClick = onAllowLocalNetwork) { Text(stringResource(R.string.action_allow)) }
                     }
 

@@ -1,6 +1,6 @@
 package io.github.sanieldous.napreceiver.ui
 
-import android.text.format.DateUtils
+import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -39,6 +41,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.CameraProblem
@@ -52,6 +57,9 @@ import io.github.sanieldous.napreceiver.data.LastCheck
 import io.github.sanieldous.napreceiver.discovery.SearchState
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
 import io.github.sanieldous.napreceiver.playback.LiveCheck
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -98,6 +106,8 @@ internal fun CameraEditPage(
     var audioOnlyNote by remember { mutableStateOf<AudioOnlyNote?>(null) }
     var saveChecking by remember { mutableStateOf(false) }
     var saveCheck by remember { mutableStateOf<SaveCheck?>(null) }
+    // F15: the check before saving stopped because the app went to the background or monitoring started.
+    var saveInterrupted by remember { mutableStateOf(false) }
     val saveJob = remember { arrayOfNulls<Job>(1) }
     // Where a check of the fields found problems last, so that the line stands next to that button.
     var checkedAt by remember { mutableStateOf<CheckedAt?>(null) }
@@ -127,6 +137,7 @@ internal fun CameraEditPage(
     fun addressChanged() {
         testResults = emptyList()
         saveCheck = null
+        saveInterrupted = false
         val stored = camera.settings
         if (form.mainUrl.trim() == stored.mainUrl && form.backgroundUrl.trim() == stored.backgroundUrl) {
             // Back at the addresses the stored test was made with (F10b): its result holds again,
@@ -143,6 +154,7 @@ internal fun CameraEditPage(
         testResults = emptyList()
         audioOnlyNote = null
         saveCheck = null
+        saveInterrupted = false
     }
 
     /**
@@ -163,6 +175,7 @@ internal fun CameraEditPage(
         // at its end is what was checked.
         saveChecking = true
         saveCheck = null
+        saveInterrupted = false
         saveJob[0] = scope.launch {
             try {
                 val background = candidate.backgroundStreamUrl.takeIf { it.isNotEmpty() && it != candidate.mainStreamUrl }
@@ -189,8 +202,11 @@ internal fun CameraEditPage(
                     }
                 }
             } finally {
-                saveChecking = false
-                saveJob[0] = null
+                // A check that was stopped leaves the state of the one that may have followed alone.
+                if (saveJob[0] === coroutineContext[Job]) {
+                    saveChecking = false
+                    saveJob[0] = null
+                }
             }
         }
     }
@@ -203,6 +219,25 @@ internal fun CameraEditPage(
     }
     LaunchedEffect(discardAsked) {
         if (discardAsked) cancelCheck()
+    }
+
+    // F15, the same rule as in the assistant: a check before saving stops when the app goes to the
+    // background or monitoring starts; nothing is saved, and the page says so.
+    fun stopCheck() {
+        if (!saveChecking) return
+        cancelCheck()
+        saveInterrupted = true
+    }
+    LaunchedEffect(monitoring) {
+        if (monitoring) stopCheck()
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) stopCheck()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(alarmSounding, searching, pickingStreams) {
@@ -300,6 +335,14 @@ internal fun CameraEditPage(
                     Text(stringResource(R.string.camera_save_check_cancel))
                 }
             }
+            if (saveInterrupted) {
+                Text(
+                    stringResource(R.string.camera_save_check_interrupted),
+                    modifier = Modifier
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("camera_save_interrupted"),
+                )
+            }
             when (val check = saveCheck) {
                 is SaveCheck.NoSound -> {
                     Text(
@@ -312,8 +355,17 @@ internal fun CameraEditPage(
                 }
 
                 is SaveCheck.Failed -> {
+                    // Saving unchecked is offered only where the rule allows it; otherwise the
+                    // sentence says what to do instead.
+                    val next = when {
+                        CheckVerdict.uncheckedSaveAllowed(check.failure.reason) -> R.string.camera_save_check_failed_unchecked
+                        check.failure.reason == ConnectionFailure.AUTHENTICATION_FAILED -> R.string.camera_save_check_failed_sign_in
+                        check.failure.reason == ConnectionFailure.STREAM_NOT_FOUND -> R.string.camera_save_check_failed_address
+                        check.failure.reason == ConnectionFailure.PERMISSION_MISSING -> R.string.camera_save_check_failed_permission
+                        else -> null
+                    }
                     Text(
-                        stringResource(R.string.camera_save_check_failed),
+                        listOfNotNull(stringResource(R.string.camera_save_check_failed), next?.let { stringResource(it) }).joinToString(" "),
                         modifier = Modifier.testTag("camera_save_check_failed"),
                     )
                     // Which stream failed, when it is the one for the background.
@@ -627,11 +679,8 @@ private fun LastCheckCard(camera: Camera, lastCheck: LastCheck?) {
                     stringResource(if (check.picture) R.string.camera_last_checked_both else R.string.camera_last_checked_sound),
                     style = MaterialTheme.typography.titleSmall,
                 )
-                val time = DateUtils.formatDateTime(
-                    context,
-                    check.atMillis,
-                    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
-                )
+                // In the language of the app's texts, not of the phone's default locale.
+                val time = checkTime(check.atMillis, LocalConfiguration.current.locales[0], DateFormat.is24HourFormat(context))
                 Text(
                     stringResource(R.string.camera_last_checked_detail, time, PickedAddress.hostOf(stored).orEmpty()),
                     style = MaterialTheme.typography.bodySmall,
@@ -706,3 +755,9 @@ private fun audioOnlyNote(result: ConnectionTestResult): AudioOnlyNote = when (r
 
 /** Which check of the fields found problems last: the line that points to them stands there. */
 private enum class CheckedAt { TEST, AUDIO_ONLY, SAVE }
+
+/** The day and time of a check, short, as [locale] writes them ("12. Dez., 21:40"; "Dec 12, 9:40 PM"). */
+internal fun checkTime(atMillis: Long, locale: Locale, hours24: Boolean): String {
+    val pattern = DateFormat.getBestDateTimePattern(locale, if (hours24) "MMMdHHmm" else "MMMdhmma")
+    return SimpleDateFormat(pattern, locale).format(Date(atMillis))
+}

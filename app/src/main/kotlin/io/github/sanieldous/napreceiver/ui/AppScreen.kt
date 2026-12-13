@@ -694,7 +694,11 @@ fun AppScreen(
                                     if (named == StreamsResult.NoAnswer) templateProbe.streams(host, port, user, password) else named
                                 },
                                 onSave = { camera ->
-                                    save(camera, passedCheck) {
+                                    // Issue #114: a passed check counts for the one save that follows
+                                    // it; any other save, and one that fails, records none.
+                                    val check = passedCheck
+                                    passedCheck = null
+                                    save(camera, check) {
                                         // O8: on to the test of the camera just saved.
                                         if (cameraReturn == Screen.SETUP) setupStepName = SetupStep.CONNECTION_TEST.name
                                         screen = cameraReturn

@@ -72,7 +72,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.Camera
@@ -553,7 +552,7 @@ internal fun failureText(reason: ConnectionFailure, streamsButton: Boolean = fal
     ConnectionFailure.AUTHENTICATION_FAILED -> R.string.camera_test_auth_failed
     ConnectionFailure.NO_ANSWER -> R.string.camera_test_no_answer
     ConnectionFailure.NO_WIFI -> R.string.camera_test_no_wifi
-    ConnectionFailure.PERMISSION_MISSING -> R.string.cause_local_network_permission
+    ConnectionFailure.PERMISSION_MISSING -> R.string.camera_local_network_permission
     // Only where the button stands that the text names.
     ConnectionFailure.STREAM_NOT_FOUND -> if (streamsButton) R.string.camera_test_not_found else R.string.camera_test_not_found_setup
     ConnectionFailure.STREAM_UNREADABLE -> R.string.camera_test_unreadable
@@ -582,6 +581,8 @@ internal fun TestResult(
     result: ConnectionTestResult,
     onAllowLocalNetwork: () -> Unit,
     streamsButton: Boolean = false,
+    // The text of a failure where the page has its own words for it.
+    text: Int? = null,
 ) {
     // TalkBack reads the outcome when it appears; nothing else on the screen changes then.
     val announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -613,7 +614,7 @@ internal fun TestResult(
 
             is ConnectionTestResult.Failed -> {
                 Text(
-                    stringResource(failureText(result.reason, streamsButton)),
+                    stringResource(text ?: failureText(result.reason, streamsButton)),
                     color = NapTheme.extended.warning,
                     modifier = announced.testTag("camera_test_failure"),
                 )
@@ -759,51 +760,46 @@ internal fun PageColumn(
 ) {
     BoxWithConstraints(modifier = modifier.testTag(tag)) {
         val fontScale = LocalDensity.current.fontScale
-        val windowHeight = maxHeight
-        val pin = pinned != null && windowHeight >= (PIN_MIN_HEIGHT_DP + PIN_PER_FONT_DP * fontScale).dp
-        val page: @Composable (Dp) -> Unit = { viewportHeight ->
-            Column(
+        val pin = pinned != null && maxHeight >= (PIN_MIN_HEIGHT_DP + PIN_PER_FONT_DP * fontScale).dp
+        // One structure for both ways: the content stays where it is in the composition when the
+        // main action moves between the bottom and the end of the page (a keyboard opening in a
+        // low window), so that a field keeps its focus and the keyboard stays open. Only the
+        // buttons move.
+        Column(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(
                 modifier = Modifier
-                    .heightIn(min = viewportHeight)
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
+                    .weight(1f)
+                    .fillMaxWidth(),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+                val viewportHeight = maxHeight
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .fillMaxSize()
+                        .then(focus?.run { Modifier.viewport() } ?: Modifier)
+                        .verticalScroll(scroll),
                 ) {
-                    if (!pin) pinned?.invoke()
-                    bottom()
-                }
-            }
-        }
-        if (!pin) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(focus?.run { Modifier.viewport() } ?: Modifier)
-                    .verticalScroll(scroll),
-            ) { page(windowHeight) }
-        } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                ) {
-                    val viewportHeight = maxHeight
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .then(focus?.run { Modifier.viewport() } ?: Modifier)
-                            .verticalScroll(scroll),
-                    ) { page(viewportHeight) }
+                            .heightIn(min = viewportHeight)
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 8.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            bottom()
+                            if (!pin) pinned?.invoke()
+                        }
+                    }
                 }
-                // Always there, so that the room of the page does not change when it shows.
+            }
+            if (pin) {
+                // Always there while pinned, so that the room of the page does not change when it shows.
                 HorizontalDivider(color = if (scroll.canScrollForward) MaterialTheme.colorScheme.outlineVariant else Color.Transparent)
                 Column(
                     modifier = Modifier

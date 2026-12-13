@@ -253,7 +253,7 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:8554/empty")
         compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
-        waitForText(context.getString(R.string.camera_test_not_found_setup))
+        waitForText(context.getString(R.string.camera_check_not_found_by_hand))
         // The camera says the path does not exist: saving it unchecked is not offered, it would not work.
         assertTrue(compose.onAllNodesWithTag("camera_save_unchecked").fetchSemanticsNodes().isEmpty())
 
@@ -262,7 +262,7 @@ class CameraSetupUiTest {
         waitForTag("camera_signin_next")
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:1/cam")
         compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
-        waitForText(context.getString(R.string.camera_test_no_answer))
+        waitForText(context.getString(R.string.camera_check_not_reached_text))
         // Whoever cannot wait (the camera is off) saves without the check, as before #114.
         compose.onNodeWithTag("camera_save_unchecked").performScrollTo().assertIsEnabled()
         assertTrue(CameraStore(context).isEmpty())
