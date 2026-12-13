@@ -237,24 +237,63 @@ class LogRedactionTest {
     @Test
     fun `redaction takes linear time even on huge lines`() {
         val shapes = mapOf(
-            "alphanumerics" to "a1".repeat(100_000),
-            "names" to "a=".repeat(100_000),
-            "ampersands" to "&".repeat(200_000),
-            "credential names" to "pass=".repeat(40_000),
-            "schemes" to "a://".repeat(50_000),
-            "at signs" to "rtsp://u@".repeat(20_000),
-            "quotes" to "pw=\"".repeat(50_000),
+            "alphanumerics" to "a1",
+            "names" to "a=",
+            "ampersands" to "&",
+            "credential names" to "pass=",
+            "schemes" to "a://",
+            "at signs" to "rtsp://u@",
+            "quotes" to "pw=\"",
         )
-        for ((shape, text) in shapes) {
-            // One huge line, and many lines just under the limit, where only the patterns count.
-            val underLimit = (1..100).joinToString("\n") { text.take(LogRedaction.MAX_LINE_CHARS - 1) }
-            for (input in listOf(text, underLimit)) {
-                val start = System.nanoTime()
-                LogRedaction.redact(input, secrets)
-                val millis = (System.nanoTime() - start) / 1_000_000
-                assertTrue(millis < 2_000, "$shape took $millis ms")
-            }
+        val limit = LogRedaction.MAX_LINE_CHARS
+        // One huge line, which is cut; many lines just under the limit; and one long line that is
+        // not cut, where only the patterns count. Each as text of about the given length.
+        val cases = shapes.flatMap { (shape, unit) ->
+            fun line(chars: Int) = unit.repeat(chars / unit.length)
+            listOf<Pair<String, (Int) -> Pair<String, Int>>>(
+                "$shape, one huge line" to { chars -> line(chars) to limit },
+                "$shape, lines under the limit" to { chars ->
+                    List(chars / limit) { line(limit - 1) }.joinToString("\n") to limit
+                },
+                "$shape, one long line not cut" to { chars -> line(chars) to Int.MAX_VALUE },
+            )
         }
+        // Compiled code first: the first runs of the JVM are slow in no proportion to the text.
+        repeat(2) { cases.forEach { (_, input) -> redact(input(LINEAR_CHARS)) } }
+        for ((case, input) in cases) {
+            // Four times the text may take about four times as long, never sixteen times: compared
+            // with itself, so that a slow or busy machine does not count. The two run in turn, so
+            // that both see the same load, and the best run of each counts, as other work on the
+            // machine only ever makes a run slower. They run again while the larger is over and
+            // the runs have not taken long, as they would with a quadratic search.
+            val smallInput = input(LINEAR_CHARS)
+            val largeInput = input(4 * LINEAR_CHARS)
+            var small = Long.MAX_VALUE
+            var large = Long.MAX_VALUE
+            var spent = 0L
+            for (round in 1..10) {
+                small = minOf(small, nanos(smallInput))
+                val run = nanos(largeInput)
+                large = minOf(large, run)
+                spent += run
+                val allowed = allowed(small)
+                if (round >= 3 && large <= allowed || spent > 5 * allowed) break
+            }
+            assertTrue(
+                large <= allowed(small),
+                "$case: ${small / 1_000} µs for $LINEAR_CHARS characters, ${large / 1_000} µs for four times as many",
+            )
+        }
+    }
+
+    private fun allowed(small: Long) = 8 * maxOf(small, LINEAR_FLOOR_NANOS)
+
+    private fun redact(input: Pair<String, Int>) = LogRedaction.redact(input.first, secrets, input.second)
+
+    private fun nanos(input: Pair<String, Int>): Long {
+        val start = System.nanoTime()
+        redact(input)
+        return System.nanoTime() - start
     }
 
     @Test
@@ -272,5 +311,12 @@ class LogRedactionTest {
             "12:00:00.000 Monitor: 1 min: 512 kbit/s (480 to 560), rebuffers 0, state 3, battery 80 %",
         ).joinToString("\n")
         assertEquals(exchange, LogRedaction.redact(exchange, secrets))
+    }
+
+    private companion object {
+        const val LINEAR_CHARS = 25_000
+
+        // Below this a run is mostly noise; a quadratic search shows well above it at these sizes.
+        const val LINEAR_FLOOR_NANOS = 5_000_000L
     }
 }
