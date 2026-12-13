@@ -39,6 +39,14 @@ class HomeNetwork(context: Context) {
             }
         }
 
+        /**
+         * N4a: call right after [socket] connected, before anything is sent: closes it and throws
+         * if it did not go this way (through a VPN to its far side or to mobile data).
+         */
+        fun check(socket: Socket) {
+            if (socket.inetAddress?.isLoopbackAddress != true) route.checkConnected(socket)
+        }
+
         /** A UDP socket on the phone's address in the home network that goes this way. */
         fun datagramSocket(): DatagramSocket = DatagramSocket(null).also { socket ->
             try {

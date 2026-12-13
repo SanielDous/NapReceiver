@@ -24,7 +24,7 @@ public enum class ConnectionFailure {
     /** The phone is in no Wi-Fi and on no network cable, so the camera was not asked (N4a). */
     NO_WIFI,
 
-    /** A VPN on the phone does not let the connection into the Wi-Fi, so the camera was not asked (N4a). */
+    /** A VPN app refuses the way into the Wi-Fi and runs over mobile data, so the camera was not asked (N4a). */
     VPN_BLOCKS_HOME_NETWORK,
 
     /** The app may not reach devices in the local network (N5a). */

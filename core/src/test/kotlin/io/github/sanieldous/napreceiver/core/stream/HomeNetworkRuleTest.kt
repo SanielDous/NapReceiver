@@ -5,6 +5,7 @@ import io.github.sanieldous.napreceiver.core.stream.Transport.ETHERNET
 import io.github.sanieldous.napreceiver.core.stream.Transport.OTHER
 import io.github.sanieldous.napreceiver.core.stream.Transport.VPN
 import io.github.sanieldous.napreceiver.core.stream.Transport.WIFI
+import java.net.InetAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -54,42 +55,107 @@ class HomeNetworkRuleTest {
 
     @Test
     fun `without a home network only the phone's own hotspot with the camera in it is used`() {
-        val hotspot = LocalInterface("wlan1", "192.0.2.1", 24)
-        val mobile = LocalInterface("rmnet0", "192.0.2.77", 24)
+        val hotspot = LocalInterface("wlan1", "192.168.43.1", 24)
+        val mobile = LocalInterface("rmnet0", "192.168.43.77", 24)
         val route = HomeNetworkRule.route(
             homeNetwork = false,
             bindRefused = false,
             defaultTransports = setOf(CELLULAR),
-            camera = "192.0.2.10",
+            camera = "192.168.43.10",
             interfaces = listOf(mobile, hotspot),
             networkInterfaces = setOf("rmnet0"),
         )
-        assertEquals(CameraRoute.Hotspot("192.0.2.1"), route)
+        assertEquals(CameraRoute.Hotspot("192.168.43.1"), route)
+    }
+
+    @Test
+    fun `beside a Wi-Fi the hotspot is used for a camera that is in the hotspot and not in the Wi-Fi`() {
+        val hotspot = LocalInterface("wlan1", "192.168.43.1", 24)
+        fun route(camera: String, homeLinks: List<Pair<String, Int>>, refused: Boolean = false) = HomeNetworkRule.route(
+            homeNetwork = true,
+            bindRefused = refused,
+            defaultTransports = setOf(WIFI),
+            camera = camera,
+            interfaces = listOf(hotspot),
+            networkInterfaces = setOf("wlan0"),
+            homeLinks = homeLinks,
+        )
+        assertEquals(CameraRoute.Hotspot("192.168.43.1"), route("192.168.43.10", listOf("192.168.1.20" to 24)))
+        // A Wi-Fi refusing the binding changes nothing for the hotspot.
+        assertEquals(CameraRoute.Hotspot("192.168.43.1"), route("192.168.43.10", listOf("192.168.1.20" to 24), refused = true))
+        // A camera in the Wi-Fi goes through the Wi-Fi, also if the hotspot has the same network.
+        assertEquals(CameraRoute.Home, route("192.168.43.10", listOf("192.168.43.20" to 24)))
+        // A camera in neither, behind a router of the Wi-Fi: through the Wi-Fi.
+        assertEquals(CameraRoute.Home, route("192.168.7.7", listOf("192.168.1.20" to 24)))
+        assertEquals(CameraRoute.Home, route("camera.example", listOf("192.168.1.20" to 24)))
     }
 
     @Test
     fun `the hotspot rule leaves out every interface that could be a leak`() {
-        val camera = "192.0.2.10"
+        val camera = "192.168.43.10"
         fun found(vararg interfaces: LocalInterface, networks: Set<String> = emptySet()) =
             HomeNetworkRule.hotspotAddress(camera, interfaces.toList(), networks)
-        assertEquals("192.0.2.1", found(LocalInterface("ap0", "192.0.2.1", 24)))
+        assertEquals("192.168.43.1", found(LocalInterface("ap0", "192.168.43.1", 24)))
+        assertEquals("10.20.30.1", HomeNetworkRule.hotspotAddress("10.20.30.40", listOf(LocalInterface("ap0", "10.20.30.1", 24)), emptySet()))
+        assertEquals("172.20.0.1", HomeNetworkRule.hotspotAddress("172.20.0.9", listOf(LocalInterface("ap0", "172.20.0.1", 16)), emptySet()))
         // An interface Android has a network for: mobile data, VPN, Wi-Fi.
-        assertNull(found(LocalInterface("rmnet0", "192.0.2.1", 24), networks = setOf("rmnet0")))
-        assertNull(found(LocalInterface("ap0", "192.0.2.1", 24, up = false)))
-        assertNull(found(LocalInterface("lo", "192.0.2.1", 24, loopback = true)))
-        assertNull(found(LocalInterface("tun0", "192.0.2.1", 24, pointToPoint = true)))
+        assertNull(found(LocalInterface("rmnet0", "192.168.43.1", 24), networks = setOf("rmnet0")))
+        assertNull(found(LocalInterface("ap0", "192.168.43.1", 24, up = false)))
+        assertNull(found(LocalInterface("lo", "192.168.43.1", 24, loopback = true)))
+        assertNull(found(LocalInterface("tun0", "192.168.43.1", 24, pointToPoint = true)))
+        // Raw-IP mobile data (Qualcomm rmnet_data*) is not point-to-point, but has no multicast.
+        assertNull(found(LocalInterface("rmnet_data0", "192.168.43.1", 24, multicast = false)))
         // The camera is not in its network.
-        assertNull(found(LocalInterface("ap0", "198.51.100.1", 24)))
+        assertNull(found(LocalInterface("ap0", "192.168.44.1", 24)))
         // A link to a single other end, as the IPv4 link of 464XLAT (a /32), is no hotspot.
-        assertNull(found(LocalInterface("v4-rmnet0", "192.0.2.10", 32)))
-        assertNull(found(LocalInterface("ap0", "192.0.2.11", 31)))
+        assertNull(found(LocalInterface("v4-rmnet0", "192.168.43.10", 32)))
+        assertNull(found(LocalInterface("ap0", "192.168.43.11", 31)))
+        // A network as large as a /8 or a /15 is no hotspot.
+        assertNull(HomeNetworkRule.hotspotAddress("10.200.0.1", listOf(LocalInterface("ap0", "10.1.2.3", 8)), emptySet()))
+        assertNull(found(LocalInterface("ap0", "192.168.42.1", 15)))
+        // Only private addresses: a carrier or public address is no hotspot of the phone.
+        assertNull(HomeNetworkRule.hotspotAddress("192.0.2.10", listOf(LocalInterface("ap0", "192.0.2.1", 24)), emptySet()))
+        assertNull(HomeNetworkRule.hotspotAddress("100.64.0.10", listOf(LocalInterface("ap0", "100.64.0.1", 24)), emptySet()))
         // The phone's own address is not the camera.
-        assertNull(HomeNetworkRule.hotspotAddress("192.0.2.1", listOf(LocalInterface("ap0", "192.0.2.1", 24)), emptySet()))
+        assertNull(HomeNetworkRule.hotspotAddress("192.168.43.1", listOf(LocalInterface("ap0", "192.168.43.1", 24)), emptySet()))
         // A name would have to be looked up somewhere: never in this mode.
-        assertNull(HomeNetworkRule.hotspotAddress("camera.example", listOf(LocalInterface("ap0", "192.0.2.1", 24)), emptySet()))
-        assertNull(HomeNetworkRule.hotspotAddress(null, listOf(LocalInterface("ap0", "192.0.2.1", 24)), emptySet()))
+        assertNull(HomeNetworkRule.hotspotAddress("camera.example", listOf(LocalInterface("ap0", "192.168.43.1", 24)), emptySet()))
+        assertNull(HomeNetworkRule.hotspotAddress(null, listOf(LocalInterface("ap0", "192.168.43.1", 24)), emptySet()))
     }
 
+    @Test
+    fun `private addresses are those of RFC 1918`() {
+        assertTrue(HomeNetworkRule.isPrivate("10.0.0.1"))
+        assertTrue(HomeNetworkRule.isPrivate("10.255.255.254"))
+        assertTrue(HomeNetworkRule.isPrivate("172.16.0.1"))
+        assertTrue(HomeNetworkRule.isPrivate("172.31.255.254"))
+        assertTrue(HomeNetworkRule.isPrivate("192.168.0.1"))
+        assertTrue(HomeNetworkRule.isPrivate("192.168.255.254"))
+        assertFalse(HomeNetworkRule.isPrivate("11.0.0.1"))
+        assertFalse(HomeNetworkRule.isPrivate("172.15.255.254"))
+        assertFalse(HomeNetworkRule.isPrivate("172.32.0.1"))
+        assertFalse(HomeNetworkRule.isPrivate("192.169.0.1"))
+        assertFalse(HomeNetworkRule.isPrivate("100.64.0.1"))
+        assertFalse(HomeNetworkRule.isPrivate("192.0.2.1"))
+        assertFalse(HomeNetworkRule.isPrivate("camera.example"))
+    }
+
+    @Test
+    fun `a connection through the VPN is kept only from an address of the home network or the VPN`() {
+        val home = InetAddress.getByName("192.168.1.20")
+        val vpn = InetAddress.getByName("10.66.0.2")
+        val vpnV6 = InetAddress.getByName("2001:db8::2")
+        val sources = SourceAddresses(listOf(home, vpn, vpnV6))
+        assertTrue(sources.allow(InetAddress.getByName("192.168.1.20")))
+        assertTrue(sources.allow(InetAddress.getByName("10.66.0.2")))
+        assertTrue(sources.allow(InetAddress.getByName("2001:db8:0:0:0:0:0:2")))
+        // An address of mobile data: the VPN went there between the check and the connect.
+        assertFalse(sources.allow(InetAddress.getByName("100.64.12.34")))
+        assertFalse(sources.allow(InetAddress.getByName("2001:db8:1::34")))
+        assertFalse(sources.allow(null))
+        // The search accepts the home network alone, not the far side of a VPN.
+        assertFalse(SourceAddresses(listOf(home)).allow(vpn))
+    }
     @Test
     fun `prefixes are counted bit by bit`() {
         assertTrue(HomeNetworkRule.onLink("192.168.1.20", 24, "192.168.1.254"))

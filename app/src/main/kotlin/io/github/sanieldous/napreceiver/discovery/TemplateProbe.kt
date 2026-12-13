@@ -129,6 +129,7 @@ class TemplateProbe(private val homeNetwork: HomeNetwork) {
             return try {
                 val open = socket ?: home.socket().also {
                     it.connect(InetSocketAddress(address, port), CONNECT_MS)
+                    home.check(it)
                     socket = it
                 }
                 open.soTimeout = readMs

@@ -33,6 +33,9 @@ class TimedSocketFactoryTest {
     private val nobody: InetAddress = InetAddress.getByName("127.0.0.2")
     private val otherNobody: InetAddress = InetAddress.getByName("127.0.0.3")
 
+    /** An address of the camera that is not loopback; [RedirectedSocket] connects to this machine instead. */
+    private val elsewhere: InetAddress = InetAddress.getByName("192.0.2.10")
+
     /** The tests connect on this machine: any network, nothing bound. */
     private class PlainNetwork(private val lookUp: (String) -> List<InetAddress>) : CameraNetwork {
         override fun resolve(host: String): List<InetAddress> = lookUp(host)
@@ -223,6 +226,70 @@ class TimedSocketFactoryTest {
         assertFailsWith<SocketException> { factory.createSocket() }
         assertEquals(2, sockets.size)
         assertTrue(sockets.all { it.isClosed })
+    }
+
+    @Test
+    fun `a connection through the VPN is kept from its own addresses and closed from any other before a byte goes out`() {
+        ServerSocket(0, 2, ipv4).use { server ->
+            server.soTimeout = LIMIT_MS
+            fun factory(vararg allowed: String) = TimedSocketFactory(
+                LIMIT_MS,
+                newSocket = { RedirectedSocket(InetSocketAddress(ipv4, server.localPort)) },
+                network = {
+                    object : CameraNetwork {
+                        private val sources = SourceAddresses(allowed.map { InetAddress.getByName(it) })
+                        override fun resolve(host: String): List<InetAddress> = listOf(elsewhere)
+                        override fun bind(socket: Socket) = Unit
+                        override fun bind(socket: DatagramSocket) = Unit
+                        override fun checkConnected(socket: Socket) = sources.check(socket)
+                    }
+                },
+            )
+            // The connection left from 127.0.0.1, which stands for mobile data here.
+            assertFailsWith<NoHomeNetworkException> { factory("192.168.1.20", "10.66.0.2").createSocket("camera.example", 554) }
+            server.accept().use { seen ->
+                seen.soTimeout = LIMIT_MS
+                assertEquals(-1, seen.getInputStream().read())
+            }
+            // From an address of the home network or the VPN it is handed on.
+            factory("10.66.0.2", "127.0.0.1").createSocket("camera.example", 554).use { socket ->
+                assertTrue(socket.isConnected)
+                assertFalse(socket.isClosed)
+                server.accept().close()
+            }
+        }
+    }
+    @Test
+    fun `a way that went elsewhere ends the attempt, closes the socket and tries no other address`() {
+        ServerSocket(0, 2, ipv4).use { server ->
+            val sockets = mutableListOf<Socket>()
+            val checked = AtomicInteger()
+            val network = object : CameraNetwork {
+                // Not loopback for the factory, so it checks; the connect itself goes to this machine.
+                override fun resolve(host: String): List<InetAddress> = listOf(elsewhere, elsewhere)
+                override fun bind(socket: Socket) = Unit
+                override fun bind(socket: DatagramSocket) = Unit
+                override fun checkConnected(socket: Socket) {
+                    checked.incrementAndGet()
+                    SourceAddresses(listOf(InetAddress.getByName("192.168.1.20"))).check(socket)
+                }
+            }
+            val factory = TimedSocketFactory(
+                LIMIT_MS,
+                newSocket = { RedirectedSocket(InetSocketAddress(ipv4, server.localPort)).also { sockets += it } },
+                network = { network },
+            )
+            assertFailsWith<NoHomeNetworkException> { factory.createSocket("camera.example", 554) }
+            assertEquals(1, checked.get())
+            assertEquals(1, sockets.size)
+            assertTrue(sockets.single().isClosed)
+            assertTrue(IOException("Source error", NoHomeNetworkException()).homeNetworkMissing())
+        }
+    }
+
+    /** Connects to [target] whatever address it is asked for, as if the camera were there. */
+    private class RedirectedSocket(private val target: SocketAddress) : Socket() {
+        override fun connect(endpoint: SocketAddress, timeout: Int) = super.connect(target, timeout)
     }
 
     @Test

@@ -43,6 +43,8 @@ class WifiLossE2eTest {
 
     @Before
     fun setUp() {
+        // A run of this test that was killed with the Wi-Fi off leaves it off.
+        switchWifiOn()
         val automation = instrumentation.uiAutomation
         automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         if (Build.VERSION.SDK_INT >= ANDROID_17) {
@@ -76,6 +78,7 @@ class WifiLossE2eTest {
         assumeTrue("the emulator has mobile data beside the Wi-Fi", hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        var failure: Throwable? = null
         try {
             DiagnosticLog.clear()
             val cutAt = SystemClock.elapsedRealtime()
@@ -90,9 +93,17 @@ class WifiLossE2eTest {
             assertEquals(log, context.getString(R.string.cause_network_lost), MonitorMode.causeText)
             assertTrue("the attempts found no way: $log", "way to the camera: none, no Wi-Fi or cable" in log)
             assertFalse("no connect went out anywhere: $log", "failed to connect to" in log)
+        } catch (e: Throwable) {
+            failure = e
+            throw e
         } finally {
-            shell("cmd wifi set-wifi-enabled enabled")
-            waitUntil("the Wi-Fi is back", WIFI_BACK_MS) { hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+            // A failure here does not hide the one of the test.
+            try {
+                switchWifiOn()
+            } catch (e: Throwable) {
+                val first = failure ?: throw e
+                first.addSuppressed(e)
+            }
         }
         waitUntil("monitoring is back over the Wi-Fi", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
     }
@@ -102,6 +113,11 @@ class WifiLossE2eTest {
         connectivity.getNetworkCapabilities(network)?.let {
             it.hasTransport(transport) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         } == true
+    }
+
+    private fun switchWifiOn() {
+        shell("cmd wifi set-wifi-enabled enabled")
+        waitUntil("the Wi-Fi is on", WIFI_BACK_MS) { hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
     }
 
     private fun shell(command: String) {

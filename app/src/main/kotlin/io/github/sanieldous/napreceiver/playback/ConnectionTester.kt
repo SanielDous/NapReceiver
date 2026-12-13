@@ -31,6 +31,7 @@ import java.net.PortUnreachableException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -78,6 +79,12 @@ class ConnectionTester(private val context: Context) {
             if (way == null) ConnectionFailure.NO_WIFI else null
         } catch (_: VpnBlocksHomeNetworkException) {
             ConnectionFailure.VPN_BLOCKS_HOME_NETWORK
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Android failed to tell about its networks: no way known, so the camera is not asked.
+            DiagnosticLog.add(LOG_TAG, "$kind: the networks could not be read", e)
+            ConnectionFailure.NO_WIFI
         }
         if (blocked != null) {
             DiagnosticLog.add(LOG_TAG, "$kind: $blocked, the camera was not asked")

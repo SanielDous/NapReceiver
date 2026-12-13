@@ -50,7 +50,7 @@
     <string name="cause_no_audio">Die Kamera sendet keinen Ton</string>
     <string name="cause_player_error">Die Verbindung zur Kamera ist fehlgeschlagen</string>
     <string name="cause_network_lost">Keine Netzwerkverbindung</string>
-    <string name="cause_vpn_blocks">Ein VPN lässt die Verbindung ins WLAN nicht zu</string>
+    <string name="cause_vpn_blocks">Eine VPN-App blockiert die Verbindung zur Kamera</string>
     <string name="cause_authentication_failed">Die Kamera lehnt Benutzername oder Passwort ab</string>
     <string name="cause_no_audio_track">Der Stream enthält keinen Ton</string>
     <string name="cause_local_network_permission">Die Berechtigung für Geräte im lokalen Netzwerk fehlt</string>
@@ -196,8 +196,8 @@
     <string name="camera_test_not_found">Die Kamera antwortet, bietet unter dieser Adresse aber keinen Stream. Prüfe den Teil der Adresse hinter dem letzten Schrägstrich oder tippe auf „Kamera nach ihren Streams fragen“.</string>
     <string name="camera_test_not_found_setup">Die Kamera antwortet, bietet unter dieser Adresse aber keinen Stream. Prüfe den Teil der Adresse hinter dem letzten Schrägstrich oder frag die Kamera auf der Kamera-Seite nach ihren Streams.</string>
     <string name="camera_test_no_answer">Die Kamera antwortet nicht. Ist sie eingeschaltet, im selben WLAN wie das Handy, und stimmt die Adresse?</string>
-    <string name="camera_test_no_wifi">Das Handy ist in keinem WLAN. Die App erreicht die Kamera nur über das WLAN zu Hause, ein Netzwerkkabel oder den eigenen Hotspot des Handys und hat die Kamera deshalb nicht gefragt.</string>
-    <string name="camera_test_vpn_blocks">Ein VPN auf dem Handy lässt die Verbindung ins WLAN nicht zu. Nimm NapReceiver im VPN aus oder erlaube dort lokale Geräte.</string>
+    <string name="camera_test_no_wifi">Das Handy ist mit keinem WLAN verbunden. Verbinde es mit dem WLAN, in dem die Kamera ist, und teste noch einmal.</string>
+    <string name="camera_test_vpn_blocks">Eine VPN-App auf dem Handy leitet Verbindungen gerade über mobile Daten. Deshalb fragt NapReceiver die Kamera nicht. Nimm NapReceiver in der VPN-App aus (oft „Apps ausschließen“ oder „Split-Tunneling“) oder schalte das VPN aus.</string>
     <string name="action_details">Details</string>
     <string name="camera_check_fields">Bitte prüfe die rot markierten Felder oben.</string>
     <string name="track_video">Video</string>

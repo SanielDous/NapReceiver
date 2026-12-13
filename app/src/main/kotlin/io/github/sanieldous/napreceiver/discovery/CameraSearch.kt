@@ -186,6 +186,7 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
         try {
             val deadline = System.nanoTime() + (CONNECT_MS + ANSWER_MS) * 1_000_000L
             socket.connect(InetSocketAddress(InetAddress.getByName(host), port), CONNECT_MS)
+            home.check(socket)
             socket.soTimeout = ANSWER_MS
             socket.getOutputStream().apply {
                 write(PortProbe.optionsRequest(host, port).toByteArray(Charsets.US_ASCII))

@@ -3,8 +3,8 @@
 
 Usage: junit-summary.py [--repeats] [--out FILE] <title> <results directory>
 
-Reads every TEST-*.xml below the directory and prints the counts and each failed test (class,
-method, first lines of the message) to the log and, in GitHub Actions, to the job summary, with
+Reads every TEST-*.xml below the directory and prints the counts, each skipped test by name and
+each failed test (class, method, first lines of the message) to the log and, in GitHub Actions, to the job summary, with
 an error annotation per failed test. The files are read as data only. Exits with 1 when no test
 ran at all, so that a shard that picked no class cannot pass unnoticed.
 
@@ -82,6 +82,12 @@ def single_report(title, directory):
     counts = f"{total} tests: {passed} passed, {len(failed)} failed, {skipped} skipped"
     report = [f"### {title}", "", counts if files else "No JUnit results found.", ""]
     report += [f"- Unreadable result file: `{item}`" for item in unreadable]
+    # By name: a test that skips itself (an assumption that does not hold on this emulator) must
+    # not stop running unnoticed.
+    skipped_names = [short_name(c, m) for c, m, outcome, _ in cases if outcome == "skipped"]
+    report += [f"- Skipped: `{name}`" for name in skipped_names]
+    if skipped_names:
+        report.append("")
     for classname, method, lines in failed:
         report.append(f"#### Failed: `{short_name(classname, method)}`")
         report.append("")
@@ -128,8 +134,9 @@ def repeats_report(title, directory):
     tests = {}
     for run in sorted(runs):
         for classname, method, outcome, lines in runs[run]:
-            test = tests.setdefault((classname, method), {"ran": set(), "failed": [], "message": None})
+            test = tests.setdefault((classname, method), {"ran": set(), "failed": [], "message": None, "skipped": []})
             if outcome == "skipped":
+                test["skipped"].append(run)
                 continue
             test["ran"].add(run)
             if outcome == "failed":
@@ -149,6 +156,11 @@ def repeats_report(title, directory):
     report += [f"- Unreadable result file: `{item}`" for item in unreadable]
     report += [f"- Result file outside a run directory, not counted: `{item}`" for item in outside]
     report += [f"- No results in `{item}`: the run broke off before any test ended" for item in empty]
+    for (classname, method), test in sorted(tests.items()):
+        if test["skipped"]:
+            runs_text = ", ".join(str(run) for run in test["skipped"])
+            report.append(f"- Skipped: `{short_name(classname, method)}` (in run {runs_text})")
+    report.append("")
 
     always = [(key, t) for key, t in sorted(tests.items()) if t["failed"] and len(t["failed"]) == len(t["ran"])]
     flaky = [(key, t) for key, t in sorted(tests.items()) if t["failed"] and len(t["failed"]) < len(t["ran"])]

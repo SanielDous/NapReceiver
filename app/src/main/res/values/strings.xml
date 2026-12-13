@@ -52,7 +52,7 @@
     <string name="cause_no_audio">The camera sends no sound</string>
     <string name="cause_player_error">The connection to the camera failed</string>
     <string name="cause_network_lost">No network connection</string>
-    <string name="cause_vpn_blocks">A VPN blocks the connection into the Wi-Fi</string>
+    <string name="cause_vpn_blocks">A VPN app blocks the connection to the camera</string>
     <string name="cause_authentication_failed">The camera rejects user name or password</string>
     <string name="cause_no_audio_track">The stream has no sound</string>
     <string name="cause_local_network_permission">The permission for devices in the local network is missing</string>
@@ -198,8 +198,8 @@
     <string name="camera_test_not_found">The camera answers, but offers no stream at this address. Check the part after the last slash of the address, or tap \"Ask the camera for its streams\".</string>
     <string name="camera_test_not_found_setup">The camera answers, but offers no stream at this address. Check the part after the last slash of the address, or ask the camera for its streams on the camera screen.</string>
     <string name="camera_test_no_answer">The camera does not answer. Is it switched on, on the same Wi-Fi network as the phone, and is the address right?</string>
-    <string name="camera_test_no_wifi">The phone is not connected to Wi-Fi. The app reaches the camera only through the Wi-Fi at home, a network cable or the phone\'s own hotspot, so it did not ask the camera.</string>
-    <string name="camera_test_vpn_blocks">A VPN on the phone does not let the connection into the Wi-Fi. Exclude NapReceiver in the VPN or allow local devices there.</string>
+    <string name="camera_test_no_wifi">The phone is not connected to a Wi-Fi. Connect it to the Wi-Fi the camera is in and test again.</string>
+    <string name="camera_test_vpn_blocks">A VPN app on the phone is sending connections over mobile data right now, so NapReceiver did not ask the camera. Exclude NapReceiver in the VPN app (often called \"Exclude apps\" or \"Split tunneling\") or switch the VPN off.</string>
     <string name="action_details">Details</string>
     <string name="camera_check_fields">Please check the fields marked in red above.</string>
     <string name="track_video">Video</string>

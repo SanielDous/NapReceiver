@@ -66,6 +66,8 @@ class JunitSummaryTest(unittest.TestCase):
         self.assertIn("3 tests: 1 passed, 1 failed, 1 skipped", text)
         self.assertIn("#### Failed: `OutageE2eTest.broken`", text)
         self.assertIn("expected ALARM", text)
+        # A test that skips itself is named, so that it cannot stop running unnoticed.
+        self.assertIn("- Skipped: `SetupUiTest.onlyOn37`", text)
 
     def test_no_results_fail(self):
         status, text = self.run_summary("Shard 1", str(self.root / "missing"))
@@ -96,7 +98,7 @@ class JunitSummaryTest(unittest.TestCase):
         self.assertIn("#### Flaky: `OutageE2eTest.sometimes` (failed in run 2 of 3)", text)
         self.assertIn("timeout in run 2", text)
         self.assertNotIn("fine", text)
-        self.assertNotIn("onlyOn37", text)
+        self.assertIn("- Skipped: `SetupUiTest.onlyOn37` (in run 1, 2, 3)", text)
         self.assertEqual(text.strip(), out.read_text(encoding="utf-8").strip())
 
     def test_a_run_without_results_fails_the_summary(self):

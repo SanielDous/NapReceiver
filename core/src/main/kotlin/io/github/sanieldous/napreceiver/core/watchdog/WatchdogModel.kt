@@ -16,7 +16,7 @@ public enum class OutageCause {
     PLAYER_ERROR,
     NETWORK_LOST,
 
-    /** N4a: a VPN on the phone does not let the connection into the Wi-Fi. */
+    /** N4a: a VPN app refuses the way into the Wi-Fi and runs over mobile data. */
     VPN_BLOCKS_HOME_NETWORK,
     AUTHENTICATION_FAILED,
     NO_AUDIO_TRACK,

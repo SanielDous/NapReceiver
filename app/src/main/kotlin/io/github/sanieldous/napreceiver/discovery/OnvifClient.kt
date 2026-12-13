@@ -131,6 +131,7 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
         return runCatching {
             home.socket().use { socket ->
                 socket.connect(InetSocketAddress(address, endpoint.port), CONNECT_MS)
+                home.check(socket)
                 socket.soTimeout = READ_MS
                 val content = body.toByteArray(Charsets.UTF_8)
                 val head = OnvifHttp.head(address.hostAddress.orEmpty(), endpoint.port, endpoint.path, content.size)

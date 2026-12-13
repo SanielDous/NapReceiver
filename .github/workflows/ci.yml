@@ -91,6 +91,8 @@ jobs:
         uses: ./.github/actions/e2e-prepare
       # Decision in issue #7: pull requests run one Android version. T4a: the version stands here;
       # the nightly run (nightly.yml) adds the next one.
+      # The Wi-Fi is switched on first: a test that switches it off (WifiLossE2eTest) and was
+      # killed on the way leaves it off on a reused emulator.
       - name: Run the tests in the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -98,7 +100,9 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: ./gradlew :app:connectedFossDebugAndroidTest --console=plain "$SHARD_ARGS"
+          script: |
+            adb shell cmd wifi set-wifi-enabled enabled
+            ./gradlew :app:connectedFossDebugAndroidTest --console=plain "$SHARD_ARGS"
       # T5: keep what is needed to understand a failure, and name the failed tests in the log and
       # in the summary of the run.
       - name: List the failed tests

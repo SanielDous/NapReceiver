@@ -69,6 +69,7 @@ class CameraLocator(context: Context, private val homeNetwork: HomeNetwork) : Ca
     private fun answersRtsp(home: HomeNetwork.Found, host: String, port: Int): Boolean = runCatching {
         home.socket().use { socket ->
             socket.connect(InetSocketAddress(home.addressOf(host), port), CONNECT_MS)
+            home.check(socket)
             socket.soTimeout = ANSWER_MS
             socket.getOutputStream().apply {
                 write(PortProbe.optionsRequest(host, port).toByteArray(Charsets.US_ASCII))

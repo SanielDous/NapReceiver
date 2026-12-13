@@ -29,8 +29,10 @@ import javax.net.SocketFactory
  * N4a: every socket goes the way of the [CameraNetwork] that [network] gives for the camera's
  * host at the time of the attempt, and names are looked up that way too. If it gives none, the
  * attempt fails at once with a [NoHomeNetworkException], before anything is sent; it may also
- * throw a [VpnBlocksHomeNetworkException] itself. Only an address of the phone itself (loopback)
- * is not bound: it never leaves the phone.
+ * throw a [VpnBlocksHomeNetworkException] itself. Each socket is checked by the way right after it
+ * connected and before it is handed on ([CameraNetwork.checkConnected]); a way that went elsewhere
+ * ends the attempt with a [NoHomeNetworkException]. Only an address of the phone itself (loopback)
+ * is neither bound nor checked: it never leaves the phone.
  *
  * F19: the sockets count what the camera sends into the [SessionTraffic] that was set when they
  * were opened. With RTP over TCP (decision 5) picture, sound, RTCP and the RTSP answers all come
@@ -98,8 +100,13 @@ public class TimedSocketFactory internal constructor(
                 if (!address.isLoopbackAddress) route.bind(socket)
                 if (local != null) socket.bind(local)
                 socket.connect(InetSocketAddress(address, port), timeoutMs)
+                // N4a: before the socket goes back, so before a byte is sent: did it go the way?
+                if (!address.isLoopbackAddress) route.checkConnected(socket)
                 connected = true
                 return socket
+            } catch (e: NoHomeNetworkException) {
+                // The way is gone: no other address is tried.
+                throw e
             } catch (e: IOException) {
                 failures += if (e is SocketTimeoutException) {
                     ConnectTimeoutException("no answer from $address within $timeoutMs ms", e)
