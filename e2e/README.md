@@ -10,7 +10,12 @@ The tests in `app/src/androidTest` run the real app in an Android emulator again
 - Another camera address can be passed with
   `-Pandroid.testInstrumentationRunnerArguments.cameraUrl=rtsp://...`.
 
-The pipeline runs both steps in the job `e2e`.
+The pipeline runs both steps in three shards in parallel, each with its own emulator and test
+camera. `shard-args.sh` names the classes of shards 1 and 2; shard 3 runs all others, so a new
+test class lands there. Each shard keeps its results as the artifact `e2e-results-1` to
+`e2e-results-3` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
+run lists the failed tests, written by `junit-summary.py`. The check `End-to-end tests` passes
+only when all three shards passed.
 
 The script uses Docker's host network, which works on Linux. On Docker Desktop (Windows, macOS)
 host networking has to be enabled in its settings first.
