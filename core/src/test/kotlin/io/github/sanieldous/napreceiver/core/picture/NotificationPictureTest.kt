@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -26,6 +27,8 @@ class NotificationPictureTest {
         assertEquals(20.seconds, PictureSchedule.DECODER_STALL_LIMIT)
         assertTrue(PictureSchedule.CAPTURE_TIMEOUT < PictureSchedule.DECODER_STALL_LIMIT)
         assertEquals(1.seconds, PictureSchedule.WAIT_CHECK)
+        assertEquals(1500.milliseconds, PictureSchedule.DATA_FLOW)
+        assertTrue(PictureSchedule.WAIT_CHECK + PictureSchedule.DATA_FLOW < 3.seconds)
     }
 
     @Test
@@ -213,13 +216,17 @@ class NotificationPictureTest {
 
     @Test
     fun `a wait that goes on while the data comes in ends the picture, one for the network does not`() {
-        assertTrue(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, bytesBefore = 1_000, bytesAfter = 9_000))
-        // Ended by itself within the second: the network's.
-        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = false, connected = true, bytesBefore = 1_000, bytesAfter = 9_000))
+        assertTrue(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, 1_000, 5_000, 9_000))
+        // Ended by itself: the network's.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = false, connected = true, 1_000, 5_000, 9_000))
         // No data came: the network's.
-        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, bytesBefore = 1_000, bytesAfter = 1_000))
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, 1_000, 1_000, 1_000))
+        // The data came back only after the first window (CI, PR 115): the player gets its time.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, 1_000, 1_000, 9_000))
+        // Data in the first window, then none: the network's again.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, 1_000, 5_000, 5_000))
         // The connection is gone: the watchdog's.
-        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = false, bytesBefore = 1_000, bytesAfter = 9_000))
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = false, 1_000, 5_000, 9_000))
     }
 
     @Test

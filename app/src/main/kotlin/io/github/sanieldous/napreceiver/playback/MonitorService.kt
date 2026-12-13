@@ -1209,9 +1209,9 @@ class MonitorService : MediaSessionService() {
     /**
      * F11a, the second line of defence. The player went back to buffering while the picture is
      * on. In the background the video renderer cannot make it wait, by design; if it did all the
-     * same, the picture goes at once, at this first wait. A wait that still goes on a second later
-     * while the camera's data comes in and the connection stands is no wait for the network
-     * either: the picture goes then too, whatever the cause, since nothing else of the sound
+     * same, the picture goes at once, at this first wait. A wait that still goes on 1.5 s after
+     * the camera's data came back within its first second, with the connection standing, is no
+     * wait for the network either: the picture goes then too, whatever the cause, since nothing else of the sound
      * changed with it. Any other wait is the network's, and a lost connection the watchdog's.
      */
     private fun checkPictureWait() {
@@ -1225,16 +1225,21 @@ class MonitorService : MediaSessionService() {
         }
         if (!tapOn) return
         val id = sessionId
-        val before = traffic?.bytesReceived ?: return
+        val atStart = traffic?.bytesReceived ?: return
         handler.postDelayed({
-            val after = traffic?.bytesReceived ?: return@postDelayed
-            val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
-            val stillWaiting = player.playbackState == Player.STATE_BUFFERING
-            if (monitoring && pictureOn && id == sessionId &&
-                PictureSchedule.waitWithDataArriving(stillWaiting, connected, before, after)
-            ) {
-                pictureFailed("the player waited for over ${PictureSchedule.WAIT_CHECK.inWholeSeconds} s while the data came in")
-            }
+            if (player.playbackState != Player.STATE_BUFFERING || id != sessionId) return@postDelayed
+            val atCheck = traffic?.bytesReceived ?: return@postDelayed
+            handler.postDelayed({
+                val atEnd = traffic?.bytesReceived ?: return@postDelayed
+                val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
+                val stillWaiting = player.playbackState == Player.STATE_BUFFERING
+                if (monitoring && pictureOn && id == sessionId &&
+                    PictureSchedule.waitWithDataArriving(stillWaiting, connected, atStart, atCheck, atEnd)
+                ) {
+                    val flowMs = PictureSchedule.DATA_FLOW.inWholeMilliseconds
+                    pictureFailed("the player still waited $flowMs ms after the data had come in again")
+                }
+            }, PictureSchedule.DATA_FLOW.inWholeMilliseconds)
         }, PictureSchedule.WAIT_CHECK.inWholeMilliseconds)
     }
 

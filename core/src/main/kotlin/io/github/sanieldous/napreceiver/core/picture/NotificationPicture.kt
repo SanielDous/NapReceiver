@@ -1,6 +1,7 @@
 package io.github.sanieldous.napreceiver.core.picture
 
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -152,17 +153,35 @@ public class PictureSchedule(
         public fun waitIsTheVideos(tapOn: Boolean, videoReady: Boolean): Boolean = tapOn && !videoReady
 
         /**
-         * The same, [WAIT_CHECK] after a wait began, for any cause the design did not foresee:
-         * the player still waits ([stillWaiting]) although the camera's data came in during that
-         * time ([bytesBefore] to [bytesAfter]) and the connection stands. A wait for the network
-         * ends by itself once the data comes in, or has no data; a lost connection is the
-         * watchdog's business. Any such wait while the picture is on ends it, the first one.
+         * The same, for any cause the design did not foresee: the camera's data came in during the
+         * first [WAIT_CHECK] of a wait ([bytesAtStart] to [bytesAtCheck]) and went on coming for
+         * [DATA_FLOW] more ([bytesAtEnd]), the connection stands, and the player still waits
+         * ([stillWaiting]). A wait for the network ends by itself once the data comes in, or has
+         * no data; a lost connection is the watchdog's business. Any such wait while the picture
+         * is on ends it, the first one.
+         *
+         * Data that only came back just before a look is no proof: the player needs half a
+         * second of media before it plays again (its rebuffer threshold). So the data must have
+         * come in already in the first window, and the player had all of [DATA_FLOW] to resume.
          */
-        public fun waitWithDataArriving(stillWaiting: Boolean, connected: Boolean, bytesBefore: Long, bytesAfter: Long): Boolean =
-            stillWaiting && connected && bytesAfter > bytesBefore
+        public fun waitWithDataArriving(
+            stillWaiting: Boolean,
+            connected: Boolean,
+            bytesAtStart: Long,
+            bytesAtCheck: Long,
+            bytesAtEnd: Long,
+        ): Boolean = stillWaiting && connected && bytesAtCheck > bytesAtStart && bytesAtEnd > bytesAtCheck
 
-        /** How long after the start of a wait [waitWithDataArriving] looks again. */
+        /** The first window of [waitWithDataArriving], from the start of the wait. */
         public val WAIT_CHECK: Duration = 1.seconds
+
+        /**
+         * The second window of [waitWithDataArriving]: three times the half second of media the
+         * player needs to play again, so that data back at the very end of the first window has
+         * time to end a wait for the network. Together with [WAIT_CHECK] shorter than the
+         * shortest detection time of 3 s.
+         */
+        public val DATA_FLOW: Duration = 1500.milliseconds
 
         /**
          * A video decoder in the background that gives no frame for [DECODER_STALL_LIMIT] while
