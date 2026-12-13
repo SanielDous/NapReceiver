@@ -325,7 +325,7 @@ class RestartNoticeTest {
         open()
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_name")
+        compose.enterCameraByHand()
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement(EDITED_NAME)
 
         tap()
@@ -389,7 +389,7 @@ class RestartNoticeTest {
 
         // And the camera screen opens as usual afterwards.
         compose.onNodeWithTag("home_camera").performClick()
-        waitForTag("camera_name")
+        waitForTag("camera_screen")
         settle(1_500)
         assertTrue("still on the camera screen", compose.onAllNodesWithTag("home_title").fetchSemanticsNodes().isEmpty())
     }
@@ -420,7 +420,7 @@ class RestartNoticeTest {
         waitForTag("home_title")
 
         compose.onNodeWithTag("home_camera").performClick()
-        waitForTag("camera_name")
+        waitForTag("camera_screen")
         settle(2_000)
         assertTrue("still on the camera screen", compose.onAllNodesWithTag("home_title").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())

@@ -1,0 +1,57 @@
+package io.github.sanieldous.napreceiver
+
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+
+/**
+ * Issue #114, camera variant A: the way through the assistant for a new camera. From its first
+ * page ("find", where the search runs at once) by hand to the page "sign in", with the whole RTSP
+ * address in one field ([whole]) or in its parts. The fields `camera_name`, `camera_user` and
+ * `camera_password` stand there, and `camera_main_url` with [whole].
+ */
+internal fun ComposeTestRule.enterCameraByHand(whole: Boolean = true) {
+    waitUntil(CAMERA_WAIT_MS) { hasCameraTag("camera_by_hand") }
+    onNodeWithTag("camera_by_hand").performScrollTo().performClick()
+    waitUntil(CAMERA_WAIT_MS) { hasCameraTag("camera_name") }
+    if (whole && !hasCameraTag("camera_main_url")) {
+        onNodeWithTag("camera_paste_url").performScrollTo().performClick()
+        waitUntil(CAMERA_WAIT_MS) { hasCameraTag("camera_main_url") }
+    }
+}
+
+/** Fills the page "sign in" by hand with [url] and the sign-in, and goes on to the check. */
+internal fun ComposeTestRule.enterCamera(name: String, url: String, user: String, password: String) {
+    enterCameraByHand()
+    onNodeWithTag("camera_name").performScrollTo().performTextReplacement(name)
+    onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(url)
+    onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
+    onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
+    onNodeWithTag("camera_signin_next").performScrollTo().performClick()
+}
+
+/**
+ * Waits for the check to come to an end and saves: after a check that passed with "Save", else
+ * without the check, if [unchecked] allows it.
+ */
+internal fun ComposeTestRule.saveCheckedCamera(unchecked: Boolean = false) {
+    waitUntil(CHECK_WAIT_MS) {
+        hasCameraTag("camera_save") || (unchecked && hasCameraTag("camera_check_failed"))
+    }
+    if (hasCameraTag("camera_save")) {
+        onNodeWithTag("camera_save").performScrollTo().performClick()
+    } else {
+        onNodeWithTag("camera_save_unchecked").performScrollTo().performClick()
+    }
+}
+
+internal fun ComposeTestRule.hasCameraTag(tag: String): Boolean =
+    onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
+internal const val CAMERA_WAIT_MS = 10_000L
+
+/** A check plays the stream and waits for its sound: longer than a test of the connection. */
+internal const val CHECK_WAIT_MS = 40_000L

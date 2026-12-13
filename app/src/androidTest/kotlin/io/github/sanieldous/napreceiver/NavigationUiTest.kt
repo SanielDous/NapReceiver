@@ -89,10 +89,10 @@ class NavigationUiTest {
 
         // Camera, and back with Android's back.
         compose.onNodeWithTag("home_camera").performClick()
-        waitForTag("camera_name")
+        waitForTag("camera_screen")
         systemBack()
         waitForTag("home_state")
-        waitUntilGone("camera_name")
+        waitUntilGone("camera_screen")
 
         // Settings, and back with the arrow at the top and with Android's back.
         compose.onNodeWithTag("home_settings").performClick()

@@ -174,12 +174,9 @@ class SetupUiTest {
         assertSkipOnly()
         compose.onNodeWithTag("setup_open_camera").performClick()
 
-        waitForTag("camera_name")
-        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(RtspUrl.redacted(cameraUrl))
-        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
-        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        // Issue #114: the assistant of the camera screen, by hand, and its check before saving.
+        compose.enterCamera("Test camera", RtspUrl.redacted(cameraUrl), user, password)
+        compose.saveCheckedCamera()
 
         // Back in the setup, one step further.
         waitForTag("setup_test")
@@ -252,7 +249,7 @@ class SetupUiTest {
         assertTrue(SetupMarker(context).finished)
         assertTrue("no camera, no start", compose.onAllNodesWithTag("home_start").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_name")
+        waitForTag("camera_find")
         assertEquals(WatchdogState.OFF, MonitorMode.state)
     }
 

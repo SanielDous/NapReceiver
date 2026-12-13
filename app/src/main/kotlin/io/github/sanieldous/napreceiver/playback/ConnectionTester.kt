@@ -11,7 +11,11 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
@@ -132,6 +136,84 @@ class ConnectionTester(private val context: Context) {
         }
     }
 
+    /**
+     * Issue #114, the check of the camera screen: tests [url] like [test] and, if the stream plays,
+     * waits a few seconds for decoded sound and keeps playing it muted, for the live picture and the
+     * level of the page. The caller releases the [LiveCheck.preview] on every way out; a check that
+     * is cancelled before it returns releases its player itself. F15: refused beside monitoring.
+     */
+    suspend fun checkLive(url: String): LiveCheck {
+        check(Looper.myLooper() == Looper.getMainLooper()) { "the check runs on the main thread" }
+        if (MonitorMode.state != WatchdogState.OFF) {
+            return LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.MONITORING_RUNNING), soundArrived = false, preview = null)
+        }
+        if (localNetworkPermissionMissing()) {
+            return LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.PERMISSION_MISSING), soundArrived = false, preview = null)
+        }
+        val noWifi = homeNetwork.find() == null
+        DiagnosticLog.protectCredentialsIn(url)
+        DiagnosticLog.captureMedia3()
+        val level = LevelMeter()
+        // The level meter taps the decoded sound, as in monitoring (F30); sound that passes the
+        // decoder by is refused, so that what the page shows is what the watchdog will count.
+        val renderers = object : DefaultRenderersFactory(context.applicationContext) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                DecodedOnlyAudioSink(DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(TeeAudioProcessor(level))).build())
+        }
+        val player = ExoPlayer.Builder(context.applicationContext, renderers)
+            .setMediaSourceFactory(RtspMediaSource.Factory().setForceUseRtpTcp(true).setDebugLoggingEnabled(true))
+            .build()
+        val preview = LivePreview(player, level)
+        var kept = false
+        try {
+            player.volume = 0f
+            level.beginSession(1)
+            val result = awaitReady(player, url).seenWithoutWifi(noWifi)
+            var sound = false
+            if (result is ConnectionTestResult.Reachable && result.hasAudio) {
+                sound = withTimeoutOrNull(SOUND_WAIT_MS) {
+                    while (level.sessionBuffers == 0 && player.playerError == null) delay(POLL_MS)
+                    level.sessionBuffers > 0
+                } ?: false
+            }
+            DiagnosticLog.add(LOG_TAG, "live check: ${describe(result)}, decoded sound ${if (sound) "arrived" else "missing"}")
+            kept = result is ConnectionTestResult.Reachable
+            return LiveCheck(result, sound, preview.takeIf { kept })
+        } finally {
+            if (!kept) preview.release()
+        }
+    }
+
+    /**
+     * Waits until [player] plays [url] or fails, at most [TIMEOUT_MS]. The tracks are known after the
+     * first answer of the camera; the test only passes once the stream is ready to play.
+     */
+    private suspend fun awaitReady(player: ExoPlayer, url: String): ConnectionTestResult =
+        withTimeoutOrNull(TIMEOUT_MS) {
+            suspendCancellableCoroutine { continuation ->
+                player.addListener(
+                    object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_READY && continuation.isActive) {
+                                continuation.resume(ConnectionTestResult.Reachable(read(player.currentTracks)))
+                            }
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            if (continuation.isActive) continuation.resume(failure(error))
+                        }
+                    },
+                )
+                player.setMediaItem(MediaItem.fromUri(url))
+                player.playWhenReady = true
+                player.prepare()
+            }
+        } ?: if (player.currentTracks.groups.isEmpty()) {
+            ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER)
+        } else {
+            ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
+        }
+
     private fun read(tracks: Tracks): List<StreamTrack> = tracks.groups.map { group ->
         val format = group.getTrackFormat(0)
         val mimeType = format.sampleMimeType.orEmpty()
@@ -199,6 +281,9 @@ class ConnectionTester(private val context: Context) {
         const val TIMEOUT_MS = 15_000L
         const val MIN_PLAYED_MS = 3_000L
         const val POLL_MS = 100L
+
+        /** How long a stream with a sound track may take to give the first decoded sound. */
+        const val SOUND_WAIT_MS = 5_000L
         const val MAX_DETAIL = 200
         const val SDK_LOCAL_NETWORK = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"

@@ -1,0 +1,916 @@
+package io.github.sanieldous.napreceiver.ui
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.camera.CameraProblem
+import io.github.sanieldous.napreceiver.core.camera.CheckVerdict
+import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
+import io.github.sanieldous.napreceiver.core.camera.TrackKind
+import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
+import io.github.sanieldous.napreceiver.core.discovery.ManualAddress
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.discovery.SearchProblem
+import io.github.sanieldous.napreceiver.discovery.StreamsResult
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Issue #114, a, c, d: the search runs at once and shows what it finds as it finds it. "Enter by
+ * hand" is always at the bottom, during the search, with results and without (decision of
+ * 13.12.2026).
+ */
+@Composable
+internal fun FindPage(
+    state: AssistantState,
+    animate: Boolean,
+    onPick: (FoundCamera) -> Unit,
+    onByHand: () -> Unit,
+    onSearchAgain: () -> Unit,
+    onAllowLocalNetwork: () -> Unit,
+) {
+    val search = state.search
+    // Devices without a stream port cannot be picked; they stand greyed at the end (c).
+    val cameras = search.cameras.sortedBy { !it.usable() }
+    val usable = cameras.filter { it.usable() }
+    // One camera found is picked already; with more the user picks.
+    LaunchedEffect(usable.map { it.host }) {
+        if (state.selectedHost == null || usable.none { it.host == state.selectedHost }) {
+            state.selectedHost = usable.singleOrNull()?.host
+        }
+    }
+    val running = !search.finished
+    PageColumn(
+        scroll = rememberScrollState(),
+        focus = null,
+        tag = "camera_find",
+        bottom = {
+            val selected = usable.firstOrNull { it.host == state.selectedHost }
+            if (usable.isNotEmpty()) {
+                Button(
+                    onClick = { selected?.let(onPick) },
+                    enabled = selected != null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .semantics { filledButton = true }
+                        .testTag("camera_find_next"),
+                ) {
+                    Text(stringResource(R.string.action_continue))
+                }
+            }
+            if (search.finished) {
+                // d: with nothing found, searching again is the way most likely to help.
+                val filled = cameras.isEmpty() && search.problem == null
+                val again: @Composable () -> Unit = { Text(stringResource(R.string.action_search_again)) }
+                val againModifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .semantics { filledButton = filled }
+                    .testTag("camera_find_again")
+                if (filled) {
+                    Button(onClick = onSearchAgain, modifier = againModifier) { again() }
+                } else {
+                    OutlinedButton(onClick = onSearchAgain, modifier = againModifier) { again() }
+                }
+            }
+            // Always offered (owner, 13.12.2026).
+            OutlinedButton(
+                onClick = onByHand,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .semantics { filledButton = false }
+                    .testTag("camera_by_hand"),
+            ) {
+                Text(stringResource(R.string.action_by_hand))
+            }
+        },
+    ) {
+        if (cameras.isEmpty() || running) {
+            Radar(running = running && animate)
+        }
+        when (search.problem) {
+            SearchProblem.NO_WIFI -> {
+                PageTitle(R.string.camera_find_no_wifi_title)
+                Text(stringResource(R.string.camera_search_no_wifi), modifier = Modifier.testTag("camera_find_no_wifi"))
+            }
+
+            // N5a, Android 17: the search needs the permission for the local network. The page says
+            // so and offers it; entering by hand stays possible below.
+            SearchProblem.PERMISSION_MISSING -> {
+                PageTitle(R.string.camera_find_permission_title)
+                Text(stringResource(R.string.cause_local_network_permission), modifier = Modifier.testTag("camera_find_permission"))
+                OutlinedButton(onClick = onAllowLocalNetwork, modifier = Modifier.testTag("camera_find_allow")) {
+                    Text(stringResource(R.string.action_allow))
+                }
+            }
+
+            null -> when {
+                running && cameras.isEmpty() -> {
+                    PageTitle(R.string.camera_find_searching)
+                    Text(stringResource(R.string.camera_find_where))
+                }
+
+                cameras.isEmpty() -> {
+                    PageTitle(R.string.camera_find_none_title, tag = "camera_find_none")
+                    listOf(R.string.camera_find_none_wifi, R.string.camera_find_none_power, R.string.camera_find_none_rtsp)
+                        .forEachIndexed { index, text -> NumberedLine(index + 1, stringResource(text)) }
+                }
+
+                else -> {
+                    Text(
+                        if (running) {
+                            stringResource(R.string.camera_find_so_far)
+                        } else {
+                            pluralStringResource(R.plurals.camera_find_found, cameras.size, cameras.size)
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier
+                            .semantics {
+                                heading()
+                                if (!running) liveRegion = LiveRegionMode.Polite
+                            }
+                            .testTag("camera_find_title"),
+                    )
+                    if (usable.size > 1) Text(stringResource(R.string.camera_find_which))
+                    Column(modifier = Modifier.selectableGroup()) {
+                        cameras.forEach { camera ->
+                            FoundRow(camera, selected = camera.host == state.selectedHost) { state.selectedHost = camera.host }
+                        }
+                    }
+                    if (running) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Text(stringResource(R.string.camera_find_still), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (usable.size > 1) {
+                        Text(stringResource(R.string.camera_find_unsure), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Only a device with a port for streams, or with ONVIF to ask for one, can be a camera to watch. */
+private fun FoundCamera.usable(): Boolean = rtspPorts.isNotEmpty() || onvif
+
+@Composable
+private fun FoundRow(camera: FoundCamera, selected: Boolean, onSelect: () -> Unit) {
+    val usable = camera.usable()
+    val faint = if (usable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .selectable(selected = selected, enabled = usable, role = Role.RadioButton, onClick = onSelect)
+            .padding(vertical = 4.dp)
+            .testTag("camera_search_result_${camera.host}"),
+    ) {
+        RadioButton(selected = selected, onClick = null, enabled = usable)
+        Column(modifier = Modifier.padding(start = 12.dp)) {
+            Text(
+                listOf(camera.name, camera.model).filter { it.isNotEmpty() }.distinct().joinToString(", ")
+                    .ifEmpty { stringResource(R.string.camera_search_unnamed) },
+                style = MaterialTheme.typography.titleSmall,
+                color = faint,
+            )
+            Text(camera.host, style = MaterialTheme.typography.bodyMedium, color = faint)
+            if (!usable) {
+                Text(stringResource(R.string.camera_search_no_port), style = MaterialTheme.typography.bodySmall, color = faint)
+            }
+        }
+    }
+}
+
+/**
+ * Issue #114, a: arcs that grow from the phone while the search runs. Drawn by Compose; it stands
+ * still when animations are off on the phone, and after the search. Nothing for TalkBack to read.
+ */
+@Composable
+private fun Radar(running: Boolean, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.primary
+    val phase = if (running) {
+        val transition = rememberInfiniteTransition(label = "radar")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(RADAR_MS, easing = LinearEasing), RepeatMode.Restart),
+            label = "radar phase",
+        ).value
+    } else {
+        STILL_PHASE
+    }
+    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Canvas(
+            modifier = Modifier
+                .size(120.dp)
+                .clearAndSetSemantics { }
+                .testTag("camera_find_radar"),
+        ) {
+            val center = Offset(size.width / 2, size.height * 0.85f)
+            drawCircle(color, radius = 6.dp.toPx(), center = center)
+            for (ring in 0 until RINGS) {
+                val part = ((phase + ring.toFloat() / RINGS) % 1f)
+                val radius = size.height * 0.8f * (0.2f + 0.8f * part)
+                drawArc(
+                    color = color.copy(alpha = 1f - part),
+                    startAngle = 225f,
+                    sweepAngle = 90f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - radius, center.y - radius),
+                    size = Size(radius * 2, radius * 2),
+                    style = Stroke(width = 3.dp.toPx()),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Issue #114, b1, e, f1: the sign-in of the camera picked, or the camera entered by hand. The hint
+ * about the camera's own account stays in view, also when the camera refused the password.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SignInPage(
+    form: CameraForm,
+    state: AssistantState,
+    onNext: () -> Unit,
+    onOther: () -> Unit,
+) {
+    val scroll = rememberScrollState()
+    val focus = rememberFieldFocus(scroll)
+    val scope = rememberCoroutineScope()
+    val byHand = state.byHand
+    val urlProblem = CameraProblem.MAIN_URL_INVALID in form.problems
+
+    fun next() {
+        state.composeUrl(form)
+        val problems = form.edited().normalized().problems()
+        form.problems = problems
+        state.fieldsChecked = problems.isNotEmpty()
+        val first = CameraProblem.entries.firstOrNull { it in problems }
+        if (first != null) {
+            scope.launch { focus.show(first) }
+            return
+        }
+        onNext()
+    }
+
+    fun signInChanged() {
+        state.refused = null
+        state.signInMissing = false
+    }
+
+    PageColumn(
+        scroll = scroll,
+        focus = focus,
+        tag = "camera_sign_in",
+        bottom = {
+            if (state.fieldsChecked && form.problems.isNotEmpty()) CheckFieldsLine()
+            Button(
+                onClick = ::next,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("camera_signin_next"),
+            ) {
+                Text(stringResource(if (state.refused != null) R.string.action_try_again else R.string.action_continue))
+            }
+            TextButton(
+                onClick = onOther,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("camera_signin_other"),
+            ) {
+                Text(stringResource(if (byHand) R.string.action_search_instead else R.string.action_other_camera))
+            }
+        },
+    ) {
+        if (byHand) {
+            PageTitle(R.string.camera_by_hand_title)
+        } else {
+            val picked = state.picked
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) { }
+                    .testTag("camera_signin_found"),
+            ) {
+                Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_videocam), contentDescription = null)
+                    Column(modifier = Modifier.padding(start = 12.dp)) {
+                        Text(
+                            picked?.let { listOf(it.name, it.model).filter { part -> part.isNotEmpty() }.distinct().joinToString(", ") }
+                                ?.ifEmpty { null } ?: stringResource(R.string.camera_search_unnamed),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            stringResource(R.string.camera_found_here, PickedAddress.hostOf(form.mainUrl).orEmpty()),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
+
+        Field(
+            value = form.name,
+            onChange = { form.name = it },
+            label = R.string.field_camera_name,
+            tag = "camera_name",
+            hint = R.string.camera_name_hint,
+            error = R.string.camera_problem_name.takeIf { CameraProblem.NAME_MISSING in form.problems },
+            modifier = with(focus) { Modifier.target(CameraProblem.NAME_MISSING) },
+        )
+
+        if (byHand && !state.wholeUrl) {
+            // e: the manufacturers whose paths the app knows (RtspProbe.TEMPLATES), and "Other".
+            Text(stringResource(R.string.camera_makers), style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (ManualAddress.makers + listOf<String?>(null)).forEach { maker ->
+                    val selected = state.maker == maker
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            val before = state.maker?.let(ManualAddress::suggestedPath).orEmpty()
+                            state.maker = maker
+                            // A path the user typed stays; only the suggestion follows the manufacturer.
+                            if (state.path.isBlank() || state.path == before) {
+                                state.path = maker?.let(ManualAddress::suggestedPath).orEmpty()
+                            }
+                            state.composeUrl(form)
+                        },
+                        label = { Text(maker ?: stringResource(R.string.camera_maker_other)) },
+                        modifier = Modifier.testTag("camera_maker_${maker ?: "Other"}"),
+                    )
+                }
+            }
+            Field(
+                value = state.host,
+                onChange = { typed ->
+                    // A whole address pasted into the first field is split into its fields.
+                    val parts = ManualAddress.split(typed).takeIf { RtspUrl.isRtsp(typed.trim()) }
+                    if (parts != null) {
+                        moveCredentials(form, state, typed)
+                        state.host = parts.host
+                        state.port = parts.port
+                        state.path = parts.path
+                    } else {
+                        state.host = typed
+                    }
+                    state.composeUrl(form)
+                    signInChanged()
+                },
+                label = R.string.field_camera_host,
+                tag = "camera_host",
+                placeholder = "192.0.2.10",
+                keyboard = KeyboardType.Uri,
+                hint = R.string.camera_host_hint,
+                error = R.string.camera_problem_host.takeIf { urlProblem },
+                modifier = with(focus) { Modifier.target(CameraProblem.MAIN_URL_INVALID) },
+            )
+            Field(
+                value = state.port,
+                onChange = {
+                    state.port = it.filter(Char::isDigit).take(PORT_DIGITS)
+                    state.composeUrl(form)
+                },
+                label = R.string.field_camera_port,
+                tag = "camera_port",
+                keyboard = KeyboardType.Number,
+            )
+            Field(
+                value = state.path,
+                onChange = {
+                    state.path = it
+                    state.composeUrl(form)
+                },
+                label = R.string.field_camera_path,
+                tag = "camera_path",
+                keyboard = KeyboardType.Uri,
+                hint = null,
+            )
+            Text(
+                state.maker?.let { stringResource(R.string.camera_path_hint_maker, it) } ?: stringResource(R.string.camera_path_hint_other),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(
+                onClick = {
+                    state.wholeUrl = true
+                    form.problems = form.problems - CameraProblem.MAIN_URL_INVALID
+                },
+                modifier = Modifier.testTag("camera_paste_url"),
+            ) {
+                Text(stringResource(R.string.action_paste_url))
+            }
+        } else if (byHand) {
+            Field(
+                value = form.mainUrl,
+                onChange = { typed ->
+                    form.mainUrl = typed
+                    // F4: what stands before the @ goes to the fields for the sign-in, not into the address.
+                    if (RtspUrl.credentialsIn(typed.trim()) != null) moveCredentials(form, state, typed)
+                    signInChanged()
+                },
+                label = R.string.field_url,
+                tag = "camera_main_url",
+                placeholder = "rtsp://192.0.2.10:554/stream1",
+                keyboard = KeyboardType.Uri,
+                error = R.string.camera_problem_main_url.takeIf { urlProblem },
+                modifier = with(focus) { Modifier.target(CameraProblem.MAIN_URL_INVALID) },
+            )
+            TextButton(
+                onClick = {
+                    ManualAddress.split(form.mainUrl)?.let { parts ->
+                        state.host = parts.host
+                        state.port = parts.port
+                        state.path = parts.path
+                    }
+                    state.wholeUrl = false
+                    state.composeUrl(form)
+                },
+                modifier = Modifier.testTag("camera_split_url"),
+            ) {
+                Text(stringResource(R.string.action_split_url))
+            }
+        }
+        if (state.credentialsMoved) {
+            Text(
+                stringResource(R.string.camera_url_credentials_moved),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("camera_credentials_moved"),
+            )
+        }
+
+        Field(
+            value = form.user,
+            onChange = {
+                form.user = it
+                signInChanged()
+            },
+            label = R.string.field_camera_user,
+            tag = "camera_user",
+            keyboard = KeyboardType.Email,
+            error = R.string.camera_sign_in_refused.takeIf { state.refused != null },
+        )
+        PasswordField(
+            form = form,
+            onChange = {
+                form.password = it
+                signInChanged()
+            },
+            error = R.string.camera_sign_in_refused.takeIf { state.refused != null },
+            imeAction = ImeAction.Done,
+        )
+        // b1, f1: the hint stays in view, also with the password in error.
+        Text(
+            stringResource(R.string.camera_account_hint),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("camera_account_hint"),
+        )
+        Text(stringResource(R.string.camera_password_hint), style = MaterialTheme.typography.bodySmall)
+        state.refused?.let { refused ->
+            Text(
+                stringResource(R.string.camera_sign_in_refused_stop),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("camera_sign_in_refused"),
+            )
+            TechnicalDetails(refused)
+        }
+        if (state.signInMissing) {
+            Text(
+                stringResource(R.string.camera_streams_sign_in_missing),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("camera_sign_in_missing"),
+            )
+        }
+    }
+}
+
+/** F4: user name and password typed or pasted into an address go to their own fields. */
+private fun moveCredentials(form: CameraForm, state: AssistantState, typed: String) {
+    val credentials = RtspUrl.credentialsIn(typed.trim()) ?: return
+    form.user = credentials.first
+    form.password = credentials.second
+    if (state.wholeUrl) form.mainUrl = RtspUrl.withoutCredentials(typed.trim())
+    state.credentialsMoved = true
+}
+
+/**
+ * Issue #114, b2, b3, f2, f3: the check of picture and sound. The rows tick one after the other; a
+ * camera that passes shows its live picture and the level of its sound, so that a noise near the
+ * camera can be seen. Without sound it cannot be saved; without a picture it can, said clearly.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CheckPage(
+    form: CameraForm,
+    state: AssistantState,
+    preview: PreviewHolder,
+    monitoring: Boolean,
+    busy: Boolean,
+    saveFailed: Boolean,
+    onAgain: () -> Unit,
+    onSave: (checked: Boolean) -> Unit,
+    onByHand: () -> Unit,
+    onSignIn: () -> Unit,
+    onPickStreams: () -> Unit,
+    onAllowLocalNetwork: () -> Unit,
+) {
+    val outcome = state.outcome
+    val canSave = !monitoring && !busy
+    PageColumn(
+        scroll = rememberScrollState(),
+        focus = null,
+        tag = "camera_check",
+        bottom = {
+            if (monitoring) Text(stringResource(R.string.camera_locked_while_monitoring), color = MaterialTheme.colorScheme.error)
+            if (saveFailed) Text(stringResource(R.string.camera_save_failed), color = MaterialTheme.colorScheme.error)
+            val wide = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+            when (outcome) {
+                null -> {
+                    OutlinedButton(onClick = onSignIn, modifier = wide.testTag("camera_check_cancel")) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                    if (form.namesStream()) UncheckedSave(canSave, onSave)
+                }
+
+                is CheckOutcome.Checked -> when (outcome.verdict) {
+                    CheckVerdict.PICTURE_AND_SOUND, CheckVerdict.SOUND_ONLY -> {
+                        Button(onClick = { onSave(true) }, enabled = canSave, modifier = wide.testTag("camera_save")) {
+                            Text(
+                                stringResource(
+                                    if (outcome.verdict == CheckVerdict.SOUND_ONLY) R.string.action_save_anyway else R.string.action_save,
+                                ),
+                            )
+                        }
+                        if (state.foundStreams != null) {
+                            TextButton(onClick = onPickStreams, modifier = wide.testTag("camera_check_streams")) {
+                                Text(stringResource(if (outcome.verdict == CheckVerdict.SOUND_ONLY) R.string.action_other_stream else R.string.action_change_streams))
+                            }
+                        }
+                        if (preview.ended) {
+                            TextButton(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
+                                Text(stringResource(R.string.action_check_again))
+                            }
+                        }
+                    }
+
+                    // f2: no saving without sound.
+                    CheckVerdict.NO_SOUND, CheckVerdict.NOT_REACHED -> {
+                        Button(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
+                            Text(stringResource(R.string.action_check_again))
+                        }
+                        if (state.foundStreams != null) {
+                            OutlinedButton(onClick = onPickStreams, modifier = wide.testTag("camera_check_streams")) {
+                                Text(stringResource(R.string.action_other_stream))
+                            }
+                        } else {
+                            OutlinedButton(onClick = onSignIn, modifier = wide.testTag("camera_check_sign_in")) {
+                                Text(stringResource(R.string.camera_section_sign_in))
+                            }
+                        }
+                    }
+                }
+
+                is CheckOutcome.NotReached -> {
+                    Button(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
+                        Text(stringResource(R.string.action_check_again))
+                    }
+                    if (!state.byHand) {
+                        OutlinedButton(onClick = onByHand, modifier = wide.testTag("camera_check_by_hand")) {
+                            Text(stringResource(R.string.action_by_hand))
+                        }
+                    } else {
+                        OutlinedButton(onClick = onSignIn, modifier = wide.testTag("camera_check_sign_in")) {
+                            Text(stringResource(R.string.camera_section_sign_in))
+                        }
+                    }
+                    // Whoever cannot wait (the camera is off) saves without the check, as before.
+                    if (outcome.failure.reason != ConnectionFailure.MONITORING_RUNNING && form.namesStream()) UncheckedSave(canSave, onSave)
+                }
+
+                is CheckOutcome.NoStreams -> {
+                    Button(onClick = onByHand, modifier = wide.testTag("camera_check_by_hand")) {
+                        Text(stringResource(R.string.action_by_hand))
+                    }
+                    OutlinedButton(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
+                        Text(stringResource(R.string.action_check_again))
+                    }
+                }
+            }
+        },
+    ) {
+        if (state.rows.isEmpty() && outcome == null) {
+            Text(
+                stringResource(R.string.camera_check_connecting, PickedAddress.hostOf(form.mainUrl).orEmpty()),
+                modifier = Modifier.testTag("camera_check_connecting"),
+            )
+        }
+        if (state.rows.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                state.rows.sortedBy { it.row.ordinal }.forEach { CheckRowLine(it) }
+            }
+        }
+        when (outcome) {
+            null -> Unit
+            is CheckOutcome.Checked -> CheckedResult(outcome, preview)
+            is CheckOutcome.NotReached -> {
+                PageTitle(
+                    if (outcome.failure.reason == ConnectionFailure.NO_ANSWER || outcome.failure.reason == ConnectionFailure.NO_WIFI) {
+                        R.string.camera_check_not_reached_title
+                    } else {
+                        R.string.camera_check_failed_title
+                    },
+                    tag = "camera_check_failed",
+                )
+                TestResult(null, outcome.failure, onAllowLocalNetwork)
+            }
+
+            is CheckOutcome.NoStreams -> {
+                PageTitle(R.string.camera_check_no_streams_title, tag = "camera_check_no_streams")
+                val text = when (outcome.result) {
+                    StreamsResult.OutsideHomeNetwork -> R.string.camera_streams_outside
+                    StreamsResult.NoWifi -> R.string.camera_search_no_wifi
+                    StreamsResult.PermissionMissing -> R.string.cause_local_network_permission
+                    else -> R.string.camera_streams_none
+                }
+                Text(stringResource(text))
+                if (outcome.result == StreamsResult.PermissionMissing) {
+                    OutlinedButton(onClick = onAllowLocalNetwork, modifier = Modifier.testTag("camera_allow_local_network")) {
+                        Text(stringResource(R.string.action_allow))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UncheckedSave(enabled: Boolean, onSave: (checked: Boolean) -> Unit) {
+    TextButton(
+        onClick = { onSave(false) },
+        enabled = enabled,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("camera_save_unchecked"),
+    ) {
+        Text(stringResource(R.string.action_save_unchecked))
+    }
+    Text(stringResource(R.string.camera_save_unchecked_note), style = MaterialTheme.typography.bodySmall)
+}
+
+/** One row of the check. TalkBack reads its result once, when it is there. */
+@Composable
+private fun CheckRowLine(row: CheckRowState) {
+    val text = when (row.row) {
+        CheckRow.REACHABLE -> rowText(row.status, R.string.camera_row_reachable_running, R.string.camera_row_reachable, R.string.camera_row_reachable_failed)
+        CheckRow.SIGNED_IN -> rowText(row.status, R.string.camera_row_signed_in_running, R.string.camera_row_signed_in, R.string.camera_row_signed_in_failed)
+        CheckRow.STREAMS -> when (row.status) {
+            RowStatus.RUNNING -> stringResource(R.string.camera_row_streams_running)
+            RowStatus.FAILED -> stringResource(R.string.camera_row_streams_failed)
+            RowStatus.DONE -> row.count?.let { pluralStringResource(R.plurals.camera_row_streams, it, it) } ?: stringResource(R.string.camera_row_stream)
+        }
+        CheckRow.PICTURE -> rowText(row.status, R.string.camera_row_picture_running, R.string.camera_row_picture, R.string.camera_row_picture_failed)
+        CheckRow.SOUND -> rowText(row.status, R.string.camera_row_sound_running, R.string.camera_row_sound, R.string.camera_row_sound_failed)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 32.dp)
+            .semantics(mergeDescendants = true) {
+                if (row.status != RowStatus.RUNNING) liveRegion = LiveRegionMode.Polite
+            }
+            .testTag("camera_check_row_${row.row.name.lowercase()}"),
+    ) {
+        when (row.status) {
+            RowStatus.RUNNING -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            RowStatus.DONE -> Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            RowStatus.FAILED -> Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = MaterialTheme.colorScheme.error)
+        }
+        Text(
+            text,
+            color = if (row.status == RowStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(start = 12.dp),
+        )
+    }
+}
+
+@Composable
+private fun rowText(status: RowStatus, running: Int, done: Int, failed: Int): String = stringResource(
+    when (status) {
+        RowStatus.RUNNING -> running
+        RowStatus.DONE -> done
+        RowStatus.FAILED -> failed
+    },
+)
+
+/** b3, f2, f3: what arrives of the stream, with the live picture and the level. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder) {
+    val playing = preview.current
+    when (outcome.verdict) {
+        CheckVerdict.PICTURE_AND_SOUND -> PageTitle(R.string.camera_check_passed_title, tag = "camera_check_passed")
+        CheckVerdict.SOUND_ONLY -> PageTitle(R.string.camera_check_no_picture_title, tag = "camera_check_no_picture")
+        CheckVerdict.NO_SOUND, CheckVerdict.NOT_REACHED -> PageTitle(R.string.camera_check_no_sound_title, tag = "camera_check_no_sound")
+    }
+    if (playing != null && outcome.verdict != CheckVerdict.SOUND_ONLY) {
+        VideoView(playing.player, keepScreenOn = false, modifier = Modifier.testTag("camera_check_video"))
+    } else if (outcome.verdict == CheckVerdict.SOUND_ONLY) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                stringResource(R.string.camera_check_no_picture_box),
+                modifier = Modifier
+                    .padding(24.dp)
+                    .align(Alignment.CenterHorizontally),
+            )
+        }
+    }
+    if (playing != null && outcome.verdict != CheckVerdict.NO_SOUND) {
+        LevelLine(preview)
+        Text(stringResource(R.string.camera_check_noise), modifier = Modifier.testTag("camera_check_noise"))
+    }
+    if (preview.ended) {
+        Text(
+            stringResource(R.string.camera_check_preview_ended),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("camera_check_preview_ended"),
+        )
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        outcome.tracks.forEach { track ->
+            val kind = when (track.kind) {
+                TrackKind.VIDEO -> R.string.track_video
+                TrackKind.AUDIO -> R.string.track_audio
+                TrackKind.OTHER -> R.string.track_other
+            }
+            val format = listOf(track.formatName, track.detail).filter { it.isNotEmpty() }.joinToString(", ")
+            Chip(stringResource(R.string.camera_test_track, stringResource(kind), format))
+        }
+        if (outcome.background) Chip(stringResource(R.string.camera_chip_background))
+        if (outcome.verdict == CheckVerdict.NO_SOUND) Chip(stringResource(R.string.camera_chip_no_sound))
+    }
+    when (outcome.verdict) {
+        // f3: monitoring works, and the page says what is missing.
+        CheckVerdict.SOUND_ONLY -> Text(stringResource(R.string.camera_check_no_picture))
+        // f2 // colour: warning
+        CheckVerdict.NO_SOUND -> Text(
+            stringResource(R.string.camera_check_no_sound),
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        else -> Unit
+    }
+    outcome.backgroundFailure?.let { failure ->
+        // colour: warning
+        Text(
+            stringResource(R.string.camera_check_background_failed_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("camera_check_background_failed"),
+        )
+        Text(stringResource(R.string.camera_check_background_failed))
+        Text(stringResource(failureText(failure.reason)), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun Chip(text: String) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    }
+}
+
+/** The level of the decoded sound, read a few times a second from the player of the check. */
+@Composable
+private fun LevelLine(preview: PreviewHolder) {
+    var level by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(preview.current) {
+        val playing = preview.current ?: return@LaunchedEffect
+        while (true) {
+            level = ((playing.levelDbfs - LEVEL_FLOOR_DBFS) / -LEVEL_FLOOR_DBFS).toFloat().coerceIn(0f, 1f)
+            delay(LEVEL_MS)
+        }
+    }
+    val label = stringResource(R.string.camera_check_level)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        LinearProgressIndicator(
+            progress = { level },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 8.dp)
+                .clearAndSetSemantics { contentDescription = label }
+                .testTag("camera_check_level"),
+        )
+    }
+}
+
+@Composable
+internal fun PageTitle(text: Int, tag: String? = null) {
+    Text(
+        stringResource(text),
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier
+            .semantics { heading() }
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+    )
+}
+
+@Composable
+private fun NumberedLine(number: Int, text: String) {
+    Row {
+        Text("$number.", modifier = Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyLarge)
+        Text(text, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** How long one round of the arcs takes, and how many arcs there are. */
+private const val RADAR_MS = 1_800
+private const val RINGS = 3
+
+/** Where the arcs stand when they stand still: all three in view. */
+private const val STILL_PHASE = 0.15f
+
+/** How often the level is read, and the level the bar starts at (a quiet room). */
+private const val LEVEL_MS = 100L
+private const val LEVEL_FLOOR_DBFS = -60.0
+
+/** A port has at most five digits. */
+private const val PORT_DIGITS = 5

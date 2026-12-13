@@ -58,8 +58,10 @@ import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
+import io.github.sanieldous.napreceiver.data.LastCheck
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SettingsTransfer
 import io.github.sanieldous.napreceiver.data.SetupMarker
@@ -239,7 +241,7 @@ fun AppScreen(
         if (tap == RestartOffer.Tap.START && camera != null) startChecked(camera)
     }
 
-    fun save(camera: Camera, then: () -> Unit) {
+    fun save(camera: Camera, check: LastCheck? = null, then: () -> Unit) {
         if (busy) return
         busy = true
         scope.launch {
@@ -247,6 +249,9 @@ fun AppScreen(
                 runCatching {
                     cameras.save(camera)
                     cameras.selectedId = camera.id
+                    // Issue #114: the check that passed belongs to the address it was made at.
+                    check?.takeIf { it.mainUrl == RtspUrl.withoutCredentials(camera.normalized().settings.mainUrl) }
+                        ?.let { cameras.saveLastCheck(camera.id, it) }
                 }.onFailure {
                     DiagnosticLog.add("CameraStore", "camera not saved: ${it.javaClass.simpleName}")
                 }.isSuccess
@@ -671,6 +676,9 @@ fun AppScreen(
                         if (!leaving) kept.value = stored
                         val showing = kept.value
                         if (showing.loaded) key(showing.camera?.id) {
+                            // Issue #114: when the camera was checked last, and the check that passed now.
+                            val lastCheck = remember { showing.camera?.id?.let { id -> runCatching { cameras.lastCheck(id) }.getOrNull() } }
+                            var passedCheck by remember { mutableStateOf<LastCheck?>(null) }
                             CameraScreen(
                                 camera = showing.camera,
                                 newId = cameras::newId,
@@ -689,7 +697,7 @@ fun AppScreen(
                                     if (named == StreamsResult.NoAnswer) templateProbe.streams(host, port, user, password) else named
                                 },
                                 onSave = { camera ->
-                                    save(camera) {
+                                    save(camera, passedCheck) {
                                         // O8: on to the test of the camera just saved.
                                         if (cameraReturn == Screen.SETUP) setupStepName = SetupStep.CONNECTION_TEST.name
                                         screen = cameraReturn
@@ -710,6 +718,9 @@ fun AppScreen(
                                 onAcknowledge = ::acknowledge,
                                 startWaiting = startWaitsForCamera && !leaving,
                                 leaving = leaving,
+                                onCheck = tester::checkLive,
+                                lastCheck = lastCheck,
+                                onCheckPassed = { passedCheck = it },
                             )
                         }
                     }
@@ -819,6 +830,6 @@ private const val BACK_SCALE = 0.1f
 private const val BACK_SHIFT_DP = 8
 
 /** False while Android's "remove animations" is on: then the back gesture moves nothing. */
-private fun animationsOn(context: Context): Boolean =
+internal fun animationsOn(context: Context): Boolean =
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
 private const val ANDROID_17 = 37

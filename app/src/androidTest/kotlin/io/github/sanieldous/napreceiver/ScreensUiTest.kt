@@ -164,7 +164,7 @@ class ScreensUiTest {
     /** O11: the switch of the camera screen is one element with its name, its role and its state. */
     @Test
     fun theSwitchOfTheCameraScreenHasANameARoleAndAState() {
-        compose.setContent { NewCameraScreen() }
+        compose.setContent { NewCameraScreen(camera = STORED.copy(settings = STORED.settings.copy(mainUrl = "", backgroundUrl = ""))) }
         compose.onNodeWithTag("camera_audio_only")
             .performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
@@ -175,50 +175,69 @@ class ScreensUiTest {
         compose.onNodeWithTag("camera_audio_only").performClick()
         compose.onNodeWithTag("camera_audio_only").assertIsOff()
         compose.onNodeWithTag("camera_check_fields").assertExists()
-        compose.onNodeWithText(context.getString(R.string.camera_problem_main_url)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.camera_problem_main_url)).performScrollTo().assertIsDisplayed()
     }
 
     /**
-     * Issue #93: search, sign-in, the question to the camera, and only then the fields to fill in by
-     * hand, under a heading. TalkBack follows the same order, because it follows the layout.
+     * Issue #114, g: the page of a stored camera, from the top: when it was checked last, name,
+     * sign-in, streams, what holds for it; the rare things below, "Delete camera" at the bottom.
+     * TalkBack follows the same order, because it follows the layout.
      */
     @Test
-    fun theCameraScreenLeadsFromTheSearchToTheFieldsByHand() {
-        compose.setContent { NewCameraScreen() }
+    fun thePageOfAStoredCameraKeepsTheRareThingsAtTheBottom() {
+        compose.setContent { NewCameraScreen(camera = STORED) }
         val order = listOf(
             "camera_back",
-            "camera_search_start",
+            "camera_last_check",
+            "camera_name",
             "camera_user",
             "camera_password",
             "camera_streams_start",
-            "camera_by_hand",
-            "camera_name",
+            "camera_streams_background",
+            "camera_audio_only",
+            "camera_search_start",
             "camera_main_url",
             "camera_background_url",
-            "camera_test",
-            "camera_audio_only",
             "camera_save",
+            "camera_delete",
         )
         val tops = order.map { tag -> compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().top }
         assertEquals("in this order from the top: $order", tops.sorted(), tops)
         assertTrue("one below the other: $tops", tops.zipWithNext().all { (a, b) -> a < b })
-        compose.onNodeWithTag("camera_by_hand")
-            .assertTextEquals(context.getString(R.string.camera_section_by_hand))
-            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        compose.onNodeWithTag("screen_title").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithTag("screen_title").assertTextEquals("Test camera").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        // F4: the stream rows name the path, never the sign-in.
+        compose.onNodeWithTag("camera_streams_start").assert(hasMergedText("/stream1"))
+        compose.onNodeWithTag("camera_last_check").assert(hasMergedText(context.getString(R.string.camera_last_checked_never)))
+        // The assistant is for a new camera only.
+        assertTrue(compose.onAllNodesWithTag("camera_sections").fetchSemanticsNodes().isEmpty())
+    }
 
-        // Without an address there is nobody to ask yet, and the screen says how to get one.
-        compose.onNodeWithTag("camera_streams_start").assertIsNotEnabled()
-        compose.onNodeWithTag("camera_streams_needs_address").assertTextEquals(context.getString(R.string.camera_streams_needs_address))
-        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/")
-        compose.onNodeWithTag("camera_streams_start").assertIsEnabled()
-        assertTrue(compose.onAllNodesWithTag("camera_streams_needs_address").fetchSemanticsNodes().isEmpty())
+    /**
+     * Issue #114, d and the decision of 13.12.2026: a new camera starts with the search, and with
+     * nothing found the page says what to check, offers to search again (filled) and to enter the
+     * camera by hand. The parts of the assistant are one sentence for TalkBack.
+     */
+    @Test
+    fun aNewCameraStartsWithTheSearchAndOffersTheWayByHand() {
+        compose.setContent { NewCameraScreen() }
+        compose.onNodeWithTag("camera_find_none").assertIsDisplayed()
+        assertOnlyFilled("camera_find_again", "camera_by_hand")
+        val order = listOf("camera_back", "camera_sections", "camera_find_none", "camera_find_again", "camera_by_hand")
+        val tops = order.map { tag -> compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().top }
+        assertTrue("one below the other: $order $tops", tops.zipWithNext().all { (a, b) -> a < b })
+        compose.onNodeWithTag("camera_sections").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.ContentDescription,
+                listOf(context.getString(R.string.camera_sections_now, context.getString(R.string.camera_section_find))),
+            ),
+        )
     }
 
     /** Issue #93: the eye shows and hides the password, and says which it does. */
     @Test
     fun theEyeShowsAndHidesThePassword() {
         compose.setContent { NewCameraScreen() }
+        byHand()
         val password = compose.onNodeWithTag("camera_password")
         val eye = compose.onNodeWithTag("camera_password_show")
         password.performScrollTo().performTextReplacement("secret")
@@ -238,7 +257,8 @@ class ScreensUiTest {
 
     /**
      * Issue #93: with changes that are not saved, the arrow at the top and Android's back both ask
-     * before leaving; without changes, and after "discard", they leave.
+     * before leaving; without changes, and after "discard", they leave. Issue #114: on a later page
+     * of the assistant they go one page back first, with what was typed kept.
      */
     @Test
     fun leavingTheCameraScreenAsksOnlyWithChanges() {
@@ -252,19 +272,23 @@ class ScreensUiTest {
         compose.onNodeWithTag("camera_back").performClick()
         compose.runOnIdle { assertEquals(1, left) }
 
+        byHand()
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
-        compose.onNodeWithTag("camera_back").performClick()
-        compose.onNodeWithTag("camera_discard_text").assertTextEquals(context.getString(R.string.camera_discard_text))
-        compose.onNodeWithTag("camera_discard_keep").performClick()
         for (back in listOf({ compose.onNodeWithTag("camera_back").performClick() }, { compose.runOnIdle { dispatcher.onBackPressed() } })) {
+            // One page back, without a question; then the question.
             back()
-            compose.onNodeWithTag("camera_discard").assertExists()
+            compose.onNodeWithTag("camera_find").assertExists()
+            assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
+            back()
+            compose.onNodeWithTag("camera_discard_text").assertTextEquals(context.getString(R.string.camera_discard_text))
             compose.onNodeWithTag("camera_discard_keep").assertTextEquals(context.getString(R.string.action_keep_editing)).performClick()
             assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
             compose.runOnIdle { assertEquals(1, left) }
+            byHand()
+            compose.onNodeWithTag("camera_user").assertTextContains("tester")
         }
-        compose.onNodeWithTag("camera_user").assertTextContains("tester")
 
+        compose.runOnIdle { dispatcher.onBackPressed() }
         compose.runOnIdle { dispatcher.onBackPressed() }
         compose.onNodeWithTag("camera_discard_confirm").assertTextEquals(context.getString(R.string.action_discard)).performClick()
         compose.runOnIdle { assertEquals(2, left) }
@@ -277,13 +301,13 @@ class ScreensUiTest {
     @Test
     fun whileMonitoringRunsTheQuestionSaysThatSavingMustWait() {
         var left = 0
-        compose.setContent { NewCameraScreen(monitoring = true, onBack = { left++ }) }
+        compose.setContent { NewCameraScreen(camera = STORED, monitoring = true, onBack = { left++ }) }
         compose.onNodeWithTag("camera_save").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester2")
         compose.onNodeWithTag("camera_back").performClick()
         compose.onNodeWithTag("camera_discard_text").assertTextEquals(context.getString(R.string.camera_discard_text_monitoring))
         compose.onNodeWithTag("camera_discard_keep").performClick()
-        compose.onNodeWithTag("camera_user").assertTextContains("tester")
+        compose.onNodeWithTag("camera_user").assertTextContains("tester2")
         compose.onNodeWithTag("camera_back").performClick()
         compose.onNodeWithTag("camera_discard_confirm").performClick()
         compose.runOnIdle { assertEquals(1, left) }
@@ -302,6 +326,7 @@ class ScreensUiTest {
             NewCameraScreen(alarmSounding = sounding, onAcknowledge = { acknowledged++ }, onBack = { left++ })
         }
         assertTrue(compose.onAllNodesWithTag("camera_acknowledge").fetchSemanticsNodes().isEmpty())
+        byHand()
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
 
         // The keyboard of the field closes, so that the window is no longer pushed up for it.
@@ -327,17 +352,7 @@ class ScreensUiTest {
      */
     @Test
     fun anAddressTakenBackIsNoChangeOfAStoredCamera() {
-        val stored = Camera(
-            "stored",
-            CameraSettings(
-                name = "Test camera",
-                mainUrl = "rtsp://192.0.2.10:554/stream1",
-                backgroundUrl = "rtsp://192.0.2.10:554/stream2",
-                audioOnlyInBackground = true,
-                deviceId = "urn:uuid:00000000-0000-0000-0000-000000000001",
-            ),
-            Credentials("tester", "secret"),
-        )
+        val stored = STORED
         var left = 0
         var saved: Camera? = null
         compose.setContent { NewCameraScreen(camera = stored, onSave = { saved = it }, onBack = { left++ }) }
@@ -352,7 +367,7 @@ class ScreensUiTest {
         compose.onNodeWithTag("camera_discard").assertExists()
         compose.onNodeWithTag("camera_discard_keep").performClick()
 
-        // Back as it was opened: nothing the user cannot see stays changed.
+        // Back as it was opened: nothing the user cannot see stays changed, and nothing is checked.
         main.performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
         background.performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream2")
         compose.onNodeWithTag("camera_audio_only").performScrollTo().assertIsOn()
@@ -364,23 +379,29 @@ class ScreensUiTest {
     }
 
     /**
-     * Issue #93: the guided way never passes the name field, so a found camera without a name gets
+     * Issue #93: the guided way needs no typing of a name, so a found camera without a name gets
      * its model, and one without either the plain word for a camera. The user can change it.
      */
     @Test
     fun aFoundCameraWithoutANameGetsItsModel() {
         compose.setContent { NewCameraScreen(found = listOf(FoundCamera(host = "192.0.2.10", model = "Test model", rtspPorts = listOf(554)))) }
-        compose.onNodeWithTag("camera_search_start").performScrollTo().performClick()
         compose.onNodeWithTag("camera_search_result_192.0.2.10").performClick()
+        compose.onNodeWithTag("camera_find_next").performScrollTo().performClick()
         compose.onNodeWithTag("camera_name").performScrollTo().assert(hasEditableText("Test model"))
     }
 
     @Test
     fun aFoundCameraWithoutNameOrModelIsCalledCamera() {
         compose.setContent { NewCameraScreen(found = listOf(FoundCamera(host = "192.0.2.10", rtspPorts = listOf(554)))) }
-        compose.onNodeWithTag("camera_search_start").performScrollTo().performClick()
         compose.onNodeWithTag("camera_search_result_192.0.2.10").performClick()
+        compose.onNodeWithTag("camera_find_next").performScrollTo().performClick()
         compose.onNodeWithTag("camera_name").performScrollTo().assert(hasEditableText(context.getString(R.string.default_camera_name)))
+    }
+
+    /** Issue #114: from the page "find" of the assistant to the fields by hand, the whole address in one. */
+    private fun byHand() {
+        compose.onNodeWithTag("camera_by_hand").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_name").assertExists()
     }
 
     /**
@@ -727,6 +748,19 @@ class ScreensUiTest {
     }
 
     private companion object {
+        /** A stored camera with a device id (F38) and "audio only in the background". */
+        val STORED = Camera(
+            "stored",
+            CameraSettings(
+                name = "Test camera",
+                mainUrl = "rtsp://192.0.2.10:554/stream1",
+                backgroundUrl = "rtsp://192.0.2.10:554/stream2",
+                audioOnlyInBackground = true,
+                deviceId = "urn:uuid:00000000-0000-0000-0000-000000000001",
+            ),
+            Credentials("tester", "secret"),
+        )
+
         /** Issue #114: every row of the single list of settings before the categories, by its tag. */
         val FORMER_ROWS = listOf(
             "settings_grace",

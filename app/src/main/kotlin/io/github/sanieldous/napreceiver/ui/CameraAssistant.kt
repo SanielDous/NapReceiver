@@ -1,0 +1,537 @@
+package io.github.sanieldous.napreceiver.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.CheckVerdict
+import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
+import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
+import io.github.sanieldous.napreceiver.core.camera.StreamTrack
+import io.github.sanieldous.napreceiver.core.camera.TrackKind
+import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
+import io.github.sanieldous.napreceiver.core.discovery.ManualAddress
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.data.LastCheck
+import io.github.sanieldous.napreceiver.discovery.FoundStream
+import io.github.sanieldous.napreceiver.discovery.SearchState
+import io.github.sanieldous.napreceiver.discovery.StreamKind
+import io.github.sanieldous.napreceiver.discovery.StreamsResult
+import io.github.sanieldous.napreceiver.playback.LiveCheck
+import io.github.sanieldous.napreceiver.playback.LivePreview
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Issue #114, camera variant A: a new camera is set up in three pages. Find: the search runs at
+ * once, in the own Wi-Fi only, and "Enter by hand" is always offered at the bottom (decision of the
+ * owner, 13.12.2026). Sign in: name, user name and password of the camera, or the address by hand.
+ * Check: the camera is asked for its streams, and picture and sound are tested; rows tick one after
+ * the other, and a camera that passes shows its live picture and level before it is saved.
+ *
+ * Back leads one page back with everything typed kept. A camera without sound cannot be saved, one
+ * without a picture can; who cannot wait for the check can save without it, with a clear notice.
+ */
+@Composable
+internal fun CameraAssistant(
+    form: CameraForm,
+    page: CameraPage,
+    onPage: (CameraPage) -> Unit,
+    monitoring: Boolean,
+    busy: Boolean,
+    saveFailed: Boolean,
+    alarmSounding: Boolean,
+    onSearch: () -> Flow<SearchState>,
+    onFindStreams: suspend (host: String, port: Int, announced: List<String>, user: String, password: String) -> StreamsResult,
+    onCheck: suspend (String) -> LiveCheck,
+    onAllowLocalNetwork: () -> Unit,
+    onSave: (Camera) -> Unit,
+    onCheckPassed: (LastCheck) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val state = remember { AssistantState() }
+    val preview = remember { PreviewHolder() }
+    val context = LocalContext.current
+    val animate = remember { animationsOn(context) }
+    val defaultName = stringResource(R.string.default_camera_name)
+
+    // The player of the check goes with the screen, on every way out.
+    DisposableEffect(Unit) {
+        onDispose { preview.release() }
+    }
+    // F15: never beside a running monitoring, and not while the app is in the background.
+    LaunchedEffect(monitoring) {
+        if (monitoring) preview.release(ended = true)
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) preview.release(ended = true)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    // The live picture is for a look and a noise, not for watching: it ends by itself, to spare the camera.
+    LaunchedEffect(preview.current) {
+        if (preview.current != null) {
+            delay(PREVIEW_MS)
+            preview.release(ended = true)
+        }
+    }
+
+    // 5.8, F39, F40: the search runs while the page "find" shows it and the user wants it, at once
+    // for a new camera. Left before it ends, it stops and keeps what it found.
+    val searching = state.searchWanted && page == CameraPage.FIND
+    LaunchedEffect(searching, state.searchRun) {
+        if (!searching) return@LaunchedEffect
+        state.search = SearchState()
+        try {
+            onSearch().collect { state.search = it }
+        } finally {
+            state.searchWanted = false
+            if (!state.search.finished) state.search = state.search.copy(finished = true)
+        }
+    }
+
+    // The check runs while its page shows it; a new run, or leaving the page, ends the one before.
+    val checking = page == CameraPage.CHECK
+    LaunchedEffect(state.checkRun, checking) {
+        preview.release()
+        if (!checking || state.checkRun == 0) return@LaunchedEffect
+        runCheck(form, state, preview, onFindStreams, onCheck, onPage, tickMs = if (animate) TICK_MS else 0L)
+    }
+
+    LaunchedEffect(alarmSounding, state.pickingStreams) {
+        if (alarmSounding) state.pickingStreams = false
+    }
+
+    fun save(checked: Boolean) {
+        val camera = form.edited()
+        val problems = camera.problems()
+        if (problems.isNotEmpty()) {
+            form.problems = problems
+            onPage(CameraPage.SIGN_IN)
+            return
+        }
+        val outcome = state.outcome
+        if (checked && outcome is CheckOutcome.Checked && outcome.verdict.passed) {
+            onCheckPassed(LastCheck(System.currentTimeMillis(), camera.normalized().settings.mainUrl, outcome.verdict == CheckVerdict.PICTURE_AND_SOUND))
+        }
+        onSave(camera)
+    }
+
+    fun pick(found: FoundCamera) {
+        state.picked = found
+        form.deviceId = found.deviceId.ifEmpty { null }
+        // The guided way passes the name field without a need to type: a camera without a name of
+        // its own gets its model or a plain word, which the user can change.
+        if (form.name.isBlank() || form.name == state.autoName) {
+            form.name = found.name.ifBlank { found.model }.ifBlank { defaultName }
+            state.autoName = form.name
+        }
+        if (state.byHand || PickedAddress.hostOf(form.mainUrl) != found.host) {
+            form.mainUrl = PickedAddress.moved("", found.host, found.rtspPorts)
+            form.backgroundUrl = ""
+            state.foundStreams = null
+        }
+        state.byHand = false
+        state.clearResults()
+        onPage(CameraPage.SIGN_IN)
+    }
+
+    fun byHand() {
+        if (!state.byHand) {
+            state.byHand = true
+            // What is known of the camera is the start: the address of a check, or the camera picked.
+            val parts = ManualAddress.split(form.mainUrl)
+            val selected = state.search.cameras.firstOrNull { it.host == state.selectedHost }
+            when {
+                parts != null -> {
+                    state.host = parts.host
+                    state.port = parts.port
+                    if (parts.path.trimStart('/').isNotEmpty()) state.path = parts.path
+                }
+
+                selected != null && state.host.isBlank() -> {
+                    state.host = selected.host
+                    state.port = (selected.rtspPorts.firstOrNull() ?: PickedAddress.DEFAULT_PORT).toString()
+                }
+            }
+            state.composeUrl(form)
+            state.clearResults()
+        }
+        onPage(CameraPage.SIGN_IN)
+    }
+
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = {
+            // Issue #114: the next page comes from the side, the way the screens open; back goes the
+            // other way. During an alarm nothing moves: the button to acknowledge stands above all.
+            when {
+                alarmSounding || !animate -> EnterTransition.None togetherWith ExitTransition.None
+                targetState > initialState ->
+                    (fadeIn(tween(PAGE_MS)) + slideInHorizontally(tween(PAGE_MS)) { it / SLIDE_PART }) togetherWith fadeOut(tween(PAGE_MS / 2))
+                else ->
+                    fadeIn(tween(PAGE_MS)) togetherWith (fadeOut(tween(PAGE_MS)) + slideOutHorizontally(tween(PAGE_MS)) { it / SLIDE_PART })
+            }
+        },
+        label = "camera page",
+        modifier = modifier,
+    ) { shown ->
+        when (shown) {
+            CameraPage.FIND -> FindPage(
+                state = state,
+                animate = animate,
+                onPick = ::pick,
+                onByHand = ::byHand,
+                onSearchAgain = {
+                    state.searchWanted = true
+                    state.searchRun++
+                },
+                onAllowLocalNetwork = onAllowLocalNetwork,
+            )
+
+            CameraPage.SIGN_IN -> SignInPage(
+                form = form,
+                state = state,
+                onNext = {
+                    state.clearResults()
+                    state.checkRun++
+                    onPage(CameraPage.CHECK)
+                },
+                onOther = {
+                    if (state.byHand) {
+                        state.searchWanted = true
+                        state.searchRun++
+                    }
+                    onPage(CameraPage.FIND)
+                },
+            )
+
+            CameraPage.CHECK -> CheckPage(
+                form = form,
+                state = state,
+                preview = preview,
+                monitoring = monitoring,
+                busy = busy,
+                saveFailed = saveFailed,
+                onAgain = {
+                    state.clearResults()
+                    state.checkRun++
+                },
+                onSave = ::save,
+                onByHand = ::byHand,
+                onSignIn = { onPage(CameraPage.SIGN_IN) },
+                onPickStreams = { state.pickingStreams = true },
+                onAllowLocalNetwork = onAllowLocalNetwork,
+            )
+        }
+    }
+
+    val streams = state.foundStreams
+    if (state.pickingStreams && streams != null && !alarmSounding) {
+        StreamPickDialog(
+            load = { StreamsResult.Found(streams) },
+            currentMain = form.mainUrl.trim(),
+            currentBackground = form.backgroundUrl.trim(),
+            onApply = { main, background ->
+                state.pickingStreams = false
+                form.mainUrl = main
+                form.backgroundUrl = background
+                state.clearResults()
+                state.checkRun++
+                onPage(CameraPage.CHECK)
+            },
+            onAllowLocalNetwork = onAllowLocalNetwork,
+            onClose = { state.pickingStreams = false },
+        )
+    }
+}
+
+/** What the assistant knows beside the form: the search, the way of the sign-in and the check. */
+@Stable
+internal class AssistantState {
+    var search by mutableStateOf(SearchState())
+    var searchWanted by mutableStateOf(true)
+    var searchRun by mutableIntStateOf(0)
+    var selectedHost by mutableStateOf<String?>(null)
+
+    // F37: what the search knows about the camera that was picked, for the question about its streams.
+    var picked by mutableStateOf<FoundCamera?>(null)
+
+    // The name the app filled in, which a later pick may replace; a name typed by the user stays.
+    var autoName by mutableStateOf<String?>(null)
+
+    var byHand by mutableStateOf(false)
+    var wholeUrl by mutableStateOf(false)
+    var maker by mutableStateOf<String?>(ManualAddress.makers.firstOrNull())
+    var host by mutableStateOf("")
+    var port by mutableStateOf(PickedAddress.DEFAULT_PORT.toString())
+    var path by mutableStateOf(maker?.let(ManualAddress::suggestedPath).orEmpty())
+    var credentialsMoved by mutableStateOf(false)
+
+    // f1: the camera refused the sign-in; the page "sign in" says so at the password.
+    var refused by mutableStateOf<ConnectionTestResult.Failed?>(null)
+    var signInMissing by mutableStateOf(false)
+    var fieldsChecked by mutableStateOf(false)
+
+    var checkRun by mutableIntStateOf(0)
+    var rows by mutableStateOf(emptyList<CheckRowState>())
+    var outcome by mutableStateOf<CheckOutcome?>(null)
+    var foundStreams by mutableStateOf<List<FoundStream>?>(null)
+    var pickingStreams by mutableStateOf(false)
+
+    /** By hand, the address is made of its parts as they are typed. */
+    fun composeUrl(form: CameraForm) {
+        if (byHand && !wholeUrl) form.mainUrl = ManualAddress.compose(host, port, path)
+    }
+
+    fun clearResults() {
+        refused = null
+        signInMissing = false
+        rows = emptyList()
+        outcome = null
+    }
+}
+
+/** Issue #114: the rows of the check, in their order. */
+internal enum class CheckRow { REACHABLE, SIGNED_IN, STREAMS, PICTURE, SOUND }
+
+internal enum class RowStatus { RUNNING, DONE, FAILED }
+
+/** One row of the check; [count]: the streams the camera named, null for a stream typed by hand. */
+internal data class CheckRowState(val row: CheckRow, val status: RowStatus, val count: Int? = null)
+
+/** What the check came to. */
+internal sealed interface CheckOutcome {
+    /** The main stream plays; [verdict] says what of it arrives. */
+    data class Checked(
+        val verdict: CheckVerdict,
+        val tracks: List<StreamTrack>,
+        val background: Boolean,
+        val backgroundFailure: ConnectionTestResult.Failed? = null,
+    ) : CheckOutcome
+
+    /** The stream was not reached. */
+    data class NotReached(val failure: ConnectionTestResult.Failed) : CheckOutcome
+
+    /** The question for the streams found none, or could not be asked. */
+    data class NoStreams(val result: StreamsResult) : CheckOutcome
+}
+
+/**
+ * The player of a check that passed. [ended]: it was released before the page was left (time,
+ * background, monitoring), and the page says how to see it again.
+ */
+@Stable
+internal class PreviewHolder {
+    var current by mutableStateOf<LivePreview?>(null)
+        private set
+    var ended by mutableStateOf(false)
+        private set
+
+    fun keep(preview: LivePreview?) {
+        release()
+        current = preview
+        ended = false
+    }
+
+    fun release(ended: Boolean = false) {
+        val playing = current ?: return
+        current = null
+        playing.release()
+        this.ended = ended
+    }
+}
+
+/**
+ * F37, F3: the check. For a camera picked from the search the camera is first asked for its
+ * streams (ONVIF, else the usual paths); then the background stream is tested, and the main stream
+ * is played and kept playing for the page. Each row ticks [tickMs] after the one before.
+ */
+private suspend fun runCheck(
+    form: CameraForm,
+    state: AssistantState,
+    preview: PreviewHolder,
+    onFindStreams: suspend (host: String, port: Int, announced: List<String>, user: String, password: String) -> StreamsResult,
+    onCheck: suspend (String) -> LiveCheck,
+    onPage: (CameraPage) -> Unit,
+    tickMs: Long,
+) {
+    suspend fun set(row: CheckRow, status: RowStatus, count: Int? = null) {
+        state.rows = state.rows.filter { it.row != row } + CheckRowState(row, status, count)
+        if (status != RowStatus.RUNNING && tickMs > 0) delay(tickMs)
+    }
+
+    fun refused(failure: ConnectionTestResult.Failed) {
+        state.refused = failure
+        onPage(CameraPage.SIGN_IN)
+    }
+
+    if (!state.byHand && !PickedAddress.hasPath(form.mainUrl)) {
+        set(CheckRow.REACHABLE, RowStatus.RUNNING)
+        val host = PickedAddress.hostOf(form.mainUrl).orEmpty()
+        val announced = state.picked?.takeIf { it.host == host }?.onvifAddresses.orEmpty()
+        when (val result = onFindStreams(host, PickedAddress.portOf(form.mainUrl), announced, form.user.trim(), form.password)) {
+            is StreamsResult.Found -> {
+                if (result.streams.isEmpty()) {
+                    state.rows = emptyList()
+                    set(CheckRow.STREAMS, RowStatus.FAILED)
+                    state.outcome = CheckOutcome.NoStreams(StreamsResult.NoAnswer)
+                    return
+                }
+                set(CheckRow.REACHABLE, RowStatus.DONE)
+                set(CheckRow.SIGNED_IN, RowStatus.DONE)
+                set(CheckRow.STREAMS, RowStatus.DONE, result.streams.size)
+                state.foundStreams = result.streams
+                val (main, background) = chosenStreams(result.streams)
+                form.mainUrl = main
+                form.backgroundUrl = background
+            }
+
+            StreamsResult.SignInRefused -> {
+                set(CheckRow.REACHABLE, RowStatus.DONE)
+                set(CheckRow.SIGNED_IN, RowStatus.FAILED)
+                refused(ConnectionTestResult.Failed(ConnectionFailure.AUTHENTICATION_FAILED))
+                return
+            }
+
+            StreamsResult.SignInMissing -> {
+                state.rows = emptyList()
+                state.signInMissing = true
+                onPage(CameraPage.SIGN_IN)
+                return
+            }
+
+            StreamsResult.NoAnswer -> {
+                set(CheckRow.STREAMS, RowStatus.FAILED)
+                state.rows = state.rows.filter { it.row != CheckRow.REACHABLE }
+                state.outcome = CheckOutcome.NoStreams(result)
+                return
+            }
+
+            else -> {
+                set(CheckRow.REACHABLE, RowStatus.FAILED)
+                state.outcome = CheckOutcome.NoStreams(result)
+                return
+            }
+        }
+    }
+
+    if (state.rows.none { it.row == CheckRow.REACHABLE }) set(CheckRow.REACHABLE, RowStatus.RUNNING)
+    val camera = form.edited().normalized()
+    val main = camera.mainStreamUrl
+    val background = camera.backgroundStreamUrl.takeIf { it.isNotEmpty() && it != main }
+    // One stream at a time: many cameras allow few connections. The background stream first, so
+    // that the main stream can keep playing for the page.
+    set(CheckRow.PICTURE, RowStatus.RUNNING)
+    val backgroundResult = background?.let { url ->
+        val tested = liveCheck(onCheck, url)
+        tested.preview?.release()
+        tested.result
+    }
+    val live = liveCheck(onCheck, main)
+    // What was typed meanwhile was not checked; the page shows the check of what is typed now.
+    if (!sameStreams(form.edited().normalized(), camera)) {
+        live.preview?.release()
+        return
+    }
+    preview.keep(live.preview)
+    when (val result = live.result) {
+        is ConnectionTestResult.Reachable -> {
+            set(CheckRow.REACHABLE, RowStatus.DONE)
+            set(CheckRow.SIGNED_IN, RowStatus.DONE)
+            if (state.rows.none { it.row == CheckRow.STREAMS }) set(CheckRow.STREAMS, RowStatus.DONE)
+            val verdict = CheckVerdict.of(result, live.soundArrived)
+            set(CheckRow.PICTURE, if (result.tracks.any { it.kind == TrackKind.VIDEO }) RowStatus.DONE else RowStatus.FAILED)
+            set(CheckRow.SOUND, if (verdict == CheckVerdict.NO_SOUND) RowStatus.FAILED else RowStatus.DONE)
+            state.outcome = CheckOutcome.Checked(
+                verdict = verdict,
+                tracks = result.tracks,
+                background = background != null,
+                backgroundFailure = backgroundResult as? ConnectionTestResult.Failed,
+            )
+        }
+
+        is ConnectionTestResult.Failed -> when (result.reason) {
+            ConnectionFailure.AUTHENTICATION_FAILED -> {
+                set(CheckRow.REACHABLE, RowStatus.DONE)
+                set(CheckRow.SIGNED_IN, RowStatus.FAILED)
+                refused(result)
+            }
+
+            ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_WIFI -> {
+                set(CheckRow.REACHABLE, RowStatus.FAILED)
+                state.outcome = CheckOutcome.NotReached(result)
+            }
+
+            ConnectionFailure.STREAM_NOT_FOUND -> {
+                set(CheckRow.REACHABLE, RowStatus.DONE)
+                set(CheckRow.SIGNED_IN, RowStatus.DONE)
+                set(CheckRow.STREAMS, RowStatus.FAILED)
+                state.outcome = CheckOutcome.NotReached(result)
+            }
+
+            ConnectionFailure.STREAM_UNREADABLE -> {
+                set(CheckRow.REACHABLE, RowStatus.DONE)
+                set(CheckRow.PICTURE, RowStatus.FAILED)
+                state.outcome = CheckOutcome.NotReached(result)
+            }
+
+            ConnectionFailure.PERMISSION_MISSING, ConnectionFailure.MONITORING_RUNNING -> {
+                state.rows = emptyList()
+                state.outcome = CheckOutcome.NotReached(result)
+            }
+        }
+    }
+    // What did not come to a result does not spin on.
+    state.rows = state.rows.filter { it.status != RowStatus.RUNNING }
+}
+
+/**
+ * F37: the largest picture for watching, the smallest for listening in the background, as the
+ * list of streams chooses them. A stream that does not tell its size is not chosen for its size.
+ */
+private fun chosenStreams(streams: List<FoundStream>): Pair<String, String> {
+    val bySize = streams.filter { it.width > 0 && it.height > 0 }.sortedByDescending { it.width.toLong() * it.height }
+    val main = bySize.firstOrNull()?.url ?: streams.firstOrNull { it.kind == StreamKind.LARGE }?.url ?: streams.first().url
+    val background = (bySize.lastOrNull() ?: streams.firstOrNull { it.kind == StreamKind.SMALL })?.url?.takeIf { it != main }.orEmpty()
+    return main to background
+}
+
+/** Whether an address of the form can be saved without the check: it names a stream. */
+internal fun CameraForm.namesStream(): Boolean = RtspUrl.isRtsp(mainUrl) && PickedAddress.hasPath(mainUrl)
+
+/** Issue #114: how long a page takes to come, and how far of its width it slides (as the screens). */
+private const val PAGE_MS = 300
+private const val SLIDE_PART = 8
+
+/** Issue #114: the rows of the check tick one after the other. */
+private const val TICK_MS = 300L
+
+/** How long the live picture of a check plays at most. */
+private const val PREVIEW_MS = 120_000L
