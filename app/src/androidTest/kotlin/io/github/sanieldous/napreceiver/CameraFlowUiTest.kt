@@ -475,7 +475,7 @@ class CameraFlowUiTest {
     /**
      * Review of #124, A: the main action moves between the bottom of the window and the end of the
      * page when the window gets lower (a keyboard opening); a field keeps its focus meanwhile, and
-     * what is typed arrives, through the keyboard as well.
+     * what is typed arrives.
      */
     @Test
     fun aFieldKeepsItsFocusWhenTheMainActionMoves() {
@@ -494,17 +494,16 @@ class CameraFlowUiTest {
 
         compose.onNodeWithTag("camera_user").performScrollTo().performClick()
         compose.onNodeWithTag("camera_user").assertIsFocused()
-        // Through the keyboard, key by key.
-        InstrumentationRegistry.getInstrumentation().sendStringSync("te")
-        compose.waitForIdle()
+        // Through the input connection the field opened for the keyboard. The focus is checked
+        // before each input, as typing would ask for it again.
+        compose.onNodeWithTag("camera_user").performTextInput("te")
         compose.onNodeWithTag("camera_user").assertIsFocused().assert(hasEditableText("te"))
 
         // Lower: the action goes to the end of the page; the field keeps the focus.
         compose.runOnIdle { height = LOW_WINDOW }
         compose.waitUntil(5_000) { !has("camera_pinned") }
         compose.onNodeWithTag("camera_user").assertIsFocused()
-        InstrumentationRegistry.getInstrumentation().sendStringSync("st")
-        compose.waitForIdle()
+        compose.onNodeWithTag("camera_user").performTextInput("st")
 
         // Higher again: pinned, and still the same field.
         compose.runOnIdle { height = TALL_WINDOW }

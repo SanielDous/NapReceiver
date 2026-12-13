@@ -168,7 +168,8 @@ class CameraPicturesTest {
         check = { awaitCancellation() }
         back()
         next()
-        waitFor("camera_check_row_streams")
+        // The streams are known by now; the check goes straight to picture and sound.
+        waitFor("camera_check_cancel")
         monitoring = true
         waitFor("camera_check_interrupted")
         monitoring = false
