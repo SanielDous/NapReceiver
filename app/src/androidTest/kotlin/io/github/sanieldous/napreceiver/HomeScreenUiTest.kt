@@ -536,7 +536,20 @@ class HomeScreenUiTest {
             }
             assertNotEquals("$name: the words are not those of an alarm", colors.getValue("onAlarm"), stateColor())
             assertNotEquals("$name: the words are not red", colors.getValue("error"), stateColor())
+            // The hints under the card that say why "off" warns are amber, not red.
+            listOf("home_ended_hint", "home_notice").forEach { tag ->
+                if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) {
+                    val color = textColor(tag)
+                    assertNotEquals("$name: $tag is not red", colors.getValue("error"), color)
+                    assertEquals("$name: $tag is in the warning colour", colors.getValue("warningText"), color)
+                }
+            }
         }
+        // Both hints were looked at.
+        compose.runOnIdle { ui = MonitorUi(endedUnexpectedly = true) }
+        assertEquals(colors.getValue("warningText"), textColor("home_ended_hint"))
+        compose.runOnIdle { ui = MonitorUi(notice = "The camera rejects the user name or password.", noticeStartFailed = true) }
+        assertEquals(colors.getValue("warningText"), textColor("home_notice"))
 
         compose.runOnIdle { ui = interrupted }
         compose.waitForIdle()
@@ -557,6 +570,7 @@ class HomeScreenUiTest {
         "onAlarm" to MaterialTheme.colorScheme.onErrorContainer,
         "warning" to NapTheme.extended.warningContainer,
         "onWarning" to NapTheme.extended.onWarningContainer,
+        "warningText" to NapTheme.extended.warning,
         "normal" to MaterialTheme.colorScheme.onSurface,
         "calm" to MaterialTheme.colorScheme.surfaceContainer,
         "off" to MaterialTheme.colorScheme.onSurfaceVariant,
@@ -626,7 +640,10 @@ class HomeScreenUiTest {
     private fun fontSize(node: SemanticsNode): Float = layout(node).layoutInput.style.fontSize.value
 
     /** The colour the state is drawn in, as laid out. */
-    private fun stateColor(): Color = layout(compose.onNodeWithTag("home_state").fetchSemanticsNode()).layoutInput.style.color
+    private fun stateColor(): Color = textColor("home_state")
+
+    /** The colour the text with [tag] is drawn in, as laid out. */
+    private fun textColor(tag: String): Color = layout(compose.onNodeWithTag(tag).fetchSemanticsNode()).layoutInput.style.color
 
     /** Connected and heard, as the service writes it. */
     private val connected = MonitorUi(

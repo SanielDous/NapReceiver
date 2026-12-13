@@ -5,7 +5,6 @@ import android.view.WindowInsetsController
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -101,8 +100,11 @@ private fun extendedOf(s: SchemeColors) = ExtendedColors(
     onWarningContainer = Color(s.onWarningContainer),
 )
 
-/** Every role is given, so the defaults of [darkColorScheme] play no part, also for light. */
-private fun colorSchemeOf(s: SchemeColors) = darkColorScheme(
+/**
+ * The constructor without defaults: a role that a later version of Material adds is a compile
+ * error here, not a silent colour of the baseline scheme.
+ */
+private fun colorSchemeOf(s: SchemeColors) = ColorScheme(
     primary = Color(s.primary),
     onPrimary = Color(s.onPrimary),
     primaryContainer = Color(s.primaryContainer),

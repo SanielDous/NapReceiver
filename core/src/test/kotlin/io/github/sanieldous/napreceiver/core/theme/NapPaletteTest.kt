@@ -81,15 +81,17 @@ class NapPaletteTest {
                 atLeast(NON_TEXT, s.outline, background, "$name: outline on $surface")
                 atLeast(NON_TEXT, s.onSurfaceVariant, background, "$name: symbol on $surface")
             }
-            // The 3 dp border of the alarm card stands against the screen around it.
+            // The 3 dp border of the alarm card and the circle of its bell stand against the screen
+            // around it and against the card.
             atLeast(NON_TEXT, s.error, s.surface, "$name: alarm border on surface")
+            atLeast(NON_TEXT, s.error, s.errorContainer, "$name: alarm border and bell on the alarm card")
         }
     }
 
     /**
      * The card of an outage (warning container) and that of an alarm (error container) differ in
      * lightness, not only in hue: amber and red are hard to tell apart with a red-green deficiency.
-     * Dark 2.02:1, light 1.78:1. The alarm card is the stronger one: the lighter of the two in
+     * Dark 1.73:1, light 1.53:1. The alarm card is the stronger one: the lighter of the two in
      * dark, the darker in light.
      */
     @Test

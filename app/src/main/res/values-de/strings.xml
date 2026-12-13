@@ -129,6 +129,7 @@
     <string name="settings_file_left_out">Nicht in der Datei, weil die Adresse ein Passwort enthalten kann: %1$s.</string>
     <string name="settings_reset_title">Alle Einstellungen zurücksetzen?</string>
     <string name="settings_reset_text">Alle Einstellungen gehen auf ihren Standard zurück. Die Kamera bleibt, wie sie ist.</string>
+    <string name="settings_reset_at_default">Alles steht auf Standard.</string>
     <string name="value_on">An</string>
     <string name="value_off">Aus</string>
     <string name="unit_seconds">%1$d s</string>

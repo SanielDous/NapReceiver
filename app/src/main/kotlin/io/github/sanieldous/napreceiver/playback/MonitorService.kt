@@ -1379,6 +1379,7 @@ class MonitorService : MediaSessionService() {
                     buildNoticeNotification(
                         getString(R.string.notice_start_failed_title),
                         getString(R.string.notice_start_failed_text, cause),
+                        warning = true,
                     ),
                 )
                 stopMonitoring()
@@ -2751,11 +2752,14 @@ class MonitorService : MediaSessionService() {
             .build()
     }
 
-    /** A notice that only informs, on a channel of its own: switching it off leaves the alarm alone. */
-    private fun buildNoticeNotification(title: String, text: String): Notification =
+    /**
+     * A notice that only informs, on a channel of its own: switching it off leaves the alarm alone.
+     * [warning]: a failed start (F22a), amber as in the app; the others are indigo.
+     */
+    private fun buildNoticeNotification(title: String, text: String, warning: Boolean = false): Notification =
         Notification.Builder(this, CHANNEL_NOTICES)
             .setSmallIcon(R.drawable.ic_stat_monitor)
-            .setColor(getColor(R.color.notification_accent))
+            .setColor(getColor(if (warning) R.color.notification_warning else R.color.notification_accent))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))

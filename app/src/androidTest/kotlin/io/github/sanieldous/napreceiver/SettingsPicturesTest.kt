@@ -97,6 +97,7 @@ class SettingsPicturesTest {
     @Before
     fun setUp() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        instrumentation.runOnMainSync { ThemeChoice.followSystem = false }
         clear()
         SetupMarker(context).finished = true
         DeviceChecks.fixedForTests = READY
@@ -114,12 +115,13 @@ class SettingsPicturesTest {
                 MonitorMode.testAlarmSounding = false
                 MonitorMode.state = WatchdogState.OFF
                 MonitorMode.watchdogText = ""
-                ThemeChoice.followSystem = false
             }
+            // Closed first: the app would set the theme of its settings again as it recomposes.
             scenario?.close()
         } finally {
             nightBefore?.let { shell("cmd uimode night $it") }
             clear()
+            instrumentation.runOnMainSync { ThemeChoice.followSystem = false }
             DeviceChecks.fixedForTests = null
         }
     }
@@ -235,15 +237,17 @@ class SettingsPicturesTest {
         compose.onNodeWithTag("settings_test_alarm_bar_acknowledge").assertIsDisplayed()
         val bar = compose.onNodeWithTag("settings_test_alarm_bar").captureToImage().toPixelMap()
         val pixel = bar[2, bar.height / 2]
-        // Dark or light, as the theme of the phone left by a test before may have it.
-        val amber = listOf(NapPalette.dark.warningContainer, NapPalette.light.warningContainer).map(::Color)
+        // The amber of the theme shown, chosen the way NapTheme chooses it.
+        var nightMode = true
+        checkNotNull(scenario).onActivity { nightMode = it.resources.configuration.isNightModeActive }
+        val dark = !ThemeChoice.followSystem || nightMode
+        Log.i(LOG_TAG, "test alarm bar: follow the phone ${ThemeChoice.followSystem}, night mode $nightMode")
+        val amber = Color((if (dark) NapPalette.dark else NapPalette.light).warningContainer)
         assertTrue(
             "the bar is the warning container, not $pixel",
-            amber.any {
-                abs(pixel.red - it.red) < COLOR_TOLERANCE &&
-                    abs(pixel.green - it.green) < COLOR_TOLERANCE &&
-                    abs(pixel.blue - it.blue) < COLOR_TOLERANCE
-            },
+            abs(pixel.red - amber.red) < COLOR_TOLERANCE &&
+                abs(pixel.green - amber.green) < COLOR_TOLERANCE &&
+                abs(pixel.blue - amber.blue) < COLOR_TOLERANCE,
         )
         save("settings-test-alarm-bar")
     }

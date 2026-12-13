@@ -68,9 +68,10 @@ public data class SchemeColors(
  *
  * Three values differ from the mock-up, so that the card of an outage and that of an alarm differ
  * in lightness, not only in hue (red and amber are hard to tell apart with a red-green
- * deficiency): in dark the warning container is one step darker (tone 20 instead of 30) and the
- * error container one step brighter (40 instead of 30); in light the error container is two steps
- * stronger (70 instead of 90). The alarm stays the strongest of the two in both.
+ * deficiency): in dark the warning container is a little darker (#553400 instead of tone 30) and
+ * the error container one step brighter (tone 40 instead of 30); in light the error container is
+ * stronger (tone 75 instead of 90), and still light enough for its border in the full error colour
+ * (3.3:1). The alarm stays the stronger of the two in both.
  */
 public object NapPalette {
 
@@ -130,7 +131,7 @@ public object NapPalette {
         warning = 0xFFFFB957,
         onWarning = 0xFF462B00,
         // Mock-up: 0xFF643F00 (tone 30).
-        warningContainer = 0xFF462B00,
+        warningContainer = 0xFF553400,
         onWarningContainer = 0xFFFFDDB5,
     )
 
@@ -160,7 +161,7 @@ public object NapPalette {
         error = 0xFFBA1A1A,
         onError = 0xFFFFFFFF,
         // Mock-up: 0xFFFFDAD6 (tone 90).
-        errorContainer = 0xFFFF897D,
+        errorContainer = 0xFFFF9F94,
         onErrorContainer = 0xFF410002,
         outline = 0xFF767685,
         outlineVariant = 0xFFC6C5D6,

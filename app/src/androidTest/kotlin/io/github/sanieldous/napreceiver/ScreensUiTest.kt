@@ -28,6 +28,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -445,6 +446,24 @@ class ScreensUiTest {
         compose.setContent { Settings() }
         assertEquals("every row of the list has its tag", SettingsItem.entries.map { it.tag }.toSet(), FORMER_ROWS.mapNotNull { settingsItemOf(it)?.tag }.toSet())
         for (tag in FORMER_ROWS) compose.openSetting(tag).assertExists()
+    }
+
+    /**
+     * "Reset all" is greyed while every setting is at its default, and then says why instead of
+     * looking broken; with one setting changed it can be tapped and the line goes.
+     */
+    @Test
+    fun resetAllSaysWhenEverythingIsAtItsDefault() {
+        var settings by mutableStateOf(AppSettings())
+        compose.setContent { Settings(settings = settings, onChange = { change -> settings = change(settings) }) }
+        val atDefault = context.getString(R.string.settings_reset_at_default)
+        compose.openSetting("settings_reset_all")
+            .assertIsNotEnabled()
+            .assertTextContains(context.getString(R.string.settings_reset_text), substring = true)
+            .assertTextContains(atDefault, substring = true)
+        compose.runOnIdle { settings = settings.copy(alarmVibration = !settings.alarmVibration) }
+        compose.onNodeWithTag("settings_reset_all").assertIsEnabled()
+        assertTrue(compose.onAllNodesWithText(atDefault, substring = true).fetchSemanticsNodes().isEmpty())
     }
 
     /** Issue #114: the line under a category names its values as they are now. */

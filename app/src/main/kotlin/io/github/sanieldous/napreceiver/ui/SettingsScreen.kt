@@ -1187,22 +1187,32 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
         // S7: settings and cameras as a file, without passwords.
         SettingsItem.EXPORT -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Padded { Text(stringResource(R.string.settings_file_hint), style = MaterialTheme.typography.bodyMedium) }
-            ActionRow(title = stringResource(item.title), text = null, tag = item.tag, onClick = rows.onExport)
+            ActionRow(title = stringResource(item.title), text = null, tag = item.tag, onClick = rows.onExport, icon = R.drawable.ic_file_download)
         }
         SettingsItem.IMPORT -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // The service works with the stored camera while it runs.
-            ActionRow(title = stringResource(item.title), text = null, tag = item.tag, onClick = rows.onImport, enabled = !rows.monitoring)
+            ActionRow(
+                title = stringResource(item.title),
+                text = null,
+                tag = item.tag,
+                onClick = rows.onImport,
+                enabled = !rows.monitoring,
+                icon = R.drawable.ic_file_upload,
+            )
             if (rows.monitoring) {
                 Padded { Text(stringResource(R.string.settings_file_not_while_monitoring), style = MaterialTheme.typography.bodySmall) }
             }
             rows.fileNote?.let { note -> Padded { FileNoteText(note, rows.fileNoteNames) } }
         }
+        // Greyed while there is nothing to reset, and then says why.
         SettingsItem.RESET_ALL -> ActionRow(
             title = stringResource(item.title),
-            text = stringResource(R.string.settings_reset_text),
+            text = stringResource(R.string.settings_reset_text) +
+                if (settings == default) "\n" + stringResource(R.string.settings_reset_at_default) else "",
             tag = item.tag,
             onClick = rows.onResetAll,
             enabled = settings != default,
+            icon = R.drawable.ic_restart,
         )
         SettingsItem.SHOW_SETUP -> ActionRow(
             title = stringResource(item.title),
