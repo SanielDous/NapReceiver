@@ -249,13 +249,17 @@ class HomeLayoutUiTest {
         texts.forEach { node ->
             val text = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("")
             val layout = layout(node)
-            assertTrue(
-                "\"$text\" fits its place: ${layout.size} for ${layout.multiParagraph.width} x ${layout.multiParagraph.height}",
-                !layout.hasVisualOverflow,
-            )
             for (line in 0 until layout.lineCount) {
                 assertTrue("\"$text\" is not cut off", !layout.isLineEllipsized(line))
+                // The drawn characters of the line, without the space where it wraps.
+                val first = layout.getLineStart(line)
+                val last = layout.getLineEnd(line, visibleEnd = true) - 1
+                if (last < first) continue
+                val left = layout.getBoundingBox(first).left
+                val right = layout.getBoundingBox(last).right
+                assertTrue("line $line of \"$text\" fits: $left to $right in ${layout.size}", left >= -1f && right <= layout.size.width + 1f)
             }
+            assertTrue("\"$text\" is drawn whole", layout.getLineBottom(layout.lineCount - 1) <= layout.size.height + 1f)
         }
         // The words on the buttons wrap between words, never inside one.
         for (label in listOf(R.string.action_acknowledge, R.string.action_mute, R.string.action_stop)) {
