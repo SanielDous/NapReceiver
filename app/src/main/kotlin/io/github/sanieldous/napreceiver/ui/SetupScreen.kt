@@ -367,7 +367,8 @@ private fun SetupPage(
     fun act(block: () -> Unit): () -> Unit = { if (here) block() }
     // The way on stands where the way on of the page before stood: a tap on it counts only a
     // double tap's time after the page came, also without animations, where a page stands at once.
-    // Only the way on: the thing of the step stands elsewhere, and "Acknowledge alarm" never waits.
+    // Only the way on: the thing of the step stands elsewhere, and "Acknowledge alarm" waits only
+    // after a start on its own page (below).
     val wayOnReady by rememberUpdatedState(wayReady)
     fun wayOn(block: () -> Unit): () -> Unit = { if (here && wayOnReady) block() }
 
@@ -442,20 +443,17 @@ private fun SetupPage(
     }
 
     // Issue #114: "Acknowledge alarm" comes where "Start test alarm" stood. Started by a tap here,
-    // the test alarm is acknowledged only a double tap's time later, so that a double tap on the
-    // start does not end it at once. Only this test alarm on this page: never a real alarm, never
-    // the bars.
-    var startTapped by remember { mutableStateOf(false) }
-    val acknowledgeReady by produceState(initialValue = true, sounding) {
-        if (sounding && startTapped) {
-            value = false
+    // the test alarm is acknowledged only a double tap's time after that tap, so that a double tap
+    // on the start does not end it at once. The gate closes in the tap itself. Only this test alarm
+    // on this page: never a real alarm, never the bars.
+    var acknowledgeOpen by remember { mutableStateOf(true) }
+    LaunchedEffect(acknowledgeOpen) {
+        if (!acknowledgeOpen) {
             val start = withFrameMillis { it }
             while (withFrameMillis { it } - start < WAY_ON_GUARD_MS) Unit
+            acknowledgeOpen = true
         }
-        startTapped = false
-        value = true
     }
-    val acknowledgeNow by rememberUpdatedState(acknowledgeReady)
 
     // O12: only an end of the test alarm after this page came is said here.
     val endsBefore = remember { testAlarmEnded?.number ?: 0 }
@@ -657,7 +655,7 @@ private fun SetupPage(
                         filled = !alarmTried,
                         enabled = !monitoring,
                         onClick = act {
-                            startTapped = true
+                            acknowledgeOpen = false
                             onTestAlarm()
                         },
                     )
@@ -665,14 +663,19 @@ private fun SetupPage(
             }
             WayOn(step = step, done = done, sounding = sounding, last = last, onNext = wayOn(onNext))
         },
-        pinned = if (sounding) acknowledgeTestAlarm { if (acknowledgeNow) onAcknowledgeTestAlarm() } else null,
+        pinned = if (sounding) acknowledgeTestAlarm(ready = { acknowledgeOpen }, onAcknowledge = onAcknowledgeTestAlarm) else null,
     )
 }
 
-/** Issue #114: the one thing to tap while the test alarm sounds, the filled button of its page; it never waits. */
-private fun acknowledgeTestAlarm(onAcknowledge: () -> Unit): @Composable () -> Unit = {
+/**
+ * Issue #114: the one thing to tap while the test alarm sounds, the filled button of its page. It
+ * takes a tap at once, except a double tap's time after "Start test alarm" on this page, while
+ * [ready] is false; such a tap does nothing, not even vibrate, and the button looks as always.
+ */
+private fun acknowledgeTestAlarm(ready: () -> Boolean, onAcknowledge: () -> Unit): @Composable () -> Unit = {
     AcknowledgeTestAlarmButton(
         tag = "setup_alarm_acknowledge",
+        ready = ready,
         modifier = Modifier
             .fillMaxWidth()
             .semantics { filledButton = true },
@@ -718,8 +721,8 @@ private fun PageFrame(
     }
     val scroll = rememberScrollState()
     val fontScale = LocalDensity.current.fontScale
-    val text: @Composable (Dp?, FocusRequester?, Modifier, @Composable ColumnScope.() -> Unit) -> Unit = { graphic, focus, modifier, after ->
-        PageText(step, done, busy, title, graphic, focus, without, expanded, onToggle, body, modifier, after)
+    val text: @Composable (Dp?, Dp, FocusRequester?, Modifier, @Composable ColumnScope.() -> Unit) -> Unit = { graphic, above, focus, modifier, after ->
+        PageText(step, done, busy, title, graphic, focus, without, expanded, onToggle, body, modifier, after, above)
     }
     SubcomposeLayout(modifier = Modifier.fillMaxSize()) { constraints ->
         val width = constraints.maxWidth
@@ -734,24 +737,30 @@ private fun PageFrame(
         val folded = buttonsHeight > if (beside) height else (height * MAX_BUTTONS_SHARE).toInt()
         val side = beside && !folded
         val textWidth = if (side) width - besideWidth else width
+        var above = 0.dp
         val graphic = if (step == SetupStep.SAFETY_NOTE) {
-            // O13: every statement in view; the picture gets only what they leave, also a small one
-            // on a small phone. The line above the buttons and a pixel are kept free, so that the
-            // page does not scroll by a hair and lay the fade over the last statement.
+            // O13: every statement in view, nothing scrolls. The picture gets what they leave, also
+            // a small one on a small phone; what is left beyond it lies evenly above and below.
+            // The line above the buttons and a pixel are kept free, so that the page does not
+            // scroll by a hair and lay the fade over the last statement.
             val textHeight = subcompose(FrameSlot.SAFETY_TEXT) {
-                Box(Modifier.clearAndSetSemantics { }) { text(null, null, Modifier) {} }
+                Box(Modifier.clearAndSetSemantics { }) { text(null, 0.dp, null, Modifier) {} }
             }.first().measure(Constraints(maxWidth = textWidth)).height
             val room = height - (if (side || folded) 0 else buttonsHeight + line) - 1
-            val left = (room - textHeight).toDp() - GRAPHIC_GAP
-            val most = if (fontScale >= LARGE_FONT) GRAPHIC_LARGE_FONT_MAX else GRAPHIC_MAX
-            minOf(left, textWidth.toDp() * GRAPHIC_WIDTH_SHARE, most).takeIf { it >= SAFETY_GRAPHIC_MIN }
+            val free = (room - textHeight).coerceAtLeast(0)
+            val gap = SAFETY_GRAPHIC_GAP.roundToPx()
+            val most = (if (fontScale >= LARGE_FONT) GRAPHIC_LARGE_FONT_MAX else GRAPHIC_MAX).roundToPx()
+            val edge = minOf(free - gap, (textWidth * GRAPHIC_WIDTH_SHARE).toInt(), most)
+            val shown = edge >= SAFETY_GRAPHIC_MIN.roundToPx()
+            above = ((free - if (shown) edge + gap else 0) / 2).coerceAtLeast(0).toDp()
+            if (shown) edge.toDp() else null
         } else {
             graphicSize(textWidth.toDp(), height.toDp(), fontScale)
         }
         // One place for each part whatever the layout, so that a change of it keeps the text with
         // its focus and its graphic: only where the parts stand changes.
         val parts = subcompose(FrameSlot.PAGE) {
-            text(graphic, headline, Modifier.moreBelow(scroll, MaterialTheme.colorScheme.background).verticalScroll(scroll)) {
+            text(graphic, above, headline, Modifier.moreBelow(scroll, MaterialTheme.colorScheme.background).verticalScroll(scroll)) {
                 if (folded) PageButtons(null, actions, Modifier.fillMaxWidth().padding(top = 8.dp))
             }
             MoreBelowLine(scroll, MaterialTheme.colorScheme.outlineVariant)
@@ -803,14 +812,18 @@ private fun PageText(
     body: @Composable ColumnScope.() -> Unit,
     modifier: Modifier,
     after: @Composable ColumnScope.() -> Unit,
+    above: Dp = 0.dp,
 ) {
+    // O13: the safety note has no room of its own at the bottom (the buttons bring theirs) and a
+    // smaller gap under its graphic; [above] centres it in what the page leaves free.
+    val safety = step == SetupStep.SAFETY_NOTE
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+        modifier = modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp + above, bottom = if (safety) 0.dp else 16.dp),
     ) {
         if (graphic != null) {
-            StepGraphic(step = step, done = done, busy = busy, size = graphic, modifier = Modifier.padding(bottom = 8.dp))
+            StepGraphic(step = step, done = done, busy = busy, size = graphic, modifier = Modifier.padding(bottom = if (safety) 0.dp else 8.dp))
         }
         // A long German word that fits no line (a large font) is divided by a hyphen, in the
         // language of the app; otherwise the lines break between words only.
@@ -1243,13 +1256,13 @@ private const val WAY_ON_GUARD_MS = 400L
 /** Issue #114: the share of a page the buttons may take at the bottom before they follow the text. */
 private const val MAX_BUTTONS_SHARE = 0.5f
 
-/** Issue #114: the fade that says more text follows, and the room between the graphic and the headline. */
+/** Issue #114: the fade that says more text follows. */
 private val MORE_BELOW_FADE = 32.dp
 private val MORE_BELOW_LINE = 1.dp
 
-/** O13: the smallest graphic on the safety note, smaller than on the other pages rather than none. */
-private val SAFETY_GRAPHIC_MIN = 56.dp
-private val GRAPHIC_GAP = 20.dp
+/** O13: the smallest graphic on the safety note, smaller than on the other pages rather than none, and the gap under it. */
+private val SAFETY_GRAPHIC_MIN = 48.dp
+private val SAFETY_GRAPHIC_GAP = 12.dp
 
 /** Issue #114, the step indicator: the current segment is longer; those done are half lit. */
 private const val CURRENT_SEGMENT_WEIGHT = 1.6f

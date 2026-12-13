@@ -102,15 +102,24 @@ internal fun TestAlarmControls(
 /**
  * "Acknowledge alarm" for the test alarm, wherever it stands: the button of the home screen during
  * a real alarm, with the same words, in the error colour, and felt the same way (issue #114).
- * [compact] for a bar, otherwise as tall as a thumb finds it at once.
+ * [compact] for a bar, otherwise as tall as a thumb finds it at once. A tap while [ready] says no
+ * does nothing, not even vibrate; the button looks the same.
  */
 @Composable
-internal fun AcknowledgeTestAlarmButton(tag: String, onAcknowledge: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
+internal fun AcknowledgeTestAlarmButton(
+    tag: String,
+    onAcknowledge: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    ready: () -> Boolean = { true },
+) {
     val haptics = LocalHapticFeedback.current
     Button(
         onClick = {
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            onAcknowledge()
+            if (ready()) {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                onAcknowledge()
+            }
         },
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.error,
