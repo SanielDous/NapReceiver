@@ -318,7 +318,8 @@ class SettingsPicturesTest {
     @Composable
     private fun appContent(cameras: CameraStore, settingsStore: SettingsStore, locale: Locale, widthDp: Int?, heightDp: Int?, fontScale: Float) {
         val base = LocalContext.current
-        val resources = remember(base, locale) { resources(locale, base.resources.configuration) }
+        val configuration = LocalConfiguration.current
+        val resources = remember(configuration, locale) { resources(locale, configuration) }
         val localized = remember(base, resources) {
             object : ContextWrapper(base) {
                 override fun getResources(): Resources = resources
