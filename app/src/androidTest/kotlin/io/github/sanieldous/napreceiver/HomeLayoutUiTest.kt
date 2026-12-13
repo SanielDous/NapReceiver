@@ -39,6 +39,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -306,7 +308,7 @@ class HomeLayoutUiTest {
             save("small-${window.name}")
             // The words on the button wrap between words, never inside one, however small.
             val label = words.getString(R.string.action_acknowledge)
-            assertBreaksBetweenWords(label, compose.onNode(hasText(label), useUnmergedTree = true).fetchSemanticsNode())
+            assertBreaksBetweenWords(label, acknowledgeLabel(label))
             assertAlarmInReach(stateWhole = window.state == StateRoom.WHOLE, stateStart = window.state == StateRoom.START, what = window.name)
         }
     }
@@ -491,7 +493,9 @@ class HomeLayoutUiTest {
             assertTrue("\"$text\" stays on the phone: $bounds", bounds.left >= screen.left - 1f && bounds.right <= screen.right + 1f)
         }
         // The words on the buttons wrap between words, never inside one.
-        for (label in listOf(R.string.action_acknowledge, R.string.action_mute, R.string.action_stop)) {
+        val acknowledgeWords = germanResources.getString(R.string.action_acknowledge)
+        assertBreaksBetweenWords(acknowledgeWords, acknowledgeLabel(acknowledgeWords))
+        for (label in listOf(R.string.action_mute, R.string.action_stop)) {
             val words = germanResources.getString(label)
             assertBreaksBetweenWords(words, compose.onNode(hasText(words), useUnmergedTree = true).fetchSemanticsNode())
         }
@@ -501,6 +505,14 @@ class HomeLayoutUiTest {
         }
         assertAlarmInReach(stateStart = true)
     }
+
+    /**
+     * The words of the shown "acknowledge alarm". The screen also measures the button while no
+     * alarm sounds; that copy is never placed and hidden from TalkBack, but the unmerged tree of
+     * the tests still lists its words.
+     */
+    private fun acknowledgeLabel(words: String): SemanticsNode =
+        compose.onNode(hasText(words) and hasAnyAncestor(hasTestTag("home_acknowledge")), useUnmergedTree = true).fetchSemanticsNode()
 
     private fun assertBreaksBetweenWords(words: String, node: SemanticsNode) {
         val layout = layout(node)
