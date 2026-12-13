@@ -453,6 +453,21 @@
     <string name="start_problem_alarm_volume_low_title">The alarm volume is low</string>
     <string name="start_problem_alarm_volume_low_text">If the connection to the camera is lost, the alarm is quiet. That may not wake you.</string>
     <string name="home_sound_from_camera">Sound from the camera</string>
+    <!-- Issue #114, home screen A: what the symbol of the state card stands for. -->
+    <string name="home_icon_connected">Connected</string>
+    <string name="home_icon_connecting">Connecting</string>
+    <string name="home_icon_interrupted">No connection</string>
+    <string name="home_icon_alarm">Alarm</string>
+    <string name="home_icon_off">Off</string>
+    <string name="home_icon_not_heard">Not heard</string>
+    <string name="home_level_quiet">quiet</string>
+    <string name="home_level_some">some sound</string>
+    <string name="home_level_loud">loud</string>
+    <string name="home_no_picture_off">No picture while monitoring is off</string>
+    <string name="home_no_picture_yet">No picture yet</string>
+    <string name="home_no_picture_lost">No picture from the camera</string>
+    <string name="home_chip_battery_charging">%1$s, charging</string>
+    <string name="home_chip_battery_not_charging">%1$s, not charging</string>
     <string name="start_problem_alarm_volume_fixed_title">The alarm volume cannot be raised</string>
     <string name="start_problem_alarm_volume_fixed_text">This phone does not let apps change the volume. The alarm volume is below half or off, so if the connection to the camera is lost, the alarm is quiet or the phone only vibrates. That may not wake you.</string>
     <string name="start_problem_alarm_volume_maximum_text">If the connection to the camera is lost, the app raises the alarm volume to full. If the phone refuses to raise it, it only vibrates. That may not wake you.</string>
