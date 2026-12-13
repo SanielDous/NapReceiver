@@ -39,7 +39,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -647,15 +649,30 @@ internal fun CheckPage(
     // Saving unchecked is no way out of a check that is still under way: it is offered only once
     // the check has gone on for a while without an answer.
     val waiting = outcome == null && !state.interrupted
-    var slow by remember { mutableStateOf(false) }
+    // Keyed on the run, so that a new check ("Check again") starts without it in the same frame,
+    // before the effect below has run.
+    var slow by remember(state.checkRun) { mutableStateOf(false) }
     LaunchedEffect(state.checkRun, waiting) {
         slow = false
         if (waiting) {
-            // On the clock of the wall, not of the frames: it is about how long someone waits.
+            // Off the frame clock of the composition, which a UI test drives virtually and skips
+            // through when idle; the real time is what someone waits.
             withContext(Dispatchers.Default) { delay(SLOW_CHECK_MS) }
             slow = true
         }
     }
+    // Issue #114, as in the setup: when the check ends, its main action takes the place of
+    // "Cancel"; a tap meant for "Cancel" must not save. The new button takes taps only a double
+    // tap's time after it came.
+    val mainAction = when {
+        state.interrupted -> "again"
+        outcome == null -> "cancel"
+        outcome is CheckOutcome.Checked && outcome.verdict.passed -> "save"
+        outcome is CheckOutcome.NoStreams -> "by_hand"
+        else -> "again"
+    }
+    val mainReady = rememberSwapGuard(mainAction)
+    fun guarded(block: () -> Unit): () -> Unit = { if (mainReady()) block() }
     PageColumn(
         scroll = rememberScrollState(),
         focus = null,
@@ -665,26 +682,26 @@ internal fun CheckPage(
             if (monitoring) Text(stringResource(R.string.camera_locked_while_monitoring), color = NapTheme.extended.warning)
             if (saveFailed) Text(stringResource(R.string.camera_save_failed), color = NapTheme.extended.warning)
             when {
-                state.interrupted -> Button(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
+                state.interrupted -> Button(onClick = guarded(onAgain), modifier = wide.testTag("camera_check_again")) {
                     Text(stringResource(R.string.action_check_again))
                 }
 
-                outcome == null -> OutlinedButton(onClick = onSignIn, modifier = wide.testTag("camera_check_cancel")) {
+                outcome == null -> OutlinedButton(onClick = guarded(onSignIn), modifier = wide.testTag("camera_check_cancel")) {
                     Text(stringResource(R.string.action_cancel))
                 }
 
                 outcome is CheckOutcome.Checked && outcome.verdict.passed ->
-                    Button(onClick = { onSave(true) }, enabled = canSave, modifier = wide.testTag("camera_save")) {
+                    Button(onClick = guarded { onSave(true) }, enabled = canSave, modifier = wide.testTag("camera_save")) {
                         Text(stringResource(if (outcome.verdict == CheckVerdict.SOUND_ONLY) R.string.action_save_anyway else R.string.action_save))
                     }
 
                 // f2: no saving without sound.
                 outcome is CheckOutcome.Checked || outcome is CheckOutcome.NotReached ->
-                    Button(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
+                    Button(onClick = guarded(onAgain), modifier = wide.testTag("camera_check_again")) {
                         Text(stringResource(R.string.action_check_again))
                     }
 
-                outcome is CheckOutcome.NoStreams -> Button(onClick = onByHand, modifier = wide.testTag("camera_check_by_hand")) {
+                outcome is CheckOutcome.NoStreams -> Button(onClick = guarded(onByHand), modifier = wide.testTag("camera_check_by_hand")) {
                     Text(stringResource(R.string.action_by_hand))
                 }
             }
@@ -1012,3 +1029,24 @@ private const val PASTED_MIN = 2
 
 /** How long a check runs without an answer before saving it unchecked is offered. */
 internal const val SLOW_CHECK_MS = 8_000L
+
+/**
+ * Issue #114: true once the button for [key] has stood for a double tap's time ([SWAP_GUARD_MS]) at
+ * a place where another one stood before; at once for the first. Counted in frames, as the setup
+ * does, so that a tap meant for the button before does nothing on the one that took its place.
+ */
+@Composable
+internal fun rememberSwapGuard(key: Any): () -> Boolean {
+    var settled by remember { mutableStateOf(key) }
+    val current by rememberUpdatedState(key)
+    LaunchedEffect(key) {
+        if (key == settled) return@LaunchedEffect
+        val start = withFrameMillis { it }
+        while (withFrameMillis { it } - start < SWAP_GUARD_MS) Unit
+        settled = key
+    }
+    return { current == settled }
+}
+
+/** A double tap's time, as in the setup. */
+internal const val SWAP_GUARD_MS = 400L

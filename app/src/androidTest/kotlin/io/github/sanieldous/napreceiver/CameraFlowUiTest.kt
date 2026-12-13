@@ -68,6 +68,7 @@ import io.github.sanieldous.napreceiver.playback.LivePreview
 import io.github.sanieldous.napreceiver.ui.CameraScreen
 import io.github.sanieldous.napreceiver.ui.FilledButton
 import io.github.sanieldous.napreceiver.ui.SLOW_CHECK_MS
+import io.github.sanieldous.napreceiver.ui.SWAP_GUARD_MS
 import io.github.sanieldous.napreceiver.ui.checkTime
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
@@ -512,6 +513,35 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_user").assertIsFocused()
         compose.onNodeWithTag("camera_user").performTextInput("er")
         compose.onNodeWithTag("camera_user").assertIsFocused().assert(hasEditableText("tester"))
+    }
+
+    /**
+     * Review of #124, 5: when the check passes, "Save" takes the place of "Cancel". A tap meant for
+     * "Cancel" that lands on "Save" right then saves nothing; a double tap's time later it saves.
+     */
+    @Test
+    fun aTapMeantForCancelDoesNotSave() {
+        val gate = CompletableDeferred<Unit>()
+        check = {
+            gate.await()
+            LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null)
+        }
+        enterByHand()
+        compose.waitUntil(5_000) { has("camera_check_cancel") }
+        compose.mainClock.autoAdvance = false
+        try {
+            gate.complete(Unit)
+            compose.mainClock.advanceTimeUntil(5_000) { has("camera_save") }
+            compose.onNodeWithTag("camera_save").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.runOnIdle { assertNull("the tap was meant for Cancel", saved) }
+            compose.mainClock.advanceTimeBy(SWAP_GUARD_MS + 100)
+            compose.onNodeWithTag("camera_save").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.runOnIdle { assertEquals("rtsp://192.0.2.10:554/stream1", saved?.settings?.mainUrl) }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     /** f2: a stream without an audio track says that, not that its sound got lost. */

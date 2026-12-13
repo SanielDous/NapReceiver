@@ -238,7 +238,7 @@
     <string name="start_check_title">Bevor du startest</string>
     <string name="start_check_title_fine">Alles bereit</string>
     <string name="start_check_fine">Es steht nichts mehr im Weg.</string>
-    <string name="start_problem_local_network_title">Kein Zugriff auf das lokale Netz</string>
+    <string name="start_problem_local_network_title">Kein Zugriff auf das lokale Netzwerk</string>
     <string name="start_problem_local_network_text">Ohne diese Berechtigung erreicht die App die Kamera nicht. Die Überwachung kann nicht starten.</string>
     <string name="start_problem_alarm_volume_title">Die Alarmlautstärke ist aus</string>
     <string name="start_problem_alarm_volume_text">Geht die Verbindung zur Kamera verloren, vibriert das Handy nur. Das weckt dich vielleicht nicht.</string>
@@ -338,7 +338,7 @@
     <string name="setup_not_allowed">Noch nicht erlaubt.</string>
     <string name="setup_network_title">Geräte im lokalen Netzwerk</string>
     <string name="setup_network_why">Die Kamera ist ein Gerät in deinem Heimnetz. Ohne diesen Zugriff erreicht die App sie nicht. Nichts geht ins Internet.</string>
-    <string name="setup_network_detail">Die App verbindet sich mit der Kamera-Adresse, die du einträgst. Nur wenn du „Kameras im Netz suchen“ antippst, fragt sie die Geräte in deinem Heimnetz, ob sie eine Kamera sind. Nichts geht ins Internet.</string>
+    <string name="setup_network_detail">Die App verbindet sich mit der Kamera-Adresse, die du einträgst. Nur während du eine Kamera einrichtest, fragt sie die Geräte in deinem Heimnetz, ob sie eine Kamera sind: wenn „Kamera einrichten“ sich öffnet und wenn du „Erneut suchen“ antippst. Nichts verlässt dein Heimnetz.</string>
     <string name="setup_camera_title">Deine Kamera</string>
     <string name="setup_camera_why">Die App braucht die Adresse der Kamera, um ihr zuzuhören. Meist findet ihre Suche die Kamera von selbst.</string>
     <string name="setup_camera_none">Noch keine Kamera eingerichtet.</string>
@@ -516,7 +516,7 @@
     <string name="camera_find_none_power">Die Kamera ist eingeschaltet und in der App des Herstellers eingerichtet.</string>
     <string name="camera_find_none_rtsp">RTSP oder ONVIF ist dort eingeschaltet (Tapo: Kamerakonto anlegen; manche Kameras: „Zugriff für Drittanbieter“).</string>
     <string name="camera_find_no_wifi_title">Kein WLAN</string>
-    <string name="camera_find_permission_title">Die App darf das lokale Netz nicht durchsuchen</string>
+    <string name="camera_find_permission_title">Die App darf das lokale Netzwerk nicht durchsuchen</string>
     <string name="action_by_hand">Von Hand eintragen</string>
     <string name="action_other_camera">Andere Kamera wählen</string>
     <string name="action_search_instead">Stattdessen im WLAN suchen</string>

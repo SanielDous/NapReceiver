@@ -72,7 +72,9 @@ class SettingsTransfer(private val settings: SettingsStore, private val cameras:
                     known.settings.backgroundUrl == fromFile.settings.backgroundUrl,
             )
             val camera = Camera(known?.id ?: fromFile.id.ifEmpty { cameras.newId() }, settingsOfCamera, Credentials(fromFile.user, password))
-            cameras.save(camera)
+            // Issue #114: no check was made with what the file brings; a changed address or
+            // sign-in takes the last check away.
+            cameras.save(camera, null)
             cameras.selectedId = camera.id
             ImportResult(fromFile.settings.name, passwordMissing = fromFile.user.isNotEmpty() && password.isEmpty(), cameraFailed = false)
         } catch (_: Exception) {

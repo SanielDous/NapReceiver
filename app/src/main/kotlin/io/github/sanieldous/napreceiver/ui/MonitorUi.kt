@@ -1,13 +1,11 @@
 package io.github.sanieldous.napreceiver.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.device.BatteryNow
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -103,22 +101,5 @@ private fun readMonitorUi(notice: MonitorMode.Notice) = MonitorUi(
     battery = MonitorMode.battery,
     quietMinutes = MonitorMode.quietMinutes,
 )
-
-/** True while the sound of the monitor is muted on this phone. */
-@Composable
-fun rememberMuted(player: Player?): Boolean {
-    var muted by remember { mutableStateOf(false) }
-    DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onVolumeChanged(volume: Float) {
-                muted = volume == 0f
-            }
-        }
-        muted = player?.volume == 0f
-        player?.addListener(listener)
-        onDispose { player?.removeListener(listener) }
-    }
-    return muted
-}
 
 private const val REFRESH_MS = 250L

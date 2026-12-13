@@ -5,14 +5,19 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -27,8 +32,11 @@ import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.ui.NapDarkColors
 import io.github.sanieldous.napreceiver.ui.StepGraphicMoving
+import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -36,7 +44,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.math.abs
 
 /**
  * Issue #114, navigation B: the home screen is the one main screen. The symbols in its top bar
@@ -509,6 +516,142 @@ class NavigationUiTest {
         }
     }
 
+    /**
+     * Issue #93, #114: the camera screen keeps its own button to acknowledge. An alarm that begins
+     * while it comes in from the home screen draws it whole in the frame the app sees the alarm: one
+     * screen, no button of the home screen behind it, the red of the button at full strength, and a
+     * tap on it in that very frame reaches the service.
+     */
+    @Test
+    fun anAlarmDuringTheWayIntoTheCameraScreenShowsItsButtonAtOnce() {
+        open()
+        waitForTag("home_camera")
+        waitUntilCount("screen_area", 1)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("home_camera").performClick()
+            advanceUntil("the camera screen comes in") { count("camera_screen") == 1 && count("screen_area") == 2 }
+            cameraAlarmMidway()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    /** The same on the way from the setup's camera step; back during the alarm then leads home, not into the setup. */
+    @Test
+    fun anAlarmDuringTheWayFromTheSetupIntoTheCameraScreenShowsItsButtonAtOnce() {
+        openFirstStart()
+        compose.onNodeWithTag("setup_acknowledge").performClick()
+        toTheCameraStep()
+        waitUntilCount("screen_area", 1)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("setup_open_camera").performClick()
+            advanceUntil("the camera screen comes in") { count("camera_screen") == 1 && count("screen_area") == 2 }
+            cameraAlarmMidway()
+            assertEquals("nothing of the setup", 0, count("setup_page") + count("setup_step_count"))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        // Still sounding (the tap above went to a service that monitors nothing here): back leads
+        // to where the camera screen came from, and that is the home screen while an alarm sounds.
+        alarm(true)
+        waitForTag("camera_acknowledge")
+        systemBack()
+        waitForTag("home_acknowledge")
+        waitUntilGone("camera_screen")
+        assertEquals("home, not the setup", 0, count("setup_page") + count("setup_step_count"))
+        assertEquals(1, count("screen_area"))
+    }
+
+    /** On the way back from the camera screen to the home screen, an alarm leaves only the home screen. */
+    @Test
+    fun anAlarmDuringTheWayBackFromTheCameraScreenBringsTheHomeScreenAtOnce() {
+        open()
+        waitForTag("home_camera")
+        compose.onNodeWithTag("home_camera").performClick()
+        waitForTag("camera_back")
+        waitUntilCount("screen_area", 1)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("camera_back").performClick()
+            advanceUntil("the home screen fades in") { count("home_state") == 1 && count("screen_area") == 2 }
+            homeAlarmMidwayFromTheCamera()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        sameHomeWhenTheAlarmEnds()
+    }
+
+    /** On the way back from the camera screen into the setup, an alarm brings the home screen, not the setup. */
+    @Test
+    fun anAlarmDuringTheWayBackFromTheCameraScreenIntoTheSetupBringsTheHomeScreenAtOnce() {
+        openFirstStart()
+        compose.onNodeWithTag("setup_acknowledge").performClick()
+        toTheCameraStep()
+        compose.onNodeWithTag("setup_open_camera").performClick()
+        waitForTag("camera_back")
+        waitUntilCount("screen_area", 1)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("camera_back").performClick()
+            advanceUntil("the setup fades in") { count("setup_page") == 1 && count("screen_area") == 2 }
+            homeAlarmMidwayFromTheCamera()
+            assertEquals("nothing of the setup", 0, count("setup_page") + count("setup_step_count"))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        sameHomeWhenTheAlarmEnds()
+    }
+
+    /** From the first page of the setup on to its camera step; Android 17 asks for the local network first. */
+    private fun toTheCameraStep() {
+        compose.waitUntil(UI_WAIT_MS) { count("setup_open_camera") + count("setup_next") > 0 }
+        if (count("setup_open_camera") == 0) {
+            // The way on of a page that came takes a tap only a double tap's time later.
+            settle(WAY_ON_GUARD_MS)
+            compose.onNodeWithTag("setup_next").performClick()
+        }
+        waitForTag("setup_open_camera")
+    }
+
+    /** Sets the alarm on the way into the camera screen and checks the frame the app shows it in. */
+    private fun cameraAlarmMidway() {
+        instrumentation.runOnMainSync { MonitorMode.alarmSounding = true }
+        advanceUntil("the alarm is seen") { count("camera_acknowledge") > 0 }
+        assertEquals("only the camera screen is drawn", 1, count("screen_area"))
+        assertEquals("no button of the home screen behind it", 0, count("home_acknowledge"))
+        compose.onNodeWithTag("camera_acknowledge").assertIsDisplayed()
+        // At full strength: the red of the button, not one faded with the screen coming in.
+        val image = compose.onAllNodes(isRoot()).onFirst().captureToImage().toPixelMap()
+        val box = compose.onNodeWithTag("camera_acknowledge").fetchSemanticsNode().boundsInRoot
+        var red = 0
+        for (y in box.top.toInt().coerceAtLeast(0) until box.bottom.toInt().coerceAtMost(image.height)) {
+            for (x in box.left.toInt().coerceAtLeast(0) until box.right.toInt().coerceAtMost(image.width)) {
+                if (near(NapDarkColors.error, image[x, y])) red++
+            }
+        }
+        assertTrue("the red of the button at full strength", red > 0)
+        // A tap in that very frame acknowledges: the service gets the command.
+        DiagnosticLog.clear()
+        compose.onNodeWithTag("camera_acknowledge").performClick()
+        compose.waitUntil(UI_WAIT_MS) { ACKNOWLEDGE_RECEIVED in DiagnosticLog.text() }
+    }
+
+    /** Sets the alarm on a way back from the camera screen; only the home screen is left. */
+    private fun homeAlarmMidwayFromTheCamera() {
+        instrumentation.runOnMainSync { MonitorMode.alarmSounding = true }
+        advanceUntil("the alarm is seen") { count("home_acknowledge") > 0 }
+        assertEquals("nothing of the camera screen is left", 0, count("camera_screen") + count("camera_acknowledge") + count("camera_back"))
+        assertEquals("only the home screen is drawn", 1, count("screen_area"))
+        compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
+    }
+
+    private fun near(expected: Color, actual: Color): Boolean =
+        abs(expected.red - actual.red) < COLOR_TOLERANCE &&
+            abs(expected.green - actual.green) < COLOR_TOLERANCE &&
+            abs(expected.blue - actual.blue) < COLOR_TOLERANCE
+
     private fun graphicMoving(): Boolean = runCatching {
         compose.onAllNodes(SemanticsMatcher.expectValue(StepGraphicMoving, true)).fetchSemanticsNodes().size == 1
     }.getOrDefault(false)
@@ -658,6 +801,13 @@ class NavigationUiTest {
 
         /** More than the time in which the way on of a page that came takes no tap. */
         const val WAY_ON_GUARD_MS = 500L
+        const val COLOR_TOLERANCE = 0.06f
+
+        /**
+         * What the service writes when "acknowledge" reaches it with no monitoring of its own: the
+         * alarm of these tests is set on [MonitorMode] alone (see MonitorService.onStartCommand).
+         */
+        const val ACKNOWLEDGE_RECEIVED = "started again by Android after the process ended"
         const val GESTURE_X = 200f
         const val GESTURE_Y = 800f
         val READY = DeviceState(

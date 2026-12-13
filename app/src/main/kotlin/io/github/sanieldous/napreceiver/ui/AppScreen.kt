@@ -535,7 +535,7 @@ fun AppScreen(
                 when (target.screen) {
                     // O8: not before it is known whether the setup opens instead, so that it does not flash past.
                     // At once where it cannot: the button to acknowledge an alarm must never wait.
-                    Screen.HOME -> if (setupChecked || setupFinishedAtStart || ui.running) HomeScreen(
+                    Screen.HOME -> if (setupChecked || setupFinishedAtStart || ui.running || ui.alarmSounding) HomeScreen(
                         controller = controller,
                         camera = stored.camera,
                         cameraLoaded = stored.loaded,

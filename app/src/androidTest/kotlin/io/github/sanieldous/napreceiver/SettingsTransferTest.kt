@@ -14,6 +14,7 @@ import io.github.sanieldous.napreceiver.core.settings.OtherAudioBehavior
 import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.CredentialCipher
+import io.github.sanieldous.napreceiver.data.LastCheck
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SettingsTransfer
 import org.junit.After
@@ -166,6 +167,24 @@ class SettingsTransferTest {
         val otherUser = text.replace("user=viewer-name", "user=somebody-else")
         assertTrue(checkNotNull(transfer().import(otherUser)).passwordMissing)
         assertEquals(Credentials("somebody-else", ""), checkNotNull(cameras().get(camera.id)).credentials)
+    }
+
+    /**
+     * Issue #114: "last checked" never claims a check the sign-in in the file did not pass. The same
+     * address with another user takes it away; the file as exported keeps it.
+     */
+    @Test
+    fun aFileWithAnotherUserTakesTheLastCheckAway() {
+        val check = LastCheck(1_000L, camera.settings.mainUrl, picture = true)
+        cameras().save(camera, check)
+        cameras().selectedId = camera.id
+        val text = transfer().export().text
+
+        checkNotNull(transfer().import(text))
+        assertEquals("the same camera, the same sign-in", check, cameras().lastCheck(camera.id))
+
+        checkNotNull(transfer().import(text.replace("user=viewer-name", "user=somebody-else")))
+        assertNull("another user was never checked", cameras().lastCheck(camera.id))
     }
 
     @Test

@@ -284,7 +284,8 @@ fun CameraScreen(
                     },
                     modifier = Modifier.testTag("camera_delete_confirm"),
                 ) {
-                    Text(stringResource(R.string.action_delete_camera))
+                    // Cannot be undone: red, like "Reset all settings".
+                    Text(stringResource(R.string.action_delete_camera), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
