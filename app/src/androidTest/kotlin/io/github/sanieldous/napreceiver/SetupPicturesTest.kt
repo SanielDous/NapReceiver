@@ -49,7 +49,7 @@ import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.FirstStart
 import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
-import io.github.sanieldous.napreceiver.ui.NapTheme
+import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.SetupScreen
 import org.junit.After
 import org.junit.Rule
@@ -190,6 +190,40 @@ class SetupPicturesTest {
         save("setup-safety-note-usual-phone")
     }
 
+    /** The safety note with its graphic on phones of usual sizes, their bars taken off: nothing scrolls. */
+    @Test
+    fun theSafetyNoteWithItsGraphic() {
+        app(widthDp = 360, heightDp = 740)
+        waitForPage()
+        save("setup-safety-note-360x740")
+        scenario?.close()
+        app(widthDp = 412, heightDp = 860)
+        waitForPage()
+        save("setup-safety-note-412x860")
+        scenario?.close()
+        app(widthDp = 320, heightDp = 640)
+        waitForPage()
+        save("setup-safety-note-320x640")
+    }
+
+    /** The light theme: a page with steps done, the current one and those to come, and a missing part. */
+    @Test
+    fun inTheLightTheme() {
+        host.step = SetupStep.NOTIFICATIONS
+        host.device = NOTHING_YET.copy(notificationsAllowed = true, fullScreenAllowed = false)
+        app(light = true)
+        waitForTag("setup_full_screen")
+        waitForPage()
+        save("setup-light-notifications")
+        instrumentation.runOnMainSync {
+            host.sounding = true
+            host.step = SetupStep.BATTERY
+        }
+        waitForTag("setup_test_alarm_bar")
+        waitForPage()
+        save("setup-light-test-alarm-bar")
+    }
+
     /** Landscape with twice the font while the test alarm sounds, then the notifications there. */
     @Test
     fun aLowWindowWithALargeFont() {
@@ -233,15 +267,15 @@ class SetupPicturesTest {
      * The pages as the activity shows them, in German, with a size and a font size of their own
      * where given, at a density that fits them on the emulator.
      */
-    private fun app(widthDp: Int? = null, heightDp: Int? = null, fontScale: Float = 1f) {
+    private fun app(widthDp: Int? = null, heightDp: Int? = null, fontScale: Float = 1f, light: Boolean = false) {
         val launched = ActivityScenario.launch(ComponentActivity::class.java)
         scenario = launched
-        launched.onActivity { activity -> activity.setContent { Content(widthDp, heightDp, fontScale) } }
+        launched.onActivity { activity -> activity.setContent { Content(widthDp, heightDp, fontScale, light) } }
         compose.waitForIdle()
     }
 
     @Composable
-    private fun Content(widthDp: Int?, heightDp: Int?, fontScale: Float) {
+    private fun Content(widthDp: Int?, heightDp: Int?, fontScale: Float, light: Boolean) {
         val base = LocalContext.current
         val configuration = LocalConfiguration.current
         val resources = remember(configuration) { german(configuration) }
@@ -263,7 +297,7 @@ class SetupPicturesTest {
             LocalResources provides resources,
         ) {
             val size = if (widthDp != null && heightDp != null) Modifier.size(widthDp.dp, heightDp.dp) else Modifier.fillMaxSize()
-            NapTheme {
+            NapColors(dark = !light) {
                 // The bars of the emulator are not those of a phone of this size, and at another
                 // density they would take a share of the screen no phone has: the pages show without.
                 Box(size.consumeWindowInsets(WindowInsets.safeDrawing).testTag(SCREEN_TAG)) {

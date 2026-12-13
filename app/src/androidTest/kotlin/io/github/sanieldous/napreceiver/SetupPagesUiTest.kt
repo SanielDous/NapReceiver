@@ -12,7 +12,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -51,9 +55,11 @@ import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
 import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.ui.FilledButton
+import io.github.sanieldous.napreceiver.ui.NapDarkColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.SetupScreen
 import io.github.sanieldous.napreceiver.ui.StepGraphicMoving
+import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -267,10 +273,12 @@ class SetupPagesUiTest {
 
     /**
      * A double tap on "Understood" leads one page on: the second tap lands on "Skip" of the next
-     * page, which stands where "Understood" stood, and does nothing. A tap later counts.
+     * page, which stands where "Understood" stood, and does nothing. A tap later counts. With
+     * Android's animations off, where the next page stands at once.
      */
     @Test
     fun aDoubleTapOnTheWayOnDoesNotSkipTheNextPage() {
+        animations(false)
         show()
         val steps = FirstStart.steps(host.situation)
         val spot = bounds("setup_acknowledge").center
@@ -287,6 +295,143 @@ class SetupPagesUiTest {
         compose.runOnIdle { assertEquals(steps[1], host.step) }
         compose.onNodeWithTag("setup_skip").performClick()
         compose.runOnIdle { assertEquals(steps[2], host.step) }
+    }
+
+    /**
+     * A double tap on "Start test alarm" does not acknowledge it at once: "Acknowledge alarm" comes
+     * where the start stood, and takes a tap only a double tap's time later.
+     */
+    @Test
+    fun aDoubleTapOnTheStartOfTheTestAlarmDoesNotEndIt() {
+        animations(false)
+        host.step = SetupStep.TEST_ALARM
+        show()
+        val spot = bounds("setup_alarm_start").center
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("setup_alarm_start").performClick()
+            compose.mainClock.advanceTimeBy(DOUBLE_TAP_GAP_MS)
+            assertTrue("the second tap lands on Acknowledge alarm", bounds("setup_alarm_acknowledge").contains(spot))
+            compose.onRoot().performTouchInput { click(spot) }
+            compose.mainClock.advanceTimeBy(DOUBLE_TAP_GAP_MS)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.runOnIdle { assertTrue("still sounding", host.sounding) }
+        compose.onNodeWithTag("setup_alarm_acknowledge").performClick()
+        compose.runOnIdle { assertTrue("acknowledged", !host.sounding) }
+    }
+
+    /**
+     * O12: a test alarm started in the settings, the setup shown again: on its last page it counts
+     * as tried, "Done" waits beside "Acknowledge alarm", and once acknowledged "Done" is filled.
+     */
+    @Test
+    fun aTestAlarmStartedElsewhereCountsOnTheLastPage() {
+        host.step = SetupStep.TEST_ALARM
+        host.sounding = true
+        show()
+        compose.waitUntil(UI_WAIT_MS) { count("setup_next") == 1 }
+        assertEquals(0, count("setup_skip"))
+        assertOnlyFilled("setup_alarm_acknowledge", "setup_next")
+        compose.onNodeWithTag("setup_alarm_acknowledge").performClick()
+        compose.waitUntil(UI_WAIT_MS) { count("setup_alarm_acknowledge") == 0 }
+        assertOnlyFilled("setup_next", "setup_alarm_start")
+    }
+
+    /**
+     * The safety note with its graphic on phones of usual sizes: the graphic is there and nothing
+     * scrolls, so that no fade lies over the last statement. On small phones every statement still
+     * stands above "Understood".
+     */
+    @Test
+    fun theSafetyNoteWithItsGraphicDoesNotScroll() {
+        var look by mutableStateOf(Look(360, 740, fontScale = 1f))
+        compose.setContent { Sized(look) { Screen() } }
+        for (next in listOf(Look(360, 740, 1f), Look(360, 800, 1f), Look(412, 915, 1f), Look(360, 800, 1.15f))) {
+            compose.runOnIdle { look = next }
+            compose.waitUntil(UI_WAIT_MS) { count("safety_note") == 1 }
+            compose.waitForIdle()
+            assertEquals("a graphic in $next", 1, count("setup_graphic"))
+            assertEquals("nothing scrolls in $next", 0f, scrollMax(), 0.5f)
+        }
+        for (next in listOf(Look(360, 640, 1f), Look(320, 640, 1f))) {
+            compose.runOnIdle { look = next }
+            compose.waitUntil(UI_WAIT_MS) { count("safety_note") == 1 }
+            compose.waitForIdle()
+            assertTrue("every statement above Understood in $next", bounds("safety_note").bottom <= bounds("setup_acknowledge").top + 1f)
+            if (count("setup_graphic") == 1) assertEquals("nothing scrolls in $next", 0f, scrollMax(), 0.5f)
+        }
+    }
+
+    /**
+     * Red belongs to the alarm (issue #114): on the pages of the setup nothing is red but "Acknowledge
+     * alarm" of the test alarm, on its page and on the bar of the other pages; a refusal, a missing
+     * part, a low alarm volume and the bar itself are amber or calm.
+     */
+    @Test
+    fun nothingInTheSetupIsRedButAcknowledgingTheAlarm() {
+        host.device = READY.copy(notificationsAllowed = false)
+        host.step = SetupStep.NOTIFICATIONS
+        show()
+        compose.onNodeWithTag("setup_allow").performClick()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitUntil(UI_WAIT_MS) { count("setup_without_text") == 1 }
+        redOnlyIn()
+        compose.runOnIdle { host.device = READY.copy(fullScreenAllowed = false) }
+        compose.waitUntil(UI_WAIT_MS) { count("setup_full_screen") == 1 }
+        redOnlyIn()
+        compose.runOnIdle {
+            host.device = READY.copy(alarmVolumePercent = 0)
+            host.step = SetupStep.TEST_ALARM
+        }
+        compose.waitUntil(UI_WAIT_MS) { count("setup_alarm_volume_title") == 1 }
+        redOnlyIn()
+        compose.runOnIdle { host.sounding = true }
+        compose.waitUntil(UI_WAIT_MS) { count("setup_alarm_acknowledge") == 1 }
+        redOnlyIn("setup_alarm_acknowledge")
+        compose.onNodeWithTag("setup_back").performClick()
+        compose.waitUntil(UI_WAIT_MS) { count("setup_test_alarm_bar") == 1 }
+        redOnlyIn("setup_test_alarm_bar_acknowledge")
+    }
+
+    /** No pixel in the red of an alarm outside the buttons [allowed]. */
+    private fun redOnlyIn(vararg allowed: String) {
+        compose.waitUntil(UI_WAIT_MS) { count("setup_page") == 1 }
+        compose.waitForIdle()
+        val screen = bounds(SCREEN_TAG)
+        val boxes = allowed.map { bounds(it).translate(-screen.topLeft).inflate(RED_EDGE_PX) }
+        val image = compose.onNodeWithTag(SCREEN_TAG).captureToImage().toPixelMap()
+        val reds = listOf(NapDarkColors.error, NapDarkColors.errorContainer)
+        var first: Offset? = null
+        var stray = 0
+        for (y in 0 until image.height step 2) {
+            for (x in 0 until image.width step 2) {
+                val at = Offset(x.toFloat(), y.toFloat())
+                if (reds.any { near(it, image[x, y]) } && boxes.none { it.contains(at) }) {
+                    stray++
+                    if (first == null) first = at
+                }
+            }
+        }
+        assertEquals("red pixels outside $allowed, the first at $first", 0, stray)
+    }
+
+    private fun near(expected: Color, actual: Color): Boolean =
+        abs(expected.red - actual.red) < COLOR_TOLERANCE &&
+            abs(expected.green - actual.green) < COLOR_TOLERANCE &&
+            abs(expected.blue - actual.blue) < COLOR_TOLERANCE
+
+    /** How far the text of the page can scroll. */
+    private fun scrollMax(): Float =
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
+
+    /** Android's animations on or off for this test; put back afterwards. */
+    private fun animations(on: Boolean) {
+        if (scaleBefore == null) scaleBefore = shell("settings get global animator_duration_scale").trim()
+        shell("settings put global animator_duration_scale ${if (on) 1 else 0}")
     }
 
     /**
@@ -511,6 +656,10 @@ class SetupPagesUiTest {
         const val LOW_HEIGHT_DP = 300
         const val USUAL_WIDTH_DP = 360
         const val USUAL_HEIGHT_DP = 640
+
+        /** Around the edge of a red button its colour blends into the page. */
+        const val RED_EDGE_PX = 3f
+        const val COLOR_TOLERANCE = 0.06f
 
         /** Less than a double tap's time apart. */
         const val DOUBLE_TAP_GAP_MS = 120L

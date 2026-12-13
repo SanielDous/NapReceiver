@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,12 +72,14 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -106,6 +107,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -179,6 +181,11 @@ fun SetupScreen(
     }
     var tested by rememberSaveable(camera) { mutableStateOf(false) }
     var alarmTried by rememberSaveable { mutableStateOf(false) }
+    // O12: a test alarm that sounds on the last page counts as tried, also one started in the
+    // settings before the setup was shown again.
+    LaunchedEffect(testAlarmSounding, step) {
+        if (testAlarmSounding && step == SetupStep.TEST_ALARM) alarmTried = true
+    }
     // O8: the indicator counts the same list of steps that the way on and back walks through.
     val total = FirstStart.steps(situation).size
     val number = FirstStart.number(step, situation)
@@ -284,7 +291,7 @@ private fun pageChange(forward: Boolean, moves: Boolean): ContentTransform {
 /**
  * Issue #114: one segment per step, and "Step 3 of 7" above them; TalkBack reads it as that one
  * phrase. Three looks that differ in colour and in shape, in the dark and the light theme: the
- * current step lit, longer and thicker; those before it half lit; those to come a thin line.
+ * current step lit, longer and thicker; those before it half lit; those to come a thin, dim line.
  */
 @Composable
 private fun StepIndicator(number: Int, total: Int) {
@@ -314,7 +321,7 @@ private fun StepIndicator(number: Int, total: Int) {
                 val (weight, thickness, color) = when {
                     segment == number -> Triple(CURRENT_SEGMENT_WEIGHT, 6.dp, colors.primary)
                     segment < number -> Triple(1f, 4.dp, colors.primary.copy(alpha = DONE_SEGMENT_ALPHA).compositeOver(colors.surface))
-                    else -> Triple(1f, 2.dp, colors.outline)
+                    else -> Triple(1f, 2.dp, colors.outlineVariant)
                 }
                 Box(
                     modifier = Modifier
@@ -433,6 +440,22 @@ private fun SetupPage(
             }
         }
     }
+
+    // Issue #114: "Acknowledge alarm" comes where "Start test alarm" stood. Started by a tap here,
+    // the test alarm is acknowledged only a double tap's time later, so that a double tap on the
+    // start does not end it at once. Only this test alarm on this page: never a real alarm, never
+    // the bars.
+    var startTapped by remember { mutableStateOf(false) }
+    val acknowledgeReady by produceState(initialValue = true, sounding) {
+        if (sounding && startTapped) {
+            value = false
+            val start = withFrameMillis { it }
+            while (withFrameMillis { it } - start < WAY_ON_GUARD_MS) Unit
+        }
+        startTapped = false
+        value = true
+    }
+    val acknowledgeNow by rememberUpdatedState(acknowledgeReady)
 
     // O12: only an end of the test alarm after this page came is said here.
     val endsBefore = remember { testAlarmEnded?.number ?: 0 }
@@ -633,13 +656,16 @@ private fun SetupPage(
                         R.drawable.ic_alarm,
                         filled = !alarmTried,
                         enabled = !monitoring,
-                        onClick = act(onTestAlarm),
+                        onClick = act {
+                            startTapped = true
+                            onTestAlarm()
+                        },
                     )
                 }
             }
             WayOn(step = step, done = done, sounding = sounding, last = last, onNext = wayOn(onNext))
         },
-        pinned = if (sounding) acknowledgeTestAlarm(onAcknowledgeTestAlarm) else null,
+        pinned = if (sounding) acknowledgeTestAlarm { if (acknowledgeNow) onAcknowledgeTestAlarm() } else null,
     )
 }
 
@@ -700,6 +726,7 @@ private fun PageFrame(
         val height = constraints.maxHeight
         val besideWidth = BESIDE_ACTIONS_WIDTH.roundToPx()
         val beside = width >= BESIDE_MIN_WIDTH.roundToPx() && width > height
+        val line = MORE_BELOW_LINE.roundToPx()
         // The buttons at their real size, measured only.
         val buttonsHeight = subcompose(FrameSlot.BUTTONS) {
             Box(Modifier.clearAndSetSemantics { }) { PageButtons(pinned, actions, Modifier) }
@@ -707,46 +734,57 @@ private fun PageFrame(
         val folded = buttonsHeight > if (beside) height else (height * MAX_BUTTONS_SHARE).toInt()
         val side = beside && !folded
         val textWidth = if (side) width - besideWidth else width
-        var graphic = graphicSize(textWidth.toDp(), height.toDp(), fontScale)
-        if (graphic != null && step == SetupStep.SAFETY_NOTE) {
-            // O13: every statement in view on a usual phone; the picture gets only what they leave.
+        val graphic = if (step == SetupStep.SAFETY_NOTE) {
+            // O13: every statement in view; the picture gets only what they leave, also a small one
+            // on a small phone. The line above the buttons and a pixel are kept free, so that the
+            // page does not scroll by a hair and lay the fade over the last statement.
             val textHeight = subcompose(FrameSlot.SAFETY_TEXT) {
                 Box(Modifier.clearAndSetSemantics { }) { text(null, null, Modifier) {} }
             }.first().measure(Constraints(maxWidth = textWidth)).height
-            val room = height - (if (side || folded) 0 else buttonsHeight)
+            val room = height - (if (side || folded) 0 else buttonsHeight + line) - 1
             val left = (room - textHeight).toDp() - GRAPHIC_GAP
-            graphic = minOf(graphic, left).takeIf { it >= GRAPHIC_MIN }
+            val most = if (fontScale >= LARGE_FONT) GRAPHIC_LARGE_FONT_MAX else GRAPHIC_MAX
+            minOf(left, textWidth.toDp() * GRAPHIC_WIDTH_SHARE, most).takeIf { it >= SAFETY_GRAPHIC_MIN }
+        } else {
+            graphicSize(textWidth.toDp(), height.toDp(), fontScale)
         }
-        val page = subcompose(FrameSlot.PAGE) {
-            val fade = MaterialTheme.colorScheme.background
-            val line = MaterialTheme.colorScheme.outlineVariant
-            val viewport = Modifier.moreBelow(scroll, fade)
-            when {
-                folded -> Column(modifier = Modifier.fillMaxSize()) {
-                    text(graphic, headline, Modifier.weight(1f).fillMaxWidth().then(viewport).verticalScroll(scroll)) {
-                        PageButtons(null, actions, Modifier.fillMaxWidth().padding(top = 8.dp))
-                    }
-                    if (pinned != null) {
-                        MoreBelowLine(scroll, line)
-                        PageButtons(pinned, {}, Modifier.fillMaxWidth())
-                    }
-                }
-
-                side -> Row(modifier = Modifier.fillMaxSize()) {
-                    text(graphic, headline, Modifier.weight(1f).fillMaxHeight().then(viewport).verticalScroll(scroll)) {}
-                    PageButtons(pinned, actions, Modifier.width(BESIDE_ACTIONS_WIDTH).fillMaxHeight())
-                }
-
-                else -> Column(modifier = Modifier.fillMaxSize()) {
-                    text(graphic, headline, Modifier.weight(1f).fillMaxWidth().then(viewport).verticalScroll(scroll)) {}
-                    MoreBelowLine(scroll, line)
-                    PageButtons(pinned, actions, Modifier.fillMaxWidth())
+        // One place for each part whatever the layout, so that a change of it keeps the text with
+        // its focus and its graphic: only where the parts stand changes.
+        val parts = subcompose(FrameSlot.PAGE) {
+            text(graphic, headline, Modifier.moreBelow(scroll, MaterialTheme.colorScheme.background).verticalScroll(scroll)) {
+                if (folded) PageButtons(null, actions, Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+            MoreBelowLine(scroll, MaterialTheme.colorScheme.outlineVariant)
+            PageButtons(pinned, if (folded) NO_ACTIONS else actions, Modifier)
+        }
+        val bottomShown = !folded || pinned != null
+        when {
+            side -> {
+                val buttons = parts[2].measure(Constraints.fixed(besideWidth, height))
+                val text = parts[0].measure(Constraints.fixed(width - besideWidth, height))
+                layout(width, height) {
+                    text.place(0, 0)
+                    buttons.place(width - besideWidth, 0)
                 }
             }
-        }.first().measure(Constraints.fixed(width, height))
-        layout(width, height) { page.place(0, 0) }
+
+            else -> {
+                val buttons = if (bottomShown) parts[2].measure(Constraints(minWidth = width, maxWidth = width, maxHeight = height)) else null
+                val divider = if (bottomShown) parts[1].measure(Constraints.fixed(width, line)) else null
+                val below = (buttons?.height ?: 0) + (divider?.height ?: 0)
+                val text = parts[0].measure(Constraints.fixed(width, (height - below).coerceAtLeast(0)))
+                layout(width, height) {
+                    text.place(0, 0)
+                    divider?.place(0, text.height)
+                    buttons?.place(0, text.height + (divider?.height ?: 0))
+                }
+            }
+        }
     }
 }
+
+/** Nothing at the bottom but [PageFrame]'s pinned button, once the others follow the text. */
+private val NO_ACTIONS: @Composable ColumnScope.() -> Unit = {}
 
 private enum class FrameSlot { BUTTONS, SAFETY_TEXT, PAGE }
 
@@ -832,7 +870,7 @@ private fun MoreBelowLine(scroll: ScrollState, color: Color) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(1.dp)
+            .height(MORE_BELOW_LINE)
             .drawBehind { if (scroll.canScrollForward) drawRect(color) },
     )
 }
@@ -949,11 +987,17 @@ private fun Without(texts: List<Int>, expanded: Boolean, onToggle: () -> Unit) {
         val shown = remember { MutableTransitionState(expanded) }
         shown.targetState = expanded
         val view = remember { BringIntoViewRequester() }
+        var size by remember { mutableStateOf(IntSize.Zero) }
+        val density = LocalDensity.current
         LaunchedEffect(shown) {
             snapshotFlow { shown.isIdle && shown.currentState }
                 .distinctUntilChanged()
                 .drop(1)
-                .collect { open -> if (open) view.bringIntoView() }
+                .collect { open ->
+                    // With room below it, so that its last line does not stay under the fade.
+                    val below = with(density) { (MORE_BELOW_FADE + 16.dp).toPx() }
+                    if (open) view.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + below))
+                }
         }
         AnimatedVisibility(visibleState = shown) {
             Surface(
@@ -963,6 +1007,7 @@ private fun Without(texts: List<Int>, expanded: Boolean, onToggle: () -> Unit) {
                     .fillMaxWidth()
                     .padding(top = 4.dp)
                     .bringIntoViewRequester(view)
+                    .onSizeChanged { size = it }
                     .testTag("setup_without_text"),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(16.dp)) {
@@ -1059,8 +1104,7 @@ private fun StateLine(text: String, kind: StateKind, tag: String = "setup_state"
     val (icon, tint) = when (kind) {
         StateKind.OPEN -> R.drawable.ic_info to MaterialTheme.colorScheme.onSurfaceVariant
         StateKind.DONE -> R.drawable.ic_check_circle to MaterialTheme.colorScheme.primary
-        // colour: warning
-        StateKind.REFUSED -> R.drawable.ic_warning to MaterialTheme.colorScheme.onSurface
+        StateKind.REFUSED -> R.drawable.ic_warning to NapTheme.extended.warning
     }
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -1105,6 +1149,7 @@ private fun GapRow(gap: NotificationGap, withButton: Boolean, onOpen: () -> Unit
             Text(
                 stringResource(startProblemTitle(gap.problem)),
                 style = MaterialTheme.typography.titleSmall,
+                color = NapTheme.extended.warning,
                 modifier = Modifier.testTag(gap.tag),
             )
             Text(stringResource(startProblemText(gap.problem, alarmAlwaysMaximum = false)), style = MaterialTheme.typography.bodyMedium)
@@ -1136,6 +1181,7 @@ private fun AlarmVolumeWarning(problem: StartProblem?, settings: AppSettings, on
             Text(
                 stringResource(startProblemTitle(problem)),
                 style = MaterialTheme.typography.titleSmall,
+                color = NapTheme.extended.warning,
                 modifier = Modifier.testTag("setup_alarm_volume_title"),
             )
             Text(
@@ -1199,6 +1245,10 @@ private const val MAX_BUTTONS_SHARE = 0.5f
 
 /** Issue #114: the fade that says more text follows, and the room between the graphic and the headline. */
 private val MORE_BELOW_FADE = 32.dp
+private val MORE_BELOW_LINE = 1.dp
+
+/** O13: the smallest graphic on the safety note, smaller than on the other pages rather than none. */
+private val SAFETY_GRAPHIC_MIN = 56.dp
 private val GRAPHIC_GAP = 20.dp
 
 /** Issue #114, the step indicator: the current segment is longer; those done are half lit. */
