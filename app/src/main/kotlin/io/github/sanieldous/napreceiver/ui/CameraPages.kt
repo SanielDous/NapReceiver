@@ -1118,9 +1118,10 @@ internal fun rememberSwapGuard(key: Any): () -> Boolean {
 /** A double tap's time, as in the setup. */
 internal const val SWAP_GUARD_MS = 400L
 
-/** The failures after which the camera was not reached, against those where it answered. */
+/** Issue #132: the failures that, of a camera that answered otherwise, belong to the stream. */
 private val STREAM_SILENT_REASONS = setOf(ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN)
 
+/** The failures after which the camera was not reached, against those where it answered. */
 private val NOT_REACHED_REASONS =
     setOf(
         ConnectionFailure.NO_ANSWER,
