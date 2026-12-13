@@ -516,11 +516,12 @@ class CameraSetupUiTest {
         compose.enterCameraByHand()
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("")
-        compose.onNodeWithTag("camera_back").performClick()
-        waitForTag("camera_find")
-        compose.onNodeWithTag("camera_back").performClick()
+        compose.tapAfterTyping("camera_back") { compose.hasCameraTag("camera_find") }
+        compose.tapAfterTyping("camera_back") {
+            compose.hasCameraTag("home_setup_camera") || compose.hasCameraTag("camera_discard")
+        }
+        assertTrue("no question without a change", compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
         waitForTag("home_setup_camera")
-        assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
     }
 
     /** The code that really reads the phone runs without failing and answers with sensible values. */
