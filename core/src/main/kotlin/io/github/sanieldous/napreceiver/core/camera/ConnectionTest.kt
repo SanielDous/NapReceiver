@@ -30,6 +30,21 @@ public enum class ConnectionFailure {
     /** A VPN app refuses the way into the Wi-Fi and runs over mobile data, so the camera was not asked (N4a). */
     VPN_BLOCKS_HOME_NETWORK,
 
+    /**
+     * As [NO_ANSWER], and the test went through a VPN app over mobile data, as the settings allow
+     * (N4a): the VPN may not lead into the network of the camera.
+     */
+    NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA,
+
+    /** With the VPN over mobile data allowed: no Wi-Fi, no cable, no hotspot and no usable VPN app (N4a). */
+    NO_WIFI_OR_VPN,
+
+    /**
+     * With the VPN over mobile data allowed: the connection did not leave from an address of the
+     * VPN and was closed before anything was sent (N4a).
+     */
+    NOT_IN_VPN,
+
     /** The app may not reach devices in the local network (N5a). */
     PERMISSION_MISSING,
 

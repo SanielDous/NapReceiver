@@ -169,7 +169,7 @@ fun SetupScreen(
             when (step) {
                 SetupStep.SAFETY_NOTE -> {
                     Heading(R.string.setup_safety_title)
-                    SafetyNoteText()
+                    SafetyNoteText(vpnOverMobileData = settings.vpnOverMobileData)
                 }
 
                 SetupStep.LOCAL_NETWORK -> PermissionStep(
@@ -329,14 +329,20 @@ private fun StepAction(primary: Boolean, onClick: () -> Unit, tag: String, text:
     }
 }
 
-/** O13: the same words at the first start and in the settings. */
+/**
+ * O13: the same words at the first start and in the settings. N4a: with the way through a VPN app
+ * over mobile data allowed, the note does not say that the app never uses mobile data.
+ */
 @Composable
-fun SafetyNoteText() {
+fun SafetyNoteText(vpnOverMobileData: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("safety_note")) {
         Text(stringResource(R.string.setup_safety_medical), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.setup_safety_supervision))
         Text(stringResource(R.string.setup_safety_alarm_meaning))
-        Text(stringResource(R.string.setup_safety_unencrypted))
+        Text(
+            stringResource(if (vpnOverMobileData) R.string.setup_safety_unencrypted_vpn else R.string.setup_safety_unencrypted),
+            modifier = Modifier.testTag("safety_note_network"),
+        )
         Text(stringResource(R.string.setup_safety_no_alarm))
     }
 }

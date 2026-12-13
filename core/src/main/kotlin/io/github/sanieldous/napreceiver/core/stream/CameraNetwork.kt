@@ -12,8 +12,10 @@ import java.net.SocketException
 /**
  * N4a: the way every connection to the camera goes, chosen by [HomeNetworkRule]: bound to the
  * Wi-Fi or the network cable of the home, through a VPN that runs over them, or from the address
- * of the phone's own hotspot. Never the default network as such: without Wi-Fi that is mobile
- * data, and a host there could answer at the address of the camera and receive its credentials.
+ * of the phone's own hotspot; and only where the user allowed it in the settings, through a VPN
+ * app whatever it runs over, mobile data too. Never the default network as such: without Wi-Fi
+ * that is mobile data, and a host there could answer at the address of the camera and receive its
+ * credentials.
  */
 public interface CameraNetwork {
     /** The addresses of [host], looked up the same way. */
@@ -55,6 +57,12 @@ public enum class WayKind {
     /** From the address of the phone's own hotspot. */
     HOTSPOT,
 
+    /**
+     * Unbound into a VPN app that is the default network, whatever it runs over, mobile data too.
+     * Only with the setting that allows it; each connection must leave from an address of the VPN.
+     */
+    THROUGH_VPN_OVER_MOBILE_DATA,
+
     /** No way: the camera was not tried. */
     NONE,
 }
@@ -78,6 +86,14 @@ public object VpnHint {
         way == WayKind.THROUGH_VPN && cause == OutageCause.CONNECT_TIMEOUT && !connectedThroughVpnBefore
 
     /**
+     * As [applies], for the way through a VPN app over mobile data that the settings allow. The
+     * advice differs: switching the VPN off cannot help there, it is the only way to the camera;
+     * the text asks whether the VPN leads into the network the camera is in.
+     */
+    public fun appliesOverMobileData(cause: OutageCause?, way: WayKind, connectedThroughVpnBefore: Boolean = false): Boolean =
+        way == WayKind.THROUGH_VPN_OVER_MOBILE_DATA && cause == OutageCause.CONNECT_TIMEOUT && !connectedThroughVpnBefore
+
+    /**
      * Whether the text says that a VPN app sends the connections over mobile data, where the app
      * does not go (N4a): the VPN refused the binding while running over mobile data, or a
      * connection through the VPN went elsewhere and was closed before use (no home network on a
@@ -86,13 +102,60 @@ public object VpnHint {
     public fun overMobileData(cause: OutageCause?, way: WayKind): Boolean =
         cause == OutageCause.VPN_BLOCKS_HOME_NETWORK || (cause == OutageCause.NETWORK_LOST && way == WayKind.THROUGH_VPN)
 
-    public fun failure(failure: ConnectionFailure, way: WayKind): ConnectionFailure = when {
-        way != WayKind.THROUGH_VPN -> failure
-        failure == ConnectionFailure.NO_ANSWER -> ConnectionFailure.NO_ANSWER_THROUGH_VPN
+    /**
+     * Which text tells that the app's own rule sent nothing ([NoWay]), or null for any other cause.
+     * [vpnAllowed] is the setting that allows a VPN app over mobile data; without it the texts are
+     * those of before the setting. With it, no text may say that the app never goes through a VPN
+     * app over mobile data.
+     */
+    public fun noWay(cause: OutageCause?, way: WayKind, vpnAllowed: Boolean = false): NoWay? = when (cause) {
+        OutageCause.VPN_BLOCKS_HOME_NETWORK -> if (vpnAllowed) NoWay.NO_WIFI_OR_VPN else NoWay.VPN_OVER_MOBILE_DATA
+        OutageCause.NETWORK_LOST -> when {
+            // A connection through the VPN went elsewhere and was closed before use, or the VPN went.
+            way == WayKind.THROUGH_VPN_OVER_MOBILE_DATA -> NoWay.NOT_IN_VPN
+            way == WayKind.THROUGH_VPN -> if (vpnAllowed) NoWay.NOT_IN_VPN else NoWay.VPN_OVER_MOBILE_DATA
+            vpnAllowed -> NoWay.NO_WIFI_OR_VPN
+            else -> NoWay.NO_WIFI
+        }
+        else -> null
+    }
+
+    /**
+     * What the connection test tells for [failure] on [way]. [vpnAllowed] as in [noWay]; without
+     * it every failure is told as before the setting.
+     */
+    public fun failure(failure: ConnectionFailure, way: WayKind, vpnAllowed: Boolean = false): ConnectionFailure = when {
+        failure == ConnectionFailure.NO_ANSWER && way == WayKind.THROUGH_VPN -> ConnectionFailure.NO_ANSWER_THROUGH_VPN
+        failure == ConnectionFailure.NO_ANSWER && way == WayKind.THROUGH_VPN_OVER_MOBILE_DATA ->
+            ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA
         // A connection through the VPN that went elsewhere was closed before use.
-        failure == ConnectionFailure.NO_WIFI -> ConnectionFailure.VPN_BLOCKS_HOME_NETWORK
+        failure == ConnectionFailure.NO_WIFI && way == WayKind.THROUGH_VPN_OVER_MOBILE_DATA -> ConnectionFailure.NOT_IN_VPN
+        failure == ConnectionFailure.NO_WIFI && way == WayKind.THROUGH_VPN ->
+            if (vpnAllowed) ConnectionFailure.NOT_IN_VPN else ConnectionFailure.VPN_BLOCKS_HOME_NETWORK
+        // No way at all: with the setting the text names a VPN app as a way as well.
+        vpnAllowed && (failure == ConnectionFailure.NO_WIFI || failure == ConnectionFailure.VPN_BLOCKS_HOME_NETWORK) ->
+            ConnectionFailure.NO_WIFI_OR_VPN
         else -> failure
     }
+}
+
+/** N4a: the texts that tell that the app's own rule sent nothing to the camera ([VpnHint.noWay]). */
+public enum class NoWay {
+    /** No Wi-Fi, no cable, no hotspot with the camera: "the app connects over Wi-Fi only". */
+    NO_WIFI,
+
+    /** A VPN app refuses the Wi-Fi and takes the way to mobile data, which the app does not go. */
+    VPN_OVER_MOBILE_DATA,
+
+    /** With the setting: no Wi-Fi, cable or hotspot, and no VPN app the app can go through. */
+    NO_WIFI_OR_VPN,
+
+    /**
+     * With the setting: a connection that should go into the VPN did not leave from an address of
+     * the VPN (the VPN went, or it leaves the camera's address out of its tunnel) and was closed
+     * before anything was sent.
+     */
+    NOT_IN_VPN,
 }
 
 /**
@@ -155,6 +218,28 @@ public sealed interface CameraRoute {
 
     /** No Wi-Fi, no cable, and no hotspot with the camera in it. */
     public data object NoNetwork : CameraRoute
+
+    /**
+     * Only with the setting that allows it: no way into the home network applies (no Wi-Fi or
+     * cable, or a VPN refuses the binding and runs over mobile data), and the default network is a
+     * VPN with addresses of its own. The socket stays unbound and must leave from one of those
+     * addresses ([HomeNetworkRule.vpnSources]); otherwise it went past the VPN and is closed.
+     */
+    public data object ThroughVpnOverMobileData : CameraRoute
+}
+
+/**
+ * N4a: the way as the log names it, without addresses. [vpnAllowed] is the setting for the VPN over
+ * mobile data; with it, "none" also says that no VPN could be used.
+ */
+public fun CameraRoute.description(vpnAllowed: Boolean = false): String = when (this) {
+    CameraRoute.Home -> "bound to the Wi-Fi or cable"
+    CameraRoute.ThroughVpn -> "through the VPN, which runs over the Wi-Fi or cable"
+    is CameraRoute.Hotspot -> "from the phone's own hotspot"
+    CameraRoute.VpnBlocks ->
+        if (vpnAllowed) "none, a VPN refuses the Wi-Fi and names no addresses of its own" else "none, a VPN refuses the Wi-Fi and runs over mobile data"
+    CameraRoute.NoNetwork -> if (vpnAllowed) "none, no Wi-Fi, cable or usable VPN" else "none, no Wi-Fi or cable"
+    CameraRoute.ThroughVpnOverMobileData -> "through the VPN over mobile data (allowed in the settings)"
 }
 
 /**
@@ -200,6 +285,11 @@ public object HomeNetworkRule {
      * @param homeLinks own address and prefix length of each IPv4 link of the chosen home network.
      *   A camera in one of them is reached through the home network, never the hotspot; one that is
      *   in none of them but in the phone's own hotspot is reached there, also beside a Wi-Fi.
+     * @param vpnOverMobileData the setting "reach the camera through a VPN app over mobile data".
+     *   Off, the result is exactly that of the rule without it.
+     * @param vpnHasAddresses the default network, read at the same moment as [defaultTransports],
+     *   is a VPN and Android names addresses of its own for it. Without them a connection could
+     *   not be checked, so there is no way through it.
      */
     public fun route(
         homeNetwork: Boolean,
@@ -209,14 +299,37 @@ public object HomeNetworkRule {
         interfaces: List<LocalInterface> = emptyList(),
         networkInterfaces: Set<String> = emptySet(),
         homeLinks: List<Pair<String, Int>> = emptyList(),
+        vpnOverMobileData: Boolean = false,
+        vpnHasAddresses: Boolean = false,
     ): CameraRoute {
         val inHome = camera != null && homeLinks.any { (own, prefix) -> onLink(own, prefix, camera) }
         val hotspot = if (inHome) null else hotspotAddress(camera, interfaces, networkInterfaces)
-        return when {
-            hotspot != null -> CameraRoute.Hotspot(hotspot)
-            else -> homeRoute(homeNetwork, bindRefused, defaultTransports)
+        if (hotspot != null) return CameraRoute.Hotspot(hotspot)
+        val home = homeRoute(homeNetwork, bindRefused, defaultTransports)
+        // The ways into the home network come first; the VPN over mobile data only where none applies.
+        val noHomeWay = home == CameraRoute.VpnBlocks || home == CameraRoute.NoNetwork
+        return if (vpnOverMobileData && noHomeWay && mayGoThroughVpnOverMobileData(defaultTransports, vpnHasAddresses)) {
+            CameraRoute.ThroughVpnOverMobileData
+        } else {
+            home
         }
     }
+
+    /**
+     * With the setting: whether a socket may go unbound into the VPN that is the default network,
+     * whatever that VPN runs over. Only a VPN with addresses of its own: each connection is
+     * checked against them ([vpnSources]). Unreadable networks (null) give no way.
+     */
+    public fun mayGoThroughVpnOverMobileData(defaultTransports: Set<Transport>?, vpnHasAddresses: Boolean): Boolean =
+        defaultTransports != null && Transport.VPN in defaultTransports && vpnHasAddresses
+
+    /**
+     * N4a: the addresses a connection on the way through a VPN over mobile data may leave from:
+     * those of the VPN alone, never of mobile data or a Wi-Fi. A VPN that leaves the camera's
+     * address out of its tunnel, or that went, sends the connection from another address, and it
+     * is closed before a byte is sent.
+     */
+    public fun vpnSources(vpnAddresses: Collection<InetAddress>): SourceAddresses = SourceAddresses(vpnAddresses)
 
     private fun homeRoute(homeNetwork: Boolean, bindRefused: Boolean, defaultTransports: Set<Transport>?): CameraRoute = when {
         homeNetwork && !bindRefused -> CameraRoute.Home
@@ -315,11 +428,25 @@ public object NetworkLoss {
      * same time is then not the way to the camera, and losing it ends nothing; a hotspot that goes
      * is found by the missing data.
      */
-    public fun fromHomeNetworks(homeNetworksLeft: Int, overHotspot: Boolean = false): Boolean =
-        homeNetworksLeft == 0 && !overHotspot
+    public fun fromHomeNetworks(homeNetworksLeft: Int, overHotspot: Boolean = false, throughVpnOverMobileData: Boolean = false): Boolean =
+        homeNetworksLeft == 0 && !overHotspot && !throughVpnOverMobileData
 
-    public fun fromDefaultNetwork(followingHomeNetworks: Boolean, overHotspot: Boolean = false): Boolean =
-        !followingHomeNetworks && !overHotspot
+    /**
+     * [throughVpnOverMobileData]: the stream goes into the VPN that is the default network, so the
+     * default network going is the way going, whether or not the home networks can be followed. A
+     * Wi-Fi beside it ([fromHomeNetworks]) is not the way and ends nothing.
+     */
+    public fun fromDefaultNetwork(followingHomeNetworks: Boolean, overHotspot: Boolean = false, throughVpnOverMobileData: Boolean = false): Boolean =
+        throughVpnOverMobileData || (!followingHomeNetworks && !overHotspot)
+
+    /**
+     * Another network became the default one. On the way through a VPN over mobile data that is
+     * the way going, unless the new default network is the very VPN the stream goes through
+     * ([sameAsWay]). Android reports such a change without a loss of the old network. On every
+     * other way a change of the default network ends nothing (F17, F21).
+     */
+    public fun fromDefaultChange(throughVpnOverMobileData: Boolean, sameAsWay: Boolean): Boolean =
+        throughVpnOverMobileData && !sameAsWay
 }
 
 /**

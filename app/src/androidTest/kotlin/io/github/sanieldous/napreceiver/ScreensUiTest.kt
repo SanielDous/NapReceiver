@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,6 +49,7 @@ import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.FirstStart
 import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
+import io.github.sanieldous.napreceiver.discovery.SearchProblem
 import io.github.sanieldous.napreceiver.discovery.SearchState
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
 import io.github.sanieldous.napreceiver.ui.CameraScreen
@@ -82,6 +84,9 @@ class ScreensUiTest {
             ConnectionFailure.NO_ANSWER_THROUGH_VPN to R.string.camera_test_no_answer_vpn,
             ConnectionFailure.NO_WIFI to R.string.camera_test_no_wifi,
             ConnectionFailure.VPN_BLOCKS_HOME_NETWORK to R.string.camera_test_vpn_blocks,
+            ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA to R.string.camera_test_no_answer_vpn_mobile,
+            ConnectionFailure.NO_WIFI_OR_VPN to R.string.camera_test_no_wifi_or_vpn,
+            ConnectionFailure.NOT_IN_VPN to R.string.camera_test_not_in_vpn,
             ConnectionFailure.PERMISSION_MISSING to R.string.cause_local_network_permission,
             // Without the button "Ask the camera for its streams" on the screen, as in the setup.
             ConnectionFailure.STREAM_NOT_FOUND to R.string.camera_test_not_found_setup,
@@ -397,7 +402,7 @@ class ScreensUiTest {
         }
         val basic = listOf("settings_group_alarm", "settings_group_warnings", "settings_group_display")
         for (tag in basic) compose.onNodeWithTag(tag).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        for (tag in listOf("settings_group_sound", "settings_group_diagnostics")) {
+        for (tag in listOf("settings_group_sound", "settings_group_connection", "settings_group_diagnostics")) {
             assertTrue("$tag holds only advanced settings", compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty())
         }
         val back = compose.onNodeWithTag("settings_back")
@@ -425,6 +430,7 @@ class ScreensUiTest {
                 "settings_level_in_notification",
                 "settings_start_after_restart",
             ),
+            "settings_group_connection" to listOf("settings_vpn_mobile"),
             "settings_group_diagnostics" to listOf("settings_diagnostic_log", "settings_share_log"),
         )
         val names = listOf(
@@ -432,6 +438,7 @@ class ScreensUiTest {
             R.string.settings_group_sound,
             R.string.settings_group_warnings,
             R.string.settings_group_display,
+            R.string.settings_group_connection,
             R.string.settings_group_diagnostics,
         )
         groups.forEachIndexed { index, (group, members) ->
@@ -446,6 +453,76 @@ class ScreensUiTest {
         }
         back.performClick()
         compose.runOnIdle { assertEquals(1, left) }
+    }
+
+    /**
+     * N4a, issue #131: the way through a VPN app over mobile data is switched on only after the
+     * question that says what it means; "Cancel" leaves it off, switching it off asks nothing. While
+     * it is on, the warning stands below it and the safety note no longer says "never mobile data".
+     */
+    @Test
+    fun theWayThroughAVpnOverMobileDataIsSwitchedOnOnlyAfterTheQuestion() {
+        var settings by mutableStateOf(AppSettings())
+        compose.setContent {
+            SettingsScreen(
+                settings = settings,
+                monitoring = false,
+                onChange = { change -> settings = change(settings) },
+                fileNote = null,
+                fileNoteNames = "",
+                onExport = { },
+                onImport = { },
+                onShowSetup = { },
+                onBack = { },
+            )
+        }
+        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
+        val switch = compose.onNodeWithTag("settings_vpn_mobile")
+        switch.performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assert(hasMergedText(context.getString(R.string.setting_vpn_mobile_title)))
+            .assertIsOff()
+        compose.onNodeWithText(context.getString(R.string.setting_vpn_mobile_text)).assertExists()
+        assertTrue(compose.onAllNodesWithText(context.getString(R.string.setting_vpn_mobile_warning)).fetchSemanticsNodes().isEmpty())
+
+        // Cancel: nothing changes.
+        switch.performClick()
+        compose.onNodeWithTag("settings_vpn_mobile_dialog").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.setting_vpn_mobile_confirm_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.setting_vpn_mobile_confirm_text)).assertExists()
+        compose.runOnIdle { assertEquals(false, settings.vpnOverMobileData) }
+        compose.onNodeWithTag("settings_vpn_mobile_cancel").performClick()
+        assertTrue(compose.onAllNodesWithTag("settings_vpn_mobile_dialog").fetchSemanticsNodes().isEmpty())
+        compose.runOnIdle { assertEquals(AppSettings(), settings) }
+        switch.assertIsOff()
+
+        // Allow: on, with its warning.
+        switch.performClick()
+        compose.onNodeWithTag("settings_vpn_mobile_confirm").performClick()
+        compose.runOnIdle { assertEquals(AppSettings(vpnOverMobileData = true), settings) }
+        switch.assertIsOn()
+        compose.onNodeWithText(context.getString(R.string.setting_vpn_mobile_warning)).assertExists()
+        compose.onNodeWithTag("settings_safety_note").performScrollTo().performClick()
+        compose.onNodeWithTag("safety_note_network").assertTextEquals(context.getString(R.string.setup_safety_unencrypted_vpn))
+        compose.onNodeWithTag("settings_safety_note_close").performClick()
+
+        // Off again: at once, without a question.
+        switch.performScrollTo().performClick()
+        assertTrue(compose.onAllNodesWithTag("settings_vpn_mobile_dialog").fetchSemanticsNodes().isEmpty())
+        compose.runOnIdle { assertEquals(AppSettings(), settings) }
+        compose.onNodeWithTag("settings_safety_note").performScrollTo().performClick()
+        compose.onNodeWithTag("safety_note_network").assertTextEquals(context.getString(R.string.setup_safety_unencrypted))
+    }
+
+    /**
+     * F36, N4a: where the camera is reached only through a VPN app, the search says that it does
+     * not look there and that the address can be entered by hand, instead of "no Wi-Fi".
+     */
+    @Test
+    fun theSearchSaysThatItDoesNotLookThroughAVpn() {
+        compose.setContent { NewCameraScreen(problem = SearchProblem.THROUGH_VPN) }
+        compose.onNodeWithTag("camera_search_start").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_search_through_vpn").assertTextEquals(context.getString(R.string.camera_search_through_vpn))
     }
 
     /**
@@ -529,6 +606,7 @@ class ScreensUiTest {
         monitoring: Boolean = false,
         alarmSounding: Boolean = false,
         found: List<FoundCamera> = emptyList(),
+        problem: SearchProblem? = null,
         onSave: (Camera) -> Unit = { },
         onAcknowledge: () -> Unit = { },
         onBack: () -> Unit = { },
@@ -543,7 +621,7 @@ class ScreensUiTest {
             onTest = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
             onTestAudioOnly = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
             onAllowLocalNetwork = { },
-            onSearch = { flowOf(SearchState(cameras = found, finished = true)) },
+            onSearch = { flowOf(SearchState(cameras = found, finished = true, problem = problem)) },
             onFindStreams = { _, _, _, _, _ -> StreamsResult.NoAnswer },
             onSave = onSave,
             onDelete = { },

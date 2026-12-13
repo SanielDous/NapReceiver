@@ -730,6 +730,9 @@ private fun failureText(reason: ConnectionFailure, streamsButton: Boolean = fals
     ConnectionFailure.NO_ANSWER_THROUGH_VPN -> R.string.camera_test_no_answer_vpn
     ConnectionFailure.NO_WIFI -> R.string.camera_test_no_wifi
     ConnectionFailure.VPN_BLOCKS_HOME_NETWORK -> R.string.camera_test_vpn_blocks
+    ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA -> R.string.camera_test_no_answer_vpn_mobile
+    ConnectionFailure.NO_WIFI_OR_VPN -> R.string.camera_test_no_wifi_or_vpn
+    ConnectionFailure.NOT_IN_VPN -> R.string.camera_test_not_in_vpn
     ConnectionFailure.PERMISSION_MISSING -> R.string.cause_local_network_permission
     // Only where the button stands that the text names.
     ConnectionFailure.STREAM_NOT_FOUND -> if (streamsButton) R.string.camera_test_not_found else R.string.camera_test_not_found_setup

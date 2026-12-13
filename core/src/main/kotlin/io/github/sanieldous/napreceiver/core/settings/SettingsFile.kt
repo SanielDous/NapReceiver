@@ -33,7 +33,7 @@ public object SettingsFile {
     public fun write(content: SettingsFileContent): String = buildString {
         append(HEADER).append('\n')
         append(APP).append('\n')
-        (SettingsCodec.toMap(content.app.coerced()) - SettingsCodec.ALARM_SOUND).toSortedMap().forEach { (key, value) -> line(key, value) }
+        (SettingsCodec.toMap(content.app.coerced()) - NOT_IN_FILE).toSortedMap().forEach { (key, value) -> line(key, value) }
         content.cameras.filterNot { holdsSecret(it.settings.mainUrl) || holdsSecret(it.settings.backgroundUrl) }.take(MAX_CAMERAS).forEach { camera ->
             val settings = camera.settings.coerced()
             append(CAMERA).append('\n')
@@ -71,8 +71,9 @@ public object SettingsFile {
                 }
             }
         }
-        // The alarm sound names a file of one phone; an address from a file is not played.
-        return SettingsFileContent(SettingsCodec.fromMap(app - SettingsCodec.ALARM_SOUND), cameras.mapNotNull(::cameraOf).distinctBy { it.id.ifEmpty { it } })
+        // The alarm sound names a file of one phone; an address from a file is not played. The way
+        // through a VPN over mobile data is switched on only after its confirmation, never by a file.
+        return SettingsFileContent(SettingsCodec.fromMap(app - NOT_IN_FILE), cameras.mapNotNull(::cameraOf).distinctBy { it.id.ifEmpty { it } })
     }
 
     /**
@@ -150,6 +151,9 @@ public object SettingsFile {
     private const val DEVICE_ID = "deviceId"
     private const val USER = "user"
     private const val SELECTED = "selected"
+
+    /** Entries of the settings that stay on the phone: the alarm sound, and the way through a VPN over mobile data. */
+    private val NOT_IN_FILE = setOf(SettingsCodec.ALARM_SOUND, SettingsCodec.VPN_OVER_MOBILE_DATA)
     private const val MAX_VALUE = 2_000
     private val SECRET_WORD = Regex("(?i)(pass|pwd|secret|token|key)")
     private val ID_FORM = Regex("[A-Za-z0-9_-]{1,64}")

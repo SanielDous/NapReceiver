@@ -26,10 +26,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
+import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
 import io.github.sanieldous.napreceiver.core.stream.WayKind
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.discovery.BoundNetwork
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
@@ -40,6 +43,7 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -265,6 +269,100 @@ class MonitoringE2eTest {
         assertEquals("$throughVpn", ConnectionFailure.NO_ANSWER_THROUGH_VPN, (throughVpn as? ConnectionTestResult.Failed)?.reason)
         val bound = test(WayKind.BOUND)
         assertEquals("$bound", ConnectionFailure.NO_ANSWER, (bound as? ConnectionTestResult.Failed)?.reason)
+        // Issue #131: through a VPN app over mobile data the text asks whether the VPN leads to the camera.
+        val overMobileData = test(WayKind.THROUGH_VPN_OVER_MOBILE_DATA)
+        assertEquals(
+            "$overMobileData",
+            ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA,
+            (overMobileData as? ConnectionTestResult.Failed)?.reason,
+        )
+    }
+
+    /**
+     * N4a, issue #131: without any way the connection test asks nothing. With the setting for the
+     * VPN over mobile data off, the text is the one of before; with it on, the text names the VPN
+     * app as a way as well and does not say "never through a VPN app".
+     */
+    @Test
+    fun theConnectionTestWithoutAWayNamesTheVpnOnlyWhereItIsAllowed() {
+        fun test(): ConnectionTestResult = runBlocking {
+            withContext(Dispatchers.Main) { ConnectionTester(context) { null }.test(cameraUrl) }
+        }
+        assertEquals(ConnectionFailure.NO_WIFI, (test() as? ConnectionTestResult.Failed)?.reason)
+        SettingsStore(context).save(AppSettings(vpnOverMobileData = true))
+        assertEquals(ConnectionFailure.NO_WIFI_OR_VPN, (test() as? ConnectionTestResult.Failed)?.reason)
+    }
+
+    /**
+     * N4a, issue #131, the real way through a VPN app over mobile data and its check. The emulator
+     * has no VPN; its default network stands in for it, and its addresses for those of the VPN. A
+     * connection that leaves from one of them goes on: monitoring connects to the test camera.
+     */
+    @Test
+    fun theWayThroughAVpnOverMobileDataKeepsAConnectionFromAnAddressOfTheVpn() {
+        SettingsStore(context).save(AppSettings(vpnOverMobileData = true))
+        MonitorService.throughVpnOverMobileDataForTests = SourceAddresses(ownAddresses())
+        try {
+            DiagnosticLog.clear()
+            start(cameraUrl)
+            waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+            assertFalse("no connection was closed: ${DiagnosticLog.text()}", "did not go into the VPN" in DiagnosticLog.text())
+        } finally {
+            MonitorService.throughVpnOverMobileDataForTests = null
+        }
+    }
+
+    /**
+     * N4a, issue #131: a connection on the way through a VPN app over mobile data that does not
+     * leave from an address of the VPN (the VPN went, or it leaves the camera's address out of its
+     * tunnel) is closed before a byte is sent. The test lets the check know only an address that
+     * is none of the phone's, and listens at the phone's own address, so the check runs: nothing
+     * arrives there, the cause says "not in the VPN", the start fails with the long text, no alarm.
+     */
+    @Test
+    fun aConnectionThatDoesNotGoIntoTheVpnIsClosedBeforeAByteIsSent() {
+        val own = ownAddresses().first { it is Inet4Address }
+        ServerSocket(0, LISTEN_QUEUE, own).use { listener ->
+            val accepted = AtomicInteger()
+            val received = AtomicInteger()
+            thread(isDaemon = true) {
+                while (!listener.isClosed) {
+                    runCatching {
+                        listener.accept().use { socket ->
+                            accepted.incrementAndGet()
+                            socket.soTimeout = 2_000
+                            val read = runCatching { socket.getInputStream().readBytes().size }.getOrDefault(0)
+                            received.addAndGet(read)
+                        }
+                    }
+                }
+            }
+            SettingsStore(context).save(AppSettings(vpnOverMobileData = true))
+            MonitorService.throughVpnOverMobileDataForTests = SourceAddresses(listOf(InetAddress.getByName(NOT_THE_PHONE)))
+            try {
+                DiagnosticLog.clear()
+                start(cameraUrl.replaceFirst(Regex("@[^/@]+/"), "@${own.hostAddress}:${listener.localPort}/"))
+                val short = context.getString(R.string.cause_not_in_vpn)
+                waitUntil("the cause says the connection was not in the VPN", START_FAILURE_MS) { MonitorMode.causeText == short }
+                waitUntil("the app reports the failed start", START_FAILURE_MS) { MonitorMode.notice.isNotEmpty() }
+                val log = DiagnosticLog.text()
+                assertEquals(log, context.getString(R.string.notice_start_failed_title) + ": " + context.getString(R.string.camera_test_not_in_vpn), MonitorMode.notice)
+                assertTrue("the check closed it: $log", "a connection did not go into the VPN and was closed before use" in log)
+                assertTrue("the log names the way: $log", "cause NETWORK_LOST, through the VPN over mobile data" in log)
+                assertTrue("the connects did reach the address: $log", accepted.get() > 0)
+                assertEquals("not a byte arrived", 0, received.get())
+                assertFalse(MonitorMode.alarm)
+            } finally {
+                MonitorService.throughVpnOverMobileDataForTests = null
+            }
+        }
+    }
+
+    /** The addresses of the emulator's default network. */
+    private fun ownAddresses(): List<InetAddress> {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        return checkNotNull(connectivity.getLinkProperties(connectivity.activeNetwork)) { "the emulator has a network" }
+            .linkAddresses.map { it.address }
     }
 
     /**
@@ -282,6 +380,9 @@ class MonitoringE2eTest {
         val camera = Uri.parse(cameraUrl)
         val way = routes.routeFor(camera.host)
         assertTrue("bound to the home network: $way", way is BoundNetwork)
+        // Issue #131: with the VPN over mobile data allowed, the home network keeps its way.
+        val allowed = CameraRoutes(context) { true }.routeFor(camera.host)
+        assertTrue("still bound to the home network: $allowed", allowed is BoundNetwork)
         TimedSocketFactory(network = routes::routeFor)
             .createSocket(checkNotNull(camera.host), camera.port)
             .use { socket -> assertTrue(socket.isConnected) }
@@ -686,5 +787,8 @@ class MonitoringE2eTest {
         // Not getLoopbackAddress(): on Android that is ::1; see TcpRelay.
         const val LOOPBACK = "127.0.0.1"
         const val LISTEN_QUEUE = 50
+
+        /** A documentation address (RFC 5737), never one of the phone's. */
+        const val NOT_THE_PHONE = "192.0.2.1"
     }
 }

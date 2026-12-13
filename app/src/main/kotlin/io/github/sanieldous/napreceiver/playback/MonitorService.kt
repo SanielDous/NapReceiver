@@ -74,7 +74,9 @@ import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
 import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
 import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
+import io.github.sanieldous.napreceiver.core.stream.NoWay
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
+import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
 import io.github.sanieldous.napreceiver.core.stream.VpnHint
 import io.github.sanieldous.napreceiver.core.stream.WayKind
@@ -101,6 +103,7 @@ import io.github.sanieldous.napreceiver.discovery.CameraLocator
 import io.github.sanieldous.napreceiver.discovery.CameraRoutes
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import io.github.sanieldous.napreceiver.discovery.Located
+import io.github.sanieldous.napreceiver.discovery.ThroughVpnOverMobileDataNetwork
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.Socket
@@ -956,8 +959,11 @@ class MonitorService : MediaSessionService() {
         connect()
     }
 
-    /** N4a: the way to the camera; it follows the Wi-Fi and cable networks while monitoring runs. */
-    private val cameraRoutes by lazy { CameraRoutes(this) }
+    /**
+     * N4a: the way to the camera; it follows the Wi-Fi and cable networks while monitoring runs.
+     * The way through a VPN app over mobile data follows the settings of this start.
+     */
+    private val cameraRoutes by lazy { CameraRoutes(this) { settings.vpnOverMobileData } }
 
     /** N4a: follows the home networks; asked again before every attempt if Android refused. */
     private fun followHomeNetworks() {
@@ -991,12 +997,23 @@ class MonitorService : MediaSessionService() {
     /** Whether the text of [cause] names a VPN app ([VpnHint]). */
     private fun vpnHint(cause: OutageCause?): Boolean = VpnHint.applies(cause, wayOfAttempt, connectedThroughVpn)
 
+    /** As [vpnHint], on the way through a VPN app over mobile data that the settings allow. */
+    private fun vpnHintOverMobileData(cause: OutageCause?): Boolean =
+        VpnHint.appliesOverMobileData(cause, wayOfAttempt, connectedThroughVpn)
+
+    /** N4a: which text tells that the app's own rule sent nothing, or null for any other cause. */
+    private fun noWay(cause: OutageCause?): NoWay? = VpnHint.noWay(cause, wayOfAttempt, settings.vpnOverMobileData)
+
     /** Any thread. Tests may take every way away from the player alone, or send it through a VPN. */
     private fun cameraRoute(host: String?): CameraNetwork? {
         val way = try {
+            val vpnSources = throughVpnOverMobileDataForTests
             when {
                 debuggable() && noHomeNetworkForTests -> null
                 debuggable() && throughVpnForTests -> ThroughVpnForTests
+                // The real way and its check; the default network of the emulator stands in for the VPN.
+                debuggable() && vpnSources != null -> getSystemService(ConnectivityManager::class.java).activeNetwork
+                    ?.let { ThroughVpnOverMobileDataNetwork(it, vpnSources) }
                 else -> cameraRoutes.routeFor(host)
             }
         } catch (e: Throwable) {
@@ -1034,8 +1051,20 @@ class MonitorService : MediaSessionService() {
      */
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onLost(network: Network) {
-            if (!monitoring || !NetworkLoss.fromDefaultNetwork(cameraRoutes.following, cameraRoutes.overHotspot)) return
+            val throughVpn = cameraRoutes.throughVpnOverMobileData
+            if (!monitoring || !NetworkLoss.fromDefaultNetwork(cameraRoutes.following, cameraRoutes.overHotspot, throughVpn)) return
             DiagnosticLog.add(LOG_WATCHDOG, "network lost")
+            feed(WatchdogEvent.NetworkLost)
+        }
+
+        /**
+         * N4a: on the way through a VPN app over mobile data, another default network means the
+         * VPN went; Android may tell that without a loss of the VPN. On every other way nothing.
+         */
+        override fun onAvailable(network: Network) {
+            val throughVpn = cameraRoutes.throughVpnOverMobileData
+            if (!monitoring || !NetworkLoss.fromDefaultChange(throughVpn, network == cameraRoutes.vpnOfWay)) return
+            DiagnosticLog.add(LOG_WATCHDOG, "network lost, the VPN is no longer the default network")
             feed(WatchdogEvent.NetworkLost)
         }
     }
@@ -1067,7 +1096,7 @@ class MonitorService : MediaSessionService() {
         if (after.state != before.state || after.cause != before.cause || after.resumeAlarm != before.resumeAlarm) {
             DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause ${causeLog(it)}" } ?: ""))
             if (after.state == WatchdogState.CONNECTED) {
-                if (wayOfAttempt == WayKind.THROUGH_VPN) connectedThroughVpn = true
+                if (wayOfAttempt == WayKind.THROUGH_VPN || wayOfAttempt == WayKind.THROUGH_VPN_OVER_MOBILE_DATA) connectedThroughVpn = true
                 attempt = 0
                 relocation.reset()
                 // A change of mode that waited for the connection (applyMode), after this event.
@@ -1224,10 +1253,15 @@ class MonitorService : MediaSessionService() {
                 // The app has room for why and what to do; the notification below has not.
                 val causeInApp = when {
                     vpnHint(effect.cause) -> getString(R.string.cause_connect_timeout_vpn_long)
+                    vpnHintOverMobileData(effect.cause) -> getString(R.string.camera_test_no_answer_vpn_mobile)
                     // N4a: the app's own rule sent nothing; it says so, and why.
-                    VpnHint.overMobileData(effect.cause, wayOfAttempt) -> getString(R.string.camera_test_vpn_blocks)
-                    effect.cause == OutageCause.NETWORK_LOST -> getString(R.string.camera_test_no_wifi)
-                    else -> cause
+                    else -> when (noWay(effect.cause)) {
+                        NoWay.VPN_OVER_MOBILE_DATA -> getString(R.string.camera_test_vpn_blocks)
+                        NoWay.NO_WIFI -> getString(R.string.camera_test_no_wifi)
+                        NoWay.NO_WIFI_OR_VPN -> getString(R.string.camera_test_no_wifi_or_vpn)
+                        NoWay.NOT_IN_VPN -> getString(R.string.camera_test_not_in_vpn)
+                        null -> cause
+                    }
                 }
                 MonitorMode.tellStartFailed(getString(R.string.notice_start_failed_title) + ": " + causeInApp)
                 // F22a: said clearly, but without a tone or a vibration: whoever tapped start may
@@ -1407,26 +1441,29 @@ class MonitorService : MediaSessionService() {
     }
 
     /** The cause for the log, with the way when the text names it. */
-    private fun causeLog(cause: OutageCause): String =
-        if (vpnHint(cause) || (cause == OutageCause.NETWORK_LOST && VpnHint.overMobileData(cause, wayOfAttempt))) {
-            "$cause, through a VPN"
-        } else {
-            cause.toString()
-        }
+    private fun causeLog(cause: OutageCause): String = when {
+        vpnHintOverMobileData(cause) || (cause == OutageCause.NETWORK_LOST && wayOfAttempt == WayKind.THROUGH_VPN_OVER_MOBILE_DATA) ->
+            "$cause, through the VPN over mobile data"
+        vpnHint(cause) || (cause == OutageCause.NETWORK_LOST && VpnHint.overMobileData(cause, wayOfAttempt)) -> "$cause, through a VPN"
+        else -> cause.toString()
+    }
 
     /** The short cause, the same on every surface; it names a VPN app the attempt went through ([VpnHint]). */
     private fun causeText(cause: OutageCause): String = getString(
         when (cause) {
             OutageCause.CONNECT_TIMEOUT ->
-                if (vpnHint(cause)) R.string.cause_connect_timeout_vpn else R.string.cause_connect_timeout
+                if (vpnHint(cause) || vpnHintOverMobileData(cause)) R.string.cause_connect_timeout_vpn else R.string.cause_connect_timeout
             OutageCause.NO_DATA -> R.string.cause_no_data
             OutageCause.NO_AUDIO -> R.string.cause_no_audio
             OutageCause.KEEPALIVE_TIMEOUT -> R.string.cause_no_data
             OutageCause.PLAYER_ERROR -> R.string.cause_player_error
             // N4a: no Wi-Fi, or a VPN app that took the way to mobile data; either way the app's own rule.
-            OutageCause.NETWORK_LOST ->
-                if (VpnHint.overMobileData(cause, wayOfAttempt)) R.string.cause_vpn_blocks else R.string.cause_network_lost
-            OutageCause.VPN_BLOCKS_HOME_NETWORK -> R.string.cause_vpn_blocks
+            OutageCause.NETWORK_LOST, OutageCause.VPN_BLOCKS_HOME_NETWORK -> when (noWay(cause)) {
+                NoWay.VPN_OVER_MOBILE_DATA -> R.string.cause_vpn_blocks
+                NoWay.NO_WIFI_OR_VPN -> R.string.cause_no_wifi_or_vpn
+                NoWay.NOT_IN_VPN -> R.string.cause_not_in_vpn
+                NoWay.NO_WIFI, null -> R.string.cause_network_lost
+            }
             OutageCause.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed
             OutageCause.NO_AUDIO_TRACK -> R.string.cause_no_audio_track
             OutageCause.LOCAL_NETWORK_PERMISSION_MISSING -> R.string.cause_local_network_permission
@@ -2748,6 +2785,15 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var throughVpnForTests: Boolean = false
+
+        /**
+         * N4a: tests let the player go the way through a VPN app over mobile data, with its real
+         * check against these addresses; the default network of the emulator stands in for the
+         * VPN. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var throughVpnOverMobileDataForTests: SourceAddresses? = null
 
         /** Unbound and unchecked like the way through a VPN, for [throughVpnForTests]. */
         private object ThroughVpnForTests : CameraNetwork {
