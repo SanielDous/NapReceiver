@@ -42,6 +42,7 @@ import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.ui.ThemeChoice
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -62,7 +63,11 @@ class SettingsUiTest {
     private val cameraUrl: String =
         InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
 
-    /** Runs before the activity starts: no permission dialog and no settings of an earlier test. */
+    /**
+     * Runs before the activity starts: no permission dialog and no settings of an earlier test.
+     * After it has closed, the dark theme again: the app of a test that chose "follow the phone"
+     * set it for the whole process, and later classes start from it.
+     */
     @get:Rule(order = 0)
     val prepared = object : ExternalResource() {
         override fun before() {
@@ -74,6 +79,10 @@ class SettingsUiTest {
             clearSettings()
             // O8: these tests begin on the home screen, past the guided first start.
             SetupMarker(context).finished = true
+        }
+
+        override fun after() {
+            instrumentation.runOnMainSync { ThemeChoice.followSystem = false }
         }
     }
 

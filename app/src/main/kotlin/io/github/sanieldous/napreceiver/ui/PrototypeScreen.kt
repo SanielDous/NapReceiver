@@ -108,7 +108,7 @@ fun PrototypeScreen(
                 Text(stringResource(R.string.audio_level, rememberAudioLevelDbfs()))
                 WatchdogStatus()
                 status.tracks.forEach { Text(it) }
-                status.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                status.error?.let { Text(it, color = NapTheme.extended.warning) }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(
@@ -277,7 +277,7 @@ private fun WatchdogStatus() {
         }
     }
     if (notice.isNotEmpty()) {
-        Text(text = notice, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleMedium)
+        Text(text = notice, color = NapTheme.extended.warning, style = MaterialTheme.typography.titleMedium)
         OutlinedButton(
             onClick = {
                 MonitorMode.notice = ""

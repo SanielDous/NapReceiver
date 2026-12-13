@@ -713,6 +713,8 @@ fun AppScreen(
                                 onBack = { screen = cameraReturn },
                                 alarmSounding = ui.alarmSounding,
                                 onAcknowledge = ::acknowledge,
+                                testAlarmSounding = ui.testAlarmSounding,
+                                onAcknowledgeTestAlarm = ::acknowledgeTestAlarm,
                                 startWaiting = startWaitsForCamera && !leaving,
                                 leaving = leaving,
                                 onCheck = tester::checkLive,
@@ -826,7 +828,10 @@ private const val SLIDE_PART = 8
 private const val BACK_SCALE = 0.1f
 private const val BACK_SHIFT_DP = 8
 
-/** False while Android's "remove animations" is on: then the back gesture moves nothing. */
+/**
+ * False while Android's "remove animations" is on: then the back gesture moves nothing, and the
+ * graphics of the setup stand still.
+ */
 internal fun animationsOn(context: Context): Boolean =
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
 private const val ANDROID_17 = 37

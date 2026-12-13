@@ -91,6 +91,7 @@ class CameraFlowUiTest {
     private var allowed = 0
     private var sounding by mutableStateOf(false)
     private var monitoring by mutableStateOf(false)
+    private var testAlarm by mutableStateOf(false)
     private var left = 0
     private val asked = mutableListOf<String>()
 
@@ -129,6 +130,8 @@ class CameraFlowUiTest {
             onBack = { left++ },
             alarmSounding = sounding,
             onAcknowledge = { sounding = false },
+            testAlarmSounding = testAlarm,
+            onAcknowledgeTestAlarm = { testAlarm = false },
             onCheck = { url ->
                 checked += url
                 check(url)
@@ -380,6 +383,30 @@ class CameraFlowUiTest {
         gate.complete(Unit)
         compose.waitUntil(5_000) { has("camera_check_no_sound") }
         compose.runOnIdle { assertEquals(2, checked.size) }
+    }
+
+    /**
+     * O8: opened from the setup, the camera screen ends a test alarm that still sounds, with the bar
+     * of the settings and the setup; beside the button of a real alarm, never in its place.
+     */
+    @Test
+    fun aTestAlarmIsEndedFromTheCameraScreen() {
+        testAlarm = true
+        screen()
+        compose.onNodeWithTag("camera_test_alarm_bar").assertExists()
+        sounding = true
+        compose.onNodeWithTag("camera_acknowledge").assertExists()
+        compose.onNodeWithTag("camera_test_alarm_bar").assertExists()
+        // The real alarm's button stands first, above the bar.
+        val button = compose.onNodeWithTag("camera_acknowledge").fetchSemanticsNode().boundsInRoot
+        val bar = compose.onNodeWithTag("camera_test_alarm_bar").fetchSemanticsNode().boundsInRoot
+        assertTrue("the alarm above the test", button.bottom <= bar.top)
+        compose.onNodeWithTag("camera_test_alarm_bar_acknowledge").performClick()
+        compose.runOnIdle {
+            assertFalse(testAlarm)
+            assertTrue("the real alarm still sounds", sounding)
+        }
+        assertFalse(has("camera_test_alarm_bar"))
     }
 
     /** f2: a stream without an audio track says that, not that its sound got lost. */

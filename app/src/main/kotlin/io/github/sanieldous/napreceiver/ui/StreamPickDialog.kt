@@ -166,5 +166,5 @@ private fun StreamRow(label: String, url: String, selected: Boolean, tag: String
 
 @Composable
 private fun Problem(text: Int, tag: String) {
-    Text(stringResource(text), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag(tag))
+    Text(stringResource(text), color = NapTheme.extended.warning, modifier = Modifier.testTag(tag))
 }

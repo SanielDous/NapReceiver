@@ -28,6 +28,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.ui.StepGraphicMoving
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -73,6 +74,8 @@ class NavigationUiTest {
             scenario?.close()
         } finally {
             clear()
+            // The tests of the setup begin a first start; the other tests begin on the home screen.
+            SetupMarker(context).finished = true
             DeviceChecks.fixedForTests = null
         }
     }
@@ -447,6 +450,99 @@ class NavigationUiTest {
         assertEquals(0, count("settings_back"))
     }
 
+    /**
+     * Issue #114, setup B: an alarm while a page of the setup stands open brings the home screen in
+     * the frame the app sees it, as from the settings.
+     */
+    @Test
+    fun anAlarmOnAPageOfTheSetupBringsTheHomeScreenAtOnce() {
+        openFirstStart()
+        compose.mainClock.autoAdvance = false
+        try {
+            setupAlarmMidway()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        sameHomeWhenTheAlarmEnds()
+    }
+
+    /** The same while the next page of the setup slides in and the page before slides out. */
+    @Test
+    fun anAlarmDuringAPageChangeOfTheSetupBringsTheHomeScreenAtOnce() {
+        withAnimations {
+            openFirstStart()
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onNodeWithTag("setup_acknowledge").performClick()
+                advanceUntil("the next page slides in") { count("setup_page") == 2 }
+                setupAlarmMidway()
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            sameHomeWhenTheAlarmEnds()
+        }
+    }
+
+    /** The same while the graphic of a page moves: the camera step, whose dots run until a camera is set up. */
+    @Test
+    fun anAlarmWhileTheGraphicOfTheSetupMovesBringsTheHomeScreenAtOnce() {
+        withAnimations {
+            openFirstStart()
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onNodeWithTag("setup_acknowledge").performClick()
+                // Android 17 asks for the local network first; the test allows it, so that page rests.
+                advanceUntil("the next page stands") { count("setup_page") == 1 && count("setup_next") + count("setup_skip") == 1 }
+                if (count("setup_open_camera") == 0) {
+                    // The way on of a page that came takes a tap only a double tap's time later.
+                    compose.mainClock.advanceTimeBy(WAY_ON_GUARD_MS)
+                    compose.onNodeWithTag("setup_next").performClick()
+                }
+                advanceUntil("the graphic of the camera step moves") { count("setup_page") == 1 && graphicMoving() }
+                repeat(GRAPHIC_FRAMES) { compose.mainClock.advanceTimeByFrame() }
+                assertTrue("still moving", graphicMoving())
+                setupAlarmMidway()
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            sameHomeWhenTheAlarmEnds()
+        }
+    }
+
+    private fun graphicMoving(): Boolean = runCatching {
+        compose.onAllNodes(SemanticsMatcher.expectValue(StepGraphicMoving, true)).fetchSemanticsNodes().size == 1
+    }.getOrDefault(false)
+
+    /** A first start of a new install: the setup opens by itself on its first page. */
+    private fun openFirstStart() {
+        SetupMarker(context).finished = false
+        open()
+        waitForTag("setup_acknowledge")
+        waitUntilCount("setup_page", 1)
+        waitUntilCount("screen_area", 1)
+    }
+
+    /** Sets the alarm and lets frames pass until the app shows it; then checks that one frame. */
+    private fun setupAlarmMidway() {
+        instrumentation.runOnMainSync { MonitorMode.alarmSounding = true }
+        advanceUntil("the alarm is seen") { count("home_acknowledge") > 0 }
+        val left = listOf("setup", "setup_page", "setup_graphic", "setup_acknowledge", "setup_next", "setup_skip", "setup_step_count")
+        assertEquals("nothing of the setup is left", 0, left.sumOf { count(it) })
+        assertEquals("only the home screen is drawn", 1, count("screen_area"))
+        compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
+    }
+
+    /** Runs [block] with Android's animations on, as a phone has them; the emulator of the pipeline has them off. */
+    private fun withAnimations(block: () -> Unit) {
+        val scale = shell("settings get global animator_duration_scale").trim()
+        shell("settings put global animator_duration_scale 1")
+        try {
+            block()
+        } finally {
+            shell("settings put global animator_duration_scale ${scale.takeIf { it.toFloatOrNull() != null } ?: "1"}")
+        }
+    }
+
     /** After an alarm that began during a transition, its end builds nothing anew. */
     private fun sameHomeWhenTheAlarmEnds() {
         waitUntilCount("screen_area", 1)
@@ -556,6 +652,12 @@ class NavigationUiTest {
 
         /** Frames of 16 ms: well beyond the 300 ms of a transition and the 250 ms of a read. */
         const val MAX_FRAMES = 40
+
+        /** Frames of a moving graphic before the alarm: a third of its loop of 1.2 s. */
+        const val GRAPHIC_FRAMES = 25
+
+        /** More than the time in which the way on of a page that came takes no tap. */
+        const val WAY_ON_GUARD_MS = 500L
         const val GESTURE_X = 200f
         const val GESTURE_Y = 800f
         val READY = DeviceState(

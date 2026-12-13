@@ -218,6 +218,8 @@ object Interruption {
         NotificationChannels.ensure(context)
         return Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_monitor)
+            // Issue #114: the end of monitoring rings like the alarm and has its red.
+            .setColor(context.getColor(if (channel == CHANNEL_ENDED) R.color.notification_alarm else R.color.notification_accent))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))

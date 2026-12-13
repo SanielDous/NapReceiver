@@ -280,7 +280,7 @@ internal fun CameraEditPage(
         tag = "camera_edit",
         modifier = modifier,
         bottom = {
-            if (saveFailed) Text(stringResource(R.string.camera_save_failed), color = MaterialTheme.colorScheme.error)
+            if (saveFailed) Text(stringResource(R.string.camera_save_failed), color = NapTheme.extended.warning)
             if (saveChecking) {
                 // The fields are locked meanwhile; the check can be stopped.
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -302,10 +302,9 @@ internal fun CameraEditPage(
             }
             when (val check = saveCheck) {
                 is SaveCheck.NoSound -> {
-                    // colour: warning
                     Text(
                         stringResource(if (check.silentTrack) R.string.camera_check_sound_silent else R.string.camera_check_no_sound),
-                        color = MaterialTheme.colorScheme.error,
+                        color = NapTheme.extended.warning,
                         modifier = Modifier
                             .semantics { liveRegion = LiveRegionMode.Polite }
                             .testTag("camera_save_no_sound"),
@@ -403,10 +402,10 @@ internal fun CameraEditPage(
         },
     ) {
         if (monitoring) {
-            Text(stringResource(R.string.camera_locked_while_monitoring), color = MaterialTheme.colorScheme.error)
+            Text(stringResource(R.string.camera_locked_while_monitoring), color = NapTheme.extended.warning)
         }
         if (credentialsLost) {
-            Text(stringResource(R.string.camera_credentials_lost), color = MaterialTheme.colorScheme.error)
+            Text(stringResource(R.string.camera_credentials_lost), color = NapTheme.extended.warning)
         }
         LastCheckCard(camera, lastCheck)
 
@@ -526,7 +525,7 @@ internal fun CameraEditPage(
             Text(
                 stringResource(note.text),
                 style = MaterialTheme.typography.bodySmall,
-                color = if (note.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                color = if (note.error) NapTheme.extended.warning else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.testTag("camera_audio_only_note"),
             )
         }
@@ -555,7 +554,7 @@ internal fun CameraEditPage(
         if (backgroundNote) {
             Text(
                 stringResource(R.string.camera_search_background_check),
-                color = MaterialTheme.colorScheme.error,
+                color = NapTheme.extended.warning,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("camera_search_background_check"),
             )

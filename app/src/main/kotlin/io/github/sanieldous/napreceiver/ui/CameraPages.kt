@@ -571,7 +571,7 @@ internal fun SignInPage(
         state.refused?.let { refused ->
             Text(
                 stringResource(R.string.camera_sign_in_refused_stop),
-                color = MaterialTheme.colorScheme.error,
+                color = NapTheme.extended.warning,
                 modifier = Modifier
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .testTag("camera_sign_in_refused"),
@@ -581,7 +581,7 @@ internal fun SignInPage(
         if (state.signInMissing) {
             Text(
                 stringResource(R.string.camera_streams_sign_in_missing),
-                color = MaterialTheme.colorScheme.error,
+                color = NapTheme.extended.warning,
                 modifier = Modifier.testTag("camera_sign_in_missing"),
             )
         }
@@ -637,8 +637,8 @@ internal fun CheckPage(
         tag = "camera_check",
         // Issue #114: the main action of each state at the bottom, in reach above the navigation bar.
         pinned = {
-            if (monitoring) Text(stringResource(R.string.camera_locked_while_monitoring), color = MaterialTheme.colorScheme.error)
-            if (saveFailed) Text(stringResource(R.string.camera_save_failed), color = MaterialTheme.colorScheme.error)
+            if (monitoring) Text(stringResource(R.string.camera_locked_while_monitoring), color = NapTheme.extended.warning)
+            if (saveFailed) Text(stringResource(R.string.camera_save_failed), color = NapTheme.extended.warning)
             when {
                 state.interrupted -> Button(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
                     Text(stringResource(R.string.action_check_again))
@@ -804,11 +804,11 @@ private fun CheckRowLine(row: CheckRowState) {
         when (row.status) {
             RowStatus.RUNNING -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             RowStatus.DONE -> Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            RowStatus.FAILED -> Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = MaterialTheme.colorScheme.error)
+            RowStatus.FAILED -> Icon(painterResource(R.drawable.ic_close), contentDescription = null, tint = NapTheme.extended.warning)
         }
         Text(
             text,
-            color = if (row.status == RowStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            color = if (row.status == RowStatus.FAILED) NapTheme.extended.warning else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(start = 12.dp),
         )
     }
@@ -880,20 +880,19 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder)
     when (outcome.verdict) {
         // f3: monitoring works, and the page says what is missing.
         CheckVerdict.SOUND_ONLY -> Text(stringResource(R.string.camera_check_no_picture))
-        // f2 // colour: warning
+        // f2: the camera works, but is not saved without sound.
         CheckVerdict.NO_SOUND -> Text(
             stringResource(if (silentTrack) R.string.camera_check_sound_silent else R.string.camera_check_no_sound),
-            color = MaterialTheme.colorScheme.error,
+            color = NapTheme.extended.warning,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
         else -> Unit
     }
     outcome.backgroundFailure?.let { failure ->
-        // colour: warning
         Text(
             stringResource(R.string.camera_check_background_failed_title),
             style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.error,
+            color = NapTheme.extended.warning,
             modifier = Modifier.testTag("camera_check_background_failed"),
         )
         Text(stringResource(R.string.camera_check_background_failed))

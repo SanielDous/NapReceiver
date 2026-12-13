@@ -117,6 +117,8 @@ fun CameraScreen(
     onBack: () -> Unit,
     alarmSounding: Boolean = false,
     onAcknowledge: () -> Unit = { },
+    testAlarmSounding: Boolean = false,
+    onAcknowledgeTestAlarm: () -> Unit = { },
     // Issue #93: a start of monitoring waits until the screen is left (a tap on the reminder after
     // a restart of the phone). The screen is left the usual way, with the question about edits.
     startWaiting: Boolean = false,
@@ -204,7 +206,7 @@ fun CameraScreen(
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                             onAcknowledge()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -215,6 +217,9 @@ fun CameraScreen(
                         Text(stringResource(R.string.action_acknowledge))
                     }
                 }
+                // O8: opened from the setup, a test alarm may still sound; it is ended here too.
+                // Beside the button of a real alarm, never in its place.
+                if (testAlarmSounding) TestAlarmBar(onAcknowledge = onAcknowledgeTestAlarm, tag = "camera_test_alarm_bar")
                 if (camera == null) SectionsHeader(page)
             }
         },
@@ -600,7 +605,7 @@ internal fun TestResult(
                 if (!result.hasAudio) {
                     Text(
                         stringResource(R.string.camera_test_no_audio),
-                        color = MaterialTheme.colorScheme.error,
+                        color = NapTheme.extended.warning,
                         modifier = announced.testTag("camera_test_no_audio"),
                     )
                 }
@@ -609,7 +614,7 @@ internal fun TestResult(
             is ConnectionTestResult.Failed -> {
                 Text(
                     stringResource(failureText(result.reason, streamsButton)),
-                    color = MaterialTheme.colorScheme.error,
+                    color = NapTheme.extended.warning,
                     modifier = announced.testTag("camera_test_failure"),
                 )
                 if (result.reason == ConnectionFailure.PERMISSION_MISSING) {

@@ -1,14 +1,11 @@
 package io.github.sanieldous.napreceiver.ui
 
-import android.app.Activity
 import android.view.LayoutInflater
-import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,10 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +38,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -62,30 +55,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.view.Zoom
-
-/** Section 14.2, "Design": set from the settings as soon as they are read. */
-object ThemeChoice {
-    var followSystem by mutableStateOf(false)
-}
-
-/**
- * F8: the app is dark, the way a phone on a bedside table should be. With "follow the phone" it
- * is light while the phone is (section 14.2, "Design"). The alarm screen stays dark in any case.
- */
-@Composable
-fun NapTheme(content: @Composable () -> Unit) {
-    // One choice for every screen, so that no screen sets the status bar against another.
-    val dark = !ThemeChoice.followSystem || isSystemInDarkTheme()
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        // The symbols of the status bar must stay readable on a light background.
-        SideEffect {
-            val appearance = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            (view.context as? Activity)?.window?.insetsController?.setSystemBarsAppearance(if (dark) 0 else appearance, appearance)
-        }
-    }
-    MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme(), content = content)
-}
 
 /**
  * Issue #93: whether a button is the filled one of its screen. Only for tests, which check that
