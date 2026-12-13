@@ -30,7 +30,16 @@ internal class GatedVideoRenderer(
     private val decodingWanted: () -> Boolean,
     private val captureRefused: () -> Unit = {},
     private val captureFailed: (Exception) -> Unit = {},
+    private val hooks: TestHooks = TestHooks(),
 ) : MediaCodecVideoRenderer(builder) {
+
+    /**
+     * Debug builds only, set by the service. [failDecoder] is asked once per render and true once
+     * makes the running decoder fail, as an asynchronous error of MediaCodec reaches the player.
+     * [notReady] true holds the renderer not ready, as a decoder that gives no frame after a
+     * picture would.
+     */
+    class TestHooks(val failDecoder: () -> Boolean = { false }, val notReady: () -> Boolean = { false })
 
     /** The output the player set, that of the screen; null while the app is not visible. */
     private var playerOutput: Any? = null
@@ -42,8 +51,7 @@ internal class GatedVideoRenderer(
         get() = playerOutput == null && captureOutput != null
 
     override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
-        if (MonitorService.failVideoDecoderForTests && codec != null) {
-            MonitorService.failVideoDecoderForTests = false
+        if (codec != null && hooks.failDecoder()) {
             // As an asynchronous error of MediaCodec reaches the player: from render().
             throw createRendererException(
                 IllegalStateException("video decoder failure for tests"),
@@ -53,6 +61,8 @@ internal class GatedVideoRenderer(
         }
         super.render(positionUs, elapsedRealtimeUs)
     }
+
+    override fun isReady(): Boolean = !hooks.notReady() && super.isReady()
 
     // No decoder is set up on the capture surface: a new session ends a picture anyway.
     override fun shouldInitCodec(codecInfo: MediaCodecInfo): Boolean =

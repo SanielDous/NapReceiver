@@ -134,25 +134,81 @@ class NotificationPictureTest {
         assertTrue(schedule.due(2_000, allowed))
     }
 
-    @Test
-    fun `thirty seconds without a video size end the picture`() {
-        val schedule = PictureSchedule()
-        assertFalse(schedule.withoutVideo(0, allowed))
-        assertFalse(schedule.withoutVideo(29_999, allowed))
-        assertTrue(schedule.withoutVideo(30_000, allowed))
+    /** The service's tick, once a second from [from] to [to], as it runs in MonitorService.updatePicture. */
+    private fun PictureSchedule.ticks(
+        from: Long,
+        to: Long,
+        conditions: PictureConditions = allowed,
+        video: PictureSchedule.Video = PictureSchedule.Video.MISSING,
+    ): List<PictureAction> = (from..to step 1_000).map { now ->
+        next(now, conditions, video, busy = false).also { if (it == PictureAction.TAKE) attempted(now) }
     }
 
     @Test
-    fun `the time without video counts only while pictures are allowed, and a picture ends it`() {
+    fun `with video the tick takes a picture when one is due`() {
         val schedule = PictureSchedule()
-        schedule.withoutVideo(0, allowed)
-        assertFalse(schedule.withoutVideo(20_000, allowed.copy(working = false)))
-        assertFalse(schedule.withoutVideo(21_000, allowed))
-        assertFalse(schedule.withoutVideo(50_999, allowed))
-        assertTrue(schedule.withoutVideo(51_000, allowed))
-        schedule.attempted(52_000)
-        assertFalse(schedule.withoutVideo(53_000, allowed))
-        assertFalse(schedule.withoutVideo(82_999, allowed))
+        val actions = schedule.ticks(0, 120_000, video = PictureSchedule.Video.THERE)
+        assertEquals(listOf(0, 15, 30, 45, 60, 75, 90, 105, 120).size, actions.count { it == PictureAction.TAKE })
+        schedule.taken(120_000)
+        assertEquals(PictureAction.NONE, schedule.next(121_000, allowed, PictureSchedule.Video.THERE, busy = false))
+        assertEquals(PictureAction.TAKE, schedule.next(180_000, allowed, PictureSchedule.Video.THERE, busy = false))
+        assertEquals(PictureAction.NONE, schedule.next(240_000, allowed, PictureSchedule.Video.THERE, busy = true))
+    }
+
+    @Test
+    fun `thirty seconds without a video size end the picture`() {
+        val schedule = PictureSchedule()
+        val actions = schedule.ticks(0, 30_000)
+        assertTrue(actions.dropLast(1).all { it == PictureAction.NONE })
+        assertEquals(PictureAction.GIVE_UP, actions.last())
+        schedule.fail()
+        assertEquals(PictureAction.NONE, schedule.next(31_000, allowed, PictureSchedule.Video.MISSING, busy = false))
+    }
+
+    @Test
+    fun `the clock without video starts again with an outage, the app in front or the lock screen`() {
+        for (notAllowed in listOf(allowed.copy(working = false), allowed.copy(inBackground = false), allowed.copy(locked = true))) {
+            val schedule = PictureSchedule()
+            assertTrue(schedule.ticks(0, 20_000).all { it == PictureAction.NONE })
+            assertTrue(schedule.ticks(21_000, 25_000, conditions = notAllowed).all { it == PictureAction.NONE })
+            // 30 s again from here, not from the beginning.
+            assertTrue(schedule.ticks(26_000, 55_000).all { it == PictureAction.NONE }, "$notAllowed")
+            assertEquals(PictureAction.GIVE_UP, schedule.ticks(56_000, 56_000).single())
+        }
+    }
+
+    @Test
+    fun `the clock without video starts again when the video is there`() {
+        val schedule = PictureSchedule()
+        schedule.ticks(0, 20_000)
+        schedule.ticks(21_000, 21_000, video = PictureSchedule.Video.THERE)
+        assertTrue(schedule.ticks(22_000, 51_000).all { it == PictureAction.NONE })
+        assertEquals(PictureAction.GIVE_UP, schedule.ticks(52_000, 52_000).single())
+    }
+
+    @Test
+    fun `a camera that sends sound alone in the background gives no picture and no failure`() {
+        val schedule = PictureSchedule()
+        assertTrue(schedule.ticks(0, 600_000, video = PictureSchedule.Video.NOT_EXPECTED).all { it == PictureAction.NONE })
+        assertFalse(schedule.failed)
+    }
+
+    @Test
+    fun `a wait of the player is the picture's only when the joining time after the give-back runs out`() {
+        assertEquals(1.seconds, PictureSchedule.JOINING_MARGIN)
+        // A wait while the renderer still counts as ready is the network's.
+        assertFalse(PictureSchedule.waitMayBeThePictures(0))
+        assertFalse(PictureSchedule.waitMayBeThePictures(2_500))
+        assertFalse(PictureSchedule.waitMayBeThePictures(3_999))
+        // Around the end of the joining time of 5 s.
+        assertTrue(PictureSchedule.waitMayBeThePictures(4_000))
+        assertTrue(PictureSchedule.waitMayBeThePictures(5_000))
+        assertTrue(PictureSchedule.waitMayBeThePictures(7_000))
+        // Later the renderer had its frame long ago.
+        assertFalse(PictureSchedule.waitMayBeThePictures(7_001))
+        assertFalse(PictureSchedule.waitMayBeThePictures(60_000))
+        // A picture under way never reaches the joining time of its own lend.
+        assertTrue(PictureSchedule.CAPTURE_TIMEOUT < PictureSchedule.VIDEO_JOINING_TIME - PictureSchedule.JOINING_MARGIN)
     }
 
     @Test

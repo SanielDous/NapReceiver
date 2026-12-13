@@ -50,7 +50,7 @@ internal class PictureTaker(
         when {
             grabber == null -> Unit
             session() != startedIn -> giveBack()
-            else -> fail("no frame within ${PictureSchedule.CAPTURE_TIMEOUT.inWholeSeconds} s")
+            else -> fail("no frame within ${PictureSchedule.CAPTURE_TIMEOUT.inWholeMilliseconds} ms")
         }
     }
 
@@ -58,15 +58,12 @@ internal class PictureTaker(
     val busy: Boolean
         get() = grabber != null
 
-    /** Until when, after the last picture, the renderer may still be joining its old output. */
-    private var joiningUntilMs = 0L
-
     /**
-     * A picture is being taken, or the frames went back so recently that the renderer may still
-     * be waiting for its first frame on the old output: a wait of the player now is the picture's.
+     * When the frames of the last picture went back ([SystemClock.elapsedRealtime]), or null.
+     * From then on the renderer joins its old output again.
      */
-    val watching: Boolean
-        get() = busy || SystemClock.elapsedRealtime() < joiningUntilMs
+    var gaveBackAtMs: Long? = null
+        private set
 
     /**
      * Starts a picture. False if there is nothing to take one of right now (no video renderer or
@@ -144,7 +141,7 @@ internal class PictureTaker(
         handler.removeCallbacks(timeout)
         val done = grabber ?: return
         grabber = null
-        joiningUntilMs = SystemClock.elapsedRealtime() + PictureSchedule.WATCH_AFTER_CAPTURE.inWholeMilliseconds
+        gaveBackAtMs = SystemClock.elapsedRealtime()
         val looper = thread?.looper ?: return
         renderer()?.let { player.createMessage(it).setType(GatedVideoRenderer.MSG_SET_CAPTURE_OUTPUT).setPayload(null).send() }
         player.createMessage { _, _ ->

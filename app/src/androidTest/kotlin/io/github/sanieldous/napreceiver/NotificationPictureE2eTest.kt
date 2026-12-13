@@ -84,6 +84,8 @@ class NotificationPictureE2eTest {
                 MonitorService.pictureIntervalForTestsMs = null
                 MonitorService.screenLockedForTests = null
                 MonitorService.failVideoDecoderForTests = false
+                MonitorService.videoNotReadyForTests = false
+                DiagnosticLog.verbose = false
                 MonitorMode.notice = ""
             }
         }
@@ -215,6 +217,80 @@ class NotificationPictureE2eTest {
         }
     }
 
+    /**
+     * The player waits for the network now and then. Such a wait must not end the picture: one
+     * outside the window after a picture, and one that ends by itself inside it.
+     */
+    @Test
+    fun aWaitOfThePlayerThatIsNotThePicturesKeepsThePicture() {
+        MonitorService.pictureIntervalForTestsMs = 60_000
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        DiagnosticLog.verbose = true
+        MediaCard(instrumentation).use { card ->
+            closeTheApp()
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+            val pictureAt = SystemClock.elapsedRealtime()
+            val waitsBefore = waits()
+
+            // Inside the window, but the wait ends by itself before it is looked at again.
+            sleepUntil(pictureAt + INSIDE_WINDOW_MS)
+            holdTheVideo(SHORT_WAIT_MS)
+            // Outside the window, long enough to be looked at.
+            sleepUntil(pictureAt + OUTSIDE_WINDOW_MS)
+            holdTheVideo(LONG_WAIT_MS)
+            SystemClock.sleep(CHECK_SETTLE_MS)
+
+            val log = DiagnosticLog.text()
+            assertTrue("the player waited twice: $log", waits() >= waitsBefore + 2)
+            assertFalse("the picture stays on: $log", "off for this run" in log)
+            waitUntil("the player plays again", UI_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        }
+    }
+
+    /** A wait that begins when the joining time after a picture runs out, and stays, ends the picture. */
+    @Test
+    fun aWaitForTheVideoAfterAPictureEndsThePicture() {
+        MonitorService.pictureIntervalForTestsMs = 60_000
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            closeTheApp()
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+            val pictureAt = SystemClock.elapsedRealtime()
+
+            sleepUntil(pictureAt + INSIDE_WINDOW_MS)
+            MonitorService.videoNotReadyForTests = true
+            try {
+                waitUntil("the picture is off for the run", UI_MS) {
+                    "picture in the notification off for this run: the player waited for the video" in DiagnosticLog.text()
+                }
+            } finally {
+                MonitorService.videoNotReadyForTests = false
+            }
+            waitUntil("the picture goes", UI_MS) { card.artwork == null }
+            waitUntil("the video decoder stops", UI_MS) { "video decoder switched off" in DiagnosticLog.text() }
+            waitUntil("the sound is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        }
+    }
+
+    /** The player's returns to buffering in the detailed log. */
+    private fun waits(): Int = Regex("playback state 2").findAll(DiagnosticLog.text()).count()
+
+    private fun holdTheVideo(ms: Long) {
+        MonitorService.videoNotReadyForTests = true
+        try {
+            SystemClock.sleep(ms)
+        } finally {
+            MonitorService.videoNotReadyForTests = false
+        }
+    }
+
+    private fun sleepUntil(elapsedRealtimeMs: Long) {
+        val rest = elapsedRealtimeMs - SystemClock.elapsedRealtime()
+        if (rest > 0) SystemClock.sleep(rest)
+    }
+
     /** A stream without video gives no picture; after 30 s the picture is off and the decoder too. */
     @Test
     fun withoutVideoThePictureEndsAfterThirtySeconds() {
@@ -288,6 +364,20 @@ class NotificationPictureE2eTest {
         const val LOCKED_WATCH_MS = 3 * INTERVAL_MS
         const val OFF_WATCH_MS = 3 * INTERVAL_MS
         const val BACKGROUND_SEEN_MS = 15_000L
+
+        /**
+         * After a picture shows on the card: inside the window of 4 to 7 s after its frames went
+         * back (shortly before the card shows it), and outside it.
+         */
+        const val INSIDE_WINDOW_MS = 4_400L
+        const val OUTSIDE_WINDOW_MS = 9_000L
+
+        /** A wait that ends before it is looked at again, 1 s after it began. */
+        const val SHORT_WAIT_MS = 300L
+
+        /** Long enough to be looked at, shorter than the detection time of 3 s. */
+        const val LONG_WAIT_MS = 1_600L
+        const val CHECK_SETTLE_MS = 1_500L
 
         /** The 30 s without video, the change to the background, and a slow runner. */
         const val NO_VIDEO_MS = 50_000L

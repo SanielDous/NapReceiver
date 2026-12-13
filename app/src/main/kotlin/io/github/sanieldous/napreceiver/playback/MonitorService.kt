@@ -69,6 +69,7 @@ import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
+import io.github.sanieldous.napreceiver.core.picture.PictureAction
 import io.github.sanieldous.napreceiver.core.picture.PictureConditions
 import io.github.sanieldous.napreceiver.core.picture.PictureSchedule
 import io.github.sanieldous.napreceiver.core.reconnect.AttemptTime
@@ -1030,7 +1031,11 @@ class MonitorService : MediaSessionService() {
             DiagnosticLog.add(
                 LOG_TAG,
                 "picture in the notification on, lock screen ${if (onLockScreen) "too" else "never"}, " +
-                    "video decoder stays on in the background",
+                    if (audioOnlyInBackground) {
+                        "but the camera sends sound alone in the background, so there is no picture (F10b)"
+                    } else {
+                        "video decoder stays on in the background"
+                    },
             )
         } else if (!on && wasOn) {
             pictureTaker.abort()
@@ -1069,16 +1074,22 @@ class MonitorService : MediaSessionService() {
         if (!monitoring || !pictureOn) return
         val now = clock()
         val conditions = pictureConditions()
-        if (pictureTaker.busy) {
-            if (!conditions.allowed) pictureTaker.abort()
-        } else if (pictureSchedule.due(now, conditions)) {
-            if (pictureTaker.take(PictureSchedule.CAPTURE_TIMEOUT.inWholeMilliseconds)) {
-                pictureSchedule.attempted(now)
-            } else if (pictureSchedule.withoutVideo(now, conditions)) {
+        if (pictureTaker.busy && !conditions.allowed) pictureTaker.abort()
+        val format = player.videoFormat
+        val video = when {
+            activeAudioOnly -> PictureSchedule.Video.NOT_EXPECTED
+            format != null && format.width > 0 && format.height > 0 -> PictureSchedule.Video.THERE
+            else -> PictureSchedule.Video.MISSING
+        }
+        when (pictureSchedule.next(now, conditions, video, pictureTaker.busy)) {
+            PictureAction.TAKE ->
+                if (pictureTaker.take(PictureSchedule.CAPTURE_TIMEOUT.inWholeMilliseconds)) pictureSchedule.attempted(now)
+            PictureAction.GIVE_UP -> {
                 // No video size: the decoder would run all night for nothing.
                 pictureFailed("no video for ${PictureSchedule.NO_VIDEO_LIMIT.inWholeSeconds} s")
                 return
             }
+            PictureAction.NONE -> Unit
         }
         if (pictureSchedule.shows(now, conditions) != pictureShown) showState(watchdog.snapshot)
     }
@@ -1104,18 +1115,24 @@ class MonitorService : MediaSessionService() {
     }
 
     /**
-     * The player went back to buffering around a picture. If the camera's data still arrives a
-     * moment later and the connection stands, it waited for the video, not for the network: the
-     * picture is off for the run, and with it the decoder, which makes the renderer ready again.
-     * A connection that is lost is the watchdog's business, not the picture's.
+     * The player went back to buffering. Only a wait that begins when the renderer's joining time
+     * after the last picture runs out can be the picture's (PictureSchedule.waitMayBeThePictures).
+     * If a moment later the player still waits, the camera's data still arrives and the connection
+     * stands, it waits for the video, not for the network: the picture is off for the run, and
+     * with it the decoder, which makes the renderer ready again. Any other wait is the network's,
+     * and a lost connection the watchdog's business.
      */
     private fun checkPictureWait() {
+        val gaveBackAt = pictureTaker.gaveBackAtMs ?: return
+        if (!PictureSchedule.waitMayBeThePictures(clock() - gaveBackAt)) return
         val id = sessionId
         val before = traffic?.bytesReceived ?: return
         handler.postDelayed({
             val after = traffic?.bytesReceived ?: return@postDelayed
             val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
-            if (monitoring && pictureOn && id == sessionId && connected && after > before) {
+            // A wait for the video does not end by itself; one that ended was the network's.
+            val stillWaiting = player.playbackState == Player.STATE_BUFFERING
+            if (monitoring && pictureOn && id == sessionId && connected && stillWaiting && after > before) {
                 pictureFailed("the player waited for the video around a picture")
             }
         }, PICTURE_WAIT_CHECK_MS)
@@ -1684,6 +1701,14 @@ class MonitorService : MediaSessionService() {
                     decodingWanted = { decodeVideo },
                     captureRefused = { handler.post { pictureTaker.refused() } },
                     captureFailed = { e -> handler.post { pictureTaker.failed(e) } },
+                    hooks = if (debuggable()) {
+                        GatedVideoRenderer.TestHooks(
+                            failDecoder = { failVideoDecoderForTests.also { if (it) failVideoDecoderForTests = false } },
+                            notReady = { videoNotReadyForTests },
+                        )
+                    } else {
+                        GatedVideoRenderer.TestHooks()
+                    },
                 )
                 videoRenderer = renderer
                 out.add(renderer)
@@ -1764,7 +1789,7 @@ class MonitorService : MediaSessionService() {
                     // F11a: the player may wait for the video while a picture is taken or just
                     // after it, when the renderer still needs a frame on its old output. The sound
                     // stops meanwhile; no picture is worth that.
-                    if (rebuffer && monitoring && pictureOn && pictureTaker.watching) checkPictureWait()
+                    if (rebuffer && monitoring && pictureOn) checkPictureWait()
                     DiagnosticLog.add(LOG_TAG, "playback state $playbackState", detail = routine)
                     // Review item 6: a live stream that ended has no session any more. Treated
                     // like an error, at once, instead of waiting for the watchdog.
@@ -2908,11 +2933,19 @@ class MonitorService : MediaSessionService() {
 
         /**
          * F11a: tests make the running video decoder fail once, the way an asynchronous error of
-         * MediaCodec reaches the player. The renderer clears it when it throws.
+         * MediaCodec reaches the player. Cleared when it is used. Debug builds only.
          */
         @Volatile
         @VisibleForTesting
         var failVideoDecoderForTests = false
+
+        /**
+         * F11a: tests hold the video renderer not ready, as a decoder that gives no frame after a
+         * picture would; the player then buffers. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var videoNotReadyForTests = false
 
         /**
          * The player commands a controller of the media session gets. Without the right to change

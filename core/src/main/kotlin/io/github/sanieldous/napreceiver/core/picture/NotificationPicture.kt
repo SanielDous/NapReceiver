@@ -24,6 +24,15 @@ public data class PictureConditions(
         get() = working && inBackground && (lockScreenAllowed || !locked)
 }
 
+/** F11a: what the service does on its tick; see [PictureSchedule.next]. */
+public enum class PictureAction {
+    NONE,
+    TAKE,
+
+    /** No video for [PictureSchedule.NO_VIDEO_LIMIT]: the picture is off for the run. */
+    GIVE_UP,
+}
+
 /**
  * F11a: when the service takes a still picture of the stream for the notification, and whether the
  * notification shows the one it has. One instance belongs to one run of monitoring.
@@ -59,22 +68,45 @@ public class PictureSchedule(
     /** A picture is being taken. */
     public fun attempted(nowMs: Long) {
         lastAttemptAtMs = nowMs
-        withoutVideoSinceMs = null
     }
 
     private var withoutVideoSinceMs: Long? = null
 
     /**
-     * A picture was due, but the stream has no video size to take one of. True once that lasted
-     * [NO_VIDEO_LIMIT] while pictures were allowed throughout; the caller then calls [fail].
+     * What the service does on its tick, once a second, while the picture is on and no picture is
+     * under way ([busy] false) or one is ([busy] true).
+     *
+     * - [video]: what the stream has to take a picture of.
+     *
+     * Pictures need a video size. Without one, while pictures are allowed and video is expected,
+     * the clock of [NO_VIDEO_LIMIT] runs; it starts again whenever pictures are not allowed (an
+     * outage, the app in front, the lock screen) or the video is there.
      */
-    public fun withoutVideo(nowMs: Long, conditions: PictureConditions): Boolean {
-        if (failed || !conditions.allowed) {
-            withoutVideoSinceMs = null
-            return false
+    public fun next(nowMs: Long, conditions: PictureConditions, video: Video, busy: Boolean): PictureAction {
+        if (failed) return PictureAction.NONE
+        if (!conditions.allowed || video != Video.MISSING) withoutVideoSinceMs = null
+        if (busy || !conditions.allowed) return PictureAction.NONE
+        return when (video) {
+            // A camera that sends sound alone in the background (F10b): no picture, and no failure.
+            Video.NOT_EXPECTED -> PictureAction.NONE
+            Video.MISSING -> {
+                val since = withoutVideoSinceMs ?: nowMs.also { withoutVideoSinceMs = it }
+                if (nowMs - since >= NO_VIDEO_LIMIT.inWholeMilliseconds) PictureAction.GIVE_UP else PictureAction.NONE
+            }
+            Video.THERE -> if (due(nowMs, conditions)) PictureAction.TAKE else PictureAction.NONE
         }
-        val since = withoutVideoSinceMs ?: nowMs.also { withoutVideoSinceMs = it }
-        return nowMs - since >= NO_VIDEO_LIMIT.inWholeMilliseconds
+    }
+
+    /** What the stream has to take a picture of. */
+    public enum class Video {
+        /** A video track with its size. */
+        THERE,
+
+        /** No video size, though one is expected. */
+        MISSING,
+
+        /** The session asks for the sound alone (F10b). */
+        NOT_EXPECTED,
     }
 
     /** A picture was taken at [nowMs]. */
@@ -102,6 +134,21 @@ public class PictureSchedule(
     }
 
     public companion object {
+        /**
+         * Whether a wait of the player that began [sinceGiveBackMs] after the frames of the last
+         * picture went back may be the picture's. In Media3 1.11.1 the renderer counts as ready
+         * for [VIDEO_JOINING_TIME] after its output changed; a wait for the video can only begin
+         * when that runs out, and then it does not end by itself. Earlier or later waits are the
+         * network's. A picture under way ends after [CAPTURE_TIMEOUT], well before the joining
+         * time runs out after the lend, so it has no window of its own.
+         */
+        public fun waitMayBeThePictures(sinceGiveBackMs: Long): Boolean =
+            sinceGiveBackMs >= (VIDEO_JOINING_TIME - JOINING_MARGIN).inWholeMilliseconds &&
+                sinceGiveBackMs <= WATCH_AFTER_CAPTURE.inWholeMilliseconds
+
+        /** How much earlier than the joining time a wait counts, for the timing of the threads. */
+        public val JOINING_MARGIN: Duration = 1.seconds
+
         /** About once a minute (issue #17). */
         public val INTERVAL: Duration = 1.minutes
 
