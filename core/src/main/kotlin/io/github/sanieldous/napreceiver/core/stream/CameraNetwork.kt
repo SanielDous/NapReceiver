@@ -77,8 +77,22 @@ public object VpnHint {
     public fun applies(cause: OutageCause?, way: WayKind, connectedThroughVpnBefore: Boolean = false): Boolean =
         way == WayKind.THROUGH_VPN && cause == OutageCause.CONNECT_TIMEOUT && !connectedThroughVpnBefore
 
-    public fun failure(failure: ConnectionFailure, way: WayKind): ConnectionFailure =
-        if (way == WayKind.THROUGH_VPN && failure == ConnectionFailure.NO_ANSWER) ConnectionFailure.NO_ANSWER_THROUGH_VPN else failure
+    /**
+     * Whether the text says that a VPN app sends the connections over mobile data, where the app
+     * does not go (N4a): the VPN refused the binding while running over mobile data, or a
+     * connection through the VPN went elsewhere and was closed before use (no home network on a
+     * way through a VPN). Otherwise "no home network" is told as "no Wi-Fi".
+     */
+    public fun overMobileData(cause: OutageCause?, way: WayKind): Boolean =
+        cause == OutageCause.VPN_BLOCKS_HOME_NETWORK || (cause == OutageCause.NETWORK_LOST && way == WayKind.THROUGH_VPN)
+
+    public fun failure(failure: ConnectionFailure, way: WayKind): ConnectionFailure = when {
+        way != WayKind.THROUGH_VPN -> failure
+        failure == ConnectionFailure.NO_ANSWER -> ConnectionFailure.NO_ANSWER_THROUGH_VPN
+        // A connection through the VPN that went elsewhere was closed before use.
+        failure == ConnectionFailure.NO_WIFI -> ConnectionFailure.VPN_BLOCKS_HOME_NETWORK
+        else -> failure
+    }
 }
 
 /**

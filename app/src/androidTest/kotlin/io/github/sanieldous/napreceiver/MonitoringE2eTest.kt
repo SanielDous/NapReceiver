@@ -187,7 +187,7 @@ class MonitoringE2eTest {
      * N4a: without Wi-Fi and without a network cable the app never connects to the camera, not
      * over mobile data or any other network either. The emulator has Wi-Fi; the test takes it from
      * the player alone. Every attempt fails at once and reaches nothing, and the start fails as
-     * "no network connection" after the grace period, as any failed start: a notice, no alarm.
+     * "no Wi-Fi" with the app's rule after the grace period, as any failed start: a notice, no alarm.
      */
     @Test
     fun withoutWifiTheCameraIsNeverAsked() {
@@ -201,7 +201,8 @@ class MonitoringE2eTest {
                 DiagnosticLog.clear()
                 start(cameraUrl.replaceFirst(Regex("@[^/@]+/"), "@$LOOPBACK:${listener.localPort}/"))
                 waitUntil("the app reports the failed start", START_FAILURE_MS) { MonitorMode.notice.isNotEmpty() }
-                val cause = context.getString(R.string.cause_network_lost)
+                // In the app the long text: the app's own rule, not a fault of the network.
+                val cause = context.getString(R.string.camera_test_no_wifi)
                 assertEquals(
                     DiagnosticLog.text(),
                     context.getString(R.string.notice_start_failed_title) + ": " + cause,

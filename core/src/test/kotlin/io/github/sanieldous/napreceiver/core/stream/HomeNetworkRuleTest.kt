@@ -176,9 +176,24 @@ class HomeNetworkRuleTest {
             assertEquals(ConnectionFailure.NO_ANSWER, VpnHint.failure(ConnectionFailure.NO_ANSWER, way))
         }
         assertEquals(ConnectionFailure.NO_ANSWER_THROUGH_VPN, VpnHint.failure(ConnectionFailure.NO_ANSWER, WayKind.THROUGH_VPN))
-        for (failure in ConnectionFailure.entries - ConnectionFailure.NO_ANSWER) {
+        assertEquals(ConnectionFailure.VPN_BLOCKS_HOME_NETWORK, VpnHint.failure(ConnectionFailure.NO_WIFI, WayKind.THROUGH_VPN))
+        for (failure in ConnectionFailure.entries - ConnectionFailure.NO_ANSWER - ConnectionFailure.NO_WIFI) {
             assertEquals(failure, VpnHint.failure(failure, WayKind.THROUGH_VPN))
         }
+    }
+
+    @Test
+    fun `when the app's own rule sends nothing, the text says whether a VPN app took the way to mobile data`() {
+        // The VPN refused the Wi-Fi and runs over mobile data: on any way.
+        for (way in WayKind.entries) assertTrue(VpnHint.overMobileData(OutageCause.VPN_BLOCKS_HOME_NETWORK, way), "$way")
+        // A connection through the VPN went elsewhere and was closed before use.
+        assertTrue(VpnHint.overMobileData(OutageCause.NETWORK_LOST, WayKind.THROUGH_VPN))
+        // No Wi-Fi, no cable: "no Wi-Fi", whatever else the phone has.
+        for (way in WayKind.entries - WayKind.THROUGH_VPN) assertFalse(VpnHint.overMobileData(OutageCause.NETWORK_LOST, way), "$way")
+        for (cause in OutageCause.entries - OutageCause.NETWORK_LOST - OutageCause.VPN_BLOCKS_HOME_NETWORK) {
+            assertFalse(VpnHint.overMobileData(cause, WayKind.THROUGH_VPN), "$cause")
+        }
+        assertFalse(VpnHint.overMobileData(null, WayKind.THROUGH_VPN))
     }
 
     @Test

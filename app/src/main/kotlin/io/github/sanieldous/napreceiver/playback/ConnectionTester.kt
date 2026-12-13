@@ -168,7 +168,8 @@ class ConnectionTester @VisibleForTesting constructor(
                 // The camera described its stream but then sent nothing in time.
                 ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
             }
-            // N4a: a camera that did not answer through a VPN app: the text says so.
+            // N4a: a camera that did not answer through a VPN app, or a connection through it that
+            // went elsewhere and was closed: the text says so.
             val told = if (result is ConnectionTestResult.Failed) result.copy(reason = VpnHint.failure(result.reason, wayOfTest)) else result
             DiagnosticLog.add(LOG_TAG, "$kind: ${describe(told)}")
             told

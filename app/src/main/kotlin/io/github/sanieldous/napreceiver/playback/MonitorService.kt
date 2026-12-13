@@ -1013,7 +1013,7 @@ class MonitorService : MediaSessionService() {
         // A cause that stays the same over a change of the way gets the text of the new way.
         handler.post {
             val snapshot = watchdog.snapshot
-            if (!monitoring || snapshot.cause != OutageCause.CONNECT_TIMEOUT) return@post
+            if (!monitoring || (snapshot.cause != OutageCause.CONNECT_TIMEOUT && snapshot.cause != OutageCause.NETWORK_LOST)) return@post
             publishState(snapshot)
             // F24: an alarm that sounds names the cause of now, as on a change of the cause. The
             // update alerts not again (setOnlyAlertOnce); the sound is the alarm player's and goes on.
@@ -1021,7 +1021,7 @@ class MonitorService : MediaSessionService() {
             if (outage && snapshot.alarmSounding && !snapshot.resumeAlarm && backNotice == null) {
                 getSystemService(NotificationManager::class.java).notify(
                     NOTIFICATION_ALARM,
-                    buildAlarmNotification(MonitorMode.alarmTitle, causeText(OutageCause.CONNECT_TIMEOUT), snapshot.outageSinceMs, update = true),
+                    buildAlarmNotification(MonitorMode.alarmTitle, causeText(checkNotNull(snapshot.cause)), snapshot.outageSinceMs, update = true),
                 )
             }
         }
@@ -1213,11 +1213,13 @@ class MonitorService : MediaSessionService() {
             is WatchdogEffect.ReportStartFailure -> {
                 DiagnosticLog.add(LOG_WATCHDOG, "monitoring did not start, cause ${causeLog(effect.cause)}")
                 val cause = causeText(effect.cause)
-                // The app has room for what to do about a VPN app; the notification below has not.
-                val causeInApp = if (vpnHint(effect.cause)) {
-                    getString(R.string.cause_connect_timeout_vpn_long)
-                } else {
-                    cause
+                // The app has room for why and what to do; the notification below has not.
+                val causeInApp = when {
+                    vpnHint(effect.cause) -> getString(R.string.cause_connect_timeout_vpn_long)
+                    // N4a: the app's own rule sent nothing; it says so, and why.
+                    VpnHint.overMobileData(effect.cause, wayOfAttempt) -> getString(R.string.camera_test_vpn_blocks)
+                    effect.cause == OutageCause.NETWORK_LOST -> getString(R.string.camera_test_no_wifi)
+                    else -> cause
                 }
                 MonitorMode.tellStartFailed(getString(R.string.notice_start_failed_title) + ": " + causeInApp)
                 // F22a: said clearly, but without a tone or a vibration: whoever tapped start may
@@ -1398,7 +1400,11 @@ class MonitorService : MediaSessionService() {
 
     /** The cause for the log, with the way when the text names it. */
     private fun causeLog(cause: OutageCause): String =
-        if (vpnHint(cause)) "$cause, through a VPN" else cause.toString()
+        if (vpnHint(cause) || (cause == OutageCause.NETWORK_LOST && VpnHint.overMobileData(cause, wayOfAttempt))) {
+            "$cause, through a VPN"
+        } else {
+            cause.toString()
+        }
 
     /** The short cause, the same on every surface; it names a VPN app the attempt went through ([VpnHint]). */
     private fun causeText(cause: OutageCause): String = getString(
@@ -1409,7 +1415,9 @@ class MonitorService : MediaSessionService() {
             OutageCause.NO_AUDIO -> R.string.cause_no_audio
             OutageCause.KEEPALIVE_TIMEOUT -> R.string.cause_no_data
             OutageCause.PLAYER_ERROR -> R.string.cause_player_error
-            OutageCause.NETWORK_LOST -> R.string.cause_network_lost
+            // N4a: no Wi-Fi, or a VPN app that took the way to mobile data; either way the app's own rule.
+            OutageCause.NETWORK_LOST ->
+                if (VpnHint.overMobileData(cause, wayOfAttempt)) R.string.cause_vpn_blocks else R.string.cause_network_lost
             OutageCause.VPN_BLOCKS_HOME_NETWORK -> R.string.cause_vpn_blocks
             OutageCause.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed
             OutageCause.NO_AUDIO_TRACK -> R.string.cause_no_audio_track
