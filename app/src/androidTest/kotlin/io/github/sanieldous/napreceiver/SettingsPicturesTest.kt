@@ -6,10 +6,14 @@ import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
+import android.os.ParcelFileDescriptor
 import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -19,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -26,15 +31,19 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
@@ -73,7 +82,12 @@ class SettingsPicturesTest {
 
     /** The v2 rule, like the other UI tests: the old rules crash (see `CameraSetupUiTest`). */
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createEmptyComposeRule()
+
+    private var scenario: ActivityScenario<ComponentActivity>? = null
+
+    /** Android's dark mode before a test changed it, to be put back. */
+    private var nightBefore: String? = null
 
     @Before
     fun setUp() {
@@ -90,12 +104,16 @@ class SettingsPicturesTest {
     fun tearDown() {
         try {
             instrumentation.runOnMainSync {
+                MonitorMode.alarm = false
                 MonitorMode.alarmSounding = false
                 MonitorMode.testAlarmSounding = false
                 MonitorMode.state = WatchdogState.OFF
+                MonitorMode.watchdogText = ""
                 ThemeChoice.followSystem = false
             }
+            scenario?.close()
         } finally {
+            nightBefore?.let { shell("cmd uimode night $it") }
             clear()
             DeviceChecks.fixedForTests = null
         }
@@ -118,8 +136,14 @@ class SettingsPicturesTest {
         save("settings-alarm")
         compose.onNodeWithTag("settings_advanced_alarm").performScrollTo().performClick()
         waitForTag("settings_reconnect_delay")
-        compose.onNodeWithTag("settings_advanced_alarm").performScrollTo()
+        // "Advanced" at the top of the page, under its bar, with what it opened below it.
+        val advanced = compose.onNodeWithTag("settings_advanced_alarm").fetchSemanticsNode().boundsInRoot
+        val bar = compose.onNodeWithTag("screen_title").fetchSemanticsNode().boundsInRoot
+        compose.onAllNodes(hasScrollAction()).onFirst().performSemanticsAction(SemanticsActions.ScrollBy) {
+            it(0f, advanced.top - bar.bottom)
+        }
         compose.waitForIdle()
+        compose.onNodeWithTag("settings_advanced_alarm").assertIsDisplayed()
         save("settings-alarm-advanced")
         backToList()
 
@@ -140,10 +164,13 @@ class SettingsPicturesTest {
         save("nav-debug")
     }
 
-    /** The list in the light theme, with "follow the phone" on a light phone. */
+    /** The list in the light theme, with "follow the phone" on a phone in light mode. */
     @Test
     fun theListInTheLightTheme() {
         SettingsStore(context).save(AppSettings(theme = Theme.FOLLOW_SYSTEM))
+        // The emulator of the pipeline may be in dark mode; the activity starts in light mode.
+        nightBefore = Regex("Night mode: (\\w+)").find(shell("cmd uimode night"))?.groupValues?.get(1) ?: "no"
+        shell("cmd uimode night no")
         app()
         waitForTag("home_settings")
         compose.waitUntil(UI_WAIT_MS) { ThemeChoice.followSystem }
@@ -215,7 +242,13 @@ class SettingsPicturesTest {
     fun theSettingsSymbolIsLockedDuringAnAlarm() {
         app()
         waitForTag("home_settings")
-        instrumentation.runOnMainSync { MonitorMode.alarmSounding = true }
+        val german = resources(Locale.GERMAN)
+        instrumentation.runOnMainSync {
+            MonitorMode.state = WatchdogState.ALARM
+            MonitorMode.watchdogText = german.getString(R.string.watchdog_alarm, german.getString(R.string.cause_no_data))
+            MonitorMode.alarm = true
+            MonitorMode.alarmSounding = true
+        }
         waitForTag("home_acknowledge")
         compose.waitUntil(UI_WAIT_MS) {
             runCatching { compose.onNodeWithTag("home_settings").assertIsNotEnabled() }.isSuccess
@@ -272,52 +305,58 @@ class SettingsPicturesTest {
     private fun app(locale: Locale = Locale.GERMAN, widthDp: Int? = null, heightDp: Int? = null, fontScale: Float = 1f) {
         val cameras = CameraStore(context)
         val settingsStore = SettingsStore(context)
-        compose.setContent {
-            val base = LocalContext.current
-            val resources = remember(locale) { resources(locale) }
-            val localized = remember(base, resources) {
-                object : ContextWrapper(base) {
-                    override fun getResources(): Resources = resources
-                }
-            }
-            val metrics = context.resources.displayMetrics
-            val density = if (widthDp != null && heightDp != null) {
-                minOf(metrics.density, metrics.widthPixels / widthDp.toFloat(), metrics.heightPixels * FIT / heightDp)
-            } else {
-                metrics.density
-            }
-            CompositionLocalProvider(
-                LocalDensity provides Density(density, fontScale),
-                LocalContext provides localized,
-                LocalConfiguration provides resources.configuration,
-                LocalResources provides resources,
-            ) {
-                val size = if (widthDp != null && heightDp != null) Modifier.size(widthDp.dp, heightDp.dp) else Modifier.fillMaxSize()
-                Box(size.testTag(SCREEN_TAG)) {
-                    AppScreen(
-                        controller = null,
-                        cameras = cameras,
-                        settingsStore = settingsStore,
-                        deviceState = { READY },
-                        onFixStartProblem = { },
-                        startRequested = false,
-                        onStartRequestTaken = { },
-                        onStart = { },
-                        onStop = { },
-                        onVideoWanted = { },
-                    )
-                }
-            }
+        val launched = ActivityScenario.launch(ComponentActivity::class.java)
+        scenario = launched
+        launched.onActivity { activity ->
+            Log.i(LOG_TAG, "night mode of the activity: ${activity.resources.configuration.isNightModeActive}")
+            activity.setContent { appContent(cameras, settingsStore, locale, widthDp, heightDp, fontScale) }
         }
         compose.waitForIdle()
     }
 
-    /** The resources of the app in [locale], on a phone in light mode. */
-    private fun resources(locale: Locale): Resources {
-        val config = Configuration(context.resources.configuration).apply {
-            setLocale(locale)
-            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+    /** What [app] shows: the screens of the app in a [locale], a size and a font size of their own. */
+    @Composable
+    private fun appContent(cameras: CameraStore, settingsStore: SettingsStore, locale: Locale, widthDp: Int?, heightDp: Int?, fontScale: Float) {
+        val base = LocalContext.current
+        val resources = remember(base, locale) { resources(locale, base.resources.configuration) }
+        val localized = remember(base, resources) {
+            object : ContextWrapper(base) {
+                override fun getResources(): Resources = resources
+            }
         }
+        val metrics = context.resources.displayMetrics
+        val density = if (widthDp != null && heightDp != null) {
+            minOf(metrics.density, metrics.widthPixels / widthDp.toFloat(), metrics.heightPixels * FIT / heightDp)
+        } else {
+            metrics.density
+        }
+        CompositionLocalProvider(
+            LocalDensity provides Density(density, fontScale),
+            LocalContext provides localized,
+            LocalConfiguration provides resources.configuration,
+            LocalResources provides resources,
+        ) {
+            val size = if (widthDp != null && heightDp != null) Modifier.size(widthDp.dp, heightDp.dp) else Modifier.fillMaxSize()
+            Box(size.testTag(SCREEN_TAG)) {
+                AppScreen(
+                    controller = null,
+                    cameras = cameras,
+                    settingsStore = settingsStore,
+                    deviceState = { READY },
+                    onFixStartProblem = { },
+                    startRequested = false,
+                    onStartRequestTaken = { },
+                    onStart = { },
+                    onStop = { },
+                    onVideoWanted = { },
+                )
+            }
+        }
+    }
+
+    /** The resources of the app in [locale], otherwise as in [base]. */
+    private fun resources(locale: Locale, base: Configuration = context.resources.configuration): Resources {
+        val config = Configuration(base).apply { setLocale(locale) }
         return context.createConfigurationContext(config).resources
     }
 
@@ -333,13 +372,18 @@ class SettingsPicturesTest {
             val file = File(dir, "$name.png")
             file.parentFile?.mkdirs()
             file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it) }
-        }.onFailure { Log.w("SettingsPicturesTest", "picture $name not saved: ${it.javaClass.simpleName}") }
+        }.onFailure { Log.w(LOG_TAG, "picture $name not saved: ${it.javaClass.simpleName}") }
     }
 
     /** Lets time pass while the screens keep working: the keyboard goes, the screen reads the service. */
     private fun settle() {
         runCatching { compose.waitUntil(SETTLE_MS) { false } }
     }
+
+    private fun shell(command: String): String =
+        instrumentation.uiAutomation.executeShellCommand(command).let { descriptor ->
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
+        }
 
     private fun count(tag: String): Int =
         runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size }.getOrDefault(0)
@@ -366,6 +410,7 @@ class SettingsPicturesTest {
 
     private companion object {
         const val SCREEN_TAG = "test_screen"
+        const val LOG_TAG = "SettingsPicturesTest"
         const val RESULT_PREFIX = "settings_search_result_"
         const val RAMP_RESULT = RESULT_PREFIX + "ramp"
         const val UI_WAIT_MS = 10_000L
