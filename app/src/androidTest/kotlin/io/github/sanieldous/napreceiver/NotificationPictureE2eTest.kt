@@ -86,6 +86,7 @@ class NotificationPictureE2eTest {
                 MonitorService.screenLockedForTests = null
                 MonitorService.failVideoDecoderForTests = false
                 MonitorService.videoNotReadyForTests = false
+                MonitorService.videoWithholdsFramesForTests = false
                 MonitorService.videoHoldsPlayerForTests = false
                 DiagnosticLog.verbose = false
                 MonitorMode.notice = ""
@@ -156,7 +157,8 @@ class NotificationPictureE2eTest {
     /**
      * The case of the device test (Pixel, Android 17): the Home button only stops the app, and its
      * screen keeps the surface it gave the player. The picture comes all the same, from the
-     * picture surface, and goes when the app is back in front, which then shows the live picture.
+     * picture surface, and goes when the app is back in front, which then shows the live picture:
+     * its first frame reaches the screen after the picture surface ended.
      */
     @Test
     fun aPictureArrivesWhileTheAppIsOnlyStopped() {
@@ -169,13 +171,16 @@ class NotificationPictureE2eTest {
             waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
             val log = DiagnosticLog.text()
             assertTrue("the decoder drew into the picture surface: $log", "picture surface for the background" in log)
+            assertTrue("the stopped app kept its surface, as on the device: $log", "the app's screen keeps its surface" in log)
+            assertTrue("the first frame went to the picture surface: $log", "first video frame on the picture surface" in log)
             assertFalse("no picture failed: $log", "off for this run" in log)
             assertFalse("no outage for the picture: $log", "-> INTERRUPTED" in log || "player error" in log)
             assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
 
             checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
             waitUntil("the picture goes with the app in front", UI_MS) { card.artwork == null }
-            waitUntil("the picture surface ends", UI_MS) { "picture surface ended" in DiagnosticLog.text() }
+            waitUntil("the picture surface ends", UI_MS) { "ended after" in DiagnosticLog.text() }
+            waitUntil("the screen shows the video again", PICTURE_MS) { "first video frame on the screen" in after("ended after") }
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
     }
@@ -221,7 +226,9 @@ class NotificationPictureE2eTest {
     /**
      * A failing video decoder, which runs in the background only for the picture, ends the picture
      * for the run and the decoder with it. The error never reaches the player: no player error, no
-     * outage, no reconnect, and the sound plays on.
+     * outage, no reconnect, and the sound plays on. The error is MediaCodec's own, provoked by a
+     * call with an input buffer it never gave out; a fault the hardware reports by itself is not
+     * covered, though Media3 hands it on the same way.
      */
     @Test
     fun anErrorOfTheVideoDecoderEndsThePictureForTheRun() {
@@ -254,12 +261,12 @@ class NotificationPictureE2eTest {
     }
 
     /**
-     * The design: in the background the video renderer never makes the player wait. A decoder that
-     * gives no frame, which in front makes the player wait at once (checked first, so that the
-     * hook is known to work), changes nothing for the sound in the background.
+     * The design: in the background the video renderer never makes the player wait. A renderer
+     * that reports itself not ready, which in front makes the player wait at once (checked first,
+     * so that the hook is known to work), changes nothing for the sound in the background.
      */
     @Test
-    fun aDecoderWithoutFramesNeverHoldsTheSoundInTheBackground() {
+    fun aVideoRendererThatIsNotReadyNeverHoldsTheSoundInTheBackground() {
         MonitorService.pictureIntervalForTestsMs = 60_000
         SettingsStore(context).save(QUICK.copy(notificationPicture = true))
         startConnected()
@@ -287,6 +294,120 @@ class NotificationPictureE2eTest {
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
     }
+
+    /**
+     * A decoder that is stuck for real: it keeps every frame it decoded and soon takes no more
+     * input. In the background the player does not wait for it, the sound plays on, and after
+     * 20 s without a frame the picture is off for the run.
+     */
+    @Test
+    fun aStuckDecoderNeverHoldsTheSoundAndEndsThePicture() {
+        MonitorService.pictureIntervalForTestsMs = 60_000
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        DiagnosticLog.verbose = true
+        MediaCard(instrumentation).use { card ->
+            closeTheApp()
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+            val meter = checkNotNull(MonitorMode.levelMeter)
+            val waitsBefore = waits()
+            val buffersBefore = meter.totalBuffers
+
+            MonitorService.videoWithholdsFramesForTests = true
+            try {
+                waitUntil("the stuck decoder ends the picture", STALL_MS) {
+                    "picture in the notification off for this run: no frame from the video decoder" in DiagnosticLog.text()
+                }
+            } finally {
+                MonitorService.videoWithholdsFramesForTests = false
+            }
+            val log = DiagnosticLog.text()
+            assertEquals("the player did not wait for the stuck decoder: $log", waitsBefore, waits())
+            assertFalse("no player error, no outage: $log", "player error" in log || "-> INTERRUPTED" in log)
+            assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
+            waitUntil("the picture goes", UI_MS) { card.artwork == null }
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        }
+    }
+
+    /**
+     * The owner's setup: a background stream of its own, and the app only stopped. The picture
+     * surface goes to the renderer between the end of the main session and the start of the
+     * background one, so that the first frame of the new session lands on it, and comes back the
+     * same way; after the return the screen shows the video again.
+     */
+    @Test
+    fun withABackgroundStreamThePictureSurfaceChangesHandsBetweenTheSessions() {
+        val camera = Uri.parse(cameraUrl)
+        TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT).use { backgroundRelay ->
+            SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+            val main = relay().route(cameraUrl)
+            val background = backgroundRelay.route(cameraUrl)
+            assertTrue("two addresses", main != background)
+            ContextCompat.startForegroundService(context, MonitorService.startIntent(context, main, background))
+            waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+            MediaCard(instrumentation).use { card ->
+                checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+                waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+                val toBackground = after(TO_BACKGROUND)
+                assertTrue("the stream changed: ${DiagnosticLog.text()}", TO_BACKGROUND in DiagnosticLog.text())
+                // connect() logs the change first, then hands the surface over behind the stop.
+                assertTrue("the surface came with the change: $toBackground", "picture surface for the background" in toBackground)
+                assertTrue(
+                    "the first frame of the new session went to it: $toBackground",
+                    "first video frame on the picture surface" in toBackground,
+                )
+                assertFalse("none on the screen meanwhile: $toBackground", "first video frame on the screen" in toBackground)
+
+                checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
+                waitUntil("the picture goes with the app in front", UI_MS) { card.artwork == null }
+                waitUntil("back on the main stream", RECONNECT_MS) {
+                    MonitorMode.state == WatchdogState.CONNECTED && TO_MAIN in DiagnosticLog.text()
+                }
+                waitUntil("the screen shows the video again", PICTURE_MS) { "first video frame on the screen" in after(TO_MAIN) }
+                val back = after(TO_MAIN)
+                assertTrue("the surface went back with the change: $back", "ended after" in back)
+                val log = DiagnosticLog.text()
+                assertFalse("no picture failed: $log", "off for this run" in log)
+                assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
+            }
+        }
+    }
+
+    /**
+     * Review of PR 115: a picture surface that ends in the background (here the setting goes off)
+     * gives the screen's output back only with the next decoder. Back in front much later, the new
+     * decoder then has Media3's joining time for its first frame, and the player does not wait.
+     */
+    @Test
+    fun aPictureSurfaceEndedInTheBackgroundDoesNotMakeTheReturnWait() {
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        DiagnosticLog.verbose = true
+        MediaCard(instrumentation).use { card ->
+            waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+            checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+
+            SettingsStore(context).save(QUICK)
+            waitUntil("the picture surface ends", UI_MS) { "ended after" in DiagnosticLog.text() }
+            waitUntil("the video decoder stops", UI_MS) { "video decoder switched off" in DiagnosticLog.text() }
+            // Longer than the joining time of 5 s: it would have run out by now.
+            SystemClock.sleep(PAST_JOINING_MS)
+            val waitsBefore = waits()
+
+            checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
+            waitUntil("the screen shows the video again", PICTURE_MS) {
+                "first video frame on the screen" in after("video decoder wanted again")
+            }
+            SystemClock.sleep(CHECK_SETTLE_MS)
+            assertEquals("the player did not wait for the video at the return: ${DiagnosticLog.text()}", waitsBefore, waits())
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        }
+    }
+
+    /** The log after the last line with [marker], or nothing if there is none. */
+    private fun after(marker: String): String = DiagnosticLog.text().substringAfterLast(marker, missingDelimiterValue = "")
 
     /**
      * The second line of defence: should the video make the player wait in the background all the
@@ -449,6 +570,14 @@ class NotificationPictureE2eTest {
 
         /** The 30 s without video, the change to the background, and a slow runner. */
         const val NO_VIDEO_MS = 50_000L
+
+        /** The decoder's stall limit of 20 s, and a slow runner. */
+        const val STALL_MS = 40_000L
+
+        /** More than Media3's joining time of 5 s for the first frame on a new output. */
+        const val PAST_JOINING_MS = 7_000L
+        const val TO_BACKGROUND = "mode change, reconnecting to background stream"
+        const val TO_MAIN = "mode change, reconnecting to main stream"
 
         /** Where a session of the platform may carry its picture. */
         val ART_KEYS = listOf(

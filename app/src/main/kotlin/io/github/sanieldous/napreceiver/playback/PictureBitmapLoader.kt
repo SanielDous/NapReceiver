@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
+import java.util.Arrays
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -18,16 +19,28 @@ import com.google.common.util.concurrent.ListenableFuture
  * in the meantime (screen off, outage, alarm) would come back with the old text when the late
  * result arrives, and stay. A future that is already done is used at once instead, so no result
  * can arrive late. The pictures are small JPEGs of at most 640 px, made by the service itself.
- * The session caches the last one, so an unchanged picture is decoded once.
+ *
+ * The loader keeps the bitmap of the last picture itself, so a change of the text alone (every
+ * update of the notification sets the metadata again) does not decode the same JPEG again on the
+ * main thread. Media3 1.11 also puts a cache of its own around every loader (MediaSession.Builder
+ * .build), but its documentation asks custom loaders to bring one; this one does not rely on it.
  */
 @OptIn(UnstableApi::class)
 internal class PictureBitmapLoader : BitmapLoader {
 
     override fun supportsMimeType(mimeType: String): Boolean = mimeType == JPEG
 
+    /** The last picture and its bitmap; the session asks on one thread only (its application thread). */
+    private var lastData: ByteArray? = null
+    private var lastBitmap: Bitmap? = null
+
     override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
+        val cached = lastBitmap
+        if (cached != null && Arrays.equals(lastData, data)) return Futures.immediateFuture(cached)
         val bitmap = runCatching { BitmapFactory.decodeByteArray(data, 0, data.size) }.getOrNull()
         return if (bitmap != null) {
+            lastData = data
+            lastBitmap = bitmap
             Futures.immediateFuture(bitmap)
         } else {
             Futures.immediateFailedFuture(IllegalArgumentException("not a picture"))

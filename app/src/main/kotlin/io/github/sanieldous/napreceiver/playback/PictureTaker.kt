@@ -9,6 +9,7 @@ import android.os.HandlerThread
 import android.view.Surface
 import io.github.sanieldous.napreceiver.core.picture.PictureSchedule
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -123,6 +124,12 @@ internal class FrameTap(private val onFrame: (Result<ByteArray>) -> Unit) {
     @Volatile
     private var reader: ImageReader? = null
 
+    /** Every surface this tap gave out, for the log of the first frames. */
+    private val surfaces = CopyOnWriteArraySet<Surface>()
+
+    /** Whether [output], as the player names the output of a frame, is one of this tap's. */
+    fun owns(output: Any): Boolean = surfaces.any { it === output }
+
     /** The size of the current surface, for the diagnostic log; 0 before there is one. */
     @Volatile
     var width = 0
@@ -145,6 +152,7 @@ internal class FrameTap(private val onFrame: (Result<ByteArray>) -> Unit) {
         val next = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, MAX_IMAGES)
         next.setOnImageAvailableListener({ onImage(next) }, handler)
         reader = next
+        surfaces += next.surface
         this.width = width
         this.height = height
         return next.surface
