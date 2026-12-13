@@ -212,8 +212,12 @@ class AlarmLeavesScreensTest {
         assertGone("camera_search")
 
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
-        compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
-        waitForTag("camera_streams")
+        // Edge to edge the screen makes room for the keyboard that the field opened. While it slides
+        // in, a button scrolled into view a moment before can end up below the room; tap again then.
+        compose.waitUntil(10_000) {
+            runCatching { compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick() }
+            runCatching { compose.onAllNodesWithTag("camera_streams").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
         alarm(true)
         waitForTag("camera_acknowledge")
         waitUntilGone("camera_streams")
