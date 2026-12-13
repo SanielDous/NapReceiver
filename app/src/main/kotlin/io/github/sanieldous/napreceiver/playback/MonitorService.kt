@@ -72,10 +72,13 @@ import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
+import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
+import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
 import io.github.sanieldous.napreceiver.core.stream.cameraUnreachable
 import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
+import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
@@ -93,9 +96,8 @@ import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.BatteryReader
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
 import io.github.sanieldous.napreceiver.discovery.CameraLocator
-import io.github.sanieldous.napreceiver.discovery.AndroidCameraNetwork
+import io.github.sanieldous.napreceiver.discovery.CameraRoutes
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
-import io.github.sanieldous.napreceiver.discovery.HomeNetworkTracker
 import io.github.sanieldous.napreceiver.discovery.Located
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.minutes
@@ -949,21 +951,36 @@ class MonitorService : MediaSessionService() {
         connect()
     }
 
-    /** N4a: the Wi-Fi or cable network the player connects through, followed while monitoring runs. */
-    private val homeNetwork by lazy { HomeNetworkTracker(this, handler, ::homeNetworkAvailable) }
+    /** N4a: the way to the camera; it follows the Wi-Fi and cable networks while monitoring runs. */
+    private val cameraRoutes by lazy { CameraRoutes(this) }
 
-    /** Any thread. Tests may take the home network away from the player alone. */
-    private fun homeNetworkNow(): Network? =
-        if (debuggable() && noHomeNetworkForTests) null else homeNetwork.current()
+    /** N4a: follows the home networks; asked again before every attempt if Android refused. */
+    private fun followHomeNetworks() {
+        if (!cameraRoutes.following) cameraRoutes.follow(handler, ::homeNetworkAvailable, ::lastHomeNetworkLost)
+    }
 
     /**
-     * F21: a lost network is an outage. When the WLAN drops and mobile data takes over, Android
-     * may report only the new network; the outage is then found by the missing data a few
-     * seconds later, and every attempt after it fails at once for want of a home network (N4a).
+     * F21: the last Wi-Fi or cable network went, so the stream has. Mobile data or a VPN that
+     * takes over is no way to the camera (N4a); every attempt after this fails at once.
+     */
+    private fun lastHomeNetworkLost() {
+        if (!monitoring) return
+        DiagnosticLog.add(LOG_WATCHDOG, "network lost")
+        feed(WatchdogEvent.NetworkLost)
+    }
+
+    /** Any thread. Tests may take every way away from the player alone. */
+    private fun cameraRoute(host: String?): CameraNetwork? =
+        if (debuggable() && noHomeNetworkForTests) null else cameraRoutes.routeFor(host)
+
+    /**
+     * F21: the default network as a source of a lost network, only while the home networks cannot
+     * be followed. Otherwise a Wi-Fi without internet beside mobile data would see an outage when
+     * mobile data goes, though the camera is still there.
      */
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onLost(network: Network) {
-            if (!monitoring) return
+            if (!monitoring || !NetworkLoss.fromDefaultNetwork(cameraRoutes.following)) return
             DiagnosticLog.add(LOG_WATCHDOG, "network lost")
             feed(WatchdogEvent.NetworkLost)
         }
@@ -1326,6 +1343,7 @@ class MonitorService : MediaSessionService() {
             OutageCause.KEEPALIVE_TIMEOUT -> R.string.cause_no_data
             OutageCause.PLAYER_ERROR -> R.string.cause_player_error
             OutageCause.NETWORK_LOST -> R.string.cause_network_lost
+            OutageCause.VPN_BLOCKS_HOME_NETWORK -> R.string.cause_vpn_blocks
             OutageCause.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed
             OutageCause.NO_AUDIO_TRACK -> R.string.cause_no_audio_track
             OutageCause.LOCAL_NETWORK_PERMISSION_MISSING -> R.string.cause_local_network_permission
@@ -1514,6 +1532,7 @@ class MonitorService : MediaSessionService() {
                     when {
                         reason != null -> feed(WatchdogEvent.StreamRejected(reason))
                         error.homeNetworkMissing() -> feed(WatchdogEvent.NetworkLost)
+                        error.vpnBlocksHomeNetwork() -> feed(WatchdogEvent.VpnBlocksHomeNetwork)
                         error.cameraUnreachable() -> feed(WatchdogEvent.AttemptUnanswered)
                         else -> feed(WatchdogEvent.PlayerError)
                     }
@@ -1967,9 +1986,8 @@ class MonitorService : MediaSessionService() {
             // A start fails for good (F22a). A resumed run is an outage and goes on to the alarm.
             if (!monitoring) return
         }
-        // N4a: followed before the first attempt; until Android names the network, the default
-        // one counts if it is Wi-Fi or a cable.
-        homeNetwork.start()
+        // N4a: followed before the first attempt, beginning with the networks there already.
+        followHomeNetworks()
         applyMode()
         handler.removeCallbacks(rateLogger)
         lastRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
@@ -2025,7 +2043,7 @@ class MonitorService : MediaSessionService() {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
         }
-        homeNetwork.stop()
+        cameraRoutes.stop()
         feed(WatchdogEvent.Stop)
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
@@ -2147,9 +2165,11 @@ class MonitorService : MediaSessionService() {
         val id = ++sessionId
         val session = SessionTraffic { handler.post { sessionEnded(id, "the camera ended the connection") } }
         traffic = session
-        // N4a: only through the Wi-Fi or the cable; without one the attempt fails at once.
+        // N4a: only the way CameraRoutes allows; without one the attempt fails at once. If Android
+        // refused to tell about home networks before, it is asked again now.
+        followHomeNetworks()
         rtspSources.setSocketFactory(
-            TimedSocketFactory { homeNetworkNow()?.let(::AndroidCameraNetwork) }.also { it.traffic = session },
+            TimedSocketFactory(network = ::cameraRoute).also { it.traffic = session },
         )
         tickSessionBytes = 0
         // The answer of an earlier attempt says nothing about this one (D4).

@@ -15,6 +15,9 @@ public enum class OutageCause {
     KEEPALIVE_TIMEOUT,
     PLAYER_ERROR,
     NETWORK_LOST,
+
+    /** N4a: a VPN on the phone does not let the connection into the Wi-Fi. */
+    VPN_BLOCKS_HOME_NETWORK,
     AUTHENTICATION_FAILED,
     NO_AUDIO_TRACK,
     LOCAL_NETWORK_PERMISSION_MISSING,
@@ -98,6 +101,9 @@ public sealed interface WatchdogEvent {
 
     /** The WLAN connection is gone (F21). */
     public data object NetworkLost : WatchdogEvent
+
+    /** N4a: a VPN on the phone refused the way into the home network; the camera was not tried. */
+    public data object VpnBlocksHomeNetwork : WatchdogEvent
 
     /**
      * The camera did not answer the periodic RTSP request (F19a). The service sends no such request

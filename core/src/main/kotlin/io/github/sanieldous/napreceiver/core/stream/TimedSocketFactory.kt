@@ -26,10 +26,11 @@ import javax.net.SocketFactory
  * others. If none connects, the error of the last address is thrown, the others attached as
  * suppressed; a time limit that ran out is a [ConnectTimeoutException] (see [connectTimedOut]).
  *
- * N4a: every socket goes through the [CameraNetwork] that [network] gives at the time of the
- * attempt, and names are looked up there too. If it gives none, the attempt fails at once with a
- * [NoHomeNetworkException], before anything is sent. Only an address of the phone itself
- * (loopback) is not bound: it never leaves the phone.
+ * N4a: every socket goes the way of the [CameraNetwork] that [network] gives for the camera's
+ * host at the time of the attempt, and names are looked up that way too. If it gives none, the
+ * attempt fails at once with a [NoHomeNetworkException], before anything is sent; it may also
+ * throw a [VpnBlocksHomeNetworkException] itself. Only an address of the phone itself (loopback)
+ * is not bound: it never leaves the phone.
  *
  * F19: the sockets count what the camera sends into the [SessionTraffic] that was set when they
  * were opened. With RTP over TCP (decision 5) picture, sound, RTCP and the RTSP answers all come
@@ -39,10 +40,10 @@ import javax.net.SocketFactory
 public class TimedSocketFactory internal constructor(
     private val connectTimeoutMs: Int,
     private val newSocket: (SessionTraffic?) -> Socket,
-    private val network: () -> CameraNetwork?,
+    private val network: (host: String?) -> CameraNetwork?,
 ) : SocketFactory() {
 
-    public constructor(connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS, network: () -> CameraNetwork?) :
+    public constructor(connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS, network: (host: String?) -> CameraNetwork?) :
         this(connectTimeoutMs, ::CountingSocket, network)
 
     /**
@@ -52,9 +53,9 @@ public class TimedSocketFactory internal constructor(
     @Volatile
     public var traffic: SessionTraffic? = null
 
-    /** Not connected yet, but already bound to the home network. */
+    /** Not connected yet, but already bound to the home network. The host is not known yet. */
     override fun createSocket(): Socket {
-        val route = network() ?: throw NoHomeNetworkException()
+        val route = network(null) ?: throw NoHomeNetworkException()
         val socket = newSocket(traffic)
         try {
             route.bind(socket)
@@ -65,19 +66,25 @@ public class TimedSocketFactory internal constructor(
         return socket
     }
 
-    override fun createSocket(host: String, port: Int): Socket = connected(port, local = null) { it.resolve(host) }
+    override fun createSocket(host: String, port: Int): Socket = connected(host, port, local = null) { it.resolve(host) }
 
     override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
-        connected(port, InetSocketAddress(localHost, localPort)) { it.resolve(host) }
+        connected(host, port, InetSocketAddress(localHost, localPort)) { it.resolve(host) }
 
-    override fun createSocket(host: InetAddress, port: Int): Socket = connected(port, local = null) { listOf(host) }
+    override fun createSocket(host: InetAddress, port: Int): Socket =
+        connected(host.hostAddress, port, local = null) { listOf(host) }
 
     override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
-        connected(port, InetSocketAddress(localAddress, localPort)) { listOf(address) }
+        connected(address.hostAddress, port, InetSocketAddress(localAddress, localPort)) { listOf(address) }
 
-    private fun connected(port: Int, local: InetSocketAddress?, addressesIn: (CameraNetwork) -> List<InetAddress>): Socket {
-        // N4a: one network for the whole attempt, asked once, before any lookup.
-        val route = network() ?: throw NoHomeNetworkException()
+    private fun connected(
+        host: String?,
+        port: Int,
+        local: InetSocketAddress?,
+        addressesIn: (CameraNetwork) -> List<InetAddress>,
+    ): Socket {
+        // N4a: one way for the whole attempt, asked once, before any lookup.
+        val route = network(host) ?: throw NoHomeNetworkException()
         val addresses = addressesIn(route)
         val deadline = System.nanoTime() + connectTimeoutMs * NANOS_PER_MS
         val failures = mutableListOf<IOException>()

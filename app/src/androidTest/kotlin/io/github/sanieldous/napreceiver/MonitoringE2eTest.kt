@@ -12,8 +12,6 @@ import android.net.TrafficStats
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -29,9 +27,9 @@ import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SetupMarker
-import io.github.sanieldous.napreceiver.discovery.AndroidCameraNetwork
+import io.github.sanieldous.napreceiver.discovery.BoundNetwork
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
-import io.github.sanieldous.napreceiver.discovery.HomeNetworkTracker
+import io.github.sanieldous.napreceiver.discovery.CameraRoutes
 import io.github.sanieldous.napreceiver.discovery.Located
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -215,25 +213,17 @@ class MonitoringE2eTest {
      */
     @Test
     fun theTestCameraIsReachedThroughTheWifi() {
-        val tracker = HomeNetworkTracker(context, Handler(Looper.getMainLooper())) {}
-        tracker.start()
-        try {
-            val network = checkNotNull(tracker.current()) { "the emulator has a Wi-Fi network" }
-            val capabilities = checkNotNull(context.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network))
-            assertTrue(
-                "Wi-Fi or a cable: $capabilities",
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
-            )
-            assertFalse("no mobile data: $capabilities", capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
-            assertFalse("no VPN: $capabilities", capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
-            val camera = Uri.parse(cameraUrl)
-            TimedSocketFactory { AndroidCameraNetwork(network) }
-                .createSocket(checkNotNull(camera.host), camera.port)
-                .use { socket -> assertTrue(socket.isConnected) }
-        } finally {
-            tracker.stop()
-        }
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val capabilities = checkNotNull(connectivity.getNetworkCapabilities(connectivity.activeNetwork)) { "the emulator has a network" }
+        assertTrue("the default network is Wi-Fi or a cable: $capabilities", CameraRoutes.reachesCamera(capabilities))
+        assertFalse("no mobile data: $capabilities", capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+        val routes = CameraRoutes(context)
+        val camera = Uri.parse(cameraUrl)
+        val way = routes.routeFor(camera.host)
+        assertTrue("bound to the home network: $way", way is BoundNetwork)
+        TimedSocketFactory(network = routes::routeFor)
+            .createSocket(checkNotNull(camera.host), camera.port)
+            .use { socket -> assertTrue(socket.isConnected) }
     }
     /**
      * Scenario 4, acceptance test 5, F12: the app is swiped away from the recent apps. Its task is

@@ -6,7 +6,6 @@ import io.github.sanieldous.napreceiver.core.discovery.PortProbe
 import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
 import io.github.sanieldous.napreceiver.core.discovery.WsDiscovery
 import java.net.DatagramPacket
-import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
@@ -68,8 +67,8 @@ class CameraLocator(context: Context, private val homeNetwork: HomeNetwork) : Ca
     }
 
     private fun answersRtsp(home: HomeNetwork.Found, host: String, port: Int): Boolean = runCatching {
-        home.network.socketFactory.createSocket().use { socket ->
-            socket.connect(InetSocketAddress(home.network.getByName(host), port), CONNECT_MS)
+        home.socket().use { socket ->
+            socket.connect(InetSocketAddress(home.addressOf(host), port), CONNECT_MS)
             socket.soTimeout = ANSWER_MS
             socket.getOutputStream().apply {
                 write(PortProbe.optionsRequest(host, port).toByteArray(Charsets.US_ASCII))
@@ -91,12 +90,10 @@ class CameraLocator(context: Context, private val homeNetwork: HomeNetwork) : Ca
     private fun ask(home: HomeNetwork.Found, target: String?, waitMs: Long): List<OnvifDevice> {
         val answers = mutableListOf<OnvifDevice>()
         try {
-            DatagramSocket(null).use { socket ->
-                socket.bind(InetSocketAddress(home.address, 0))
-                home.network.bindSocket(socket)
+            home.datagramSocket().use { socket ->
                 socket.soTimeout = RECEIVE_SLICE_MS
                 val to = InetSocketAddress(
-                    if (target == null) InetAddress.getByName(WsDiscovery.MULTICAST_ADDRESS) else home.network.getByName(target),
+                    if (target == null) InetAddress.getByName(WsDiscovery.MULTICAST_ADDRESS) else home.addressOf(target),
                     WsDiscovery.PORT,
                 )
                 val probe = WsDiscovery.probe(UUID.randomUUID().toString()).toByteArray(Charsets.UTF_8)

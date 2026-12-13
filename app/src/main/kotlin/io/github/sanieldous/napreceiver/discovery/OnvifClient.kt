@@ -1,6 +1,5 @@
 package io.github.sanieldous.napreceiver.discovery
 
-import android.net.Network
 import io.github.sanieldous.napreceiver.core.discovery.HttpAnswer
 import io.github.sanieldous.napreceiver.core.discovery.OnvifHttp
 import io.github.sanieldous.napreceiver.core.discovery.OnvifMedia
@@ -73,7 +72,7 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
             val home = homeNetwork.find() ?: return@withContext StreamsResult.NoWifi
             // F36: names are looked up in the home network too. The address found here is the one
             // every request goes to, so a name cannot point somewhere else a moment later.
-            val address = runCatching { home.network.getByName(host) }.getOrNull() as? Inet4Address
+            val address = home.ipv4Of(host)
             val addressText = address?.hostAddress
             if (address == null || addressText == null ||
                 !PortProbe.inOwnNetwork(home.addressText, home.prefixLength, addressText, wholeNetwork = true)
@@ -88,7 +87,7 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
             var service: Endpoint? = null
             for (candidate in candidates.take(MAX_CANDIDATES)) {
                 currentCoroutineContext().ensureActive()
-                val answer = post(home.network, address, candidate, OnvifMedia.capabilities(), deadline) ?: continue
+                val answer = post(home, address, candidate, OnvifMedia.capabilities(), deadline) ?: continue
                 if (!OnvifHttp.isSoap(answer.body)) continue
                 service = OnvifMedia.mediaAddress(answer.body)?.let(::endpointOf) ?: candidate
                 break
@@ -96,12 +95,12 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
             if (service == null) return@withContext StreamsResult.NoAnswer
 
             currentCoroutineContext().ensureActive()
-            val listed = post(home.network, address, service, OnvifMedia.profiles(signIn(user, password)), deadline)
+            val listed = post(home, address, service, OnvifMedia.profiles(signIn(user, password)), deadline)
                 ?: return@withContext StreamsResult.NoAnswer
             if (OnvifMedia.isSignInRefused(listed.status, listed.body)) return@withContext StreamsResult.SignInRefused
             val streams = OnvifMedia.profilesOf(listed.body).take(MAX_STREAMS).mapNotNull { profile ->
                 currentCoroutineContext().ensureActive()
-                val answer = post(home.network, address, service, OnvifMedia.streamUri(signIn(user, password), profile.token), deadline)
+                val answer = post(home, address, service, OnvifMedia.streamUri(signIn(user, password), profile.token), deadline)
                 val uri = answer?.body?.let(OnvifMedia::streamUriOf) ?: return@mapNotNull null
                 // The camera says port and path; where it is, the user has said.
                 val url = PickedAddress.streamAt(uri, host) ?: return@mapNotNull null
@@ -127,10 +126,10 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
     }
 
     /** One request through the home network. Null if nothing that is HTTP came back. */
-    private fun post(network: Network, address: Inet4Address, endpoint: Endpoint, body: String, deadlineNanos: Long): HttpAnswer? {
+    private fun post(home: HomeNetwork.Found, address: Inet4Address, endpoint: Endpoint, body: String, deadlineNanos: Long): HttpAnswer? {
         if (System.nanoTime() >= deadlineNanos) return null
         return runCatching {
-            network.socketFactory.createSocket().use { socket ->
+            home.socket().use { socket ->
                 socket.connect(InetSocketAddress(address, endpoint.port), CONNECT_MS)
                 socket.soTimeout = READ_MS
                 val content = body.toByteArray(Charsets.UTF_8)

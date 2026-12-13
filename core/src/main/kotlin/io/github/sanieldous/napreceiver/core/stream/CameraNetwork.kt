@@ -1,49 +1,214 @@
 package io.github.sanieldous.napreceiver.core.stream
 
 import java.net.ConnectException
+import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.NoRouteToHostException
 import java.net.Socket
 import java.net.SocketException
 
 /**
- * N4a: the network every connection to the camera goes through: the Wi-Fi or the network cable
- * of the home, never mobile data and never a VPN. The app implements it with an Android network;
- * the default network of the phone is not used, because without Wi-Fi it is mobile data, and a
- * host there could answer at the address of the camera and receive its credentials.
+ * N4a: the way every connection to the camera goes, chosen by [HomeNetworkRule]: bound to the
+ * Wi-Fi or the network cable of the home, through a VPN that runs over them, or from the address
+ * of the phone's own hotspot. Never the default network as such: without Wi-Fi that is mobile
+ * data, and a host there could answer at the address of the camera and receive its credentials.
  */
 public interface CameraNetwork {
-    /** The addresses of [host], looked up in this network. */
+    /** The addresses of [host], looked up the same way. */
     public fun resolve(host: String): List<InetAddress>
 
-    /** Sends [socket], not yet connected, through this network only. */
+    /** Prepares [socket], not yet connected, to go this way only. */
     public fun bind(socket: Socket)
+
+    /** As [bind], for the UDP questions of the camera search. */
+    public fun bind(socket: DatagramSocket)
 }
 
-/** How a network reaches the phone, as far as the rule of [HomeNetworkRule] needs to know. */
+/** How a network reaches the phone, as far as [HomeNetworkRule] needs to know. */
 public enum class Transport { WIFI, ETHERNET, CELLULAR, VPN, OTHER }
 
+/** One IPv4 address of a network interface of the phone, for the hotspot rule. */
+public data class LocalInterface(
+    val name: String,
+    val address: String,
+    val prefixLength: Int,
+    val up: Boolean = true,
+    val loopback: Boolean = false,
+    val pointToPoint: Boolean = false,
+)
+
+/** A home network the rule may choose: its IPv4 link addresses, and whether it is the default network. */
+public data class HomeCandidate<N>(
+    val network: N,
+    /** Own address and prefix length of each IPv4 link address. */
+    val links: List<Pair<String, Int>>,
+    val isDefault: Boolean,
+)
+
+/** N4a: which way a connection to the camera takes, or why it is not tried. */
+public sealed interface CameraRoute {
+    /** Bound to the chosen home network (Wi-Fi or Ethernet). */
+    public data object Home : CameraRoute
+
+    /**
+     * A VPN on the phone refuses the binding to the home network, and it runs over Wi-Fi or a
+     * cable only: the socket stays unbound and goes into the VPN or falls through to the Wi-Fi.
+     */
+    public data object ThroughVpn : CameraRoute
+
+    /** No home network, but the camera is in the network of the phone's own hotspot. */
+    public data class Hotspot(val localAddress: String) : CameraRoute
+
+    /** A VPN refuses the binding, and going through it could lead elsewhere than the home. */
+    public data object VpnBlocks : CameraRoute
+
+    /** No Wi-Fi, no cable, and no hotspot with the camera in it. */
+    public data object NoNetwork : CameraRoute
+}
+
 /**
- * N4a: which networks may carry a connection to the camera. Only those that can be the home
- * network: Wi-Fi or a network cable, and no VPN, even one that runs over the Wi-Fi. An allow-list,
- * so that a kind of network that is new or rare (Bluetooth, USB, satellite) is never used by
- * accident; a VPN would send the request with the credentials to wherever it leads.
+ * N4a: which networks may carry a connection to the camera, from plain facts about the phone. The
+ * app gathers the facts; the decisions are all here, in one place.
  */
 public object HomeNetworkRule {
+
+    /**
+     * A home network: Wi-Fi or a network cable, and no VPN, even one that runs over the Wi-Fi. An
+     * allow-list, so that a kind of network that is new or rare (Bluetooth, USB, satellite) is
+     * never used by accident.
+     */
     public fun reachesCamera(transports: Set<Transport>): Boolean =
         Transport.VPN !in transports &&
             Transport.CELLULAR !in transports &&
             (Transport.WIFI in transports || Transport.ETHERNET in transports)
+
+    /**
+     * Whether a socket may stay unbound when a VPN refuses the binding to the home network: the
+     * default network is that VPN, and it names only Wi-Fi or a cable as the networks it runs
+     * over, never mobile data. Such a socket goes into the VPN or falls through to the Wi-Fi, never
+     * to plain mobile data. A VPN that moves to mobile data between this check and the connect is
+     * a small gap that remains: it is checked again before every attempt.
+     */
+    public fun mayGoThroughVpn(defaultTransports: Set<Transport>?): Boolean =
+        defaultTransports != null &&
+            Transport.VPN in defaultTransports &&
+            Transport.CELLULAR !in defaultTransports &&
+            (Transport.WIFI in defaultTransports || Transport.ETHERNET in defaultTransports)
+
+    /**
+     * The way for one attempt.
+     *
+     * @param homeNetwork a home network exists.
+     * @param bindRefused Android refused to bind a socket to it (a VPN that applies to the app and
+     *   allows no bypass does that).
+     * @param defaultTransports the transports of the default network, null if there is none.
+     * @param camera the address of the camera as given, an IPv4 literal or a name; null if unknown.
+     * @param interfaces the IPv4 addresses of the phone's interfaces; only looked at without a home
+     *   network.
+     * @param networkInterfaces the names of the interfaces Android has a network for (mobile data,
+     *   VPN, Wi-Fi, ...). Never used for the hotspot: those are the ways a leak would take.
+     */
+    public fun route(
+        homeNetwork: Boolean,
+        bindRefused: Boolean,
+        defaultTransports: Set<Transport>?,
+        camera: String?,
+        interfaces: List<LocalInterface> = emptyList(),
+        networkInterfaces: Set<String> = emptySet(),
+    ): CameraRoute = when {
+        homeNetwork && !bindRefused -> CameraRoute.Home
+        homeNetwork && mayGoThroughVpn(defaultTransports) -> CameraRoute.ThroughVpn
+        homeNetwork && defaultTransports?.contains(Transport.VPN) == true -> CameraRoute.VpnBlocks
+        // Refused without a VPN: the network went away in the meantime.
+        homeNetwork -> CameraRoute.NoNetwork
+        else -> hotspotAddress(camera, interfaces, networkInterfaces)?.let(CameraRoute::Hotspot) ?: CameraRoute.NoNetwork
+    }
+
+    /**
+     * The address of the phone's own hotspot the camera is in, or null. Only an IPv4 literal is
+     * looked for, never a name: a name would have to be looked up somewhere. Interfaces that are
+     * down, loopback or point-to-point (tunnels, mobile data) are left out, and so is every
+     * interface Android has a network for; what remains is a network the phone serves itself.
+     */
+    public fun hotspotAddress(camera: String?, interfaces: List<LocalInterface>, networkInterfaces: Set<String>): String? {
+        if (camera == null || ipv4(camera) == null) return null
+        return interfaces.firstOrNull { local ->
+            local.up && !local.loopback && !local.pointToPoint && local.name !in networkInterfaces &&
+                local.prefixLength in MIN_HOTSPOT_PREFIX..MAX_HOTSPOT_PREFIX &&
+                onLink(local.address, local.prefixLength, camera)
+        }?.address
+    }
+
+    /**
+     * With several home networks: the one whose link holds the camera's address, else the default
+     * network if it is one, else the newest. [candidates] are ordered from oldest to newest.
+     */
+    public fun <N> choose(candidates: List<HomeCandidate<N>>, camera: String?): N? {
+        if (candidates.isEmpty()) return null
+        if (camera != null && ipv4(camera) != null) {
+            candidates.lastOrNull { candidate -> candidate.links.any { (own, prefix) -> onLink(own, prefix, camera) } }
+                ?.let { return it.network }
+        }
+        return (candidates.lastOrNull { it.isDefault } ?: candidates.last()).network
+    }
+
+    /** Whether [address] lies in the network of [own]/[prefixLength] and is not [own] itself. */
+    public fun onLink(own: String, prefixLength: Int, address: String): Boolean {
+        val mine = ipv4(own) ?: return false
+        val other = ipv4(address) ?: return false
+        if (prefixLength !in 0..IPV4_BITS) return false
+        val mask = if (prefixLength == 0) 0 else (-1 shl (IPV4_BITS - prefixLength))
+        return other != mine && (mine and mask) == (other and mask)
+    }
+
+    /** The IPv4 literal [text] as a number, or null if it is none. No lookup ever. */
+    public fun ipv4(text: String): Int? {
+        val parts = text.split('.')
+        if (parts.size != 4) return null
+        var value = 0
+        for (part in parts) {
+            if (part.length !in 1..3 || !part.all { it in '0'..'9' }) return null
+            val number = part.toInt()
+            if (number > MAX_OCTET) return null
+            value = (value shl 8) or number
+        }
+        return value
+    }
+
+    private const val IPV4_BITS = 32
+    private const val MAX_OCTET = 255
+
+    /** A hotspot serves a network of some size; a /31 or /32 is a link to one other end. */
+    private const val MIN_HOTSPOT_PREFIX = 8
+    private const val MAX_HOTSPOT_PREFIX = 30
 }
 
 /**
- * N4a: there is no Wi-Fi and no network cable, so the connection to the camera was not even
- * tried. Monitoring tells this as "no network connection" (F21).
+ * N4a: whether a network loss ends the stream (F21). Only the last home network going counts, not
+ * the default network: with a Wi-Fi without internet beside mobile data, losing mobile data leaves
+ * the camera where it was. The default network still counts while the home networks cannot be
+ * followed (Android refused the request), so that a loss is never seen later than before.
+ */
+public object NetworkLoss {
+    public fun fromHomeNetworks(homeNetworksLeft: Int): Boolean = homeNetworksLeft == 0
+
+    public fun fromDefaultNetwork(followingHomeNetworks: Boolean): Boolean = !followingHomeNetworks
+}
+
+/**
+ * N4a: there is no Wi-Fi, no network cable and no hotspot with the camera, so the connection to
+ * the camera was not even tried. Monitoring tells this as "no network connection" (F21).
  */
 public class NoHomeNetworkException : SocketException("no Wi-Fi or Ethernet network to reach the camera through")
 
+/** N4a: a VPN on the phone refuses the way into the home network, so the camera was not tried. */
+public class VpnBlocksHomeNetworkException : SocketException("a VPN on the phone does not let the connection into the Wi-Fi")
+
 /** N4a: whether the connection failed because there was no home network to try it in. */
 public fun Throwable.homeNetworkMissing(): Boolean = anyInChain { it is NoHomeNetworkException }
+
+/** N4a: whether the connection failed because a VPN refused the way into the home network. */
+public fun Throwable.vpnBlocksHomeNetwork(): Boolean = anyInChain { it is VpnBlocksHomeNetworkException }
 
 /**
  * F16: whether the camera could not be reached at all: the connect timed out, was refused (no
@@ -52,7 +217,8 @@ public fun Throwable.homeNetworkMissing(): Boolean = anyInChain { it is NoHomeNe
  * suppressed; a camera name with several addresses tries them all.
  */
 public fun Throwable.cameraUnreachable(): Boolean =
-    !homeNetworkMissing() && anyInChain { it is ConnectTimeoutException || it is ConnectException || it is NoRouteToHostException }
+    !homeNetworkMissing() && !vpnBlocksHomeNetwork() &&
+        anyInChain { it is ConnectTimeoutException || it is ConnectException || it is NoRouteToHostException }
 
 internal fun Throwable.anyInChain(test: (Throwable) -> Boolean): Boolean {
     val seen = mutableSetOf<Throwable>()

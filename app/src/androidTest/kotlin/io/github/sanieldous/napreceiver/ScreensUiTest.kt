@@ -80,6 +80,7 @@ class ScreensUiTest {
             ConnectionFailure.AUTHENTICATION_FAILED to R.string.camera_test_auth_failed,
             ConnectionFailure.NO_ANSWER to R.string.camera_test_no_answer,
             ConnectionFailure.NO_WIFI to R.string.camera_test_no_wifi,
+            ConnectionFailure.VPN_BLOCKS_HOME_NETWORK to R.string.camera_test_vpn_blocks,
             ConnectionFailure.PERMISSION_MISSING to R.string.cause_local_network_permission,
             // Without the button "Ask the camera for its streams" on the screen, as in the setup.
             ConnectionFailure.STREAM_NOT_FOUND to R.string.camera_test_not_found_setup,

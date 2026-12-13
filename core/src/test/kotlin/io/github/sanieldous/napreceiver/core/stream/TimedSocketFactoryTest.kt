@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.core.stream
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.ConnectException
+import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NoRouteToHostException
@@ -36,6 +37,7 @@ class TimedSocketFactoryTest {
     private class PlainNetwork(private val lookUp: (String) -> List<InetAddress>) : CameraNetwork {
         override fun resolve(host: String): List<InetAddress> = lookUp(host)
         override fun bind(socket: Socket) = Unit
+        override fun bind(socket: DatagramSocket) = Unit
     }
 
     private val plain = PlainNetwork { host -> InetAddress.getAllByName(host).toList() }
@@ -164,7 +166,9 @@ class TimedSocketFactoryTest {
             override fun bind(socket: Socket) {
                 events += "bind"
             }
+            override fun bind(socket: DatagramSocket) = Unit
         }
+        val asked = mutableListOf<String?>()
         val factory = TimedSocketFactory(
             LIMIT_MS,
             newSocket = {
@@ -174,13 +178,18 @@ class TimedSocketFactoryTest {
                     }
                 }
             },
-            network = { network },
+            network = { host -> asked += host; network },
         )
         factory.createSocket("camera.example", 554)
         assertEquals(listOf("resolve camera.example", "bind", "connect /192.0.2.10:554"), events)
         events.clear()
+        factory.createSocket(camera, 554)
+        assertEquals(listOf("bind", "connect /192.0.2.10:554"), events)
+        events.clear()
         factory.createSocket()
         assertEquals(listOf("bind"), events)
+        // The way is chosen for the camera's host: a hotspot is only found for an address.
+        assertEquals(listOf("camera.example", "192.0.2.10", null), asked)
     }
 
     @Test
@@ -192,6 +201,7 @@ class TimedSocketFactoryTest {
                 override fun bind(socket: Socket) {
                     bound.incrementAndGet()
                 }
+                override fun bind(socket: DatagramSocket) = Unit
             }
             TimedSocketFactory(LIMIT_MS) { network }.createSocket(ipv4.hostAddress, server.localPort).use { socket ->
                 assertTrue(socket.isConnected)
@@ -206,12 +216,22 @@ class TimedSocketFactoryTest {
         val network = object : CameraNetwork {
             override fun resolve(host: String): List<InetAddress> = listOf(InetAddress.getByName("192.0.2.10"))
             override fun bind(socket: Socket) = throw SocketException("Binding socket to network failed: EPERM")
+            override fun bind(socket: DatagramSocket) = Unit
         }
         val factory = TimedSocketFactory(LIMIT_MS, newSocket = { Socket().also { sockets += it } }, network = { network })
         assertFailsWith<SocketException> { factory.createSocket("camera.example", 554) }
         assertFailsWith<SocketException> { factory.createSocket() }
         assertEquals(2, sockets.size)
         assertTrue(sockets.all { it.isClosed })
+    }
+
+    @Test
+    fun `a VPN that blocks the way stops the attempt before anything is connected`() {
+        val factory = TimedSocketFactory(LIMIT_MS) { throw VpnBlocksHomeNetworkException() }
+        val error = assertFailsWith<VpnBlocksHomeNetworkException> { factory.createSocket("192.0.2.10", 554) }
+        assertTrue(IOException("Source error", error).vpnBlocksHomeNetwork())
+        assertFalse(IOException("Source error", error).homeNetworkMissing())
+        assertFalse(IOException("Source error", error).cameraUnreachable())
     }
 
     @Test
@@ -228,19 +248,6 @@ class TimedSocketFactoryTest {
         assertFalse(UnknownHostException("camera.example").cameraUnreachable())
         assertFalse(IOException("Source error", SocketException("Connection reset")).cameraUnreachable())
         assertFalse(SocketTimeoutException("a read, not the connect").cameraUnreachable())
-    }
-
-    @Test
-    fun `only Wi-Fi or a network cable without a VPN reaches the camera`() {
-        assertTrue(HomeNetworkRule.reachesCamera(setOf(Transport.WIFI)))
-        assertTrue(HomeNetworkRule.reachesCamera(setOf(Transport.ETHERNET)))
-        assertFalse(HomeNetworkRule.reachesCamera(setOf(Transport.CELLULAR)))
-        assertFalse(HomeNetworkRule.reachesCamera(setOf(Transport.VPN)))
-        // A VPN names the networks it runs over among its own transports.
-        assertFalse(HomeNetworkRule.reachesCamera(setOf(Transport.VPN, Transport.WIFI)))
-        assertFalse(HomeNetworkRule.reachesCamera(setOf(Transport.WIFI, Transport.CELLULAR)))
-        assertFalse(HomeNetworkRule.reachesCamera(setOf(Transport.OTHER)))
-        assertFalse(HomeNetworkRule.reachesCamera(emptySet()))
     }
     @Test
     fun `what the camera sends counts for the session the socket was opened in`() {
