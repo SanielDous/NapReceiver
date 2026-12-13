@@ -30,6 +30,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,6 +86,7 @@ class NotificationPictureE2eTest {
                 MonitorService.screenLockedForTests = null
                 MonitorService.failVideoDecoderForTests = false
                 MonitorService.videoNotReadyForTests = false
+                MonitorService.videoHoldsPlayerForTests = false
                 DiagnosticLog.verbose = false
                 MonitorMode.notice = ""
             }
@@ -151,6 +153,33 @@ class NotificationPictureE2eTest {
         }
     }
 
+    /**
+     * The case of the device test (Pixel, Android 17): the Home button only stops the app, and its
+     * screen keeps the surface it gave the player. The picture comes all the same, from the
+     * picture surface, and goes when the app is back in front, which then shows the live picture.
+     */
+    @Test
+    fun aPictureArrivesWhileTheAppIsOnlyStopped() {
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            val meter = checkNotNull(MonitorMode.levelMeter)
+            val buffersBefore = meter.totalBuffers
+            checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+            val log = DiagnosticLog.text()
+            assertTrue("the decoder drew into the picture surface: $log", "picture surface for the background" in log)
+            assertFalse("no picture failed: $log", "off for this run" in log)
+            assertFalse("no outage for the picture: $log", "-> INTERRUPTED" in log || "player error" in log)
+            assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
+
+            checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
+            waitUntil("the picture goes with the app in front", UI_MS) { card.artwork == null }
+            waitUntil("the picture surface ends", UI_MS) { "picture surface ended" in DiagnosticLog.text() }
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        }
+    }
+
     /** With the setting off, as by default, nothing changes: no picture, and the decoder stops. */
     @Test
     fun withTheSettingOffNoPictureIsTaken() {
@@ -191,7 +220,8 @@ class NotificationPictureE2eTest {
 
     /**
      * A failing video decoder, which runs in the background only for the picture, ends the picture
-     * for the run and the decoder with it; the connection comes back as after any player error.
+     * for the run and the decoder with it. The error never reaches the player: no player error, no
+     * outage, no reconnect, and the sound plays on.
      */
     @Test
     fun anErrorOfTheVideoDecoderEndsThePictureForTheRun() {
@@ -200,29 +230,72 @@ class NotificationPictureE2eTest {
         MonitorService.pictureIntervalForTestsMs = 60_000
         SettingsStore(context).save(QUICK.copy(notificationPicture = true))
         startConnected()
+        DiagnosticLog.verbose = true
         MediaCard(instrumentation).use { card ->
             closeTheApp()
             waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+            val meter = checkNotNull(MonitorMode.levelMeter)
+            val waitsBefore = waits()
 
             MonitorService.failVideoDecoderForTests = true
             waitUntil("the picture is off for the run", UI_MS + SLOW_MARGIN_MS) {
                 "picture in the notification off for this run: error of the video decoder" in DiagnosticLog.text()
             }
             waitUntil("the picture goes", UI_MS) { card.artwork == null }
-            waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
             waitUntil("the video decoder stops", UI_MS) { "video decoder switched off" in DiagnosticLog.text() }
+            val buffersAfterError = meter.totalBuffers
             SystemClock.sleep(OFF_WATCH_MS)
+            val log = DiagnosticLog.text()
+            assertFalse("the error did not reach the player: $log", "player error" in log)
+            assertFalse("no outage: $log", "-> INTERRUPTED" in log || "-> CONNECTING" in log.substringAfter("off for this run"))
+            assertEquals("the player did not wait: $log", waitsBefore, waits())
+            assertTrue("the sound went on", meter.totalBuffers != buffersAfterError)
             assertNull("no picture for the rest of the run", card.artwork)
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
             assertFalse(MonitorMode.alarm)
         }
     }
 
     /**
-     * The player waits for the network now and then. Such a wait must not end the picture: one
-     * outside the window after a picture, and one that ends by itself inside it.
+     * The design: in the background the video renderer never makes the player wait. A decoder that
+     * gives no frame, which in front makes the player wait at once (checked first, so that the
+     * hook is known to work), changes nothing for the sound in the background.
      */
     @Test
-    fun aWaitOfThePlayerThatIsNotThePicturesKeepsThePicture() {
+    fun aDecoderWithoutFramesNeverHoldsTheSoundInTheBackground() {
+        MonitorService.pictureIntervalForTestsMs = 60_000
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        DiagnosticLog.verbose = true
+        MediaCard(instrumentation).use { card ->
+            val inFront = waits()
+            holdTheDecoder(SHORT_HOLD_MS)
+            waitUntil("in front, the player waited for the video", UI_MS) { waits() > inFront }
+            waitUntil("and plays again", UI_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+
+            closeTheApp()
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+            val meter = checkNotNull(MonitorMode.levelMeter)
+            val waitsBefore = waits()
+            val buffersBefore = meter.totalBuffers
+            holdTheDecoder(LONG_HOLD_MS)
+            SystemClock.sleep(CHECK_SETTLE_MS)
+
+            val log = DiagnosticLog.text()
+            assertEquals("the player did not wait in the background: $log", waitsBefore, waits())
+            assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
+            assertFalse("the picture stays on: $log", "off for this run" in log)
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        }
+    }
+
+    /**
+     * The second line of defence: should the video make the player wait in the background all the
+     * same (a hook breaks the guarantee here), the picture goes at the first wait, not after many,
+     * and the sound comes back.
+     */
+    @Test
+    fun theFirstWaitForTheVideoEndsThePicture() {
         MonitorService.pictureIntervalForTestsMs = 60_000
         SettingsStore(context).save(QUICK.copy(notificationPicture = true))
         startConnected()
@@ -230,65 +303,65 @@ class NotificationPictureE2eTest {
         MediaCard(instrumentation).use { card ->
             closeTheApp()
             waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
-            val pictureAt = SystemClock.elapsedRealtime()
             val waitsBefore = waits()
 
-            // Inside the window, but the wait ends by itself before it is looked at again.
-            sleepUntil(pictureAt + INSIDE_WINDOW_MS)
-            holdTheVideo(SHORT_WAIT_MS)
-            // Outside the window, long enough to be looked at.
-            sleepUntil(pictureAt + OUTSIDE_WINDOW_MS)
-            holdTheVideo(LONG_WAIT_MS)
-            SystemClock.sleep(CHECK_SETTLE_MS)
-
-            val log = DiagnosticLog.text()
-            assertTrue("the player waited twice: $log", waits() >= waitsBefore + 2)
-            assertFalse("the picture stays on: $log", "off for this run" in log)
-            waitUntil("the player plays again", UI_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-        }
-    }
-
-    /** A wait that begins when the joining time after a picture runs out, and stays, ends the picture. */
-    @Test
-    fun aWaitForTheVideoAfterAPictureEndsThePicture() {
-        MonitorService.pictureIntervalForTestsMs = 60_000
-        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
-        startConnected()
-        MediaCard(instrumentation).use { card ->
-            closeTheApp()
-            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
-            val pictureAt = SystemClock.elapsedRealtime()
-
-            sleepUntil(pictureAt + INSIDE_WINDOW_MS)
-            MonitorService.videoNotReadyForTests = true
+            MonitorService.videoHoldsPlayerForTests = true
             try {
                 waitUntil("the picture is off for the run", UI_MS) {
                     "picture in the notification off for this run: the player waited for the video" in DiagnosticLog.text()
                 }
             } finally {
-                MonitorService.videoNotReadyForTests = false
+                MonitorService.videoHoldsPlayerForTests = false
             }
+            assertEquals("off at the first wait: ${DiagnosticLog.text()}", waitsBefore + 1, waits())
             waitUntil("the picture goes", UI_MS) { card.artwork == null }
             waitUntil("the video decoder stops", UI_MS) { "video decoder switched off" in DiagnosticLog.text() }
-            waitUntil("the sound is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            waitUntil("the sound is back", RECONNECT_MS) {
+                MonitorMode.state == WatchdogState.CONNECTED && "playback state 3" in DiagnosticLog.text().substringAfter("off for this run")
+            }
+        }
+    }
+
+    /**
+     * A wait for the network, with no data from the camera for a moment, is not the picture's: it
+     * stays on. The relay withholds picture and sound for a little less than the detection time.
+     */
+    @Test
+    fun aWaitForTheNetworkKeepsThePicture() {
+        relay?.close()
+        val camera = Uri.parse(cameraUrl)
+        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, filtering = true)
+        MonitorService.pictureIntervalForTestsMs = 60_000
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        DiagnosticLog.verbose = true
+        MediaCard(instrumentation).use { card ->
+            closeTheApp()
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+            val waitsBefore = waits()
+
+            relay().media = false
+            SystemClock.sleep(NETWORK_GAP_MS)
+            relay().media = true
+            SystemClock.sleep(CHECK_SETTLE_MS)
+            waitUntil("the player plays again", UI_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+
+            val log = DiagnosticLog.text()
+            assumeTrue("the player waited for the network: $log", waits() > waitsBefore)
+            assertFalse("the picture stays on: $log", "off for this run" in log)
         }
     }
 
     /** The player's returns to buffering in the detailed log. */
     private fun waits(): Int = Regex("playback state 2").findAll(DiagnosticLog.text()).count()
 
-    private fun holdTheVideo(ms: Long) {
+    private fun holdTheDecoder(ms: Long) {
         MonitorService.videoNotReadyForTests = true
         try {
             SystemClock.sleep(ms)
         } finally {
             MonitorService.videoNotReadyForTests = false
         }
-    }
-
-    private fun sleepUntil(elapsedRealtimeMs: Long) {
-        val rest = elapsedRealtimeMs - SystemClock.elapsedRealtime()
-        if (rest > 0) SystemClock.sleep(rest)
     }
 
     /** A stream without video gives no picture; after 30 s the picture is off and the decoder too. */
@@ -365,19 +438,15 @@ class NotificationPictureE2eTest {
         const val OFF_WATCH_MS = 3 * INTERVAL_MS
         const val BACKGROUND_SEEN_MS = 15_000L
 
-        /**
-         * After a picture shows on the card: inside the window of 4 to 7 s after its frames went
-         * back (shortly before the card shows it), and outside it.
-         */
-        const val INSIDE_WINDOW_MS = 4_400L
-        const val OUTSIDE_WINDOW_MS = 9_000L
+        /** Long enough for the player to see it in front. */
+        const val SHORT_HOLD_MS = 1_000L
 
-        /** A wait that ends before it is looked at again, 1 s after it began. */
-        const val SHORT_WAIT_MS = 300L
-
-        /** Long enough to be looked at, shorter than the detection time of 3 s. */
-        const val LONG_WAIT_MS = 1_600L
+        /** Longer than the second after which a wait is looked at again, shorter than the detection time of 3 s. */
+        const val LONG_HOLD_MS = 2_500L
         const val CHECK_SETTLE_MS = 1_500L
+
+        /** No data for a little less than the detection time of 3 s. */
+        const val NETWORK_GAP_MS = 2_000L
 
         /** The 30 s without video, the change to the background, and a slow runner. */
         const val NO_VIDEO_MS = 50_000L

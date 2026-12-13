@@ -22,6 +22,15 @@ public data class PictureConditions(
     /** A picture may be taken and shown. */
     public val allowed: Boolean
         get() = working && inBackground && (lockScreenAllowed || !locked)
+
+    /** Why no picture may be taken now, for the diagnostic log; null if one may. */
+    public val heldBackBy: String?
+        get() = when {
+            !working -> "no working connection"
+            !inBackground -> "the app is in front"
+            !lockScreenAllowed && locked -> "the screen is off or locked"
+            else -> null
+        }
 }
 
 /** F11a: what the service does on its tick; see [PictureSchedule.next]. */
@@ -135,19 +144,36 @@ public class PictureSchedule(
 
     public companion object {
         /**
-         * Whether a wait of the player that began [sinceGiveBackMs] after the frames of the last
-         * picture went back may be the picture's. In Media3 1.11.1 the renderer counts as ready
-         * for [VIDEO_JOINING_TIME] after its output changed; a wait for the video can only begin
-         * when that runs out, and then it does not end by itself. Earlier or later waits are the
-         * network's. A picture under way ends after [CAPTURE_TIMEOUT], well before the joining
-         * time runs out after the lend, so it has no window of its own.
+         * The second line of defence, at the start of a wait of the player while the picture is
+         * on. In the background the video renderer counts as ready at all times ([tapOn]); if it
+         * said it was not ready all the same ([videoReady] false), the player waits for the
+         * video and the sound stops with it, so the picture goes at once, at the first such wait.
          */
-        public fun waitMayBeThePictures(sinceGiveBackMs: Long): Boolean =
-            sinceGiveBackMs >= (VIDEO_JOINING_TIME - JOINING_MARGIN).inWholeMilliseconds &&
-                sinceGiveBackMs <= WATCH_AFTER_CAPTURE.inWholeMilliseconds
+        public fun waitIsTheVideos(tapOn: Boolean, videoReady: Boolean): Boolean = tapOn && !videoReady
 
-        /** How much earlier than the joining time a wait counts, for the timing of the threads. */
-        public val JOINING_MARGIN: Duration = 1.seconds
+        /**
+         * The same, [WAIT_CHECK] after a wait began, for any cause the design did not foresee:
+         * the player still waits ([stillWaiting]) although the camera's data came in during that
+         * time ([bytesBefore] to [bytesAfter]) and the connection stands. A wait for the network
+         * ends by itself once the data comes in, or has no data; a lost connection is the
+         * watchdog's business. Any such wait while the picture is on ends it, the first one.
+         */
+        public fun waitWithDataArriving(stillWaiting: Boolean, connected: Boolean, bytesBefore: Long, bytesAfter: Long): Boolean =
+            stillWaiting && connected && bytesAfter > bytesBefore
+
+        /** How long after the start of a wait [waitWithDataArriving] looks again. */
+        public val WAIT_CHECK: Duration = 1.seconds
+
+        /**
+         * A video decoder in the background that gives no frame for [DECODER_STALL_LIMIT] while
+         * video waits for it ([videoWaiting]) is stuck: it goes, and the picture with it. The video
+         * of a whole night would gather in memory otherwise. The limit leaves room for a camera
+         * with a key frame only every few seconds, after which a new decoder gives its first frame.
+         */
+        public fun decoderStalled(sinceLastFrameMs: Long, videoWaiting: Boolean): Boolean =
+            videoWaiting && sinceLastFrameMs >= DECODER_STALL_LIMIT.inWholeMilliseconds
+
+        public val DECODER_STALL_LIMIT: Duration = 20.seconds
 
         /** About once a minute (issue #17). */
         public val INTERVAL: Duration = 1.minutes
@@ -159,25 +185,11 @@ public class PictureSchedule(
         public val MINIMUM_GAP: Duration = 15.seconds
 
         /**
-         * How long the video renderer counts as ready after its output changed, before it has a
-         * frame on the new one (Media3's default, set on the renderer by the service). Past it,
-         * the player waits for the video, and the sound stops with it.
+         * How long a picture may take from the request to the frame. Nothing waits for it, the
+         * decoder draws into the picture surface anyway; it covers the key frame that a new
+         * session or a new decoder starts with.
          */
-        public val VIDEO_JOINING_TIME: Duration = 5.seconds
-
-        /**
-         * How long a picture may take from the switch of the output to the frame. Half the
-         * joining time: the frames go back long before a decoder without a frame for the picture
-         * could make the player wait.
-         */
-        public val CAPTURE_TIMEOUT: Duration = VIDEO_JOINING_TIME / 2
-
-        /**
-         * After the frames went back, the renderer joins its old output again and needs a frame
-         * within the joining time. Until this much later, a wait of the player counts against
-         * the picture.
-         */
-        public val WATCH_AFTER_CAPTURE: Duration = VIDEO_JOINING_TIME + 2.seconds
+        public val CAPTURE_TIMEOUT: Duration = 10.seconds
 
         /**
          * Connected in the background for this long without a video size to take a picture of,
