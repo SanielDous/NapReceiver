@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.annotation.VisibleForTesting
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -19,8 +20,11 @@ import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.camera.StreamTrack
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
+import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
 import io.github.sanieldous.napreceiver.core.stream.VpnBlocksHomeNetworkException
+import io.github.sanieldous.napreceiver.core.stream.VpnHint
+import io.github.sanieldous.napreceiver.core.stream.WayKind
 import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
 import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
@@ -47,9 +51,25 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Main thread only.
  */
 @OptIn(UnstableApi::class)
-class ConnectionTester(private val context: Context) {
+class ConnectionTester @VisibleForTesting constructor(
+    private val context: Context,
+    /** N4a: the way for a host; tests may give a way of their own. */
+    wayFor: ((String?) -> CameraNetwork?)?,
+) {
+
+    constructor(context: Context) : this(context, null)
 
     private val routes = CameraRoutes(context)
+    private val wayFor: (String?) -> CameraNetwork? = wayFor ?: routes::routeFor
+
+    /** The kind of way the last connection of the test took (N4a), for the text of a camera that does not answer. */
+    @Volatile
+    private var wayOfTest = WayKind.NONE
+
+    private fun wayTo(host: String?): CameraNetwork? {
+        wayOfTest = WayKind.NONE
+        return wayFor(host).also { wayOfTest = it?.kind ?: WayKind.NONE }
+    }
 
     /** [url] carries the credentials. They never reach the result or the log. */
     suspend fun test(url: String): ConnectionTestResult = run(url, audioOnly = false)
@@ -75,7 +95,7 @@ class ConnectionTester(private val context: Context) {
         // the request carries its credentials.
         val kind = if (audioOnly) "audio only test" else "connection test"
         val blocked = try {
-            val way = withContext(Dispatchers.IO) { routes.routeFor(Uri.parse(url).host) }
+            val way = withContext(Dispatchers.IO) { wayTo(Uri.parse(url).host) }
             if (way == null) ConnectionFailure.NO_WIFI else null
         } catch (_: VpnBlocksHomeNetworkException) {
             ConnectionFailure.VPN_BLOCKS_HOME_NETWORK
@@ -91,7 +111,7 @@ class ConnectionTester(private val context: Context) {
             return ConnectionTestResult.Failed(blocked)
         }
         DiagnosticLog.captureMedia3()
-        val sockets = TimedSocketFactory(network = routes::routeFor)
+        val sockets = TimedSocketFactory(network = ::wayTo)
         val player = ExoPlayer.Builder(context.applicationContext)
             .setMediaSourceFactory(
                 RtspMediaSource.Factory().setForceUseRtpTcp(true).setSocketFactory(sockets).setDebugLoggingEnabled(true),
@@ -148,8 +168,10 @@ class ConnectionTester(private val context: Context) {
                 // The camera described its stream but then sent nothing in time.
                 ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
             }
-            DiagnosticLog.add(LOG_TAG, "$kind: ${describe(result)}")
-            result
+            // N4a: a camera that did not answer through a VPN app: the text says so.
+            val told = if (result is ConnectionTestResult.Failed) result.copy(reason = VpnHint.failure(result.reason, wayOfTest)) else result
+            DiagnosticLog.add(LOG_TAG, "$kind: ${describe(told)}")
+            told
         } finally {
             player.release()
         }

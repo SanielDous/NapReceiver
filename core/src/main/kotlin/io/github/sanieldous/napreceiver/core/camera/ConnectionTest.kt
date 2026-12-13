@@ -21,6 +21,9 @@ public enum class ConnectionFailure {
     /** Nothing answers at this address in time. */
     NO_ANSWER,
 
+    /** As [NO_ANSWER], and the test went through a VPN app, which may send it into its tunnel (N4a). */
+    NO_ANSWER_THROUGH_VPN,
+
     /** The phone is in no Wi-Fi and on no network cable, so the camera was not asked (N4a). */
     NO_WIFI,
 

@@ -24,23 +24,33 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
+import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
+import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
+import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
+import io.github.sanieldous.napreceiver.core.stream.WayKind
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.discovery.BoundNetwork
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
 import io.github.sanieldous.napreceiver.discovery.CameraRoutes
 import io.github.sanieldous.napreceiver.discovery.Located
+import io.github.sanieldous.napreceiver.playback.ConnectionTester
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -204,6 +214,56 @@ class MonitoringE2eTest {
                 MonitorService.noHomeNetworkForTests = false
             }
         }
+    }
+
+    /**
+     * N4a, device test of 13.12.2026: with a VPN app in the home Wi-Fi the connection went into
+     * the tunnel and the camera did not answer; the app knew it went through a VPN but said only
+     * "the camera does not answer". The test gives the player a way of the kind "through a VPN"
+     * and an address where nothing listens: every surface names the VPN app, the start fails as
+     * any start (no alarm, same timing), and the log says it.
+     */
+    @Test
+    fun aCameraThatDoesNotAnswerThroughAVpnNamesTheVpn() {
+        val port = ServerSocket(0, 1, InetAddress.getByName(LOOPBACK)).use { it.localPort }
+        MonitorService.throughVpnForTests = true
+        try {
+            DiagnosticLog.clear()
+            start(cameraUrl.replaceFirst(Regex("@[^/@]+/"), "@$LOOPBACK:$port/"))
+            val short = context.getString(R.string.cause_connect_timeout_vpn)
+            waitUntil("the cause names the VPN app", START_FAILURE_MS) { MonitorMode.causeText == short }
+            waitUntil("the app reports the failed start", START_FAILURE_MS) { MonitorMode.notice.isNotEmpty() }
+            assertEquals(
+                DiagnosticLog.text(),
+                context.getString(R.string.notice_start_failed_title) + ": " + context.getString(R.string.cause_connect_timeout_vpn_long),
+                MonitorMode.notice,
+            )
+            val log = DiagnosticLog.text()
+            assertTrue("the log names the way: $log", "monitoring did not start, cause CONNECT_TIMEOUT, through a VPN" in log)
+            assertFalse(MonitorMode.alarm)
+        } finally {
+            MonitorService.throughVpnForTests = false
+        }
+    }
+
+    /** N4a: the connection test names the VPN app as well, and only for a way through one. */
+    @Test
+    fun theConnectionTestNamesAVpnThroughWhichTheCameraDoesNotAnswer() {
+        val port = ServerSocket(0, 1, InetAddress.getByName(LOOPBACK)).use { it.localPort }
+        val url = cameraUrl.replaceFirst(Regex("@[^/@]+/"), "@$LOOPBACK:$port/")
+        fun way(kind: WayKind) = object : CameraNetwork {
+            override fun resolve(host: String): List<InetAddress> = InetAddress.getAllByName(host).toList()
+            override fun bind(socket: Socket) = Unit
+            override fun bind(socket: DatagramSocket) = Unit
+            override val kind: WayKind get() = kind
+        }
+        fun test(kind: WayKind): ConnectionTestResult = runBlocking {
+            withContext(Dispatchers.Main) { ConnectionTester(context) { way(kind) }.test(url) }
+        }
+        val throughVpn = test(WayKind.THROUGH_VPN)
+        assertEquals("$throughVpn", ConnectionFailure.NO_ANSWER_THROUGH_VPN, (throughVpn as? ConnectionTestResult.Failed)?.reason)
+        val bound = test(WayKind.BOUND)
+        assertEquals("$bound", ConnectionFailure.NO_ANSWER, (bound as? ConnectionTestResult.Failed)?.reason)
     }
 
     /**

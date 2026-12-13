@@ -48,6 +48,8 @@
     <string name="watchdog_interrupted">Interrupted: %1$s</string>
     <string name="watchdog_alarm">Alarm: %1$s</string>
     <string name="cause_connect_timeout">The camera does not answer</string>
+    <string name="cause_connect_timeout_vpn">The camera does not answer (VPN app active)</string>
+    <string name="cause_connect_timeout_vpn_long">The camera does not answer. A VPN app is active and redirects the connection. Switch it off, or exclude the home network or this app in it.</string>
     <string name="cause_no_data">No data from the camera</string>
     <string name="cause_no_audio">The camera sends no sound</string>
     <string name="cause_player_error">The connection to the camera failed</string>
@@ -199,6 +201,7 @@
     <string name="camera_test_not_found_setup">The camera answers, but offers no stream at this address. Check the part after the last slash of the address, or ask the camera for its streams on the camera screen.</string>
     <string name="camera_test_no_answer">The camera does not answer. Is it switched on, on the same Wi-Fi network as the phone, and is the address right?</string>
     <string name="camera_test_no_wifi">The phone is not connected to a Wi-Fi network. Connect it to the Wi-Fi network the camera is in and test again.</string>
+    <string name="camera_test_no_answer_vpn">The camera does not answer. A VPN app is active and redirects the connection. Switch it off, or exclude the home network or this app in it.</string>
     <string name="camera_test_vpn_blocks">A VPN app on the phone is sending connections over mobile data right now, so NapReceiver did not ask the camera. Exclude NapReceiver in the VPN app (often called \"Exclude apps\" or \"Split tunneling\") or switch the VPN off.</string>
     <string name="action_details">Details</string>
     <string name="camera_check_fields">Please check the fields marked in red above.</string>
