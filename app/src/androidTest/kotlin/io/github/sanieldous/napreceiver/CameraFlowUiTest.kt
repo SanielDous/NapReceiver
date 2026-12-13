@@ -1031,7 +1031,8 @@ class CameraFlowUiTest {
 
         // The list of streams still offers it, marked.
         compose.onNodeWithTag("camera_check_streams").inReach().performClick()
-        compose.waitUntil(5_000) { has("camera_streams_mark") }
+        // The mark is part of its row, whose semantics are merged: it is looked for in the unmerged tree.
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("camera_streams_mark", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         val marks = compose.onAllNodesWithTag("camera_streams_mark", useUnmergedTree = true).fetchSemanticsNodes()
             .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { text -> text.text } }
         assertTrue(
