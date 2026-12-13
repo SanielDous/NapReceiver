@@ -4,7 +4,8 @@
 #
 # Shards 1 and 2 name their classes; shard 3 runs every class that is not named there, so a new
 # test class always runs, in shard 3. Name only classes that exist on main: the test runner fails
-# on a class it cannot load. The lists are balanced by the run time of the classes.
+# on a class it cannot load. The lists are balanced by the run time of the classes, and the classes
+# run in the order given.
 set -euo pipefail
 
 package=io.github.sanieldous.napreceiver
@@ -16,12 +17,14 @@ shard1=(
   HearingAndChecksUiTest
   AlarmPlayerTest
 )
+# ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
+# SystemClock.elapsedRealtime(), which fails when the emulator has not been up that long.
 shard2=(
-  ResumeAfterDeathTest
   RestartNoticeTest
   SettingsUiTest
   AlarmLeavesScreensTest
   HomeScreenUiTest
+  ResumeAfterDeathTest
 )
 
 classes() {
