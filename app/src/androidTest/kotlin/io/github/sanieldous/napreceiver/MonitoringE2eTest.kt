@@ -6,9 +6,14 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.TrafficStats
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -21,17 +26,23 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
+import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.discovery.AndroidCameraNetwork
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
+import io.github.sanieldous.napreceiver.discovery.HomeNetworkTracker
 import io.github.sanieldous.napreceiver.discovery.Located
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -164,6 +175,66 @@ class MonitoringE2eTest {
         }
     }
 
+    /**
+     * N4a: without Wi-Fi and without a network cable the app never connects to the camera, not
+     * over mobile data or any other network either. The emulator has Wi-Fi; the test takes it from
+     * the player alone. Every attempt fails at once and reaches nothing, and the start fails as
+     * "no network connection" after the grace period, as any failed start: a notice, no alarm.
+     */
+    @Test
+    fun withoutWifiTheCameraIsNeverAsked() {
+        ServerSocket(0, LISTEN_QUEUE, InetAddress.getByName(LOOPBACK)).use { listener ->
+            val reached = AtomicInteger()
+            thread(isDaemon = true) {
+                while (!listener.isClosed) runCatching { listener.accept().close() }.onSuccess { reached.incrementAndGet() }
+            }
+            MonitorService.noHomeNetworkForTests = true
+            try {
+                DiagnosticLog.clear()
+                start(cameraUrl.replaceFirst(Regex("@[^/@]+/"), "@$LOOPBACK:${listener.localPort}/"))
+                waitUntil("the app reports the failed start", START_FAILURE_MS) { MonitorMode.notice.isNotEmpty() }
+                val cause = context.getString(R.string.cause_network_lost)
+                assertEquals(
+                    DiagnosticLog.text(),
+                    context.getString(R.string.notice_start_failed_title) + ": " + cause,
+                    MonitorMode.notice,
+                )
+                assertTrue("the app tried again: ${DiagnosticLog.text()}", "reconnect attempt 3 " in DiagnosticLog.text())
+                assertEquals("no attempt reached the address", 0, reached.get())
+                assertFalse(MonitorMode.alarm)
+            } finally {
+                MonitorService.noHomeNetworkForTests = false
+            }
+        }
+    }
+
+    /**
+     * N4a, spec 13.5: the premise of all tests against the test camera. The emulator reports its
+     * network as Wi-Fi, and the test camera on the machine it runs on is reached through it, with
+     * the sockets bound as the player binds them.
+     */
+    @Test
+    fun theTestCameraIsReachedThroughTheWifi() {
+        val tracker = HomeNetworkTracker(context, Handler(Looper.getMainLooper())) {}
+        tracker.start()
+        try {
+            val network = checkNotNull(tracker.current()) { "the emulator has a Wi-Fi network" }
+            val capabilities = checkNotNull(context.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(network))
+            assertTrue(
+                "Wi-Fi or a cable: $capabilities",
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+            )
+            assertFalse("no mobile data: $capabilities", capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+            assertFalse("no VPN: $capabilities", capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+            val camera = Uri.parse(cameraUrl)
+            TimedSocketFactory { AndroidCameraNetwork(network) }
+                .createSocket(checkNotNull(camera.host), camera.port)
+                .use { socket -> assertTrue(socket.isConnected) }
+        } finally {
+            tracker.stop()
+        }
+    }
     /**
      * Scenario 4, acceptance test 5, F12: the app is swiped away from the recent apps. Its task is
      * removed, the process stays, and monitoring goes on: the tone still arrives.
@@ -559,5 +630,9 @@ class MonitoringE2eTest {
         const val QUESTION_MARGIN_MS = 1_500L
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+
+        // Not getLoopbackAddress(): on Android that is ::1; see TcpRelay.
+        const val LOOPBACK = "127.0.0.1"
+        const val LISTEN_QUEUE = 50
     }
 }

@@ -74,7 +74,8 @@ import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
-import io.github.sanieldous.napreceiver.core.stream.connectTimedOut
+import io.github.sanieldous.napreceiver.core.stream.cameraUnreachable
+import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
@@ -92,7 +93,9 @@ import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.BatteryReader
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
 import io.github.sanieldous.napreceiver.discovery.CameraLocator
+import io.github.sanieldous.napreceiver.discovery.AndroidCameraNetwork
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
+import io.github.sanieldous.napreceiver.discovery.HomeNetworkTracker
 import io.github.sanieldous.napreceiver.discovery.Located
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.minutes
@@ -926,28 +929,39 @@ class MonitorService : MediaSessionService() {
     }
 
     /**
-     * F17: a new attempt at once when a network comes back. F21: a lost network is an outage.
-     * When the WLAN drops and mobile data takes over, Android may report only the new network;
-     * the outage is then found by the missing data a few seconds later.
+     * F17: a new attempt at once when a home network comes (back). Only Wi-Fi or a network cable
+     * counts: mobile data or a VPN taking over is no way to the camera (N4a).
+     */
+    private fun homeNetworkAvailable() {
+        if (!monitoring || !isBroken()) return
+        DiagnosticLog.add(LOG_WATCHDOG, "network available, reconnecting at once")
+        attempt = 0
+        // F38: the camera may have a new address in the network that just came back; an
+        // address that was only being tried belongs to the network before.
+        relocation.reset()
+        pendingMove?.let { move ->
+            reconnectsTotal++
+            revertMove(move)
+            return
+        }
+        reconnectsTotal++
+        followMode()
+        connect()
+    }
+
+    /** N4a: the Wi-Fi or cable network the player connects through, followed while monitoring runs. */
+    private val homeNetwork by lazy { HomeNetworkTracker(this, handler, ::homeNetworkAvailable) }
+
+    /** Any thread. Tests may take the home network away from the player alone. */
+    private fun homeNetworkNow(): Network? =
+        if (debuggable() && noHomeNetworkForTests) null else homeNetwork.current()
+
+    /**
+     * F21: a lost network is an outage. When the WLAN drops and mobile data takes over, Android
+     * may report only the new network; the outage is then found by the missing data a few
+     * seconds later, and every attempt after it fails at once for want of a home network (N4a).
      */
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            if (!monitoring || !isBroken()) return
-            DiagnosticLog.add(LOG_WATCHDOG, "network available, reconnecting at once")
-            attempt = 0
-            // F38: the camera may have a new address in the network that just came back; an
-            // address that was only being tried belongs to the network before.
-            relocation.reset()
-            pendingMove?.let { move ->
-                reconnectsTotal++
-                revertMove(move)
-                return
-            }
-            reconnectsTotal++
-            followMode()
-            connect()
-        }
-
         override fun onLost(network: Network) {
             if (!monitoring) return
             DiagnosticLog.add(LOG_WATCHDOG, "network lost")
@@ -1489,14 +1503,18 @@ class MonitorService : MediaSessionService() {
                         revertMove(move)
                         return
                     }
-                    // F16: the camera did not answer the connect within its time limit, at one of
-                    // its addresses at least. That is the attempt timing out, which the watchdog
-                    // sees by itself: as "the camera does not answer", whether the limit or the
-                    // detection time runs out first. It is told only that this attempt got no
-                    // answer, so that "sends no sound" of an earlier one does not stay (D4).
+                    // N4a: no Wi-Fi and no cable, so the camera was not even tried: the network
+                    // is lost (F21), with the clock of the outage as it is.
+                    // F16: the camera did not answer the connect within its time limit, refused it
+                    // or has no route to it, at one of its addresses at least. That is the attempt
+                    // getting no answer, which the watchdog sees by itself: as "the camera does
+                    // not answer", whether the attempt or the detection time ends first. It is
+                    // told only that this attempt got no answer, so that "sends no sound" of an
+                    // earlier one does not stay (D4).
                     when {
                         reason != null -> feed(WatchdogEvent.StreamRejected(reason))
-                        error.connectTimedOut() -> feed(WatchdogEvent.AttemptUnanswered)
+                        error.homeNetworkMissing() -> feed(WatchdogEvent.NetworkLost)
+                        error.cameraUnreachable() -> feed(WatchdogEvent.AttemptUnanswered)
                         else -> feed(WatchdogEvent.PlayerError)
                     }
                     // After an error the player stands still, so the next attempt is ours (F16).
@@ -1949,6 +1967,9 @@ class MonitorService : MediaSessionService() {
             // A start fails for good (F22a). A resumed run is an outage and goes on to the alarm.
             if (!monitoring) return
         }
+        // N4a: followed before the first attempt; until Android names the network, the default
+        // one counts if it is Wi-Fi or a cable.
+        homeNetwork.start()
         applyMode()
         handler.removeCallbacks(rateLogger)
         lastRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
@@ -2004,6 +2025,7 @@ class MonitorService : MediaSessionService() {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
         }
+        homeNetwork.stop()
         feed(WatchdogEvent.Stop)
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
@@ -2125,7 +2147,10 @@ class MonitorService : MediaSessionService() {
         val id = ++sessionId
         val session = SessionTraffic { handler.post { sessionEnded(id, "the camera ended the connection") } }
         traffic = session
-        rtspSources.setSocketFactory(TimedSocketFactory().also { it.traffic = session })
+        // N4a: only through the Wi-Fi or the cable; without one the attempt fails at once.
+        rtspSources.setSocketFactory(
+            TimedSocketFactory { homeNetworkNow()?.let(::AndroidCameraNetwork) }.also { it.traffic = session },
+        )
         tickSessionBytes = 0
         // The answer of an earlier attempt says nothing about this one (D4).
         feed(WatchdogEvent.AttemptStarted)
@@ -2407,6 +2432,11 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var locatorForTests: CameraLocating? = null
+
+        /** N4a: tests let the player find no Wi-Fi and no cable, as on a phone without them. Debug builds only. */
+        @Volatile
+        @VisibleForTesting
+        var noHomeNetworkForTests: Boolean = false
 
         /** F14: tests may let the change to the background stream follow sooner. Debug builds only. */
         @Volatile

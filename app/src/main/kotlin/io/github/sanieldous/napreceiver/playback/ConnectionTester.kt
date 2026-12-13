@@ -18,8 +18,9 @@ import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.camera.StreamTrack
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
-import io.github.sanieldous.napreceiver.core.camera.seenWithoutWifi
+import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.discovery.AndroidCameraNetwork
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -61,16 +62,23 @@ class ConnectionTester(private val context: Context) {
         if (localNetworkPermissionMissing()) {
             return ConnectionTestResult.Failed(ConnectionFailure.PERMISSION_MISSING)
         }
-        // Only a hint for the answer: monitoring itself also runs over a hotspot, a VPN or a network
-        // the check does not see in time, so the test runs in any case. If nothing answers and the
-        // phone is in no Wi-Fi, that is the likely reason.
-        val noWifi = homeNetwork.find() == null
+        // N4a: the test goes through the Wi-Fi or the cable only, as monitoring does. Without one
+        // the camera is not asked at all: the request carries its credentials.
+        val network = homeNetwork.findNetwork()
         // F4 before anything is logged; then the player logs like the one of monitoring, the RTSP
         // exchange only into the detailed log (section 14.3).
         DiagnosticLog.protectCredentialsIn(url)
+        if (network == null) {
+            val kind = if (audioOnly) "audio only test" else "connection test"
+            DiagnosticLog.add(LOG_TAG, "$kind: no Wi-Fi or Ethernet network, the camera was not asked")
+            return ConnectionTestResult.Failed(ConnectionFailure.NO_WIFI)
+        }
         DiagnosticLog.captureMedia3()
+        val sockets = TimedSocketFactory { AndroidCameraNetwork(network) }
         val player = ExoPlayer.Builder(context.applicationContext)
-            .setMediaSourceFactory(RtspMediaSource.Factory().setForceUseRtpTcp(true).setDebugLoggingEnabled(true))
+            .setMediaSourceFactory(
+                RtspMediaSource.Factory().setForceUseRtpTcp(true).setSocketFactory(sockets).setDebugLoggingEnabled(true),
+            )
             .build()
         return try {
             player.volume = 0f
@@ -124,9 +132,8 @@ class ConnectionTester(private val context: Context) {
                 ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
             }
             val kind = if (audioOnly) "audio only test" else "connection test"
-            val named = result.seenWithoutWifi(noWifi)
-            DiagnosticLog.add(LOG_TAG, "$kind: ${describe(named)}")
-            named
+            DiagnosticLog.add(LOG_TAG, "$kind: ${describe(result)}")
+            result
         } finally {
             player.release()
         }

@@ -26,6 +26,11 @@ import javax.net.SocketFactory
  * others. If none connects, the error of the last address is thrown, the others attached as
  * suppressed; a time limit that ran out is a [ConnectTimeoutException] (see [connectTimedOut]).
  *
+ * N4a: every socket goes through the [CameraNetwork] that [network] gives at the time of the
+ * attempt, and names are looked up there too. If it gives none, the attempt fails at once with a
+ * [NoHomeNetworkException], before anything is sent. Only an address of the phone itself
+ * (loopback) is not bound: it never leaves the phone.
+ *
  * F19: the sockets count what the camera sends into the [SessionTraffic] that was set when they
  * were opened. With RTP over TCP (decision 5) picture, sound, RTCP and the RTSP answers all come
  * over this one connection, so these are exactly the bytes of the player's session, and nothing
@@ -33,12 +38,12 @@ import javax.net.SocketFactory
  */
 public class TimedSocketFactory internal constructor(
     private val connectTimeoutMs: Int,
-    private val newSocket: (SessionTraffic?) -> Socket = ::CountingSocket,
-    private val resolve: (String) -> List<InetAddress>,
+    private val newSocket: (SessionTraffic?) -> Socket,
+    private val network: () -> CameraNetwork?,
 ) : SocketFactory() {
 
-    public constructor(connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS) :
-        this(connectTimeoutMs, resolve = { host -> InetAddress.getAllByName(host).toList() })
+    public constructor(connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS, network: () -> CameraNetwork?) :
+        this(connectTimeoutMs, ::CountingSocket, network)
 
     /**
      * Where the sockets opened from now on count what they receive. The caller sets a new one
@@ -47,19 +52,33 @@ public class TimedSocketFactory internal constructor(
     @Volatile
     public var traffic: SessionTraffic? = null
 
-    override fun createSocket(): Socket = newSocket(traffic)
+    /** Not connected yet, but already bound to the home network. */
+    override fun createSocket(): Socket {
+        val route = network() ?: throw NoHomeNetworkException()
+        val socket = newSocket(traffic)
+        try {
+            route.bind(socket)
+        } catch (e: Throwable) {
+            runCatching { socket.close() }
+            throw e
+        }
+        return socket
+    }
 
-    override fun createSocket(host: String, port: Int): Socket = connected(resolve(host), port, local = null)
+    override fun createSocket(host: String, port: Int): Socket = connected(port, local = null) { it.resolve(host) }
 
     override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
-        connected(resolve(host), port, InetSocketAddress(localHost, localPort))
+        connected(port, InetSocketAddress(localHost, localPort)) { it.resolve(host) }
 
-    override fun createSocket(host: InetAddress, port: Int): Socket = connected(listOf(host), port, local = null)
+    override fun createSocket(host: InetAddress, port: Int): Socket = connected(port, local = null) { listOf(host) }
 
     override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
-        connected(listOf(address), port, InetSocketAddress(localAddress, localPort))
+        connected(port, InetSocketAddress(localAddress, localPort)) { listOf(address) }
 
-    private fun connected(addresses: List<InetAddress>, port: Int, local: InetSocketAddress?): Socket {
+    private fun connected(port: Int, local: InetSocketAddress?, addressesIn: (CameraNetwork) -> List<InetAddress>): Socket {
+        // N4a: one network for the whole attempt, asked once, before any lookup.
+        val route = network() ?: throw NoHomeNetworkException()
+        val addresses = addressesIn(route)
         val deadline = System.nanoTime() + connectTimeoutMs * NANOS_PER_MS
         val failures = mutableListOf<IOException>()
         val session = traffic
@@ -69,6 +88,7 @@ public class TimedSocketFactory internal constructor(
             val socket = newSocket(session)
             var connected = false
             try {
+                if (!address.isLoopbackAddress) route.bind(socket)
                 if (local != null) socket.bind(local)
                 socket.connect(InetSocketAddress(address, port), timeoutMs)
                 connected = true
@@ -112,18 +132,7 @@ public class ConnectTimeoutException(message: String, cause: Throwable) : Socket
  * time out at one and be refused at the last; the camera did not answer at the address that
  * matters, and the refusal names no other cause.
  */
-public fun Throwable.connectTimedOut(): Boolean {
-    val seen = mutableSetOf<Throwable>()
-    val open = ArrayDeque<Throwable>().apply { add(this@connectTimedOut) }
-    while (open.isNotEmpty()) {
-        val error = open.removeFirst()
-        if (!seen.add(error)) continue
-        if (error is ConnectTimeoutException) return true
-        error.cause?.let(open::add)
-        open.addAll(error.suppressed)
-    }
-    return false
-}
+public fun Throwable.connectTimedOut(): Boolean = anyInChain { it is ConnectTimeoutException }
 
 /**
  * F19: what the camera sent on the connections of one session of the player. Only the reading

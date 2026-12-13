@@ -197,7 +197,7 @@
     <string name="camera_test_not_found">The camera answers, but offers no stream at this address. Check the part after the last slash of the address, or tap \"Ask the camera for its streams\".</string>
     <string name="camera_test_not_found_setup">The camera answers, but offers no stream at this address. Check the part after the last slash of the address, or ask the camera for its streams on the camera screen.</string>
     <string name="camera_test_no_answer">The camera does not answer. Is it switched on, on the same Wi-Fi network as the phone, and is the address right?</string>
-    <string name="camera_test_no_wifi">The camera does not answer, and the phone is not connected to Wi-Fi. At home the app reaches the camera through the Wi-Fi.</string>
+    <string name="camera_test_no_wifi">The phone is not connected to Wi-Fi. The app reaches the camera only through the Wi-Fi at home or a network cable, so it did not ask the camera.</string>
     <string name="action_details">Details</string>
     <string name="camera_check_fields">Please check the fields marked in red above.</string>
     <string name="track_video">Video</string>

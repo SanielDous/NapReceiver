@@ -5,10 +5,13 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NoRouteToHostException
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketAddress
+import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -29,10 +32,18 @@ class TimedSocketFactoryTest {
     private val nobody: InetAddress = InetAddress.getByName("127.0.0.2")
     private val otherNobody: InetAddress = InetAddress.getByName("127.0.0.3")
 
+    /** The tests connect on this machine: any network, nothing bound. */
+    private class PlainNetwork(private val lookUp: (String) -> List<InetAddress>) : CameraNetwork {
+        override fun resolve(host: String): List<InetAddress> = lookUp(host)
+        override fun bind(socket: Socket) = Unit
+    }
+
+    private val plain = PlainNetwork { host -> InetAddress.getAllByName(host).toList() }
+
     @Test
     fun `a camera that answers is connected`() {
         ServerSocket(0, 1, loopback).use { server ->
-            TimedSocketFactory(LIMIT_MS).createSocket(loopback.hostAddress, server.localPort).use { socket ->
+            TimedSocketFactory(LIMIT_MS) { plain }.createSocket(loopback.hostAddress, server.localPort).use { socket ->
                 assertTrue(socket.isConnected)
             }
         }
@@ -46,7 +57,7 @@ class TimedSocketFactoryTest {
             assertFailsWith<ConnectTimeoutException> {
                 // Without the limit this waits for the system, about two minutes on Linux.
                 assertTimeoutPreemptively(Duration.ofMillis((LIMIT_MS + MARGIN_MS).toLong())) {
-                    TimedSocketFactory(LIMIT_MS).createSocket(loopback.hostAddress, port)
+                    TimedSocketFactory(LIMIT_MS) { plain }.createSocket(loopback.hostAddress, port)
                 }
             }
             val tookMs = (System.nanoTime() - startedAt) / NANOS_PER_MS
@@ -60,7 +71,7 @@ class TimedSocketFactoryTest {
             val asked = mutableListOf<String>()
             // Nothing listens at the first address: as a camera with RTSP on IPv4 only, asked at
             // its IPv6 address first.
-            val factory = TimedSocketFactory(LIMIT_MS * 5) { host -> asked += host; listOf(nobody, ipv4) }
+            val factory = TimedSocketFactory(LIMIT_MS * 5) { PlainNetwork { host -> asked += host; listOf(nobody, ipv4) } }
             factory.createSocket("camera.example", server.localPort).use { socket ->
                 assertTrue(socket.isConnected)
                 assertEquals(ipv4, socket.inetAddress)
@@ -72,7 +83,7 @@ class TimedSocketFactoryTest {
     @Test
     fun `if no address connects, the error of the last one is thrown and the others are kept`() {
         ServerSocket(0, 1, ipv4).use { server ->
-            val factory = TimedSocketFactory(LIMIT_MS * 5) { listOf(nobody, otherNobody) }
+            val factory = TimedSocketFactory(LIMIT_MS * 5) { PlainNetwork { listOf(nobody, otherNobody) } }
             val error = assertFailsWith<IOException> { factory.createSocket("camera.example", server.localPort) }
             assertEquals(1, error.suppressed.size)
         }
@@ -82,7 +93,7 @@ class TimedSocketFactoryTest {
     fun `several addresses share the time limit of one attempt`() {
         blackHole { port ->
             val startedAt = System.nanoTime()
-            val factory = TimedSocketFactory(LIMIT_MS * 2) { listOf(loopback, loopback) }
+            val factory = TimedSocketFactory(LIMIT_MS * 2) { PlainNetwork { listOf(loopback, loopback) } }
             val error = assertFailsWith<ConnectTimeoutException> {
                 assertTimeoutPreemptively(Duration.ofMillis((LIMIT_MS * 2 + MARGIN_MS).toLong())) {
                     factory.createSocket("camera.example", port)
@@ -122,16 +133,119 @@ class TimedSocketFactoryTest {
                     override fun connect(endpoint: SocketAddress?, timeout: Int) = throw IllegalStateException("broken")
                 }.also { sockets += it }
             },
-            resolve = { listOf(ipv4) },
+            network = { PlainNetwork { listOf(ipv4) } },
         )
         assertFailsWith<IllegalStateException> { factory.createSocket("camera.example", 554) }
         assertTrue(sockets.single().isClosed)
     }
 
     @Test
+    fun `without a home network nothing is connected and the attempt fails at once`() {
+        ServerSocket(0, 1, ipv4).use { server ->
+            server.soTimeout = SETTLE_MS.toInt()
+            val factory = TimedSocketFactory(LIMIT_MS) { null }
+            val error = assertFailsWith<NoHomeNetworkException> { factory.createSocket(ipv4.hostAddress, server.localPort) }
+            assertFailsWith<NoHomeNetworkException> { factory.createSocket("camera.example", server.localPort) }
+            assertFailsWith<NoHomeNetworkException> { factory.createSocket(ipv4, server.localPort) }
+            assertFailsWith<NoHomeNetworkException> { factory.createSocket() }
+            // Nothing reached the listening port.
+            assertFailsWith<SocketTimeoutException> { server.accept() }
+            assertTrue(IOException("Source error", error).homeNetworkMissing())
+            assertFalse(IOException("Source error", error).cameraUnreachable())
+        }
+    }
+
+    @Test
+    fun `every socket is bound to the home network before it connects, and names are looked up there`() {
+        val events = mutableListOf<String>()
+        val camera = InetAddress.getByName("192.0.2.10")
+        val network = object : CameraNetwork {
+            override fun resolve(host: String): List<InetAddress> = listOf(camera).also { events += "resolve $host" }
+            override fun bind(socket: Socket) {
+                events += "bind"
+            }
+        }
+        val factory = TimedSocketFactory(
+            LIMIT_MS,
+            newSocket = {
+                object : Socket() {
+                    override fun connect(endpoint: SocketAddress?, timeout: Int) {
+                        events += "connect $endpoint"
+                    }
+                }
+            },
+            network = { network },
+        )
+        factory.createSocket("camera.example", 554)
+        assertEquals(listOf("resolve camera.example", "bind", "connect /192.0.2.10:554"), events)
+        events.clear()
+        factory.createSocket()
+        assertEquals(listOf("bind"), events)
+    }
+
+    @Test
+    fun `an address of the phone itself is not bound, it never leaves the phone`() {
+        ServerSocket(0, 1, ipv4).use { server ->
+            val bound = AtomicInteger()
+            val network = object : CameraNetwork {
+                override fun resolve(host: String): List<InetAddress> = listOf(ipv4)
+                override fun bind(socket: Socket) {
+                    bound.incrementAndGet()
+                }
+            }
+            TimedSocketFactory(LIMIT_MS) { network }.createSocket(ipv4.hostAddress, server.localPort).use { socket ->
+                assertTrue(socket.isConnected)
+            }
+            assertEquals(0, bound.get())
+        }
+    }
+
+    @Test
+    fun `a socket the home network does not take is closed and the attempt fails`() {
+        val sockets = mutableListOf<Socket>()
+        val network = object : CameraNetwork {
+            override fun resolve(host: String): List<InetAddress> = listOf(InetAddress.getByName("192.0.2.10"))
+            override fun bind(socket: Socket) = throw SocketException("Binding socket to network failed: EPERM")
+        }
+        val factory = TimedSocketFactory(LIMIT_MS, newSocket = { Socket().also { sockets += it } }, network = { network })
+        assertFailsWith<SocketException> { factory.createSocket("camera.example", 554) }
+        assertFailsWith<SocketException> { factory.createSocket() }
+        assertEquals(2, sockets.size)
+        assertTrue(sockets.all { it.isClosed })
+    }
+
+    @Test
+    fun `a camera that refuses or has no route is unreachable, as one that does not answer`() {
+        assertTrue(IOException("Source error", ConnectException("ECONNREFUSED (Connection refused)")).cameraUnreachable())
+        assertTrue(IOException("Source error", NoRouteToHostException("EHOSTUNREACH (No route to host)")).cameraUnreachable())
+        assertTrue(ConnectException("EHOSTUNREACH (No route to host)").cameraUnreachable())
+        assertTrue(ConnectTimeoutException("no answer", SocketTimeoutException()).cameraUnreachable())
+        // A name with two addresses: the first had no route, the last swallowed the connect.
+        val timedOut = ConnectTimeoutException("no answer", SocketTimeoutException()).apply {
+            addSuppressed(NoRouteToHostException("no route"))
+        }
+        assertTrue(timedOut.cameraUnreachable())
+        assertFalse(UnknownHostException("camera.example").cameraUnreachable())
+        assertFalse(IOException("Source error", SocketException("Connection reset")).cameraUnreachable())
+        assertFalse(SocketTimeoutException("a read, not the connect").cameraUnreachable())
+    }
+
+    @Test
+    fun `only Wi-Fi or a network cable without a VPN reaches the camera`() {
+        assertTrue(HomeNetworkRule.reachesCamera(setOf(Transport.WIFI)))
+        assertTrue(HomeNetworkRule.reachesCamera(setOf(Transport.ETHERNET)))
+        assertFalse(HomeNetworkRule.reachesCamera(setOf(Transport.CELLULAR)))
+        assertFalse(HomeNetworkRule.reachesCamera(setOf(Transport.VPN)))
+        // A VPN names the networks it runs over among its own transports.
+        assertFalse(HomeNetworkRule.reachesCamera(setOf(Transport.VPN, Transport.WIFI)))
+        assertFalse(HomeNetworkRule.reachesCamera(setOf(Transport.WIFI, Transport.CELLULAR)))
+        assertFalse(HomeNetworkRule.reachesCamera(setOf(Transport.OTHER)))
+        assertFalse(HomeNetworkRule.reachesCamera(emptySet()))
+    }
+    @Test
     fun `what the camera sends counts for the session the socket was opened in`() {
         ServerSocket(0, 1, ipv4).use { server ->
-            val factory = TimedSocketFactory(LIMIT_MS)
+            val factory = TimedSocketFactory(LIMIT_MS) { plain }
             val first = SessionTraffic()
             factory.traffic = first
             factory.createSocket(ipv4.hostAddress, server.localPort).use { socket ->
@@ -156,7 +270,7 @@ class TimedSocketFactoryTest {
     @Test
     fun `skipped bytes count as received`() {
         ServerSocket(0, 1, ipv4).use { server ->
-            val factory = TimedSocketFactory(LIMIT_MS)
+            val factory = TimedSocketFactory(LIMIT_MS) { plain }
             val traffic = SessionTraffic()
             factory.traffic = traffic
             factory.createSocket(ipv4.hostAddress, server.localPort).use { socket ->
@@ -175,7 +289,7 @@ class TimedSocketFactoryTest {
     @Test
     fun `the camera ending the connection is told once, the app closing it is not`() {
         ServerSocket(0, 2, ipv4).use { server ->
-            val factory = TimedSocketFactory(LIMIT_MS)
+            val factory = TimedSocketFactory(LIMIT_MS) { plain }
             val ended = AtomicInteger()
             val traffic = SessionTraffic { ended.incrementAndGet() }
             factory.traffic = traffic
@@ -205,7 +319,7 @@ class TimedSocketFactoryTest {
     @Test
     fun `a connection the camera resets is told as ended`() {
         ServerSocket(0, 1, ipv4).use { server ->
-            val factory = TimedSocketFactory(LIMIT_MS)
+            val factory = TimedSocketFactory(LIMIT_MS) { plain }
             val traffic = SessionTraffic()
             factory.traffic = traffic
             factory.createSocket(ipv4.hostAddress, server.localPort).use { socket ->
@@ -222,7 +336,7 @@ class TimedSocketFactoryTest {
     @Test
     fun `without a session the sockets count nothing and work as plain ones`() {
         ServerSocket(0, 1, ipv4).use { server ->
-            TimedSocketFactory(LIMIT_MS).createSocket(ipv4.hostAddress, server.localPort).use { socket ->
+            TimedSocketFactory(LIMIT_MS) { plain }.createSocket(ipv4.hostAddress, server.localPort).use { socket ->
                 server.accept().use { camera ->
                     camera.getOutputStream().apply { write(42); flush() }
                     assertEquals(42, socket.getInputStream().read())
