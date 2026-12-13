@@ -114,12 +114,17 @@ class AlarmLeavesScreensTest {
         assertTrue(SettingsStore(context).load().startAfterBoot)
     }
 
-    /** The debug screen gives way to the alarm like the settings do. */
+    /**
+     * The debug screen gives way to the alarm like the settings do. Issue #114: it opens from the
+     * settings, under "Diagnostics".
+     */
     @Test
     fun anAlarmLeavesTheDebugScreen() {
         open()
-        waitForTag("home_debug")
-        compose.onNodeWithTag("home_debug").performClick()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_debug")
+        compose.onNodeWithTag("settings_debug").performScrollTo().performClick()
         waitForTag("debug_screen")
 
         alarm(true)
@@ -241,8 +246,8 @@ class AlarmLeavesScreensTest {
     }
 
     /**
-     * While an alarm sounds the settings and the debug screen cannot be opened, and the way back from
-     * the camera screen into the setup ends on the home screen: the setup has no button to
+     * While an alarm sounds the settings, and with them the debug screen, cannot be opened, and the
+     * way back from the camera screen into the setup ends on the home screen: the setup has no button to
      * acknowledge. Afterwards nothing leads back by itself.
      */
     @Test
@@ -270,7 +275,6 @@ class AlarmLeavesScreensTest {
         assertGone("setup")
         assertGone("setup_open_camera")
         compose.onNodeWithTag("home_settings").assertIsNotEnabled()
-        compose.onNodeWithTag("home_debug").assertIsNotEnabled()
         compose.onNodeWithTag("home_camera").assertIsEnabled()
 
         alarm(false)

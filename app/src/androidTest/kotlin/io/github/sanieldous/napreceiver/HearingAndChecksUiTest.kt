@@ -80,7 +80,6 @@ class HearingAndChecksUiTest {
                 onDismissEnded = { },
                 onOpenCamera = { },
                 onOpenSettings = { },
-                onOpenDebug = { },
                 onRaiseVolume = { raised++ },
             )
         }
@@ -199,7 +198,6 @@ class HearingAndChecksUiTest {
             onDismissEnded = { },
             onOpenCamera = { },
             onOpenSettings = { },
-            onOpenDebug = { },
         )
     }
 
@@ -231,7 +229,6 @@ class HearingAndChecksUiTest {
                 onDismissEnded = { },
                 onOpenCamera = { },
                 onOpenSettings = { },
-                onOpenDebug = { },
             )
         }
         compose.onNodeWithTag("home_notice").performScrollTo().assertTextEquals(notice)

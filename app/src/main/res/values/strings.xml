@@ -70,6 +70,9 @@
     <string name="default_camera_name">Camera</string>
     <string name="action_camera">Camera</string>
     <string name="action_debug">Debug</string>
+    <string name="home_settings_locked">Opens once the alarm is acknowledged</string>
+    <string name="settings_debug_text">State of the player, data rate and sound level in dBFS, for tests of the connection.</string>
+    <string name="action_open_debug">Open debug screen</string>
     <string name="action_setup_camera">Set up camera</string>
     <string name="action_mute">Mute</string>
     <string name="action_unmute">Unmute</string>

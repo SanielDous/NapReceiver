@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,11 +20,11 @@ import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.gate.AlwaysAllowedGate
 import io.github.sanieldous.napreceiver.core.gate.GateDecision
 import io.github.sanieldous.napreceiver.core.gate.MonitoringGate
-import io.github.sanieldous.napreceiver.core.camera.Camera
-import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.start.StartProblem
@@ -77,6 +78,10 @@ class MainActivity : ComponentActivity() {
     private var startRequested by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Issue #114, edge to edge: every screen is drawn behind the system bars and keeps clear of
+        // them, of a cutout and of the keyboard itself (window insets). The symbols of the bars
+        // follow the theme of the app (NapTheme).
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // F43: a crash leaves one line behind, also one of the screens while monitoring runs.
         CrashNote.install(this)

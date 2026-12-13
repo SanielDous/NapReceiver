@@ -2,10 +2,13 @@ package io.github.sanieldous.napreceiver
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -70,6 +75,12 @@ class AlarmActivity : ComponentActivity() {
     private var ended by mutableStateOf<Pair<String, String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Edge to edge (issue #114): the screen is drawn behind the system bars, which keep light
+        // symbols on its dark colour; the content keeps clear of them (safeDrawingPadding).
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
@@ -187,6 +198,8 @@ internal fun AlarmScreen(
     interruption: Boolean = false,
 ) {
     MaterialTheme(colorScheme = darkColorScheme()) {
+        // Issue #114: acknowledging is felt, unless touch feedback is off on the phone.
+        val haptics = LocalHapticFeedback.current
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.errorContainer) {
             Column(
                 modifier = Modifier
@@ -252,7 +265,10 @@ internal fun AlarmScreen(
                     }
                 }
                 Button(
-                    onClick = onAcknowledge,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onAcknowledge()
+                    },
                     modifier = Modifier
                         .padding(horizontal = 32.dp, vertical = 16.dp)
                         .fillMaxWidth()

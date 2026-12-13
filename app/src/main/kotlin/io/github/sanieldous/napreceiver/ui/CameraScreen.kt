@@ -4,10 +4,15 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,10 +41,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -290,6 +297,7 @@ fun CameraScreen(
         }
     }
 
+    val haptics = LocalHapticFeedback.current
     val canSearch = !monitoring && !testing && !audioOnlyTesting && !busy
     // F37 needs the address of the camera: the search fills it in, or it is typed by hand below.
     val knownHost = PickedAddress.hostOf(mainUrl) != null
@@ -297,7 +305,8 @@ fun CameraScreen(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
-            Column {
+            // Edge to edge: in landscape the button to acknowledge keeps clear of a cutout as well.
+            Column(modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
                 ScreenTopBar(
                     title = stringResource(if (camera == null) R.string.camera_title_new else R.string.camera_title_edit),
                     onBack = ::leave,
@@ -307,7 +316,11 @@ fun CameraScreen(
                 // view, so that no edit has to be left behind for it. The button of the home screen.
                 if (alarmSounding) {
                     Button(
-                        onClick = onAcknowledge,
+                        onClick = {
+                            // Issue #114: felt in the dark, unless touch feedback is off on the phone.
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onAcknowledge()
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -321,6 +334,9 @@ fun CameraScreen(
                 }
             }
         },
+        // Edge to edge: clear of the system bars and a cutout, and of the keyboard, so that the
+        // field with the focus can be scrolled into view above it.
+        contentWindowInsets = WindowInsets.safeDrawing,
     ) { padding ->
         Column(
             modifier = Modifier

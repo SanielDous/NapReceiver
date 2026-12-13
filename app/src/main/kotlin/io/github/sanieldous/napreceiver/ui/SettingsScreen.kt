@@ -10,10 +10,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -86,6 +88,8 @@ fun SettingsScreen(
     onImport: (Uri) -> Unit,
     onShowSetup: () -> Unit,
     onBack: () -> Unit,
+    // Issue #114: the debug screen of the prototype opens from here, under "Diagnostics".
+    onOpenDebug: () -> Unit = {},
     testAlarmSounding: Boolean = false,
     testAlarmEnded: MonitorMode.TestAlarmEnded? = null,
     onTestAlarm: () -> Unit = {},
@@ -105,6 +109,8 @@ fun SettingsScreen(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = { ScreenTopBar(title = stringResource(R.string.settings_title), onBack = onBack, backTag = "settings_back") },
+        // Edge to edge: clear of the system bars, a cutout and the keyboard.
+        contentWindowInsets = WindowInsets.safeDrawing,
     ) { padding ->
         Column(
             modifier = Modifier
@@ -433,13 +439,19 @@ fun SettingsScreen(
                 )
             }
 
+            // Issue #114: the group is always there, because the debug screen moved into it from
+            // the home screen; the detailed log stays an advanced setting.
+            GroupHeading(R.string.settings_group_diagnostics, "settings_group_diagnostics")
             if (advanced) {
-                GroupHeading(R.string.settings_group_diagnostics, "settings_group_diagnostics")
                 DiagnosticLogSetting(
                     detailed = settings.diagnosticLog,
                     default = default.diagnosticLog,
                     onChange = { onChange { current -> current.copy(diagnosticLog = it) } },
                 )
+            }
+            Text(stringResource(R.string.settings_debug_text), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = onOpenDebug, modifier = Modifier.testTag("settings_debug")) {
+                Text(stringResource(R.string.action_open_debug))
             }
 
             HorizontalDivider()

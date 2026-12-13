@@ -12,6 +12,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -43,6 +45,7 @@ internal fun TestAlarmControls(
 ) {
     // Only an end after this screen opened is said here; an old one belongs to another visit.
     val endsBefore = remember { ended?.number ?: 0 }
+    val haptics = LocalHapticFeedback.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (sounding) {
             Text(
@@ -52,9 +55,13 @@ internal fun TestAlarmControls(
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .testTag("${tag}_sounding"),
             )
-            // The button of the home screen during a real alarm, with the same words.
+            // The button of the home screen during a real alarm, with the same words, and felt the
+            // same way (issue #114).
             Button(
-                onClick = onAcknowledge,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onAcknowledge()
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier
                     .fillMaxWidth()

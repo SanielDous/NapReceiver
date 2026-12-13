@@ -104,11 +104,11 @@ class HomeScreenUiTest {
         compose.onNodeWithTag("home_title").assertTextEquals(CAMERA_NAME)
 
         // The order TalkBack goes: by traversal index within each group, then from top to bottom.
-        // The state comes first, before the name above it and before the buttons at the top.
+        // The state comes first, before the name above it and before the top bar (issue #114).
         val order = readingOrder(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode())
         val state = order.indexOf("home_state")
         assertTrue(order.toString(), state >= 0)
-        for (later in listOf("home_title", "home_camera", "home_settings", "home_debug", "home_level_label")) {
+        for (later in listOf("home_title", "home_bar_title", "home_camera", "home_settings", "home_level_label")) {
             assertTrue("$later after the state in $order", order.indexOf(later) > state)
         }
         val nameBounds = compose.onNodeWithTag("home_title").fetchSemanticsNode().boundsInRoot
@@ -253,7 +253,11 @@ class HomeScreenUiTest {
         compose.onNodeWithTag("home_start").assertIsEnabled()
     }
 
-    /** O11: with twice the font size on a phone 320 dp wide the ways to the other screens wrap. */
+    /**
+     * O11, issue #114: with twice the font size on a phone 320 dp wide the name in the top bar
+     * stays whole on one line and the symbols for the camera and the settings stay on the phone,
+     * each 48 dp to tap.
+     */
     @Test
     fun aLargeFontOnANarrowPhoneKeepsEveryLineWhole() {
         compose.setContent {
@@ -264,17 +268,7 @@ class HomeScreenUiTest {
         }
         compose.onNodeWithTag("home_state").assertIsDisplayed()
         compose.onNodeWithTag("home_start").assertIsDisplayed()
-        // Each button keeps its word on one line instead of being squeezed beside the others, and
-        // the word fits into its width and the button into the phone.
-        val phoneWidth = 320 * context.resources.displayMetrics.density
-        for (label in listOf(R.string.action_camera, R.string.action_settings, R.string.action_debug)) {
-            val word = context.getString(label)
-            val node = compose.onNode(hasText(word), useUnmergedTree = true).fetchSemanticsNode()
-            val layout = layout(node)
-            assertEquals("$word on one line", 1, layout.lineCount)
-            assertTrue("$word fits its width", layout.getLineRight(0) <= layout.size.width + 1f)
-            assertTrue("$word stays on the phone", node.boundsInRoot.right <= phoneWidth + 1f)
-        }
+        assertTopBarFits(320 * context.resources.displayMetrics.density)
     }
 
     /**
@@ -307,14 +301,11 @@ class HomeScreenUiTest {
         val pixels = context.resources.displayMetrics.density
         val phoneWidth = SMALL_WIDTH_DP * pixels
         val phoneHeight = SMALL_HEIGHT_DP * pixels
-        for (label in listOf(R.string.action_camera, R.string.action_settings, R.string.action_debug)) {
-            val word = germanResources.getString(label)
-            val node = compose.onNode(hasText(word), useUnmergedTree = true).fetchSemanticsNode()
-            val layout = layout(node)
-            assertEquals("$word on one line", 1, layout.lineCount)
-            assertTrue("$word fits its width", layout.getLineRight(0) <= layout.size.width + 1f)
-            assertTrue("$word stays on the phone", node.boundsInRoot.right <= phoneWidth + 1f)
-        }
+        assertTopBarFits(phoneWidth)
+        // The symbols carry the German names for TalkBack.
+        compose.onNodeWithTag("home_settings").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(germanResources.getString(R.string.action_settings))),
+        )
         val stateNode = compose.onNodeWithTag("home_state").fetchSemanticsNode()
         val stateLayout = layout(stateNode)
         for (line in 0 until stateLayout.lineCount) {
@@ -463,6 +454,25 @@ class HomeScreenUiTest {
         assertTrue(compose.onAllNodesWithTag("setup_alarm_volume_note").fetchSemanticsNodes().isEmpty())
     }
 
+    /**
+     * The name of the app in the top bar stands on one line, whole, and the two symbols stand
+     * beside it on the phone, each at least 48 dp to tap.
+     */
+    private fun assertTopBarFits(phoneWidth: Float) {
+        val title = compose.onNodeWithTag("home_bar_title").fetchSemanticsNode()
+        val titleLayout = layout(title)
+        assertEquals("the name on one line", 1, titleLayout.lineCount)
+        assertFalse("the name is not cut off", titleLayout.isLineEllipsized(0))
+        assertTrue("the name fits its width", titleLayout.getLineRight(0) <= titleLayout.size.width + 1f)
+        val target = 48 * context.resources.displayMetrics.density
+        for (tag in listOf("home_camera", "home_settings")) {
+            val bounds = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag stays on the phone: $bounds", bounds.left >= 0f && bounds.right <= phoneWidth + 1f)
+            assertTrue("$tag is 48 dp to tap: $bounds", bounds.width >= target - 1f && bounds.height >= target - 1f)
+            assertTrue("$tag stands beside the name", bounds.left >= title.boundsInRoot.right - 1f)
+        }
+    }
+
     private fun titleIs(text: Int): Boolean = runCatching {
         compose.onAllNodesWithTag("setup_alarm_volume_title").fetchSemanticsNodes().any { node ->
             node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") == context.getString(text)
@@ -521,7 +531,6 @@ class HomeScreenUiTest {
             onDismissEnded = { },
             onOpenCamera = { },
             onOpenSettings = { },
-            onOpenDebug = { },
         )
     }
 

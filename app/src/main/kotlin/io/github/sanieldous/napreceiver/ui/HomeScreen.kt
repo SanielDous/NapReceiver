@@ -4,23 +4,37 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,7 +43,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsPropertyKey
@@ -43,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.Camera
@@ -67,7 +85,6 @@ fun HomeScreen(
     onDismissEnded: () -> Unit,
     onOpenCamera: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenDebug: () -> Unit,
     // F42: the hint is on the screen; a notice that rings has done its job.
     onEndedHintShown: () -> Unit = {},
     onRaiseVolume: () -> Unit = {},
@@ -75,7 +92,15 @@ fun HomeScreen(
     // What the service says, not what the controller believes: a call has a word in it (F33).
     val muted = ui.silent
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .semantics { isTraversalGroup = true },
+        // Issue #114, navigation B: the home screen is the one main screen. The camera screen and the
+        // settings open above it from the top bar and lead back to it.
+        topBar = { HomeTopBar(alarmSounding = ui.alarmSounding, onOpenCamera = onOpenCamera, onOpenSettings = onOpenSettings) },
+        // Edge to edge: the bars keep clear of the system bars and of a cutout themselves, the
+        // content keeps clear of them through the padding of the scaffold.
+        contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             BottomActions(
                 controller = controller,
@@ -95,25 +120,14 @@ fun HomeScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState())
-                // O11: TalkBack reads the state first (below), wherever it stands on the screen.
-                .semantics { isTraversalGroup = true },
+                // O11: TalkBack reads the state first (below), wherever it stands on the screen; the
+                // content comes before the buttons at the bottom and the top bar (issue #114).
+                .semantics {
+                    isTraversalGroup = true
+                    traversalIndex = -1f
+                },
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // The ways to the other screens wrap with a large font on a narrow phone. While an alarm
-            // sounds, the settings and the debug screen cannot be opened: they have no button to
-            // acknowledge it (issue #93). The camera screen has one.
-            FlowRow {
-                TextButton(onClick = onOpenCamera, modifier = Modifier.testTag("home_camera")) {
-                    Text(stringResource(R.string.action_camera))
-                }
-                TextButton(onClick = onOpenSettings, enabled = !ui.alarmSounding, modifier = Modifier.testTag("home_settings")) {
-                    Text(stringResource(R.string.action_settings))
-                }
-                TextButton(onClick = onOpenDebug, enabled = !ui.alarmSounding, modifier = Modifier.testTag("home_debug")) {
-                    Text(stringResource(R.string.action_debug))
-                }
-            }
-
             // Issue #93, decision of 12.12.2026: the state is the one thing this screen is for. It is
             // the largest line, the name of the camera stands small above it, and the reasons for
             // not hearing the camera follow below. TalkBack reads the state first, then the name.
@@ -183,6 +197,84 @@ fun HomeScreen(
             }
 
             Text(stringResource(R.string.home_disclaimer), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/**
+ * Issue #114, navigation B: the name of the app, and the ways to the camera screen and the settings
+ * as symbols at the top right. While an alarm sounds the settings cannot be opened: they have no
+ * button to acknowledge it (issue #93). The camera screen has one and stays within reach. With a
+ * large font the name gets smaller instead of pushing the symbols off the screen.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeTopBar(alarmSounding: Boolean, onOpenCamera: () -> Unit, onOpenSettings: () -> Unit) {
+    val titleSize = MaterialTheme.typography.titleLarge.fontSize
+    TopAppBar(
+        title = {
+            Text(
+                text = stringResource(R.string.app_name),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = MIN_TITLE_SP.sp, maxFontSize = titleSize),
+                modifier = Modifier
+                    .semantics { heading() }
+                    .testTag("home_bar_title"),
+            )
+        },
+        actions = {
+            BarAction(
+                icon = R.drawable.ic_videocam,
+                label = stringResource(R.string.action_camera),
+                onClick = onOpenCamera,
+                tag = "home_camera",
+            )
+            BarAction(
+                icon = R.drawable.ic_settings,
+                label = stringResource(R.string.action_settings),
+                onClick = onOpenSettings,
+                tag = "home_settings",
+                enabled = !alarmSounding,
+                lockedReason = stringResource(R.string.home_settings_locked),
+            )
+        },
+        // The top of the screen and, in landscape, a cutout at the side.
+        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+        // O11: TalkBack reads the state and the rest of the screen first, the bar last.
+        modifier = Modifier
+            .semantics { traversalIndex = 1f }
+            .testTag("home_top_bar"),
+    )
+}
+
+/**
+ * A symbol in the top bar: 48 dp to tap, a name for TalkBack, and the name as a tooltip on a long
+ * press. A locked one says why, to TalkBack and in the tooltip.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BarAction(
+    icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    tag: String,
+    enabled: Boolean = true,
+    lockedReason: String? = null,
+) {
+    val why = lockedReason?.takeIf { !enabled }
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(if (why == null) label else "$label. $why") } },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier
+                .semantics { if (why != null) stateDescription = why }
+                .testTag(tag),
+        ) {
+            Icon(painterResource(icon), contentDescription = label)
         }
     }
 }
@@ -373,6 +465,9 @@ private fun BottomActions(
     onOpenCamera: () -> Unit,
 ) {
     val tall = Modifier.heightIn(min = 64.dp)
+    // Issue #114: mute, the confirmed stop and the acknowledge are felt in the dark. Android leaves
+    // it out while touch feedback is switched off on the phone.
+    val haptics = LocalHapticFeedback.current
     // F12, issue #93: "stop" asks first. A thumb that wanted "mute" must not end the night.
     var askStop by rememberSaveable { mutableStateOf(false) }
     // Nothing to ask once monitoring has ended some other way. And an alarm that begins while the
@@ -390,6 +485,7 @@ private fun BottomActions(
                 TextButton(
                     onClick = {
                         askStop = false
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         onStop()
                     },
                     modifier = Modifier.testTag("home_stop_confirm"),
@@ -408,14 +504,20 @@ private fun BottomActions(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(16.dp),
+            // Edge to edge: the buttons end above the gesture bar or the buttons of Android.
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(16.dp)
+            .testTag("home_bottom_actions"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // O12: the test alarm is acknowledged with the same button; it is no alarm, so nothing
         // else on this screen gives way to it.
         if (ui.alarmSounding || ui.testAlarmSounding) {
             Button(
-                onClick = onAcknowledge,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onAcknowledge()
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = tall
                     .fillMaxWidth()
@@ -432,7 +534,10 @@ private fun BottomActions(
                     // state as well.
                     val soundState = stringResource(if (muted) R.string.state_sound_off else R.string.state_sound_on)
                     OutlinedButton(
-                        onClick = { controller?.volume = if (muted) 1f else 0f },
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            controller?.volume = if (muted) 1f else 0f
+                        },
                         enabled = controller != null,
                         modifier = tall
                             .weight(1f)
@@ -479,6 +584,9 @@ private fun BottomActions(
         }
     }
 }
+
+/** The smallest size of the name in the top bar, with a large font on a narrow phone. */
+private const val MIN_TITLE_SP = 12
 
 /** Level at which the bar is empty. The resting level of a camera lies around -70 dBFS. */
 private const val QUIET_DBFS = -70

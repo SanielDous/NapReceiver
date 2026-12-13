@@ -393,10 +393,12 @@ class ScreensUiTest {
                 onBack = { left++ },
             )
         }
-        val basic = listOf("settings_group_alarm", "settings_group_warnings", "settings_group_display")
+        // Issue #114: "Diagnostics" holds the way to the debug screen, which is always there.
+        val basic = listOf("settings_group_alarm", "settings_group_warnings", "settings_group_display", "settings_group_diagnostics")
         for (tag in basic) compose.onNodeWithTag(tag).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        for (tag in listOf("settings_group_sound", "settings_group_diagnostics")) {
-            assertTrue("$tag holds only advanced settings", compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("settings_debug").assertExists()
+        for (tag in listOf("settings_group_sound", "settings_diagnostic_log")) {
+            assertTrue("$tag is advanced", compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty())
         }
         val back = compose.onNodeWithTag("settings_back")
         back.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.action_back))))
@@ -423,7 +425,7 @@ class ScreensUiTest {
                 "settings_level_in_notification",
                 "settings_start_after_restart",
             ),
-            "settings_group_diagnostics" to listOf("settings_diagnostic_log", "settings_share_log"),
+            "settings_group_diagnostics" to listOf("settings_diagnostic_log", "settings_share_log", "settings_debug"),
         )
         val names = listOf(
             R.string.settings_group_alarm,

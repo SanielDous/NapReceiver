@@ -1,19 +1,39 @@
 package io.github.sanieldous.napreceiver.ui
 
+import android.content.Context
 import android.os.Build
-import androidx.activity.compose.BackHandler
+import android.provider.Settings
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
@@ -47,6 +67,7 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -63,7 +84,10 @@ private data class StoredCamera(
 
 /**
  * The screens of the app and the way between them. A few screens need no navigation library.
- * The debug screen of the prototype stays reachable until the first public release.
+ * Issue #114, navigation B: the home screen is the one main screen; the camera screen and the
+ * settings open above it, the debug screen of the prototype above the settings, where it stays
+ * reachable until the first public release. Back leads one screen back, with the preview of
+ * Android's back gesture (predictive back) and a short transition.
  * O8: the guided first start opens by itself at the first start of a new install.
  */
 @Composable
@@ -321,19 +345,66 @@ fun AppScreen(
     // there Android's back leaves the app.
     val setupBack: (() -> Unit)? = FirstStart.previous(setupStep, setupSituation)?.let { previous -> { setupStepName = previous.name } }
         ?: if (setupFromSettings) ({ screen = Screen.SETTINGS }) else null
-    // The camera screen takes Android's back itself once it is shown, so that it can ask before
-    // edits are lost (issue #93); which of two handlers runs must not depend on their order.
-    val cameraShown = screen == Screen.CAMERA && stored.loaded
-    BackHandler(enabled = screen != Screen.HOME && !cameraShown && (screen != Screen.SETUP || setupBack != null)) {
+
+    fun goBack() {
         when (screen) {
             Screen.SETUP -> setupBack?.invoke()
             Screen.CAMERA -> screen = cameraReturn
+            Screen.DEBUG -> screen = Screen.SETTINGS
             else -> screen = Screen.HOME
+        }
+    }
+
+    // Issue #114, predictive back: while the back gesture is drawn, the screen it leaves shrinks a
+    // little toward the side it is drawn from; let go, it goes the way of the arrow at the top.
+    // The screen keeps that size while it leaves, and only then the next one stands alone.
+    // Without animations (Android's "remove animations") nothing moves.
+    var backFrom by remember { mutableStateOf<Screen?>(null) }
+    val backProgress = remember { mutableFloatStateOf(0f) }
+    var backFromLeft by remember { mutableStateOf(true) }
+    var backGesture by remember { mutableStateOf(false) }
+    // The camera screen takes Android's back itself once it is shown, so that it can ask before
+    // edits are lost (issue #93); which of two handlers runs must not depend on their order.
+    val cameraShown = screen == Screen.CAMERA && stored.loaded
+    PredictiveBackHandler(enabled = screen != Screen.HOME && !cameraShown && (screen != Screen.SETUP || setupBack != null)) { events ->
+        val from = screen
+        val moves = animationsOn(context)
+        backFrom = from
+        backGesture = true
+        try {
+            events.collect { event ->
+                if (moves) {
+                    backProgress.floatValue = event.progress
+                    backFromLeft = event.swipeEdge == BackEventCompat.EDGE_LEFT
+                }
+            }
+            backGesture = false
+            goBack()
+            // A step back within the setup stays on its screen: it is whole again at once.
+            if (screen == from) {
+                backFrom = null
+                backProgress.floatValue = 0f
+            }
+        } catch (cancelled: CancellationException) {
+            backGesture = false
+            backFrom = null
+            backProgress.floatValue = 0f
+            throw cancelled
         }
     }
 
     val followSystem = settings?.theme == Theme.FOLLOW_SYSTEM
     SideEffect { ThemeChoice.followSystem = followSystem }
+    val transition = updateTransition(shown, label = "screen")
+    // The screen that was left by the back gesture is whole again once the next one has come.
+    LaunchedEffect(transition.currentState, transition.targetState, backGesture) {
+        if (!backGesture && transition.currentState == transition.targetState) {
+            backFrom = null
+            backProgress.floatValue = 0f
+        }
+    }
+    val backShift = with(LocalDensity.current) { BACK_SHIFT_DP.dp.toPx() }
+
     NapTheme {
         pendingStart?.takeIf { !alarmSounding }?.let { camera ->
             var problems by remember { mutableStateOf(startProblems()) }
@@ -361,219 +432,255 @@ fun AppScreen(
                 alarmAlwaysMaximum = settings?.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
             )
         }
-        when (shown) {
-            // O8: not before it is known whether the setup opens instead, so that it does not flash past.
-            // At once where it cannot: the button to acknowledge an alarm must never wait.
-            Screen.HOME -> if (setupChecked || setupFinishedAtStart || ui.running) HomeScreen(
-                controller = controller,
-                camera = stored.camera,
-                cameraLoaded = stored.loaded,
-                credentialsLost = stored.credentialsLost,
-                ui = ui,
-                keepScreenOn = settings?.keepScreenOnWithVideo ?: true,
-                onStart = ::startChecked,
-                onStop = onStop,
-                // The home screen shows the same button for the test alarm (O12); a real alarm comes first.
-                onAcknowledge = { if (!ui.alarmSounding && ui.testAlarmSounding) acknowledgeTestAlarm() else acknowledge() },
-                onDismissNotice = { MonitorMode.notice = "" },
-                onDismissEnded = { Interruption.seen(context) },
-                onEndedHintShown = { Interruption.hintShown(context) },
-                onOpenCamera = {
-                    saveFailed = false
-                    cameraReturn = Screen.HOME
-                    screen = Screen.CAMERA
-                },
-                onOpenSettings = { screen = Screen.SETTINGS },
-                onOpenDebug = { screen = Screen.DEBUG },
-                onRaiseVolume = { onFixStartProblem(StartProblem.MEDIA_VOLUME_LOW) },
-            )
-
-            Screen.SETTINGS -> settings?.let { current ->
-                SettingsScreen(
-                    settings = current,
-                    monitoring = ui.running,
-                    onChange = ::change,
-                    fileNote = fileNote,
-                    fileNoteNames = fileNoteNames,
-                    onExport = { uri ->
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    val exported = transfer.export()
-                                    checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
-                                        it.write(exported.text.toByteArray(Charsets.UTF_8))
-                                    }
-                                    exported
-                                }.onFailure {
-                                    DiagnosticLog.add("Settings", "file not written: ${it.javaClass.simpleName}")
-                                }.getOrNull()
-                            }
-                            fileNoteNames = result?.leftOut.orEmpty().joinToString(", ")
-                            fileNote = when {
-                                result == null -> FileNote.NOT_SAVED
-                                result.leftOut.isEmpty() -> FileNote.SAVED
-                                else -> FileNote.SAVED_SOME_LEFT_OUT
-                            }
+        // Issue #114: a screen that opens above another slides in a little from the side, and back
+        // the other way. An alarm brings the home screen without any transition: nothing of the
+        // screen it leaves may stand in front of the button to acknowledge it, not even for a moment.
+        transition.AnimatedContent(
+            transitionSpec = {
+                val alarmNow = alarmSounding
+                when {
+                    alarmNow -> EnterTransition.None togetherWith ExitTransition.None
+                    (initialState to targetState) in OPENS_ABOVE -> (
+                        fadeIn(tween(SCREEN_MS)) + slideInHorizontally(tween(SCREEN_MS)) { it / SLIDE_PART }
+                        ) togetherWith fadeOut(tween(SCREEN_MS / 2))
+                    (targetState to initialState) in OPENS_ABOVE ->
+                        fadeIn(tween(SCREEN_MS)) togetherWith (
+                            fadeOut(tween(SCREEN_MS)) + slideOutHorizontally(tween(SCREEN_MS)) { it / SLIDE_PART }
+                            )
+                    else -> EnterTransition.None togetherWith ExitTransition.None
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) { target ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (backFrom == target) {
+                            val progress = backProgress.floatValue
+                            val scale = 1f - BACK_SCALE * progress
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = (if (backFromLeft) 1f else -1f) * backShift * progress
                         }
                     },
-                    onImport = { uri ->
-                        // In the scope of the app: leaving the screen must not cut the reading in two.
-                        scope.launch {
-                            // The service works with the stored camera while it runs; the file picker
-                            // may have been open for a long time.
-                            if (MonitorMode.state != WatchdogState.OFF) {
-                                fileNote = FileNote.NOT_WHILE_MONITORING
-                                return@launch
-                            }
-                            val result = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use {
-                                        it.readNBytes(SettingsFile.MAX_CHARS * 4 + 1)
-                                    }
-                                    transfer.import(String(bytes, Charsets.UTF_8))
-                                }.onFailure {
-                                    DiagnosticLog.add("Settings", "file not read: ${it.javaClass.simpleName}")
-                                }.getOrNull()
-                            }
-                            // Whatever happened, the screens show what is stored now.
-                            settings = withContext(Dispatchers.IO) { settingsStore.load() }
-                            MonitorMode.storedCameraVersion++
-                            fileNoteNames = result?.camera.orEmpty()
-                            fileNote = when {
-                                result == null -> FileNote.NOT_READ
-                                result.cameraFailed -> FileNote.CAMERA_FAILED
-                                result.camera == null -> FileNote.READ
-                                result.passwordMissing -> FileNote.READ_CAMERA_WITHOUT_PASSWORD
-                                else -> FileNote.READ_CAMERA
-                            }
-                        }
-                    },
-                    onShowSetup = ::openSetup,
-                    onBack = { screen = Screen.HOME },
-                    testAlarmSounding = ui.testAlarmSounding,
-                    testAlarmEnded = ui.testAlarmEnded,
-                    onTestAlarm = ::startTestAlarm,
-                    onAcknowledgeTestAlarm = ::acknowledgeTestAlarm,
-                )
-            }
-
-            Screen.SETUP -> settings?.let { current ->
-                if (stored.loaded) {
-                    SetupScreen(
-                        step = setupStep,
-                        situation = setupSituation,
+            ) {
+                when (target) {
+                    // O8: not before it is known whether the setup opens instead, so that it does not flash past.
+                    // At once where it cannot: the button to acknowledge an alarm must never wait.
+                    Screen.HOME -> if (setupChecked || setupFinishedAtStart || ui.running) HomeScreen(
+                        controller = controller,
                         camera = stored.camera,
-                        settings = current,
-                        monitoring = ui.running,
-                        deviceState = deviceState,
-                        onTest = tester::test,
-                        onFixStartProblem = onFixStartProblem,
+                        cameraLoaded = stored.loaded,
+                        credentialsLost = stored.credentialsLost,
+                        ui = ui,
+                        keepScreenOn = settings?.keepScreenOnWithVideo ?: true,
+                        onStart = ::startChecked,
+                        onStop = onStop,
+                        // The home screen shows the same button for the test alarm (O12); a real alarm comes first.
+                        onAcknowledge = { if (!ui.alarmSounding && ui.testAlarmSounding) acknowledgeTestAlarm() else acknowledge() },
+                        onDismissNotice = { MonitorMode.notice = "" },
+                        onDismissEnded = { Interruption.seen(context) },
+                        onEndedHintShown = { Interruption.hintShown(context) },
                         onOpenCamera = {
                             saveFailed = false
-                            cameraReturn = Screen.SETUP
+                            cameraReturn = Screen.HOME
                             screen = Screen.CAMERA
                         },
-                        onNext = {
-                            val next = FirstStart.next(setupStep, setupSituation)
-                            if (next != null) {
-                                setupStepName = next.name
-                            } else {
-                                setupMarker.finished = true
-                                screen = Screen.HOME
-                            }
-                        },
-                        onBack = setupBack,
-                        testAlarmSounding = ui.testAlarmSounding,
-                        testAlarmEnded = ui.testAlarmEnded,
-                        onTestAlarm = ::startTestAlarm,
-                        onAcknowledgeTestAlarm = ::acknowledgeTestAlarm,
+                        onOpenSettings = { screen = Screen.SETTINGS },
+                        onRaiseVolume = { onFixStartProblem(StartProblem.MEDIA_VOLUME_LOW) },
                     )
-                }
-            }
 
-            Screen.CAMERA -> if (stored.loaded) {
-                key(stored.camera?.id) {
-                    CameraScreen(
-                        camera = stored.camera,
-                        newId = cameras::newId,
-                        credentialsLost = stored.credentialsLost,
-                        monitoring = ui.running,
-                        busy = busy,
-                        saveFailed = saveFailed,
-                        onTest = tester::test,
-                        onTestAudioOnly = tester::testAudioOnly,
-                        onAllowLocalNetwork = { onFixStartProblem(StartProblem.LOCAL_NETWORK_DENIED) },
-                        onSearch = cameraSearch::search,
-                        onFindStreams = { host, port, announced, user, password ->
-                            DiagnosticLog.protect(user, password)
-                            // F37: ONVIF first; a camera without it is asked for the usual paths.
-                            val named = onvifClient.streams(host, announced, user, password)
-                            if (named == StreamsResult.NoAnswer) templateProbe.streams(host, port, user, password) else named
-                        },
-                        onSave = { camera ->
-                            save(camera) {
-                                // O8: on to the test of the camera just saved.
-                                if (cameraReturn == Screen.SETUP) setupStepName = SetupStep.CONNECTION_TEST.name
-                                screen = cameraReturn
-                            }
-                        },
-                        onDelete = { camera ->
-                            // The camera the reminder meant is gone: nothing starts after it. Only
-                            // once it is gone; a delete that failed leaves the start waiting.
-                            delete(camera) {
-                                if (startWaitsForCamera) {
-                                    startWaitsForCamera = false
-                                    onStartRequestTaken()
+                    Screen.SETTINGS -> settings?.let { current ->
+                        SettingsScreen(
+                            settings = current,
+                            monitoring = ui.running,
+                            onChange = ::change,
+                            fileNote = fileNote,
+                            fileNoteNames = fileNoteNames,
+                            onExport = { uri ->
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val exported = transfer.export()
+                                            checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
+                                                it.write(exported.text.toByteArray(Charsets.UTF_8))
+                                            }
+                                            exported
+                                        }.onFailure {
+                                            DiagnosticLog.add("Settings", "file not written: ${it.javaClass.simpleName}")
+                                        }.getOrNull()
+                                    }
+                                    fileNoteNames = result?.leftOut.orEmpty().joinToString(", ")
+                                    fileNote = when {
+                                        result == null -> FileNote.NOT_SAVED
+                                        result.leftOut.isEmpty() -> FileNote.SAVED
+                                        else -> FileNote.SAVED_SOME_LEFT_OUT
+                                    }
                                 }
-                            }
-                        },
-                        onBack = { screen = cameraReturn },
-                        alarmSounding = ui.alarmSounding,
-                        onAcknowledge = ::acknowledge,
-                        startWaiting = startWaitsForCamera,
-                    )
-                }
-            }
+                            },
+                            onImport = { uri ->
+                                // In the scope of the app: leaving the screen must not cut the reading in two.
+                                scope.launch {
+                                    // The service works with the stored camera while it runs; the file picker
+                                    // may have been open for a long time.
+                                    if (MonitorMode.state != WatchdogState.OFF) {
+                                        fileNote = FileNote.NOT_WHILE_MONITORING
+                                        return@launch
+                                    }
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use {
+                                                it.readNBytes(SettingsFile.MAX_CHARS * 4 + 1)
+                                            }
+                                            transfer.import(String(bytes, Charsets.UTF_8))
+                                        }.onFailure {
+                                            DiagnosticLog.add("Settings", "file not read: ${it.javaClass.simpleName}")
+                                        }.getOrNull()
+                                    }
+                                    // Whatever happened, the screens show what is stored now.
+                                    settings = withContext(Dispatchers.IO) { settingsStore.load() }
+                                    MonitorMode.storedCameraVersion++
+                                    fileNoteNames = result?.camera.orEmpty()
+                                    fileNote = when {
+                                        result == null -> FileNote.NOT_READ
+                                        result.cameraFailed -> FileNote.CAMERA_FAILED
+                                        result.camera == null -> FileNote.READ
+                                        result.passwordMissing -> FileNote.READ_CAMERA_WITHOUT_PASSWORD
+                                        else -> FileNote.READ_CAMERA
+                                    }
+                                }
+                            },
+                            onShowSetup = ::openSetup,
+                            onOpenDebug = { screen = Screen.DEBUG },
+                            onBack = { screen = Screen.HOME },
+                            testAlarmSounding = ui.testAlarmSounding,
+                            testAlarmEnded = ui.testAlarmEnded,
+                            onTestAlarm = ::startTestAlarm,
+                            onAcknowledgeTestAlarm = ::acknowledgeTestAlarm,
+                        )
+                    }
 
-            Screen.DEBUG -> if (stored.loaded) {
-                PrototypeScreen(
-                    controller = controller,
-                    initialUrl = stored.camera?.settings?.mainUrl.orEmpty(),
-                    initialBackgroundUrl = stored.camera?.settings?.backgroundUrl.orEmpty(),
-                    initialUser = stored.camera?.credentials?.user.orEmpty(),
-                    initialPassword = stored.camera?.credentials?.password.orEmpty(),
-                    onStart = { url, backgroundUrl, user, password ->
-                        // The debug screen starts without the checks before a start; the service still
-                        // refuses without access to the local network.
-                        // The debug screen edits the stored camera, like the camera screen does. F4: it
-                        // starts from the stored form, so that credentials typed into an address are
-                        // taken out of it, and an address that hides a password is not played as is.
-                        val previous = stored.camera
-                        val before = previous?.settings ?: CameraSettings(defaultName, url)
-                        val sameAddresses = previous != null &&
-                            before.mainUrl == url.trim() && before.backgroundUrl == backgroundUrl.trim()
-                        val camera = Camera(
-                            id = previous?.id ?: cameras.newId(),
-                            settings = before.copy(
-                                mainUrl = url.trim(),
-                                backgroundUrl = backgroundUrl.trim(),
-                                // F10b: the passed test belongs to the addresses it was made with.
-                                audioOnlyInBackground = sameAddresses && before.audioOnlyInBackground,
-                                // F38: the id belongs to the camera at the address it was read at.
-                                deviceId = before.deviceId
-                                    .takeIf { PickedAddress.hostOf(url) == PickedAddress.hostOf(before.mainUrl) },
-                            ),
-                            credentials = Credentials(user, password),
-                        ).normalized()
-                        // Start first: a failing keystore must not keep anyone from monitoring.
-                        onStart(camera)
-                        save(camera) { }
-                    },
-                    onStop = onStop,
-                    onVideoWanted = onVideoWanted,
-                    detailedLog = detailedLog ?: false,
-                    onDetailedLog = { on -> change { it.copy(diagnosticLog = on) } },
-                )
+                    Screen.SETUP -> settings?.let { current ->
+                        if (stored.loaded) {
+                            SetupScreen(
+                                step = setupStep,
+                                situation = setupSituation,
+                                camera = stored.camera,
+                                settings = current,
+                                monitoring = ui.running,
+                                deviceState = deviceState,
+                                onTest = tester::test,
+                                onFixStartProblem = onFixStartProblem,
+                                onOpenCamera = {
+                                    saveFailed = false
+                                    cameraReturn = Screen.SETUP
+                                    screen = Screen.CAMERA
+                                },
+                                onNext = {
+                                    val next = FirstStart.next(setupStep, setupSituation)
+                                    if (next != null) {
+                                        setupStepName = next.name
+                                    } else {
+                                        setupMarker.finished = true
+                                        screen = Screen.HOME
+                                    }
+                                },
+                                onBack = setupBack,
+                                testAlarmSounding = ui.testAlarmSounding,
+                                testAlarmEnded = ui.testAlarmEnded,
+                                onTestAlarm = ::startTestAlarm,
+                                onAcknowledgeTestAlarm = ::acknowledgeTestAlarm,
+                            )
+                        }
+                    }
+
+                    Screen.CAMERA -> if (stored.loaded) {
+                        key(stored.camera?.id) {
+                            CameraScreen(
+                                camera = stored.camera,
+                                newId = cameras::newId,
+                                credentialsLost = stored.credentialsLost,
+                                monitoring = ui.running,
+                                busy = busy,
+                                saveFailed = saveFailed,
+                                onTest = tester::test,
+                                onTestAudioOnly = tester::testAudioOnly,
+                                onAllowLocalNetwork = { onFixStartProblem(StartProblem.LOCAL_NETWORK_DENIED) },
+                                onSearch = cameraSearch::search,
+                                onFindStreams = { host, port, announced, user, password ->
+                                    DiagnosticLog.protect(user, password)
+                                    // F37: ONVIF first; a camera without it is asked for the usual paths.
+                                    val named = onvifClient.streams(host, announced, user, password)
+                                    if (named == StreamsResult.NoAnswer) templateProbe.streams(host, port, user, password) else named
+                                },
+                                onSave = { camera ->
+                                    save(camera) {
+                                        // O8: on to the test of the camera just saved.
+                                        if (cameraReturn == Screen.SETUP) setupStepName = SetupStep.CONNECTION_TEST.name
+                                        screen = cameraReturn
+                                    }
+                                },
+                                onDelete = { camera ->
+                                    // The camera the reminder meant is gone: nothing starts after it. Only
+                                    // once it is gone; a delete that failed leaves the start waiting.
+                                    delete(camera) {
+                                        if (startWaitsForCamera) {
+                                            startWaitsForCamera = false
+                                            onStartRequestTaken()
+                                        }
+                                    }
+                                },
+                                onBack = { screen = cameraReturn },
+                                alarmSounding = ui.alarmSounding,
+                                onAcknowledge = ::acknowledge,
+                                startWaiting = startWaitsForCamera,
+                            )
+                        }
+                    }
+
+                    Screen.DEBUG -> if (stored.loaded) {
+                        PrototypeScreen(
+                            controller = controller,
+                            initialUrl = stored.camera?.settings?.mainUrl.orEmpty(),
+                            initialBackgroundUrl = stored.camera?.settings?.backgroundUrl.orEmpty(),
+                            initialUser = stored.camera?.credentials?.user.orEmpty(),
+                            initialPassword = stored.camera?.credentials?.password.orEmpty(),
+                            onStart = { url, backgroundUrl, user, password ->
+                                // The debug screen starts without the checks before a start; the service still
+                                // refuses without access to the local network.
+                                // The debug screen edits the stored camera, like the camera screen does. F4: it
+                                // starts from the stored form, so that credentials typed into an address are
+                                // taken out of it, and an address that hides a password is not played as is.
+                                val previous = stored.camera
+                                val before = previous?.settings ?: CameraSettings(defaultName, url)
+                                val sameAddresses = previous != null &&
+                                    before.mainUrl == url.trim() && before.backgroundUrl == backgroundUrl.trim()
+                                val camera = Camera(
+                                    id = previous?.id ?: cameras.newId(),
+                                    settings = before.copy(
+                                        mainUrl = url.trim(),
+                                        backgroundUrl = backgroundUrl.trim(),
+                                        // F10b: the passed test belongs to the addresses it was made with.
+                                        audioOnlyInBackground = sameAddresses && before.audioOnlyInBackground,
+                                        // F38: the id belongs to the camera at the address it was read at.
+                                        deviceId = before.deviceId
+                                            .takeIf { PickedAddress.hostOf(url) == PickedAddress.hostOf(before.mainUrl) },
+                                    ),
+                                    credentials = Credentials(user, password),
+                                ).normalized()
+                                // Start first: a failing keystore must not keep anyone from monitoring.
+                                onStart(camera)
+                                save(camera) { }
+                            },
+                            onStop = onStop,
+                            onVideoWanted = onVideoWanted,
+                            detailedLog = detailedLog ?: false,
+                            onDetailedLog = { on -> change { it.copy(diagnosticLog = on) } },
+                            onBack = { screen = Screen.SETTINGS },
+                        )
+                    }
+                }
             }
         }
     }
@@ -583,4 +690,25 @@ private const val START_CHECK_REFRESH_MS = 500L
 
 /** The screens that give way to the home screen when an alarm sounds. */
 private val ALARM_LEAVES = setOf(Screen.SETUP, Screen.SETTINGS, Screen.DEBUG)
+
+/** Issue #114: the ways that open a screen above another; back goes them the other way. */
+private val OPENS_ABOVE = setOf(
+    Screen.HOME to Screen.CAMERA,
+    Screen.HOME to Screen.SETTINGS,
+    Screen.SETTINGS to Screen.DEBUG,
+    Screen.SETTINGS to Screen.SETUP,
+    Screen.SETUP to Screen.CAMERA,
+)
+
+/** Issue #114: how long a screen takes to come or go, and how far of its width it slides. */
+private const val SCREEN_MS = 300
+private const val SLIDE_PART = 8
+
+/** Issue #114: how much the screen shrinks and moves during the back gesture (Material's predictive back). */
+private const val BACK_SCALE = 0.1f
+private const val BACK_SHIFT_DP = 8
+
+/** False while Android's "remove animations" is on: then the back gesture moves nothing. */
+private fun animationsOn(context: Context): Boolean =
+    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
 private const val ANDROID_17 = 37

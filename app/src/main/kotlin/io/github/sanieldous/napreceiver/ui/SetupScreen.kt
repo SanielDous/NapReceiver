@@ -152,6 +152,9 @@ fun SetupScreen(
                 }
             }
         },
+        // Edge to edge: the bars keep clear of the system bars themselves, the content through
+        // the padding of the scaffold, also of a cutout at the side.
+        contentWindowInsets = WindowInsets.safeDrawing,
     ) { padding ->
         Column(
             modifier = Modifier
