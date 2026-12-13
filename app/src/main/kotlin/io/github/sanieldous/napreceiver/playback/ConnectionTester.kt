@@ -98,7 +98,7 @@ class ConnectionTester @VisibleForTesting constructor(
         // N4a: the test goes the way monitoring goes. Without one the camera is not asked at all:
         // the request carries its credentials.
         val kind = if (audioOnly) "audio only test" else "connection test"
-        val vpnAllowed = vpnAllowed()
+        val allowed = vpnAllowed()
         val blocked = try {
             val way = withContext(Dispatchers.IO) { wayTo(Uri.parse(url).host) }
             if (way == null) ConnectionFailure.NO_WIFI else null
@@ -113,7 +113,7 @@ class ConnectionTester @VisibleForTesting constructor(
         }
         if (blocked != null) {
             // With the setting the text names the VPN app as a way as well.
-            val told = VpnHint.failure(blocked, WayKind.NONE, vpnAllowed)
+            val told = VpnHint.failure(blocked, WayKind.NONE, allowed)
             DiagnosticLog.add(LOG_TAG, "$kind: $told, the camera was not asked")
             return ConnectionTestResult.Failed(told)
         }
@@ -177,7 +177,7 @@ class ConnectionTester @VisibleForTesting constructor(
             }
             // N4a: a camera that did not answer through a VPN app, or a connection through it that
             // went elsewhere and was closed: the text says so.
-            val told = if (result is ConnectionTestResult.Failed) result.copy(reason = VpnHint.failure(result.reason, wayOfTest, vpnAllowed)) else result
+            val told = if (result is ConnectionTestResult.Failed) result.copy(reason = VpnHint.failure(result.reason, wayOfTest, allowed)) else result
             DiagnosticLog.add(LOG_TAG, "$kind: ${describe(told)}")
             told
         } finally {
