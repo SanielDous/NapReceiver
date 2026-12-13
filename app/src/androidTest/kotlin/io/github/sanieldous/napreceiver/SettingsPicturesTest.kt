@@ -236,7 +236,9 @@ class SettingsPicturesTest {
         waitForTag("settings_test_alarm_bar")
         compose.onNodeWithTag("settings_test_alarm_bar_acknowledge").assertIsDisplayed()
         val bar = compose.onNodeWithTag("settings_test_alarm_bar").captureToImage().toPixelMap()
-        val pixel = bar[2, bar.height / 2]
+        // The tag stands inside the padding of the bar: halfway down at the left is the first
+        // letter of "Test alarm sounding", the top left corner is the bar itself.
+        val pixel = bar[1, 1]
         // The amber of the theme shown, chosen the way NapTheme chooses it.
         var nightMode = true
         checkNotNull(scenario).onActivity { nightMode = it.resources.configuration.isNightModeActive }
