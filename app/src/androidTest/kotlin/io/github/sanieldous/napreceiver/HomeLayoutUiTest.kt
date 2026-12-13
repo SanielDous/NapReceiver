@@ -50,6 +50,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -317,7 +318,7 @@ class HomeLayoutUiTest {
         }
         val shield = bounds("home_bottom_actions")
         // In the margin above mute and stop.
-        val target = Offset(bounds("home_notice_dismiss").center.x, shield.top + MARGIN_TAP_DP * density)
+        val target = Offset(unclipped("home_notice_dismiss").center.x, shield.top + MARGIN_TAP_DP * density)
         assertTrue("the margin is free of buttons", bounds("home_mute").top > target.y)
         scrollUntilBehind("home_notice_dismiss", target)
         compose.onRoot().performTouchInput { click(target) }
@@ -456,8 +457,8 @@ class HomeLayoutUiTest {
 
     /** Scrolls the content until the middle of [tag] stands at the height of [point]. */
     private fun scrollUntilBehind(tag: String, point: Offset) {
-        scrollBy(bounds(tag).center.y - point.y)
-        val now = bounds(tag)
+        scrollBy(unclipped(tag).center.y - point.y)
+        val now = unclipped(tag)
         assertTrue("$tag $now at $point", now.contains(point))
     }
 
@@ -465,6 +466,12 @@ class HomeLayoutUiTest {
     private fun assertNoScroll(what: String) {
         val range = compose.onNodeWithTag("home_content").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         assertEquals("$what: nothing to scroll", 0f, range.maxValue(), 0.5f)
+    }
+
+    /** Where [tag] is, also out of view, where its bounds in the root are empty. */
+    private fun unclipped(tag: String): Rect {
+        val node = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        return Rect(node.positionInRoot, node.size.toSize())
     }
 
     private fun bounds(tag: String, unmerged: Boolean = false): Rect =

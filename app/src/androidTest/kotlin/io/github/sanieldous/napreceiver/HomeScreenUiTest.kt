@@ -232,7 +232,9 @@ class HomeScreenUiTest {
         compose.runOnIdle { ui = MonitorUi(alarmSounding = true) }
         tone(StateTone.WARNING)
         assertEquals(colors.getValue("onWarning"), stateColor())
-        assertTrue("an alarm has the border of the error colour", near(colors.getValue("error"), edgePixel()))
+        // In the middle of the border, 3 dp wide, whatever the density of the emulator.
+        val border = with(compose.density) { (ALARM_BORDER_DP / 2).dp.roundToPx() }
+        assertTrue("an alarm has the border of the error colour", near(colors.getValue("error"), edgePixel(border)))
         compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
         // F41: it is acknowledged first; a start would end it unacknowledged.
         compose.onNodeWithTag("home_start").assertIsNotEnabled()
@@ -501,9 +503,9 @@ class HomeScreenUiTest {
     }
 
     /** A pixel at the right edge of the state card, halfway down: the colour of the card. */
-    private fun edgePixel(): Color {
+    private fun edgePixel(fromEdge: Int = EDGE_PX): Color {
         val image = compose.onNodeWithTag("home_state_tone").captureToImage().toPixelMap()
-        return image[image.width - 1 - EDGE_PX, image.height / 2]
+        return image[image.width - 1 - fromEdge, image.height / 2]
     }
 
     private fun near(expected: Color, actual: Color): Boolean =
@@ -587,6 +589,9 @@ class HomeScreenUiTest {
         const val SMALL_WIDTH_DP = 320
         const val SMALL_HEIGHT_DP = 640
         const val EDGE_PX = 3
+
+        /** The border of the card of an alarm, in dp. */
+        const val ALARM_BORDER_DP = 3f
         const val COLOR_TOLERANCE = 0.02f
 
         /** The setup reads the phone twice a second. */
