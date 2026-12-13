@@ -5,10 +5,14 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Pinned by the digest of the multi-platform image as well as the tag, so that the tag cannot
+# change under the tests. Dependabot does not see this script: update both by hand.
+image=bluenviron/mediamtx:1.9.3-ffmpeg@sha256:8c1b82e7d7e10d95d1bba1f2bb34ae83f34a0f8eb82a7243137aa65326947a85
+
 docker rm -f napreceiver-camera >/dev/null 2>&1 || true
 docker run -d --name napreceiver-camera --network host \
   -v "$PWD/mediamtx.yml:/mediamtx.yml:ro" \
-  bluenviron/mediamtx:1.9.3-ffmpeg
+  "$image"
 
 for _ in $(seq 1 30); do
   log="$(docker logs napreceiver-camera 2>&1 || true)"

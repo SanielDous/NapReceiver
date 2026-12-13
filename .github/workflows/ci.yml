@@ -71,11 +71,17 @@ jobs:
           name: lint-report
           path: app/build/reports/lint-results-*.html
 
-  e2e:
-    name: End-to-end tests
+  # Spec 13.4: the end-to-end tests run in three shards in parallel, each on its own runner with
+  # its own emulator and test camera. e2e/shard-args.sh says which classes each shard runs.
+  e2e-shard:
+    name: End-to-end tests, shard ${{ matrix.shard }} of 3
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -88,9 +94,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      # A change that does not compile fails here, before the emulator is started.
+      # A change that does not compile fails here, before the emulator is started. Each shard
+      # builds for itself: the shards run side by side, so this costs no waiting time.
       - name: Build the app and its tests
         run: ./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest --console=plain
+      - name: Pick the test classes of this shard
+        run: echo "SHARD_ARGS=$(bash e2e/shard-args.sh ${{ matrix.shard }})" >> "$GITHUB_ENV"
       - name: Start the test camera
         run: bash e2e/start-camera.sh
       # Decision in issue #7: pull requests run one Android version. T4a: the version stands here.
@@ -101,8 +110,12 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: ./gradlew :app:connectedFossDebugAndroidTest --console=plain
-      # T5: keep what is needed to understand a failure.
+          script: ./gradlew :app:connectedFossDebugAndroidTest --console=plain "$SHARD_ARGS"
+      # T5: keep what is needed to understand a failure, and name the failed tests in the log and
+      # in the summary of the run.
+      - name: List the failed tests
+        if: always()
+        run: python3 -I e2e/junit-summary.py "End-to-end tests, shard ${{ matrix.shard }} of 3" app/build/outputs/androidTest-results/
       - name: Save the camera log
         if: always()
         run: docker logs napreceiver-camera > camera.log 2>&1 || true
@@ -110,9 +123,25 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-results
+          name: e2e-results-${{ matrix.shard }}
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             camera.log
           if-no-files-found: warn
+
+  # The required check. It fails unless every shard succeeded; it also runs when a shard failed
+  # or was cancelled, because a skipped required check would count as passed.
+  e2e:
+    name: End-to-end tests
+    if: always() && github.event_name == 'pull_request'
+    needs: e2e-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that all shards passed
+        env:
+          SHARDS: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "Result of the shards: $SHARDS"
+          test "$SHARDS" = success
