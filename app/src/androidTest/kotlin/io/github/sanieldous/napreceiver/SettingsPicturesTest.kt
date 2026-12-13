@@ -235,12 +235,15 @@ class SettingsPicturesTest {
         compose.onNodeWithTag("settings_test_alarm_bar_acknowledge").assertIsDisplayed()
         val bar = compose.onNodeWithTag("settings_test_alarm_bar").captureToImage().toPixelMap()
         val pixel = bar[2, bar.height / 2]
-        val amber = Color(NapPalette.dark.warningContainer)
+        // Dark or light, as the theme of the phone left by a test before may have it.
+        val amber = listOf(NapPalette.dark.warningContainer, NapPalette.light.warningContainer).map(::Color)
         assertTrue(
             "the bar is the warning container, not $pixel",
-            abs(pixel.red - amber.red) < COLOR_TOLERANCE &&
-                abs(pixel.green - amber.green) < COLOR_TOLERANCE &&
-                abs(pixel.blue - amber.blue) < COLOR_TOLERANCE,
+            amber.any {
+                abs(pixel.red - it.red) < COLOR_TOLERANCE &&
+                    abs(pixel.green - it.green) < COLOR_TOLERANCE &&
+                    abs(pixel.blue - it.blue) < COLOR_TOLERANCE
+            },
         )
         save("settings-test-alarm-bar")
     }
