@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -423,8 +424,9 @@ class SetupUiTest {
     }
 
     /**
-     * Issue #114: away from the page "Alarm" the test alarm keeps a way to stop it: a bar at the top
-     * of the list, the search and the other pages, also when the settings are opened anew from home.
+     * Issue #114: wherever the user goes in the settings, the test alarm keeps a way to stop it in
+     * view: a bar at the top of the list, the search and every page, "Alarm" scrolled down to
+     * "Advanced" included, also when the settings are opened anew from home.
      */
     @Test
     fun theTestAlarmCanBeAcknowledgedFromEveryPageOfTheSettings() {
@@ -432,17 +434,19 @@ class SetupUiTest {
         open()
         compose.openSetting("settings_test_alarm_start").performClick()
         waitForTag("settings_test_alarm_sounding")
-        // On the page "Alarm" its own row has the control, once.
-        assertTrue(compose.onAllNodesWithTag("settings_test_alarm_bar").fetchSemanticsNodes().isEmpty())
+        barShown()
 
+        // Down on "Alarm", under "Advanced", where the row of the test alarm is scrolled away.
+        compose.openSetting("settings_reconnect_delay")
+        barShown()
         compose.onNodeWithTag("settings_page_back").performClick()
-        waitForTag("settings_test_alarm_bar_acknowledge")
+        barShown()
         compose.onNodeWithTag("settings_search").performClick()
         waitForTag("settings_search_field")
-        waitForTag("settings_test_alarm_bar_acknowledge")
+        barShown()
         compose.onNodeWithTag("settings_search_back").performClick()
         compose.openSetting("settings_theme_system")
-        waitForTag("settings_test_alarm_bar_acknowledge")
+        barShown()
 
         // Home, and the settings opened again while it sounds.
         compose.onNodeWithTag("settings_page_back").performClick()
@@ -450,11 +454,24 @@ class SetupUiTest {
         compose.onNodeWithTag("settings_back").performClick()
         waitForTag("home_settings")
         compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_test_alarm_bar_acknowledge")
-        assertTrue(MonitorMode.testAlarmSounding)
+        waitForTag("settings_back")
+        barShown()
         compose.onNodeWithTag("settings_test_alarm_bar_acknowledge").performClick()
         compose.waitUntil(10_000) { !MonitorMode.testAlarmSounding }
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("settings_test_alarm_bar").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /**
+     * The bar of the test alarm is in view. A slow emulator may outlast the minute of a test alarm
+     * (O12) over all the steps: then a new one is started, so that each step sees a sounding one.
+     */
+    private fun barShown() {
+        if (!MonitorMode.testAlarmSounding) {
+            context.startService(MonitorService.testAlarmIntent(context))
+            compose.waitUntil(10_000) { MonitorMode.testAlarmSounding }
+        }
+        waitForTag("settings_test_alarm_bar_acknowledge")
+        compose.onNodeWithTag("settings_test_alarm_bar_acknowledge").assertIsDisplayed()
     }
 
     /** With "always at full volume" the test raises the alarm volume and puts it back afterwards. */

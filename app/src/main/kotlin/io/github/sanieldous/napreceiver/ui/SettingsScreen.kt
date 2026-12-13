@@ -450,9 +450,10 @@ private fun CategoryPage(category: SettingsCategory, rows: Rows, nav: SettingsNa
         topBar = {
             Column {
                 SettingsTopBar(title = stringResource(category.title), onBack = onBack, backTag = "settings_page_back")
-                // The page "Alarm" has the control in its own row of the test alarm.
-                if (rows.testAlarmSounding && SettingsItem.TEST_ALARM !in SettingsItem.of(category)) {
-                    TestAlarmBar(rows.onAcknowledgeTestAlarm)
+                // Also on "Alarm": its row may be scrolled away, under "Advanced" or after a search
+                // result. The row says it there for TalkBack, so the bar does not say it again.
+                if (rows.testAlarmSounding) {
+                    TestAlarmBar(rows.onAcknowledgeTestAlarm, announce = SettingsItem.TEST_ALARM !in SettingsItem.of(category))
                 }
             }
         },
@@ -632,12 +633,12 @@ private fun NextStartNote() {
 
 /**
  * O12, issue #114: while the test alarm sounds, a bar under the top of the list, the search and
- * every page but "Alarm" (which has the control in its row) says so and acknowledges it, the way of
- * the button of a real alarm. Leaving the page "Alarm" never leaves a test alarm without a way to
- * stop it.
+ * every page says so and acknowledges it, the way of the button of a real alarm; wherever the user
+ * scrolls or goes in the settings, a way to stop it stays in view. [announce] is false on "Alarm",
+ * whose row of the test alarm already tells TalkBack.
  */
 @Composable
-private fun TestAlarmBar(onAcknowledge: () -> Unit) {
+private fun TestAlarmBar(onAcknowledge: () -> Unit, announce: Boolean = true) {
     val haptics = LocalHapticFeedback.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -655,7 +656,7 @@ private fun TestAlarmBar(onAcknowledge: () -> Unit) {
             modifier = Modifier
                 .weight(1f)
                 .padding(end = 8.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite },
+                .semantics { if (announce) liveRegion = LiveRegionMode.Polite },
         )
         Button(
             onClick = {
