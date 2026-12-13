@@ -1133,20 +1133,12 @@ private fun Acknowledge(ui: MonitorUi, compact: Boolean, onAcknowledge: () -> Un
     ) {
         // The larger words where their longest one fits beside the bell; else a step smaller, and
         // where even that does not fit (a tiny window, twice the font size, German) as small as it
-        // has to be, so that no word is divided and the button stays whole in the window.
+        // has to be, one line per word at most, so that no word is divided.
         val room = (constraints.maxWidth - with(density) { (ACKNOWLEDGE_ICON_DP + 8 + 2 * BUTTON_PADDING_DP).dp.roundToPx() })
             .coerceAtLeast(1)
         val word = remember(text, large, measurer) { longestWordWidth(measurer, text, large) }
         val mediumWord = remember(text, medium, measurer) { longestWordWidth(measurer, text, medium) }
-        val style = when {
-            word <= room -> large
-            mediumWord <= room -> medium
-            else -> {
-                // A little to spare: the width of a word does not shrink exactly with its size.
-                val share = room.toFloat() / mediumWord * FIT_SPARE
-                medium.copy(fontSize = medium.fontSize * share, lineHeight = medium.lineHeight * share)
-            }
-        }
+        val style = if (word <= room) large else medium
         Button(
             onClick = onAcknowledge,
             colors = ButtonDefaults.buttonColors(
@@ -1160,7 +1152,20 @@ private fun Acknowledge(ui: MonitorUi, compact: Boolean, onAcknowledge: () -> Un
                 .fillMaxWidth()
                 .testTag("home_acknowledge"),
         ) {
-            ButtonLabel(R.drawable.ic_alarm, text, style = style, iconSize = ACKNOWLEDGE_ICON_DP)
+            if (mediumWord <= room) {
+                ButtonLabel(R.drawable.ic_alarm, text, style = style, iconSize = ACKNOWLEDGE_ICON_DP)
+            } else {
+                // One line per word at most: a smaller size until no word has to be divided.
+                Icon(painterResource(R.drawable.ic_alarm), contentDescription = null, modifier = Modifier.size(ACKNOWLEDGE_ICON_DP.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text,
+                    textAlign = TextAlign.Center,
+                    style = medium,
+                    maxLines = text.split(' ').count { it.isNotEmpty() },
+                    autoSize = TextAutoSize.StepBased(minFontSize = MIN_ACKNOWLEDGE_SP.sp, maxFontSize = medium.fontSize),
+                )
+            }
         }
     }
 }
@@ -1371,8 +1376,8 @@ private const val PILL_RADIUS_DP = 32
 private const val BUTTON_ICON_DP = 20
 private const val ACKNOWLEDGE_ICON_DP = 28
 
-/** The share of the room a shrunk label of "acknowledge alarm" takes, to be sure it fits. */
-private const val FIT_SPARE = 0.92f
+/** The smallest size of the words of "acknowledge alarm", in a tiny window with a large font. */
+private const val MIN_ACKNOWLEDGE_SP = 8
 private const val BUTTON_PADDING_DP = 16
 private const val ACTIONS_PADDING_DP = 8
 private const val COMPACT_ACTIONS_PADDING_DP = 6

@@ -304,6 +304,9 @@ class HomeLayoutUiTest {
             compose.runOnIdle { words = resources(window.locale) }
             show(look(window))
             save("small-${window.name}")
+            // The words on the button wrap between words, never inside one, however small.
+            val label = words.getString(R.string.action_acknowledge)
+            assertBreaksBetweenWords(label, compose.onNode(hasText(label), useUnmergedTree = true).fetchSemanticsNode())
             assertAlarmInReach(stateWhole = window.state == StateRoom.WHOLE, stateStart = window.state == StateRoom.START, what = window.name)
         }
     }
@@ -321,7 +324,8 @@ class HomeLayoutUiTest {
         }
         val screen = bounds(SCREEN_TAG)
         val top = bounds("home_top_bar").bottom
-        val acknowledge = bounds("home_acknowledge")
+        // The surface of the buttons takes every touch: the flick starts above it.
+        val buttons = bounds("home_bottom_actions")
         val range = scrolled().second
         assertTrue("there is room to glide: $range", range > 0f)
         compose.mainClock.autoAdvance = false
@@ -329,7 +333,7 @@ class HomeLayoutUiTest {
             // A quick flick upwards on the content, between the top bar and the buttons.
             compose.onRoot().performTouchInput {
                 swipe(
-                    start = Offset(screen.center.x, acknowledge.top - 4f),
+                    start = Offset(screen.center.x, buttons.top - 4f),
                     end = Offset(screen.center.x, top + 4f),
                     durationMillis = FLICK_MS,
                 )
