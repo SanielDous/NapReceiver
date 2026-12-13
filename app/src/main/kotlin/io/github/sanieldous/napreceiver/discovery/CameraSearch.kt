@@ -1,7 +1,6 @@
 package io.github.sanieldous.napreceiver.discovery
 
 import android.content.Context
-import android.net.Network
 import android.net.wifi.WifiManager
 import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
 import io.github.sanieldous.napreceiver.core.discovery.FoundCameras
@@ -9,7 +8,6 @@ import io.github.sanieldous.napreceiver.core.discovery.OnvifDevice
 import io.github.sanieldous.napreceiver.core.discovery.PortProbe
 import io.github.sanieldous.napreceiver.core.discovery.WsDiscovery
 import java.net.DatagramPacket
-import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -61,7 +59,6 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
             send(SearchState(finished = true, problem = SearchProblem.NO_WIFI))
             return@channelFlow
         }
-        val network = home.network
         val own = home.address to home.prefixLength
         val found = FoundCameras()
         val lock = Mutex()
@@ -78,12 +75,12 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
         coroutineScope {
             val work = launch {
                 launch {
-                    askOnvif(network, own.first, sockets) { device ->
+                    askOnvif(home, sockets) { device ->
                         // Only devices of the home network; see WsDiscovery.parseAnswer.
                         if (PortProbe.inOwnNetwork(ownText, own.second, device.host)) report { add(device) }
                     }
                 }
-                launch { askPorts(network, own, sockets) { host, port -> report { addRtspPort(host, port) } } }
+                launch { askPorts(home, own, sockets) { host, port -> report { addRtspPort(host, port) } } }
             }
             // F39: after ten seconds it is over. Waiting calls only end when their socket closes,
             // also when the user closes the list before that.
@@ -125,8 +122,7 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
 
     /** F34: one question to all devices, sent twice because UDP may lose it; then listen. */
     private suspend fun askOnvif(
-        network: Network,
-        own: Inet4Address,
+        home: HomeNetwork.Found,
         sockets: OpenSockets,
         onFound: suspend (OnvifDevice) -> Unit,
     ) = coroutineScope {
@@ -136,9 +132,7 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
             ?.apply { setReferenceCounted(false) }
         runCatching { multicast?.acquire() }
         try {
-            sockets.track(DatagramSocket(null)).use { socket ->
-                socket.bind(InetSocketAddress(own, 0))
-                network.bindSocket(socket)
+            sockets.track(home.datagramSocket()).use { socket ->
                 socket.soTimeout = RECEIVE_SLICE_MS
                 val target = InetSocketAddress(InetAddress.getByName(WsDiscovery.MULTICAST_ADDRESS), WsDiscovery.PORT)
                 val probe = WsDiscovery.probe(UUID.randomUUID().toString()).toByteArray(Charsets.UTF_8)
@@ -170,7 +164,7 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
 
     /** F35: every address of the own network, a limited number at a time. */
     private suspend fun askPorts(
-        network: Network,
+        home: HomeNetwork.Found,
         own: Pair<Inet4Address, Int>,
         sockets: OpenSockets,
         onFound: suspend (String, Int) -> Unit,
@@ -180,18 +174,19 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
             for (port in PortProbe.PORTS) {
                 launch {
                     gate.withPermit {
-                        if (answersRtsp(network, host, port, sockets)) onFound(host, port)
+                        if (answersRtsp(home, host, port, sockets)) onFound(host, port)
                     }
                 }
             }
         }
     }
 
-    private fun answersRtsp(network: Network, host: String, port: Int, sockets: OpenSockets): Boolean = runCatching {
-        val socket = sockets.track(network.socketFactory.createSocket())
+    private fun answersRtsp(home: HomeNetwork.Found, host: String, port: Int, sockets: OpenSockets): Boolean = runCatching {
+        val socket = sockets.track(home.socket())
         try {
             val deadline = System.nanoTime() + (CONNECT_MS + ANSWER_MS) * 1_000_000L
             socket.connect(InetSocketAddress(InetAddress.getByName(host), port), CONNECT_MS)
+            home.check(socket)
             socket.soTimeout = ANSWER_MS
             socket.getOutputStream().apply {
                 write(PortProbe.optionsRequest(host, port).toByteArray(Charsets.US_ASCII))

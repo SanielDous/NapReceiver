@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Summarises the JUnit results of the end-to-end tests (spec 13.4, T5).
+
+Usage: junit-summary.py [--repeats] [--out FILE] <title> <results directory>
+
+Reads every TEST-*.xml below the directory and prints the counts, each skipped test by name and
+each failed test (class, method, first lines of the message) to the log and, in GitHub Actions, to the job summary, with
+an error annotation per failed test. The files are read as data only. Exits with 1 when no test
+ran at all, so that a shard that picked no class cannot pass unnoticed.
+
+With --repeats, the directory holds several runs of the same tests (the nightly run): each file
+belongs to the run named by the nearest directory rep-<k> above it, so the shards of one run may
+lie side by side (any/rep-1, other/rep-1). A test that failed in every run it ran in is listed as
+failed, one that failed in some runs only as flaky. Exits with 1 when a run has no results.
+--out appends the same text to FILE as well.
+"""
+
+import argparse
+import os
+import re
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+MESSAGE_LINES = 8
+RUN_DIRECTORY = re.compile(r"rep-(\d+)")
+
+
+def first_lines(text, count=MESSAGE_LINES):
+    lines = [line.rstrip() for line in (text or "").strip().splitlines()]
+    if len(lines) > count:
+        lines = lines[:count] + ["..."]
+    return lines
+
+
+def annotation(text):
+    # Escaping for workflow commands, so that the text cannot end the command or start another.
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def short_name(classname, method):
+    return f"{classname.rsplit('.', 1)[-1]}.{method}"
+
+
+def read_cases(files, unreadable):
+    """Yields (classname, method, outcome, message lines) per test case; outcome is one of
+    passed, failed, skipped."""
+    for path in files:
+        try:
+            root = ET.parse(path).getroot()
+        except ET.ParseError as error:
+            unreadable.append(f"{path.name}: {error}")
+            continue
+        for case in root.iter("testcase"):
+            classname, method = case.get("classname", "?"), case.get("name", "?")
+            problem = case.find("failure")
+            if problem is None:
+                problem = case.find("error")
+            if problem is not None:
+                # The text holds the stack trace with its line breaks; the attribute has none.
+                text = (problem.text or "").strip() or problem.get("message") or problem.tag
+                yield classname, method, "failed", first_lines(text)
+            elif case.find("skipped") is not None:
+                yield classname, method, "skipped", []
+            else:
+                yield classname, method, "passed", []
+
+
+def message_block(lines):
+    return ["```text"] + [line.replace("```", "'''") for line in lines] + ["```", ""]
+
+
+def single_report(title, directory):
+    files = sorted(directory.rglob("TEST-*.xml")) if directory.is_dir() else []
+    unreadable = []
+    cases = list(read_cases(files, unreadable))
+    failed = [(c, m, lines) for c, m, outcome, lines in cases if outcome == "failed"]
+    skipped = sum(1 for case in cases if case[2] == "skipped")
+    total = len(cases)
+
+    passed = total - skipped - len(failed)
+    counts = f"{total} tests: {passed} passed, {len(failed)} failed, {skipped} skipped"
+    report = [f"### {title}", "", counts if files else "No JUnit results found.", ""]
+    report += [f"- Unreadable result file: `{item}`" for item in unreadable]
+    # By name: a test that skips itself (an assumption that does not hold on this emulator) must
+    # not stop running unnoticed.
+    skipped_names = [short_name(c, m) for c, m, outcome, _ in cases if outcome == "skipped"]
+    report += [f"- Skipped: `{name}`" for name in skipped_names]
+    if skipped_names:
+        report.append("")
+    for classname, method, lines in failed:
+        report.append(f"#### Failed: `{short_name(classname, method)}`")
+        report.append("")
+        report += message_block(lines)
+    errors = [(short_name(c, m), lines) for c, m, lines in failed]
+    return report, errors, 1 if total == 0 else 0
+
+
+def run_of(path, root):
+    for part in reversed(path.relative_to(root).parts[:-1]):
+        match = RUN_DIRECTORY.fullmatch(part)
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def repeats_report(title, directory):
+    files = sorted(directory.rglob("TEST-*.xml")) if directory.is_dir() else []
+    unreadable = []
+    runs = {}  # run -> list of cases
+    outside = []
+    for path in files:
+        run = run_of(path, directory)
+        if run is None:
+            outside.append(path.name)
+            continue
+        runs.setdefault(run, []).extend(read_cases([path], unreadable))
+    # The runs found by their directories, also those without any result file in them: a shard
+    # whose run broke off leaves its directory empty while the other shards fill theirs.
+    empty = []
+    for path in sorted(directory.rglob("rep-*")) if directory.is_dir() else []:
+        match = RUN_DIRECTORY.fullmatch(path.name)
+        if path.is_dir() and match:
+            runs.setdefault(int(match.group(1)), [])
+            if not any(path.rglob("TEST-*.xml")):
+                empty.append(path.relative_to(directory).as_posix())
+
+    report = [f"### {title}", ""]
+    if not runs:
+        report += ["No JUnit results found.", ""]
+        return report, [], 1
+
+    # Per test: the runs it ran in, the runs it failed in and the message of its first failure.
+    tests = {}
+    for run in sorted(runs):
+        for classname, method, outcome, lines in runs[run]:
+            test = tests.setdefault((classname, method), {"ran": set(), "failed": [], "message": None, "skipped": []})
+            if outcome == "skipped":
+                test["skipped"].append(run)
+                continue
+            test["ran"].add(run)
+            if outcome == "failed":
+                test["failed"].append(run)
+                test["message"] = test["message"] or lines
+
+    report.append(f"{len(runs)} runs of the same tests.")
+    report.append("")
+    for run in sorted(runs):
+        cases = runs[run]
+        failed = sum(1 for case in cases if case[2] == "failed")
+        skipped = sum(1 for case in cases if case[2] == "skipped")
+        passed = len(cases) - failed - skipped
+        counts = f"{len(cases)} tests: {passed} passed, {failed} failed, {skipped} skipped"
+        report.append(f"- Run {run}: {counts if cases else 'no results'}")
+    report.append("")
+    report += [f"- Unreadable result file: `{item}`" for item in unreadable]
+    report += [f"- Result file outside a run directory, not counted: `{item}`" for item in outside]
+    report += [f"- No results in `{item}`: the run broke off before any test ended" for item in empty]
+    for (classname, method), test in sorted(tests.items()):
+        if test["skipped"]:
+            runs_text = ", ".join(str(run) for run in test["skipped"])
+            report.append(f"- Skipped: `{short_name(classname, method)}` (in run {runs_text})")
+    report.append("")
+
+    always = [(key, t) for key, t in sorted(tests.items()) if t["failed"] and len(t["failed"]) == len(t["ran"])]
+    flaky = [(key, t) for key, t in sorted(tests.items()) if t["failed"] and len(t["failed"]) < len(t["ran"])]
+    report.append(f"Failed in every run: {len(always)}. Flaky, failed in some runs only: {len(flaky)}.")
+    report.append("")
+    errors = []
+    for heading, group in (("Failed", always), ("Flaky", flaky)):
+        for (classname, method), test in group:
+            name = short_name(classname, method)
+            runs_text = ", ".join(str(run) for run in test["failed"])
+            report.append(f"#### {heading}: `{name}` (failed in run {runs_text} of {len(test['ran'])})")
+            report.append("")
+            report += message_block(test["message"])
+            errors.append((f"{heading}: {name}", test["message"]))
+    status = 1 if empty or any(not cases for cases in runs.values()) else 0
+    return report, errors, status
+
+
+def main(arguments=None):
+    parser = argparse.ArgumentParser(description="Summarises JUnit results of the end-to-end tests.")
+    parser.add_argument("--repeats", action="store_true", help="the directory holds several runs (rep-<k>)")
+    parser.add_argument("--out", help="also append the summary to this file")
+    parser.add_argument("title")
+    parser.add_argument("directory", type=Path)
+    args = parser.parse_args(arguments)
+
+    build = repeats_report if args.repeats else single_report
+    report, errors, status = build(args.title, args.directory)
+
+    text = "\n".join(report)
+    print(text)
+    targets = [os.environ.get("GITHUB_STEP_SUMMARY"), args.out]
+    for target in filter(None, targets):
+        with open(target, "a", encoding="utf-8") as out:
+            out.write(text + "\n")
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for name, lines in errors:
+            print(f"::error title={annotation(name).replace(',', '%2C').replace(':', '%3A')}::"
+                  f"{annotation(chr(10).join(lines))}")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

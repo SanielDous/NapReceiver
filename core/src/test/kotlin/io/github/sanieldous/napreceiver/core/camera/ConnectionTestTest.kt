@@ -88,18 +88,6 @@ class ConnectionTestTest {
     }
 
     @Test
-    fun `only no answer without Wi-Fi is named after the Wi-Fi`() {
-        val noAnswer = ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER, "detail")
-        assertEquals(ConnectionTestResult.Failed(ConnectionFailure.NO_WIFI, "detail"), noAnswer.seenWithoutWifi(noWifi = true))
-        assertEquals(noAnswer, noAnswer.seenWithoutWifi(noWifi = false))
-        // A camera that answers is reachable, whatever the check saw: a hotspot or a VPN.
-        val reachable = ConnectionTestResult.Reachable(listOf(StreamTrack(TrackKind.AUDIO, "audio/g711-alaw")))
-        assertEquals(reachable, reachable.seenWithoutWifi(noWifi = true))
-        val refused = ConnectionTestResult.Failed(ConnectionFailure.AUTHENTICATION_FAILED)
-        assertEquals(refused, refused.seenWithoutWifi(noWifi = true))
-    }
-
-    @Test
     fun `a stream is only fit for monitoring with an audio track`() {
         val video = StreamTrack(TrackKind.VIDEO, "video/avc")
         val audio = StreamTrack(TrackKind.AUDIO, "audio/g711-alaw", "8000 Hz")

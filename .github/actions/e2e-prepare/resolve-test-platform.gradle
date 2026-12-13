@@ -1,0 +1,31 @@
+// Init script for CI, used by the e2e-prepare action and by the main build that fills the Gradle
+// cache (ci.yml). It adds the task :app:resolveTestPlatform, which downloads what the Unified Test
+// Platform of the Android Gradle plugin needs to run the emulator tests: the configurations named
+// unified-test-platform-*. Gradle resolves them only when :app:connectedFossDebugAndroidTest
+// runs, so without this task they were fetched from Maven Central during the emulator step, by
+// every shard at once, and a "429 Too Many Requests" failed the job before any test ran. With
+// them resolved beforehand, the emulator step runs with --offline.
+
+gradle.projectsEvaluated { g ->
+    def app = g.rootProject.findProject(':app')
+    if (app == null) {
+        return
+    }
+    app.tasks.register('resolveTestPlatform') { task ->
+        task.description = 'Downloads the dependencies of the Unified Test Platform.'
+        task.doLast {
+            def configurations = app.configurations.findAll {
+                it.canBeResolved && it.name.contains('unified-test-platform')
+            }
+            // A renamed configuration in a new version of the plugin shows here, not as a failed
+            // offline run later.
+            if (configurations.isEmpty()) {
+                throw new GradleException('No unified-test-platform configuration found in :app.')
+            }
+            configurations.sort { it.name }.each { configuration ->
+                def files = configuration.incoming.files.files
+                println "Resolved ${configuration.name}: ${files.size()} files"
+            }
+        }
+    }
+}

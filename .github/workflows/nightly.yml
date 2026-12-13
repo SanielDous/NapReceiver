@@ -1,0 +1,134 @@
+name: Nightly
+
+# Spec 13.4, stage "Breit": once a night the whole end-to-end suite runs on main, on more than the
+# one Android version of the pull requests, and several times in a row, so that a flaky test shows
+# as flaky instead of as a red pull request now and then. The pull request checks (ci.yml) stay as
+# they are. A red night opens or updates one issue; the next green night closes it.
+on:
+  schedule:
+    # 02:37 UTC, off the full hour, when the scheduled runs of others crowd GitHub less.
+    - cron: '37 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # How often each job runs its tests in a row on one emulator.
+  RUNS: 3
+
+jobs:
+  tests:
+    name: API ${{ matrix.api }}${{ matrix.optional && ' (may fail)' || '' }}, shard ${{ matrix.shard }} of 3
+    # Only main, the default branch: a manual start on another branch does nothing. (The payload of
+    # a scheduled run names no repository, so the name stands here.) A pull request that changes
+    # this workflow may add a pull_request trigger for a trial run; the issue step then only
+    # says what it would do.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    continue-on-error: ${{ matrix.optional == true }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # T4a: the Android versions of the nightly. 36 is the one of the pull requests (ci.yml),
+        # 37.0 the targetSdk; the system image is called android-37.0, so the value is a string.
+        api: ['36', '37.0']
+        shard: [1, 2, 3]
+        include:
+          # On the API 37.0 image the emulator's H.264 decoder fails: SELinux keeps the codec
+          # service from the app's buffer queue (avc denied, mediacodec on an untrusted_app
+          # memfd), so every test with a picture ends in "The connection to the camera failed".
+          # Until a newer image fixes that, its failures are listed but do not turn the night red.
+          - api: '37.0'
+            optional: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pick the test classes of this shard
+        run: echo "SHARD_ARGS=$(bash e2e/shard-args.sh ${{ matrix.shard }})" >> "$GITHUB_ENV"
+      - name: Prepare the tests
+        uses: ./.github/actions/e2e-prepare
+      # --offline as in ci.yml: the preparation downloaded everything the test runs need.
+      - name: Run the tests in the emulator, ${{ env.RUNS }} times
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash e2e/repeat-tests.sh "$RUNS" nightly-results --offline "$SHARD_ARGS"
+      - name: List the failed and flaky tests
+        if: always()
+        run: python3 -I e2e/junit-summary.py --repeats "API ${{ matrix.api }}, shard ${{ matrix.shard }} of 3" nightly-results
+      - name: Save the camera log
+        if: always()
+        run: mkdir -p nightly-results && { docker logs napreceiver-camera > nightly-results/camera.log 2>&1 || true; }
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-results-${{ matrix.api }}-shard-${{ matrix.shard }}
+          path: nightly-results/
+          if-no-files-found: warn
+          retention-days: 14
+
+  report:
+    name: Report
+    needs: tests
+    if: always() && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the summary script
+        run: python3 -I e2e/test_junit_summary.py
+      - name: Download the results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: nightly-results-*
+          path: results
+      # One summary per Android version over all shards and runs: a test that failed in some runs
+      # only is flaky, one that failed in every run is failed.
+      - name: Summarise the night
+        env:
+          RESULT: ${{ needs.tests.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          echo "## Nightly end-to-end tests: $RESULT" > report.md
+          echo >> report.md
+          echo "$RUNS runs of the whole suite per Android version, in three shards. Results and logcats: artifacts \`nightly-results-<api>-shard-<n>\` of $RUN_URL." >> report.md
+          echo >> report.md
+          echo "API 37.0 may fail without turning the night red: the H.264 decoder of its emulator image fails (see nightly.yml). Its results are listed all the same." >> report.md
+          echo >> report.md
+          for api in 36 37.0; do
+            mkdir -p "by-api/$api"
+            mv results/nightly-results-"$api"-shard-* "by-api/$api/" 2>/dev/null || true
+            # Without the variables of Actions: the jobs above annotated the failures already.
+            env -u GITHUB_STEP_SUMMARY -u GITHUB_ACTIONS \
+              python3 -I e2e/junit-summary.py --repeats --out report.md "API $api" "by-api/$api" > /dev/null || true
+          done
+          cat report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Look for a newer test camera image
+        continue-on-error: true
+        run: |
+          echo >> "$GITHUB_STEP_SUMMARY"
+          python3 -I e2e/camera-image-check.py --out "$GITHUB_STEP_SUMMARY"
+      # A cancelled night says nothing about the tests and leaves the issue as it is.
+      - name: Open, update or close the issue about red nights
+        if: needs.tests.result == 'success' || needs.tests.result == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.tests.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # Runs that are not the real night only show what they would do.
+          DRY_RUN: ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
+        run: bash e2e/nightly-issue.sh "$RESULT" report.md "$RUN_URL" $DRY_RUN
