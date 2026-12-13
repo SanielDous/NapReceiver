@@ -50,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +63,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -738,15 +740,25 @@ private fun PageFrame(
         val side = beside && !folded
         val textWidth = if (side) width - besideWidth else width
         var above = 0.dp
+        var safetyTight = false
         val graphic = if (step == SetupStep.SAFETY_NOTE) {
             // O13: every statement in view, nothing scrolls. The picture gets what they leave, also
             // a small one on a small phone; what is left beyond it lies evenly above and below.
             // The line above the buttons and a pixel are kept free, so that the page does not
             // scroll by a hair and lay the fade over the last statement.
-            val textHeight = subcompose(FrameSlot.SAFETY_TEXT) {
-                Box(Modifier.clearAndSetSemantics { }) { text(null, 0.dp, null, Modifier) {} }
+            fun measured(slot: FrameSlot, tight: Boolean) = subcompose(slot) {
+                CompositionLocalProvider(LocalSafetyTight provides tight) {
+                    Box(Modifier.clearAndSetSemantics { }) { text(null, 0.dp, null, Modifier) {} }
+                }
             }.first().measure(Constraints(maxWidth = textWidth)).height
             val room = height - (if (side || folded) 0 else buttonsHeight + line) - 1
+            // On a small phone the statements move closer and get a smaller size before any of them
+            // would have to be scrolled to.
+            var textHeight = measured(FrameSlot.SAFETY_TEXT, tight = false)
+            if (textHeight > room) {
+                safetyTight = true
+                textHeight = measured(FrameSlot.SAFETY_TEXT_TIGHT, tight = true)
+            }
             val free = (room - textHeight).coerceAtLeast(0)
             val gap = SAFETY_GRAPHIC_GAP.roundToPx()
             val most = (if (fontScale >= LARGE_FONT) GRAPHIC_LARGE_FONT_MAX else GRAPHIC_MAX).roundToPx()
@@ -760,8 +772,10 @@ private fun PageFrame(
         // One place for each part whatever the layout, so that a change of it keeps the text with
         // its focus and its graphic: only where the parts stand changes.
         val parts = subcompose(FrameSlot.PAGE) {
-            text(graphic, above, headline, Modifier.moreBelow(scroll, MaterialTheme.colorScheme.background).verticalScroll(scroll)) {
-                if (folded) PageButtons(null, actions, Modifier.fillMaxWidth().padding(top = 8.dp))
+            CompositionLocalProvider(LocalSafetyTight provides safetyTight) {
+                text(graphic, above, headline, Modifier.moreBelow(scroll, MaterialTheme.colorScheme.background).verticalScroll(scroll)) {
+                    if (folded) PageButtons(null, actions, Modifier.fillMaxWidth().padding(top = 8.dp))
+                }
             }
             MoreBelowLine(scroll, MaterialTheme.colorScheme.outlineVariant)
             PageButtons(pinned, if (folded) NO_ACTIONS else actions, Modifier)
@@ -795,7 +809,10 @@ private fun PageFrame(
 /** Nothing at the bottom but [PageFrame]'s pinned button, once the others follow the text. */
 private val NO_ACTIONS: @Composable ColumnScope.() -> Unit = {}
 
-private enum class FrameSlot { BUTTONS, SAFETY_TEXT, PAGE }
+private enum class FrameSlot { BUTTONS, SAFETY_TEXT, SAFETY_TEXT_TIGHT, PAGE }
+
+/** O13: the safety note does not fit a small phone in its usual size; it moves closer and smaller. */
+private val LocalSafetyTight = staticCompositionLocalOf { false }
 
 /** The graphic, the headline, the text of the step, "What happens without it?", and [after] that. */
 @Composable
@@ -1037,9 +1054,20 @@ private fun Without(texts: List<Int>, expanded: Boolean, onToggle: () -> Unit) {
  */
 @Composable
 fun SafetyNoteText(compact: Boolean = false) {
-    val style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
+    val tight = compact && LocalSafetyTight.current
+    val style = when {
+        tight -> MaterialTheme.typography.bodySmall
+        compact -> MaterialTheme.typography.bodyMedium
+        else -> MaterialTheme.typography.bodyLarge
+    }
     Column(
-        verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(
+            when {
+                tight -> 8.dp
+                compact -> 12.dp
+                else -> 16.dp
+            },
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("safety_note"),
