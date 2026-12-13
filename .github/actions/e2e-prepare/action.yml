@@ -20,10 +20,26 @@ runs:
         sudo udevadm control --reload-rules
         sudo udevadm trigger --name-match=kvm
     # A change that does not compile fails here, before the emulator is started. Each job builds
-    # for itself: the jobs run side by side, so this costs no waiting time.
+    # for itself: the jobs run side by side, so this costs no waiting time. resolveTestPlatform
+    # (resolve-test-platform.gradle) also downloads what the test run itself needs, so that the
+    # emulator step runs offline. Maven Central answers parallel jobs now and then with "429 Too
+    # Many Requests"; only that is tried again, after a pause, at most three times in all.
     - name: Build the app and its tests
       shell: bash
-      run: ./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest --console=plain
+      env:
+        INIT_SCRIPT: ${{ github.action_path }}/resolve-test-platform.gradle
+      run: |
+        for attempt in 1 2 3; do
+          if ./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest :app:resolveTestPlatform \
+              --init-script "$INIT_SCRIPT" --console=plain 2>&1 | tee "$RUNNER_TEMP/gradle-prepare.log"; then
+            exit 0
+          fi
+          if ! grep -q 'status code 429' "$RUNNER_TEMP/gradle-prepare.log" || [[ $attempt == 3 ]]; then
+            exit 1
+          fi
+          echo "::warning::Maven Central answered 429 Too Many Requests; trying again in $((attempt * 60)) s."
+          sleep $((attempt * 60))
+        done
     - name: Start the test camera
       shell: bash
       run: bash e2e/start-camera.sh
