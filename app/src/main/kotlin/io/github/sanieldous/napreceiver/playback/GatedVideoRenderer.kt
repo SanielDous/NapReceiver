@@ -297,6 +297,10 @@ internal class GatedVideoRenderer(
         /** F11a: the payload is the [FrameTap] for the background, or null to end it. */
         const val MSG_SET_FRAME_TAP = MSG_CUSTOM_BASE + 2
 
-        private const val NO_SUCH_INPUT_BUFFER = Int.MAX_VALUE
+        /**
+         * Far above the few input buffers a decoder has, and small: MediaCodec keeps a bit per index
+         * it saw, and a huge one makes it allocate hundreds of megabytes.
+         */
+        private const val NO_SUCH_INPUT_BUFFER = 1_000
     }
 }
