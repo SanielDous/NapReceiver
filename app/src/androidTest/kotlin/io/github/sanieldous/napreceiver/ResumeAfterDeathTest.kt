@@ -153,14 +153,16 @@ class ResumeAfterDeathTest {
 
         // The camera is back, but nobody listened for three minutes: the alarm and its reason stay.
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
-        val connectedBy = SystemClock.elapsedRealtime()
         settle(2_000)
         assertTrue(MonitorMode.alarmSounding)
         assertEquals(context.getString(R.string.watchdog_connected_resume_alarm), MonitorMode.watchdogText)
         assertEquals(context.getString(R.string.resume_alarm_cause), MonitorMode.causeText)
         val text = notice().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        // Taken once the notice is there: the service publishes the state a moment before it reads
+        // its clock for the gap.
+        val connectedBy = SystemClock.elapsedRealtime()
         // Counted from the latest possible death, 6 s after the last sign of life, to the connection,
-        // which came between the restart and the moment the test saw it: about 3 min.
+        // which came between the restart and the moment the test saw the notice: about 3 min.
         val latestDeath = signOfLife + (ResumePolicy.HEARTBEAT_INTERVAL + ResumePolicy.HEARTBEAT_SLACK).inWholeMilliseconds
         val shortest = GapLength.of(restartedAt - latestDeath)
         val longest = GapLength.of(connectedBy - latestDeath)
@@ -764,9 +766,15 @@ class ResumeAfterDeathTest {
      * waits until it has, so that the run is the same however long the device has been up.
      */
     private fun signOfLifeAgo(agoMs: Long): Long {
-        val wait = agoMs + UPTIME_MARGIN_MS - SystemClock.elapsedRealtime()
-        if (wait > 0) settle(wait)
-        return SystemClock.elapsedRealtime() - agoMs
+        // settle() swallows whatever ends its wait early, so the clock decides when it is enough.
+        while (true) {
+            val wait = agoMs + UPTIME_MARGIN_MS - SystemClock.elapsedRealtime()
+            if (wait <= 0) break
+            settle(wait)
+        }
+        val signOfLife = SystemClock.elapsedRealtime() - agoMs
+        check(signOfLife > 0) { "the device has not been up for $agoMs ms" }
+        return signOfLife
     }
 
     /** What the handler of uncaught exceptions leaves behind; the crash itself would end the tests. */
