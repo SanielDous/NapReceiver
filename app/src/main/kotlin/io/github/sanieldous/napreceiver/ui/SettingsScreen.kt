@@ -221,7 +221,8 @@ fun SettingsScreen(
                     },
                     modifier = Modifier.testTag("settings_reset_confirm"),
                 ) {
-                    Text(stringResource(R.string.action_reset_all))
+                    // Cannot be undone: red, like "Delete camera".
+                    Text(stringResource(R.string.action_reset_all), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -620,7 +621,7 @@ private fun SettingsTopBar(title: String, onBack: () -> Unit, backTag: String, a
 private fun NextStartNote() {
     Text(
         stringResource(R.string.settings_apply_on_next_start),
-        color = MaterialTheme.colorScheme.error,
+        color = NapTheme.extended.warning,
         modifier = Modifier
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("settings_next_start"),
@@ -633,6 +634,10 @@ private fun NextStartNote() {
  * scrolls or goes in the settings, a way to stop it stays in view. [announce] is false on "Alarm",
  * whose row of the test alarm already tells TalkBack. The setup shows the same bar on its pages
  * before the last while the test alarm sounds; [tag] begins its test tags.
+ *
+ * The bar is amber, the colour of a warning: a test is no alarm, and the red surface belongs to a
+ * real one. Its button is red like "Acknowledge alarm" everywhere, the one thing to tap, and stands
+ * out of the amber bar as it would not out of a red one.
  */
 @Composable
 internal fun TestAlarmBar(onAcknowledge: () -> Unit, announce: Boolean = true, tag: String = "settings_test_alarm_bar") {
@@ -640,7 +645,7 @@ internal fun TestAlarmBar(onAcknowledge: () -> Unit, announce: Boolean = true, t
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.errorContainer)
+            .background(NapTheme.extended.warningContainer)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag(tag),
@@ -648,7 +653,7 @@ internal fun TestAlarmBar(onAcknowledge: () -> Unit, announce: Boolean = true, t
         Text(
             stringResource(R.string.settings_test_alarm_bar),
             style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onErrorContainer,
+            color = NapTheme.extended.onWarningContainer,
             modifier = Modifier
                 .weight(1f)
                 .padding(end = 8.dp)
@@ -1164,22 +1169,32 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
         // S7: settings and cameras as a file, without passwords.
         SettingsItem.EXPORT -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Padded { Text(stringResource(R.string.settings_file_hint), style = MaterialTheme.typography.bodyMedium) }
-            ActionRow(title = stringResource(item.title), text = null, tag = item.tag, onClick = rows.onExport)
+            ActionRow(title = stringResource(item.title), text = null, tag = item.tag, onClick = rows.onExport, icon = R.drawable.ic_file_download)
         }
         SettingsItem.IMPORT -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // The service works with the stored camera while it runs.
-            ActionRow(title = stringResource(item.title), text = null, tag = item.tag, onClick = rows.onImport, enabled = !rows.monitoring)
+            ActionRow(
+                title = stringResource(item.title),
+                text = null,
+                tag = item.tag,
+                onClick = rows.onImport,
+                enabled = !rows.monitoring,
+                icon = R.drawable.ic_file_upload,
+            )
             if (rows.monitoring) {
                 Padded { Text(stringResource(R.string.settings_file_not_while_monitoring), style = MaterialTheme.typography.bodySmall) }
             }
             rows.fileNote?.let { note -> Padded { FileNoteText(note, rows.fileNoteNames) } }
         }
+        // Greyed while there is nothing to reset, and then says why.
         SettingsItem.RESET_ALL -> ActionRow(
             title = stringResource(item.title),
-            text = stringResource(R.string.settings_reset_text),
+            text = stringResource(R.string.settings_reset_text) +
+                if (settings == default) "\n" + stringResource(R.string.settings_reset_at_default) else "",
             tag = item.tag,
             onClick = rows.onResetAll,
             enabled = settings != default,
+            icon = R.drawable.ic_restart,
         )
         SettingsItem.SHOW_SETUP -> ActionRow(
             title = stringResource(item.title),
@@ -1218,7 +1233,7 @@ private fun FileNoteText(note: FileNote, names: String) {
     }
     Text(
         text,
-        color = if (note.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        color = if (note.failed) NapTheme.extended.warning else MaterialTheme.colorScheme.onSurface,
         // The file picker closes and this is the only answer; TalkBack reads it.
         modifier = Modifier
             .semantics { liveRegion = LiveRegionMode.Polite }
@@ -1487,7 +1502,7 @@ private fun AlarmSoundSetting(soundUri: String?, active: Boolean, onChange: (Str
         if (notUsable) {
             Text(
                 stringResource(R.string.setting_alarm_sound_not_usable),
-                color = MaterialTheme.colorScheme.error,
+                color = NapTheme.extended.warning,
                 modifier = Modifier.testTag("settings_alarm_sound_not_usable"),
             )
         }
@@ -1542,7 +1557,7 @@ private fun NoiseVibrationSetting(value: NoiseVibration, default: NoiseVibration
             Text(
                 stringResource(R.string.setting_noise_vibration_warning),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = NapTheme.extended.warning,
             )
         }
         DefaultLine(
@@ -1585,7 +1600,7 @@ private fun SwitchSetting(
         }
         Text(stringResource(description), style = MaterialTheme.typography.bodySmall)
         warning?.let {
-            Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = NapTheme.extended.warning)
         }
         DefaultLine(
             text = stringResource(if (default) R.string.value_on else R.string.value_off),
@@ -1678,7 +1693,7 @@ private fun NumberSetting(
             }
         }
         warning?.let {
-            Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = NapTheme.extended.warning)
         }
         DefaultLine(
             text = stringResource(unit.short, default),

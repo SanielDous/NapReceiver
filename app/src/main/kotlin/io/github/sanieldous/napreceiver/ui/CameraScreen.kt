@@ -323,7 +323,7 @@ fun CameraScreen(
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                             onAcknowledge()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -349,10 +349,10 @@ fun CameraScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (monitoring) {
-                Text(stringResource(R.string.camera_locked_while_monitoring), color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.camera_locked_while_monitoring), color = NapTheme.extended.warning)
             }
             if (credentialsLost) {
-                Text(stringResource(R.string.camera_credentials_lost), color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.camera_credentials_lost), color = NapTheme.extended.warning)
             }
 
             // Issue #93: the way that needs no typing of addresses comes first. The search finds the
@@ -375,7 +375,7 @@ fun CameraScreen(
             if (backgroundNote) {
                 Text(
                     stringResource(R.string.camera_search_background_check),
-                    color = MaterialTheme.colorScheme.error,
+                    color = NapTheme.extended.warning,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.testTag("camera_search_background_check"),
                 )
@@ -602,13 +602,13 @@ fun CameraScreen(
                 Text(
                     stringResource(note.text),
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (note.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    color = if (note.error) NapTheme.extended.warning else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag("camera_audio_only_note"),
                 )
             }
 
             if (saveFailed) {
-                Text(stringResource(R.string.camera_save_failed), color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.camera_save_failed), color = NapTheme.extended.warning)
             }
 
             Button(
@@ -801,7 +801,7 @@ internal fun TestResult(
                 if (!result.hasAudio) {
                     Text(
                         stringResource(R.string.camera_test_no_audio),
-                        color = MaterialTheme.colorScheme.error,
+                        color = NapTheme.extended.warning,
                         modifier = announced.testTag("camera_test_no_audio"),
                     )
                 }
@@ -810,7 +810,7 @@ internal fun TestResult(
             is ConnectionTestResult.Failed -> {
                 Text(
                     stringResource(failureText(result.reason, streamsButton)),
-                    color = MaterialTheme.colorScheme.error,
+                    color = NapTheme.extended.warning,
                     modifier = announced.testTag("camera_test_failure"),
                 )
                 if (result.reason == ConnectionFailure.PERMISSION_MISSING) {

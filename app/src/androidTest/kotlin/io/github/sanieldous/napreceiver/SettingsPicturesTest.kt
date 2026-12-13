@@ -17,7 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -52,6 +54,7 @@ import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.core.theme.NapPalette
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
@@ -61,12 +64,14 @@ import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.ui.AppScreen
 import io.github.sanieldous.napreceiver.ui.ThemeChoice
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Issue #114, settings A and navigation B: walks the settings and the way to them as the app shows
@@ -92,6 +97,7 @@ class SettingsPicturesTest {
     @Before
     fun setUp() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        instrumentation.runOnMainSync { ThemeChoice.followSystem = false }
         clear()
         SetupMarker(context).finished = true
         DeviceChecks.fixedForTests = READY
@@ -109,12 +115,13 @@ class SettingsPicturesTest {
                 MonitorMode.testAlarmSounding = false
                 MonitorMode.state = WatchdogState.OFF
                 MonitorMode.watchdogText = ""
-                ThemeChoice.followSystem = false
             }
+            // Closed first: the app would set the theme of its settings again as it recomposes.
             scenario?.close()
         } finally {
             nightBefore?.let { shell("cmd uimode night $it") }
             clear()
+            instrumentation.runOnMainSync { ThemeChoice.followSystem = false }
             DeviceChecks.fixedForTests = null
         }
     }
@@ -215,7 +222,10 @@ class SettingsPicturesTest {
         save("settings-search-en")
     }
 
-    /** The bar of the test alarm on the list, while it sounds; the service is not asked for a sound. */
+    /**
+     * The bar of the test alarm on the list, while it sounds; the service is not asked for a sound.
+     * Issue #114: the bar is amber, the colour of a warning; red belongs to a real alarm.
+     */
     @Test
     fun theBarOfTheTestAlarmOnTheList() {
         app()
@@ -225,6 +235,22 @@ class SettingsPicturesTest {
         instrumentation.runOnMainSync { MonitorMode.testAlarmSounding = true }
         waitForTag("settings_test_alarm_bar")
         compose.onNodeWithTag("settings_test_alarm_bar_acknowledge").assertIsDisplayed()
+        val bar = compose.onNodeWithTag("settings_test_alarm_bar").captureToImage().toPixelMap()
+        // The tag stands inside the padding of the bar: halfway down at the left is the first
+        // letter of "Test alarm sounding", the top left corner is the bar itself.
+        val pixel = bar[1, 1]
+        // The amber of the theme shown, chosen the way NapTheme chooses it.
+        var nightMode = true
+        checkNotNull(scenario).onActivity { nightMode = it.resources.configuration.isNightModeActive }
+        val dark = !ThemeChoice.followSystem || nightMode
+        Log.i(LOG_TAG, "test alarm bar: follow the phone ${ThemeChoice.followSystem}, night mode $nightMode")
+        val amber = Color((if (dark) NapPalette.dark else NapPalette.light).warningContainer)
+        assertTrue(
+            "the bar is the warning container, not $pixel",
+            abs(pixel.red - amber.red) < COLOR_TOLERANCE &&
+                abs(pixel.green - amber.green) < COLOR_TOLERANCE &&
+                abs(pixel.blue - amber.blue) < COLOR_TOLERANCE,
+        )
         save("settings-test-alarm-bar")
     }
 
@@ -423,6 +449,7 @@ class SettingsPicturesTest {
         /** The share of the emulator's height the screen may take: the window is a little smaller. */
         const val FIT = 0.85f
         const val PNG_QUALITY = 100
+        const val COLOR_TOLERANCE = 0.02f
 
         /** Frames of 16 ms: well beyond the 300 ms of a transition. */
         const val MAX_FRAMES = 60

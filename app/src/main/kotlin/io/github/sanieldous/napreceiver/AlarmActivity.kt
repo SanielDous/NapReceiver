@@ -10,6 +10,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.VisibleForTesting
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,11 +26,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.ui.NapColors
 import kotlinx.coroutines.delay
 
 /**
@@ -197,7 +199,7 @@ internal fun AlarmScreen(
     // F41: an interruption lies in the past: no time to count, no promise of another attempt.
     interruption: Boolean = false,
 ) {
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    NapColors(dark = true) {
         // Issue #114: acknowledging is felt, unless touch feedback is off on the phone.
         val haptics = LocalHapticFeedback.current
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.errorContainer) {
@@ -257,8 +259,11 @@ internal fun AlarmScreen(
                             textAlign = TextAlign.Center,
                         )
                     }
+                    // In the colour of the words on the red, which the primary colour is not.
                     OutlinedButton(
                         onClick = onOpenApp,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onErrorContainer),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(R.string.action_open_app))
@@ -269,6 +274,11 @@ internal fun AlarmScreen(
                         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         onAcknowledge()
                     },
+                    // Issue #114: "Acknowledge alarm" is in the full alarm colour wherever it stands.
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
                     modifier = Modifier
                         .padding(horizontal = 32.dp, vertical = 16.dp)
                         .fillMaxWidth()

@@ -45,7 +45,7 @@ fun StartCheckDialog(
                         Text(
                             stringResource(startProblemTitle(problem)),
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (problem.blocking) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                            color = if (problem.blocking) NapTheme.extended.warning else MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             stringResource(startProblemText(problem, alarmAlwaysMaximum)),
