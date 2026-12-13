@@ -554,7 +554,7 @@
     <string name="camera_row_signed_in_failed">Anmeldung abgelehnt</string>
     <plurals name="camera_row_streams">
         <item quantity="one">Kamera nennt %d Stream</item>
-        <item quantity="other">Kamera nennt %d Streams: großes Bild für die App, kleines für den Hintergrund</item>
+        <item quantity="other">Kamera nennt %d Streams</item>
     </plurals>
     <string name="camera_row_stream">Der Stream ist da</string>
     <string name="camera_row_streams_running">Kamera nach ihren Streams fragen …</string>

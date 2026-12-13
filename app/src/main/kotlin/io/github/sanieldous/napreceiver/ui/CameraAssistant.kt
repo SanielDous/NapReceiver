@@ -566,9 +566,9 @@ private suspend fun runCheck(
                 // Through a VPN app too the camera was asked; only the text adds the VPN. Issue #132:
                 // where the camera itself answered, it is this stream that does not.
                 ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN -> {
+                    // The title names the stream; no row says "no picture" for a stream that did not answer.
                     if (report.cameraAnswered) {
                         set(CheckRow.REACHABLE, RowStatus.DONE)
-                        set(CheckRow.PICTURE, RowStatus.FAILED)
                     } else {
                         set(CheckRow.REACHABLE, RowStatus.FAILED)
                     }
