@@ -66,6 +66,19 @@ class ConnectionTestTest {
     }
 
     @Test
+    fun `a 401 without a way to log in is a refused login as well`() {
+        // Media3 1.11.1 wraps its ParserException into the RTSP error, with the text of both.
+        val parser = "Missing WWW-Authenticate header in a 401 response. {contentIsMalformed=true, dataType=4}"
+        assertTrue(
+            RtspAnswers.refusedLogin(
+                sequenceOf("Source error", "androidx.media3.common.ParserException: $parser", parser),
+            ),
+        )
+        assertTrue(RtspAnswers.refusedLogin(sequenceOf(null, parser)))
+        assertFalse(RtspAnswers.refusedLogin(sequenceOf("Missing WWW-Authenticate header")))
+    }
+
+    @Test
     fun `401 is the sign-in and 404 the path`() {
         assertEquals(ConnectionFailure.AUTHENTICATION_FAILED, RtspAnswers.failureFor(401))
         assertEquals(ConnectionFailure.STREAM_NOT_FOUND, RtspAnswers.failureFor(404))

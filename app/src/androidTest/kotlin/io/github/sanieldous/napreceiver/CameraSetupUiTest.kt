@@ -2,10 +2,16 @@ package io.github.sanieldous.napreceiver
 
 import android.Manifest
 import android.content.Context
+import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,6 +28,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
@@ -162,11 +170,21 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("home_setup_camera").performClick()
         waitForTag("camera_main_url")
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("http://192.0.2.10/")
+        // As a user taps save: with the keyboard open for the field just typed into, which Android
+        // keeps in view.
+        val keyboard = waitForKeyboard()
         compose.onNodeWithTag("camera_save").performScrollTo().performClick()
 
-        // The screen scrolls back to the first field in error by itself, and the button says why.
-        compose.waitForIdle()
-        compose.onNodeWithText(context.getString(R.string.camera_problem_name)).assertIsDisplayed()
+        // The screen goes back to the first field in error by itself and gives it the focus, and
+        // the button says why.
+        val nameMissing = context.getString(R.string.camera_problem_name)
+        try {
+            compose.waitUntil(UI_WAIT_MS) { runCatching { compose.onNodeWithText(nameMissing).assertIsDisplayed() }.isSuccess }
+        } catch (timeout: ComposeTimeoutException) {
+            throw AssertionError("the message about the name is out of view: ${whereIs(nameMissing)}", timeout)
+        }
+        compose.onNodeWithTag("camera_name").assertIsFocused()
+        if (keyboard) assertTrue("the keyboard stays open for the field in error", keyboardShown())
         compose.onNodeWithTag("camera_check_fields").assertExists()
         compose.onNodeWithText(context.getString(R.string.camera_problem_name)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.camera_problem_main_url))
@@ -486,6 +504,43 @@ class CameraSetupUiTest {
         }
     }
 
+    /**
+     * Waits until the keyboard is shown and has slid in; true if it is. An emulator without a
+     * keyboard shows none; then there is nothing to wait for.
+     */
+    private fun waitForKeyboard(): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + KEYBOARD_WAIT_MS
+        while (SystemClock.elapsedRealtime() < deadline && !keyboardShown()) SystemClock.sleep(POLL_MS)
+        SystemClock.sleep(KEYBOARD_SETTLE_MS)
+        compose.waitForIdle()
+        return keyboardShown()
+    }
+
+    /** Where a text stands, what is visible of the window, and which field has the focus. */
+    private fun whereIs(text: String): String {
+        val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes()
+        val focused = compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+            .fetchSemanticsNodes()
+            .map { it.config.getOrNull(SemanticsProperties.TestTag) }
+        val visible = Rect()
+        var location = IntArray(2)
+        instrumentation.runOnMainSync {
+            val view = compose.activity.window.decorView
+            view.getGlobalVisibleRect(visible)
+            location = IntArray(2).also { view.getLocationOnScreen(it) }
+        }
+        return "text at ${nodes.map { it.boundsInWindow }}, window visible $visible at ${location.toList()}, " +
+            "focused $focused, keyboard ${keyboardShown()}"
+    }
+
+    private fun keyboardShown(): Boolean {
+        var shown = false
+        instrumentation.runOnMainSync {
+            shown = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        return shown
+    }
+
     private fun preferences() = context.getSharedPreferences(CAMERA_PREFERENCES, Context.MODE_PRIVATE)
 
     private fun clearCameras() {
@@ -495,6 +550,12 @@ class CameraSetupUiTest {
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val CAMERA_PREFERENCES = "cameras"
+        const val KEYBOARD_WAIT_MS = 3_000L
+
+        /** The keyboard slides in for a few hundred milliseconds after it is shown. */
+        const val KEYBOARD_SETTLE_MS = 1_000L
+        const val POLL_MS = 50L
+        const val UI_WAIT_MS = 5_000L
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

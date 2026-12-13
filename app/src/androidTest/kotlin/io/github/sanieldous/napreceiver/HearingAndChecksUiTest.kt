@@ -215,7 +215,7 @@ class HearingAndChecksUiTest {
     fun theHomeScreenSaysThatMonitoringDidNotStart() {
         val notice = context.getString(R.string.notice_start_failed_title) + ": " +
             context.getString(R.string.cause_authentication_failed)
-        var ui by mutableStateOf(MonitorUi(notice = notice))
+        var ui by mutableStateOf(MonitorUi(notice = notice, noticeStartFailed = true))
         compose.setContent {
             HomeScreen(
                 controller = null,
