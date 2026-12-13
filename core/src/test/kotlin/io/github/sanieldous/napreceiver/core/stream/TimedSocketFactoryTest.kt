@@ -287,6 +287,22 @@ class TimedSocketFactoryTest {
         }
     }
 
+    @Test
+    fun `a way that checks after the connect gives no unconnected socket`() {
+        val sockets = mutableListOf<Socket>()
+        val throughVpn = object : CameraNetwork {
+            override fun resolve(host: String): List<InetAddress> = listOf(elsewhere)
+            override fun bind(socket: Socket) = Unit
+            override fun bind(socket: DatagramSocket) = Unit
+            override val checksAfterConnect: Boolean get() = true
+        }
+        val factory = TimedSocketFactory(LIMIT_MS, newSocket = { Socket().also { sockets += it } }, network = { throughVpn })
+        assertFailsWith<NoHomeNetworkException> { factory.createSocket() }
+        assertTrue(sockets.isEmpty())
+        // A bound way still gives one.
+        TimedSocketFactory(LIMIT_MS) { plain }.createSocket().use { assertFalse(it.isConnected) }
+    }
+
     /** Connects to [target] whatever address it is asked for, as if the camera were there. */
     private class RedirectedSocket(private val target: SocketAddress) : Socket() {
         override fun connect(endpoint: SocketAddress, timeout: Int) = super.connect(target, timeout)

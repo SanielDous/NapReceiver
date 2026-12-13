@@ -198,7 +198,7 @@
     <string name="camera_test_not_found">The camera answers, but offers no stream at this address. Check the part after the last slash of the address, or tap \"Ask the camera for its streams\".</string>
     <string name="camera_test_not_found_setup">The camera answers, but offers no stream at this address. Check the part after the last slash of the address, or ask the camera for its streams on the camera screen.</string>
     <string name="camera_test_no_answer">The camera does not answer. Is it switched on, on the same Wi-Fi network as the phone, and is the address right?</string>
-    <string name="camera_test_no_wifi">The phone is not connected to a Wi-Fi. Connect it to the Wi-Fi the camera is in and test again.</string>
+    <string name="camera_test_no_wifi">The phone is not connected to a Wi-Fi network. Connect it to the Wi-Fi network the camera is in and test again.</string>
     <string name="camera_test_vpn_blocks">A VPN app on the phone is sending connections over mobile data right now, so NapReceiver did not ask the camera. Exclude NapReceiver in the VPN app (often called \"Exclude apps\" or \"Split tunneling\") or switch the VPN off.</string>
     <string name="action_details">Details</string>
     <string name="camera_check_fields">Please check the fields marked in red above.</string>

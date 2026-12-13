@@ -980,7 +980,7 @@ class MonitorService : MediaSessionService() {
      */
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onLost(network: Network) {
-            if (!monitoring || !NetworkLoss.fromDefaultNetwork(cameraRoutes.following)) return
+            if (!monitoring || !NetworkLoss.fromDefaultNetwork(cameraRoutes.following, cameraRoutes.overHotspot)) return
             DiagnosticLog.add(LOG_WATCHDOG, "network lost")
             feed(WatchdogEvent.NetworkLost)
         }

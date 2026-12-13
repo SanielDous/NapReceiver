@@ -101,7 +101,7 @@ jobs:
           target: google_apis
           disable-animations: true
           script: |
-            adb shell cmd wifi set-wifi-enabled enabled
+            adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
             ./gradlew :app:connectedFossDebugAndroidTest --console=plain "$SHARD_ARGS"
       # T5: keep what is needed to understand a failure, and name the failed tests in the log and
       # in the summary of the run.

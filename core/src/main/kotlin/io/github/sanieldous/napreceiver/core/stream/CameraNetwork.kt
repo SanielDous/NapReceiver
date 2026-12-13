@@ -31,6 +31,12 @@ public interface CameraNetwork {
      * the socket is closed and a [NoHomeNetworkException] thrown (see [SourceAddresses]).
      */
     public fun checkConnected(socket: Socket) {}
+
+    /**
+     * Whether [checkConnected] has something to check. A socket handed on before it is connected
+     * could not be checked, so such a way gives none (see [TimedSocketFactory.createSocket]).
+     */
+    public val checksAfterConnect: Boolean get() = false
 }
 
 /**
@@ -248,9 +254,16 @@ public object HomeNetworkRule {
  * followed (Android refused the request), so that a loss is never seen later than before.
  */
 public object NetworkLoss {
-    public fun fromHomeNetworks(homeNetworksLeft: Int): Boolean = homeNetworksLeft == 0
+    /**
+     * [overHotspot]: the stream goes over the phone's own hotspot. A Wi-Fi the phone is in at the
+     * same time is then not the way to the camera, and losing it ends nothing; a hotspot that goes
+     * is found by the missing data.
+     */
+    public fun fromHomeNetworks(homeNetworksLeft: Int, overHotspot: Boolean = false): Boolean =
+        homeNetworksLeft == 0 && !overHotspot
 
-    public fun fromDefaultNetwork(followingHomeNetworks: Boolean): Boolean = !followingHomeNetworks
+    public fun fromDefaultNetwork(followingHomeNetworks: Boolean, overHotspot: Boolean = false): Boolean =
+        !followingHomeNetworks && !overHotspot
 }
 
 /**

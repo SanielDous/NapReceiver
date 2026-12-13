@@ -198,5 +198,10 @@ class HomeNetworkRuleTest {
         assertFalse(NetworkLoss.fromDefaultNetwork(followingHomeNetworks = true))
         // Android refused to tell about home networks: the default network counts, as before.
         assertTrue(NetworkLoss.fromDefaultNetwork(followingHomeNetworks = false))
+        // The stream goes over the phone's own hotspot: a Wi-Fi beside it, or mobile data, going
+        // ends nothing; a hotspot that goes is found by the missing data.
+        assertFalse(NetworkLoss.fromHomeNetworks(homeNetworksLeft = 0, overHotspot = true))
+        assertFalse(NetworkLoss.fromDefaultNetwork(followingHomeNetworks = false, overHotspot = true))
+        assertTrue(NetworkLoss.fromHomeNetworks(homeNetworksLeft = 0, overHotspot = false))
     }
 }

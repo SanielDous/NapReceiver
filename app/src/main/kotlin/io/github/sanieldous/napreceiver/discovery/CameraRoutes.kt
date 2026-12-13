@@ -52,6 +52,14 @@ class CameraRoutes(context: Context) {
     private var lastRoute = ""
 
     /**
+     * Whether the last way given goes over the phone's own hotspot. With one instance per user of
+     * the ways (monitoring has its own), that is the way of the current session.
+     */
+    @Volatile
+    var overHotspot: Boolean = false
+        private set
+
+    /**
      * Follows the home networks until [stop]. [onHomeNetwork] is called on [handler] when one comes
      * (F17), [onLastHomeNetworkLost] when the last one goes (F21). The networks there already count at once,
      * so that the first attempt does not wait for Android's first answer. If Android refuses, that
@@ -82,7 +90,7 @@ class CameraRoutes(context: Context) {
                     if (!networks.remove(network)) return
                     networks.size
                 }
-                if (NetworkLoss.fromHomeNetworks(left)) onLastHomeNetworkLost()
+                if (NetworkLoss.fromHomeNetworks(left, overHotspot)) onLastHomeNetworkLost()
             }
 
             override fun onLost(network: Network) {
@@ -90,7 +98,7 @@ class CameraRoutes(context: Context) {
                     if (!networks.remove(network)) return
                     networks.size
                 }
-                if (NetworkLoss.fromHomeNetworks(left)) onLastHomeNetworkLost()
+                if (NetworkLoss.fromHomeNetworks(left, overHotspot)) onLastHomeNetworkLost()
             }
         }
         following = runCatching { connectivity.registerNetworkCallback(request(), newCallback, handler) }
@@ -117,16 +125,20 @@ class CameraRoutes(context: Context) {
         val bind = chosen?.let { bindOutcome(it) }
         val home = chosen?.takeIf { bind != Bind.GONE }
         val camera = host?.takeIf { HomeNetworkRule.ipv4(it) != null }
+        // Without the list of interfaces Android has a network for, mobile data cannot be told
+        // from a hotspot: then there is no hotspot way at all.
+        val networkNames = if (camera != null) networkInterfaceNames() else null
         val route = HomeNetworkRule.route(
             homeNetwork = home != null,
             bindRefused = bind == Bind.REFUSED,
             defaultTransports = defaultTransports(),
             camera = host,
-            interfaces = if (camera != null) localInterfaces() else emptyList(),
-            networkInterfaces = if (camera != null) networkInterfaceNames() else emptySet(),
+            interfaces = if (networkNames != null) localInterfaces() else emptyList(),
+            networkInterfaces = networkNames.orEmpty(),
             homeLinks = candidates.firstOrNull { it.network == home }?.links.orEmpty(),
         )
         tell(route)
+        overHotspot = route is CameraRoute.Hotspot
         return when (route) {
             CameraRoute.Home -> BoundNetwork(checkNotNull(home))
             // Decided now: the addresses of the home network and of the VPN the connection may leave from.
@@ -236,9 +248,9 @@ class CameraRoutes(context: Context) {
      * list is what keeps mobile data out; the flags in [HomeNetworkRule.hotspotAddress] only add.
      */
     @Suppress("DEPRECATION")
-    private fun networkInterfaceNames(): Set<String> = runCatching {
+    private fun networkInterfaceNames(): Set<String>? = runCatching {
         connectivity.allNetworks.mapNotNull { connectivity.getLinkProperties(it)?.interfaceName }.toSet()
-    }.getOrDefault(emptySet())
+    }.onFailure { DiagnosticLog.add(LOG_TAG, "the networks could not be read, no hotspot way", it) }.getOrNull()
 
     private fun tell(route: CameraRoute) {
         val text = when (route) {
@@ -314,6 +326,8 @@ class ThroughVpnNetwork(private val sources: SourceAddresses) : CameraNetwork {
     override fun bind(socket: Socket) = Unit
 
     override fun bind(socket: DatagramSocket) = Unit
+
+    override val checksAfterConnect: Boolean get() = true
 
     override fun checkConnected(socket: Socket) {
         if (!sources.allow(socket.localAddress)) {

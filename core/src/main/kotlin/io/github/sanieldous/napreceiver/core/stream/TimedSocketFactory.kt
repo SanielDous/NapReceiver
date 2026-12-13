@@ -55,9 +55,14 @@ public class TimedSocketFactory internal constructor(
     @Volatile
     public var traffic: SessionTraffic? = null
 
-    /** Not connected yet, but already bound to the home network. The host is not known yet. */
+    /**
+     * Not connected yet, but already bound to the home network. The host is not known yet. A way
+     * that checks each connection after the connect (through a VPN) gives no such socket: it would
+     * be connected outside this factory, unchecked. Media3 does not use this one.
+     */
     override fun createSocket(): Socket {
         val route = network(null) ?: throw NoHomeNetworkException()
+        if (route.checksAfterConnect) throw NoHomeNetworkException()
         val socket = newSocket(traffic)
         try {
             route.bind(socket)
