@@ -118,6 +118,8 @@ fun AppScreen(
     var saveFailed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf<AppSettings?>(null) }
+    // Issue #114, settings A: the page of the settings, kept while they are open.
+    val settingsNav = rememberSettingsNav()
     val ui = rememberMonitorUi()
     // F27 to F29, N5a: the camera whose start is waiting for an answer to the checks.
     var pendingStart by remember { mutableStateOf<Camera?>(null) }
@@ -356,6 +358,8 @@ fun AppScreen(
             Screen.SETUP -> setupBack?.invoke()
             Screen.CAMERA -> screen = cameraReturn
             Screen.DEBUG -> screen = Screen.SETTINGS
+            // Within the settings back leads one page back, from the list home.
+            Screen.SETTINGS -> if (!settingsNav.back()) screen = Screen.HOME
             else -> screen = Screen.HOME
         }
     }
@@ -365,6 +369,7 @@ fun AppScreen(
     // The screen keeps that size while it leaves, and only then the next one stands alone.
     // Without animations (Android's "remove animations") nothing moves.
     var backFrom by remember { mutableStateOf<Screen?>(null) }
+    var backFromPage by remember { mutableStateOf<SettingsPage?>(null) }
     val backProgress = remember { mutableFloatStateOf(0f) }
     var backFromLeft by remember { mutableStateOf(true) }
     var backGesture by remember { mutableStateOf(false) }
@@ -378,8 +383,10 @@ fun AppScreen(
         enabled = backGesture || (screen != Screen.HOME && !cameraShown && (screen != Screen.SETUP || setupBack != null)),
     ) { events ->
         val from = screen
+        val fromPage = settingsPageOf(from, settingsNav)
         val moves = animationsOn(context)
         backFrom = from
+        backFromPage = fromPage
         backGesture = true
         try {
             events.collect { event ->
@@ -390,8 +397,9 @@ fun AppScreen(
             }
             backGesture = false
             goBack()
-            // A step back within the setup stays on its screen: it is whole again at once.
-            if (screen == from) {
+            // A step back within the setup stays on its screen: it is whole again at once. A page of
+            // the settings goes like a screen.
+            if (screen == from && settingsPageOf(screen, settingsNav) == fromPage) {
                 backFrom = null
                 backProgress.floatValue = 0f
             }
@@ -414,8 +422,12 @@ fun AppScreen(
     val moving = entry.transition?.let { it.currentState != it.targetState } ?: false
     if (alarmSounding && !entry.sounding && shown == Screen.HOME && moving) entry.generation++
     entry.sounding = alarmSounding
-    val transition = updateTransition(Shown(shown, entry.generation), label = "screen")
+    val transition = updateTransition(Shown(shown, entry.generation, settingsPageOf(shown, settingsNav)), label = "screen")
     entry.transition = transition
+    // Issue #114: closed, the settings begin on their list again the next time, at the top.
+    LaunchedEffect(transition.currentState.screen, transition.targetState.screen) {
+        if (transition.currentState.screen == Screen.HOME && transition.targetState.screen == Screen.HOME) settingsNav.reset()
+    }
     // The screen that was left by the back gesture is whole again once the next one has come.
     LaunchedEffect(transition.currentState, transition.targetState, backGesture) {
         if (!backGesture && transition.currentState == transition.targetState) {
@@ -463,10 +475,10 @@ fun AppScreen(
                 val fade = if (after == Screen.CAMERA) EnterTransition.None else fadeIn(tween(SCREEN_MS))
                 when {
                     alarmSounding -> EnterTransition.None togetherWith ExitTransition.None
-                    (before to after) in OPENS_ABOVE -> (
+                    (before to after) in OPENS_ABOVE || opensAbove(initialState, targetState) -> (
                         fade + slideInHorizontally(tween(SCREEN_MS)) { it / SLIDE_PART }
                         ) togetherWith fadeOut(tween(SCREEN_MS / 2))
-                    (after to before) in OPENS_ABOVE ->
+                    (after to before) in OPENS_ABOVE || opensAbove(targetState, initialState) ->
                         fade togetherWith (
                             fadeOut(tween(SCREEN_MS)) + slideOutHorizontally(tween(SCREEN_MS)) { it / SLIDE_PART }
                             )
@@ -482,7 +494,7 @@ fun AppScreen(
             if (leaving && alarmSounding) return@AnimatedContent
             // Only the screen the back gesture leaves, while it is drawn and while it goes: a screen
             // opened again at once comes in whole.
-            val scaled = backFrom == target.screen && (backGesture || leaving)
+            val scaled = backFrom == target.screen && backFromPage == target.page && (backGesture || leaving)
             // The camera screen keeps its own button to acknowledge during an alarm: an alarm that
             // begins while it fades in draws it whole at once. Only its way in; it leaves as the others.
             val enterAlpha = if (target.screen == Screen.CAMERA) {
@@ -606,6 +618,9 @@ fun AppScreen(
                             testAlarmEnded = ui.testAlarmEnded,
                             onTestAlarm = ::startTestAlarm,
                             onAcknowledgeTestAlarm = ::acknowledgeTestAlarm,
+                            nav = settingsNav,
+                            page = target.page ?: settingsNav.page,
+                            leaving = leaving,
                         )
                     }
 
@@ -746,7 +761,15 @@ private const val START_CHECK_REFRESH_MS = 500L
  * Issue #114: what the screen area shows. [generation] grows when an alarm begins in the middle of
  * a transition, so that the home screen comes in as new content then (see [AlarmEntry]).
  */
-private data class Shown(val screen: Screen, val generation: Int)
+private data class Shown(val screen: Screen, val generation: Int, val page: SettingsPage? = null)
+
+/** Issue #114, settings A: the page of the settings that [screen] shows; null on the other screens. */
+private fun settingsPageOf(screen: Screen, nav: SettingsNav): SettingsPage? = nav.page.takeIf { screen == Screen.SETTINGS }
+
+/** Issue #114: a deeper page of the settings opens above the one before, like a screen. */
+private fun opensAbove(before: Shown, after: Shown): Boolean =
+    before.screen == Screen.SETTINGS && after.screen == Screen.SETTINGS &&
+        (after.page?.depth ?: 0) > (before.page?.depth ?: 0)
 
 /**
  * Issue #114: whether an alarm sounded at the last composition, and the transition of the screens,

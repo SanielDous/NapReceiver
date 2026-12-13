@@ -8,10 +8,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
+import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -29,8 +31,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.then
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -44,6 +48,9 @@ import io.github.sanieldous.napreceiver.core.camera.TrackKind
 import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.settings.SettingsCategory
+import io.github.sanieldous.napreceiver.core.settings.SettingsItem
+import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.FirstStart
 import io.github.sanieldous.napreceiver.core.start.SetupSituation
@@ -55,6 +62,8 @@ import io.github.sanieldous.napreceiver.ui.FilledButton
 import io.github.sanieldous.napreceiver.ui.SettingsScreen
 import io.github.sanieldous.napreceiver.ui.SetupScreen
 import io.github.sanieldous.napreceiver.ui.TestResult
+import io.github.sanieldous.napreceiver.ui.tag
+import io.github.sanieldous.napreceiver.ui.title
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -374,78 +383,200 @@ class ScreensUiTest {
     }
 
     /**
-     * Issue #93: the settings stand in groups whose titles are headings, the way back is at the top,
-     * and the advanced settings join their groups.
+     * Issue #114, settings A: the settings open on a list of categories, each one element for
+     * TalkBack with its name and its values; the way back and the search are at the top. A category
+     * opens its own page with its own way back; "Advanced" at its end is closed until it is opened.
      */
     @Test
-    fun theSettingsStandInGroupsWithTheWayBackAtTheTop() {
+    fun theSettingsOpenOnAListOfCategories() {
         var left = 0
-        compose.setContent {
-            SettingsScreen(
-                settings = AppSettings(),
-                monitoring = false,
-                onChange = { },
-                fileNote = null,
-                fileNoteNames = "",
-                onExport = { },
-                onImport = { },
-                onShowSetup = { },
-                onBack = { left++ },
-            )
-        }
-        // Issue #114: "Diagnostics" holds the way to the debug screen, which is always there.
-        val basic = listOf("settings_group_alarm", "settings_group_warnings", "settings_group_display", "settings_group_diagnostics")
-        for (tag in basic) compose.onNodeWithTag(tag).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        compose.onNodeWithTag("settings_debug").assertExists()
-        for (tag in listOf("settings_group_sound", "settings_diagnostic_log")) {
-            assertTrue("$tag is advanced", compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty())
+        compose.setContent { Settings(onBack = { left++ }) }
+        val categories = SettingsCategory.entries
+        val tops = categories.map { top(it.tag) }
+        assertEquals("in the order of the list", tops.sorted(), tops)
+        for (category in categories) {
+            val row = compose.onNodeWithTag(category.tag)
+            row.assertTextContains(context.getString(category.title))
+            row.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))
+            assertTrue("${category.tag} has its values", compose.onNodeWithTag(category.tag + "_value", useUnmergedTree = true).fetchSemanticsNode().config
+                .getOrNull(SemanticsProperties.Text).orEmpty().joinToString("").isNotBlank())
         }
         val back = compose.onNodeWithTag("settings_back")
         back.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.action_back))))
-        assertTrue("back is at the top", back.getUnclippedBoundsInRoot().bottom <= top("settings_group_alarm"))
+        assertTrue("back is at the top", back.getUnclippedBoundsInRoot().bottom <= top(SettingsCategory.ALARM.tag))
+        compose.onNodeWithTag("settings_search")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.settings_search))))
+        compose.onNodeWithTag("settings_show_setup").performScrollTo()
+        compose.onNodeWithTag("settings_safety_note").performScrollTo()
 
-        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
-        val groups = listOf(
-            "settings_group_alarm" to listOf(
-                "settings_grace",
-                "settings_vibration",
-                "settings_alarm_sound",
-                "settings_alarm_maximum",
-                "settings_detection",
-                "settings_silence_on_reconnect",
-                "settings_ramp",
-                "settings_repeat",
-                "settings_reconnect_delay",
-            ),
-            "settings_group_sound" to listOf("settings_call_quieter", "settings_noise_vibration_always", "settings_silence_hint"),
-            "settings_group_warnings" to listOf("settings_battery_warning", "settings_volume_warning", "settings_alarm_volume_warning", "settings_bluetooth_warning"),
-            "settings_group_display" to listOf(
-                "settings_theme_system",
-                "settings_keep_screen_on",
-                "settings_level_in_notification",
-                "settings_start_after_restart",
-            ),
-            "settings_group_diagnostics" to listOf("settings_diagnostic_log", "settings_share_log", "settings_debug"),
+        compose.onNodeWithTag(SettingsCategory.ALARM.tag).performClick()
+        compose.onNodeWithTag("settings_page_back").assertExists()
+        compose.onNodeWithTag("screen_title").assertTextEquals(context.getString(R.string.settings_group_alarm))
+        compose.onNodeWithTag("settings_grace").assertExists()
+        compose.onNodeWithTag("settings_test_alarm_start").performScrollTo()
+        for (tag in listOf("settings_detection", "settings_ramp", "settings_repeat", "settings_reconnect_delay")) {
+            assertTrue("$tag is advanced", compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty())
+        }
+        val advanced = compose.onNodeWithTag("settings_advanced_alarm").performScrollTo()
+        advanced.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.settings_collapsed)))
+        advanced.assertTextContains(context.getString(R.string.settings_advanced))
+        advanced.performClick()
+        advanced.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.settings_expanded)))
+        // "Advanced" is the end of the page: what it opens stands below it.
+        for (tag in listOf("settings_detection", "settings_silence_on_reconnect", "settings_ramp", "settings_repeat", "settings_reconnect_delay")) {
+            assertTrue("$tag below Advanced", top(tag) > top("settings_advanced_alarm"))
+        }
+
+        compose.onNodeWithTag("settings_page_back").performClick()
+        compose.onNodeWithTag(SettingsCategory.ALARM.tag).assertExists()
+        compose.runOnIdle { assertEquals(0, left) }
+        // Opened again while the settings are open, "Advanced" is still open.
+        compose.onNodeWithTag(SettingsCategory.ALARM.tag).performClick()
+        compose.onNodeWithTag("settings_reconnect_delay").performScrollTo()
+        compose.onNodeWithTag("settings_page_back").performClick()
+        compose.onNodeWithTag("settings_back").performClick()
+        compose.runOnIdle { assertEquals(1, left) }
+    }
+
+    /** Issue #114: every row of the single list before still has its place, in its category. */
+    @Test
+    fun everyRowOfTheFormerListCanBeReached() {
+        compose.setContent { Settings() }
+        assertEquals("every row of the list has its tag", SettingsItem.entries.map { it.tag }.toSet(), FORMER_ROWS.mapNotNull { settingsItemOf(it)?.tag }.toSet())
+        for (tag in FORMER_ROWS) compose.openSetting(tag).assertExists()
+    }
+
+    /** Issue #114: the line under a category names its values as they are now. */
+    @Test
+    fun theValuesUnderACategoryFollowTheSettings() {
+        var settings by mutableStateOf(AppSettings())
+        compose.setContent { Settings(settings = settings, onChange = { change -> settings = change(settings) }) }
+        fun value(category: SettingsCategory) = compose.onNodeWithTag(category.tag + "_value", useUnmergedTree = true)
+        value(SettingsCategory.ALARM).assertTextEquals(
+            listOf(
+                context.getString(R.string.settings_summary_grace, 30),
+                context.getString(R.string.settings_summary_sound_phone),
+                context.getString(R.string.settings_summary_vibration_on),
+            ).joinToString(" · "),
         )
-        val names = listOf(
-            R.string.settings_group_alarm,
-            R.string.settings_group_sound,
-            R.string.settings_group_warnings,
-            R.string.settings_group_display,
-            R.string.settings_group_diagnostics,
+        value(SettingsCategory.WARNINGS).assertTextContains(context.getString(R.string.settings_summary_battery, 15), substring = true)
+
+        // Changed on its page, the line says so once the list is back.
+        compose.openSetting("settings_vibration").performClick()
+        compose.onNodeWithTag("settings_grace_more").performClick()
+        compose.onNodeWithTag("settings_page_back").performClick()
+        value(SettingsCategory.ALARM).assertTextEquals(
+            listOf(
+                context.getString(R.string.settings_summary_grace, 31),
+                context.getString(R.string.settings_summary_sound_phone),
+                context.getString(R.string.settings_summary_vibration_off),
+            ).joinToString(" · "),
         )
-        groups.forEachIndexed { index, (group, members) ->
-            compose.onNodeWithTag(group)
-                .assertTextEquals(context.getString(names[index]))
-                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-            val next = groups.getOrNull(index + 1)?.let { top(it.first) } ?: top("settings_export")
-            for (member in members) {
-                val at = top(member)
-                assertTrue("$member stands in $group", at > top(group) && at < next)
+        compose.runOnIdle { settings = settings.copy(lowBatteryPercent = null, theme = Theme.FOLLOW_SYSTEM) }
+        value(SettingsCategory.WARNINGS).assertTextContains(context.getString(R.string.settings_summary_battery_off), substring = true)
+        value(SettingsCategory.DISPLAY).assertTextContains(context.getString(R.string.settings_summary_follow_system), substring = true)
+    }
+
+    /**
+     * Issue #114: the search finds a setting by the words it shows and opens its page there, with
+     * "Advanced" open and the row in view. Back leads to the results, then to the list.
+     */
+    @Test
+    fun theSearchFindsASettingAndOpensItsPage() {
+        compose.setContent { DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(360.dp, 640.dp))) { Settings() } }
+        compose.onNodeWithTag("settings_search").performClick()
+        compose.onNodeWithTag("settings_search_field").performTextInput("longest wait")
+        val result = compose.onNodeWithTag("settings_search_result_reconnect_delay")
+        result.assertTextContains(context.getString(R.string.setting_reconnect_delay_title))
+        result.assertTextContains(context.getString(R.string.settings_group_alarm))
+        result.performClick()
+        compose.onNodeWithTag("settings_reconnect_delay").assertIsDisplayed()
+        compose.onNodeWithTag("settings_advanced_alarm")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.settings_expanded)))
+
+        compose.onNodeWithTag("settings_page_back").performClick()
+        compose.onNodeWithTag("settings_search_result_reconnect_delay").assertExists()
+        compose.onNodeWithTag("settings_search_field").performTextReplacement("nothing like this")
+        compose.onNodeWithTag("settings_search_empty").assertExists()
+        compose.onNodeWithTag("settings_search_back").performClick()
+        compose.onNodeWithTag("settings_back").assertExists()
+        // A row on the list itself is found as well, and the list comes back with it.
+        compose.onNodeWithTag("settings_search").performClick()
+        compose.onNodeWithTag("settings_search_field").performTextInput("setup")
+        compose.onNodeWithTag("settings_search_result_show_setup").performClick()
+        compose.onNodeWithTag("settings_show_setup").assertIsDisplayed()
+    }
+
+    /** The same in German, with umlauts typed or not. */
+    @Test
+    fun theSearchFindsASettingInGerman() {
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("de"))) { Settings() }
+        }
+        compose.onNodeWithTag("settings_search").performClick()
+        compose.onNodeWithTag("settings_search_field").performTextInput("Medienlautstarke")
+        compose.onNodeWithTag("settings_search_result_volume_warning").assertTextContains("Medienlautstärke", substring = true)
+        compose.onNodeWithTag("settings_search_field").performTextReplacement("Bild Sperrbildschirm")
+        compose.onNodeWithTag("settings_search_result_picture_lock_screen").performClick()
+        compose.onNodeWithTag("settings_picture_lock_screen").assertIsDisplayed()
+        compose.onNodeWithTag("screen_title").assertTextEquals("Anzeige")
+    }
+
+    /** Issue #114: back from a page, the list stands where it was scrolled to. */
+    @Test
+    fun theListKeepsItsPlaceWhileAPageIsOpen() {
+        compose.setContent { DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(360.dp, 320.dp))) { Settings() } }
+        compose.onNodeWithTag("settings_safety_note").performScrollTo()
+        val before = top("settings_safety_note")
+        compose.onNodeWithTag(SettingsCategory.FILE.tag).performScrollTo().performClick()
+        compose.onNodeWithTag("settings_page_back").performClick()
+        compose.onNodeWithTag("settings_safety_note").assertIsDisplayed()
+        assertEquals(before.value, top("settings_safety_note").value, 1f)
+    }
+
+    /**
+     * Issue #114: at 320 dp and twice the font size the lines of the list wrap or end in "…", and
+     * the "−" and "+" of a number stay within the screen.
+     */
+    @Test
+    fun theSettingsFitASmallScreenWithALargeFont() {
+        compose.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then DeviceConfigurationOverride.FontScale(2f),
+            ) {
+                Settings()
             }
         }
-        back.performClick()
-        compose.runOnIdle { assertEquals(1, left) }
+        val width = 320.dp
+        for (category in SettingsCategory.entries) {
+            val row = compose.onNodeWithTag(category.tag).performScrollTo().getUnclippedBoundsInRoot()
+            assertTrue("${category.tag} within the screen: $row", row.right <= width + 1.dp)
+        }
+        compose.onNodeWithTag(SettingsCategory.ALARM.tag).performScrollTo().performClick()
+        for (tag in listOf("settings_grace_less", "settings_grace_more")) {
+            val button = compose.onNodeWithTag(tag).performScrollTo()
+            button.assertIsDisplayed().assertIsEnabled()
+            assertTrue("$tag within the screen", button.getUnclippedBoundsInRoot().right <= width + 1.dp)
+        }
+    }
+
+    @Composable
+    private fun Settings(
+        settings: AppSettings = AppSettings(),
+        onChange: ((AppSettings) -> AppSettings) -> Unit = { },
+        onBack: () -> Unit = { },
+    ) {
+        SettingsScreen(
+            settings = settings,
+            monitoring = false,
+            onChange = onChange,
+            fileNote = null,
+            fileNoteNames = "",
+            onExport = { },
+            onImport = { },
+            onShowSetup = { },
+            onBack = onBack,
+        )
     }
 
     /**
@@ -564,6 +695,46 @@ class ScreensUiTest {
     }
 
     private companion object {
+        /** Issue #114: every row of the single list of settings before the categories, by its tag. */
+        val FORMER_ROWS = listOf(
+            "settings_grace",
+            "settings_vibration",
+            "settings_alarm_sound",
+            "settings_test_alarm_start",
+            "settings_alarm_maximum",
+            "settings_detection",
+            "settings_silence_on_reconnect",
+            "settings_ramp",
+            "settings_ramp_seconds",
+            "settings_repeat",
+            "settings_reconnect_delay",
+            "settings_call_quieter",
+            "settings_noise_vibration_always",
+            "settings_noise_vibration_when_inaudible",
+            "settings_noise_vibration_never",
+            "settings_silence_hint",
+            "settings_silence_hint_minutes",
+            "settings_battery_warning",
+            "settings_battery_warning_percent",
+            "settings_volume_warning",
+            "settings_volume_warning_percent",
+            "settings_alarm_volume_warning",
+            "settings_bluetooth_warning",
+            "settings_theme_system",
+            "settings_keep_screen_on",
+            "settings_level_in_notification",
+            "settings_notification_picture",
+            "settings_picture_lock_screen",
+            "settings_start_after_restart",
+            "settings_diagnostic_log",
+            "settings_share_log",
+            "settings_debug",
+            "settings_export",
+            "settings_import",
+            "settings_reset_all",
+            "settings_show_setup",
+            "settings_safety_note",
+        )
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

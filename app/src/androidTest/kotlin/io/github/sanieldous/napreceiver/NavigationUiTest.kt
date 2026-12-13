@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
@@ -38,8 +39,8 @@ import kotlin.math.abs
 
 /**
  * Issue #114, navigation B: the home screen is the one main screen. The symbols in its top bar
- * open the camera screen and the settings above it, the settings open the debug screen, and back
- * leads the same way home. The settings are locked while a real alarm sounds, not during the test
+ * open the camera screen and the settings above it, the pages of the settings open above their list,
+ * "Diagnostics" opens the debug screen, and back leads the same way home. The settings are locked while a real alarm sounds, not during the test
  * alarm. Edge to edge, the buttons at the bottom end above the bar of Android.
  */
 @RunWith(AndroidJUnit4::class)
@@ -106,14 +107,14 @@ class NavigationUiTest {
         waitUntilGone("settings_back")
     }
 
-    /** The debug screen opens from the settings, under "Diagnostics", and leads back there. */
+    /**
+     * The debug screen opens from the page "Diagnostics" of the settings and leads back there; back
+     * from the page leads to the list of the settings, and from there home.
+     */
     @Test
     fun theDebugScreenOpensFromTheSettings() {
         open()
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_debug")
-        compose.onNodeWithTag("settings_debug").performScrollTo().performClick()
+        compose.openSetting("settings_debug").performClick()
         waitForTag("debug_screen")
         compose.onNodeWithTag("debug_back").performClick()
         waitForTag("settings_debug")
@@ -122,6 +123,9 @@ class NavigationUiTest {
         waitForTag("debug_screen")
         systemBack()
         waitForTag("settings_debug")
+        systemBack()
+        waitForTag("settings_back")
+        waitUntilGone("settings_page_back")
         systemBack()
         waitForTag("home_state")
         waitUntilGone("settings_back")
@@ -185,9 +189,7 @@ class NavigationUiTest {
         val setUp = compose.onNodeWithTag("home_setup_camera").fetchSemanticsNode().boundsInWindow
         assertTrue("the button above the navigation bar: $setUp, window $height, bar $bottom", setUp.bottom <= limit)
 
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_reset_all")
-        val reset = compose.onNodeWithTag("settings_reset_all").performScrollTo().fetchSemanticsNode().boundsInWindow
+        val reset = compose.openSetting("settings_reset_all").fetchSemanticsNode().boundsInWindow
         assertTrue("the last button of the settings above the navigation bar: $reset", reset.bottom <= limit)
     }
 
@@ -228,6 +230,99 @@ class NavigationUiTest {
             compose.mainClock.autoAdvance = true
         }
         sameHomeWhenTheAlarmEnds()
+    }
+
+    /**
+     * Issue #114, settings A: an alarm that begins while a page of the settings stands open, with
+     * "Advanced" open, brings the home screen in the frame the app sees it, as from the list; the
+     * next visit of the settings begins on the list.
+     */
+    @Test
+    fun anAlarmOnAPageOfTheSettingsBringsTheHomeScreenAtOnce() {
+        open()
+        compose.openSetting("settings_reconnect_delay")
+        waitUntilCount("screen_area", 1)
+        compose.mainClock.autoAdvance = false
+        try {
+            alarmMidway()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        sameHomeWhenTheAlarmEnds()
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_back")
+        assertEquals("the list, not the page", 0, count("settings_page_back"))
+    }
+
+    /** The same while a page of the settings slides in above their list. */
+    @Test
+    fun anAlarmDuringTheWayIntoAPageOfTheSettingsBringsTheHomeScreenAtOnce() {
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_group_alarm")
+        waitUntilCount("screen_area", 1)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("settings_group_alarm").performClick()
+            advanceUntil("the page slides in") { count("settings_page_back") == 1 && count("screen_area") == 2 }
+            alarmMidway()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        sameHomeWhenTheAlarmEnds()
+    }
+
+    /** The same during the search, with the keyboard open: the field goes at once, and the keyboard with it. */
+    @Test
+    fun anAlarmDuringTheSearchBringsTheHomeScreenAtOnce() {
+        open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_search")
+        compose.onNodeWithTag("settings_search").performClick()
+        waitForTag("settings_search_field")
+        compose.onNodeWithTag("settings_search_field").performTextInput("alarm")
+        waitForTag("settings_search_result_grace")
+        // The keyboard comes with the field, where the emulator shows one.
+        runCatching { compose.waitUntil(UI_WAIT_MS) { keyboardShown() } }
+        waitUntilCount("screen_area", 1)
+        compose.mainClock.autoAdvance = false
+        try {
+            alarmMidway()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitUntil(UI_WAIT_MS) { !keyboardShown() }
+        sameHomeWhenTheAlarmEnds()
+    }
+
+    /**
+     * Predictive back on a page of the settings: the page shrinks while the gesture is drawn; let
+     * go, it leads to the list, and from there home. Needs animations on in Android.
+     */
+    @Test
+    fun aBackGestureOnAPageLeadsToTheListOfTheSettings() {
+        val scale = shell("settings get global animator_duration_scale").trim()
+        shell("settings put global animator_duration_scale 1")
+        try {
+            open()
+            compose.openSetting("settings_grace")
+            waitUntilCount("screen_area", 1)
+            val whole = compose.onNodeWithTag("screen_area").fetchSemanticsNode().boundsInRoot.width
+
+            gesture(progress = 0.5f)
+            compose.waitUntil(UI_WAIT_MS) { width() < whole * 0.97f }
+            systemBack()
+            waitForTag("settings_back")
+            waitUntilGone("settings_page_back")
+            compose.waitUntil(UI_WAIT_MS) { abs(width() - whole) < 1f }
+            systemBack()
+            waitForTag("home_state")
+            waitUntilGone("settings_back")
+        } finally {
+            shell("settings put global animator_duration_scale ${scale.takeIf { it.toFloatOrNull() != null } ?: "1"}")
+        }
     }
 
     /**
@@ -331,6 +426,14 @@ class NavigationUiTest {
         instrumentation.runOnMainSync { MonitorMode.alarmSounding = sounding }
     }
 
+    private fun keyboardShown(): Boolean {
+        var shown = false
+        checkNotNull(scenario).onActivity { activity ->
+            shown = ViewCompat.getRootWindowInsets(activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) ?: false
+        }
+        return shown
+    }
+
     private fun id(tag: String): Int = compose.onNodeWithTag(tag).fetchSemanticsNode().id
 
     /** Lets time pass while the screens keep working. */
@@ -343,7 +446,8 @@ class NavigationUiTest {
         instrumentation.runOnMainSync { MonitorMode.alarmSounding = true }
         // The screens read the service a few times per second, within the 300 ms of the transition.
         advanceUntil("the alarm is seen") { count("home_acknowledge") > 0 }
-        assertEquals("nothing of the settings is left", 0, count("settings_back") + count("settings_reset_all"))
+        val left = listOf("settings_back", "settings_page_back", "settings_search_field", "settings_reset_all", "settings_grace")
+        assertEquals("nothing of the settings is left", 0, left.sumOf { count(it) })
         assertEquals("only the home screen is drawn", 1, count("screen_area"))
         compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
     }

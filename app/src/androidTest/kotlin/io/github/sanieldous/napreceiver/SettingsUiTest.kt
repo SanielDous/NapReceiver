@@ -100,14 +100,10 @@ class SettingsUiTest {
 
     @Test
     fun aChangedSettingIsKeptAndCanBeReset() {
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_vibration")
-
-        compose.onNodeWithTag("settings_vibration").performScrollTo().performClick()
+        compose.openSetting("settings_vibration").performClick()
         compose.waitUntil(10_000) { !SettingsStore(context).load().alarmVibration }
 
-        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        compose.openSetting("settings_reset_all").performClick()
         waitForTag("settings_reset_confirm")
         compose.onNodeWithTag("settings_reset_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
@@ -119,12 +115,7 @@ class SettingsUiTest {
      */
     @Test
     fun switchesAndSlidersTellTalkBackWhatTheyAre() {
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_vibration")
-
-        compose.onNodeWithTag("settings_vibration")
-            .performScrollTo()
+        compose.openSetting("settings_vibration")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
             .assert(hasText(context.getString(R.string.setting_vibration_title)))
             .assertIsOn()
@@ -152,14 +143,8 @@ class SettingsUiTest {
     /** Section 14.3, "Diagnose-Log": off by default, kept when changed, and the log follows it at once. */
     @Test
     fun theDetailedLogIsOffByDefaultAndFollowsTheSwitch() {
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_advanced")
-        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
-        waitForTag("settings_diagnostic_log")
-
-        compose.onNodeWithTag("settings_diagnostic_log").performScrollTo().assertIsOff()
-        compose.onNodeWithTag("settings_share_log").performScrollTo().assertExists()
+        compose.openSetting("settings_diagnostic_log").assertIsOff()
+        compose.openSetting("settings_share_log").assertExists()
         assertFalse(AppSettings().diagnosticLog)
         assertFalse(SettingsStore(context).load().diagnosticLog)
         assertFalse(DiagnosticLog.verbose)
@@ -168,65 +153,66 @@ class SettingsUiTest {
         compose.waitUntil(10_000) { SettingsStore(context).load().diagnosticLog && DiagnosticLog.verbose }
         compose.onNodeWithTag("settings_diagnostic_log").assertIsOn()
 
-        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        compose.openSetting("settings_reset_all").performClick()
         waitForTag("settings_reset_confirm")
         compose.onNodeWithTag("settings_reset_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() && !DiagnosticLog.verbose }
-        compose.onNodeWithTag("settings_diagnostic_log").performScrollTo().assertIsOff()
+        compose.openSetting("settings_diagnostic_log").assertIsOff()
     }
 
     /** S4: every switch and every choice is stored at once, survives a recreate, and "reset all" puts it back. */
     @Test
     fun everySwitchIsStoredAndSurvivesARecreate() {
-        openAdvancedSettings()
         for (tag in SWITCHES) {
-            compose.onNodeWithTag(tag).performScrollTo().performClick()
+            compose.openSetting(tag).performClick()
         }
-        compose.onNodeWithTag("settings_noise_vibration_always").performScrollTo().performClick()
+        compose.openSetting("settings_noise_vibration_always").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == SWITCHED }
+        // Issue #114: the page of the alarm with "Advanced" open is what a recreate must keep.
+        compose.openSetting("settings_reconnect_delay")
 
         compose.activityRule.scenario.recreate()
-        waitForTag("settings_vibration")
-        // The settings and their advanced part stay open, and every switch shows what is stored.
+        // The page and its advanced part stay open, and every switch shows what is stored.
+        waitForTag("settings_reconnect_delay")
+        compose.onNodeWithTag("settings_page_back").assertExists()
         for (tag in SWITCHES) {
-            compose.onNodeWithTag(tag).performScrollTo().assertIsToggledAs(!defaultOf(tag))
+            compose.openSetting(tag).assertIsToggledAs(!defaultOf(tag))
         }
-        compose.onNodeWithTag("settings_noise_vibration_always").performScrollTo().assertIsSelected()
+        compose.openSetting("settings_noise_vibration_always").assertIsSelected()
         compose.onNodeWithTag("settings_noise_vibration_when_inaudible").assertIsNotSelected()
         assertEquals(SWITCHED, SettingsStore(context).load())
 
-        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        compose.openSetting("settings_reset_all").performClick()
         waitForTag("settings_reset_confirm")
         compose.onNodeWithTag("settings_reset_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
         for (tag in SWITCHES) {
-            compose.onNodeWithTag(tag).performScrollTo().assertIsToggledAs(defaultOf(tag))
+            compose.openSetting(tag).assertIsToggledAs(defaultOf(tag))
         }
-        compose.onNodeWithTag("settings_noise_vibration_when_inaudible").performScrollTo().assertIsSelected()
+        compose.openSetting("settings_noise_vibration_when_inaudible").assertIsSelected()
     }
 
     /** S4, S5: every slider is stored within its limits, survives a recreate, and "reset all" puts it back. */
     @Test
     fun everySliderIsStoredAndSurvivesARecreate() {
-        openAdvancedSettings()
         for ((tag, value) in SLIDERS) {
-            compose.onNodeWithTag(tag).performScrollTo()
+            compose.openSetting(tag)
                 .performSemanticsAction(SemanticsActions.SetProgress) { it(value.toFloat()) }
         }
         compose.waitUntil(10_000) { SettingsStore(context).load() == MOVED }
 
         compose.activityRule.scenario.recreate()
-        waitForTag("settings_grace")
+        waitForTag("settings_silence_hint_minutes")
         for ((tag, value) in SLIDERS) {
-            compose.onNodeWithTag(tag).performScrollTo().assert(hasSliderValue(value))
+            compose.openSetting(tag).assert(hasSliderValue(value))
         }
         assertEquals(MOVED, SettingsStore(context).load())
 
-        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        compose.openSetting("settings_reset_all").performClick()
         waitForTag("settings_reset_confirm")
         compose.onNodeWithTag("settings_reset_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
-        compose.onNodeWithTag("settings_grace").performScrollTo().assert(hasSliderValue(AppSettings().gracePeriodSeconds))
+        compose.openSetting("settings_grace").assert(hasSliderValue(AppSettings().gracePeriodSeconds))
     }
 
     /**
@@ -235,7 +221,7 @@ class SettingsUiTest {
      */
     @Test
     fun sharingTheLogHandsOverPlainTextWithoutCredentials() {
-        openAdvancedSettings()
+        compose.openSetting("settings_share_log")
         val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl))
         DiagnosticLog.protectCredentialsIn(cameraUrl)
         DiagnosticLog.add("Test", "share check: connecting to $cameraUrl")
@@ -304,12 +290,7 @@ class SettingsUiTest {
     @Test
     fun theDetailedLogOfAConnectionHoldsNoCredentials() {
         // Through the switch, so that the screen cannot apply an older value after the start.
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_advanced")
-        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
-        waitForTag("settings_diagnostic_log")
-        compose.onNodeWithTag("settings_diagnostic_log").performScrollTo().performClick()
+        compose.openSetting("settings_diagnostic_log").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load().diagnosticLog && DiagnosticLog.verbose }
         DiagnosticLog.clear()
 
@@ -354,14 +335,6 @@ class SettingsUiTest {
         }
     }
 
-    private fun openAdvancedSettings() {
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_advanced")
-        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
-        waitForTag("settings_diagnostic_log")
-    }
-
     private fun SemanticsNodeInteraction.assertIsToggledAs(on: Boolean): SemanticsNodeInteraction =
         if (on) assertIsOn() else assertIsOff()
 
@@ -394,7 +367,7 @@ class SettingsUiTest {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val SETTINGS_PREFERENCES = "settings"
 
-        /** Every switch of the settings screen, basic and advanced. */
+        /** Every switch of the settings, basic and advanced. */
         val SWITCHES = listOf(
             "settings_vibration",
             "settings_alarm_maximum",
@@ -450,7 +423,7 @@ class SettingsUiTest {
             pictureOnLockScreen = true,
         )
 
-        /** Every slider of the settings screen, each moved to a value within its limits but its default. */
+        /** Every slider of the settings, each moved to a value within its limits but its default. */
         val SLIDERS = linkedMapOf(
             "settings_grace" to 45,
             "settings_battery_warning_percent" to 20,

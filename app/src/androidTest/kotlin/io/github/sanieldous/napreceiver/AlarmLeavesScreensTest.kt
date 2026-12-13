@@ -93,23 +93,20 @@ class AlarmLeavesScreensTest {
     fun anAlarmLeavesTheSettingsWithAQuestionOpen() {
         SettingsStore(context).save(AppSettings(startAfterBoot = true))
         open()
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_reset_all")
-        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        compose.openSetting("settings_reset_all").performClick()
         waitForTag("settings_reset_confirm")
 
         alarm(true)
         waitForTag("home_acknowledge")
         compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
         assertGone("settings_reset_confirm")
-        assertGone("settings_advanced")
+        assertGone("settings_page_back")
 
         // Acknowledged: the home screen stays, and the question did not reset anything.
         alarm(false)
         settle(1_500)
         compose.onNodeWithTag("home_state").assertIsDisplayed()
-        assertGone("settings_advanced")
+        assertGone("settings_page_back")
         assertGone("settings_reset_confirm")
         assertTrue(SettingsStore(context).load().startAfterBoot)
     }
@@ -121,10 +118,7 @@ class AlarmLeavesScreensTest {
     @Test
     fun anAlarmLeavesTheDebugScreen() {
         open()
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_debug")
-        compose.onNodeWithTag("settings_debug").performScrollTo().performClick()
+        compose.openSetting("settings_debug").performClick()
         waitForTag("debug_screen")
 
         alarm(true)

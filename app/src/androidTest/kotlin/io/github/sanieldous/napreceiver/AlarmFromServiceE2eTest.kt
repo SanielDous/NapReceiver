@@ -10,7 +10,6 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -91,10 +90,8 @@ class AlarmFromServiceE2eTest {
         val between = checkNotNull(relay)
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, between.route(cameraUrl), ""))
         compose.waitUntil(CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_reset_all")
-        compose.onNodeWithTag("settings_reset_all").performScrollTo()
+        // Issue #114: on a page of the settings.
+        compose.openSetting("settings_reset_all")
 
         between.cut()
         compose.waitUntil(ALARM_MS) { MonitorMode.alarmSounding }

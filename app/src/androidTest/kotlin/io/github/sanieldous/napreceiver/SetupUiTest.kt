@@ -411,17 +411,15 @@ class SetupUiTest {
     fun theTestAlarmOfTheSettingsKeepsTheSettingsOpen() {
         SetupMarker(context).finished = true
         open()
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_test_alarm_start")
-        compose.onNodeWithTag("settings_test_alarm_start").performScrollTo().performClick()
+        // Issue #114: on the page "Alarm" of the settings.
+        compose.openSetting("settings_test_alarm_start").performClick()
         waitForTag("settings_test_alarm_sounding")
         assertTrue(MonitorMode.testAlarmSounding)
         compose.waitUntil(10_000) { testAlarmNotification() != null }
         compose.onNodeWithTag("settings_test_alarm_acknowledge").performScrollTo().performClick()
         waitForTag("settings_test_alarm_note")
         assertFalse(MonitorMode.testAlarmSounding)
-        assertTrue(compose.onAllNodesWithTag("settings_show_setup").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodesWithTag("settings_page_back").fetchSemanticsNodes().isNotEmpty())
     }
 
     /** With "always at full volume" the test raises the alarm volume and puts it back afterwards. */

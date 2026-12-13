@@ -506,15 +506,11 @@ class RestartNoticeTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
     }
 
-    /** S4: the switch is in the advanced settings and is stored. */
+    /** S4: the switch is on the page "Display" of the settings and is stored. */
     @Test
-    fun theSwitchIsInTheAdvancedSettings() {
+    fun theSwitchIsInTheDisplaySettings() {
         open()
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_advanced")
-        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
-        waitForTag("settings_start_after_restart")
+        compose.openSetting("settings_start_after_restart")
         assertFalse(SettingsStore(context).load().startAfterBoot)
 
         compose.onNodeWithTag("settings_start_after_restart").performScrollTo().performClick()

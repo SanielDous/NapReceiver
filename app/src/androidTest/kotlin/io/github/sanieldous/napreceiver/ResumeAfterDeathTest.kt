@@ -496,7 +496,7 @@ class ResumeAfterDeathTest {
         open()
         waitForTag("home_settings")
         compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_advanced")
+        waitForTag("settings_back")
 
         // Meanwhile monitoring ended without a restart, and the notice rings.
         marker.startRun(id, SystemClock.elapsedRealtime() - 30_000)

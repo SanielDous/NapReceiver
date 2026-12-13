@@ -7,22 +7,37 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -31,18 +46,39 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -53,6 +89,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import io.github.sanieldous.napreceiver.R
@@ -61,6 +99,10 @@ import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CallBehavior
 import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
+import io.github.sanieldous.napreceiver.core.settings.SearchWords
+import io.github.sanieldous.napreceiver.core.settings.SettingsCategory
+import io.github.sanieldous.napreceiver.core.settings.SettingsItem
+import io.github.sanieldous.napreceiver.core.settings.SettingsSearch
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
@@ -70,12 +112,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Spec section 14: few basic settings, the rest under "Advanced" (S3), all of them in groups by
- * what they are about (issue #93). Each setting explains itself, shows its default and can be put
- * back to it (S4). A value that makes monitoring less safe shows what follows from it (S5).
+ * Spec section 14, S3, issue #114 (settings A): a short list of categories, like the settings of
+ * Android. Each row names the most important values of its category and opens its own page; what
+ * is needed rarely stands under "Advanced" at the end of a page. The magnifier searches all of
+ * them. Each setting explains itself, shows its default and can be put back to it (S4). A value
+ * that makes monitoring less safe shows what follows from it (S5).
  *
- * Only settings that already do something are shown. The others of section 14 appear together
- * with the function they belong to.
+ * One list, [SettingsItem], says which rows there are and where they stand; the list, the pages and
+ * the search are built from it, so that no setting can be missing from one of them.
+ *
+ * [nav] holds where the settings stand; [page] is the page this call draws (in a transition, the
+ * one that comes and the one that goes are drawn at once). A page that [leaving] does nothing more.
  */
 @Composable
 fun SettingsScreen(
@@ -94,6 +141,9 @@ fun SettingsScreen(
     testAlarmEnded: MonitorMode.TestAlarmEnded? = null,
     onTestAlarm: () -> Unit = {},
     onAcknowledgeTestAlarm: () -> Unit = {},
+    nav: SettingsNav = rememberSettingsNav(),
+    page: SettingsPage = nav.page,
+    leaving: Boolean = false,
 ) {
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) onExport(uri)
@@ -102,436 +152,42 @@ fun SettingsScreen(
         if (uri != null) onImport(uri)
     }
     val default = remember { AppSettings() }
-    var advanced by rememberSaveable { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var safetyNote by rememberSaveable { mutableStateOf(false) }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = { ScreenTopBar(title = stringResource(R.string.settings_title), onBack = onBack, backTag = "settings_back") },
-        // Edge to edge: clear of the system bars, a cutout and the keyboard.
-        contentWindowInsets = WindowInsets.safeDrawing,
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (monitoring) {
-                Text(
-                    stringResource(R.string.settings_apply_on_next_start),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag("settings_next_start"),
-                )
-            }
+    // The page that goes stays as it was and does nothing more.
+    val go: (() -> Unit) -> Unit = { action -> if (!leaving) action() }
+    val rows = Rows(
+        settings = settings,
+        default = default,
+        monitoring = monitoring,
+        onChange = onChange,
+        fileNote = fileNote,
+        fileNoteNames = fileNoteNames,
+        onExport = { go { exporter.launch(EXPORT_FILE_NAME) } },
+        onImport = { go { importer.launch(arrayOf("text/*", "application/octet-stream")) } },
+        onResetAll = { go { confirmReset = true } },
+        onOpenDebug = { go(onOpenDebug) },
+        onShowSetup = { go(onShowSetup) },
+        onSafetyNote = { go { safetyNote = true } },
+        testAlarmSounding = testAlarmSounding,
+        testAlarmEnded = testAlarmEnded,
+        onTestAlarm = onTestAlarm,
+        onAcknowledgeTestAlarm = onAcknowledgeTestAlarm,
+    )
 
-            // S3: the advanced settings join the groups they belong to. The switch for them stands
-            // first, so that what it adds appears below it and not out of sight above. O11: one
-            // element with its name, the role of a switch and its state, like the other switches.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .toggleable(value = advanced, role = Role.Switch, onValueChange = { advanced = it })
-                    .testTag("settings_advanced"),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.settings_advanced), style = MaterialTheme.typography.titleSmall)
-                    Text(stringResource(R.string.settings_advanced_text), style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(checked = advanced, onCheckedChange = null)
-            }
-
-            GroupHeading(R.string.settings_group_alarm, "settings_group_alarm")
-            NumberSetting(
-                tag = "settings_grace",
-                title = R.string.setting_grace_title,
-                description = R.string.setting_grace_text,
-                unit = SettingUnit.SECONDS,
-                value = settings.gracePeriodSeconds,
-                default = SettingsSpec.gracePeriodSeconds.default,
-                min = SettingsSpec.gracePeriodSeconds.min,
-                max = SettingsSpec.gracePeriodSeconds.max,
-                warning = R.string.setting_grace_warning
-                    .takeIf { settings.gracePeriodSeconds > SettingsSpec.gracePeriodSeconds.default },
-                onChange = { onChange { current -> current.copy(gracePeriodSeconds = it) } },
-            )
-            SwitchSetting(
-                tag = "settings_vibration",
-                title = R.string.setting_vibration_title,
-                description = R.string.setting_vibration_text,
-                checked = settings.alarmVibration,
-                default = default.alarmVibration,
-                warning = R.string.setting_vibration_warning.takeIf { !settings.alarmVibration },
-                onChange = { onChange { current -> current.copy(alarmVibration = it) } },
-            )
-            AlarmSoundSetting(
-                soundUri = settings.alarmSoundUri,
-                onChange = { uri -> onChange { current -> current.copy(alarmSoundUri = uri) } },
-            )
-            // O12: hear what was just chosen, the way of a real alarm; the screen stays open.
-            TestAlarmControls(
-                sounding = testAlarmSounding,
-                ended = testAlarmEnded,
-                monitoring = monitoring,
-                repeatMinutes = settings.alarmRepeatMinutes,
-                primary = false,
-                tag = "settings_test_alarm",
-                onStart = onTestAlarm,
-                onAcknowledge = onAcknowledgeTestAlarm,
-            )
-            SwitchSetting(
-                tag = "settings_alarm_maximum",
-                title = R.string.setting_alarm_maximum_title,
-                description = R.string.setting_alarm_maximum_text,
-                checked = settings.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
-                default = default.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
-                onChange = { on ->
-                    onChange { current -> current.copy(alarmVolume = if (on) AlarmVolume.ALWAYS_MAXIMUM else AlarmVolume.SYSTEM) }
-                },
-            )
-            if (advanced) {
-                NumberSetting(
-                    tag = "settings_detection",
-                    title = R.string.setting_detection_title,
-                    description = R.string.setting_detection_text,
-                    unit = SettingUnit.SECONDS,
-                    value = settings.detectionTimeSeconds,
-                    default = SettingsSpec.detectionTimeSeconds.default,
-                    min = SettingsSpec.detectionTimeSeconds.min,
-                    max = SettingsSpec.detectionTimeSeconds.max,
-                    warning = R.string.setting_detection_warning
-                        .takeIf { settings.detectionTimeSeconds > SettingsSpec.detectionTimeSeconds.default },
-                    onChange = { onChange { current -> current.copy(detectionTimeSeconds = it) } },
-                )
-                SwitchSetting(
-                    tag = "settings_silence_on_reconnect",
-                    title = R.string.setting_silence_on_reconnect_title,
-                    description = R.string.setting_silence_on_reconnect_text,
-                    checked = settings.silenceAlarmOnReconnect,
-                    default = default.silenceAlarmOnReconnect,
-                    onChange = { onChange { current -> current.copy(silenceAlarmOnReconnect = it) } },
-                )
-                val rampSpec = SettingsSpec.alarmRampSeconds
-                SwitchSetting(
-                    tag = "settings_ramp",
-                    title = R.string.setting_ramp_title,
-                    description = R.string.setting_ramp_text,
-                    checked = settings.alarmRampSeconds != null,
-                    default = rampSpec.default != null,
-                    onChange = { on -> onChange { current -> current.copy(alarmRampSeconds = if (on) rampSpec.default else null) } },
-                )
-                settings.alarmRampSeconds?.let { seconds ->
-                    NumberSetting(
-                        tag = "settings_ramp_seconds",
-                        title = R.string.setting_ramp_seconds_title,
-                        description = null,
-                        unit = SettingUnit.SECONDS,
-                        value = seconds,
-                        default = rampSpec.default ?: rampSpec.min,
-                        min = rampSpec.min,
-                        max = rampSpec.max,
-                        warning = R.string.setting_ramp_warning.takeIf { seconds > (rampSpec.default ?: rampSpec.min) },
-                        onChange = { onChange { current -> current.copy(alarmRampSeconds = it) } },
-                    )
-                }
-                NumberSetting(
-                    tag = "settings_repeat",
-                    title = R.string.setting_repeat_title,
-                    description = R.string.setting_repeat_text,
-                    unit = SettingUnit.MINUTES,
-                    value = settings.alarmRepeatMinutes,
-                    default = SettingsSpec.alarmRepeatMinutes.default,
-                    min = SettingsSpec.alarmRepeatMinutes.min,
-                    max = SettingsSpec.alarmRepeatMinutes.max,
-                    warning = R.string.setting_repeat_warning
-                        .takeIf { settings.alarmRepeatMinutes > SettingsSpec.alarmRepeatMinutes.default },
-                    onChange = { onChange { current -> current.copy(alarmRepeatMinutes = it) } },
-                )
-                NumberSetting(
-                    tag = "settings_reconnect_delay",
-                    title = R.string.setting_reconnect_delay_title,
-                    description = R.string.setting_reconnect_delay_text,
-                    unit = SettingUnit.SECONDS,
-                    value = settings.maxReconnectDelaySeconds,
-                    default = SettingsSpec.maxReconnectDelaySeconds.default,
-                    min = SettingsSpec.maxReconnectDelaySeconds.min,
-                    max = SettingsSpec.maxReconnectDelaySeconds.max,
-                    warning = R.string.setting_reconnect_delay_warning
-                        .takeIf { settings.maxReconnectDelaySeconds > SettingsSpec.maxReconnectDelaySeconds.default },
-                    onChange = { onChange { current -> current.copy(maxReconnectDelaySeconds = it) } },
-                )
-            }
-
-            // Everything in this group is advanced.
-            if (advanced) {
-                GroupHeading(R.string.settings_group_sound, "settings_group_sound")
-                SwitchSetting(
-                    tag = "settings_call_quieter",
-                    title = R.string.setting_call_quieter_title,
-                    description = R.string.setting_call_quieter_text,
-                    checked = settings.callBehavior == CallBehavior.DUCK,
-                    default = default.callBehavior == CallBehavior.DUCK,
-                    onChange = { on ->
-                        onChange { current -> current.copy(callBehavior = if (on) CallBehavior.DUCK else CallBehavior.PAUSE_AND_RESUME) }
-                    },
-                )
-                NoiseVibrationSetting(
-                    value = settings.noiseVibration,
-                    default = default.noiseVibration,
-                    onChange = { choice -> onChange { current -> current.copy(noiseVibration = choice) } },
-                )
-                val hintSpec = SettingsSpec.silenceHintMinutes
-                SwitchSetting(
-                    tag = "settings_silence_hint",
-                    title = R.string.setting_silence_hint_title,
-                    description = R.string.setting_silence_hint_text,
-                    checked = settings.silenceHintMinutes != null,
-                    default = hintSpec.default != null,
-                    onChange = { on -> onChange { current -> current.copy(silenceHintMinutes = if (on) hintSpec.default else null) } },
-                )
-                settings.silenceHintMinutes?.let { minutes ->
-                    NumberSetting(
-                        tag = "settings_silence_hint_minutes",
-                        title = R.string.setting_silence_hint_minutes_title,
-                        description = null,
-                        unit = SettingUnit.MINUTES,
-                        value = minutes,
-                        default = hintSpec.default ?: hintSpec.min,
-                        min = hintSpec.min,
-                        max = hintSpec.max,
-                        warning = null,
-                        onChange = { onChange { current -> current.copy(silenceHintMinutes = it) } },
-                    )
-                }
-            }
-
-            GroupHeading(R.string.settings_group_warnings, "settings_group_warnings")
-            val batterySpec = SettingsSpec.lowBatteryPercent
-            SwitchSetting(
-                tag = "settings_battery_warning",
-                title = R.string.setting_battery_warning_title,
-                description = R.string.setting_battery_warning_text,
-                checked = settings.lowBatteryPercent != null,
-                default = batterySpec.default != null,
-                warning = R.string.setting_battery_warning_off.takeIf { settings.lowBatteryPercent == null },
-                onChange = { on -> onChange { current -> current.copy(lowBatteryPercent = if (on) batterySpec.default else null) } },
-            )
-            settings.lowBatteryPercent?.let { percent ->
-                NumberSetting(
-                    tag = "settings_battery_warning_percent",
-                    title = R.string.setting_battery_warning_percent_title,
-                    description = null,
-                    unit = SettingUnit.PERCENT,
-                    value = percent,
-                    default = batterySpec.default ?: batterySpec.min,
-                    min = batterySpec.min,
-                    max = batterySpec.max,
-                    warning = R.string.setting_battery_warning_lowered
-                        .takeIf { percent < (batterySpec.default ?: batterySpec.min) },
-                    onChange = { onChange { current -> current.copy(lowBatteryPercent = it) } },
-                )
-            }
-            if (advanced) {
-                val volumeSpec = SettingsSpec.lowMediaVolumePercent
-                SwitchSetting(
-                    tag = "settings_volume_warning",
-                    title = R.string.setting_volume_warning_title,
-                    description = R.string.setting_volume_warning_text,
-                    checked = settings.lowMediaVolumePercent != null,
-                    default = volumeSpec.default != null,
-                    warning = R.string.setting_volume_warning_off.takeIf { settings.lowMediaVolumePercent == null },
-                    onChange = { on -> onChange { current -> current.copy(lowMediaVolumePercent = if (on) volumeSpec.default else null) } },
-                )
-                settings.lowMediaVolumePercent?.let { percent ->
-                    NumberSetting(
-                        tag = "settings_volume_warning_percent",
-                        title = R.string.setting_volume_warning_percent_title,
-                        description = null,
-                        unit = SettingUnit.PERCENT,
-                        value = percent,
-                        default = volumeSpec.default ?: volumeSpec.min,
-                        min = volumeSpec.min,
-                        max = volumeSpec.max,
-                        warning = null,
-                        onChange = { onChange { current -> current.copy(lowMediaVolumePercent = it) } },
-                    )
-                }
-                SwitchSetting(
-                    tag = "settings_alarm_volume_warning",
-                    title = R.string.setting_alarm_volume_warning_title,
-                    description = R.string.setting_alarm_volume_warning_text,
-                    checked = settings.warnOnLowAlarmVolume,
-                    default = default.warnOnLowAlarmVolume,
-                    warning = R.string.setting_alarm_volume_warning_off.takeIf { !settings.warnOnLowAlarmVolume },
-                    onChange = { onChange { current -> current.copy(warnOnLowAlarmVolume = it) } },
-                )
-                SwitchSetting(
-                    tag = "settings_bluetooth_warning",
-                    title = R.string.setting_bluetooth_warning_title,
-                    description = R.string.setting_bluetooth_warning_text,
-                    checked = settings.warnOnBluetoothOutput,
-                    default = default.warnOnBluetoothOutput,
-                    warning = R.string.setting_bluetooth_warning_off.takeIf { !settings.warnOnBluetoothOutput },
-                    onChange = { onChange { current -> current.copy(warnOnBluetoothOutput = it) } },
-                )
-            }
-
-            GroupHeading(R.string.settings_group_display, "settings_group_display")
-            SwitchSetting(
-                tag = "settings_theme_system",
-                title = R.string.setting_theme_title,
-                description = R.string.setting_theme_text,
-                checked = settings.theme == Theme.FOLLOW_SYSTEM,
-                default = default.theme == Theme.FOLLOW_SYSTEM,
-                onChange = { on -> onChange { current -> current.copy(theme = if (on) Theme.FOLLOW_SYSTEM else Theme.DARK) } },
-            )
-            if (advanced) {
-                SwitchSetting(
-                    tag = "settings_keep_screen_on",
-                    title = R.string.setting_keep_screen_on_title,
-                    description = R.string.setting_keep_screen_on_text,
-                    checked = settings.keepScreenOnWithVideo,
-                    default = default.keepScreenOnWithVideo,
-                    onChange = { onChange { current -> current.copy(keepScreenOnWithVideo = it) } },
-                )
-                SwitchSetting(
-                    tag = "settings_level_in_notification",
-                    title = R.string.setting_level_notification_title,
-                    description = R.string.setting_level_notification_text,
-                    checked = settings.levelInNotification,
-                    default = default.levelInNotification,
-                    onChange = { onChange { current -> current.copy(levelInNotification = it) } },
-                )
-                // F11a: what the picture shows, where, and what it costs, before it is switched on.
-                SwitchSetting(
-                    tag = "settings_notification_picture",
-                    title = R.string.setting_notification_picture_title,
-                    description = R.string.setting_notification_picture_text,
-                    checked = settings.notificationPicture,
-                    default = default.notificationPicture,
-                    warning = R.string.setting_notification_picture_warning.takeIf { settings.notificationPicture },
-                    onChange = { onChange { current -> current.copy(notificationPicture = it) } },
-                )
-                // Only with the picture on; it keeps its value while that is off.
-                SwitchSetting(
-                    tag = "settings_picture_lock_screen",
-                    title = R.string.setting_picture_lock_screen_title,
-                    description = R.string.setting_picture_lock_screen_text,
-                    checked = settings.pictureOnLockScreen,
-                    default = default.pictureOnLockScreen,
-                    warning = R.string.setting_picture_lock_screen_warning
-                        .takeIf { settings.notificationPicture && settings.pictureOnLockScreen },
-                    enabled = settings.notificationPicture,
-                    onChange = { onChange { current -> current.copy(pictureOnLockScreen = it) } },
-                )
-                SwitchSetting(
-                    tag = "settings_start_after_restart",
-                    title = R.string.setting_start_after_restart_title,
-                    description = R.string.setting_start_after_restart_text,
-                    checked = settings.startAfterBoot,
-                    default = default.startAfterBoot,
-                    onChange = { onChange { current -> current.copy(startAfterBoot = it) } },
-                )
-            }
-
-            // Issue #114: the group is always there, because the debug screen moved into it from
-            // the home screen; the detailed log stays an advanced setting.
-            GroupHeading(R.string.settings_group_diagnostics, "settings_group_diagnostics")
-            if (advanced) {
-                DiagnosticLogSetting(
-                    detailed = settings.diagnosticLog,
-                    default = default.diagnosticLog,
-                    onChange = { onChange { current -> current.copy(diagnosticLog = it) } },
-                )
-            }
-            Text(stringResource(R.string.settings_debug_text), style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = onOpenDebug, modifier = Modifier.testTag("settings_debug")) {
-                Text(stringResource(R.string.action_open_debug))
-            }
-
-            HorizontalDivider()
-            // S7: settings and cameras as a file, without passwords.
-            Text(
-                stringResource(R.string.settings_file_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(stringResource(R.string.settings_file_hint), style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(
-                    onClick = { exporter.launch(EXPORT_FILE_NAME) },
-                    modifier = Modifier.testTag("settings_export"),
-                ) {
-                    Text(stringResource(R.string.action_save_settings_file))
-                }
-                OutlinedButton(
-                    // The service works with the stored camera while it runs.
-                    onClick = { importer.launch(arrayOf("text/*", "application/octet-stream")) },
-                    enabled = !monitoring,
-                    modifier = Modifier.testTag("settings_import"),
-                ) {
-                    Text(stringResource(R.string.action_read_settings_file))
-                }
-            }
-            if (monitoring) Text(stringResource(R.string.settings_file_not_while_monitoring), style = MaterialTheme.typography.bodySmall)
-            fileNote?.let { note ->
-                val text = when (note) {
-                    FileNote.SAVED -> stringResource(R.string.settings_file_saved)
-                    FileNote.SAVED_SOME_LEFT_OUT ->
-                        stringResource(R.string.settings_file_saved) + " " + stringResource(R.string.settings_file_left_out, fileNoteNames)
-                    FileNote.NOT_SAVED -> stringResource(R.string.settings_file_not_saved)
-                    FileNote.NOT_READ -> stringResource(R.string.settings_file_not_read)
-                    FileNote.NOT_WHILE_MONITORING -> stringResource(R.string.settings_file_not_while_monitoring)
-                    FileNote.CAMERA_FAILED -> stringResource(R.string.settings_file_camera_failed)
-                    FileNote.READ -> stringResource(R.string.settings_file_read)
-                    FileNote.READ_CAMERA ->
-                        stringResource(R.string.settings_file_read) + " " + stringResource(R.string.settings_file_camera, fileNoteNames)
-                    FileNote.READ_CAMERA_WITHOUT_PASSWORD ->
-                        stringResource(R.string.settings_file_read) + " " + stringResource(R.string.settings_file_camera, fileNoteNames) +
-                            " " + stringResource(R.string.settings_file_password)
-                }
-                Text(
-                    text,
-                    color = if (note.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    // The file picker closes and this is the only answer; TalkBack reads it.
-                    modifier = Modifier
-                        .semantics { liveRegion = LiveRegionMode.Polite }
-                        .testTag("settings_file_note"),
-                )
-            }
-
-            HorizontalDivider()
-            // O8, O13: the guided first start and the safety note stay within reach.
-            Text(
-                stringResource(R.string.settings_setup_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(stringResource(R.string.settings_setup_text), style = MaterialTheme.typography.bodySmall)
-            // One below the other: long words and large fonts must fit.
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onShowSetup, modifier = Modifier.testTag("settings_show_setup")) {
-                    Text(stringResource(R.string.action_show_setup))
-                }
-                OutlinedButton(onClick = { safetyNote = true }, modifier = Modifier.testTag("settings_safety_note")) {
-                    Text(stringResource(R.string.action_safety_note))
-                }
-            }
-
-            HorizontalDivider()
-            TextButton(
-                onClick = { confirmReset = true },
-                enabled = settings != default,
-                modifier = Modifier.testTag("settings_reset_all"),
-            ) {
-                Text(stringResource(R.string.action_reset_all))
-            }
-        }
+    val category = page.category
+    when {
+        category != null -> CategoryPage(category, rows, nav, leaving, onBack = { go { nav.back() } })
+        page.search -> SearchPage(nav, leaving, onBack = { go { nav.back() } }, onOpen = { item -> go { nav.openResult(item) } })
+        else -> ListPage(
+            rows = rows,
+            nav = nav,
+            leaving = leaving,
+            onBack = { go(onBack) },
+            onSearch = { go { nav.openSearch() } },
+            onOpen = { opened -> go { nav.open(opened) } },
+        )
     }
 
     if (safetyNote) {
@@ -570,21 +226,1117 @@ fun SettingsScreen(
     }
 }
 
-private const val EXPORT_FILE_NAME = "napreceiver-settings.txt"
+/**
+ * Issue #114: a page of the settings. [category] null: the list, or the search with [search]. From
+ * the search, the page of a category stands above it, so that back leads to the results.
+ */
+@Immutable
+data class SettingsPage(val category: SettingsCategory? = null, val search: Boolean = false) {
+    /** How far above the list the page stands: deeper pages open above the ones before. */
+    val depth: Int get() = (if (search) 1 else 0) + (if (category != null) 1 else 0)
+}
 
-/** Issue #93: the title of a group of settings, a heading for TalkBack. */
+/**
+ * Issue #114: where the settings stand while they are open: the page, the words searched for, which
+ * "Advanced" parts are open and where the list was scrolled to. Kept through a recreate and the
+ * death of the process; put back by [reset] once the settings are closed.
+ */
+@Stable
+class SettingsNav internal constructor(
+    category: SettingsCategory? = null,
+    searching: Boolean = false,
+    query: String = "",
+    open: Collection<SettingsCategory> = emptyList(),
+    listScroll: Int = 0,
+) {
+    var category by mutableStateOf(category)
+        private set
+    var searching by mutableStateOf(searching)
+        private set
+    var query by mutableStateOf(query)
+    private val expanded = mutableStateListOf<SettingsCategory>().apply { addAll(open) }
+
+    /** Back on the list it stands where it was left. */
+    val listScroll = ScrollState(listScroll)
+
+    /** The row a result of the search leads to: it is brought into view and lit up once. */
+    var target by mutableStateOf<SettingsItem?>(null)
+        internal set
+
+    val page: SettingsPage get() = SettingsPage(category, searching)
+
+    fun isExpanded(category: SettingsCategory): Boolean = category in expanded
+
+    fun toggle(category: SettingsCategory) {
+        if (category in expanded) expanded.remove(category) else expanded.add(category)
+    }
+
+    fun open(category: SettingsCategory) {
+        this.category = category
+    }
+
+    fun openSearch() {
+        searching = true
+    }
+
+    /** Opens the page of [item], with "Advanced" open if it stands there, and brings it into view. */
+    fun openResult(item: SettingsItem) {
+        val at = item.category
+        if (item.advanced && at != null && at !in expanded) expanded.add(at)
+        target = item
+        if (at == null) {
+            searching = false
+            query = ""
+        } else {
+            category = at
+        }
+    }
+
+    /** One page back; false on the list, where back leaves the settings. */
+    fun back(): Boolean = when {
+        category != null -> {
+            category = null
+            true
+        }
+        searching -> {
+            searching = false
+            query = ""
+            true
+        }
+        else -> false
+    }
+
+    /** The settings were closed: the next visit begins at the top of the list. */
+    suspend fun reset() {
+        category = null
+        searching = false
+        query = ""
+        expanded.clear()
+        target = null
+        listScroll.scrollTo(0)
+    }
+
+    companion object {
+        val Saver: Saver<SettingsNav, Any> = listSaver(
+            save = { nav ->
+                listOf(
+                    nav.category?.name.orEmpty(),
+                    nav.searching,
+                    nav.query,
+                    nav.expanded.joinToString(",") { it.name },
+                    nav.listScroll.value,
+                )
+            },
+            restore = { saved ->
+                SettingsNav(
+                    category = (saved[0] as String).takeIf { it.isNotEmpty() }?.let(SettingsCategory::valueOf),
+                    searching = saved[1] as Boolean,
+                    query = saved[2] as String,
+                    open = (saved[3] as String).split(',').filter { it.isNotEmpty() }.map(SettingsCategory::valueOf),
+                    listScroll = saved[4] as Int,
+                )
+            },
+        )
+    }
+}
+
 @Composable
-private fun GroupHeading(text: Int, tag: String) {
-    Text(
-        stringResource(text),
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
+fun rememberSettingsNav(): SettingsNav = rememberSaveable(saver = SettingsNav.Saver) { SettingsNav() }
+
+/** What the rows of the settings show and do; the same on every page. */
+private class Rows(
+    val settings: AppSettings,
+    val default: AppSettings,
+    val monitoring: Boolean,
+    val onChange: ((AppSettings) -> AppSettings) -> Unit,
+    val fileNote: FileNote?,
+    val fileNoteNames: String,
+    val onExport: () -> Unit,
+    val onImport: () -> Unit,
+    val onResetAll: () -> Unit,
+    val onOpenDebug: () -> Unit,
+    val onShowSetup: () -> Unit,
+    val onSafetyNote: () -> Unit,
+    val testAlarmSounding: Boolean,
+    val testAlarmEnded: MonitorMode.TestAlarmEnded?,
+    val onTestAlarm: () -> Unit,
+    val onAcknowledgeTestAlarm: () -> Unit,
+)
+
+/** The first page: the categories with their values, then the setup and the safety note. */
+@Composable
+private fun ListPage(
+    rows: Rows,
+    nav: SettingsNav,
+    leaving: Boolean,
+    onBack: () -> Unit,
+    onSearch: () -> Unit,
+    onOpen: (SettingsCategory) -> Unit,
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            SettingsTopBar(title = stringResource(R.string.settings_title), onBack = onBack, backTag = "settings_back") {
+                IconButton(onClick = onSearch, modifier = Modifier.testTag("settings_search")) {
+                    Icon(painterResource(R.drawable.ic_search), contentDescription = stringResource(R.string.settings_search))
+                }
+            }
+        },
+        // Edge to edge: clear of the system bars, a cutout and the keyboard.
+        contentWindowInsets = WindowInsets.safeDrawing,
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .verticalScroll(nav.listScroll)
+                .padding(bottom = 8.dp),
+        ) {
+            if (rows.monitoring) NextStartNote()
+            for (category in SettingsCategory.entries) {
+                CategoryRow(category, summary(category, rows.settings), onClick = { onOpen(category) })
+            }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            // O8, O13: the guided first start and the safety note stay within reach.
+            for (item in SettingsItem.entries.filter { it.category == null }) {
+                Lit(item, nav, nav.listScroll, leaving) { ItemContent(item, rows) }
+            }
+        }
+    }
+}
+
+/** The page of one category: its rows, then "Advanced", closed until it is opened. */
+@Composable
+private fun CategoryPage(category: SettingsCategory, rows: Rows, nav: SettingsNav, leaving: Boolean, onBack: () -> Unit) {
+    val scroll = rememberScrollState()
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = { SettingsTopBar(title = stringResource(category.title), onBack = onBack, backTag = "settings_page_back") },
+        contentWindowInsets = WindowInsets.safeDrawing,
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .verticalScroll(scroll)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (rows.monitoring) NextStartNote()
+            val all = SettingsItem.of(category)
+            for (item in all.filter { !it.advanced }) {
+                Lit(item, nav, scroll, leaving) { ItemContent(item, rows) }
+            }
+            val advanced = all.filter { it.advanced }
+            if (advanced.isNotEmpty()) {
+                val expanded = nav.isExpanded(category)
+                AdvancedRow(
+                    category = category,
+                    names = advanced.map { stringResource(it.title) },
+                    expanded = expanded,
+                    onToggle = { if (!leaving) nav.toggle(category) },
+                )
+                if (expanded) {
+                    for (item in advanced) {
+                        Lit(item, nav, scroll, leaving) { ItemContent(item, rows) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Issue #114: the search over every row, by the words it shows in the language of the app. A result
+ * names its category and opens its page there.
+ */
+@Composable
+private fun SearchPage(nav: SettingsNav, leaving: Boolean, onBack: () -> Unit, onOpen: (SettingsItem) -> Unit) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val words = remember(context, configuration) {
+        { item: SettingsItem -> searchWords(item) { id -> context.getString(id) } }
+    }
+    val found = remember(nav.query, words) { SettingsSearch.find(nav.query, words) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // The keyboard comes with the field; it goes with the page, also when an alarm takes it away.
+    LaunchedEffect(Unit) {
+        if (!leaving && nav.query.isEmpty()) runCatching { focus.requestFocus() }
+    }
+    DisposableEffect(Unit) {
+        onDispose { keyboard?.hide() }
+    }
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 4.dp),
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("settings_search_back")) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
+                }
+                TextField(
+                    value = nav.query,
+                    onValueChange = { if (!leaving) nav.query = it },
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.settings_search)) },
+                    trailingIcon = if (nav.query.isEmpty()) {
+                        null
+                    } else {
+                        {
+                            IconButton(onClick = { nav.query = "" }, modifier = Modifier.testTag("settings_search_clear")) {
+                                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.settings_search_clear))
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focus)
+                        .testTag("settings_search_field"),
+                )
+            }
+        },
+        // Clear of the keyboard as well: the results stand above it.
+        contentWindowInsets = WindowInsets.safeDrawing,
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            if (nav.query.isNotBlank() && found.isEmpty()) {
+                Text(
+                    stringResource(R.string.settings_search_empty),
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("settings_search_empty"),
+                )
+            }
+            for (item in found) {
+                ActionRow(
+                    title = stringResource(item.title),
+                    text = stringResource(item.category?.title ?: R.string.settings_title),
+                    tag = "settings_search_result_" + item.name.lowercase(),
+                    onClick = { onOpen(item) },
+                )
+            }
+        }
+    }
+}
+
+/** What the search looks at for a row: its title, its texts and the name of its category. */
+fun searchWords(item: SettingsItem, text: (Int) -> String): SearchWords =
+    SearchWords(text(item.title), (item.texts + (item.category?.title ?: R.string.settings_title)).map(text))
+
+/** Issue #114: the bar at the top of the settings, like that of the other screens, with room for a symbol. */
+@Composable
+private fun SettingsTopBar(title: String, onBack: () -> Unit, backTag: String, action: @Composable () -> Unit = {}) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .padding(top = 8.dp)
-            .semantics { heading() }
-            .testTag(tag),
+            .fillMaxWidth()
+            // The screens are drawn behind the status bar; the bar keeps clear of it.
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 4.dp),
+    ) {
+        IconButton(onClick = onBack, modifier = Modifier.testTag(backTag)) {
+            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp, vertical = 12.dp)
+                .semantics { heading() }
+                .testTag("screen_title"),
+        )
+        action()
+    }
+}
+
+@Composable
+private fun NextStartNote() {
+    Text(
+        stringResource(R.string.settings_apply_on_next_start),
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("settings_next_start"),
     )
 }
+
+/** A category on the list: one element for TalkBack with its name and its values, opening its page. */
+@Composable
+private fun CategoryRow(category: SettingsCategory, summary: String, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .clickable(onClick = onClick)
+            .testTag(category.tag)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Icon(
+            painterResource(category.icon),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(stringResource(category.title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag(category.tag + "_value"),
+            )
+        }
+    }
+}
+
+/** A row that does something when tapped: a title, a line under it, and an optional symbol. */
+@Composable
+private fun ActionRow(title: String, text: String?, tag: String, onClick: () -> Unit, enabled: Boolean = true, icon: Int? = null) {
+    val alpha = if (enabled) 1f else DISABLED_ALPHA
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .testTag(tag)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        icon?.let {
+            Icon(
+                painterResource(it),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(Modifier.width(16.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+            text?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
+            }
+        }
+    }
+}
+
+/**
+ * Issue #114: "Advanced" at the end of a page, closed at first; it names what it holds. One element
+ * for TalkBack that says whether it is open.
+ */
+@Composable
+private fun AdvancedRow(category: SettingsCategory, names: List<String>, expanded: Boolean, onToggle: () -> Unit) {
+    val state = stringResource(if (expanded) R.string.settings_expanded else R.string.settings_collapsed)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(onClick = onToggle)
+            .semantics { stateDescription = state }
+            .testTag("settings_advanced_" + category.name.lowercase())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.settings_advanced),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                names.joinToString(", "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            painterResource(R.drawable.ic_expand_more),
+            contentDescription = null,
+            modifier = Modifier.rotate(if (expanded) 180f else 0f),
+        )
+    }
+}
+
+/**
+ * Issue #114: a row that a result of the search can lead to. Once its page is there it is scrolled
+ * into view and lit up for a moment.
+ */
+@Composable
+private fun Lit(item: SettingsItem, nav: SettingsNav, scroll: ScrollState, leaving: Boolean, content: @Composable () -> Unit) {
+    var top by remember { mutableFloatStateOf(0f) }
+    val light = remember { Animatable(0f) }
+    val color = MaterialTheme.colorScheme.secondaryContainer
+    val margin = with(LocalDensity.current) { LIT_MARGIN_DP.dp.toPx() }
+    val wanted = nav.target == item && !leaving
+    LaunchedEffect(wanted) {
+        if (!wanted) return@LaunchedEffect
+        // Laid out once, so that its place is known.
+        withFrameNanos { }
+        scroll.animateScrollTo((top - margin).roundToInt().coerceAtLeast(0))
+        light.snapTo(1f)
+        light.animateTo(0f, tween(LIT_MS))
+        if (nav.target == item) nav.target = null
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { top = it.positionInParent().y }
+            .drawBehind { if (light.value > 0f) drawRect(color.copy(alpha = light.value)) },
+    ) {
+        content()
+    }
+}
+
+/** A row with the padding of the page, for the settings that are more than one line. */
+@Composable
+private fun Padded(content: @Composable () -> Unit) {
+    Box(modifier = Modifier.padding(horizontal = 16.dp)) { content() }
+}
+
+/** The row of one setting. */
+@Composable
+private fun ItemContent(item: SettingsItem, rows: Rows) {
+    val settings = rows.settings
+    val default = rows.default
+    val onChange = rows.onChange
+    when (item) {
+        SettingsItem.GRACE -> Padded {
+            NumberSetting(
+                tag = item.tag,
+                title = R.string.setting_grace_title,
+                description = R.string.setting_grace_text,
+                unit = SettingUnit.SECONDS,
+                value = settings.gracePeriodSeconds,
+                default = SettingsSpec.gracePeriodSeconds.default,
+                min = SettingsSpec.gracePeriodSeconds.min,
+                max = SettingsSpec.gracePeriodSeconds.max,
+                warning = R.string.setting_grace_warning
+                    .takeIf { settings.gracePeriodSeconds > SettingsSpec.gracePeriodSeconds.default },
+                onChange = { onChange { current -> current.copy(gracePeriodSeconds = it) } },
+            )
+        }
+        SettingsItem.ALARM_SOUND -> Padded {
+            AlarmSoundSetting(
+                soundUri = settings.alarmSoundUri,
+                onChange = { uri -> onChange { current -> current.copy(alarmSoundUri = uri) } },
+            )
+        }
+        SettingsItem.VIBRATION -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_vibration_title,
+                description = R.string.setting_vibration_text,
+                checked = settings.alarmVibration,
+                default = default.alarmVibration,
+                warning = R.string.setting_vibration_warning.takeIf { !settings.alarmVibration },
+                onChange = { onChange { current -> current.copy(alarmVibration = it) } },
+            )
+        }
+        SettingsItem.ALARM_MAXIMUM -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_alarm_maximum_title,
+                description = R.string.setting_alarm_maximum_text,
+                checked = settings.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
+                default = default.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
+                onChange = { on ->
+                    onChange { current -> current.copy(alarmVolume = if (on) AlarmVolume.ALWAYS_MAXIMUM else AlarmVolume.SYSTEM) }
+                },
+            )
+        }
+        // O12: hear what was just chosen, the way of a real alarm; the page stays open.
+        SettingsItem.TEST_ALARM -> Padded {
+            TestAlarmControls(
+                sounding = rows.testAlarmSounding,
+                ended = rows.testAlarmEnded,
+                monitoring = rows.monitoring,
+                repeatMinutes = settings.alarmRepeatMinutes,
+                primary = false,
+                tag = item.tag,
+                onStart = rows.onTestAlarm,
+                onAcknowledge = rows.onAcknowledgeTestAlarm,
+            )
+        }
+        SettingsItem.DETECTION -> Padded {
+            NumberSetting(
+                tag = item.tag,
+                title = R.string.setting_detection_title,
+                description = R.string.setting_detection_text,
+                unit = SettingUnit.SECONDS,
+                value = settings.detectionTimeSeconds,
+                default = SettingsSpec.detectionTimeSeconds.default,
+                min = SettingsSpec.detectionTimeSeconds.min,
+                max = SettingsSpec.detectionTimeSeconds.max,
+                warning = R.string.setting_detection_warning
+                    .takeIf { settings.detectionTimeSeconds > SettingsSpec.detectionTimeSeconds.default },
+                onChange = { onChange { current -> current.copy(detectionTimeSeconds = it) } },
+            )
+        }
+        SettingsItem.SILENCE_ON_RECONNECT -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_silence_on_reconnect_title,
+                description = R.string.setting_silence_on_reconnect_text,
+                checked = settings.silenceAlarmOnReconnect,
+                default = default.silenceAlarmOnReconnect,
+                onChange = { onChange { current -> current.copy(silenceAlarmOnReconnect = it) } },
+            )
+        }
+        SettingsItem.RAMP -> Padded {
+            val rampSpec = SettingsSpec.alarmRampSeconds
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                SwitchSetting(
+                    tag = item.tag,
+                    title = R.string.setting_ramp_title,
+                    description = R.string.setting_ramp_text,
+                    checked = settings.alarmRampSeconds != null,
+                    default = rampSpec.default != null,
+                    onChange = { on -> onChange { current -> current.copy(alarmRampSeconds = if (on) rampSpec.default else null) } },
+                )
+                settings.alarmRampSeconds?.let { seconds ->
+                    NumberSetting(
+                        tag = "settings_ramp_seconds",
+                        title = R.string.setting_ramp_seconds_title,
+                        description = null,
+                        unit = SettingUnit.SECONDS,
+                        value = seconds,
+                        default = rampSpec.default ?: rampSpec.min,
+                        min = rampSpec.min,
+                        max = rampSpec.max,
+                        warning = R.string.setting_ramp_warning.takeIf { seconds > (rampSpec.default ?: rampSpec.min) },
+                        onChange = { onChange { current -> current.copy(alarmRampSeconds = it) } },
+                    )
+                }
+            }
+        }
+        SettingsItem.REPEAT -> Padded {
+            NumberSetting(
+                tag = item.tag,
+                title = R.string.setting_repeat_title,
+                description = R.string.setting_repeat_text,
+                unit = SettingUnit.MINUTES,
+                value = settings.alarmRepeatMinutes,
+                default = SettingsSpec.alarmRepeatMinutes.default,
+                min = SettingsSpec.alarmRepeatMinutes.min,
+                max = SettingsSpec.alarmRepeatMinutes.max,
+                warning = R.string.setting_repeat_warning
+                    .takeIf { settings.alarmRepeatMinutes > SettingsSpec.alarmRepeatMinutes.default },
+                onChange = { onChange { current -> current.copy(alarmRepeatMinutes = it) } },
+            )
+        }
+        SettingsItem.RECONNECT_DELAY -> Padded {
+            NumberSetting(
+                tag = item.tag,
+                title = R.string.setting_reconnect_delay_title,
+                description = R.string.setting_reconnect_delay_text,
+                unit = SettingUnit.SECONDS,
+                value = settings.maxReconnectDelaySeconds,
+                default = SettingsSpec.maxReconnectDelaySeconds.default,
+                min = SettingsSpec.maxReconnectDelaySeconds.min,
+                max = SettingsSpec.maxReconnectDelaySeconds.max,
+                warning = R.string.setting_reconnect_delay_warning
+                    .takeIf { settings.maxReconnectDelaySeconds > SettingsSpec.maxReconnectDelaySeconds.default },
+                onChange = { onChange { current -> current.copy(maxReconnectDelaySeconds = it) } },
+            )
+        }
+        SettingsItem.CALL_QUIETER -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_call_quieter_title,
+                description = R.string.setting_call_quieter_text,
+                checked = settings.callBehavior == CallBehavior.DUCK,
+                default = default.callBehavior == CallBehavior.DUCK,
+                onChange = { on ->
+                    onChange { current -> current.copy(callBehavior = if (on) CallBehavior.DUCK else CallBehavior.PAUSE_AND_RESUME) }
+                },
+            )
+        }
+        SettingsItem.NOISE_VIBRATION -> Padded {
+            NoiseVibrationSetting(
+                value = settings.noiseVibration,
+                default = default.noiseVibration,
+                onChange = { choice -> onChange { current -> current.copy(noiseVibration = choice) } },
+            )
+        }
+        SettingsItem.SILENCE_HINT -> Padded {
+            val hintSpec = SettingsSpec.silenceHintMinutes
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                SwitchSetting(
+                    tag = item.tag,
+                    title = R.string.setting_silence_hint_title,
+                    description = R.string.setting_silence_hint_text,
+                    checked = settings.silenceHintMinutes != null,
+                    default = hintSpec.default != null,
+                    onChange = { on -> onChange { current -> current.copy(silenceHintMinutes = if (on) hintSpec.default else null) } },
+                )
+                settings.silenceHintMinutes?.let { minutes ->
+                    NumberSetting(
+                        tag = "settings_silence_hint_minutes",
+                        title = R.string.setting_silence_hint_minutes_title,
+                        description = null,
+                        unit = SettingUnit.MINUTES,
+                        value = minutes,
+                        default = hintSpec.default ?: hintSpec.min,
+                        min = hintSpec.min,
+                        max = hintSpec.max,
+                        warning = null,
+                        onChange = { onChange { current -> current.copy(silenceHintMinutes = it) } },
+                    )
+                }
+            }
+        }
+        SettingsItem.BATTERY_WARNING -> Padded {
+            val batterySpec = SettingsSpec.lowBatteryPercent
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                SwitchSetting(
+                    tag = item.tag,
+                    title = R.string.setting_battery_warning_title,
+                    description = R.string.setting_battery_warning_text,
+                    checked = settings.lowBatteryPercent != null,
+                    default = batterySpec.default != null,
+                    warning = R.string.setting_battery_warning_off.takeIf { settings.lowBatteryPercent == null },
+                    onChange = { on -> onChange { current -> current.copy(lowBatteryPercent = if (on) batterySpec.default else null) } },
+                )
+                settings.lowBatteryPercent?.let { percent ->
+                    NumberSetting(
+                        tag = "settings_battery_warning_percent",
+                        title = R.string.setting_battery_warning_percent_title,
+                        description = null,
+                        unit = SettingUnit.PERCENT,
+                        value = percent,
+                        default = batterySpec.default ?: batterySpec.min,
+                        min = batterySpec.min,
+                        max = batterySpec.max,
+                        warning = R.string.setting_battery_warning_lowered
+                            .takeIf { percent < (batterySpec.default ?: batterySpec.min) },
+                        onChange = { onChange { current -> current.copy(lowBatteryPercent = it) } },
+                    )
+                }
+            }
+        }
+        SettingsItem.ALARM_VOLUME_WARNING -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_alarm_volume_warning_title,
+                description = R.string.setting_alarm_volume_warning_text,
+                checked = settings.warnOnLowAlarmVolume,
+                default = default.warnOnLowAlarmVolume,
+                warning = R.string.setting_alarm_volume_warning_off.takeIf { !settings.warnOnLowAlarmVolume },
+                onChange = { onChange { current -> current.copy(warnOnLowAlarmVolume = it) } },
+            )
+        }
+        SettingsItem.VOLUME_WARNING -> Padded {
+            val volumeSpec = SettingsSpec.lowMediaVolumePercent
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                SwitchSetting(
+                    tag = item.tag,
+                    title = R.string.setting_volume_warning_title,
+                    description = R.string.setting_volume_warning_text,
+                    checked = settings.lowMediaVolumePercent != null,
+                    default = volumeSpec.default != null,
+                    warning = R.string.setting_volume_warning_off.takeIf { settings.lowMediaVolumePercent == null },
+                    onChange = { on -> onChange { current -> current.copy(lowMediaVolumePercent = if (on) volumeSpec.default else null) } },
+                )
+                settings.lowMediaVolumePercent?.let { percent ->
+                    NumberSetting(
+                        tag = "settings_volume_warning_percent",
+                        title = R.string.setting_volume_warning_percent_title,
+                        description = null,
+                        unit = SettingUnit.PERCENT,
+                        value = percent,
+                        default = volumeSpec.default ?: volumeSpec.min,
+                        min = volumeSpec.min,
+                        max = volumeSpec.max,
+                        warning = null,
+                        onChange = { onChange { current -> current.copy(lowMediaVolumePercent = it) } },
+                    )
+                }
+            }
+        }
+        SettingsItem.BLUETOOTH_WARNING -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_bluetooth_warning_title,
+                description = R.string.setting_bluetooth_warning_text,
+                checked = settings.warnOnBluetoothOutput,
+                default = default.warnOnBluetoothOutput,
+                warning = R.string.setting_bluetooth_warning_off.takeIf { !settings.warnOnBluetoothOutput },
+                onChange = { onChange { current -> current.copy(warnOnBluetoothOutput = it) } },
+            )
+        }
+        SettingsItem.THEME -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_theme_title,
+                description = R.string.setting_theme_text,
+                checked = settings.theme == Theme.FOLLOW_SYSTEM,
+                default = default.theme == Theme.FOLLOW_SYSTEM,
+                onChange = { on -> onChange { current -> current.copy(theme = if (on) Theme.FOLLOW_SYSTEM else Theme.DARK) } },
+            )
+        }
+        SettingsItem.KEEP_SCREEN_ON -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_keep_screen_on_title,
+                description = R.string.setting_keep_screen_on_text,
+                checked = settings.keepScreenOnWithVideo,
+                default = default.keepScreenOnWithVideo,
+                onChange = { onChange { current -> current.copy(keepScreenOnWithVideo = it) } },
+            )
+        }
+        SettingsItem.LEVEL_IN_NOTIFICATION -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_level_notification_title,
+                description = R.string.setting_level_notification_text,
+                checked = settings.levelInNotification,
+                default = default.levelInNotification,
+                onChange = { onChange { current -> current.copy(levelInNotification = it) } },
+            )
+        }
+        // F11a: what the picture shows, where, and what it costs, before it is switched on.
+        SettingsItem.NOTIFICATION_PICTURE -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_notification_picture_title,
+                description = R.string.setting_notification_picture_text,
+                checked = settings.notificationPicture,
+                default = default.notificationPicture,
+                warning = R.string.setting_notification_picture_warning.takeIf { settings.notificationPicture },
+                onChange = { onChange { current -> current.copy(notificationPicture = it) } },
+            )
+        }
+        // Only with the picture on; it keeps its value while that is off.
+        SettingsItem.PICTURE_LOCK_SCREEN -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_picture_lock_screen_title,
+                description = R.string.setting_picture_lock_screen_text,
+                checked = settings.pictureOnLockScreen,
+                default = default.pictureOnLockScreen,
+                warning = R.string.setting_picture_lock_screen_warning
+                    .takeIf { settings.notificationPicture && settings.pictureOnLockScreen },
+                enabled = settings.notificationPicture,
+                onChange = { onChange { current -> current.copy(pictureOnLockScreen = it) } },
+            )
+        }
+        SettingsItem.START_AFTER_RESTART -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_start_after_restart_title,
+                description = R.string.setting_start_after_restart_text,
+                checked = settings.startAfterBoot,
+                default = default.startAfterBoot,
+                onChange = { onChange { current -> current.copy(startAfterBoot = it) } },
+            )
+        }
+        // Issue #114: the debug screen moved here from the home screen.
+        SettingsItem.DEBUG_SCREEN -> ActionRow(
+            title = stringResource(item.title),
+            text = stringResource(R.string.settings_debug_text),
+            tag = item.tag,
+            onClick = rows.onOpenDebug,
+        )
+        SettingsItem.SHARE_LOG -> ShareLogRow(tag = item.tag)
+        // Section 14.3, "Diagnose-Log".
+        SettingsItem.DIAGNOSTIC_LOG -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_diagnostic_log_title,
+                description = R.string.setting_diagnostic_log_text,
+                checked = settings.diagnosticLog,
+                default = default.diagnosticLog,
+                onChange = { onChange { current -> current.copy(diagnosticLog = it) } },
+            )
+        }
+        // S7: settings and cameras as a file, without passwords.
+        SettingsItem.EXPORT -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Padded { Text(stringResource(R.string.settings_file_hint), style = MaterialTheme.typography.bodyMedium) }
+            ActionRow(title = stringResource(item.title), text = null, tag = item.tag, onClick = rows.onExport)
+        }
+        SettingsItem.IMPORT -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The service works with the stored camera while it runs.
+            ActionRow(title = stringResource(item.title), text = null, tag = item.tag, onClick = rows.onImport, enabled = !rows.monitoring)
+            if (rows.monitoring) {
+                Padded { Text(stringResource(R.string.settings_file_not_while_monitoring), style = MaterialTheme.typography.bodySmall) }
+            }
+            rows.fileNote?.let { note -> Padded { FileNoteText(note, rows.fileNoteNames) } }
+        }
+        SettingsItem.RESET_ALL -> ActionRow(
+            title = stringResource(item.title),
+            text = stringResource(R.string.settings_reset_text),
+            tag = item.tag,
+            onClick = rows.onResetAll,
+            enabled = settings != default,
+        )
+        SettingsItem.SHOW_SETUP -> ActionRow(
+            title = stringResource(item.title),
+            text = stringResource(R.string.settings_setup_text),
+            tag = item.tag,
+            onClick = rows.onShowSetup,
+            icon = R.drawable.ic_replay,
+        )
+        SettingsItem.SAFETY_NOTE -> ActionRow(
+            title = stringResource(item.title),
+            text = null,
+            tag = item.tag,
+            onClick = rows.onSafetyNote,
+            icon = R.drawable.ic_shield,
+        )
+    }
+}
+
+/** S7: what the last saving or reading of a settings file did. */
+@Composable
+private fun FileNoteText(note: FileNote, names: String) {
+    val text = when (note) {
+        FileNote.SAVED -> stringResource(R.string.settings_file_saved)
+        FileNote.SAVED_SOME_LEFT_OUT ->
+            stringResource(R.string.settings_file_saved) + " " + stringResource(R.string.settings_file_left_out, names)
+        FileNote.NOT_SAVED -> stringResource(R.string.settings_file_not_saved)
+        FileNote.NOT_READ -> stringResource(R.string.settings_file_not_read)
+        FileNote.NOT_WHILE_MONITORING -> stringResource(R.string.settings_file_not_while_monitoring)
+        FileNote.CAMERA_FAILED -> stringResource(R.string.settings_file_camera_failed)
+        FileNote.READ -> stringResource(R.string.settings_file_read)
+        FileNote.READ_CAMERA ->
+            stringResource(R.string.settings_file_read) + " " + stringResource(R.string.settings_file_camera, names)
+        FileNote.READ_CAMERA_WITHOUT_PASSWORD ->
+            stringResource(R.string.settings_file_read) + " " + stringResource(R.string.settings_file_camera, names) +
+                " " + stringResource(R.string.settings_file_password)
+    }
+    Text(
+        text,
+        color = if (note.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        // The file picker closes and this is the only answer; TalkBack reads it.
+        modifier = Modifier
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag("settings_file_note"),
+    )
+}
+
+/**
+ * N4: the only way the log leaves the phone. The text goes to the share sheet of Android; where it
+ * goes from there is the choice of the user. Credentials were removed where they were recognised (F4).
+ */
+@Composable
+private fun ShareLogRow(tag: String) {
+    val context = LocalContext.current
+    val subject = stringResource(R.string.setting_diagnostic_log_subject)
+    var note by remember { mutableStateOf<Int?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ActionRow(
+            title = stringResource(R.string.action_share_log),
+            text = stringResource(R.string.settings_share_log_text),
+            tag = tag,
+            onClick = {
+                // Limited to what Android passes between apps in one piece.
+                val text = DiagnosticLog.sharedText()
+                note = if (text.isEmpty()) {
+                    R.string.setting_diagnostic_log_empty
+                } else {
+                    val send = Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, subject)
+                        .putExtra(Intent.EXTRA_TEXT, text)
+                    val shown = runCatching { context.startActivity(Intent.createChooser(send, null)) }.isSuccess
+                    R.string.setting_diagnostic_log_not_shared.takeIf { !shown }
+                }
+            },
+        )
+        note?.let {
+            Padded {
+                Text(stringResource(it), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_share_log_note"))
+            }
+        }
+    }
+}
+
+/** The values a category names under its title on the list, the most important first. */
+@Composable
+private fun summary(category: SettingsCategory, settings: AppSettings): String {
+    val parts = when (category) {
+        SettingsCategory.ALARM -> listOfNotNull(
+            stringResource(R.string.settings_summary_grace, settings.gracePeriodSeconds),
+            stringResource(if (settings.alarmSoundUri == null) R.string.settings_summary_sound_phone else R.string.settings_summary_sound_own),
+            stringResource(if (settings.alarmVibration) R.string.settings_summary_vibration_on else R.string.settings_summary_vibration_off),
+            stringResource(R.string.settings_summary_full_volume).takeIf { settings.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM },
+        )
+        SettingsCategory.SOUND -> listOf(
+            stringResource(
+                if (settings.callBehavior == CallBehavior.DUCK) R.string.settings_summary_calls_quieter else R.string.settings_summary_calls_pause,
+            ),
+            stringResource(
+                when (settings.noiseVibration) {
+                    NoiseVibration.ALWAYS -> R.string.settings_summary_noise_always
+                    NoiseVibration.WHEN_INAUDIBLE -> R.string.settings_summary_noise_inaudible
+                    NoiseVibration.NEVER -> R.string.settings_summary_noise_never
+                },
+            ),
+            settings.silenceHintMinutes?.let { stringResource(R.string.settings_summary_silence_hint, it) }
+                ?: stringResource(R.string.settings_summary_silence_hint_off),
+        )
+        SettingsCategory.WARNINGS -> listOfNotNull(
+            settings.lowBatteryPercent?.let { stringResource(R.string.settings_summary_battery, it) }
+                ?: stringResource(R.string.settings_summary_battery_off),
+            stringResource(R.string.settings_summary_alarm_volume).takeIf { settings.warnOnLowAlarmVolume },
+            stringResource(R.string.settings_summary_media_volume).takeIf { settings.lowMediaVolumePercent != null },
+            stringResource(R.string.settings_summary_bluetooth).takeIf { settings.warnOnBluetoothOutput },
+        )
+        SettingsCategory.DISPLAY -> listOfNotNull(
+            stringResource(if (settings.theme == Theme.FOLLOW_SYSTEM) R.string.settings_summary_follow_system else R.string.settings_summary_dark),
+            stringResource(R.string.settings_summary_screen_on).takeIf { settings.keepScreenOnWithVideo },
+            stringResource(R.string.settings_summary_picture).takeIf { settings.notificationPicture },
+            stringResource(R.string.settings_summary_restart).takeIf { settings.startAfterBoot },
+        )
+        SettingsCategory.DIAGNOSTICS -> listOf(
+            stringResource(if (settings.diagnosticLog) R.string.settings_summary_detailed_log else R.string.settings_summary_short_log),
+            stringResource(R.string.settings_summary_debug),
+        )
+        SettingsCategory.FILE -> listOf(stringResource(R.string.settings_summary_file))
+    }
+    return parts.joinToString(" · ")
+}
+
+val SettingsCategory.title: Int
+    get() = when (this) {
+        SettingsCategory.ALARM -> R.string.settings_group_alarm
+        SettingsCategory.SOUND -> R.string.settings_group_sound
+        SettingsCategory.WARNINGS -> R.string.settings_group_warnings
+        SettingsCategory.DISPLAY -> R.string.settings_group_display
+        SettingsCategory.DIAGNOSTICS -> R.string.settings_group_diagnostics
+        SettingsCategory.FILE -> R.string.settings_group_file
+    }
+
+private val SettingsCategory.icon: Int
+    get() = when (this) {
+        SettingsCategory.ALARM -> R.drawable.ic_alarm_bell
+        SettingsCategory.SOUND -> R.drawable.ic_call
+        SettingsCategory.WARNINGS -> R.drawable.ic_warning
+        SettingsCategory.DISPLAY -> R.drawable.ic_dark_mode
+        SettingsCategory.DIAGNOSTICS -> R.drawable.ic_bug_report
+        SettingsCategory.FILE -> R.drawable.ic_save_file
+    }
+
+/** The test tag of the row of a category on the list. */
+val SettingsCategory.tag: String get() = "settings_group_" + name.lowercase()
+
+/** The title a row shows; the search finds it by these words. */
+val SettingsItem.title: Int
+    get() = when (this) {
+        SettingsItem.GRACE -> R.string.setting_grace_title
+        SettingsItem.ALARM_SOUND -> R.string.setting_alarm_sound_title
+        SettingsItem.VIBRATION -> R.string.setting_vibration_title
+        SettingsItem.ALARM_MAXIMUM -> R.string.setting_alarm_maximum_title
+        SettingsItem.TEST_ALARM -> R.string.action_start_test_alarm
+        SettingsItem.DETECTION -> R.string.setting_detection_title
+        SettingsItem.SILENCE_ON_RECONNECT -> R.string.setting_silence_on_reconnect_title
+        SettingsItem.RAMP -> R.string.setting_ramp_title
+        SettingsItem.REPEAT -> R.string.setting_repeat_title
+        SettingsItem.RECONNECT_DELAY -> R.string.setting_reconnect_delay_title
+        SettingsItem.CALL_QUIETER -> R.string.setting_call_quieter_title
+        SettingsItem.NOISE_VIBRATION -> R.string.setting_noise_vibration_title
+        SettingsItem.SILENCE_HINT -> R.string.setting_silence_hint_title
+        SettingsItem.BATTERY_WARNING -> R.string.setting_battery_warning_title
+        SettingsItem.ALARM_VOLUME_WARNING -> R.string.setting_alarm_volume_warning_title
+        SettingsItem.VOLUME_WARNING -> R.string.setting_volume_warning_title
+        SettingsItem.BLUETOOTH_WARNING -> R.string.setting_bluetooth_warning_title
+        SettingsItem.THEME -> R.string.setting_theme_title
+        SettingsItem.KEEP_SCREEN_ON -> R.string.setting_keep_screen_on_title
+        SettingsItem.LEVEL_IN_NOTIFICATION -> R.string.setting_level_notification_title
+        SettingsItem.NOTIFICATION_PICTURE -> R.string.setting_notification_picture_title
+        SettingsItem.PICTURE_LOCK_SCREEN -> R.string.setting_picture_lock_screen_title
+        SettingsItem.START_AFTER_RESTART -> R.string.setting_start_after_restart_title
+        SettingsItem.DEBUG_SCREEN -> R.string.action_open_debug
+        SettingsItem.SHARE_LOG -> R.string.action_share_log
+        SettingsItem.DIAGNOSTIC_LOG -> R.string.setting_diagnostic_log_title
+        SettingsItem.EXPORT -> R.string.action_save_settings_file
+        SettingsItem.IMPORT -> R.string.action_read_settings_file
+        SettingsItem.RESET_ALL -> R.string.action_reset_all
+        SettingsItem.SHOW_SETUP -> R.string.action_show_setup
+        SettingsItem.SAFETY_NOTE -> R.string.action_safety_note
+    }
+
+/** The other texts a row shows under its title. */
+val SettingsItem.texts: List<Int>
+    get() = when (this) {
+        SettingsItem.GRACE -> listOf(R.string.setting_grace_text)
+        SettingsItem.ALARM_SOUND -> listOf(R.string.setting_alarm_sound_text)
+        SettingsItem.VIBRATION -> listOf(R.string.setting_vibration_text)
+        SettingsItem.ALARM_MAXIMUM -> listOf(R.string.setting_alarm_maximum_text)
+        SettingsItem.TEST_ALARM -> emptyList()
+        SettingsItem.DETECTION -> listOf(R.string.setting_detection_text)
+        SettingsItem.SILENCE_ON_RECONNECT -> listOf(R.string.setting_silence_on_reconnect_text)
+        SettingsItem.RAMP -> listOf(R.string.setting_ramp_text, R.string.setting_ramp_seconds_title)
+        SettingsItem.REPEAT -> listOf(R.string.setting_repeat_text)
+        SettingsItem.RECONNECT_DELAY -> listOf(R.string.setting_reconnect_delay_text)
+        SettingsItem.CALL_QUIETER -> listOf(R.string.setting_call_quieter_text)
+        SettingsItem.NOISE_VIBRATION -> listOf(
+            R.string.setting_noise_vibration_text,
+            R.string.setting_noise_vibration_always,
+            R.string.setting_noise_vibration_inaudible,
+            R.string.setting_noise_vibration_never,
+        )
+        SettingsItem.SILENCE_HINT -> listOf(R.string.setting_silence_hint_text, R.string.setting_silence_hint_minutes_title)
+        SettingsItem.BATTERY_WARNING -> listOf(R.string.setting_battery_warning_text, R.string.setting_battery_warning_percent_title)
+        SettingsItem.ALARM_VOLUME_WARNING -> listOf(R.string.setting_alarm_volume_warning_text)
+        SettingsItem.VOLUME_WARNING -> listOf(R.string.setting_volume_warning_text, R.string.setting_volume_warning_percent_title)
+        SettingsItem.BLUETOOTH_WARNING -> listOf(R.string.setting_bluetooth_warning_text)
+        SettingsItem.THEME -> listOf(R.string.setting_theme_text)
+        SettingsItem.KEEP_SCREEN_ON -> listOf(R.string.setting_keep_screen_on_text)
+        SettingsItem.LEVEL_IN_NOTIFICATION -> listOf(R.string.setting_level_notification_text)
+        SettingsItem.NOTIFICATION_PICTURE -> listOf(R.string.setting_notification_picture_text)
+        SettingsItem.PICTURE_LOCK_SCREEN -> listOf(R.string.setting_picture_lock_screen_text)
+        SettingsItem.START_AFTER_RESTART -> listOf(R.string.setting_start_after_restart_text)
+        SettingsItem.DEBUG_SCREEN -> listOf(R.string.settings_debug_text)
+        SettingsItem.SHARE_LOG -> listOf(R.string.settings_share_log_text)
+        SettingsItem.DIAGNOSTIC_LOG -> listOf(R.string.setting_diagnostic_log_text)
+        SettingsItem.EXPORT -> listOf(R.string.settings_file_title, R.string.settings_file_hint)
+        SettingsItem.IMPORT -> listOf(R.string.settings_file_title, R.string.settings_file_hint)
+        SettingsItem.RESET_ALL -> listOf(R.string.settings_reset_text)
+        SettingsItem.SHOW_SETUP -> listOf(R.string.settings_setup_title, R.string.settings_setup_text)
+        SettingsItem.SAFETY_NOTE -> emptyList()
+    }
+
+/** The test tag of a row; the parts of a row begin with it (for example `settings_ramp_seconds`). */
+val SettingsItem.tag: String
+    get() = when (this) {
+        SettingsItem.THEME -> "settings_theme_system"
+        SettingsItem.DEBUG_SCREEN -> "settings_debug"
+        else -> "settings_" + name.lowercase()
+    }
+
+private const val DISABLED_ALPHA = 0.38f
+
+/** Issue #114: how long a row found by the search stays lit, and how much room it keeps above it. */
+private const val LIT_MS = 1_500
+private const val LIT_MARGIN_DP = 24
+
+private const val EXPORT_FILE_NAME = "napreceiver-settings.txt"
 
 /** S7: what the last saving or reading of a settings file did. */
 enum class FileNote(val failed: Boolean = false) {
@@ -673,50 +1425,6 @@ private fun AlarmSoundSetting(soundUri: String?, onChange: (String?) -> Unit) {
                     Text(stringResource(R.string.action_reset))
                 }
             }
-        }
-    }
-}
-
-/**
- * Section 14.3, "Diagnose-Log", and N4: the switch for the detailed log, and the only way the log
- * leaves the phone. The text goes to the share sheet of Android; where it goes from there is the
- * choice of the user. Credentials were removed where they were recognised (F4).
- */
-@Composable
-private fun DiagnosticLogSetting(detailed: Boolean, default: Boolean, onChange: (Boolean) -> Unit) {
-    val context = LocalContext.current
-    val subject = stringResource(R.string.setting_diagnostic_log_subject)
-    var note by remember { mutableStateOf<Int?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SwitchSetting(
-            tag = "settings_diagnostic_log",
-            title = R.string.setting_diagnostic_log_title,
-            description = R.string.setting_diagnostic_log_text,
-            checked = detailed,
-            default = default,
-            onChange = onChange,
-        )
-        OutlinedButton(
-            onClick = {
-                // Limited to what Android passes between apps in one piece.
-                val text = DiagnosticLog.sharedText()
-                note = if (text.isEmpty()) {
-                    R.string.setting_diagnostic_log_empty
-                } else {
-                    val send = Intent(Intent.ACTION_SEND)
-                        .setType("text/plain")
-                        .putExtra(Intent.EXTRA_SUBJECT, subject)
-                        .putExtra(Intent.EXTRA_TEXT, text)
-                    val shown = runCatching { context.startActivity(Intent.createChooser(send, null)) }.isSuccess
-                    R.string.setting_diagnostic_log_not_shared.takeIf { !shown }
-                }
-            },
-            modifier = Modifier.testTag("settings_share_log"),
-        ) {
-            Text(stringResource(R.string.action_share_log))
-        }
-        note?.let {
-            Text(stringResource(it), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_share_log_note"))
         }
     }
 }
