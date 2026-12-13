@@ -515,9 +515,9 @@ Der Emulator erreicht den Runner über die feste Adresse `10.0.2.2`.
 | Dauerlauf | Szenario 14 auf der neuesten Version | Nächtlich |
 
 - **T4a Matrix:** Die Android-Versionen stehen an einer Stelle der Pipeline-Konfiguration. Erscheint eine neue Hauptversion, wird sie ergänzt und die älteste entfernt. Szenarien, die nur ab einer bestimmten Version gelten, werden auf älteren übersprungen und nicht als bestanden gezählt.
-- **T4b Laufzeit:** Ziel sind höchstens 20 Minuten je Pull-Request. Reicht das nicht, läuft auf dem Pull-Request nur die neueste Version und die volle Matrix nächtlich.
+- **T4b Laufzeit:** Ziel sind höchstens 20 Minuten je Pull-Request. Reicht das nicht, läuft auf dem Pull-Request nur die neueste Version und die volle Matrix nächtlich. Damit das Ziel hält, laufen die Ende-zu-Ende-Tests in drei Teilen gleichzeitig, jeder mit eigenem Emulator und eigener Testkamera. Die Teile 1 und 2 nennen ihre Testklassen, nach Laufzeit ausgeglichen (`e2e/shard-args.sh`); Teil 3 führt alle übrigen aus, so dass eine neue Testklasse nie verloren geht. Die Prüfung „End-to-end tests" ist nur grün, wenn alle drei Teile bestanden haben.
 
-- **T5** Schlägt ein Szenario fehl, sichert die Pipeline Logcat, eine Bildschirmaufnahme und das Server-Log als Artefakte.
+- **T5** Schlägt ein Szenario fehl, sichert die Pipeline Logcat, eine Bildschirmaufnahme und das Server-Log als Artefakte (je Teil `e2e-results-1` bis `e2e-results-3`). Die fehlgeschlagenen Tests stehen mit Klasse, Methode und Anfang der Meldung in der Zusammenfassung des Laufs, ohne dass man die Artefakte laden muss.
 - **T6** Tests mit Zeitbedingungen messen gegen die Uhr des Geräts und haben feste Toleranzen, damit langsame Runner keine Scheinfehler erzeugen.
 
 ### 13.5 Was der Emulator nicht prüfen kann
