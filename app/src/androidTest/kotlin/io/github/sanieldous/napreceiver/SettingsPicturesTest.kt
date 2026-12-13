@@ -136,11 +136,12 @@ class SettingsPicturesTest {
         save("settings-alarm")
         compose.onNodeWithTag("settings_advanced_alarm").performScrollTo().performClick()
         waitForTag("settings_reconnect_delay")
-        // "Advanced" at the top of the page, under its bar, with what it opened below it.
+        // "Advanced" at the top of the page, a little below its bar, with what it opened below it.
         val advanced = compose.onNodeWithTag("settings_advanced_alarm").fetchSemanticsNode().boundsInRoot
         val bar = compose.onNodeWithTag("screen_title").fetchSemanticsNode().boundsInRoot
+        val margin = with(compose.density) { ADVANCED_MARGIN_DP.dp.toPx() }
         compose.onAllNodes(hasScrollAction()).onFirst().performSemanticsAction(SemanticsActions.ScrollBy) {
-            it(0f, advanced.top - bar.bottom)
+            it(0f, advanced.top - bar.bottom - margin)
         }
         compose.waitForIdle()
         compose.onNodeWithTag("settings_advanced_alarm").assertIsDisplayed()
@@ -425,6 +426,9 @@ class SettingsPicturesTest {
 
         /** Frames of 16 ms: well beyond the 300 ms of a transition. */
         const val MAX_FRAMES = 60
+
+        /** Room between the bar of a page and "Advanced" scrolled up to it: the bar's own padding and more. */
+        const val ADVANCED_MARGIN_DP = 24
 
         /** After the page has come: the scroll to the row is done, and the row still lit. */
         const val LIT_AFTER_MS = 500L
