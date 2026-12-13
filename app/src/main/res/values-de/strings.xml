@@ -621,4 +621,21 @@
     <string name="action_back_to_sign_in">Zurück zur Anmeldung</string>
     <string name="camera_local_network_permission">Die Berechtigung für Geräte im lokalen Netzwerk fehlt.</string>
     <string name="camera_search_picked_edit">Die Adresse zeigt jetzt auf die gewählte Kamera. Tippe auf den Haupt-Stream, um die Kamera nach ihren Streams zu fragen, und speichere dann.</string>
+    <!-- Issue #132: what the check proved of each stream. -->
+    <string name="camera_check_progress">Prüfe Stream %1$d von %2$d: %3$s …</string>
+    <string name="camera_check_stream_main">Haupt-Stream: %1$s – %2$s</string>
+    <string name="camera_check_stream_background">Hintergrund-Stream: %1$s – %2$s</string>
+    <string name="camera_check_stream_background_none">Hintergrund-Stream: keiner eigener, im Hintergrund läuft der Haupt-Stream</string>
+    <string name="camera_check_proof_picture_sound">Bild und Ton ✓</string>
+    <string name="camera_check_proof_sound">Ton ✓</string>
+    <string name="camera_check_stream_skipped">%1$s übersprungen: %2$s</string>
+    <string name="camera_check_skip_no_answer">antwortet nicht</string>
+    <string name="camera_check_skip_no_sound">kein Ton</string>
+    <string name="camera_check_skip_not_found">die Kamera kennt diese Adresse nicht</string>
+    <string name="camera_check_skip_unreadable">nicht lesbar</string>
+    <string name="camera_check_failed_stream">Geprüfter Stream: %1$s</string>
+    <string name="camera_check_stream_no_answer_title">Dieser Stream antwortet nicht</string>
+    <string name="camera_check_stream_no_answer_text">Die Kamera antwortet, aber nicht unter der Adresse dieses Streams. Wähle einen anderen Stream oder prüfe noch einmal.</string>
+    <string name="camera_streams_proven">bei der letzten Prüfung bestanden</string>
+    <string name="camera_streams_skipped">bei der letzten Prüfung übersprungen: %1$s</string>
 </resources>

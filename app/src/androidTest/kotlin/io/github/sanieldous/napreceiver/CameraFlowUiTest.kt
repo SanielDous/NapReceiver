@@ -970,6 +970,119 @@ class CameraFlowUiTest {
         compose.tapAfterTyping("camera_save") { has("camera_save_check_failed") }
         compose.onNode(hasText(context.getString(R.string.camera_test_background)) and hasAnyAncestor(hasTestTag("camera_test_result")))
             .assertExists()
+        // Issue #132: the stream is named, and as the main stream played, the camera is not said to be off.
+        compose.onNodeWithTag("camera_save_failed_stream").assertTextEquals(context.getString(R.string.camera_check_failed_stream, "/stream2"))
+        compose.onNodeWithTag("camera_test_failure").assertTextEquals(context.getString(R.string.camera_check_stream_no_answer_text))
+    }
+
+    /** Issue #132: what the camera announces as unplayable (JPEG, no sound) is tried last, here never. */
+    @Test
+    fun announcedStreamsThatWillNotDoAreTriedLast() {
+        check = { url -> if (url.endsWith("/stream8")) LiveCheck(NO_ANSWER, false, null) else LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) }
+        streams = StreamsResult.Found(THREE_STREAMS_ANNOUNCED)
+        signInToTheFoundCamera()
+        compose.waitUntil(5_000) { has("camera_check_passed") }
+        compose.runOnIdle { assertEquals(listOf(signedIn("/stream2"), signedIn("/stream1")), checked) }
+        compose.onNodeWithTag("camera_check_main_stream").assertTextEquals(
+            context.getString(R.string.camera_check_stream_main, "mainStream ${size(2304, 1296)}", context.getString(R.string.camera_check_proof_picture_sound)),
+        )
+        compose.onNodeWithTag("camera_check_background_stream").assertTextEquals(
+            context.getString(R.string.camera_check_stream_background, "minorStream ${size(1280, 720)}", context.getString(R.string.camera_check_proof_sound)),
+        )
+        assertFalse(has("camera_check_skipped"))
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.runOnIdle {
+            assertEquals("rtsp://192.0.2.10:554/stream1", checkNotNull(saved).settings.mainUrl)
+            assertEquals("rtsp://192.0.2.10:554/stream2", checkNotNull(saved).settings.backgroundUrl)
+        }
+    }
+
+    /**
+     * Issue #132: announced as nothing special, the smallest stream is tried first for the
+     * background; it does not answer and is skipped, named in a quiet note, and marked in the list.
+     */
+    @Test
+    fun aStreamThatDoesNotAnswerIsSkippedAndNamed() {
+        val gate = CompletableDeferred<Unit>()
+        check = { url ->
+            if (url.endsWith("/stream8")) {
+                gate.await()
+                LiveCheck(NO_ANSWER, false, null)
+            } else {
+                LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null)
+            }
+        }
+        streams = StreamsResult.Found(THREE_STREAMS)
+        signInToTheFoundCamera()
+        // Which stream is played, while it is.
+        compose.waitUntil(5_000) { has("camera_check_progress") }
+        compose.onNodeWithTag("camera_check_progress")
+            .assertTextEquals(context.getString(R.string.camera_check_progress, 1, 3, "jpegStream ${size(640, 360)}"))
+        gate.complete(Unit)
+        compose.waitUntil(5_000) { has("camera_check_passed") }
+        compose.runOnIdle { assertEquals(listOf(signedIn("/stream8"), signedIn("/stream2"), signedIn("/stream1")), checked) }
+        val note = compose.onNodeWithTag("camera_check_skipped")
+        note.assertTextEquals(
+            context.getString(R.string.camera_check_stream_skipped, "jpegStream ${size(640, 360)}", context.getString(R.string.camera_check_skip_no_answer)),
+        )
+        // Information, not a warning: nothing on the page is in the colour of a warning for it.
+        assertFalse(has("camera_check_background_failed"))
+        compose.onNodeWithTag("camera_check_background_stream").assertTextContains("minorStream", substring = true)
+
+        // The list of streams still offers it, marked.
+        compose.onNodeWithTag("camera_check_streams").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_streams_mark") }
+        val marks = compose.onAllNodesWithTag("camera_streams_mark", useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { text -> text.text } }
+        assertTrue(
+            marks.toString(),
+            context.getString(R.string.camera_streams_skipped, context.getString(R.string.camera_check_skip_no_answer)) in marks,
+        )
+        assertTrue(marks.toString(), context.getString(R.string.camera_streams_proven) in marks)
+    }
+
+    /** Issue #132: a background stream without sound is skipped; then the main stream is used for both. */
+    @Test
+    fun withoutAStreamOfItsOwnTheMainStreamRunsInTheBackground() {
+        check = { url ->
+            if (url.endsWith("/stream1")) {
+                LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null)
+            } else {
+                LiveCheck(ConnectionTestResult.Reachable(listOf(VIDEO)), soundArrived = false, preview = null)
+            }
+        }
+        streams = StreamsResult.Found(THREE_STREAMS_ANNOUNCED.take(2))
+        signInToTheFoundCamera()
+        compose.waitUntil(5_000) { has("camera_check_passed") }
+        compose.onNodeWithTag("camera_check_background_stream")
+            .assertTextEquals(context.getString(R.string.camera_check_stream_background_none))
+        compose.onNodeWithTag("camera_check_skipped").assertTextEquals(
+            context.getString(R.string.camera_check_stream_skipped, "minorStream ${size(1280, 720)}", context.getString(R.string.camera_check_skip_no_sound)),
+        )
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.runOnIdle {
+            assertEquals("rtsp://192.0.2.10:554/stream1", checkNotNull(saved).settings.mainUrl)
+            assertEquals("", checkNotNull(saved).settings.backgroundUrl)
+        }
+    }
+
+    /**
+     * Issue #132: the camera answered (it listed its streams), but none of them does: the page names
+     * the stream and does not ask whether the camera is switched on.
+     */
+    @Test
+    fun aStreamThatDoesNotAnswerIsNoCameraSwitchedOff() {
+        check = { LiveCheck(NO_ANSWER, false, null) }
+        streams = StreamsResult.Found(THREE_STREAMS_ANNOUNCED)
+        signInToTheFoundCamera()
+        compose.waitUntil(5_000) { has("camera_check_failed") }
+        compose.onNodeWithTag("camera_check_failed").assertTextEquals(context.getString(R.string.camera_check_stream_no_answer_title))
+        compose.onNodeWithTag("camera_check_failed_stream")
+            .assertTextEquals(context.getString(R.string.camera_check_failed_stream, "mainStream ${size(2304, 1296)}"))
+        compose.onNodeWithTag("camera_test_failure").assertTextEquals(context.getString(R.string.camera_check_stream_no_answer_text))
+        compose.onNodeWithTag("camera_check_row_reachable").assertTextEquals(context.getString(R.string.camera_row_reachable))
+        // Two streams for the background, then the main stream; none played twice.
+        compose.runOnIdle { assertEquals(listOf(signedIn("/stream2"), signedIn("/stream8"), signedIn("/stream1")), checked) }
     }
 
     @Test
@@ -982,6 +1095,20 @@ class CameraFlowUiTest {
             assertTrue("nothing checked", checked.isEmpty())
         }
     }
+
+    /** The one camera found, signed in to, on to the check. */
+    private fun signInToTheFoundCamera() {
+        search.value = SearchState(cameras = listOf(TAPO), finished = true)
+        screen()
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(PASSWORD)
+        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+    }
+
+    private fun signedIn(path: String) = "rtsp://tester:$PASSWORD@192.0.2.10:554$path"
+
+    private fun size(width: Int, height: Int) = context.getString(R.string.camera_streams_size, width, height)
 
     /** By hand to the check of the test values: name, address with path, user and password. */
     private fun enterByHand() {
@@ -1026,6 +1153,19 @@ class CameraFlowUiTest {
         val VIDEO = StreamTrack(TrackKind.VIDEO, "H.264", "1920x1080")
         val AUDIO = StreamTrack(TrackKind.AUDIO, "G.711 A-law", "8000 Hz")
         val PICTURE_AND_SOUND = ConnectionTestResult.Reachable(listOf(VIDEO, AUDIO))
+        val NO_ANSWER = ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER, "no answer within 4999 ms")
+
+        // Issue #132: three streams as a camera named them, at a documentation address.
+        val THREE_STREAMS = listOf(
+            FoundStream("mainStream", 2304, 1296, "rtsp://192.0.2.10:554/stream1"),
+            FoundStream("minorStream", 1280, 720, "rtsp://192.0.2.10:554/stream2"),
+            FoundStream("jpegStream", 640, 360, "rtsp://192.0.2.10:554/stream8"),
+        )
+        val THREE_STREAMS_ANNOUNCED = listOf(
+            THREE_STREAMS[0].copy(videoEncoding = "H264", announcesAudio = true),
+            THREE_STREAMS[1].copy(videoEncoding = "H264", announcesAudio = true),
+            THREE_STREAMS[2].copy(videoEncoding = "JPEG", announcesAudio = false),
+        )
         val TAPO = FoundCamera(host = "192.0.2.10", model = "Tapo C110", deviceId = "urn:uuid:tapo", rtspPorts = listOf(554), onvif = true)
         val REOLINK = FoundCamera(host = "192.0.2.11", name = "Reolink", rtspPorts = listOf(554))
         val OTHER_DEVICE = FoundCamera(host = "192.0.2.99")

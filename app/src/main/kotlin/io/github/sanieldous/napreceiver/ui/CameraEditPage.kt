@@ -50,6 +50,8 @@ import io.github.sanieldous.napreceiver.core.camera.CameraProblem
 import io.github.sanieldous.napreceiver.core.camera.CheckVerdict
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
+import io.github.sanieldous.napreceiver.core.camera.StreamOffer
+import io.github.sanieldous.napreceiver.core.camera.StreamTrial
 import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
@@ -190,12 +192,27 @@ internal fun CameraEditPage(
                 val verdict = CheckVerdict.of(live.result, live.soundArrived)
                 val mainFailed = live.result as? ConnectionTestResult.Failed
                 val backgroundFailed = backgroundResult as? ConnectionTestResult.Failed
+                // Issue #132: the stream a failure belongs to is named; where the other stream of the
+                // camera played, a stream that does not answer is that stream, not the camera.
+                val mainStream = candidate.settings.mainUrl
+                val backgroundStream = candidate.settings.backgroundUrl
                 when {
                     verdict == CheckVerdict.NO_SOUND -> saveCheck = SaveCheck.NoSound(
                         silentTrack = (live.result as? ConnectionTestResult.Reachable)?.hasAudio == true,
+                        stream = mainStream,
                     )
-                    mainFailed != null -> saveCheck = SaveCheck.Failed(mainFailed, background = false)
-                    backgroundFailed != null -> saveCheck = SaveCheck.Failed(backgroundFailed, background = true)
+                    mainFailed != null -> saveCheck = SaveCheck.Failed(
+                        mainFailed,
+                        background = false,
+                        stream = mainStream,
+                        cameraAnswered = backgroundResult is ConnectionTestResult.Reachable,
+                    )
+                    backgroundFailed != null -> saveCheck = SaveCheck.Failed(
+                        backgroundFailed,
+                        background = true,
+                        stream = backgroundStream,
+                        cameraAnswered = true,
+                    )
                     else -> {
                         onCheckPassed(LastCheck(System.currentTimeMillis(), candidate.settings.mainUrl, verdict == CheckVerdict.PICTURE_AND_SOUND))
                         onSave(now)
@@ -303,6 +320,15 @@ internal fun CameraEditPage(
             },
             onAllowLocalNetwork = onAllowLocalNetwork,
             onClose = { pickingStreams = false },
+            // Issue #132: what the checks of this page proved: the stream of the last passed check,
+            // and the one the last save check failed for.
+            marks = buildMap {
+                lastCheck?.let { put(it.mainUrl, StreamMark(passed = true)) }
+                (saveCheck as? SaveCheck.Failed)?.let {
+                    put(it.stream, StreamMark(passed = false, skipReason = skipReason(StreamTrial(StreamOffer(it.stream), it.failure, soundArrived = false))))
+                }
+                (saveCheck as? SaveCheck.NoSound)?.let { put(it.stream, StreamMark(passed = false, skipReason = R.string.camera_check_skip_no_sound)) }
+            },
         )
     }
 
@@ -352,6 +378,7 @@ internal fun CameraEditPage(
                             .semantics { liveRegion = LiveRegionMode.Polite }
                             .testTag("camera_save_no_sound"),
                     )
+                    CheckedStream(check.stream)
                 }
 
                 is SaveCheck.Failed -> {
@@ -368,8 +395,15 @@ internal fun CameraEditPage(
                         listOfNotNull(stringResource(R.string.camera_save_check_failed), next?.let { stringResource(it) }).joinToString(" "),
                         modifier = Modifier.testTag("camera_save_check_failed"),
                     )
+                    CheckedStream(check.stream)
                     // Which stream failed, when it is the one for the background.
-                    TestResult(R.string.camera_test_background.takeIf { check.background }, check.failure, onAllowLocalNetwork, streamsButton = true)
+                    TestResult(
+                        R.string.camera_test_background.takeIf { check.background },
+                        check.failure,
+                        onAllowLocalNetwork,
+                        streamsButton = true,
+                        text = R.string.camera_check_stream_no_answer_text.takeIf { check.streamSilent },
+                    )
                 }
 
                 null -> Unit
@@ -728,11 +762,23 @@ private fun streamName(url: String): String {
 
 /** What the check before saving came to, where it stops the saving. */
 private sealed interface SaveCheck {
-    /** [silentTrack]: the stream names an audio track, but nothing of it arrived. */
-    data class NoSound(val silentTrack: Boolean) : SaveCheck
+    /** [silentTrack]: the stream names an audio track, but nothing of it arrived. [stream]: its address. */
+    data class NoSound(val silentTrack: Boolean, val stream: String) : SaveCheck
 
-    /** [background]: the background stream failed, the main stream did not. */
-    data class Failed(val failure: ConnectionTestResult.Failed, val background: Boolean) : SaveCheck
+    /**
+     * [background]: the background stream failed, the main stream did not. [stream]: the address
+     * of the stream that failed. [cameraAnswered]: another stream of the camera played (issue #132).
+     */
+    data class Failed(
+        val failure: ConnectionTestResult.Failed,
+        val background: Boolean,
+        val stream: String,
+        val cameraAnswered: Boolean,
+    ) : SaveCheck {
+        /** A stream that does not answer, of a camera that does. */
+        val streamSilent: Boolean
+            get() = cameraAnswered && failure.reason in setOf(ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN)
+    }
 }
 
 private data class AudioOnlyNote(val text: Int, val error: Boolean)
@@ -760,4 +806,16 @@ private enum class CheckedAt { TEST, AUDIO_ONLY, SAVE }
 internal fun checkTime(atMillis: Long, locale: Locale, hours24: Boolean): String {
     val pattern = DateFormat.getBestDateTimePattern(locale, if (hours24) "MMMdHHmm" else "MMMdhmma")
     return SimpleDateFormat(pattern, locale).format(Date(atMillis))
+}
+
+/** Issue #132: the stream a save check failed for, by the path of its address (never the sign-in). */
+@Composable
+private fun CheckedStream(url: String) {
+    val path = pathOf(url)
+    if (path.isEmpty()) return
+    Text(
+        stringResource(R.string.camera_check_failed_stream, path),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag("camera_save_failed_stream"),
+    )
 }

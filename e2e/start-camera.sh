@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the test camera (MediaMTX with ffmpeg) on port 8554 of this machine.
 # The Android emulator reaches it as rtsp://tester:secret@10.0.2.2:8554/cam, and the same tone
-# as AAC at .../aac.
+# as AAC at .../aac, and a picture without sound at .../silent.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -16,7 +16,7 @@ docker run -d --name napreceiver-camera --network host \
 
 for _ in $(seq 1 30); do
   log="$(docker logs napreceiver-camera 2>&1 || true)"
-  if [[ "$log" == *"is publishing to path 'cam'"* && "$log" == *"is publishing to path 'aac'"* ]]; then
+  if [[ "$log" == *"is publishing to path 'cam'"* && "$log" == *"is publishing to path 'aac'"* && "$log" == *"is publishing to path 'silent'"* ]]; then
     echo "test camera is publishing"
     exit 0
   fi

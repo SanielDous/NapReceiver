@@ -624,4 +624,21 @@
     <string name="action_back_to_sign_in">Back to sign-in</string>
     <string name="camera_local_network_permission">The permission for devices in the local network is missing.</string>
     <string name="camera_search_picked_edit">The address now points to the camera you picked. Tap the main stream to ask the camera for its streams, then save.</string>
+    <!-- Issue #132: what the check proved of each stream. -->
+    <string name="camera_check_progress">Checking stream %1$d of %2$d: %3$s…</string>
+    <string name="camera_check_stream_main">Main stream: %1$s – %2$s</string>
+    <string name="camera_check_stream_background">Background stream: %1$s – %2$s</string>
+    <string name="camera_check_stream_background_none">Background stream: none of its own; the main stream runs in the background</string>
+    <string name="camera_check_proof_picture_sound">picture and sound ✓</string>
+    <string name="camera_check_proof_sound">sound ✓</string>
+    <string name="camera_check_stream_skipped">%1$s skipped: %2$s</string>
+    <string name="camera_check_skip_no_answer">does not answer</string>
+    <string name="camera_check_skip_no_sound">no sound</string>
+    <string name="camera_check_skip_not_found">the camera does not know this address</string>
+    <string name="camera_check_skip_unreadable">cannot be read</string>
+    <string name="camera_check_failed_stream">Stream checked: %1$s</string>
+    <string name="camera_check_stream_no_answer_title">This stream does not answer</string>
+    <string name="camera_check_stream_no_answer_text">The camera answers, but not at the address of this stream. Choose another stream or check again.</string>
+    <string name="camera_streams_proven">passed the last check</string>
+    <string name="camera_streams_skipped">skipped in the last check: %1$s</string>
 </resources>

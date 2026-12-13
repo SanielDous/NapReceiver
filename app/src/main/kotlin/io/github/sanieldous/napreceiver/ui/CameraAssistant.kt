@@ -30,7 +30,10 @@ import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.CheckVerdict
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
+import io.github.sanieldous.napreceiver.core.camera.StreamOffer
+import io.github.sanieldous.napreceiver.core.camera.StreamSelection
 import io.github.sanieldous.napreceiver.core.camera.StreamTrack
+import io.github.sanieldous.napreceiver.core.camera.StreamTrial
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
 import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
 import io.github.sanieldous.napreceiver.core.discovery.ManualAddress
@@ -40,11 +43,11 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.LastCheck
 import io.github.sanieldous.napreceiver.discovery.FoundStream
 import io.github.sanieldous.napreceiver.discovery.SearchState
-import io.github.sanieldous.napreceiver.discovery.StreamKind
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
 import io.github.sanieldous.napreceiver.playback.LiveCheck
 import io.github.sanieldous.napreceiver.playback.LivePreview
 import io.github.sanieldous.napreceiver.playback.MonitorMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -204,6 +207,7 @@ internal fun CameraAssistant(
                 form.mainUrl = PickedAddress.moved("", found.host, found.rtspPorts)
                 form.backgroundUrl = ""
                 state.foundStreams = null
+                state.streamMarks = emptyMap()
             }
         }
         state.byHand = false
@@ -322,6 +326,7 @@ internal fun CameraAssistant(
             },
             onAllowLocalNetwork = onAllowLocalNetwork,
             onClose = { state.pickingStreams = false },
+            marks = state.streamMarks,
         )
     }
 }
@@ -362,6 +367,12 @@ internal class AssistantState {
     var foundStreams by mutableStateOf<List<FoundStream>?>(null)
     var pickingStreams by mutableStateOf(false)
 
+    // Issue #132: which stream the check plays now, what it proved of the streams, and what the
+    // list of streams marks of the last check.
+    var progress by mutableStateOf<StreamProgress?>(null)
+    var report by mutableStateOf<StreamReport?>(null)
+    var streamMarks by mutableStateOf(emptyMap<String, StreamMark>())
+
     // F15: the running check, so that it can be stopped from outside; [interrupted]: it was stopped
     // by the background or by monitoring, and the page says so.
     var checkRunning by mutableStateOf(false)
@@ -383,6 +394,8 @@ internal class AssistantState {
         rows = emptyList()
         outcome = null
         interrupted = false
+        progress = null
+        report = null
     }
 }
 
@@ -397,6 +410,7 @@ private fun forgetFoundCamera(form: CameraForm, state: AssistantState) {
         form.deviceId = null
     }
     state.foundStreams = null
+    state.streamMarks = emptyMap()
     state.picked = null
 }
 
@@ -426,6 +440,36 @@ internal sealed interface CheckOutcome {
 
     /** The question for the streams found none, or could not be asked. */
     data class NoStreams(val result: StreamsResult) : CheckOutcome
+}
+
+/** Issue #132: the check plays the [number]th of [count] streams, [offer]. */
+internal data class StreamProgress(val number: Int, val count: Int, val offer: StreamOffer)
+
+/**
+ * Issue #132: what the check proved of the streams, for the page to name them. [main] and
+ * [background] were proven; [failed] is the stream the failure of the check belongs to; [skipped]
+ * were played and are used for nothing. [cameraAnswered]: the camera itself answered (its streams
+ * were listed, or another stream played), so a stream that does not answer is that stream.
+ */
+internal data class StreamReport(
+    val main: StreamTrial? = null,
+    val background: StreamTrial? = null,
+    val skipped: List<StreamTrial> = emptyList(),
+    val failed: StreamOffer? = null,
+    val cameraAnswered: Boolean = false,
+    /** The background stream that failed while the main stream played (a choice by hand). */
+    val backgroundFailed: StreamOffer? = null,
+)
+
+/** Issue #132: what the last check proved of a stream, for the list of streams. */
+data class StreamMark(val passed: Boolean, val skipReason: Int? = null)
+
+/** Issue #132: why a stream was skipped, in a few words. */
+internal fun skipReason(trial: StreamTrial): Int = when (trial.failure) {
+    null -> R.string.camera_check_skip_no_sound
+    ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN -> R.string.camera_check_skip_no_answer
+    ConnectionFailure.STREAM_NOT_FOUND -> R.string.camera_check_skip_not_found
+    else -> R.string.camera_check_skip_unreadable
 }
 
 /**
@@ -479,6 +523,88 @@ private suspend fun runCheck(
         onPage(CameraPage.SIGN_IN)
     }
 
+    /**
+     * What the check came to, from the stream that decides it ([live]); [report] names the streams.
+     * The rows tick, and the player of a stream that plays stays for the page.
+     */
+    suspend fun conclude(live: LiveCheck, report: StreamReport, background: Boolean, backgroundResult: ConnectionTestResult?) {
+        // F15: gone to the background or monitoring started meanwhile: the player goes at once, and a
+        // check that was stopped for it ends here.
+        if (!currentCoroutineContext().isActive) {
+            live.preview?.release()
+            currentCoroutineContext().ensureActive()
+        }
+        preview.keep(live.preview)
+        // Through the holder, so that the page says that the live picture has ended.
+        if (!mayKeep()) preview.release(ended = true)
+        state.progress = null
+        state.report = report
+        when (val result = live.result) {
+            is ConnectionTestResult.Reachable -> {
+                set(CheckRow.REACHABLE, RowStatus.DONE)
+                set(CheckRow.SIGNED_IN, RowStatus.DONE)
+                if (state.rows.none { it.row == CheckRow.STREAMS }) set(CheckRow.STREAMS, RowStatus.DONE)
+                val verdict = CheckVerdict.of(result, live.soundArrived)
+                if (verdict == CheckVerdict.NO_SOUND) state.blockedFor = form.streamsKey()
+                set(CheckRow.PICTURE, if (result.tracks.any { it.kind == TrackKind.VIDEO }) RowStatus.DONE else RowStatus.FAILED)
+                set(CheckRow.SOUND, if (verdict == CheckVerdict.NO_SOUND) RowStatus.FAILED else RowStatus.DONE)
+                state.outcome = CheckOutcome.Checked(
+                    verdict = verdict,
+                    tracks = result.tracks,
+                    background = background,
+                    backgroundFailure = backgroundResult as? ConnectionTestResult.Failed,
+                )
+            }
+
+            is ConnectionTestResult.Failed -> when (result.reason) {
+                ConnectionFailure.AUTHENTICATION_FAILED -> {
+                    set(CheckRow.REACHABLE, RowStatus.DONE)
+                    set(CheckRow.SIGNED_IN, RowStatus.FAILED)
+                    refused(result)
+                }
+
+                // Through a VPN app too the camera was asked; only the text adds the VPN. Issue #132:
+                // where the camera itself answered, it is this stream that does not.
+                ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN -> {
+                    if (report.cameraAnswered) {
+                        set(CheckRow.REACHABLE, RowStatus.DONE)
+                        set(CheckRow.PICTURE, RowStatus.FAILED)
+                    } else {
+                        set(CheckRow.REACHABLE, RowStatus.FAILED)
+                    }
+                    state.outcome = CheckOutcome.NotReached(result)
+                }
+
+                // N4a: the phone had no way to the camera, so the camera was not asked; no row of the
+                // camera failed, the text says what to do with the phone.
+                ConnectionFailure.NO_WIFI, ConnectionFailure.VPN_BLOCKS_HOME_NETWORK -> {
+                    state.rows = emptyList()
+                    state.outcome = CheckOutcome.NotReached(result)
+                }
+
+                ConnectionFailure.STREAM_NOT_FOUND -> {
+                    set(CheckRow.REACHABLE, RowStatus.DONE)
+                    set(CheckRow.SIGNED_IN, RowStatus.DONE)
+                    set(CheckRow.STREAMS, RowStatus.FAILED)
+                    state.outcome = CheckOutcome.NotReached(result)
+                }
+
+                ConnectionFailure.STREAM_UNREADABLE -> {
+                    set(CheckRow.REACHABLE, RowStatus.DONE)
+                    set(CheckRow.PICTURE, RowStatus.FAILED)
+                    state.outcome = CheckOutcome.NotReached(result)
+                }
+
+                ConnectionFailure.PERMISSION_MISSING, ConnectionFailure.MONITORING_RUNNING -> {
+                    state.rows = emptyList()
+                    state.outcome = CheckOutcome.NotReached(result)
+                }
+            }
+        }
+        // What did not come to a result does not spin on.
+        state.rows = state.rows.filter { it.status != RowStatus.RUNNING }
+    }
+
     if (!state.byHand && !PickedAddress.hasPath(form.mainUrl)) {
         set(CheckRow.REACHABLE, RowStatus.RUNNING)
         val host = PickedAddress.hostOf(form.mainUrl).orEmpty()
@@ -503,11 +629,10 @@ private suspend fun runCheck(
                 set(CheckRow.SIGNED_IN, RowStatus.DONE)
                 set(CheckRow.STREAMS, RowStatus.DONE, own.size)
                 state.foundStreams = own
-                val (main, background) = chosenStreams(own)
-                form.fillByApp {
-                    form.mainUrl = main
-                    form.backgroundUrl = background
-                }
+                set(CheckRow.PICTURE, RowStatus.RUNNING)
+                val proved = proveStreams(form, state, own, onCheck)
+                conclude(proved.live, proved.report, background = proved.report.background != null, backgroundResult = null)
+                return
             }
 
             StreamsResult.SignInRefused -> {
@@ -552,90 +677,93 @@ private suspend fun runCheck(
     // One stream at a time: many cameras allow few connections. The background stream first, so
     // that the main stream can keep playing for the page.
     set(CheckRow.PICTURE, RowStatus.RUNNING)
-    val backgroundResult = background?.let { url ->
+    val backgroundLive = background?.let { url ->
         val tested = liveCheck(onCheck, url)
         tested.preview?.release()
-        tested.result
+        tested
     }
     val live = liveCheck(onCheck, main)
-    // F15: gone to the background or monitoring started meanwhile: the player goes at once, and a
-    // check that was stopped for it ends here.
-    if (!currentCoroutineContext().isActive) {
-        live.preview?.release()
-        currentCoroutineContext().ensureActive()
-    }
-    preview.keep(live.preview)
-    // Through the holder, so that the page says that the live picture has ended.
-    if (!mayKeep()) preview.release(ended = true)
-    when (val result = live.result) {
-        is ConnectionTestResult.Reachable -> {
-            set(CheckRow.REACHABLE, RowStatus.DONE)
-            set(CheckRow.SIGNED_IN, RowStatus.DONE)
-            if (state.rows.none { it.row == CheckRow.STREAMS }) set(CheckRow.STREAMS, RowStatus.DONE)
-            val verdict = CheckVerdict.of(result, live.soundArrived)
-            if (verdict == CheckVerdict.NO_SOUND) state.blockedFor = form.streamsKey()
-            set(CheckRow.PICTURE, if (result.tracks.any { it.kind == TrackKind.VIDEO }) RowStatus.DONE else RowStatus.FAILED)
-            set(CheckRow.SOUND, if (verdict == CheckVerdict.NO_SOUND) RowStatus.FAILED else RowStatus.DONE)
-            state.outcome = CheckOutcome.Checked(
-                verdict = verdict,
-                tracks = result.tracks,
-                background = background != null,
-                backgroundFailure = backgroundResult as? ConnectionTestResult.Failed,
-            )
-        }
-
-        is ConnectionTestResult.Failed -> when (result.reason) {
-            ConnectionFailure.AUTHENTICATION_FAILED -> {
-                set(CheckRow.REACHABLE, RowStatus.DONE)
-                set(CheckRow.SIGNED_IN, RowStatus.FAILED)
-                refused(result)
-            }
-
-            // Through a VPN app too the camera was asked; only the text adds the VPN.
-            ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN -> {
-                set(CheckRow.REACHABLE, RowStatus.FAILED)
-                state.outcome = CheckOutcome.NotReached(result)
-            }
-
-            // N4a: the phone had no way to the camera, so the camera was not asked; no row of the
-            // camera failed, the text says what to do with the phone.
-            ConnectionFailure.NO_WIFI, ConnectionFailure.VPN_BLOCKS_HOME_NETWORK -> {
-                state.rows = emptyList()
-                state.outcome = CheckOutcome.NotReached(result)
-            }
-
-            ConnectionFailure.STREAM_NOT_FOUND -> {
-                set(CheckRow.REACHABLE, RowStatus.DONE)
-                set(CheckRow.SIGNED_IN, RowStatus.DONE)
-                set(CheckRow.STREAMS, RowStatus.FAILED)
-                state.outcome = CheckOutcome.NotReached(result)
-            }
-
-            ConnectionFailure.STREAM_UNREADABLE -> {
-                set(CheckRow.REACHABLE, RowStatus.DONE)
-                set(CheckRow.PICTURE, RowStatus.FAILED)
-                state.outcome = CheckOutcome.NotReached(result)
-            }
-
-            ConnectionFailure.PERMISSION_MISSING, ConnectionFailure.MONITORING_RUNNING -> {
-                state.rows = emptyList()
-                state.outcome = CheckOutcome.NotReached(result)
-            }
-        }
-    }
-    // What did not come to a result does not spin on.
-    state.rows = state.rows.filter { it.status != RowStatus.RUNNING }
+    // Issue #132: by hand or as chosen, the streams are the ones typed; the page names them.
+    val known = state.foundStreams.orEmpty()
+    fun offerOf(url: String): StreamOffer = known.firstOrNull { it.url == url }?.offer() ?: StreamOffer(url)
+    val mainTrial = StreamTrial(offerOf(checked.settings.mainUrl), live.result, live.soundArrived)
+    val backgroundTrial = backgroundLive?.let { StreamTrial(offerOf(checked.settings.backgroundUrl), it.result, it.soundArrived) }
+    val report = StreamReport(
+        main = mainTrial.takeIf { it.passed },
+        background = backgroundTrial?.takeIf { it.result is ConnectionTestResult.Reachable },
+        failed = mainTrial.offer.takeIf { live.result is ConnectionTestResult.Failed },
+        backgroundFailed = backgroundTrial?.offer?.takeIf { backgroundTrial.result is ConnectionTestResult.Failed },
+        // Another stream of the camera played: then a main stream that does not answer is that stream.
+        cameraAnswered = backgroundLive?.result is ConnectionTestResult.Reachable,
+    )
+    conclude(live, report, background = background != null, backgroundResult = backgroundLive?.result)
 }
 
+/** What [proveStreams] came to: the stream that decides the check, and what was proved of all. */
+private class Proved(val live: LiveCheck, val report: StreamReport)
+
 /**
- * F37: the largest picture for watching, the smallest for listening in the background, as the
- * list of streams chooses them. A stream that does not tell its size is not chosen for its size.
+ * Issue #132, "use what is proven, not what is announced": the streams the camera named are played
+ * one after the other in the order of [StreamSelection] (one connection at a time: cameras often
+ * allow few). The form gets the streams that passed; the player of the main stream stays for the page.
  */
-private fun chosenStreams(streams: List<FoundStream>): Pair<String, String> {
-    val bySize = streams.filter { it.width > 0 && it.height > 0 }.sortedByDescending { it.width.toLong() * it.height }
-    val main = bySize.firstOrNull()?.url ?: streams.firstOrNull { it.kind == StreamKind.LARGE }?.url ?: streams.first().url
-    val background = (bySize.lastOrNull() ?: streams.firstOrNull { it.kind == StreamKind.SMALL })?.url?.takeIf { it != main }.orEmpty()
-    return main to background
+private suspend fun proveStreams(
+    form: CameraForm,
+    state: AssistantState,
+    own: List<FoundStream>,
+    onCheck: suspend (String) -> LiveCheck,
+): Proved {
+    val selection = StreamSelection(own.map { it.offer() })
+    val signedIn = form.edited().normalized()
+    // The address of a stream with the sign-in of the form, as monitoring will use it.
+    fun withSignIn(url: String): String = signedIn.copy(settings = signedIn.settings.copy(mainUrl = url)).mainStreamUrl
+    val played = mutableListOf<String>()
+    var last: LiveCheck? = null
+    try {
+        while (true) {
+            val offer = selection.next() ?: break
+            if (offer.url !in played) played += offer.url
+            state.progress = StreamProgress(played.indexOf(offer.url) + 1, own.size, offer)
+            last?.preview?.release()
+            last = null
+            val live = liveCheck(onCheck, withSignIn(offer.url))
+            last = live
+            selection.record(offer, live.result, live.soundArrived)
+        }
+    } catch (stopped: CancellationException) {
+        last?.preview?.release()
+        throw stopped
+    }
+    val main = selection.main
+    val decisive = main ?: selection.failure
+    // The player of the stream that decides the check stays for the page if it was the last one
+    // played; any other goes.
+    val kept = last?.takeIf { decisive != null && selection.trials.lastOrNull() == decisive }
+    if (kept == null) last?.preview?.release()
+    val background = selection.background
+    // The streams proven, or the one the failure belongs to. After a failure of the camera or the
+    // phone (a refused sign-in, no way to it) the form stays as it was, so that the next check
+    // asks the camera for its streams again.
+    if (selection.stopped == null && decisive != null) {
+        form.fillByApp {
+            form.mainUrl = decisive.offer.url
+            form.backgroundUrl = background?.offer?.url.orEmpty()
+        }
+    }
+    state.streamMarks = selection.trials.associate { trial ->
+        trial.offer.url to StreamMark(passed = trial.passed, skipReason = if (trial.passed) null else skipReason(trial))
+    }
+    val report = StreamReport(
+        main = main,
+        background = background,
+        skipped = selection.skipped,
+        failed = decisive?.offer?.takeIf { main == null },
+        // The camera listed its streams: it answered, whatever one of them does.
+        cameraAnswered = true,
+    )
+    val live = kept ?: decisive?.let { LiveCheck(it.result, it.soundArrived, preview = null) }
+        ?: LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE), soundArrived = false, preview = null)
+    return Proved(live, report)
 }
 
 /** Whether an address of the form can be saved without the check: it names a stream. */

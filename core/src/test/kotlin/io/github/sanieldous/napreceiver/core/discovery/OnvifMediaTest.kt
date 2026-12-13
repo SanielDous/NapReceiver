@@ -74,12 +74,50 @@ class OnvifMediaTest {
     fun `profiles give token, name and picture size`() {
         assertEquals(
             listOf(
-                OnvifProfile("profile_1", "mainStream", 1920, 1080),
+                OnvifProfile("profile_1", "mainStream", 1920, 1080, videoEncoding = "H264"),
                 OnvifProfile("profile_2", "minor&Stream", 640, 360),
                 OnvifProfile("audio_only", "sound"),
             ),
             OnvifMedia.profilesOf(profiles),
         )
+    }
+
+    // Modelled on the answer of a camera with three profiles (issue #132): two H.264 streams with
+    // sound, and a JPEG stream without an audio encoder.
+    private val threeProfiles = """<SOAP-ENV:Envelope><SOAP-ENV:Body><trt:GetProfilesResponse>
+        <trt:Profiles fixed="true" token="profile_1"><tt:Name>mainStream</tt:Name>
+          <tt:VideoEncoderConfiguration token="main"><tt:Name>VideoEncoder_1</tt:Name><tt:Encoding>H264</tt:Encoding>
+            <tt:Resolution><tt:Width>2304</tt:Width><tt:Height>1296</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration>
+          <tt:AudioSourceConfiguration token="audio_src"><tt:Name>AudioSource</tt:Name></tt:AudioSourceConfiguration>
+          <tt:AudioEncoderConfiguration token="audio_enc"><tt:Name>AudioEncoder</tt:Name><tt:Encoding>G711</tt:Encoding></tt:AudioEncoderConfiguration>
+        </trt:Profiles>
+        <trt:Profiles fixed="true" token="profile_2"><tt:Name>minorStream</tt:Name>
+          <tt:VideoEncoderConfiguration token="minor"><tt:Name>VideoEncoder_2</tt:Name><tt:Encoding>H264</tt:Encoding>
+            <tt:Resolution><tt:Width>1280</tt:Width><tt:Height>720</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration>
+          <tt:AudioEncoderConfiguration token="audio_enc"><tt:Name>AudioEncoder</tt:Name><tt:Encoding>G711</tt:Encoding></tt:AudioEncoderConfiguration>
+        </trt:Profiles>
+        <trt:Profiles fixed="true" token="profile_3"><tt:Name>jpegStream</tt:Name>
+          <tt:VideoEncoderConfiguration token="jpeg"><tt:Name>VideoEncoder_3</tt:Name><tt:Encoding>JPEG</tt:Encoding>
+            <tt:Resolution><tt:Width>640</tt:Width><tt:Height>360</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration>
+        </trt:Profiles>
+        </trt:GetProfilesResponse></SOAP-ENV:Body></SOAP-ENV:Envelope>"""
+
+    @Test
+    fun `profiles announce their video encoding and whether they have sound`() {
+        assertEquals(
+            listOf(
+                OnvifProfile("profile_1", "mainStream", 2304, 1296, videoEncoding = "H264", announcesAudio = true),
+                OnvifProfile("profile_2", "minorStream", 1280, 720, videoEncoding = "H264", announcesAudio = true),
+                OnvifProfile("profile_3", "jpegStream", 640, 360, videoEncoding = "JPEG", announcesAudio = false),
+            ),
+            OnvifMedia.profilesOf(threeProfiles),
+        )
+        // The encoding of the sound is not taken for that of the picture.
+        val audioOnly = "<trt:Profiles token=\"a\"><tt:AudioEncoderConfiguration><tt:Encoding>G711</tt:Encoding></tt:AudioEncoderConfiguration></trt:Profiles>"
+        assertEquals(OnvifProfile("a", "", videoEncoding = "", announcesAudio = true), OnvifMedia.profilesOf(audioOnly).single())
+        // A name that is no encoding is not believed.
+        val odd = "<trt:Profiles token=\"o\"><tt:VideoEncoderConfiguration><tt:Encoding>H264 &lt;x&gt;</tt:Encoding></tt:VideoEncoderConfiguration></trt:Profiles>"
+        assertEquals("", OnvifMedia.profilesOf(odd).single().videoEncoding)
     }
 
     @Test

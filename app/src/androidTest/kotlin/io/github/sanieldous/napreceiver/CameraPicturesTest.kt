@@ -49,6 +49,7 @@ import io.github.sanieldous.napreceiver.playback.LiveCheck
 import io.github.sanieldous.napreceiver.ui.CameraScreen
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.transformWhile
@@ -182,6 +183,66 @@ class CameraPicturesTest {
         next()
         waitFor("camera_sign_in_refused")
         save("camera-signin-refused")
+    }
+
+    /**
+     * Issue #132: a camera that names three streams, one of which does not answer: the check plays
+     * them one after the other, skips that one and names it; and the page where none answers.
+     */
+    @Test
+    fun aCameraWithAStreamThatDoesNotAnswer() {
+        search.value = SearchState(cameras = listOf(TAPO), finished = true)
+        streams = StreamsResult.Found(
+            listOf(
+                FoundStream("mainStream", 2304, 1296, "rtsp://192.0.2.10:554/stream1"),
+                FoundStream("minorStream", 1280, 720, "rtsp://192.0.2.10:554/stream2"),
+                FoundStream("jpegStream", 640, 360, "rtsp://192.0.2.10:554/stream8"),
+            ),
+        )
+        val gate = CompletableDeferred<Unit>()
+        check = { url ->
+            if (url.endsWith("/stream8")) {
+                gate.await()
+                LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null)
+            } else {
+                LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null)
+            }
+        }
+        screen()
+        waitFor("camera_find_next")
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
+        waitFor("camera_signin_found")
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
+        next()
+        waitFor("camera_check_progress")
+        save("camera-check-stream-progress")
+        gate.complete(Unit)
+        waitFor("camera_check_passed")
+        compose.onNodeWithTag("camera_check_skipped").performScrollTo()
+        save("camera-check-stream-skipped")
+    }
+
+    /** Issue #132: none of the streams answers, though the camera listed them: the stream is named. */
+    @Test
+    fun aCameraWhoseStreamsDoNotAnswer() {
+        search.value = SearchState(cameras = listOf(TAPO), finished = true)
+        streams = StreamsResult.Found(
+            listOf(
+                FoundStream("mainStream", 2304, 1296, "rtsp://192.0.2.10:554/stream1"),
+                FoundStream("minorStream", 1280, 720, "rtsp://192.0.2.10:554/stream2"),
+            ),
+        )
+        check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null) }
+        screen()
+        waitFor("camera_find_next")
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
+        waitFor("camera_signin_found")
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
+        next()
+        waitFor("camera_check_failed")
+        save("camera-check-stream-no-answer")
     }
 
     /** A camera found that names no stream (no ONVIF, none of the usual paths): on by hand. */

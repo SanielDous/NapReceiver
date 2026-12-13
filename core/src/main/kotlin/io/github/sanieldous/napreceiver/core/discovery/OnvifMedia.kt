@@ -10,6 +10,10 @@ public data class OnvifProfile(
     /** 0 if the camera does not tell. */
     val width: Int = 0,
     val height: Int = 0,
+    /** Issue #132: the encoding of its video encoder as announced, e.g. "H264" or "JPEG"; empty if not named. */
+    val videoEncoding: String = "",
+    /** Issue #132: whether the profile names an audio encoder; an announcement, not a proof. */
+    val announcesAudio: Boolean = false,
 )
 
 /**
@@ -101,6 +105,10 @@ public object OnvifMedia {
                 name = NAME.find(part)?.groupValues?.get(1)?.let(::unescaped)?.let(::cleaned).orEmpty(),
                 width = resolution?.groupValues?.get(1)?.toIntOrNull() ?: 0,
                 height = resolution?.groupValues?.get(2)?.toIntOrNull() ?: 0,
+                videoEncoding = VIDEO_ENCODER.find(part)?.value?.let { ENCODING.find(it) }?.groupValues?.get(1)?.trim()
+                    ?.takeIf { it.length <= MAX_ENCODING_CHARS && it.all { c -> c.isLetterOrDigit() || c == '.' || c == '-' } }
+                    .orEmpty(),
+                announcesAudio = AUDIO_ENCODER.containsMatchIn(part),
             )
         }
     }
@@ -141,6 +149,11 @@ public object OnvifMedia {
         "<${PREFIX}Resolution(?:\\s[^>]*)?>\\s*<${PREFIX}Width(?:\\s[^>]*)?>\\s*(\\d{1,5})\\s*</[^>]*>\\s*" +
             "<${PREFIX}Height(?:\\s[^>]*)?>\\s*(\\d{1,5})\\s*</",
     )
+    // The video encoder of a profile, up to its end, and the encoding named in it.
+    private val VIDEO_ENCODER = Regex("<${PREFIX}VideoEncoderConfiguration[\\s>][\\s\\S]*?</${PREFIX}VideoEncoderConfiguration>")
+    private val ENCODING = Regex("<${PREFIX}Encoding(?:\\s[^>]*)?>([^<]*)</")
+    private val AUDIO_ENCODER = Regex("<${PREFIX}AudioEncoderConfiguration[\\s>]")
+    private const val MAX_ENCODING_CHARS = 16
     private val URI = Regex("<${PREFIX}Uri(?:\\s[^>]*)?>([^<]*)</")
     private val REFUSED = listOf("NotAuthorized", "FailedAuthentication", "Sender not Authorized")
     private const val MAX_NAME_CHARS = 60

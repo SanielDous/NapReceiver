@@ -775,21 +775,38 @@ internal fun CheckPage(
                 state.rows.sortedBy { it.row.ordinal }.forEach { CheckRowLine(it) }
             }
         }
+        // Issue #132: which of the streams the check plays now.
+        val progress = state.progress
+        if (outcome == null && !state.interrupted && progress != null) {
+            Text(
+                stringResource(R.string.camera_check_progress, progress.number, progress.count, offerLabel(progress.offer)),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("camera_check_progress"),
+            )
+        }
+        val report = state.report
+        // Issue #132: a stream that does not answer, of a camera that does, is that stream; the
+        // camera is not said to be off.
+        val streamSilent = outcome is CheckOutcome.NotReached &&
+            outcome.failure.reason in STREAM_SILENT_REASONS && report?.cameraAnswered == true
         when (outcome) {
             null -> Unit
-            is CheckOutcome.Checked -> CheckedResult(outcome, preview)
+            is CheckOutcome.Checked -> CheckedResult(outcome, preview, report)
             is CheckOutcome.NotReached -> {
                 PageTitle(
-                    if (outcome.failure.reason in NOT_REACHED_REASONS) {
-                        R.string.camera_check_not_reached_title
-                    } else {
-                        R.string.camera_check_failed_title
+                    when {
+                        streamSilent -> R.string.camera_check_stream_no_answer_title
+                        outcome.failure.reason in NOT_REACHED_REASONS -> R.string.camera_check_not_reached_title
+                        else -> R.string.camera_check_failed_title
                     },
                     tag = "camera_check_failed",
                 )
+                FailedStream(report)
                 // The row above says that the camera did not answer; the text says what to do. A
                 // stream the camera does not know points to the buttons of this page.
-                val text = when (outcome.failure.reason) {
+                val text = if (streamSilent) R.string.camera_check_stream_no_answer_text else when (outcome.failure.reason) {
                     ConnectionFailure.NO_ANSWER -> R.string.camera_check_not_reached_text
                     ConnectionFailure.STREAM_NOT_FOUND -> when {
                         state.byHand -> R.string.camera_check_not_found_by_hand
@@ -884,7 +901,7 @@ private fun rowText(status: RowStatus, running: Int, done: Int, failed: Int): St
 /** b3, f2, f3: what arrives of the stream, with the live picture and the level. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder) {
+private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder, report: StreamReport?) {
     val playing = preview.current
     // f2: a stream without an audio track, and one whose track sends nothing, are told apart.
     val silentTrack = outcome.verdict == CheckVerdict.NO_SOUND && outcome.tracks.any { it.kind == TrackKind.AUDIO }
@@ -935,6 +952,7 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder)
         }
         if (outcome.background) Chip(stringResource(R.string.camera_chip_background))
     }
+    if (outcome.verdict.passed) ProvenStreams(outcome, report) else FailedStream(report)
     when (outcome.verdict) {
         // f3: monitoring works, and the page says what is missing.
         CheckVerdict.SOUND_ONLY -> Text(stringResource(R.string.camera_check_no_picture))
@@ -946,6 +964,15 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder)
         )
         else -> Unit
     }
+    report?.skipped?.forEach { trial ->
+        // Information, not a warning: the camera works with the streams named above.
+        Text(
+            stringResource(R.string.camera_check_stream_skipped, offerLabel(trial.offer), stringResource(skipReason(trial))),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("camera_check_skipped"),
+        )
+    }
     outcome.backgroundFailure?.let { failure ->
         Text(
             stringResource(R.string.camera_check_background_failed_title),
@@ -954,9 +981,49 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder)
             modifier = Modifier.testTag("camera_check_background_failed"),
         )
         Text(stringResource(R.string.camera_check_background_failed))
-        val text = if (failure.reason == ConnectionFailure.STREAM_NOT_FOUND) R.string.camera_check_not_found_plain else failureText(failure.reason)
+        report?.backgroundFailed?.let { Text(stringResource(R.string.camera_check_failed_stream, offerLabel(it))) }
+        // Issue #132: the main stream played, so the camera answers; it is this stream that does not.
+        val text = when (failure.reason) {
+            ConnectionFailure.STREAM_NOT_FOUND -> R.string.camera_check_not_found_plain
+            in STREAM_SILENT_REASONS -> R.string.camera_check_stream_no_answer_text
+            else -> failureText(failure.reason)
+        }
         Text(stringResource(text), style = MaterialTheme.typography.bodySmall)
     }
+}
+
+/** Issue #132: the streams the check proved, by name and what they proved. */
+@Composable
+private fun ProvenStreams(outcome: CheckOutcome.Checked, report: StreamReport?) {
+    if (report == null) return
+    val main = report.main ?: return
+    val proof = if (outcome.verdict == CheckVerdict.SOUND_ONLY) R.string.camera_check_proof_sound else R.string.camera_check_proof_picture_sound
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.testTag("camera_check_streams_proven")) {
+        Text(
+            stringResource(R.string.camera_check_stream_main, offerLabel(main.offer), stringResource(proof)),
+            modifier = Modifier.testTag("camera_check_main_stream"),
+        )
+        val background = report.background
+        when {
+            background != null && background.passed -> Text(
+                stringResource(R.string.camera_check_stream_background, offerLabel(background.offer), stringResource(R.string.camera_check_proof_sound)),
+                modifier = Modifier.testTag("camera_check_background_stream"),
+            )
+            // A background stream that failed is told below, in its own words.
+            // Without one of its own the main stream runs in the background.
+            background == null && !outcome.background -> Text(
+                stringResource(R.string.camera_check_stream_background_none),
+                modifier = Modifier.testTag("camera_check_background_stream"),
+            )
+        }
+    }
+}
+
+/** Issue #132: the stream a failed check belongs to. */
+@Composable
+private fun FailedStream(report: StreamReport?) {
+    val failed = report?.failed ?: return
+    Text(stringResource(R.string.camera_check_failed_stream, offerLabel(failed)), modifier = Modifier.testTag("camera_check_failed_stream"))
 }
 
 @Composable
@@ -1052,6 +1119,8 @@ internal fun rememberSwapGuard(key: Any): () -> Boolean {
 internal const val SWAP_GUARD_MS = 400L
 
 /** The failures after which the camera was not reached, against those where it answered. */
+private val STREAM_SILENT_REASONS = setOf(ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN)
+
 private val NOT_REACHED_REASONS =
     setOf(
         ConnectionFailure.NO_ANSWER,
