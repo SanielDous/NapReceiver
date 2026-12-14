@@ -118,6 +118,7 @@ class CameraStoreTest {
         store().save(typed)
 
         val stored = preferences.all.values.joinToString("\n") { it.toString() }
+        assertTrue(stored, "rtsp://192.0.2.10:554/stream1" in stored)
         assertFalse("hidden" in stored)
         assertFalse("other" in stored)
         val loaded = store().get(typed.id)!!
