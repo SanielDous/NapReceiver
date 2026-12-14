@@ -20,8 +20,31 @@ class BackgroundFallbackTest {
     /** A background stream on another server, as a go2rtc beside the camera. */
     private val elsewhere = "rtsp://192.0.2.20:8554/camera"
 
-    private fun failed(fallback: BackgroundFallback, failure: AttemptFailure, url: String = background, sound: Boolean = false, bg: String = background) =
-        fallback.attemptFailed(url, failure, soundArrived = sound, mainUrl = main, backgroundUrl = bg)
+    private fun step(
+        fallback: BackgroundFallback,
+        failure: AttemptFailure,
+        url: String = background,
+        sound: Boolean = false,
+        bg: String = background,
+        dataUntilEnd: Boolean = true,
+        wayStood: Boolean = true,
+        connected: Boolean = false,
+    ): FallbackStep = fallback.attemptFailed(
+        FailedAttempt(url, failure, soundArrived = sound, dataUntilEnd = dataUntilEnd, wayStood = wayStood),
+        mainUrl = main,
+        backgroundUrl = bg,
+        connected = connected,
+    )
+
+    private fun failed(
+        fallback: BackgroundFallback,
+        failure: AttemptFailure,
+        url: String = background,
+        sound: Boolean = false,
+        bg: String = background,
+        dataUntilEnd: Boolean = true,
+        wayStood: Boolean = true,
+    ): Boolean = step(fallback, failure, url, sound, bg, dataUntilEnd, wayStood) != FallbackStep.NONE
 
     @Test
     fun `the faults of the stream itself fall back to the main stream`() {
@@ -53,8 +76,46 @@ class BackgroundFallbackTest {
         // The usual port written out is the same server.
         val samePort = "rtsp://user:pass@192.0.2.10/stream2"
         assertFalse(failed(BackgroundFallback(), AttemptFailure.NO_ANSWER, url = samePort, bg = samePort))
-        // Still never a reason that has nothing to do with the stream.
+        // Still never a reason that has nothing to do with the stream, nor after the way went.
         assertFalse(failed(BackgroundFallback(), AttemptFailure.NO_WAY, url = elsewhere, bg = elsewhere))
+        assertFalse(failed(BackgroundFallback(), AttemptFailure.NO_ANSWER, url = elsewhere, bg = elsewhere, wayStood = false))
+    }
+
+    @Test
+    fun `another server only where it surely is one`() {
+        // Two IP addresses or two names that differ, or another port.
+        assertTrue(BackgroundFallback.ownServer("rtsp://192.0.2.10:554/a", "rtsp://192.0.2.20:554/b"))
+        assertTrue(BackgroundFallback.ownServer("rtsp://camera.example:554/a", "rtsp://go2rtc.example:554/b"))
+        assertTrue(BackgroundFallback.ownServer("rtsp://camera.example/a", "rtsp://camera.example:8554/b"))
+        // A name beside an IP address may be the same camera, written twice.
+        assertFalse(BackgroundFallback.ownServer("rtsp://camera.example:554/a", "rtsp://192.0.2.10:554/b"))
+        assertFalse(BackgroundFallback.ownServer("rtsp://192.0.2.10/a", "rtsp://Camera.example/b"))
+        // The same host, also in other letters.
+        assertFalse(BackgroundFallback.ownServer("rtsp://Camera.example/a", "rtsp://camera.example/b"))
+        assertFalse(BackgroundFallback.ownServer("rtsp://192.0.2.10/a", "rtsp://u:p@192.0.2.10:554/b"))
+    }
+
+    @Test
+    fun `a network blip is not the stream's fault`() {
+        // A session that stalled after the answers: no sound, but no data either.
+        assertFalse(failed(BackgroundFallback(), AttemptFailure.NO_SOUND, dataUntilEnd = false))
+        assertTrue(failed(BackgroundFallback(), AttemptFailure.NO_SOUND, dataUntilEnd = true))
+        // A read error after the way to the camera went.
+        assertFalse(failed(BackgroundFallback(), AttemptFailure.UNREADABLE, wayStood = false))
+        assertTrue(failed(BackgroundFallback(), AttemptFailure.UNREADABLE, wayStood = true))
+        // What the camera says itself holds whatever the network did.
+        assertTrue(failed(BackgroundFallback(), AttemptFailure.STREAM_REFUSED, wayStood = false, dataUntilEnd = false))
+        assertTrue(failed(BackgroundFallback(), AttemptFailure.NO_AUDIO_TRACK, wayStood = false))
+    }
+
+    @Test
+    fun `beside a connection the failure is still told to the watchdog`() {
+        val connected = BackgroundFallback()
+        assertEquals(FallbackStep.REPORTED, step(connected, AttemptFailure.UNREADABLE, connected = true))
+        assertTrue(connected.active)
+        val switching = BackgroundFallback()
+        assertEquals(FallbackStep.QUIET, step(switching, AttemptFailure.UNREADABLE, connected = false))
+        assertEquals(FallbackStep.NONE, step(BackgroundFallback(), AttemptFailure.NO_WAY, connected = true))
     }
 
     @Test
@@ -79,6 +140,11 @@ class BackgroundFallbackTest {
         assertEquals(AttemptFailure.STREAM_REFUSED, AttemptFailure.ofRefusal(404))
         assertEquals(AttemptFailure.STREAM_REFUSED, AttemptFailure.ofRefusal(400))
         assertEquals(AttemptFailure.STREAM_REFUSED, AttemptFailure.ofRefusal(461))
+        assertEquals(AttemptFailure.STREAM_REFUSED, AttemptFailure.ofRefusal(410))
+        assertEquals(AttemptFailure.STREAM_REFUSED, AttemptFailure.ofRefusal(415))
+        // A busy camera, not a stream it does not have.
+        assertEquals(AttemptFailure.CAMERA_REFUSED, AttemptFailure.ofRefusal(453))
+        assertEquals(AttemptFailure.CAMERA_REFUSED, AttemptFailure.ofRefusal(406))
         assertEquals(AttemptFailure.CAMERA_REFUSED, AttemptFailure.ofRefusal(503))
         assertEquals(AttemptFailure.CAMERA_REFUSED, AttemptFailure.ofRefusal(500))
     }
@@ -241,5 +307,47 @@ class BackgroundFallbackTest {
         assertTrue(ended.any { it is WatchdogEffect.ReportStartFailure })
         assertEquals(emptyList(), run.alarms)
         assertTrue(run.watchdog.snapshot.lastTransitionAtMs - startAt in 30_000L..31_000L)
+    }
+    @Test
+    fun `beside a connection, telling the failure keeps the alarm from coming later`() {
+        // AAC: data alone keeps a connection; the failure of its session arrives while it stands.
+        fun alarmAfter(tell: Boolean): Long {
+            val watchdog = Watchdog(WatchdogConfig(gracePeriod = 30.seconds))
+            var now = 1_000_000L
+            val alarms = mutableListOf<Long>()
+            fun send(event: WatchdogEvent) = watchdog.handle(event, now).forEach { if (it is WatchdogEffect.StartAlarm) alarms += now }
+            send(WatchdogEvent.Start)
+            send(WatchdogEvent.AudioFormatDetected(continuous = false))
+            repeat(3) {
+                now += 1000
+                send(WatchdogEvent.DataReceived)
+                send(WatchdogEvent.AudioDecoded)
+                send(WatchdogEvent.Tick)
+            }
+            check(watchdog.snapshot.state == WatchdogState.CONNECTED)
+            val failedAt = now + 200
+            now = failedAt
+            assertEquals(
+                if (tell) FallbackStep.REPORTED else FallbackStep.QUIET,
+                BackgroundFallback().attemptFailed(
+                    FailedAttempt(background, AttemptFailure.UNREADABLE),
+                    main,
+                    background,
+                    connected = tell,
+                ),
+            )
+            if (tell) send(WatchdogEvent.PlayerError)
+            send(WatchdogEvent.AttemptStarted)
+            repeat(60) {
+                now += 1000
+                send(WatchdogEvent.Tick)
+            }
+            return alarms.single() - failedAt
+        }
+        val told = alarmAfter(tell = true)
+        // Told, the outage begins with the failure: the alarm after the grace period from there.
+        assertTrue(told in 29_000L..30_000L, "$told")
+        // Kept from the watchdog, only the missing data would show it, a detection time later.
+        assertTrue(alarmAfter(tell = false) > told)
     }
 }

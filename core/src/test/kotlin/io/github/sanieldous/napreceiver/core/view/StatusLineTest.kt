@@ -136,6 +136,18 @@ class StatusLineTest {
             stream = "main stream in use",
         )
         assertEquals(listOf("No data from the camera"), outage)
+        // Nor while the stream is not connected yet, as during a change of mode that waits for sound.
+        val switching = StatusLine.parts(
+            cause = "",
+            hearing = "",
+            vibrates = "",
+            battery = "Battery 12 %",
+            silenceHint = "",
+            level = "",
+            stream = "main stream in use",
+            connected = false,
+        )
+        assertEquals(listOf("Battery 12 %"), switching)
     }
 
     @Test

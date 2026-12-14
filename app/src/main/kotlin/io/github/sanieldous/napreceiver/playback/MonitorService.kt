@@ -86,6 +86,8 @@ import io.github.sanieldous.napreceiver.core.start.BatteryWatch
 import io.github.sanieldous.napreceiver.core.stream.AttemptFailure
 import io.github.sanieldous.napreceiver.core.stream.BackgroundFallback
 import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
+import io.github.sanieldous.napreceiver.core.stream.FailedAttempt
+import io.github.sanieldous.napreceiver.core.stream.FallbackStep
 import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.NoWay
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
@@ -648,7 +650,10 @@ class MonitorService : MediaSessionService() {
         val session = traffic ?: return
         if (!sessionReady) return
         val bytes = session.bytesReceived
-        if (bytes > tickSessionBytes) feed(WatchdogEvent.DataReceived)
+        if (bytes > tickSessionBytes) {
+            lastSessionDataAtMs = clock()
+            feed(WatchdogEvent.DataReceived)
+        }
         tickSessionBytes = bytes
     }
 
@@ -658,7 +663,7 @@ class MonitorService : MediaSessionService() {
      * watchdog is told, and the next attempt follows the usual waits (F16).
      */
     private fun sessionEnded(id: Int, what: String) {
-        if (!monitoring || id != sessionId || !sessionAlive) return
+        if (!monitoring || id != sessionId || !sessionAlive || id == fellBackFromSession) return
         sessionAlive = false
         val described = sessionReady
         sessionReady = false
@@ -1470,6 +1475,9 @@ class MonitorService : MediaSessionService() {
 
     /** Hands an event to the watchdog, logs what changed and carries out the effects. */
     private fun feed(event: WatchdogEvent) {
+        if (event == WatchdogEvent.NetworkLost || event == WatchdogEvent.VpnBlocksHomeNetwork || event == WatchdogEvent.VpnWithoutNameServer) {
+            wayLostAtMs = clock()
+        }
         val before = watchdog.snapshot
         val effects = watchdog.handle(event, clock())
         val after = watchdog.snapshot
@@ -1794,6 +1802,7 @@ class MonitorService : MediaSessionService() {
                 hearingInTitle = hearingInTitle,
                 picture = if (shownPicture != null) pictureTime else "",
                 stream = streamShort,
+                connected = snapshot.state == WatchdogState.CONNECTED,
             ),
         )
         // The card shows icons only, so a question it asks stands in words below the title.
@@ -1920,7 +1929,7 @@ class MonitorService : MediaSessionService() {
      * of mode and on a return alike (review item 3). See [AttemptTime.longestMs] for the bound.
      */
     private fun reconnectIfStuck() {
-        if (!monitoring || !isBroken() || reconnectPending) return
+        if (!monitoring || !isBroken() || reconnectPending || sessionId == fellBackFromSession) return
         val now = clock()
         if (now - maxOf(lastAttemptAtMs, lastAudioAtMs) < AttemptTime.USUAL_MS) return
         if (sessionReady && now - lastAttemptAtMs < AttemptTime.longestMs(settings.gracePeriodSeconds)) return
@@ -2099,6 +2108,8 @@ class MonitorService : MediaSessionService() {
                     sessionReady = false
                     sessionAlive = false
                     if (!monitoring) return
+                    // F18b: this session already gave way to the main stream.
+                    if (sessionId == fellBackFromSession) return
                     // F11a: an error of the video decoder in the background, which runs there only
                     // for the picture, should never get here (GatedVideoRenderer keeps it from the
                     // player). If one does, the picture is not tried again in this run, and the
@@ -2182,7 +2193,7 @@ class MonitorService : MediaSessionService() {
                         revertMove(move)
                     } else if (audio == null) {
                         // F18b: a background stream without sound says nothing about the main stream.
-                        if (!backgroundStreamFailed(AttemptFailure.NO_AUDIO_TRACK)) {
+                        if (sessionId != fellBackFromSession && !backgroundStreamFailed(AttemptFailure.NO_AUDIO_TRACK)) {
                             feed(WatchdogEvent.StreamRejected(RejectReason.NO_AUDIO_TRACK))
                         }
                     } else {
@@ -2741,6 +2752,8 @@ class MonitorService : MediaSessionService() {
         activeUrl = ""
         // F18b: every run tries the background stream again.
         fallback = BackgroundFallback()
+        fellBackFromSession = -1
+        wayLostAtMs = 0
         streamShort = ""
         MonitorMode.streamText = ""
         MonitorMode.backgroundFallbackCamera = ""
@@ -2843,6 +2856,7 @@ class MonitorService : MediaSessionService() {
         handler.removeCallbacks(reconnect)
         handler.removeCallbacks(delayedMode)
         handler.removeCallbacks(modeAfterConnect)
+        handler.removeCallbacks(fallBack)
         handler.removeCallbacks(rateLogger)
         reconnectPending = false
         // Answers to questions that are still out belong to the run that ends here.
@@ -2947,21 +2961,40 @@ class MonitorService : MediaSessionService() {
 
     /**
      * F18b: an attempt ended before the first sound of its session. If that was the background
-     * stream failing by itself, the main stream takes its place for the rest of the run: said
-     * once, quietly, and the attempt to it begins at once. The failure is then not told to the
+     * stream failing by itself, the main stream takes its place for the rest of the run, said once
+     * and quietly. While the stream does not count as connected, the failure is not told to the
      * watchdog, whose clocks go on as they are (a change of mode counts from its beginning, an
-     * outage keeps its grace period). True if so; the caller then does nothing else about it.
+     * outage keeps its grace period), and the attempt to the main stream begins at once: true, and
+     * the caller does nothing else about it. While it counts as connected, the caller tells the
+     * failure as always (false), and the next attempt goes to the main stream.
      */
     private fun backgroundStreamFailed(failure: AttemptFailure): Boolean {
         // F38: whatever fails at an address that is only being tried says nothing about the stream.
         if (!monitoring || pendingMove != null) return false
-        val sound = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0
-        if (!fallback.attemptFailed(activeUrl, failure, sound, mainUrl, backgroundUrl)) return false
+        val attempt = FailedAttempt(
+            url = activeUrl,
+            failure = failure,
+            soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0,
+            // A session that stalled after its answers is more likely the network than the stream.
+            dataUntilEnd = lastSessionDataAtMs > 0 && clock() - lastSessionDataAtMs < settings.detectionTimeSeconds * 1000L,
+            // A read error or no answer after the way to the camera went is the network's.
+            wayStood = wayLostAtMs < lastAttemptAtMs,
+        )
+        val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
+        val step = fallback.attemptFailed(attempt, mainUrl, backgroundUrl, connected)
+        if (step == FallbackStep.NONE) return false
         // No address: the reason and that it is the background stream say enough.
         DiagnosticLog.add(LOG_TAG, "background stream failed (${failure.name.lowercase()}), the main stream is used for the rest of this run")
         streamShort = getString(R.string.notification_stream_fallback)
         MonitorMode.streamText = getString(R.string.home_stream_fallback)
         MonitorMode.backgroundFallbackCamera = cameraId
+        if (step == FallbackStep.REPORTED) {
+            showState(watchdog.snapshot)
+            return false
+        }
+        // Later news of the same session (a second report of its tracks, an error behind the one
+        // handled here) is about the failure already handled.
+        fellBackFromSession = sessionId
         handler.removeCallbacks(reconnect)
         reconnectPending = false
         // Not inside the listener of the player that reported the failure.
@@ -2969,6 +3002,15 @@ class MonitorService : MediaSessionService() {
         showState(watchdog.snapshot)
         return true
     }
+
+    /** F18b: the session whose failure made the quiet fallback; -1 if none. */
+    private var fellBackFromSession = -1
+
+    /** F18b: when the watchdog was last told that the way to the camera went (F21, N4a). */
+    private var wayLostAtMs = 0L
+
+    /** F18b: when data of the current session last arrived, 0 before any. */
+    private var lastSessionDataAtMs = 0L
 
     /** F18b: the attempt to the main stream after a fallback; it stops the failed session first (F15). */
     private val fallBack = Runnable {
@@ -3013,6 +3055,7 @@ class MonitorService : MediaSessionService() {
         handler.removeCallbacks(reconnect)
         reconnectPending = false
         lastAttemptAtMs = clock()
+        lastSessionDataAtMs = 0
         sessionReady = false
         sessionAlive = true
         // F19: the new session counts on its own. The old connection is closed on the playback

@@ -4,13 +4,16 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -39,6 +42,10 @@ class BackgroundFallbackE2eTest {
     private val cameraUrl: String =
         InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
     private val deadUrl: String = cameraUrl.substringBeforeLast('/') + "/empty"
+
+    /** A stream with a picture and no audio track, the path "silent" of e2e/mediamtx.yml. */
+    private val silentUrl: String = cameraUrl.substringBeforeLast('/') + "/silent"
+    private var relay: TcpRelay? = null
 
     /** A working stream other than the main one: the same tone as AAC, without a picture. */
     private val aacUrl: String =
@@ -69,8 +76,12 @@ class BackgroundFallbackE2eTest {
             instrumentation.runOnMainSync { MonitorMode.set(true) }
             Cleanup.stopMonitoring(context)
         } finally {
-            scenario.close()
-            Cleanup.clearStores(context)
+            try {
+                relay?.close()
+            } finally {
+                scenario.close()
+                Cleanup.clearStores(context)
+            }
         }
         Cleanup.waitUntilServiceIsGone(context)
     }
@@ -124,6 +135,59 @@ class BackgroundFallbackE2eTest {
         assertFalse("the background stream is not tried again: $after", "player error" in after)
         assertEquals(after, WatchdogState.CONNECTED, MonitorMode.state)
         assertTrue("still said: ${ongoingText()}", short in ongoingText())
+    }
+
+    /**
+     * A background stream without an audio track (it was saved unchecked, or the camera's profile
+     * lost its sound) gives way to the main stream as well, without an alarm.
+     */
+    @Test
+    fun aBackgroundStreamWithoutSoundGivesWayToTheMainStream() {
+        start(cameraUrl, silentUrl)
+        DiagnosticLog.clear()
+        instrumentation.runOnMainSync { MonitorMode.set(false) }
+        waitUntil("the background stream failed and the main stream is back", FALLBACK_MS) {
+            "background stream failed (no_audio_track), the main stream is used for the rest of this run" in DiagnosticLog.text() &&
+                MonitorMode.state == WatchdogState.CONNECTED &&
+                "mode change to the background stream:" in DiagnosticLog.text()
+        }
+        val log = DiagnosticLog.text()
+        assertFalse("no failed start, no alarm: $log", "-> ALARM" in log || "-> OFF" in log)
+        assertTrue("the main stream plays with sound: $log", "audio/g711" in log.substringAfter("background stream failed"))
+        assertEquals("", MonitorMode.notice)
+    }
+
+    /**
+     * The main stream fails too after the fallback: the alarm comes when it would have without the
+     * fallback, a grace period after the change of mode began, and only once. Both streams go
+     * through a relay that gives the sessions opened from now on the camera's answers but no
+     * picture and no sound.
+     */
+    @Test
+    fun ifTheMainStreamFailsTooTheAlarmComesOnTime() {
+        SettingsStore(context).save(AppSettings(gracePeriodSeconds = SHORT_GRACE_S))
+        val camera = Uri.parse(cameraUrl)
+        val relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, filtering = true)
+        this.relay = relay
+        start(relay.route(cameraUrl), relay.route(deadUrl))
+        DiagnosticLog.clear()
+        relay.mediaDelayMs = TcpRelay.NEVER
+        instrumentation.runOnMainSync { MonitorMode.set(false) }
+        val toBackground = context.getString(R.string.watchdog_switching_background)
+        waitUntil("the change of mode begins", UI_MS) { MonitorMode.watchdogText == toBackground }
+        val switchSeenAt = SystemClock.elapsedRealtime()
+        waitUntil("the alarm", SHORT_GRACE_S * 1_000L + UI_MS) { MonitorMode.state == WatchdogState.ALARM }
+        val alarmAfterMs = SystemClock.elapsedRealtime() - switchSeenAt
+        val log = DiagnosticLog.text()
+        assertTrue("the fallback came first: $log", "background stream failed (stream_refused)" in log)
+        // The switch was seen a moment after it began; the alarm is due a grace period after that
+        // beginning, at the next tick of the watchdog.
+        assertTrue(
+            "the alarm a grace period after the change, not $alarmAfterMs ms: $log",
+            alarmAfterMs in SHORT_GRACE_S * 1_000L - SEEN_LATE_MS..SHORT_GRACE_S * 1_000L + TICKS_MS,
+        )
+        SystemClock.sleep(SETTLE_MS)
+        assertEquals("one alarm: ${DiagnosticLog.text()}", 1, DiagnosticLog.text().lines().count { "alarm, cause" in it })
     }
 
     /**
@@ -182,6 +246,14 @@ class BackgroundFallbackE2eTest {
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val NOTIFICATION_ONGOING = 1
+        const val RTSP_PORT = 554
+        const val SHORT_GRACE_S = 10
+
+        /** How late the test may see the change begin: its poll and the publishing of the state. */
+        const val SEEN_LATE_MS = 1_000L
+
+        /** A tick of the watchdog, the publishing of the state and the poll, for a slow runner. */
+        const val TICKS_MS = 3_000L
 
         /** The change to the background stream follows this long after the app left the screen. */
         const val BACKGROUND_DELAY_MS = 1_000L

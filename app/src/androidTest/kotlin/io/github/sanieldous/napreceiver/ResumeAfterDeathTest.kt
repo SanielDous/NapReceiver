@@ -454,12 +454,14 @@ class ResumeAfterDeathTest {
     @Test
     fun aShortOutageWhileTheAlarmGoesOnIsToldBothWays() {
         SettingsStore(context).save(AppSettings(silenceAlarmOnReconnect = false))
-        // The background stream does not answer: a change of mode becomes an outage.
+        // A change of mode without a way to the camera becomes an outage. Not a background stream that
+        // does not answer: since F18b that gives way to the main stream, and there is no outage.
         val id = storeCamera(background = cameraUrl.replace(":8554/", ":1/"))
         open()
         waitForTag("home_start")
         alarmWithTheStreamBack(id)
 
+        MonitorService.noHomeNetworkForTests = true
         instrumentation.runOnMainSync { MonitorMode.set(false) }
         try {
             waitUntil("state is INTERRUPTED", 30_000) { MonitorMode.state == WatchdogState.INTERRUPTED }
@@ -470,6 +472,7 @@ class ResumeAfterDeathTest {
         } finally {
             // Back to the main stream within the grace period: no notice from the watchdog, but the
             // notification says that the connection is back.
+            MonitorService.noHomeNetworkForTests = false
             instrumentation.runOnMainSync { MonitorMode.set(true) }
         }
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
@@ -484,12 +487,14 @@ class ResumeAfterDeathTest {
     @Test
     fun anOutageThatReachesTheAlarmWhileTheAlarmGoesOnSaysItsCause() {
         SettingsStore(context).save(AppSettings(silenceAlarmOnReconnect = false))
-        // The background stream does not answer: a change of mode becomes an outage.
+        // A change of mode without a way to the camera becomes an outage. Not a background stream that
+        // does not answer: since F18b that gives way to the main stream, and there is no outage.
         val id = storeCamera(background = cameraUrl.replace(":8554/", ":1/"))
         open()
         waitForTag("home_start")
         alarmWithTheStreamBack(id)
 
+        MonitorService.noHomeNetworkForTests = true
         instrumentation.runOnMainSync { MonitorMode.set(false) }
         try {
             waitUntil("state is INTERRUPTED", 30_000) { MonitorMode.state == WatchdogState.INTERRUPTED }
@@ -502,6 +507,7 @@ class ResumeAfterDeathTest {
                     extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == MonitorMode.causeText
             }
         } finally {
+            MonitorService.noHomeNetworkForTests = false
             instrumentation.runOnMainSync { MonitorMode.set(true) }
         }
     }

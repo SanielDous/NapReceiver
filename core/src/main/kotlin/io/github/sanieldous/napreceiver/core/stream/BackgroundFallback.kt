@@ -19,10 +19,16 @@ public enum class AttemptFailure {
      */
     NO_ANSWER,
 
-    /** The camera refused the request for this stream with a status 4xx other than 401, as 404 for an unknown path. */
+    /**
+     * The camera refused the request for this stream with a status 4xx that is about the stream:
+     * 404 for an unknown path, and the like (400, 403, 410, 415, ...).
+     */
     STREAM_REFUSED,
 
-    /** The camera refused with a status of its own trouble (5xx, as 503 when it is busy, F18a). */
+    /**
+     * The camera refused with a status that says it is busy or in trouble: 5xx (503 when it has too
+     * many connections, F18a), 406 Not Acceptable and 453 Not Enough Bandwidth.
+     */
     CAMERA_REFUSED,
 
     /** The stream was described, but the player could not play it, or the session ended before any sound. */
@@ -39,13 +45,56 @@ public enum class AttemptFailure {
         /** The failure for a request the camera refused with RTSP [status]. */
         public fun ofRefusal(status: Int): AttemptFailure = when (status) {
             STATUS_UNAUTHORIZED -> LOGIN_REFUSED
+            in BUSY -> CAMERA_REFUSED
             in CLIENT_ERRORS -> STREAM_REFUSED
             else -> CAMERA_REFUSED
         }
 
         private const val STATUS_UNAUTHORIZED = 401
+        private val BUSY = setOf(406, 453)
         private val CLIENT_ERRORS = 400..499
     }
+}
+
+/**
+ * F18b: an attempt that ended before the first decoded sound of its session, with what the
+ * service knows about it.
+ */
+public data class FailedAttempt(
+    /** The address the attempt went to. */
+    val url: String,
+    val failure: AttemptFailure,
+    /** Decoded sound of the attempt's session arrived; then it failed as an outage, not as a stream. */
+    val soundArrived: Boolean = false,
+    /**
+     * Data of the session kept arriving until the attempt ended. Only then is [AttemptFailure.NO_SOUND]
+     * the stream's: a session that stalled after the answers is more likely the network.
+     */
+    val dataUntilEnd: Boolean = true,
+    /**
+     * No sign since the attempt began that the way to the camera went (F21, N4a). Without it, a read
+     * error ([AttemptFailure.UNREADABLE]) or no answer is more likely the network than the stream.
+     */
+    val wayStood: Boolean = true,
+)
+
+/** F18b: what a failed attempt means for the stream of the next one. */
+public enum class FallbackStep {
+    /** Nothing changes. */
+    NONE,
+
+    /**
+     * The main stream from now on, and the failure is not told to the watchdog: it was no outage of
+     * its own, the watchdog's clocks go on as they are, and the next attempt begins at once.
+     */
+    QUIET,
+
+    /**
+     * The main stream from now on, but the failure is told to the watchdog as always: the stream
+     * counted as connected, and only the watchdog's own clocks may end that (the alarm then comes
+     * exactly as without the fallback).
+     */
+    REPORTED,
 }
 
 /** The stream an attempt goes to: its address and whether only its audio track is asked for (F10b). */
@@ -82,24 +131,19 @@ public class BackgroundFallback {
         }
 
     /**
-     * An attempt to [url] ended with [failure]. Returns true if this makes the fallback active
-     * now: the attempt went to a background stream of its own, no decoded sound of its session
-     * had arrived ([soundArrived] false), and the failure is the stream's own ([isStreamsOwn]).
-     * Once active, it stays; later failures return false.
+     * [attempt] failed. The fallback becomes active if the attempt went to a background stream of
+     * its own, no decoded sound of its session had arrived, and the failure is the stream's own
+     * ([isStreamsOwn]). [connected]: the watchdog counts the stream as connected; then the failure
+     * is still told to it ([FallbackStep.REPORTED]). Once active, it stays; later failures give
+     * [FallbackStep.NONE].
      */
-    public fun attemptFailed(
-        url: String,
-        failure: AttemptFailure,
-        soundArrived: Boolean,
-        mainUrl: String,
-        backgroundUrl: String,
-    ): Boolean {
-        if (active || soundArrived) return false
-        if (!hasOwnBackgroundStream(mainUrl, backgroundUrl) || url != backgroundUrl) return false
-        if (!isStreamsOwn(failure, ownServer(mainUrl, backgroundUrl))) return false
+    public fun attemptFailed(attempt: FailedAttempt, mainUrl: String, backgroundUrl: String, connected: Boolean): FallbackStep {
+        if (active || attempt.soundArrived) return FallbackStep.NONE
+        if (!hasOwnBackgroundStream(mainUrl, backgroundUrl) || attempt.url != backgroundUrl) return FallbackStep.NONE
+        if (!isStreamsOwn(attempt, ownServer(mainUrl, backgroundUrl))) return FallbackStep.NONE
         active = true
-        reason = failure
-        return true
+        reason = attempt.failure
+        return if (connected) FallbackStep.REPORTED else FallbackStep.QUIET
     }
 
     public companion object {
@@ -109,28 +153,32 @@ public class BackgroundFallback {
             backgroundUrl.isNotBlank() && backgroundUrl != mainUrl
 
         /**
-         * Whether the background stream is served by another server than the main stream: another
-         * host or port, as a go2rtc beside the camera. Only then does "no answer" say something
+         * Whether the background stream is surely served by another server than the main stream,
+         * as a go2rtc beside the camera: another port, or two IP addresses that differ, or two
+         * names that differ. A name beside an IP address may be the same camera, written twice; that
+         * counts as the camera's own server. Only for another server does "no answer" say something
          * about the background stream and not about the camera.
          */
         public fun ownServer(mainUrl: String, backgroundUrl: String): Boolean {
-            val mainHost = PickedAddress.hostOf(mainUrl)?.lowercase()
-            val backgroundHost = PickedAddress.hostOf(backgroundUrl)?.lowercase()
-            return mainHost != backgroundHost || PickedAddress.portOf(mainUrl) != PickedAddress.portOf(backgroundUrl)
+            if (PickedAddress.portOf(mainUrl) != PickedAddress.portOf(backgroundUrl)) return true
+            val mainHost = PickedAddress.hostOf(mainUrl)?.lowercase() ?: return false
+            val backgroundHost = PickedAddress.hostOf(backgroundUrl)?.lowercase() ?: return false
+            if (PickedAddress.isIpv4(mainHost) != PickedAddress.isIpv4(backgroundHost)) return false
+            return mainHost != backgroundHost
         }
 
         /**
-         * F18b: whether [failure] is the background stream's own fault, so that the main stream
-         * may well work. A failure that would hit the main stream alike is not: no way to the
-         * camera, a refused login, a camera in trouble (5xx) and, on the camera's own server, no
-         * answer at all.
+         * F18b: whether the failure of [attempt] is the background stream's own fault, so that the
+         * main stream may well work. A failure that would hit the main stream alike is not: no way
+         * to the camera, a refused login, a busy camera, a network that went, and, on the
+         * camera's own server, no answer at all.
          */
-        public fun isStreamsOwn(failure: AttemptFailure, ownServer: Boolean): Boolean = when (failure) {
+        public fun isStreamsOwn(attempt: FailedAttempt, ownServer: Boolean): Boolean = when (attempt.failure) {
             AttemptFailure.STREAM_REFUSED,
-            AttemptFailure.UNREADABLE,
-            AttemptFailure.NO_AUDIO_TRACK,
-            AttemptFailure.NO_SOUND -> true
-            AttemptFailure.NO_ANSWER -> ownServer
+            AttemptFailure.NO_AUDIO_TRACK -> true
+            AttemptFailure.NO_SOUND -> attempt.dataUntilEnd
+            AttemptFailure.UNREADABLE -> attempt.wayStood
+            AttemptFailure.NO_ANSWER -> ownServer && attempt.wayStood
             AttemptFailure.NO_WAY,
             AttemptFailure.LOGIN_REFUSED,
             AttemptFailure.CAMERA_REFUSED -> false
