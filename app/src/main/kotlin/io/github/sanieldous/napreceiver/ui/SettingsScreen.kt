@@ -402,6 +402,28 @@ fun SettingsScreen(
                     default = default.levelInNotification,
                     onChange = { onChange { current -> current.copy(levelInNotification = it) } },
                 )
+                // F11a: what the picture shows, where, and what it costs, before it is switched on.
+                SwitchSetting(
+                    tag = "settings_notification_picture",
+                    title = R.string.setting_notification_picture_title,
+                    description = R.string.setting_notification_picture_text,
+                    checked = settings.notificationPicture,
+                    default = default.notificationPicture,
+                    warning = R.string.setting_notification_picture_warning.takeIf { settings.notificationPicture },
+                    onChange = { onChange { current -> current.copy(notificationPicture = it) } },
+                )
+                // Only with the picture on; it keeps its value while that is off.
+                SwitchSetting(
+                    tag = "settings_picture_lock_screen",
+                    title = R.string.setting_picture_lock_screen_title,
+                    description = R.string.setting_picture_lock_screen_text,
+                    checked = settings.pictureOnLockScreen,
+                    default = default.pictureOnLockScreen,
+                    warning = R.string.setting_picture_lock_screen_warning
+                        .takeIf { settings.notificationPicture && settings.pictureOnLockScreen },
+                    enabled = settings.notificationPicture,
+                    onChange = { onChange { current -> current.copy(pictureOnLockScreen = it) } },
+                )
                 SwitchSetting(
                     tag = "settings_start_after_restart",
                     title = R.string.setting_start_after_restart_title,
@@ -794,6 +816,7 @@ private fun SwitchSetting(
     default: Boolean,
     onChange: (Boolean) -> Unit,
     warning: Int? = null,
+    enabled: Boolean = true,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // O11: title and switch are one element, so that TalkBack says which switch it is.
@@ -802,11 +825,11 @@ private fun SwitchSetting(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+                .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
                 .testTag(tag),
         ) {
             Text(stringResource(title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Switch(checked = checked, onCheckedChange = null)
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
         Text(stringResource(description), style = MaterialTheme.typography.bodySmall)
         warning?.let {

@@ -32,6 +32,8 @@ class SettingsCodecTest {
         startAfterBoot = true,
         diagnosticLog = true,
         warnOnLowAlarmVolume = false,
+        notificationPicture = true,
+        pictureOnLockScreen = true,
         vpnOverMobileData = true,
     )
 
@@ -99,6 +101,19 @@ class SettingsCodecTest {
         val read = SettingsCodec.fromMap(mapOf("silenceHintMinutes" to "off", "lowBatteryPercent" to " off "))
         assertNull(read.silenceHintMinutes)
         assertNull(read.lowBatteryPercent)
+    }
+
+    @Test
+    fun `the picture in the notification is off unless stored as on`() {
+        // F11a: a file or a store from before the setting existed gives no picture.
+        val read = SettingsCodec.fromMap(mapOf("diagnosticLog" to "true"))
+        assertFalse(read.notificationPicture)
+        assertFalse(read.pictureOnLockScreen)
+        val unreadable = SettingsCodec.fromMap(mapOf("notificationPicture" to "yes", "pictureOnLockScreen" to "1"))
+        assertFalse(unreadable.notificationPicture)
+        assertFalse(unreadable.pictureOnLockScreen)
+        val on = SettingsCodec.fromMap(mapOf("notificationPicture" to "true", "pictureOnLockScreen" to "true"))
+        assertEquals(AppSettings(notificationPicture = true, pictureOnLockScreen = true), on)
     }
 
     @Test

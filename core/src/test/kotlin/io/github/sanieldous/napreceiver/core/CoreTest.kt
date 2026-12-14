@@ -83,6 +83,8 @@ class SettingsDefaultsTest {
         assertTrue(s.levelInNotification)
         assertFalse(s.startAfterBoot)
         assertFalse(s.diagnosticLog)
+        assertFalse(s.notificationPicture)
+        assertFalse(s.pictureOnLockScreen)
         assertFalse(s.vpnOverMobileData)
     }
 

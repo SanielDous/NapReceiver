@@ -81,6 +81,10 @@ public data class AppSettings(
     val diagnosticLog: Boolean = false,
     /** F27, issue #93: warn before a start when the alarm volume is below half. At zero it always warns. */
     val warnOnLowAlarmVolume: Boolean = true,
+    /** F11a, issue #17: a still picture of the camera in the notification, about once a minute. */
+    val notificationPicture: Boolean = false,
+    /** F11a: the picture also stands on the lock screen. Off, it is only shown while the phone is unlocked. */
+    val pictureOnLockScreen: Boolean = false,
     /**
      * N4a, issue #131: the camera may also be reached through a VPN app over mobile data. Off by
      * default; switched on only after a confirmation, and never by a settings file (S7).

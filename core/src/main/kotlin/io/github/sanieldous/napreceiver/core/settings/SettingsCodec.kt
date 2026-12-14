@@ -35,6 +35,8 @@ public object SettingsCodec {
         put(LEVEL_IN_NOTIFICATION, settings.levelInNotification.toString())
         put(START_AFTER_BOOT, settings.startAfterBoot.toString())
         put(DIAGNOSTIC_LOG, settings.diagnosticLog.toString())
+        put(NOTIFICATION_PICTURE, settings.notificationPicture.toString())
+        put(PICTURE_ON_LOCK_SCREEN, settings.pictureOnLockScreen.toString())
         put(VPN_OVER_MOBILE_DATA, settings.vpnOverMobileData.toString())
     }
 
@@ -67,6 +69,8 @@ public object SettingsCodec {
             levelInNotification = map.boolean(LEVEL_IN_NOTIFICATION, default.levelInNotification),
             startAfterBoot = map.boolean(START_AFTER_BOOT, default.startAfterBoot),
             diagnosticLog = map.boolean(DIAGNOSTIC_LOG, default.diagnosticLog),
+            notificationPicture = map.boolean(NOTIFICATION_PICTURE, default.notificationPicture),
+            pictureOnLockScreen = map.boolean(PICTURE_ON_LOCK_SCREEN, default.pictureOnLockScreen),
             // Only an explicit "true" switches it on; anything else, or nothing, leaves it off.
             vpnOverMobileData = map.boolean(VPN_OVER_MOBILE_DATA, default.vpnOverMobileData),
         ).coerced()
@@ -116,6 +120,8 @@ public object SettingsCodec {
     private const val LEVEL_IN_NOTIFICATION = "levelInNotification"
     private const val START_AFTER_BOOT = "startAfterBoot"
     private const val DIAGNOSTIC_LOG = "diagnosticLog"
+    private const val NOTIFICATION_PICTURE = "notificationPicture"
+    private const val PICTURE_ON_LOCK_SCREEN = "pictureOnLockScreen"
 
     /** N4a: not in a settings file, in either direction (S7). */
     internal const val VPN_OVER_MOBILE_DATA: String = "vpnOverMobileData"

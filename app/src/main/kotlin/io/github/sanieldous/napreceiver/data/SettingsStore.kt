@@ -24,6 +24,20 @@ class SettingsStore(context: Context, preferencesName: String = DEFAULT_PREFEREN
         }.apply()
     }
 
+    /**
+     * Calls [changed] on the main thread when settings are saved, possibly several times for one
+     * save: Android reports the clearing a save begins with, and each key it counts as changed.
+     * Callers that reload should coalesce the calls. Keep the result for [stopListening]: Android
+     * holds it only weakly.
+     */
+    fun listen(changed: () -> Unit): SharedPreferences.OnSharedPreferenceChangeListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> changed() }
+            .also(preferences::registerOnSharedPreferenceChangeListener)
+
+    fun stopListening(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        preferences.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
     private companion object {
         const val DEFAULT_PREFERENCES = "settings"
     }

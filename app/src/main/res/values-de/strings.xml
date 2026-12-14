@@ -227,6 +227,13 @@
     <string name="setting_keep_screen_on_text">Solange die Überwachung läuft und das Bild zu sehen ist. Aus: Der Bildschirm geht wie gewohnt aus, die Überwachung läuft weiter. Gilt sofort.</string>
     <string name="setting_level_notification_title">Tonpegel in der Benachrichtigung</string>
     <string name="setting_level_notification_text">Zeigt auf einen Blick, dass Ton ankommt. Er wird alle paar Sekunden aufgefrischt.</string>
+    <string name="setting_notification_picture_title">Bild in der Benachrichtigung</string>
+    <string name="setting_notification_picture_text">Solange die App geschlossen ist, zeigt die Benachrichtigung ein Standbild der Kamera mit der Uhrzeit der Aufnahme, etwa einmal pro Minute neu. Es steht nur, solange die Verbindung steht, und ist nie älter als zwei Minuten. Dafür dekodiert das Handy das Video im Hintergrund weiter, das kann etwas mehr Akku kosten. Gilt sofort.</string>
+    <string name="setting_notification_picture_warning">Das Bild geht überallhin, wo Android zeigt, was gerade läuft: an alle, die deine Benachrichtigungen herunterziehen, an Apps, denen du das Lesen von Benachrichtigungen erlaubt hast, und an verbundene Geräte, die anzeigen, was läuft, etwa ein Autodisplay, eine Uhr oder Bluetooth-Geräte mit Bildschirm. Die App selbst speichert das Bild nicht und sendet es an keinen Server.</string>
+    <string name="setting_picture_lock_screen_title">Bild auch auf dem Sperrbildschirm</string>
+    <string name="setting_picture_lock_screen_text">Aus: Das Bild steht nur, solange das Handy entsperrt ist. Es verschwindet, wenn der Bildschirm ausgeht, und bei gesperrtem Handy wird keines aufgenommen. An: Es steht auch auf dem Sperrbildschirm. Gilt sofort.</string>
+    <string name="setting_picture_lock_screen_warning">Wer das Handy in die Hand nimmt, sieht auf dem Sperrbildschirm ein Bild aus dem Zimmer, ohne es zu entsperren.</string>
+    <string name="notification_picture_time">Bild von %1$s</string>
     <string name="action_confirm">Bestätigen</string>
     <string name="card_confirm_mute">Stumm schalten? Zum Bestätigen den Haken antippen</string>
     <string name="card_confirm_stop">Überwachung beenden? Zum Bestätigen den Haken antippen</string>

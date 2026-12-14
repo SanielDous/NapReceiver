@@ -229,6 +229,13 @@
     <string name="setting_keep_screen_on_text">While monitoring runs and the picture is on screen. Off: the screen switches off as usual, and monitoring continues. Applies at once.</string>
     <string name="setting_level_notification_title">Sound level in the notification</string>
     <string name="setting_level_notification_text">Shows at a glance that sound arrives. It is refreshed every few seconds.</string>
+    <string name="setting_notification_picture_title">Picture in the notification</string>
+    <string name="setting_notification_picture_text">While the app is closed, the notification shows a still picture from the camera with the time it was taken, renewed about once a minute. It only stands while the connection works and is never older than two minutes. For it the phone keeps decoding the video in the background, which may cost a little more battery. Applies at once.</string>
+    <string name="setting_notification_picture_warning">The picture goes wherever Android shows what is playing: to anyone who pulls down your notifications, to apps you allowed to read notifications, and to devices connected to the phone that show what is playing, such as a car display, a watch or Bluetooth devices with a screen. The app itself does not save the picture and sends it to no server.</string>
+    <string name="setting_picture_lock_screen_title">Picture also on the lock screen</string>
+    <string name="setting_picture_lock_screen_text">Off: the picture only shows while the phone is unlocked. It goes when the screen goes off, and none is taken while the phone is locked. On: it also shows on the lock screen. Applies at once.</string>
+    <string name="setting_picture_lock_screen_warning">Anyone who picks up the phone sees a picture of the room on the lock screen, without unlocking it.</string>
+    <string name="notification_picture_time">picture from %1$s</string>
     <string name="action_confirm">Confirm</string>
     <string name="card_confirm_mute">Mute? Tap the tick to confirm</string>
     <string name="card_confirm_stop">Stop monitoring? Tap the tick to confirm</string>
