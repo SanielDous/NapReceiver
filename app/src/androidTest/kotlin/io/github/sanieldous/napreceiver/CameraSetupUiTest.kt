@@ -135,9 +135,12 @@ class CameraSetupUiTest {
         assertEquals(address, stored.settings.mainUrl)
         assertEquals(password, stored.credentials.password)
         val raw = preferences().all.values.joinToString("\n") { it.toString() }
+        assertTrue("the camera is in the file: $raw", address in raw)
         assertFalse(password in raw)
         assertFalse(user in raw)
-        assertFalse("the log holds no password", password in DiagnosticLog.text())
+        val log = DiagnosticLog.text()
+        assertTrue("the check is in the log: $log", "ConnectionTest: live check: " in log)
+        assertFalse("the log holds no password", password in log)
         // Issue #114, g: the check that passed is kept for the page of the camera, without credentials.
         val check = checkNotNull(CameraStore(context).lastCheck(stored.id))
         assertEquals(address, check.mainUrl)
@@ -247,6 +250,7 @@ class CameraSetupUiTest {
         compose.onNodeWithTag("camera_test_technical").performScrollTo().assertIsDisplayed()
         val technical = compose.onNodeWithTag("camera_test_technical").fetchSemanticsNode()
             .config[SemanticsProperties.Text].joinToString()
+        assertTrue("the refusal is named: $technical", "401" in technical)
         assertFalse(technical, "wrong" in technical || user in technical)
 
         // A path the camera does not know is named as such: the test camera answers it with 404.
@@ -300,7 +304,9 @@ class CameraSetupUiTest {
         DiagnosticLog.clear()
         compose.onNodeWithTag("home_start").performClick()
         compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
-        assertFalse("in the foreground both tracks are requested", "(audio only)" in DiagnosticLog.text())
+        val startLog = DiagnosticLog.text()
+        assertTrue("the start is in the log: $startLog", "connecting to main stream" in startLog)
+        assertFalse("in the foreground both tracks are requested: $startLog", "(audio only)" in startLog)
 
         // The app leaves the screen: after the delay the service reconnects for the sound alone,
         // and the sound keeps coming, so the watchdog stays content.

@@ -293,6 +293,7 @@ class SettingsUiTest {
 
         val text = checkNotNull(send.getStringExtra(Intent.EXTRA_TEXT))
         assertTrue("the log is in it: $text", "share check: connecting to rtsp://" in text)
+        assertTrue("the line with the credentials is in it: $text", "share check: the camera repeats " in text)
         assertFalse("no password", password in text)
         assertFalse("no user name", Regex("(?<![\\p{L}\\p{N}])${Regex.escape(user)}(?![\\p{L}\\p{N}])").containsMatchIn(text))
         assertTrue("the share sheet counts as shown", compose.onAllNodesWithTag("settings_share_log_note").fetchSemanticsNodes().isEmpty())
