@@ -29,6 +29,8 @@ class NotificationPictureTest {
         assertEquals(1.seconds, PictureSchedule.WAIT_CHECK)
         assertEquals(1500.milliseconds, PictureSchedule.DATA_FLOW)
         assertTrue(PictureSchedule.WAIT_CHECK + PictureSchedule.DATA_FLOW < 3.seconds)
+        assertEquals(500.milliseconds, PictureSchedule.WAIT_LOOK)
+        assertEquals(6, PictureSchedule.WAIT_SAMPLES)
     }
 
     @Test
@@ -216,17 +218,35 @@ class NotificationPictureTest {
 
     @Test
     fun `a wait that goes on while the data comes in ends the picture, one for the network does not`() {
-        assertTrue(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, 1_000, 5_000, 9_000))
+        // Every 0.5 s: data all along, through both windows.
+        val flowing = listOf(1_000L, 2_000, 3_000, 4_000, 5_000, 6_000)
+        assertTrue(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, flowing))
         // Ended by itself: the network's.
-        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = false, connected = true, 1_000, 5_000, 9_000))
-        // No data came: the network's.
-        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, 1_000, 1_000, 1_000))
-        // The data came back only after the first window (CI, PR 115): the player gets its time.
-        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, 1_000, 1_000, 9_000))
-        // Data in the first window, then none: the network's again.
-        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, 1_000, 5_000, 5_000))
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = false, connected = true, flowing))
         // The connection is gone: the watchdog's.
-        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = false, 1_000, 5_000, 9_000))
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = false, flowing))
+        // Too early to tell: the windows are not full yet.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, flowing.dropLast(1)))
+        // No data came: the network's.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, List(6) { 1_000L }))
+        // The data came back only at the end of the first window (CI, PR 115): the player gets its time.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, listOf(1_000L, 1_000, 1_000, 9_000, 9_500, 9_900)))
+        // Data in the first window, then none: the network's again.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, listOf(1_000L, 2_000, 3_000, 3_000, 3_000, 3_000)))
+    }
+
+    @Test
+    fun `the windows slide along a long wait, so a first second without data is no way out`() {
+        // A gap of the Wi-Fi for the first 2 s, then the data comes back and the player waits on.
+        val counts = mutableListOf<Long>()
+        val verdicts = (0 until 12).map { look ->
+            counts += if (look <= 4) 1_000L else 1_000L + (look - 4) * 1_000L
+            PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, counts.takeLast(PictureSchedule.WAIT_SAMPLES))
+        }
+        // The data is back at the look at 2.5 s, and keeps coming. The player then has 1.5 s to
+        // play again; at 4 s it still waits, and only then is the wait blamed, not before.
+        assertEquals(8, verdicts.indexOf(true))
+        assertTrue(verdicts.drop(8).all { it })
     }
 
     @Test

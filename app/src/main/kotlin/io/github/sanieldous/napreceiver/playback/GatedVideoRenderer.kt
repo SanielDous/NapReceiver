@@ -82,13 +82,21 @@ internal class GatedVideoRenderer(
     private var formatWidth = 0
     private var formatHeight = 0
 
-    /**
-     * What [isReady] last said, for the service: a wait of the player that begins while it says
-     * false is the video's (F11a, second line of defence).
-     */
+    /** What [isReady] said last, and with which tap; see [readyFor]. */
+    private class ReadyAnswer(val tap: FrameTap?, val ready: Boolean)
+
     @Volatile
-    var lastReady: Boolean = true
-        private set
+    private var lastAnswer = ReadyAnswer(null, true)
+
+    /**
+     * For the service: whether the renderer was ready when it last answered with [tap] set. A
+     * wait of the player that begins while it said false is the video's (F11a, second line of
+     * defence). An answer given with another tap, or none, does not count and reads as ready.
+     */
+    fun readyFor(tap: FrameTap?): Boolean {
+        val answer = lastAnswer
+        return answer.tap !== tap || answer.ready
+    }
 
     /** Whether the player has given an output of the screen, for the service's log. */
     @Volatile
@@ -140,7 +148,8 @@ internal class GatedVideoRenderer(
             tap != null -> true
             else -> !hooks.notReady() && super.isReady()
         }
-        lastReady = ready
+        val answer = lastAnswer
+        if (answer.ready != ready || answer.tap !== tap) lastAnswer = ReadyAnswer(tap, ready)
         return ready
     }
 

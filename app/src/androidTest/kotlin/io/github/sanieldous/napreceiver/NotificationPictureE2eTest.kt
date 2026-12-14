@@ -388,6 +388,11 @@ class NotificationPictureE2eTest {
             waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
             checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
             waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+            // Only with the screen's surface kept is there an output to give back at all.
+            assertTrue(
+                "the stopped app kept its surface: ${DiagnosticLog.text()}",
+                "the app's screen keeps its surface" in DiagnosticLog.text(),
+            )
 
             SettingsStore(context).save(QUICK)
             waitUntil("the picture surface ends", UI_MS) { "ended after" in DiagnosticLog.text() }

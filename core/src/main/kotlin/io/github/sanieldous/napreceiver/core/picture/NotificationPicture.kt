@@ -153,27 +153,38 @@ public class PictureSchedule(
         public fun waitIsTheVideos(tapOn: Boolean, videoReady: Boolean): Boolean = tapOn && !videoReady
 
         /**
-         * The same, for any cause the design did not foresee: the camera's data came in during the
-         * first [WAIT_CHECK] of a wait ([bytesAtStart] to [bytesAtCheck]) and went on coming for
-         * [DATA_FLOW] more ([bytesAtEnd]), the connection stands, and the player still waits
-         * ([stillWaiting]). A wait for the network ends by itself once the data comes in, or has
-         * no data; a lost connection is the watchdog's business. Any such wait while the picture
-         * is on ends it, the first one.
+         * The same, for any cause the design did not foresee: the camera's data came in through a
+         * window of [WAIT_CHECK] and went on coming for [DATA_FLOW] after it, the connection
+         * stands, and the player still waits ([stillWaiting]). A wait for the network ends by
+         * itself once the data comes in, or has no data; a lost connection is the watchdog's
+         * business. Any such wait while the picture is on ends it, the first one.
          *
-         * Data that only came back just before a look is no proof: the player needs half a
-         * second of media before it plays again (its rebuffer threshold). So the data must have
-         * come in already in the first window, and the player had all of [DATA_FLOW] to resume.
+         * [bytes] are the byte counts of the camera's data, taken every [WAIT_LOOK] since the wait
+         * began, oldest first; the service looks again as long as the player waits, so the two
+         * windows slide along with the wait: a wait whose first second had no data (a gap of the
+         * Wi-Fi) is judged from the moment the data comes back. Data that only came back just
+         * before a look is no proof: the player needs half a second of media before it plays
+         * again (its rebuffer threshold). So the data must have come in already in the first
+         * window, and the player had all of [DATA_FLOW] to resume.
          */
-        public fun waitWithDataArriving(
-            stillWaiting: Boolean,
-            connected: Boolean,
-            bytesAtStart: Long,
-            bytesAtCheck: Long,
-            bytesAtEnd: Long,
-        ): Boolean = stillWaiting && connected && bytesAtCheck > bytesAtStart && bytesAtEnd > bytesAtCheck
+        public fun waitWithDataArriving(stillWaiting: Boolean, connected: Boolean, bytes: List<Long>): Boolean {
+            if (!stillWaiting || !connected || bytes.size < WAIT_SAMPLES) return false
+            val end = bytes.last()
+            val check = bytes[bytes.size - 1 - LOOKS_IN_FLOW]
+            val start = bytes[bytes.size - WAIT_SAMPLES]
+            return check > start && end > check
+        }
 
-        /** The first window of [waitWithDataArriving], from the start of the wait. */
+        /** The first window of [waitWithDataArriving]. */
         public val WAIT_CHECK: Duration = 1.seconds
+
+        /** How often the service takes the byte count while the player waits. */
+        public val WAIT_LOOK: Duration = 500.milliseconds
+
+        private val LOOKS_IN_FLOW: Int get() = (DATA_FLOW / WAIT_LOOK).toInt()
+
+        /** The byte counts [waitWithDataArriving] needs: both windows, and their start. */
+        public val WAIT_SAMPLES: Int get() = ((WAIT_CHECK + DATA_FLOW) / WAIT_LOOK).toInt() + 1
 
         /**
          * The second window of [waitWithDataArriving]: three times the half second of media the

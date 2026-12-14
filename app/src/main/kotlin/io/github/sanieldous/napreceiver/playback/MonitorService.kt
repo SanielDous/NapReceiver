@@ -1054,7 +1054,7 @@ class MonitorService : MediaSessionService() {
     private fun pictureConditions(snapshot: WatchdogSnapshot = watchdog.snapshot): PictureConditions =
         PictureConditions(
             working = monitoring && snapshot.state == WatchdogState.CONNECTED && !snapshot.alarmSounding &&
-                !MonitorMode.alarmSounding && !MonitorMode.testAlarmSounding,
+                !MonitorMode.alarmSounding,
             inBackground = !MonitorMode.foreground,
             locked = screenLocked(),
             lockScreenAllowed = pictureOnLockScreen,
@@ -1210,37 +1210,58 @@ class MonitorService : MediaSessionService() {
      * F11a, the second line of defence. The player went back to buffering while the picture is
      * on. In the background the video renderer cannot make it wait, by design; if it did all the
      * same, the picture goes at once, at this first wait. A wait that still goes on 1.5 s after
-     * the camera's data came back within its first second, with the connection standing, is no
-     * wait for the network either: the picture goes then too, whatever the cause, since nothing else of the sound
+     * the camera's data came back, with the connection standing, is no wait for the network
+     * either: the picture goes then too, whatever the cause, since nothing else of the sound
      * changed with it. Any other wait is the network's, and a lost connection the watchdog's.
      */
     private fun checkPictureWait() {
         val renderer = videoRenderer as? GatedVideoRenderer
-        val tapOn = frameTap != null
-        val videoReady = renderer?.lastReady ?: true
+        val tap = frameTap
+        // Only an answer the renderer gave with this very picture surface counts: one from before
+        // the surface reached it may be false for reasons of the screen.
+        val videoReady = renderer?.readyFor(tap) ?: true
         logBackgroundWait(videoReady)
-        if (PictureSchedule.waitIsTheVideos(tapOn, videoReady)) {
+        if (PictureSchedule.waitIsTheVideos(tap != null, videoReady)) {
             pictureFailed("the player waited for the video")
             return
         }
-        if (!tapOn) return
-        val id = sessionId
-        val atStart = traffic?.bytesReceived ?: return
-        handler.postDelayed({
-            if (player.playbackState != Player.STATE_BUFFERING || id != sessionId) return@postDelayed
-            val atCheck = traffic?.bytesReceived ?: return@postDelayed
-            handler.postDelayed({
-                val atEnd = traffic?.bytesReceived ?: return@postDelayed
-                val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
-                val stillWaiting = player.playbackState == Player.STATE_BUFFERING
-                if (monitoring && pictureOn && id == sessionId &&
-                    PictureSchedule.waitWithDataArriving(stillWaiting, connected, atStart, atCheck, atEnd)
+        if (tap != null) watchWait(sessionId)
+    }
+
+    /** The looks at a wait in the background; see watchWait. */
+    private var waitLook: Runnable? = null
+
+    /**
+     * Looks at the camera's data every [PictureSchedule.WAIT_LOOK] for as long as the player waits
+     * in this session with the picture surface on, so that the windows of
+     * [PictureSchedule.waitWithDataArriving] slide along the wait.
+     */
+    private fun watchWait(id: Int) {
+        waitLook?.let(handler::removeCallbacks)
+        val counts = ArrayDeque<Long>()
+        val look = object : Runnable {
+            override fun run() {
+                val bytes = traffic?.bytesReceived
+                if (!monitoring || !pictureOn || frameTap == null || id != sessionId || bytes == null ||
+                    player.playbackState != Player.STATE_BUFFERING
                 ) {
+                    if (waitLook === this) waitLook = null
+                    return
+                }
+                counts.addLast(bytes)
+                if (counts.size > PictureSchedule.WAIT_SAMPLES) counts.removeFirst()
+                val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
+                if (PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = connected, bytes = counts.toList())) {
+                    waitLook = null
                     val flowMs = PictureSchedule.DATA_FLOW.inWholeMilliseconds
                     pictureFailed("the player still waited $flowMs ms after the data had come in again")
+                    return
                 }
-            }, PictureSchedule.DATA_FLOW.inWholeMilliseconds)
-        }, PictureSchedule.WAIT_CHECK.inWholeMilliseconds)
+                handler.postDelayed(this, PictureSchedule.WAIT_LOOK.inWholeMilliseconds)
+            }
+        }
+        waitLook = look
+        look.run()
     }
 
     /**
@@ -1267,6 +1288,9 @@ class MonitorService : MediaSessionService() {
         return MimeTypes.isVideo(rendererError.rendererFormat?.sampleMimeType) ||
             rendererError.rendererName == videoRenderer?.name
     }
+
+    /** Turns the picture into the bitmap of the media session; keeps the one shown (F11a). */
+    private val bitmapLoader = PictureBitmapLoader()
 
     /** The picture the notification shows now, if any; see [pictureConditions]. */
     private fun shownPicture(snapshot: WatchdogSnapshot): ByteArray? {
@@ -1709,6 +1733,8 @@ class MonitorService : MediaSessionService() {
             CardQuestion.NONE -> details.ifEmpty { getString(R.string.app_name) }
         }
         sessionPlayer.show(title, subtitle, shownPicture)
+        // N4: the bitmap of a picture that is no longer shown does not stay in memory.
+        if (shownPicture == null) bitmapLoader.forget()
         if (monitoring) {
             // Where Android shows the plain notification instead of the card, its buttons are
             // words: the question names the one to tap.
@@ -2073,7 +2099,7 @@ class MonitorService : MediaSessionService() {
         session = MediaSession.Builder(this, sessionPlayer)
             .setCallback(sessionCallback)
             // F11a: a dropped picture must not come back late; see PictureBitmapLoader.
-            .setBitmapLoader(PictureBitmapLoader())
+            .setBitmapLoader(bitmapLoader)
             .build()
         MonitorMode.listener = {
             handler.removeCallbacks(delayedMode)

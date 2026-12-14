@@ -30,7 +30,10 @@ internal class PictureBitmapLoader : BitmapLoader {
 
     override fun supportsMimeType(mimeType: String): Boolean = mimeType == JPEG
 
-    /** The last picture and its bitmap; the session asks on one thread only (its application thread). */
+    /**
+     * The last picture and its bitmap. The session asks on its application thread, the main
+     * thread, where the service also calls [forget].
+     */
     private var lastData: ByteArray? = null
     private var lastBitmap: Bitmap? = null
 
@@ -45,6 +48,12 @@ internal class PictureBitmapLoader : BitmapLoader {
         } else {
             Futures.immediateFailedFuture(IllegalArgumentException("not a picture"))
         }
+    }
+
+    /** N4: the picture is no longer shown; nothing of it stays here. */
+    fun forget() {
+        lastData = null
+        lastBitmap = null
     }
 
     /** The app shows no pictures from elsewhere. */
