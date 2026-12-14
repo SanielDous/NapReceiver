@@ -87,6 +87,7 @@ class ScreensUiTest {
             ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA to R.string.camera_test_no_answer_vpn_mobile,
             ConnectionFailure.NO_WIFI_OR_VPN to R.string.camera_test_no_wifi_or_vpn,
             ConnectionFailure.NOT_IN_VPN to R.string.camera_test_not_in_vpn,
+            ConnectionFailure.VPN_WITHOUT_NAME_SERVER to R.string.camera_test_vpn_without_name_server,
             ConnectionFailure.PERMISSION_MISSING to R.string.cause_local_network_permission,
             // Without the button "Ask the camera for its streams" on the screen, as in the setup.
             ConnectionFailure.STREAM_NOT_FOUND to R.string.camera_test_not_found_setup,
@@ -512,6 +513,39 @@ class ScreensUiTest {
         compose.runOnIdle { assertEquals(AppSettings(), settings) }
         compose.onNodeWithTag("settings_safety_note").performScrollTo().performClick()
         compose.onNodeWithTag("safety_note_network").assertTextEquals(context.getString(R.string.setup_safety_unencrypted))
+        // Not running: no note about a running monitoring.
+        assertTrue(compose.onAllNodesWithTag("settings_vpn_mobile_running").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * S3, issue #131: while monitoring runs, the switch for the VPN over mobile data says that it
+     * holds for the running monitoring from the next connection attempt, either way; the other
+     * settings keep their "from the next start".
+     */
+    @Test
+    fun theSwitchForTheVpnOverMobileDataSaysWhenItHoldsForARunningMonitoring() {
+        var settings by mutableStateOf(AppSettings(vpnOverMobileData = true))
+        compose.setContent {
+            SettingsScreen(
+                settings = settings,
+                monitoring = true,
+                onChange = { change -> settings = change(settings) },
+                fileNote = null,
+                fileNoteNames = "",
+                onExport = { },
+                onImport = { },
+                onShowSetup = { },
+                onBack = { },
+            )
+        }
+        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
+        compose.onNodeWithTag("settings_vpn_mobile").performScrollTo().assertIsOn()
+        compose.onNodeWithTag("settings_vpn_mobile_running").performScrollTo()
+            .assertTextEquals(context.getString(R.string.setting_vpn_mobile_running))
+        // Switched off during the run: stored at once, the note stays.
+        compose.onNodeWithTag("settings_vpn_mobile").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(AppSettings(), settings) }
+        compose.onNodeWithTag("settings_vpn_mobile_running").assertExists()
     }
 
     /**

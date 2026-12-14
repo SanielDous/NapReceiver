@@ -45,6 +45,12 @@ public enum class ConnectionFailure {
      */
     NOT_IN_VPN,
 
+    /**
+     * With the VPN over mobile data allowed: the camera is stored by name and the VPN names no DNS
+     * server, so the name was not looked up and the camera not asked (N4a).
+     */
+    VPN_WITHOUT_NAME_SERVER,
+
     /** The app may not reach devices in the local network (N5a). */
     PERMISSION_MISSING,
 

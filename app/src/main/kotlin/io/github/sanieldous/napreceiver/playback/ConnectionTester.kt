@@ -27,6 +27,7 @@ import io.github.sanieldous.napreceiver.core.stream.VpnHint
 import io.github.sanieldous.napreceiver.core.stream.WayKind
 import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
 import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
+import io.github.sanieldous.napreceiver.core.stream.vpnWithoutNameServer
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.discovery.CameraRoutes
@@ -219,6 +220,8 @@ class ConnectionTester @VisibleForTesting constructor(
         }
         // N4a: the way went away during the test.
         if (error.vpnBlocksHomeNetwork()) return ConnectionTestResult.Failed(ConnectionFailure.VPN_BLOCKS_HOME_NETWORK)
+        // N4a, issue #131: a camera name the VPN over mobile data cannot look up without DNS server.
+        if (error.vpnWithoutNameServer()) return ConnectionTestResult.Failed(ConnectionFailure.VPN_WITHOUT_NAME_SERVER)
         if (error.homeNetworkMissing()) return ConnectionTestResult.Failed(ConnectionFailure.NO_WIFI)
         // The RTSP source reports a refused or unreachable address as a plain I/O error, so the
         // kind of exception decides, not only the error code.

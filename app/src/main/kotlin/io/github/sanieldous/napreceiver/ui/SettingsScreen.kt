@@ -430,6 +430,16 @@ fun SettingsScreen(
                         }
                     },
                 )
+                // S3: unlike the other settings, this one holds for a running monitoring as well,
+                // from its next connection attempt, either way; a connection that stands stays.
+                if (monitoring) {
+                    Text(
+                        stringResource(R.string.setting_vpn_mobile_running),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("settings_vpn_mobile_running"),
+                    )
+                }
             }
 
             if (advanced) {

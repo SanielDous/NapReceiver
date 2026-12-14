@@ -111,10 +111,12 @@ public object VpnHint {
     public fun noWay(cause: OutageCause?, way: WayKind, vpnAllowed: Boolean = false): NoWay? = when (cause) {
         OutageCause.VPN_BLOCKS_HOME_NETWORK -> if (vpnAllowed) NoWay.NO_WIFI_OR_VPN else NoWay.VPN_OVER_MOBILE_DATA
         OutageCause.NETWORK_LOST -> when {
-            // A connection through the VPN went elsewhere and was closed before use, or the VPN went.
+            // A connection through the VPN over mobile data went elsewhere and was closed before
+            // use, or that VPN went. Only this way gets "not in the VPN": on the way through a VPN
+            // over the Wi-Fi it is the Wi-Fi that went, as on every other way.
             way == WayKind.THROUGH_VPN_OVER_MOBILE_DATA -> NoWay.NOT_IN_VPN
-            way == WayKind.THROUGH_VPN -> if (vpnAllowed) NoWay.NOT_IN_VPN else NoWay.VPN_OVER_MOBILE_DATA
             vpnAllowed -> NoWay.NO_WIFI_OR_VPN
+            way == WayKind.THROUGH_VPN -> NoWay.VPN_OVER_MOBILE_DATA
             else -> NoWay.NO_WIFI
         }
         else -> null
@@ -130,8 +132,7 @@ public object VpnHint {
             ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA
         // A connection through the VPN that went elsewhere was closed before use.
         failure == ConnectionFailure.NO_WIFI && way == WayKind.THROUGH_VPN_OVER_MOBILE_DATA -> ConnectionFailure.NOT_IN_VPN
-        failure == ConnectionFailure.NO_WIFI && way == WayKind.THROUGH_VPN ->
-            if (vpnAllowed) ConnectionFailure.NOT_IN_VPN else ConnectionFailure.VPN_BLOCKS_HOME_NETWORK
+        failure == ConnectionFailure.NO_WIFI && way == WayKind.THROUGH_VPN && !vpnAllowed -> ConnectionFailure.VPN_BLOCKS_HOME_NETWORK
         // No way at all: with the setting the text names a VPN app as a way as well.
         vpnAllowed && (failure == ConnectionFailure.NO_WIFI || failure == ConnectionFailure.VPN_BLOCKS_HOME_NETWORK) ->
             ConnectionFailure.NO_WIFI_OR_VPN
@@ -391,6 +392,26 @@ public object HomeNetworkRule {
         return other != mine && (mine and mask) == (other and mask)
     }
 
+    /**
+     * N4a, issue #131: whether [host] may be looked up on the way through a VPN app over mobile
+     * data. An address (IPv4 or IPv6 literal) needs no lookup and always may. A name only when the
+     * VPN names DNS servers of its own ([vpnHasNameServers]): a VPN without them may leave the
+     * lookup to the resolver of the mobile network, which would learn the camera's name. Fail
+     * closed: no lookup, no connection.
+     */
+    public fun mayLookUpThroughVpn(host: String, vpnHasNameServers: Boolean): Boolean =
+        ipv4(host) != null || ipv6Literal(host) || vpnHasNameServers
+
+    /**
+     * Whether [text] is written as an IPv6 address (optionally in brackets, with a zone), which is
+     * never looked up. Only the form is checked: anything with a colon is taken as an address by
+     * the system, never as a name.
+     */
+    public fun ipv6Literal(text: String): Boolean {
+        val bare = text.removePrefix("[").removeSuffix("]").substringBefore('%')
+        return ':' in bare && bare.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }
+    }
+
     /** The IPv4 literal [text] as a number, or null if it is none. No lookup ever. */
     public fun ipv4(text: String): Int? {
         val parts = text.split('.')
@@ -458,6 +479,15 @@ public class NoHomeNetworkException : SocketException("no Wi-Fi or Ethernet netw
 /** N4a: a VPN on the phone refuses the way into the home network, so the camera was not tried. */
 public class VpnBlocksHomeNetworkException : SocketException("a VPN app refuses the way into the Wi-Fi and runs over mobile data")
 
+/**
+ * N4a, issue #131: on the way through a VPN app over mobile data the camera is stored by name, and
+ * the VPN names no DNS server of its own, so the name is not looked up and the camera not tried.
+ */
+public class VpnWithoutNameServerException : SocketException("the VPN names no DNS server, a camera name is not looked up")
+
+/** N4a, issue #131: whether the connection failed because the VPN names no DNS server for a camera name. */
+public fun Throwable.vpnWithoutNameServer(): Boolean = anyInChain { it is VpnWithoutNameServerException }
+
 /** N4a: whether the connection failed because there was no home network to try it in. */
 public fun Throwable.homeNetworkMissing(): Boolean = anyInChain { it is NoHomeNetworkException }
 
@@ -471,7 +501,7 @@ public fun Throwable.vpnBlocksHomeNetwork(): Boolean = anyInChain { it is VpnBlo
  * suppressed; a camera name with several addresses tries them all.
  */
 public fun Throwable.cameraUnreachable(): Boolean =
-    !homeNetworkMissing() && !vpnBlocksHomeNetwork() &&
+    !homeNetworkMissing() && !vpnBlocksHomeNetwork() && !vpnWithoutNameServer() &&
         anyInChain { it is ConnectTimeoutException || it is ConnectException || it is NoRouteToHostException }
 
 internal fun Throwable.anyInChain(test: (Throwable) -> Boolean): Boolean {

@@ -83,6 +83,7 @@ import io.github.sanieldous.napreceiver.core.stream.WayKind
 import io.github.sanieldous.napreceiver.core.stream.cameraUnreachable
 import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
 import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
+import io.github.sanieldous.napreceiver.core.stream.vpnWithoutNameServer
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
@@ -961,9 +962,19 @@ class MonitorService : MediaSessionService() {
 
     /**
      * N4a: the way to the camera; it follows the Wi-Fi and cable networks while monitoring runs.
-     * The way through a VPN app over mobile data follows the settings of this start.
+     * The setting for the way through a VPN app over mobile data is read from the store before
+     * every attempt (S3, issue #131): switched off or on during a run, it holds from the next
+     * connection attempt; a connection that stands is left as it is.
      */
-    private val cameraRoutes by lazy { CameraRoutes(this) { settings.vpnOverMobileData } }
+    private val cameraRoutes by lazy { CameraRoutes(this) { vpnOverMobileDataNow() } }
+
+    /** The setting for the VPN over mobile data as the last way was decided with; the texts follow it. */
+    @Volatile
+    private var vpnAllowed = false
+
+    /** Reads the setting from the store, for one decision of the way. A store that cannot be read is off. */
+    private fun vpnOverMobileDataNow(): Boolean =
+        runCatching { SettingsStore(this).load().vpnOverMobileData }.getOrDefault(false).also { vpnAllowed = it }
 
     /** N4a: follows the home networks; asked again before every attempt if Android refused. */
     private fun followHomeNetworks() {
@@ -1002,7 +1013,7 @@ class MonitorService : MediaSessionService() {
         VpnHint.appliesOverMobileData(cause, wayOfAttempt, connectedThroughVpn)
 
     /** N4a: which text tells that the app's own rule sent nothing, or null for any other cause. */
-    private fun noWay(cause: OutageCause?): NoWay? = VpnHint.noWay(cause, wayOfAttempt, settings.vpnOverMobileData)
+    private fun noWay(cause: OutageCause?): NoWay? = VpnHint.noWay(cause, wayOfAttempt, vpnAllowed)
 
     /** Any thread. Tests may take every way away from the player alone, or send it through a VPN. */
     private fun cameraRoute(host: String?): CameraNetwork? {
@@ -1013,7 +1024,7 @@ class MonitorService : MediaSessionService() {
                 debuggable() && throughVpnForTests -> ThroughVpnForTests
                 // The real way and its check; the default network of the emulator stands in for the VPN.
                 debuggable() && vpnSources != null -> getSystemService(ConnectivityManager::class.java).activeNetwork
-                    ?.let { ThroughVpnOverMobileDataNetwork(it, vpnSources) }
+                    ?.let { ThroughVpnOverMobileDataNetwork(it, vpnSources, hasNameServers = !vpnWithoutNameServerForTests) }
                 else -> cameraRoutes.routeFor(host)
             }
         } catch (e: Throwable) {
@@ -1051,7 +1062,7 @@ class MonitorService : MediaSessionService() {
      */
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onLost(network: Network) {
-            val throughVpn = cameraRoutes.throughVpnOverMobileData
+            val throughVpn = cameraRoutes.vpnOfWay != null
             if (!monitoring || !NetworkLoss.fromDefaultNetwork(cameraRoutes.following, cameraRoutes.overHotspot, throughVpn)) return
             DiagnosticLog.add(LOG_WATCHDOG, "network lost")
             feed(WatchdogEvent.NetworkLost)
@@ -1062,8 +1073,9 @@ class MonitorService : MediaSessionService() {
          * VPN went; Android may tell that without a loss of the VPN. On every other way nothing.
          */
         override fun onAvailable(network: Network) {
-            val throughVpn = cameraRoutes.throughVpnOverMobileData
-            if (!monitoring || !NetworkLoss.fromDefaultChange(throughVpn, network == cameraRoutes.vpnOfWay)) return
+            // Read once: the way and its VPN belong together.
+            val vpn = cameraRoutes.vpnOfWay
+            if (!monitoring || !NetworkLoss.fromDefaultChange(vpn != null, network == vpn)) return
             DiagnosticLog.add(LOG_WATCHDOG, "network lost, the VPN is no longer the default network")
             feed(WatchdogEvent.NetworkLost)
         }
@@ -1260,7 +1272,11 @@ class MonitorService : MediaSessionService() {
                         NoWay.NO_WIFI -> getString(R.string.camera_test_no_wifi)
                         NoWay.NO_WIFI_OR_VPN -> getString(R.string.camera_test_no_wifi_or_vpn)
                         NoWay.NOT_IN_VPN -> getString(R.string.camera_test_not_in_vpn)
-                        null -> cause
+                        null -> if (effect.cause == OutageCause.VPN_WITHOUT_NAME_SERVER) {
+                            getString(R.string.camera_test_vpn_without_name_server)
+                        } else {
+                            cause
+                        }
                     }
                 }
                 MonitorMode.tellStartFailed(getString(R.string.notice_start_failed_title) + ": " + causeInApp)
@@ -1464,6 +1480,8 @@ class MonitorService : MediaSessionService() {
                 NoWay.NOT_IN_VPN -> R.string.cause_not_in_vpn
                 NoWay.NO_WIFI, null -> R.string.cause_network_lost
             }
+            // N4a, issue #131: the camera's name is not looked up through a VPN without DNS server.
+            OutageCause.VPN_WITHOUT_NAME_SERVER -> R.string.cause_vpn_without_name_server
             OutageCause.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed
             OutageCause.NO_AUDIO_TRACK -> R.string.cause_no_audio_track
             OutageCause.LOCAL_NETWORK_PERMISSION_MISSING -> R.string.cause_local_network_permission
@@ -1653,6 +1671,7 @@ class MonitorService : MediaSessionService() {
                         reason != null -> feed(WatchdogEvent.StreamRejected(reason))
                         error.homeNetworkMissing() -> feed(WatchdogEvent.NetworkLost)
                         error.vpnBlocksHomeNetwork() -> feed(WatchdogEvent.VpnBlocksHomeNetwork)
+                        error.vpnWithoutNameServer() -> feed(WatchdogEvent.VpnWithoutNameServer)
                         error.cameraUnreachable() -> feed(WatchdogEvent.AttemptUnanswered)
                         else -> feed(WatchdogEvent.PlayerError)
                     }
@@ -2187,6 +2206,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.endedUnexpectedly = false
         if (resume == null) Interruption.cancel(this)
         settings = SettingsStore(this).load()
+        vpnAllowed = settings.vpnOverMobileData
         // Section 14.3, "Diagnose-Log": the stored setting decides, also when no screen is open.
         DiagnosticLog.verbose = settings.diagnosticLog
         // F33: a call that is already going on counts from the start.
@@ -2794,6 +2814,11 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var throughVpnOverMobileDataForTests: SourceAddresses? = null
+
+        /** N4a: on that way, tests let the VPN name no DNS server, so a camera name is not looked up. Debug builds only. */
+        @Volatile
+        @VisibleForTesting
+        var vpnWithoutNameServerForTests: Boolean = false
 
         /** Unbound and unchecked like the way through a VPN, for [throughVpnForTests]. */
         private object ThroughVpnForTests : CameraNetwork {

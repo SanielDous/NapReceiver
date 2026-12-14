@@ -177,7 +177,8 @@ class VpnOverMobileDataRuleTest {
         }
         // A connection that should have gone into the VPN went elsewhere, or the VPN went.
         assertEquals(NoWay.NOT_IN_VPN, VpnHint.noWay(OutageCause.NETWORK_LOST, WayKind.THROUGH_VPN_OVER_MOBILE_DATA, on))
-        assertEquals(NoWay.NOT_IN_VPN, VpnHint.noWay(OutageCause.NETWORK_LOST, WayKind.THROUGH_VPN, on))
+        // On the way through a VPN over the Wi-Fi it is the Wi-Fi that went.
+        assertEquals(NoWay.NO_WIFI_OR_VPN, VpnHint.noWay(OutageCause.NETWORK_LOST, WayKind.THROUGH_VPN, on))
         for (cause in OutageCause.entries - OutageCause.NETWORK_LOST - OutageCause.VPN_BLOCKS_HOME_NETWORK) {
             for (way in WayKind.entries) assertEquals(null, VpnHint.noWay(cause, way, on), "$cause $way")
         }
@@ -185,7 +186,7 @@ class VpnOverMobileDataRuleTest {
         assertEquals(ConnectionFailure.NO_WIFI_OR_VPN, VpnHint.failure(ConnectionFailure.NO_WIFI, WayKind.NONE, on))
         assertEquals(ConnectionFailure.NO_WIFI_OR_VPN, VpnHint.failure(ConnectionFailure.VPN_BLOCKS_HOME_NETWORK, WayKind.NONE, on))
         assertEquals(ConnectionFailure.NOT_IN_VPN, VpnHint.failure(ConnectionFailure.NO_WIFI, WayKind.THROUGH_VPN_OVER_MOBILE_DATA, on))
-        assertEquals(ConnectionFailure.NOT_IN_VPN, VpnHint.failure(ConnectionFailure.NO_WIFI, WayKind.THROUGH_VPN, on))
+        assertEquals(ConnectionFailure.NO_WIFI_OR_VPN, VpnHint.failure(ConnectionFailure.NO_WIFI, WayKind.THROUGH_VPN, on))
         assertEquals(
             ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA,
             VpnHint.failure(ConnectionFailure.NO_ANSWER, WayKind.THROUGH_VPN_OVER_MOBILE_DATA, on),
@@ -193,6 +194,58 @@ class VpnOverMobileDataRuleTest {
         assertEquals(ConnectionFailure.NO_ANSWER_THROUGH_VPN, VpnHint.failure(ConnectionFailure.NO_ANSWER, WayKind.THROUGH_VPN, on))
         val untouched = ConnectionFailure.entries - ConnectionFailure.NO_WIFI - ConnectionFailure.VPN_BLOCKS_HOME_NETWORK - ConnectionFailure.NO_ANSWER
         for (failure in untouched) for (way in WayKind.entries) assertEquals(failure, VpnHint.failure(failure, way, on), "$failure $way")
+    }
+
+    @Test
+    fun `with the setting on a lost Wi-Fi under a VPN over the Wi-Fi is not told as not in the VPN`() {
+        // Way 2 of main (a VPN that runs over the Wi-Fi), the Wi-Fi goes: no Wi-Fi and no usable VPN.
+        assertEquals(NoWay.NO_WIFI_OR_VPN, VpnHint.noWay(OutageCause.NETWORK_LOST, WayKind.THROUGH_VPN, vpnAllowed = true))
+        // Only the way through a VPN over mobile data gets the text "not in the VPN".
+        for (way in WayKind.entries) {
+            val notInVpn = VpnHint.noWay(OutageCause.NETWORK_LOST, way, vpnAllowed = true) == NoWay.NOT_IN_VPN
+            assertEquals(way == WayKind.THROUGH_VPN_OVER_MOBILE_DATA, notInVpn, "$way")
+            for (failure in ConnectionFailure.entries - ConnectionFailure.NOT_IN_VPN) {
+                val told = VpnHint.failure(failure, way, vpnAllowed = true) == ConnectionFailure.NOT_IN_VPN
+                assertEquals(way == WayKind.THROUGH_VPN_OVER_MOBILE_DATA && failure == ConnectionFailure.NO_WIFI, told, "$failure $way")
+            }
+        }
+    }
+
+    @Test
+    fun `a name is looked up through the VPN only when the VPN names DNS servers`() {
+        // Addresses need no lookup: always.
+        for (address in listOf("192.0.2.10", "2001:db8::10", "[2001:db8::10]", "fe80::1%tun0", "::1", "::ffff:192.0.2.10")) {
+            assertTrue(HomeNetworkRule.mayLookUpThroughVpn(address, vpnHasNameServers = false), address)
+            assertTrue(HomeNetworkRule.mayLookUpThroughVpn(address, vpnHasNameServers = true), address)
+        }
+        // Names only with the VPN's own DNS servers, never through the resolver of mobile data.
+        for (name in listOf("camera.example", "camera", "192.0.2.256", "192.0.2", "camera.example.", "1.2.3.4.example", "")) {
+            assertFalse(HomeNetworkRule.mayLookUpThroughVpn(name, vpnHasNameServers = false), name)
+            assertTrue(HomeNetworkRule.mayLookUpThroughVpn(name, vpnHasNameServers = true), name)
+        }
+        assertFalse(HomeNetworkRule.ipv6Literal("camera.example"))
+        assertFalse(HomeNetworkRule.ipv6Literal("192.0.2.10"))
+        assertTrue(HomeNetworkRule.ipv6Literal("2001:DB8::A"))
+    }
+
+    @Test
+    fun `a name the VPN cannot look up is its own cause, neither a lost network nor a camera without answer`() {
+        val error = java.io.IOException("Source error", VpnWithoutNameServerException())
+        assertTrue(error.vpnWithoutNameServer())
+        assertFalse(error.homeNetworkMissing())
+        assertFalse(error.vpnBlocksHomeNetwork())
+        assertFalse(error.cameraUnreachable())
+        assertFalse(java.io.IOException("Source error", NoHomeNetworkException()).vpnWithoutNameServer())
+        // Its text is its own, not one of the texts of no way at all.
+        for (way in WayKind.entries) for (on in listOf(true, false)) {
+            assertEquals(null, VpnHint.noWay(OutageCause.VPN_WITHOUT_NAME_SERVER, way, on))
+            assertFalse(VpnHint.applies(OutageCause.VPN_WITHOUT_NAME_SERVER, way))
+            assertFalse(VpnHint.appliesOverMobileData(OutageCause.VPN_WITHOUT_NAME_SERVER, way))
+            assertEquals(
+                ConnectionFailure.VPN_WITHOUT_NAME_SERVER,
+                VpnHint.failure(ConnectionFailure.VPN_WITHOUT_NAME_SERVER, way, on),
+            )
+        }
     }
 
     @Test

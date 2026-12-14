@@ -38,6 +38,7 @@ import io.github.sanieldous.napreceiver.discovery.BoundNetwork
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
 import io.github.sanieldous.napreceiver.discovery.CameraRoutes
 import io.github.sanieldous.napreceiver.discovery.Located
+import io.github.sanieldous.napreceiver.discovery.ThroughVpnOverMobileDataNetwork
 import io.github.sanieldous.napreceiver.playback.ConnectionTester
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -296,20 +297,67 @@ class MonitoringE2eTest {
     /**
      * N4a, issue #131, the real way through a VPN app over mobile data and its check. The emulator
      * has no VPN; its default network stands in for it, and its addresses for those of the VPN. A
-     * connection that leaves from one of them goes on: monitoring connects to the test camera.
+     * connection that leaves from one of them goes on: monitoring connects to the test camera. The
+     * camera is stored by its address, so it is reached even though the VPN names no DNS server.
      */
     @Test
     fun theWayThroughAVpnOverMobileDataKeepsAConnectionFromAnAddressOfTheVpn() {
         SettingsStore(context).save(AppSettings(vpnOverMobileData = true))
         MonitorService.throughVpnOverMobileDataForTests = SourceAddresses(ownAddresses())
+        MonitorService.vpnWithoutNameServerForTests = true
         try {
             DiagnosticLog.clear()
             start(cameraUrl)
             waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
             assertFalse("no connection was closed: ${DiagnosticLog.text()}", "did not go into the VPN" in DiagnosticLog.text())
+            assertFalse("an address is never looked up: ${DiagnosticLog.text()}", "names no DNS server" in DiagnosticLog.text())
         } finally {
             MonitorService.throughVpnOverMobileDataForTests = null
+            MonitorService.vpnWithoutNameServerForTests = false
         }
+    }
+
+    /**
+     * N4a, issue #131: on the way through a VPN app over mobile data, a camera stored by name is
+     * not looked up when the VPN names no DNS server, since the lookup could go to the resolver of
+     * the mobile network. Nothing is sent; the cause says why and what to do, the start fails with
+     * the long text, without an alarm, and the log does not name the camera.
+     */
+    @Test
+    fun aCameraNameIsNotLookedUpThroughAVpnWithoutDnsServer() {
+        val byName = cameraUrl.replaceFirst(Regex("@[^/@]+/"), "@$CAMERA_NAME:${Uri.parse(cameraUrl).port}/")
+        SettingsStore(context).save(AppSettings(vpnOverMobileData = true))
+        MonitorService.throughVpnOverMobileDataForTests = SourceAddresses(ownAddresses())
+        MonitorService.vpnWithoutNameServerForTests = true
+        try {
+            DiagnosticLog.clear()
+            start(byName)
+            val short = context.getString(R.string.cause_vpn_without_name_server)
+            waitUntil("the cause says the VPN names no DNS server", START_FAILURE_MS) { MonitorMode.causeText == short }
+            waitUntil("the app reports the failed start", START_FAILURE_MS) { MonitorMode.notice.isNotEmpty() }
+            val log = DiagnosticLog.text()
+            assertEquals(
+                log,
+                context.getString(R.string.notice_start_failed_title) + ": " + context.getString(R.string.camera_test_vpn_without_name_server),
+                MonitorMode.notice,
+            )
+            assertTrue("the log says why: $log", "the VPN names no DNS server" in log)
+            assertTrue("the log names the cause: $log", "monitoring did not start, cause VPN_WITHOUT_NAME_SERVER" in log)
+            assertFalse(MonitorMode.alarm)
+        } finally {
+            MonitorService.throughVpnOverMobileDataForTests = null
+            MonitorService.vpnWithoutNameServerForTests = false
+        }
+        // The connection test asks nothing either, and says why.
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val vpn = checkNotNull(connectivity.activeNetwork) { "the emulator has a network" }
+        val result = runBlocking {
+            withContext(Dispatchers.Main) {
+                ConnectionTester(context) { ThroughVpnOverMobileDataNetwork(vpn, SourceAddresses(ownAddresses()), hasNameServers = false) }
+                    .test(byName)
+            }
+        }
+        assertEquals("$result", ConnectionFailure.VPN_WITHOUT_NAME_SERVER, (result as? ConnectionTestResult.Failed)?.reason)
     }
 
     /**
@@ -790,5 +838,8 @@ class MonitoringE2eTest {
 
         /** A documentation address (RFC 5737), never one of the phone's. */
         const val NOT_THE_PHONE = "192.0.2.1"
+
+        /** A name that is never looked up here (RFC 2606), for the camera stored by name. */
+        const val CAMERA_NAME = "camera.example"
     }
 }

@@ -18,6 +18,7 @@ import io.github.sanieldous.napreceiver.core.stream.NoHomeNetworkException
 import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
 import io.github.sanieldous.napreceiver.core.stream.Transport
 import io.github.sanieldous.napreceiver.core.stream.VpnBlocksHomeNetworkException
+import io.github.sanieldous.napreceiver.core.stream.VpnWithoutNameServerException
 import io.github.sanieldous.napreceiver.core.stream.WayKind
 import io.github.sanieldous.napreceiver.core.stream.description
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
@@ -65,12 +66,11 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
     var overHotspot: Boolean = false
         private set
 
-    /** As [overHotspot], for the way through a VPN app over mobile data. */
-    @Volatile
-    var throughVpnOverMobileData: Boolean = false
-        private set
-
-    /** The VPN of that way, while it is the last way given; null on every other way. */
+    /**
+     * As [overHotspot], for the way through a VPN app over mobile data: the VPN of that way while
+     * it is the last way given, null on every other way. One field, so that a reader on another
+     * thread never sees "on that way" without its VPN; read it once and use that value.
+     */
     @Volatile
     var vpnOfWay: Network? = null
         private set
@@ -106,7 +106,7 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
                     if (!networks.remove(network)) return
                     networks.size
                 }
-                if (NetworkLoss.fromHomeNetworks(left, overHotspot, throughVpnOverMobileData)) onLastHomeNetworkLost()
+                if (NetworkLoss.fromHomeNetworks(left, overHotspot, vpnOfWay != null)) onLastHomeNetworkLost()
             }
 
             override fun onLost(network: Network) {
@@ -114,7 +114,7 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
                     if (!networks.remove(network)) return
                     networks.size
                 }
-                if (NetworkLoss.fromHomeNetworks(left, overHotspot, throughVpnOverMobileData)) onLastHomeNetworkLost()
+                if (NetworkLoss.fromHomeNetworks(left, overHotspot, vpnOfWay != null)) onLastHomeNetworkLost()
             }
         }
         following = runCatching { connectivity.registerNetworkCallback(request(), newCallback, handler) }
@@ -129,7 +129,6 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         following = false
         synchronized(networks) { networks.clear() }
         overHotspot = false
-        throughVpnOverMobileData = false
         vpnOfWay = null
     }
 
@@ -143,9 +142,7 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         val route = decision.route
         tell(route, decision.vpnAllowed)
         overHotspot = route is CameraRoute.Hotspot
-        val throughVpn = (decision.default?.network).takeIf { route == CameraRoute.ThroughVpnOverMobileData }
-        throughVpnOverMobileData = throughVpn != null
-        vpnOfWay = throughVpn
+        vpnOfWay = (decision.default?.network).takeIf { route == CameraRoute.ThroughVpnOverMobileData }
         return when (route) {
             CameraRoute.Home -> BoundNetwork(checkNotNull(decision.home))
             // Decided now: the addresses of the home network and of the VPN the connection may leave from.
@@ -156,7 +153,7 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
             // Decided now as well: the addresses of the VPN, read together with its transports.
             CameraRoute.ThroughVpnOverMobileData -> {
                 val default = checkNotNull(decision.default)
-                ThroughVpnOverMobileDataNetwork(default.network, HomeNetworkRule.vpnSources(default.vpnAddresses))
+                ThroughVpnOverMobileDataNetwork(default.network, HomeNetworkRule.vpnSources(default.vpnAddresses), default.vpnHasNameServers)
             }
         }
     }
@@ -170,8 +167,16 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
     /** What one way is chosen from, and the choice. */
     private class Decision(val route: CameraRoute, val home: Network?, val default: DefaultNetwork?, val vpnAllowed: Boolean)
 
-    /** The default network, its transports and, only where asked for, the addresses of the VPN it is. */
-    private class DefaultNetwork(val network: Network, val transports: Set<Transport>, val vpnAddresses: List<InetAddress>)
+    /**
+     * The default network, its transports and, only where asked for, the addresses of the VPN it is
+     * and whether that VPN names DNS servers of its own.
+     */
+    private class DefaultNetwork(
+        val network: Network,
+        val transports: Set<Transport>,
+        val vpnAddresses: List<InetAddress>,
+        val vpnHasNameServers: Boolean,
+    )
 
     private fun decide(host: String?): Decision {
         val candidates = candidates()
@@ -273,8 +278,12 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
     private fun defaultNetwork(withVpnAddresses: Boolean): DefaultNetwork? = runCatching {
         val active = connectivity.activeNetwork ?: return@runCatching null
         val transports = connectivity.getNetworkCapabilities(active)?.let { transportsOf(it) } ?: return@runCatching null
-        val vpn = if (withVpnAddresses && Transport.VPN in transports) addressesOf(active) else emptyList()
-        DefaultNetwork(active, transports, vpn)
+        val readVpn = withVpnAddresses && Transport.VPN in transports
+        val links = if (readVpn) connectivity.getLinkProperties(active) else null
+        val vpn = links?.linkAddresses.orEmpty().map { it.address }
+        // N4a, issue #131: unreadable counts as none, so a camera name is then not looked up.
+        val nameServers = links?.dnsServers?.isNotEmpty() == true
+        DefaultNetwork(active, transports, vpn, nameServers)
     }.getOrNull()
 
     /** All addresses of [network], IPv4 and IPv6. */
@@ -402,10 +411,24 @@ class ThroughVpnNetwork(private val sources: SourceAddresses) : CameraNetwork {
  * tunneling) or has gone, which on mobile data is plain mobile data. So each connection is checked
  * before it is handed on: from an address other than the VPN's own [sources] it did not go into
  * the tunnel and is closed before a byte is sent. Names are looked up in [vpn] alone, so that a
- * VPN that has gone does not send the lookup over mobile data. The search's UDP never goes this way.
+ * VPN that has gone does not send the lookup over mobile data, and only when the VPN names DNS
+ * servers of its own ([hasNameServers]); otherwise the lookup could go to the resolver of the
+ * mobile network, and the camera is not tried ([HomeNetworkRule.mayLookUpThroughVpn]). Addresses
+ * are never looked up. The search's UDP never goes this way.
  */
-class ThroughVpnOverMobileDataNetwork(private val vpn: Network, private val sources: SourceAddresses) : CameraNetwork {
-    override fun resolve(host: String): List<InetAddress> = vpn.getAllByName(host).toList()
+class ThroughVpnOverMobileDataNetwork(
+    private val vpn: Network,
+    private val sources: SourceAddresses,
+    private val hasNameServers: Boolean,
+) : CameraNetwork {
+    override fun resolve(host: String): List<InetAddress> {
+        if (!HomeNetworkRule.mayLookUpThroughVpn(host, hasNameServers)) {
+            // Never the name itself: it may be a household's.
+            DiagnosticLog.add("Network", "the VPN names no DNS server, the camera's name is not looked up and the camera not tried")
+            throw VpnWithoutNameServerException()
+        }
+        return vpn.getAllByName(host).toList()
+    }
 
     override fun bind(socket: Socket) = Unit
 
