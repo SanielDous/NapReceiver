@@ -79,4 +79,21 @@ class FirstStartTest {
         assertEquals(6, FirstStart.number(SetupStep.TEST_ALARM, android16))
         assertEquals(7, FirstStart.number(SetupStep.TEST_ALARM, android17))
     }
+
+    /**
+     * Issue #114: the step indicator counts the same list the pages walk through. Forward from the
+     * safety note every page lights the next segment, back goes the same way, and the last page is
+     * the last segment, on Android 17 (7 steps) as on Android 16 (6 steps).
+     */
+    @Test
+    fun `the step indicator follows the pages forward and back on both Android versions`() {
+        for (situation in listOf(android16, android17)) {
+            val total = FirstStart.steps(situation).size
+            val forward = generateSequence(FirstStart.first) { FirstStart.next(it, situation) }.toList()
+            assertEquals(FirstStart.steps(situation), forward)
+            assertEquals((1..total).toList(), forward.map { FirstStart.number(it, situation) })
+            val back = generateSequence(forward.last()) { FirstStart.previous(it, situation) }.toList()
+            assertEquals(forward.reversed(), back)
+        }
+    }
 }

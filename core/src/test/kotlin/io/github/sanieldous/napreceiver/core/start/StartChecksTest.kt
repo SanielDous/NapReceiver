@@ -27,6 +27,18 @@ class StartChecksTest {
     }
 
     @Test
+    fun `the battery is low below the limit and off the charger only`() {
+        assertTrue(StartChecks.batteryLow(percent = 14, charging = false, lowBatteryPercent = 15))
+        assertFalse(StartChecks.batteryLow(percent = 15, charging = false, lowBatteryPercent = 15))
+        assertFalse(StartChecks.batteryLow(percent = 14, charging = true, lowBatteryPercent = 15))
+        assertFalse(StartChecks.batteryLow(percent = 14, charging = false, lowBatteryPercent = null))
+        assertFalse(StartChecks.batteryLow(percent = null, charging = false, lowBatteryPercent = 15))
+        // The check before a start follows the same rule.
+        assertEquals(listOf(StartProblem.BATTERY_LOW), StartChecks.problems(fine.copy(batteryPercent = 14), settings))
+        assertEquals(emptyList(), StartChecks.problems(fine.copy(batteryPercent = 14, charging = true), settings))
+    }
+
+    @Test
     fun `a missing permission for the local network blocks the start`() {
         val problems = StartChecks.problems(fine.copy(localNetworkAllowed = false), settings)
         assertEquals(listOf(StartProblem.LOCAL_NETWORK_DENIED), problems)

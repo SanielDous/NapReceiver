@@ -1,39 +1,89 @@
 package io.github.sanieldous.napreceiver.ui
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -42,15 +92,32 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.audio.NoiseAlert
+import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.start.StartChecks
+import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import kotlin.math.max
+import kotlin.math.min
 
 /**
- * F8: the screen for the night. Picture, state, sound level, and at the bottom, within reach of
- * the thumb, mute and start or stop.
+ * F8: the screen for the night. Issue #114, home screen A: a card with the state, the picture as
+ * large as there is room, the battery and the quiet time as chips, and at the bottom, within reach
+ * of the thumb, mute and start or stop. In landscape and on wide screens two columns: the picture
+ * on the left, the rest on the right.
  */
 @Composable
 fun HomeScreen(
@@ -67,122 +134,427 @@ fun HomeScreen(
     onDismissEnded: () -> Unit,
     onOpenCamera: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenDebug: () -> Unit,
     // F42: the hint is on the screen; a notice that rings has done its job.
     onEndedHintShown: () -> Unit = {},
     onRaiseVolume: () -> Unit = {},
+    // F28: the limit of the battery warning, the one the checks before a start use.
+    lowBatteryPercent: Int? = AppSettings().lowBatteryPercent,
 ) {
     // What the service says, not what the controller believes: a call has a word in it (F33).
     val muted = ui.silent
+    val insets = homeInsets()
+    // Issue #114: mute, the confirmed stop and the acknowledge are felt in the dark. Android leaves
+    // it out while touch feedback is switched off on the phone.
+    val haptics = LocalHapticFeedback.current
+    // F12, issue #93: "stop" asks first. A thumb that wanted "mute" must not end the night. The
+    // question belongs to the screen, not to the place of the buttons, which changes with the room.
+    var askStop by rememberSaveable { mutableStateOf(false) }
+    // Nothing to ask once monitoring has ended some other way. And an alarm that begins while the
+    // question is open must not hide behind it: its button is the one that matters then. Asked
+    // during an alarm, the question stays until it is answered.
+    LaunchedEffect(ui.running, ui.alarmSounding) {
+        if (!ui.running || ui.alarmSounding) askStop = false
+    }
+    if (askStop) {
+        StopQuestion(
+            onKeep = { askStop = false },
+            onStop = {
+                askStop = false
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                onStop()
+            },
+        )
+    }
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        bottomBar = {
-            BottomActions(
-                controller = controller,
-                camera = camera,
-                cameraLoaded = cameraLoaded,
-                ui = ui,
-                muted = muted,
-                onStart = onStart,
-                onStop = onStop,
-                onAcknowledge = onAcknowledge,
-                onOpenCamera = onOpenCamera,
-            )
-        },
+        modifier = Modifier
+            .fillMaxSize()
+            .semantics { isTraversalGroup = true },
+        // Issue #114, navigation B: the home screen is the one main screen. The camera screen and the
+        // settings open above it from the top bar and lead back to it.
+        topBar = { HomeTopBar(alarmSounding = ui.alarmSounding, insets = insets, onOpenCamera = onOpenCamera, onOpenSettings = onOpenSettings) },
+        // Edge to edge: the bar keeps clear of the system bars and of a cutout itself, the content
+        // keeps clear of a cutout at the side through the padding of the scaffold. The bottom is
+        // kept clear of the gesture bar by the layout below.
+        contentWindowInsets = insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
     ) { padding ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
+                .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState())
-                // O11: TalkBack reads the state first (below), wherever it stands on the screen.
-                .semantics { isTraversalGroup = true },
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // The ways to the other screens wrap with a large font on a narrow phone. While an alarm
-            // sounds, the settings and the debug screen cannot be opened: they have no button to
-            // acknowledge it (issue #93). The camera screen has one.
-            FlowRow {
-                TextButton(onClick = onOpenCamera, modifier = Modifier.testTag("home_camera")) {
-                    Text(stringResource(R.string.action_camera))
-                }
-                TextButton(onClick = onOpenSettings, enabled = !ui.alarmSounding, modifier = Modifier.testTag("home_settings")) {
-                    Text(stringResource(R.string.action_settings))
-                }
-                TextButton(onClick = onOpenDebug, enabled = !ui.alarmSounding, modifier = Modifier.testTag("home_debug")) {
-                    Text(stringResource(R.string.action_debug))
-                }
-            }
-
-            // Issue #93, decision of 12.12.2026: the state is the one thing this screen is for. It is
-            // the largest line, the name of the camera stands small above it, and the reasons for
-            // not hearing the camera follow below. TalkBack reads the state first, then the name.
-            // All of it stands above the picture, so that it stays visible in landscape.
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.semantics {
+                // O11: TalkBack reads the content first, then the buttons at the bottom, and the
+                // top bar last (issue #114).
+                .semantics {
                     isTraversalGroup = true
                     traversalIndex = -1f
                 },
-            ) {
-                Text(
-                    text = camera?.settings?.name ?: stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("home_title"),
-                )
-                StateLine(ui)
-                HearingHints(ui, muted, onRaiseVolume)
+        ) {
+            // Issue #114: two columns from 600 dp on, as Android's window size classes have it
+            // ("medium" and wider), and in landscape where each column still has room. A phone
+            // upright in split screen is wider than high as well, but too narrow for two columns.
+            val wide = maxWidth >= WIDE_WINDOW_DP.dp || (maxWidth > maxHeight && maxWidth >= WIDE_LANDSCAPE_DP.dp)
+            // A phone in landscape, split screen: less room around the parts, so that the state,
+            // the chips and the buttons fit beside the picture.
+            val compact = maxHeight < COMPACT_HEIGHT_DP.dp
+            val density = LocalDensity.current
+            HomeLayout(
+                wide = wide,
+                viewportHeight = constraints.maxHeight,
+                bottomInset = insets.getBottom(density),
+                top = {
+                    // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
+                    // for. The reasons for not hearing the camera follow right below its card.
+                    StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact)
+                    HearingHints(ui, muted, onRaiseVolume)
+                },
+                // F7: while the picture is on screen, unless switched off in the settings.
+                picture = { Picture(controller, ui, keepScreenOn = ui.running && keepScreenOn) },
+                rest = {
+                    Chips(ui, lowBatteryPercent)
+                    Notices(ui, credentialsLost, onDismissNotice, onDismissEnded, onEndedHintShown)
+                },
+                disclaimer = { Text(stringResource(R.string.home_disclaimer), style = MaterialTheme.typography.bodySmall) },
+                acknowledge = {
+                    Acknowledge(ui, compact) {
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onAcknowledge()
+                    }
+                },
+                // The same button, only measured: the room "acknowledge alarm" takes when an
+                // alarm begins, also while none sounds.
+                acknowledgeProbe = { AcknowledgeButton(compact, tagged = false) {} },
+                buttons = {
+                    MainButtons(
+                        controller = controller,
+                        camera = camera,
+                        cameraLoaded = cameraLoaded,
+                        ui = ui,
+                        muted = muted,
+                        compact = compact,
+                        onStart = onStart,
+                        onAskStop = { askStop = true },
+                        onOpenCamera = onOpenCamera,
+                    )
+                },
+            )
+        }
+    }
+}
+
+/**
+ * The insets the home screen keeps clear of: the system bars, a cutout, the gesture bar. Tests set
+ * their own through [LocalHomeInsets], to see the screen on a phone whose bars they choose.
+ */
+internal val LocalHomeInsets = staticCompositionLocalOf<WindowInsets?> { null }
+
+@Composable
+private fun homeInsets(): WindowInsets = LocalHomeInsets.current ?: WindowInsets.safeDrawing
+
+/** The parts of the home screen, as [HomeLayout] places them. */
+private enum class Part { TOP, PICTURE, REST, DISCLAIMER }
+
+/** The two layers of the home screen: the content that scrolls, and what stays above it. */
+private enum class Layer { CONTENT, OVERLAY, PROBE }
+
+/**
+ * Issue #114: one layout for both forms of the home screen, so that turning the phone never moves
+ * the picture to another place in the composition: its view, and the surface the player draws on,
+ * stay as they are (F6). Everything scrolls together when it does not fit (a small phone, a large
+ * font), but the buttons at the bottom stay where they are, above the content, and so does the
+ * left column in two columns. In portrait the disclaimer stands right above the buttons.
+ *
+ * The buttons are not part of what scrolls: a scrolling area takes the first tap during a fling
+ * for itself, to stop it, and "acknowledge alarm" must take the first tap (review of PR 119). They
+ * lie above the content, on a surface that takes every tap, so that nothing scrolled behind them
+ * can be hit through a gap between them, and the content keeps their room free at its end.
+ *
+ * Mute and stop stay at the bottom where they and the room of "acknowledge alarm" take at most
+ * [MAX_PINNED_SHARE] of the window. That room is the button at its real size, measured also while
+ * no alarm sounds, so the decision depends on the window, the font and whether monitoring runs
+ * (one button to start, or mute and stop), never on an alarm or a tap: a tap on mute changes what
+ * stands under the state but does not move buttons that stay at the bottom, an alarm that begins
+ * puts its button above them, and acknowledging leaves its place empty. In a smaller window (split
+ * screen, a large font) mute and stop follow the content at its end, so that they never cover the
+ * state, and the content keeps the room of "acknowledge alarm" free below them, blank while no
+ * alarm sounds. There a hint that appears under the state (muted, for one) moves them down with
+ * the content. "Acknowledge alarm" stays in every window: it is the one thing to tap during an
+ * alarm (issue #93).
+ *
+ * Portrait: state, picture, chips and notices one below the other. Two columns: the picture on the
+ * left, as large as the column and the window allow, with the disclaimer below it; the rest and
+ * the buttons on the right.
+ */
+@Composable
+private fun HomeLayout(
+    wide: Boolean,
+    viewportHeight: Int,
+    bottomInset: Int,
+    acknowledgeProbe: @Composable () -> Unit,
+    top: @Composable () -> Unit,
+    picture: @Composable () -> Unit,
+    rest: @Composable () -> Unit,
+    disclaimer: @Composable () -> Unit,
+    acknowledge: @Composable () -> Unit,
+    buttons: @Composable () -> Unit,
+) {
+    val scroll = rememberScrollState()
+    val background = MaterialTheme.colorScheme.background
+    // Where the content leaves room for buttons that scroll with it, in its own coordinates. The
+    // content writes it as it is measured, before the buttons are placed.
+    val flowAt = remember { mutableIntStateOf(0) }
+    SubcomposeLayout(
+        Modifier
+            .fillMaxSize()
+            .clipToBounds(),
+    ) { constraints ->
+        val width = constraints.maxWidth
+        val edge = EDGE_DP.dp.roundToPx()
+        val columnGap = COLUMN_GAP_DP.dp.roundToPx()
+        // The room between the top bar and the gesture bar.
+        val room = (viewportHeight - bottomInset).coerceAtLeast(0)
+        val leftWidth = if (wide) ((width - 2 * edge - columnGap) * PICTURE_SHARE).toInt() else 0
+        val columnX = if (wide) edge + leftWidth + columnGap else edge
+        // The buttons have a margin of their own, and a background as wide as their column.
+        val actionsX = columnX - edge
+        val actionsWidth = width - actionsX
+        val overlay = subcompose(Layer.OVERLAY) {
+            // The surface below what stays at the bottom: what scrolls behind it does not show
+            // through, and a tap on it reaches nothing behind it.
+            Box(
+                Modifier
+                    .background(background)
+                    .pointerInput(Unit) {}
+                    .testTag("home_bottom_actions"),
+            )
+            // The buttons after the content, before the top bar (O11); acknowledging first.
+            Box(
+                Modifier.semantics {
+                    isTraversalGroup = true
+                    traversalIndex = ACKNOWLEDGE_ORDER
+                },
+            ) { acknowledge() }
+            Box(
+                Modifier.semantics {
+                    isTraversalGroup = true
+                    traversalIndex = 1f
+                },
+            ) { buttons() }
+        }
+        val acknowledgePart = overlay[1].measure(Constraints.fixedWidth(actionsWidth))
+        val buttonsPart = overlay[2].measure(Constraints.fixedWidth(actionsWidth))
+        // Measured, never placed, and nothing of it reaches TalkBack or the tests.
+        val probe = subcompose(Layer.PROBE) {
+            Box(Modifier.clearAndSetSemantics {}) { acknowledgeProbe() }
+        }.single().measure(Constraints.fixedWidth(actionsWidth))
+        val alarmRoom = max(acknowledgePart.height, probe.height)
+        val pinButtons = buttonsPart.height + alarmRoom <= room * MAX_PINNED_SHARE
+        val pinned = acknowledgePart.height + if (pinButtons) buttonsPart.height else 0
+        // The content keeps free at its end what stays; where mute and stop scroll, also the room
+        // of "acknowledge alarm", so that it never comes to stand on them.
+        val kept = if (pinButtons) pinned else alarmRoom
+        val content = subcompose(Layer.CONTENT) {
+            HomeContent(
+                wide = wide,
+                viewportHeight = viewportHeight,
+                room = room,
+                leftWidth = leftWidth,
+                columnX = columnX,
+                kept = kept,
+                bottomInset = bottomInset,
+                flowHeight = if (pinButtons) 0 else buttonsPart.height,
+                scroll = scroll,
+                flowAt = flowAt,
+                top = top,
+                picture = picture,
+                rest = rest,
+                disclaimer = disclaimer,
+            )
+        }.single().measure(Constraints.fixed(width, viewportHeight))
+        val shield = overlay[0].measure(Constraints.fixed(actionsWidth, pinned + bottomInset))
+        layout(width, viewportHeight) {
+            content.place(0, 0)
+            // Read here, so that scrolling only places the buttons again.
+            if (!pinButtons) buttonsPart.place(actionsX, flowAt.intValue - scroll.value)
+            // Above what scrolls behind them. A button to acknowledge higher than the window
+            // starts at its top.
+            val pinnedY = max(0, room - pinned)
+            shield.place(actionsX, viewportHeight - shield.height)
+            acknowledgePart.place(actionsX, pinnedY)
+            if (pinButtons) buttonsPart.place(actionsX, pinnedY + acknowledgePart.height)
+        }
+    }
+}
+
+/**
+ * What scrolls on the home screen, see [HomeLayout]. It keeps [kept] free at its end above the
+ * gesture bar, and [flowHeight] for mute and stop where they scroll with it; [flowAt] says where.
+ */
+@Composable
+private fun HomeContent(
+    wide: Boolean,
+    viewportHeight: Int,
+    room: Int,
+    leftWidth: Int,
+    columnX: Int,
+    kept: Int,
+    bottomInset: Int,
+    flowHeight: Int,
+    scroll: ScrollState,
+    flowAt: MutableIntState,
+    top: @Composable () -> Unit,
+    picture: @Composable () -> Unit,
+    rest: @Composable () -> Unit,
+    disclaimer: @Composable () -> Unit,
+) {
+    Layout(
+        content = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                // O11: the state first, wherever it stands on the screen.
+                modifier = Modifier
+                    .layoutId(Part.TOP)
+                    .semantics {
+                        isTraversalGroup = true
+                        traversalIndex = -1f
+                    },
+            ) { top() }
+            Box(Modifier.layoutId(Part.PICTURE), propagateMinConstraints = true) { picture() }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.layoutId(Part.REST)) { rest() }
+            Box(Modifier.layoutId(Part.DISCLAIMER)) { disclaimer() }
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scroll)
+            .testTag("home_content"),
+    ) { measurables, constraints ->
+        fun part(part: Part) = measurables.first { it.layoutId == part }
+        val width = constraints.maxWidth
+        val edge = EDGE_DP.dp.roundToPx()
+        val gap = GAP_DP.dp.roundToPx()
+        val columnWidth = (width - edge - columnX).coerceAtLeast(0)
+        val topPart = part(Part.TOP).measure(Constraints.fixedWidth(columnWidth))
+        val restPart = part(Part.REST).measure(Constraints.fixedWidth(columnWidth))
+        // In two columns the disclaimer stands below the picture, where the left column has room.
+        val disclaimerPart = part(Part.DISCLAIMER).measure(Constraints.fixedWidth(if (wide) leftWidth else columnWidth))
+        // The picture of the camera is 16:9: as wide as its column, and in two columns no higher
+        // than the window leaves beside the disclaimer, above the gesture bar.
+        val pictureWidth = if (wide) {
+            val high = (room - 2 * edge - disclaimerPart.height - gap).coerceAtLeast(0)
+            min(leftWidth, high * PICTURE_WIDTH / PICTURE_HEIGHT)
+        } else {
+            columnWidth
+        }
+        val pictureHeight = pictureWidth * PICTURE_HEIGHT / PICTURE_WIDTH
+        val picturePart = part(Part.PICTURE).measure(Constraints.fixed(pictureWidth, pictureHeight))
+
+        val topY = edge / 2
+        val pictureY = topY + topPart.height + gap
+        val restTop = if (wide) topY + topPart.height else pictureY + pictureHeight
+        val restY = if (restPart.height > 0) restTop + gap else restTop
+        val restBottom = restY + restPart.height
+        val flows = flowHeight > 0
+        // Portrait: the disclaimer right above the buttons, or below the rest where that is longer.
+        // Buttons that scroll follow it at the end of the content, right above what stays.
+        val disclaimerY = if (flows) restBottom + gap else max(restBottom + gap, room - kept - disclaimerPart.height - gap)
+        val flowY = if (wide) restBottom else disclaimerY + disclaimerPart.height
+        if (flowAt.intValue != flowY) flowAt.intValue = flowY
+        val contentBottom = when {
+            flows -> flowY + flowHeight
+            wide -> restBottom + gap
+            else -> disclaimerY + disclaimerPart.height + gap
+        }
+        val height = max(contentBottom + kept + bottomInset, viewportHeight)
+        layout(width, height) {
+            topPart.place(columnX, topY)
+            restPart.place(columnX, restY)
+            if (wide) {
+                // The left column stays where it is while the right one scrolls. Read here, so
+                // that scrolling only places it again.
+                val left = pictureHeight + gap + disclaimerPart.height
+                val leftY = scroll.value + max(topY, (room - left) / 2)
+                picturePart.place(edge + (leftWidth - pictureWidth) / 2, leftY)
+                disclaimerPart.place(edge, leftY + pictureHeight + gap)
+            } else {
+                picturePart.place(columnX, pictureY)
+                disclaimerPart.place(columnX, disclaimerY)
             }
+        }
+    }
+}
 
-            // F30: only while sound really arrives. The last level of a dead stream would lie.
-            if (ui.state == WatchdogState.CONNECTED) SoundLevel(ui.levelDbfs)
+/**
+ * Issue #114, navigation B: the name of the app, and the ways to the camera screen and the settings
+ * as symbols at the top right. While an alarm sounds the settings cannot be opened: they have no
+ * button to acknowledge it (issue #93). The camera screen has one and stays within reach. With a
+ * large font the name gets smaller instead of pushing the symbols off the screen.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeTopBar(alarmSounding: Boolean, insets: WindowInsets, onOpenCamera: () -> Unit, onOpenSettings: () -> Unit) {
+    val titleSize = MaterialTheme.typography.titleLarge.fontSize
+    TopAppBar(
+        title = {
+            Text(
+                text = stringResource(R.string.app_name),
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = MIN_TITLE_SP.sp, maxFontSize = titleSize),
+                modifier = Modifier
+                    .semantics { heading() }
+                    .testTag("home_bar_title"),
+            )
+        },
+        actions = {
+            BarAction(
+                icon = R.drawable.ic_videocam,
+                label = stringResource(R.string.action_camera),
+                onClick = onOpenCamera,
+                tag = "home_camera",
+            )
+            BarAction(
+                icon = R.drawable.ic_settings,
+                label = stringResource(R.string.action_settings),
+                onClick = onOpenSettings,
+                tag = "home_settings",
+                enabled = !alarmSounding,
+                lockedReason = stringResource(R.string.home_settings_locked),
+            )
+        },
+        // The top of the screen and, in landscape, a cutout at the side.
+        windowInsets = insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+        // O11: TalkBack reads the state and the rest of the screen first, the bar last.
+        modifier = Modifier
+            .semantics { traversalIndex = 1f }
+            .testTag("home_top_bar"),
+    )
+}
 
-            // F7: while the picture is on screen, unless switched off in the settings.
-            VideoView(controller, keepScreenOn = ui.running && keepScreenOn)
-
-            // F29a: a quiet hint in the normal text colour, not a warning.
-            if (ui.silenceHint.isNotEmpty()) Text(ui.silenceHint)
-
-            // F28: stays until the phone is on the charger or monitoring ends.
-            if (ui.batteryWarning.isNotEmpty()) {
-                Text(
-                    text = ui.batteryWarning,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag("home_battery_warning"),
-                )
-            }
-
-            // F42: monitoring ended without a stop in the app (process died, force stop) and was not resumed.
-            if (!ui.running && ui.endedUnexpectedly) {
-                LaunchedEffect(Unit) { onEndedHintShown() }
-                Text(
-                    text = stringResource(R.string.home_ended_hint),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("home_ended_hint"),
-                )
-                OutlinedButton(onClick = onDismissEnded, modifier = Modifier.testTag("home_ended_dismiss")) {
-                    Text(stringResource(R.string.action_dismiss))
-                }
-            }
-
-            if (ui.notice.isNotEmpty()) {
-                Text(
-                    text = ui.notice,
-                    // F22a: a failed start is a warning; "connection back" and the like inform.
-                    color = if (ui.noticeStartFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("home_notice"),
-                )
-                OutlinedButton(onClick = onDismissNotice) { Text(stringResource(R.string.action_dismiss)) }
-            }
-
-            if (credentialsLost) {
-                Text(stringResource(R.string.camera_credentials_lost), color = MaterialTheme.colorScheme.error)
-            }
-
-            Text(stringResource(R.string.home_disclaimer), style = MaterialTheme.typography.bodySmall)
+/**
+ * A symbol in the top bar: 48 dp to tap, a name for TalkBack, and the name as a tooltip on a long
+ * press. A locked one says why, to TalkBack and in the tooltip.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BarAction(
+    icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    tag: String,
+    enabled: Boolean = true,
+    lockedReason: String? = null,
+) {
+    val why = lockedReason?.takeIf { !enabled }
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(if (why == null) label else "$label. $why") } },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier
+                .semantics { if (why != null) stateDescription = why }
+                .testTag(tag),
+        ) {
+            Icon(painterResource(icon), contentDescription = label)
         }
     }
 }
@@ -200,12 +572,19 @@ enum class StateTone {
 }
 
 /**
- * Issue #93: the tone of the state line. Only for tests, which check that "off" looks different
- * from a running monitor; TalkBack reads the words, which differ anyway. It stands on a node of its
- * own around the line, not on the line that TalkBack announces.
+ * Issue #93: the tone of the state card. Only for tests, which check that "off" looks different
+ * from a running monitor; TalkBack reads the words, which differ anyway. It stands on the card,
+ * not on the line that TalkBack announces.
  */
 val HomeStateTone = SemanticsPropertyKey<StateTone>("HomeStateTone")
 var SemanticsPropertyReceiver.homeStateTone by HomeStateTone
+
+/**
+ * Issue #114: a chip of the home screen has the warning look. Only for tests; TalkBack reads the
+ * words, which say it ("not charging").
+ */
+val HomeChipWarning = SemanticsPropertyKey<Boolean>("HomeChipWarning")
+var SemanticsPropertyReceiver.homeChipWarning by HomeChipWarning
 
 /**
  * F41: a resume before any alarm is said calmly. F22a: so is a start that has not connected yet,
@@ -223,48 +602,162 @@ internal fun stateTone(ui: MonitorUi): StateTone = when {
     else -> StateTone.CALM
 }
 
-/** The state of the monitor: the largest line of the home screen, and a heading for TalkBack. */
+/** Issue #114: the symbol of the state card, a different one for each kind of state. */
+internal enum class StateSymbol(@param:DrawableRes val icon: Int, @param:StringRes val label: Int) {
+    CONNECTED(R.drawable.ic_check, R.string.home_icon_connected),
+    CONNECTING(R.drawable.ic_sync, R.string.home_icon_connecting),
+    INTERRUPTED(R.drawable.ic_link_off, R.string.home_icon_interrupted),
+    ALARM(R.drawable.ic_alarm, R.string.home_icon_alarm),
+    OFF(R.drawable.ic_power, R.string.home_icon_off),
+    NOT_HEARD(R.drawable.ic_volume_off, R.string.home_icon_not_heard),
+}
+
+/** The same order as [stateTone]: an alarm first, then "off", then what the user hears. */
+internal fun stateSymbol(ui: MonitorUi): StateSymbol = when {
+    ui.alarm || ui.alarmSounding -> StateSymbol.ALARM
+    !ui.running -> StateSymbol.OFF
+    ui.hearingInState -> StateSymbol.NOT_HEARD
+    ui.state == WatchdogState.INTERRUPTED && !ui.resuming && !ui.starting -> StateSymbol.INTERRUPTED
+    ui.state == WatchdogState.CONNECTED -> StateSymbol.CONNECTED
+    else -> StateSymbol.CONNECTING
+}
+
+/**
+ * Issue #114, home screen A: the state on a card whose colour carries its tone. Calm is a neutral
+ * surface, "off" the grey surface it always had (issue #93), a warning the amber warning container
+ * and an alarm the red error container: red belongs to the alarm alone. An alarm has a thick
+ * border and a bell in the full error colour as well, which also tell it from a warning without
+ * the colours; the full error colour itself belongs to the button that acknowledges it, the one
+ * thing to tap. Only roles of the theme, so that another colour scheme changes the theme and
+ * nothing here. The level of the sound stands on the card while sound arrives (F30). In a
+ * [compact] window there is less room around it.
+ */
 @Composable
-private fun StateLine(ui: MonitorUi) {
+private fun StateCard(ui: MonitorUi, name: String, compact: Boolean) {
     val tone = stateTone(ui)
-    // The tone for the tests stands on a node of its own, so that the line TalkBack announces
-    // carries only what TalkBack reads.
-    Box(
+    val symbol = stateSymbol(ui)
+    val colors = MaterialTheme.colorScheme
+    val extended = NapTheme.extended
+    val alarm = ui.alarm || ui.alarmSounding
+    val (container, content) = when {
+        alarm -> colors.errorContainer to colors.onErrorContainer
+        tone == StateTone.WARNING -> extended.warningContainer to extended.onWarningContainer
+        tone == StateTone.OFF -> colors.surfaceVariant to colors.onSurfaceVariant
+        else -> colors.surfaceContainer to colors.onSurface
+    }
+    val spacing = if (compact) COMPACT_SPACING_DP.dp else 12.dp
+    Card(
+        shape = RoundedCornerShape(CARD_RADIUS_DP.dp),
+        colors = CardDefaults.cardColors(containerColor = container, contentColor = content),
+        border = if (alarm) BorderStroke(ALARM_BORDER_DP.dp, colors.error) else null,
         modifier = Modifier
             .fillMaxWidth()
+            // The tone for the tests stands on the card, so that the line TalkBack announces
+            // carries only what TalkBack reads.
             .semantics {
                 traversalIndex = -1f
                 homeStateTone = tone
             }
             .testTag("home_state_tone"),
     ) {
-        StateText(ui, tone)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(spacing),
+            modifier = Modifier.padding(if (compact) COMPACT_CARD_PADDING_DP.dp else CARD_PADDING_DP.dp),
+        ) {
+            StateHead(ui, name, tone, symbol, content, container, compact)
+            // F30: only while sound really arrives. The last level of a dead stream would lie.
+            if (ui.state == WatchdogState.CONNECTED) {
+                if (!compact) HorizontalDivider(color = content.copy(alpha = DIVIDER_ALPHA))
+                SoundLevel(ui.levelDbfs, warning = tone == StateTone.WARNING, content = content, compact = compact)
+            }
+        }
     }
 }
 
+/**
+ * The symbol, the name of the camera small above the state, and the state as the largest text of
+ * the screen. Beside each other where the longest word of the state fits beside the symbol, else
+ * one below the other; a word that fits no line at all gets a smaller size, and is only then
+ * divided (German has long words, and the font may be twice as large).
+ *
+ * One layout places the symbol beside or above the words: the line TalkBack announces stays the
+ * same node when the state changes from one form to the other, so that its change is announced.
+ */
 @Composable
-private fun StateText(ui: MonitorUi, tone: StateTone) {
-    val off = tone == StateTone.OFF
-    // F22a: "Connecting…" during the grace period of a start names the cause of its failed attempt
-    // on a second line. The state stays the largest line; the cause follows smaller, like a reason.
-    val text = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off)
-    val state = text.substringBefore('\n')
-    val detail = text.substringAfter('\n', "")
-    val color = when (tone) {
-        StateTone.OFF -> MaterialTheme.colorScheme.onSurfaceVariant
-        StateTone.CALM -> MaterialTheme.colorScheme.onSurface
-        StateTone.WARNING -> MaterialTheme.colorScheme.error
+private fun StateHead(
+    ui: MonitorUi,
+    name: String,
+    tone: StateTone,
+    symbol: StateSymbol,
+    content: Color,
+    container: Color,
+    compact: Boolean,
+) {
+    // Section 8.1: the state alone is the largest line; its cause, of every state that has one
+    // ("Interrupted", "Alarm", and "Connecting…" of a start whose first attempt failed, F22a),
+    // follows on a second line, smaller, like a reason.
+    val state = if (ui.running) ui.stateText else stringResource(R.string.home_monitoring_off)
+    val detail = if (ui.running) ui.stateCause else ""
+    val large = MaterialTheme.typography.headlineMedium
+    val smaller = MaterialTheme.typography.headlineSmall
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val badge = if (compact) COMPACT_SYMBOL_DP else SYMBOL_DP
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val room = constraints.maxWidth
+        val besideRoom = room - with(density) { (badge + SYMBOL_GAP_DP).dp.roundToPx() }
+        val word = remember(state, large, measurer) { longestWordWidth(measurer, state, large) }
+        // Divided only where a word fits no line even in the smaller size; elsewhere the lines
+        // break between words.
+        val smallerWord = remember(state, smaller, measurer) { longestWordWidth(measurer, state, smaller) }
+        val style = (if (word <= room) large else smaller).copy(
+            hyphens = if (word <= room || smallerWord <= room) Hyphens.None else Hyphens.Auto,
+            lineBreak = LineBreak.Heading,
+        )
+        val beside = word <= besideRoom
+        Layout(
+            content = {
+                StateBadge(symbol, tone, content, container, alarm = ui.alarm || ui.alarmSounding, size = badge)
+                StateTexts(name, tone, state, detail, style, content)
+            },
+        ) { measurables, constraints ->
+            val symbolPart = measurables[0].measure(Constraints())
+            val apart = (if (beside) SYMBOL_GAP_DP else 12).dp.roundToPx()
+            val textRoom = if (beside) (constraints.maxWidth - symbolPart.width - apart).coerceAtLeast(0) else constraints.maxWidth
+            val texts = measurables[1].measure(Constraints(maxWidth = textRoom))
+            val height = if (beside) max(symbolPart.height, texts.height) else symbolPart.height + apart + texts.height
+            layout(constraints.maxWidth, height) {
+                if (beside) {
+                    symbolPart.place(0, (height - symbolPart.height) / 2)
+                    texts.place(symbolPart.width + apart, (height - texts.height) / 2)
+                } else {
+                    symbolPart.place(0, 0)
+                    texts.place(0, symbolPart.height + apart)
+                }
+            }
+        }
     }
-    Column(modifier = Modifier.fillMaxWidth()) {
+}
+
+/** The name of the camera, the state, and the cause of a failed first attempt below it. */
+@Composable
+private fun StateTexts(name: String, tone: StateTone, state: String, detail: String, style: TextStyle, content: Color) {
+    Column {
+        Text(
+            text = name,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (tone == StateTone.CALM) MaterialTheme.colorScheme.onSurfaceVariant else content,
+            modifier = Modifier.testTag("home_title"),
+        )
         // O11: TalkBack hears the cause with the state, in the one announcement of the line. The
         // second line appears and goes with the cause; a live region of its own would not be
         // announced as it appears, or the cause twice.
-        StateHeadline(state, color, off, spoken = if (detail.isEmpty()) state else "$state. $detail")
+        StateHeadline(state, style, content, spoken = StateWords(state, detail).spoken)
         if (detail.isNotEmpty()) {
             Text(
                 text = detail,
                 style = MaterialTheme.typography.bodyLarge,
-                color = color,
+                color = content,
                 modifier = Modifier
                     .semantics { hideFromAccessibility() }
                     .testTag("home_state_detail"),
@@ -273,23 +766,49 @@ private fun StateText(ui: MonitorUi, tone: StateTone) {
     }
 }
 
+/**
+ * The round symbol of the state. Its shape says the kind of state also to someone who cannot tell
+ * the colours apart. TalkBack does not read it: the state beside it says the same in words. An
+ * alarm has its bell in the full error colour, an outage its broken link on the warning container.
+ */
 @Composable
-private fun StateHeadline(text: String, color: Color, off: Boolean, spoken: String) {
+private fun StateBadge(symbol: StateSymbol, tone: StateTone, content: Color, container: Color, alarm: Boolean, size: Int) {
+    val colors = MaterialTheme.colorScheme
+    val (circle, drawn) = when {
+        alarm -> colors.error to colors.onError
+        tone == StateTone.WARNING -> content to container
+        symbol == StateSymbol.CONNECTED -> colors.primaryContainer to colors.onPrimaryContainer
+        tone == StateTone.OFF -> content.copy(alpha = BADGE_ALPHA) to content
+        else -> colors.primary.copy(alpha = BADGE_ALPHA) to colors.primary
+    }
+    val label = stringResource(symbol.label)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .background(circle),
+    ) {
+        Icon(
+            painterResource(symbol.icon),
+            contentDescription = label,
+            tint = drawn,
+            modifier = Modifier
+                .size((size / 2).dp)
+                .semantics { hideFromAccessibility() }
+                .testTag("home_state_icon"),
+        )
+    }
+}
+
+@Composable
+private fun StateHeadline(text: String, style: TextStyle, color: Color, spoken: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.headlineSmall,
+        style = style,
         color = color,
         modifier = Modifier
             .fillMaxWidth()
-            // "Off" stands on a surface of its own, so that it never looks like a running monitor.
-            .then(
-                if (off) {
-                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = if (off) 12.dp else 0.dp, vertical = if (off) 8.dp else 0.dp)
             // O11: TalkBack says when the state changes, also when nobody looks; it reads the
             // state first, before the name of the camera above it.
             .semantics {
@@ -301,6 +820,12 @@ private fun StateHeadline(text: String, color: Color, off: Boolean, spoken: Stri
             .testTag("home_state"),
     )
 }
+
+/** The width of the longest word of [text] in [style], in pixels. */
+private fun longestWordWidth(measurer: TextMeasurer, text: String, style: TextStyle): Int =
+    text.split(' ', '\n').filter { it.isNotEmpty() }.maxOfOrNull { word ->
+        measurer.measure(word, style = style, softWrap = false, maxLines = 1).size.width
+    } ?: 0
 
 /**
  * Why the user does not hear the camera, right below the state. The same order as the media card
@@ -314,7 +839,7 @@ private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Uni
         // with it: the same way out as in the checks before a start (F27).
         Text(
             (stringResource(R.string.home_volume_zero_hint) + " " + ui.noiseHint).trim(),
-            color = MaterialTheme.colorScheme.error,
+            color = NapTheme.extended.warning,
             modifier = Modifier.testTag("home_volume_zero_hint"),
         )
         OutlinedButton(
@@ -327,158 +852,558 @@ private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Uni
         }
     } else if (ui.running && ui.callHint.isNotEmpty()) {
         // F33: silence because of a call is said as such; it ends by itself.
-        Text(ui.callHint, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("home_call_hint"))
+        Text(ui.callHint, color = NapTheme.extended.warning, modifier = Modifier.testTag("home_call_hint"))
     } else if (ui.running && muted) {
         Text(
             (stringResource(R.string.home_muted_hint) + " " + ui.noiseHint).trim(),
-            color = MaterialTheme.colorScheme.error,
+            color = NapTheme.extended.warning,
             modifier = Modifier.testTag("home_muted_hint"),
         )
     }
 }
 
 /**
- * F30: shows at a glance that sound arrives. Issue #93: in words a parent understands at night,
- * without a number in dBFS; the debug screen keeps the number.
+ * F30: shows at a glance that sound arrives, as a thick bar on the card. Issue #93: in words a
+ * parent understands at night, without a number in dBFS; the debug screen keeps the number.
+ * TalkBack reads its name and, when asked, how loud it is in three steps; it does not follow every
+ * change of the level, and the bar is no live region. In a [compact] window the words stand beside
+ * the bar.
  */
 @Composable
-private fun SoundLevel(levelDbfs: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun SoundLevel(levelDbfs: Int, warning: Boolean, content: Color, compact: Boolean) {
+    val label = @Composable {
+        Icon(painterResource(R.drawable.ic_graphic_eq), contentDescription = null, modifier = Modifier.size(20.dp))
         Text(
             stringResource(R.string.home_sound_from_camera),
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag("home_level_label"),
         )
-        val description = stringResource(R.string.sound_level_bar)
-        LinearProgressIndicator(
-            progress = { ((levelDbfs - QUIET_DBFS) / -QUIET_DBFS.toFloat()).coerceIn(0f, 1f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { contentDescription = description }
-                .testTag("home_level_bar"),
-        )
+    }
+    val description = stringResource(R.string.sound_level_bar)
+    val loudness = stringResource(
+        when {
+            levelDbfs <= SilenceHint.DEFAULT_THRESHOLD_DBFS -> R.string.home_level_quiet
+            levelDbfs <= NoiseAlert.DEFAULT_THRESHOLD_DBFS -> R.string.home_level_some
+            else -> R.string.home_level_loud
+        },
+    )
+    val bar = @Composable { modifier: Modifier ->
+        Box(
+            modifier
+                // The tag first: what stands after this is cleared.
+                .testTag("home_level_bar")
+                .clearAndSetSemantics {
+                    contentDescription = description
+                    stateDescription = loudness
+                },
+        ) {
+            LinearProgressIndicator(
+                progress = { ((levelDbfs - QUIET_DBFS) / -QUIET_DBFS.toFloat()).coerceIn(0f, 1f) },
+                color = if (warning) content else MaterialTheme.colorScheme.primary,
+                trackColor = content.copy(alpha = TRACK_ALPHA),
+                strokeCap = StrokeCap.Round,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(LEVEL_BAR_DP.dp),
+            )
+        }
+    }
+    if (compact) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            label()
+            bar(Modifier.weight(1f).widthIn(min = MIN_LEVEL_BAR_DP.dp))
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { label() }
+            bar(Modifier.fillMaxWidth())
+        }
     }
 }
 
+/**
+ * The picture of the camera, with rounded corners, as large as its place. Issue #114: while no
+ * picture can come (off, connecting, an outage, an alarm), a calm placeholder says so: an old
+ * picture left standing would look as if all was well. The picture itself stays below it, so
+ * that nothing of its view or of the player changes.
+ */
 @Composable
-private fun BottomActions(
+private fun Picture(controller: Player?, ui: MonitorUi, keepScreenOn: Boolean) {
+    Box(
+        propagateMinConstraints = true,
+        modifier = Modifier
+            .clip(RoundedCornerShape(CARD_RADIUS_DP.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        VideoView(controller, keepScreenOn = keepScreenOn)
+        val placeholder = when {
+            !ui.running -> R.string.home_no_picture_off to R.drawable.ic_videocam
+            ui.state == WatchdogState.CONNECTED -> null
+            stateSymbol(ui).let { it == StateSymbol.INTERRUPTED || it == StateSymbol.ALARM } ->
+                R.string.home_no_picture_lost to R.drawable.ic_link_off
+            else -> R.string.home_no_picture_yet to R.drawable.ic_videocam
+        }
+        if (placeholder != null) {
+            // No pointer input: a gesture on it reaches the picture or scrolls the screen as before.
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(16.dp)
+                    .testTag("home_no_picture"),
+            ) {
+                Icon(
+                    painterResource(placeholder.second),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(32.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(placeholder.first),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Issue #114: the battery of this phone and how long it has been quiet at the camera, as chips,
+ * so that nobody has to open the notification for them. Only while monitoring runs.
+ *
+ * The battery comes from the same reading as the checks before a start. "Charging" is said while
+ * the phone is on the charger, "not charging" when it is below the limit of the battery warning
+ * (F28) without one; then the chip has the warning look.
+ *
+ * The quiet time is the count of the hint after long silence (F29a), in the words of the
+ * notification. It stands only while sound data arrive and can be measured: during connecting, an
+ * outage or an alarm there is nothing to count, and the chip goes.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Chips(ui: MonitorUi, lowBatteryPercent: Int?) {
+    if (!ui.running) return
+    val battery = ui.battery?.takeIf { it.percent != null }
+    val quietMinutes = ui.quietMinutes.takeIf { ui.state == WatchdogState.CONNECTED && it > 0 }
+    if (battery == null && quietMinutes == null) return
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (battery != null) {
+            val percent = checkNotNull(battery.percent)
+            val low = StartChecks.batteryLow(percent, battery.onCharger, lowBatteryPercent)
+            val plain = stringResource(R.string.notification_battery, percent)
+            val text = when {
+                battery.onCharger -> stringResource(R.string.home_chip_battery_charging, plain)
+                low -> stringResource(R.string.home_chip_battery_not_charging, plain)
+                else -> plain
+            }
+            InfoChip(
+                icon = if (battery.onCharger) R.drawable.ic_battery_charging else R.drawable.ic_battery,
+                text = text,
+                warning = low,
+                tag = "home_chip_battery",
+            )
+        }
+        if (quietMinutes != null) {
+            InfoChip(
+                icon = R.drawable.ic_timer,
+                text = stringResource(R.string.silence_hint_short, quietMinutes),
+                warning = false,
+                tag = "home_chip_quiet",
+            )
+        }
+    }
+}
+
+/** A chip that only shows something, nothing to tap. TalkBack reads it as one phrase. */
+@Composable
+private fun InfoChip(@DrawableRes icon: Int, text: String, warning: Boolean, tag: String) {
+    val colors = MaterialTheme.colorScheme
+    val extended = NapTheme.extended
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = if (warning) extended.warningContainer else Color.Transparent,
+        contentColor = if (warning) extended.onWarningContainer else colors.onSurfaceVariant,
+        border = if (warning) null else BorderStroke(1.dp, colors.outline),
+        modifier = Modifier
+            .semantics(mergeDescendants = true) { homeChipWarning = warning }
+            .testTag(tag),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .heightIn(min = 32.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(text, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** The quiet hint, the battery warning and the notices, below the picture as before. */
+@Composable
+private fun Notices(
+    ui: MonitorUi,
+    credentialsLost: Boolean,
+    onDismissNotice: () -> Unit,
+    onDismissEnded: () -> Unit,
+    onEndedHintShown: () -> Unit,
+) {
+    // F29a: a quiet hint in the normal text colour, not a warning.
+    if (ui.silenceHint.isNotEmpty()) Text(ui.silenceHint)
+
+    // F18b: quiet as well: monitoring goes on, only on the main stream.
+    if (ui.running && ui.streamHint.isNotEmpty()) {
+        Text(ui.streamHint, modifier = Modifier.testTag("home_stream_hint"))
+    }
+
+    // F28: stays until the phone is on the charger or monitoring ends.
+    if (ui.batteryWarning.isNotEmpty()) {
+        Text(
+            text = ui.batteryWarning,
+            color = NapTheme.extended.warning,
+            modifier = Modifier.testTag("home_battery_warning"),
+        )
+    }
+
+    // F42: monitoring ended without a stop in the app (process died, force stop) and was not resumed.
+    if (!ui.running && ui.endedUnexpectedly) {
+        LaunchedEffect(Unit) { onEndedHintShown() }
+        Text(
+            text = stringResource(R.string.home_ended_hint),
+            color = NapTheme.extended.warning,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.testTag("home_ended_hint"),
+        )
+        OutlinedButton(onClick = onDismissEnded, modifier = Modifier.testTag("home_ended_dismiss")) {
+            Text(stringResource(R.string.action_dismiss))
+        }
+    }
+
+    if (ui.notice.isNotEmpty()) {
+        Text(
+            text = ui.notice,
+            // F22a: a failed start is a warning; "connection back" and the like inform.
+            color = if (ui.noticeStartFailed) NapTheme.extended.warning else MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.testTag("home_notice"),
+        )
+        OutlinedButton(onClick = onDismissNotice, modifier = Modifier.testTag("home_notice_dismiss")) {
+            Text(stringResource(R.string.action_dismiss))
+        }
+    }
+
+    if (credentialsLost) {
+        Text(stringResource(R.string.camera_credentials_lost), color = NapTheme.extended.warning)
+    }
+}
+
+/** F12, issue #93: the question before "stop". */
+@Composable
+private fun StopQuestion(onKeep: () -> Unit, onStop: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text(stringResource(R.string.stop_question_title)) },
+        text = { Text(stringResource(R.string.stop_question_text)) },
+        confirmButton = {
+            TextButton(onClick = onStop, modifier = Modifier.testTag("home_stop_confirm")) {
+                Text(stringResource(R.string.action_stop))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onKeep, modifier = Modifier.testTag("home_stop_keep")) {
+                Text(stringResource(R.string.action_keep_monitoring))
+            }
+        },
+        modifier = Modifier.testTag("home_stop_question"),
+    )
+}
+
+/**
+ * "Acknowledge alarm" during an alarm and the test alarm (O12): the one thing to tap, in the full
+ * error colour, with larger words than any other button. The test alarm is acknowledged with the
+ * same button; it is no alarm, so nothing else on this screen gives way to it. Nothing while no
+ * alarm sounds.
+ */
+@Composable
+private fun Acknowledge(ui: MonitorUi, compact: Boolean, onAcknowledge: () -> Unit) {
+    if (ui.alarmSounding || ui.testAlarmSounding) AcknowledgeButton(compact, tagged = true, onAcknowledge)
+}
+
+/** The button of [Acknowledge] with its margin; [tagged] for the one that is shown. */
+@Composable
+private fun AcknowledgeButton(compact: Boolean, tagged: Boolean, onAcknowledge: () -> Unit) {
+    val text = stringResource(R.string.action_acknowledge)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val large = MaterialTheme.typography.titleLarge
+    val medium = MaterialTheme.typography.titleMedium
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = EDGE_DP.dp, vertical = (if (compact) COMPACT_ACTIONS_PADDING_DP else ACTIONS_PADDING_DP).dp),
+    ) {
+        // The larger words where their longest one fits beside the bell; else a step smaller, and
+        // where even that does not fit (a tiny window, twice the font size, German) as small as it
+        // has to be, one line per word at most, so that no word is divided.
+        val room = (constraints.maxWidth - with(density) { (ACKNOWLEDGE_ICON_DP + 8 + 2 * BUTTON_PADDING_DP).dp.roundToPx() })
+            .coerceAtLeast(1)
+        val word = remember(text, large, measurer) { longestWordWidth(measurer, text, large) }
+        val mediumWord = remember(text, medium, measurer) { longestWordWidth(measurer, text, medium) }
+        val style = if (word <= room) large else medium
+        Button(
+            onClick = onAcknowledge,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
+            ),
+            shape = RoundedCornerShape(PILL_RADIUS_DP.dp),
+            contentPadding = PaddingValues(horizontal = BUTTON_PADDING_DP.dp, vertical = 8.dp),
+            modifier = Modifier
+                .heightIn(min = ACKNOWLEDGE_DP.dp)
+                .fillMaxWidth()
+                .then(if (tagged) Modifier.testTag("home_acknowledge") else Modifier),
+        ) {
+            if (mediumWord <= room) {
+                ButtonLabel(R.drawable.ic_alarm, text, style = style, iconSize = ACKNOWLEDGE_ICON_DP)
+            } else {
+                // One line per word at most: a smaller size until no word has to be divided.
+                Icon(painterResource(R.drawable.ic_alarm), contentDescription = null, modifier = Modifier.size(ACKNOWLEDGE_ICON_DP.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text,
+                    textAlign = TextAlign.Center,
+                    style = medium,
+                    maxLines = text.split(' ').count { it.isNotEmpty() },
+                    autoSize = TextAutoSize.StepBased(minFontSize = MIN_ACKNOWLEDGE_SP.sp, maxFontSize = medium.fontSize),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Mute and the confirmed stop while monitoring runs, else the start or the way to the camera.
+ * "Stop" only asks; [onAskStop] opens the question.
+ */
+@Composable
+private fun MainButtons(
     controller: Player?,
     camera: Camera?,
     cameraLoaded: Boolean,
     ui: MonitorUi,
     muted: Boolean,
+    compact: Boolean,
     onStart: (Camera) -> Unit,
-    onStop: () -> Unit,
-    onAcknowledge: () -> Unit,
+    onAskStop: () -> Unit,
     onOpenCamera: () -> Unit,
 ) {
-    val tall = Modifier.heightIn(min = 64.dp)
-    // F12, issue #93: "stop" asks first. A thumb that wanted "mute" must not end the night.
-    var askStop by rememberSaveable { mutableStateOf(false) }
-    // Nothing to ask once monitoring has ended some other way. And an alarm that begins while the
-    // question is open must not hide behind it: its button is the one that matters then. Asked
-    // during an alarm, the question stays until it is answered.
-    LaunchedEffect(ui.running, ui.alarmSounding) {
-        if (!ui.running || ui.alarmSounding) askStop = false
-    }
-    if (askStop) {
-        AlertDialog(
-            onDismissRequest = { askStop = false },
-            title = { Text(stringResource(R.string.stop_question_title)) },
-            text = { Text(stringResource(R.string.stop_question_text)) },
-            confirmButton = {
-                TextButton(
+    val haptics = LocalHapticFeedback.current
+    val pill = RoundedCornerShape(PILL_RADIUS_DP.dp)
+    val padding = PaddingValues(horizontal = BUTTON_PADDING_DP.dp, vertical = 8.dp)
+    val tall = Modifier.heightIn(min = BUTTON_DP.dp)
+    // Padding only around buttons that are there: without any, the part takes no room.
+    val around = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = EDGE_DP.dp, vertical = (if (compact) COMPACT_ACTIONS_PADDING_DP else ACTIONS_PADDING_DP).dp)
+    when {
+        ui.running -> Box(around) {
+            // Issue #93: the words on the button are what a tap does; its symbol and TalkBack
+            // say the state.
+            val soundState = stringResource(if (muted) R.string.state_sound_off else R.string.state_sound_on)
+            val mute = @Composable { modifier: Modifier ->
+                FilledTonalButton(
                     onClick = {
-                        askStop = false
-                        onStop()
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        controller?.volume = if (muted) 1f else 0f
                     },
-                    modifier = Modifier.testTag("home_stop_confirm"),
+                    enabled = controller != null,
+                    shape = pill,
+                    contentPadding = padding,
+                    modifier = modifier
+                        .then(tall)
+                        .semantics { stateDescription = soundState }
+                        .testTag("home_mute"),
                 ) {
-                    Text(stringResource(R.string.action_stop))
+                    ButtonLabel(
+                        if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
+                        stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { askStop = false }, modifier = Modifier.testTag("home_stop_keep")) {
-                    Text(stringResource(R.string.action_keep_monitoring))
+            }
+            // Outlined: while all is well, ending the night is not the action the screen offers
+            // first.
+            val stop = @Composable { modifier: Modifier ->
+                OutlinedButton(
+                    onClick = onAskStop,
+                    shape = pill,
+                    contentPadding = padding,
+                    modifier = modifier
+                        .then(tall)
+                        .testTag("home_stop"),
+                ) {
+                    ButtonLabel(R.drawable.ic_stop, stringResource(R.string.action_stop))
                 }
-            },
-            modifier = Modifier.testTag("home_stop_question"),
-        )
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // O12: the test alarm is acknowledged with the same button; it is no alarm, so nothing
-        // else on this screen gives way to it.
-        if (ui.alarmSounding || ui.testAlarmSounding) {
+            }
+            ButtonPair(
+                labels = listOf(
+                    stringResource(R.string.action_mute),
+                    stringResource(R.string.action_unmute),
+                    stringResource(R.string.action_stop),
+                ),
+                first = mute,
+                second = stop,
+            )
+        }
+
+        !cameraLoaded -> Unit
+
+        camera == null || camera.problems().isNotEmpty() -> Box(around) {
             Button(
-                onClick = onAcknowledge,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                onClick = onOpenCamera,
+                shape = pill,
+                contentPadding = padding,
                 modifier = tall
                     .fillMaxWidth()
-                    .testTag("home_acknowledge"),
+                    .testTag("home_setup_camera"),
             ) {
-                Text(stringResource(R.string.action_acknowledge))
+                ButtonLabel(R.drawable.ic_videocam, stringResource(R.string.action_setup_camera))
             }
         }
-        // Room between mute and stop, so that a thumb on its way to one does not hit the other.
-        Row(horizontalArrangement = Arrangement.spacedBy(if (ui.running) 32.dp else 12.dp)) {
-            when {
-                ui.running -> {
-                    // Issue #93: the words on the button are what a tap does; TalkBack says the
-                    // state as well.
-                    val soundState = stringResource(if (muted) R.string.state_sound_off else R.string.state_sound_on)
-                    OutlinedButton(
-                        onClick = { controller?.volume = if (muted) 1f else 0f },
-                        enabled = controller != null,
-                        modifier = tall
-                            .weight(1f)
-                            .semantics { stateDescription = soundState }
-                            .testTag("home_mute"),
-                    ) {
-                        Text(stringResource(if (muted) R.string.action_unmute else R.string.action_mute))
-                    }
-                    // Outlined like mute: while all is well, ending the night is not the action the
-                    // screen offers first.
-                    OutlinedButton(
-                        onClick = { askStop = true },
-                        modifier = tall
-                            .weight(1f)
-                            .testTag("home_stop"),
-                    ) {
-                        Text(stringResource(R.string.action_stop))
-                    }
-                }
 
-                !cameraLoaded -> Unit
-
-                camera == null || camera.problems().isNotEmpty() -> Button(
-                    onClick = onOpenCamera,
-                    modifier = tall
-                        .weight(1f)
-                        .testTag("home_setup_camera"),
-                ) {
-                    Text(stringResource(R.string.action_setup_camera))
-                }
-
-                // F41: while the alarm that says monitoring ended sounds, it is acknowledged first.
-                // A start would end it unacknowledged, or do nothing at all behind a check.
-                else -> Button(
-                    onClick = { onStart(camera) },
-                    enabled = !ui.alarmSounding,
-                    modifier = tall
-                        .weight(1f)
-                        .testTag("home_start"),
-                ) {
-                    Text(stringResource(R.string.action_start))
-                }
+        // F41: while the alarm that says monitoring ended sounds, it is acknowledged first. A start
+        // would end it unacknowledged, or do nothing at all behind a check.
+        else -> Box(around) {
+            Button(
+                onClick = { onStart(camera) },
+                enabled = !ui.alarmSounding,
+                shape = pill,
+                contentPadding = padding,
+                modifier = tall
+                    .fillMaxWidth()
+                    .testTag("home_start"),
+            ) {
+                ButtonLabel(R.drawable.ic_play, stringResource(R.string.action_start))
             }
         }
     }
 }
 
+/**
+ * Mute and stop side by side, with room between them so that a thumb on its way to one does not
+ * hit the other. Where the longest word of their labels would not fit a button (a narrow phone, a
+ * large font), they stand one below the other instead of dividing a word. Both labels of the sound
+ * button count, so that a tap on it never moves the buttons.
+ */
+@Composable
+private fun ButtonPair(
+    labels: List<String>,
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit,
+) {
+    val style = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val apart = with(density) { PAIR_GAP_DP.dp.roundToPx() }
+        val word = remember(labels, style, measurer) { labels.maxOf { longestWordWidth(measurer, it, style) } }
+        // Symbol, the room beside it and the padding of the button.
+        val needed = word + with(density) { (BUTTON_ICON_DP + 8 + 2 * 16).dp.roundToPx() }
+        if (needed <= (constraints.maxWidth - apart) / 2) {
+            Row(horizontalArrangement = Arrangement.spacedBy(PAIR_GAP_DP.dp)) {
+                first(Modifier.weight(1f))
+                second(Modifier.weight(1f))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                first(Modifier.fillMaxWidth())
+                second(Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/** A symbol and the words of a button; the words wrap between words rather than being cut. */
+@Composable
+private fun ButtonLabel(@DrawableRes icon: Int, text: String, style: TextStyle? = null, iconSize: Int = BUTTON_ICON_DP) {
+    Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(iconSize.dp))
+    Spacer(Modifier.width(8.dp))
+    if (style == null) Text(text, textAlign = TextAlign.Center) else Text(text, textAlign = TextAlign.Center, style = style)
+}
+
+/** The smallest size of the name in the top bar, with a large font on a narrow phone. */
+private const val MIN_TITLE_SP = 12
+
 /** Level at which the bar is empty. The resting level of a camera lies around -70 dBFS. */
 private const val QUIET_DBFS = -70
+
+/** Issue #114: from this width on the home screen has two columns (window size class "medium"). */
+private const val WIDE_WINDOW_DP = 600
+
+/** A window wider than high has two columns from this width on: each still has room. */
+private const val WIDE_LANDSCAPE_DP = 560
+
+/**
+ * Below this height of the content (a phone in landscape, split screen) the card and the buttons
+ * have less room around them. A phone in landscape with its bars leaves about 320 dp.
+ */
+private const val COMPACT_HEIGHT_DP = 400
+
+/** What stays at the bottom takes at most this share of the window; more scrolls with the rest. */
+private const val MAX_PINNED_SHARE = 0.6f
+
+/** The margin at the edges of the screen, the gap between parts, and between the two columns. */
+private const val EDGE_DP = 16
+private const val GAP_DP = 12
+private const val COLUMN_GAP_DP = 24
+
+/** In two columns the picture takes this share of the width. */
+private const val PICTURE_SHARE = 0.5f
+
+/** The shape of the picture: 16:9. */
+private const val PICTURE_WIDTH = 16
+private const val PICTURE_HEIGHT = 9
+
+/** The state card of the mock-ups in issue #114. */
+private const val CARD_RADIUS_DP = 16
+private const val CARD_PADDING_DP = 18
+private const val SYMBOL_DP = 56
+private const val SYMBOL_GAP_DP = 16
+private const val LEVEL_BAR_DP = 10
+private const val MIN_LEVEL_BAR_DP = 48
+private const val ALARM_BORDER_DP = 3
+
+/** The same card in a compact window. */
+private const val COMPACT_CARD_PADDING_DP = 12
+private const val COMPACT_SPACING_DP = 8
+private const val COMPACT_SYMBOL_DP = 44
+private const val BADGE_ALPHA = 0.12f
+private const val DIVIDER_ALPHA = 0.2f
+private const val TRACK_ALPHA = 0.2f
+
+/** The buttons at the bottom: 64 dp high and round at the ends; acknowledging an alarm 72 dp. */
+private const val BUTTON_DP = 64
+private const val ACKNOWLEDGE_DP = 72
+private const val PILL_RADIUS_DP = 32
+private const val BUTTON_ICON_DP = 20
+private const val ACKNOWLEDGE_ICON_DP = 28
+
+/** The smallest size of the words of "acknowledge alarm", in a tiny window with a large font. */
+private const val MIN_ACKNOWLEDGE_SP = 8
+private const val BUTTON_PADDING_DP = 16
+private const val ACTIONS_PADDING_DP = 8
+private const val COMPACT_ACTIONS_PADDING_DP = 6
+
+/** O11: TalkBack reaches "acknowledge alarm" before mute and stop. */
+private const val ACKNOWLEDGE_ORDER = 0.5f
+private const val PAIR_GAP_DP = 32

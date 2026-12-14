@@ -42,6 +42,7 @@ import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.ui.ThemeChoice
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -62,7 +63,11 @@ class SettingsUiTest {
     private val cameraUrl: String =
         InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
 
-    /** Runs before the activity starts: no permission dialog and no settings of an earlier test. */
+    /**
+     * Runs before the activity starts: no permission dialog and no settings of an earlier test.
+     * After it has closed, the dark theme again: the app of a test that chose "follow the phone"
+     * set it for the whole process, and later classes start from it.
+     */
     @get:Rule(order = 0)
     val prepared = object : ExternalResource() {
         override fun before() {
@@ -74,6 +79,10 @@ class SettingsUiTest {
             clearSettings()
             // O8: these tests begin on the home screen, past the guided first start.
             SetupMarker(context).finished = true
+        }
+
+        override fun after() {
+            instrumentation.runOnMainSync { ThemeChoice.followSystem = false }
         }
     }
 
@@ -100,14 +109,10 @@ class SettingsUiTest {
 
     @Test
     fun aChangedSettingIsKeptAndCanBeReset() {
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_vibration")
-
-        compose.onNodeWithTag("settings_vibration").performScrollTo().performClick()
+        compose.openSetting("settings_vibration").performClick()
         compose.waitUntil(10_000) { !SettingsStore(context).load().alarmVibration }
 
-        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        compose.openSetting("settings_reset_all").performClick()
         waitForTag("settings_reset_confirm")
         compose.onNodeWithTag("settings_reset_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
@@ -119,12 +124,7 @@ class SettingsUiTest {
      */
     @Test
     fun switchesAndSlidersTellTalkBackWhatTheyAre() {
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_vibration")
-
-        compose.onNodeWithTag("settings_vibration")
-            .performScrollTo()
+        compose.openSetting("settings_vibration")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
             .assert(hasText(context.getString(R.string.setting_vibration_title)))
             .assertIsOn()
@@ -152,14 +152,8 @@ class SettingsUiTest {
     /** Section 14.3, "Diagnose-Log": off by default, kept when changed, and the log follows it at once. */
     @Test
     fun theDetailedLogIsOffByDefaultAndFollowsTheSwitch() {
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_advanced")
-        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
-        waitForTag("settings_diagnostic_log")
-
-        compose.onNodeWithTag("settings_diagnostic_log").performScrollTo().assertIsOff()
-        compose.onNodeWithTag("settings_share_log").performScrollTo().assertExists()
+        compose.openSetting("settings_diagnostic_log").assertIsOff()
+        compose.openSetting("settings_share_log").assertExists()
         assertFalse(AppSettings().diagnosticLog)
         assertFalse(SettingsStore(context).load().diagnosticLog)
         assertFalse(DiagnosticLog.verbose)
@@ -168,41 +162,43 @@ class SettingsUiTest {
         compose.waitUntil(10_000) { SettingsStore(context).load().diagnosticLog && DiagnosticLog.verbose }
         compose.onNodeWithTag("settings_diagnostic_log").assertIsOn()
 
-        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        compose.openSetting("settings_reset_all").performClick()
         waitForTag("settings_reset_confirm")
         compose.onNodeWithTag("settings_reset_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() && !DiagnosticLog.verbose }
-        compose.onNodeWithTag("settings_diagnostic_log").performScrollTo().assertIsOff()
+        compose.openSetting("settings_diagnostic_log").assertIsOff()
     }
 
     /** S4: every switch and every choice is stored at once, survives a recreate, and "reset all" puts it back. */
     @Test
     fun everySwitchIsStoredAndSurvivesARecreate() {
-        openAdvancedSettings()
         for (tag in SWITCHES) {
-            compose.onNodeWithTag(tag).performScrollTo().performClick()
+            compose.openSetting(tag).performClick()
         }
-        compose.onNodeWithTag("settings_noise_vibration_always").performScrollTo().performClick()
+        compose.openSetting("settings_noise_vibration_always").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == SWITCHED }
+        // Issue #114: the page of the alarm with "Advanced" open is what a recreate must keep.
+        compose.openSetting("settings_reconnect_delay")
 
         compose.activityRule.scenario.recreate()
-        waitForTag("settings_vibration")
-        // The settings and their advanced part stay open, and every switch shows what is stored.
+        // The page and its advanced part stay open, and every switch shows what is stored.
+        waitForTag("settings_reconnect_delay")
+        compose.onNodeWithTag("settings_page_back").assertExists()
         for (tag in SWITCHES) {
-            compose.onNodeWithTag(tag).performScrollTo().assertIsToggledAs(!defaultOf(tag))
+            compose.openSetting(tag).assertIsToggledAs(!defaultOf(tag))
         }
-        compose.onNodeWithTag("settings_noise_vibration_always").performScrollTo().assertIsSelected()
+        compose.openSetting("settings_noise_vibration_always").assertIsSelected()
         compose.onNodeWithTag("settings_noise_vibration_when_inaudible").assertIsNotSelected()
         assertEquals(SWITCHED, SettingsStore(context).load())
 
-        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        compose.openSetting("settings_reset_all").performClick()
         waitForTag("settings_reset_confirm")
         compose.onNodeWithTag("settings_reset_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
         for (tag in SWITCHES) {
-            compose.onNodeWithTag(tag).performScrollTo().assertIsToggledAs(defaultOf(tag))
+            compose.openSetting(tag).assertIsToggledAs(defaultOf(tag))
         }
-        compose.onNodeWithTag("settings_noise_vibration_when_inaudible").performScrollTo().assertIsSelected()
+        compose.openSetting("settings_noise_vibration_when_inaudible").assertIsSelected()
     }
 
     /**
@@ -211,51 +207,48 @@ class SettingsUiTest {
      */
     @Test
     fun theWayThroughAVpnOverMobileDataIsStoredOnlyAfterTheQuestion() {
-        openAdvancedSettings()
-        compose.onNodeWithTag("settings_vpn_mobile").performScrollTo().performClick()
+        compose.openSetting("settings_vpn_mobile").performClick()
         waitForTag("settings_vpn_mobile_cancel")
         compose.onNodeWithTag("settings_vpn_mobile_cancel").performClick()
         compose.waitForIdle()
         assertFalse(SettingsStore(context).load().vpnOverMobileData)
 
-        compose.onNodeWithTag("settings_vpn_mobile").performScrollTo().performClick()
+        compose.openSetting("settings_vpn_mobile").performClick()
         waitForTag("settings_vpn_mobile_confirm")
         compose.onNodeWithTag("settings_vpn_mobile_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings(vpnOverMobileData = true) }
 
         compose.activityRule.scenario.recreate()
-        waitForTag("settings_vpn_mobile")
-        compose.onNodeWithTag("settings_vpn_mobile").performScrollTo().assertIsOn()
+        compose.openSetting("settings_vpn_mobile").assertIsOn()
 
-        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        compose.openSetting("settings_reset_all").performClick()
         waitForTag("settings_reset_confirm")
         compose.onNodeWithTag("settings_reset_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
-        compose.onNodeWithTag("settings_vpn_mobile").performScrollTo().assertIsOff()
+        compose.openSetting("settings_vpn_mobile").assertIsOff()
     }
 
     /** S4, S5: every slider is stored within its limits, survives a recreate, and "reset all" puts it back. */
     @Test
     fun everySliderIsStoredAndSurvivesARecreate() {
-        openAdvancedSettings()
         for ((tag, value) in SLIDERS) {
-            compose.onNodeWithTag(tag).performScrollTo()
+            compose.openSetting(tag)
                 .performSemanticsAction(SemanticsActions.SetProgress) { it(value.toFloat()) }
         }
         compose.waitUntil(10_000) { SettingsStore(context).load() == MOVED }
 
         compose.activityRule.scenario.recreate()
-        waitForTag("settings_grace")
+        waitForTag("settings_silence_hint_minutes")
         for ((tag, value) in SLIDERS) {
-            compose.onNodeWithTag(tag).performScrollTo().assert(hasSliderValue(value))
+            compose.openSetting(tag).assert(hasSliderValue(value))
         }
         assertEquals(MOVED, SettingsStore(context).load())
 
-        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        compose.openSetting("settings_reset_all").performClick()
         waitForTag("settings_reset_confirm")
         compose.onNodeWithTag("settings_reset_confirm").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
-        compose.onNodeWithTag("settings_grace").performScrollTo().assert(hasSliderValue(AppSettings().gracePeriodSeconds))
+        compose.openSetting("settings_grace").assert(hasSliderValue(AppSettings().gracePeriodSeconds))
     }
 
     /**
@@ -264,7 +257,7 @@ class SettingsUiTest {
      */
     @Test
     fun sharingTheLogHandsOverPlainTextWithoutCredentials() {
-        openAdvancedSettings()
+        compose.openSetting("settings_share_log")
         val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl))
         DiagnosticLog.protectCredentialsIn(cameraUrl)
         DiagnosticLog.add("Test", "share check: connecting to $cameraUrl")
@@ -333,12 +326,7 @@ class SettingsUiTest {
     @Test
     fun theDetailedLogOfAConnectionHoldsNoCredentials() {
         // Through the switch, so that the screen cannot apply an older value after the start.
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_advanced")
-        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
-        waitForTag("settings_diagnostic_log")
-        compose.onNodeWithTag("settings_diagnostic_log").performScrollTo().performClick()
+        compose.openSetting("settings_diagnostic_log").performClick()
         compose.waitUntil(10_000) { SettingsStore(context).load().diagnosticLog && DiagnosticLog.verbose }
         DiagnosticLog.clear()
 
@@ -381,14 +369,6 @@ class SettingsUiTest {
         } finally {
             shell("dumpsys battery reset")
         }
-    }
-
-    private fun openAdvancedSettings() {
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_advanced")
-        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
-        waitForTag("settings_diagnostic_log")
     }
 
     private fun SemanticsNodeInteraction.assertIsToggledAs(on: Boolean): SemanticsNodeInteraction =
@@ -482,7 +462,7 @@ class SettingsUiTest {
             pictureOnLockScreen = true,
         )
 
-        /** Every slider of the settings screen, each moved to a value within its limits but its default. */
+        /** Every slider of the settings, each moved to a value within its limits but its default. */
         val SLIDERS = linkedMapOf(
             "settings_grace" to 45,
             "settings_battery_warning_percent" to 20,

@@ -90,6 +90,55 @@ class CameraStore(
         }.apply()
     }
 
+    /**
+     * Issue #114: the last check of the camera that passed, for its page. Kept beside the camera,
+     * not in it: it is no setting, travels in no settings file, and holds no credentials.
+     */
+    fun lastCheck(id: String): LastCheck? {
+        val at = preferences.getLong(key(id, CHECKED_AT), 0L).takeIf { it > 0L } ?: return null
+        val url = preferences.getString(key(id, CHECKED_URL), null) ?: return null
+        return LastCheck(at, url, preferences.getBoolean(key(id, CHECKED_PICTURE), false))
+    }
+
+    /**
+     * Issue #114: saves the camera with [check], the check that passed for it, if any. The check
+     * belongs to the address it was made at. Streams or sign-in saved without a check take the last
+     * one away: "last checked" must never claim a check that the current sign-in did not pass.
+     */
+    fun save(camera: Camera, check: LastCheck?): Unit = synchronized(LOCK) {
+        val before = get(camera.id)?.normalized()
+        save(camera)
+        val now = camera.normalized()
+        val passed = check?.takeIf { it.mainUrl == RtspUrl.withoutCredentials(now.settings.mainUrl) }
+        // A check holds for these streams with this sign-in; a change of either without a new
+        // check takes it away.
+        val unchanged = before != null &&
+            before.settings.mainUrl == now.settings.mainUrl &&
+            before.settings.backgroundUrl == now.settings.backgroundUrl &&
+            before.credentials == now.credentials
+        when {
+            passed != null -> saveLastCheck(camera.id, passed)
+            !unchanged -> clearLastCheck(camera.id)
+        }
+    }
+
+    private fun clearLastCheck(id: String) {
+        preferences.edit().apply {
+            remove(key(id, CHECKED_AT))
+            remove(key(id, CHECKED_URL))
+            remove(key(id, CHECKED_PICTURE))
+        }.apply()
+    }
+
+    fun saveLastCheck(id: String, check: LastCheck): Unit = synchronized(LOCK) {
+        if (id !in ids()) return
+        preferences.edit().apply {
+            putLong(key(id, CHECKED_AT), check.atMillis)
+            putString(key(id, CHECKED_URL), RtspUrl.withoutCredentials(check.mainUrl))
+            putBoolean(key(id, CHECKED_PICTURE), check.picture)
+        }.apply()
+    }
+
     fun delete(id: String): Unit = synchronized(LOCK) {
         val ids = ids()
         if (id !in ids) return
@@ -136,9 +185,19 @@ class CameraStore(
         const val DEVICE_ID = "deviceId"
         const val USER = "user"
         const val PASSWORD = "password"
+        const val CHECKED_AT = "checkedAt"
+        const val CHECKED_URL = "checkedUrl"
+        const val CHECKED_PICTURE = "checkedPicture"
         val LOCK = Any()
         val FIELDS = listOf(
             NAME, MAIN_URL, BACKGROUND_URL, OLD_TRANSPORT, AUDIO_ONLY, NOISE_GATE, GAIN, DEVICE_ID, USER, PASSWORD,
+            CHECKED_AT, CHECKED_URL, CHECKED_PICTURE,
         )
     }
 }
+
+/**
+ * Issue #114: when a check of the camera passed, at which main address (without credentials), and
+ * whether a picture came with the sound. It holds for that address only.
+ */
+data class LastCheck(val atMillis: Long, val mainUrl: String, val picture: Boolean)

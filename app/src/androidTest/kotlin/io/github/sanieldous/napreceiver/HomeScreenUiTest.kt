@@ -31,6 +31,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -61,6 +63,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.ui.HomeScreen
 import io.github.sanieldous.napreceiver.ui.HomeStateTone
 import io.github.sanieldous.napreceiver.ui.MonitorUi
+import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.SetupScreen
 import io.github.sanieldous.napreceiver.ui.StartCheckDialog
 import io.github.sanieldous.napreceiver.ui.StateTone
@@ -104,11 +107,11 @@ class HomeScreenUiTest {
         compose.onNodeWithTag("home_title").assertTextEquals(CAMERA_NAME)
 
         // The order TalkBack goes: by traversal index within each group, then from top to bottom.
-        // The state comes first, before the name above it and before the buttons at the top.
+        // The state comes first, before the name above it and before the top bar (issue #114).
         val order = readingOrder(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode())
         val state = order.indexOf("home_state")
         assertTrue(order.toString(), state >= 0)
-        for (later in listOf("home_title", "home_camera", "home_settings", "home_debug", "home_level_label")) {
+        for (later in listOf("home_title", "home_bar_title", "home_camera", "home_settings", "home_level_label")) {
             assertTrue("$later after the state in $order", order.indexOf(later) > state)
         }
         val nameBounds = compose.onNodeWithTag("home_title").fetchSemanticsNode().boundsInRoot
@@ -134,28 +137,26 @@ class HomeScreenUiTest {
     }
 
     /**
-     * "Off" does not look like a running monitor: it is drawn on a grey surface of its own, in a
-     * muted colour. A warning keeps its warning colour.
+     * "Off" does not look like a running monitor: its card is the grey surface, its words muted.
+     * Issue #114: the card of a running monitor is a neutral surface, a warning the amber warning
+     * container. An alarm stands on the red error container, with a border in the full error
+     * colour; the full error colour itself is the button that acknowledges it.
      */
     @Test
     fun monitoringOffIsSetApartFromAConnectedState() {
         var ui by mutableStateOf(MonitorUi())
         var colors = emptyMap<String, Color>()
         compose.setContent {
-            colors = mapOf(
-                "error" to MaterialTheme.colorScheme.error,
-                "normal" to MaterialTheme.colorScheme.onSurface,
-                "off" to MaterialTheme.colorScheme.onSurfaceVariant,
-                "surface" to MaterialTheme.colorScheme.surfaceVariant,
-                "background" to MaterialTheme.colorScheme.background,
-            )
-            home(ui)
+            NapTheme {
+                colors = themeColors()
+                home(ui)
+            }
         }
         compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.home_monitoring_off))
         tone(StateTone.OFF)
         val off = stateColor()
         assertEquals(colors.getValue("off"), off)
-        // What is drawn beside the words, at the edge of the line: the grey surface.
+        // What is drawn beside the words, at the edge of the card: the grey surface.
         val offPixel = edgePixel()
         assertTrue("off stands on the grey surface, not $offPixel", near(colors.getValue("surface"), offPixel))
         assertFalse("the grey differs from the screen", near(colors.getValue("background"), offPixel))
@@ -167,7 +168,8 @@ class HomeScreenUiTest {
         assertEquals(colors.getValue("normal"), calm)
         assertNotEquals("off and connected look different", off, calm)
         val calmPixel = edgePixel()
-        assertTrue("connected has no surface, not $calmPixel", near(colors.getValue("background"), calmPixel))
+        assertTrue("connected stands on the neutral card, not $calmPixel", near(colors.getValue("calm"), calmPixel))
+        assertFalse("the card of off differs from that of connected", near(offPixel, calmPixel))
 
         // Connecting is a running monitor as well, not "off".
         compose.runOnIdle { ui = MonitorUi(state = WatchdogState.CONNECTING, stateText = context.getString(R.string.watchdog_connecting)) }
@@ -179,7 +181,8 @@ class HomeScreenUiTest {
             ui = MonitorUi(
                 state = WatchdogState.INTERRUPTED,
                 starting = true,
-                stateText = context.getString(R.string.watchdog_connecting_cause, cause),
+                stateText = context.getString(R.string.watchdog_connecting),
+                stateCause = cause,
             )
         }
         tone(StateTone.CALM)
@@ -207,20 +210,30 @@ class HomeScreenUiTest {
         }
         tone(StateTone.CALM)
         // The same outage after a connection is a warning.
-        compose.runOnIdle { ui = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = context.getString(R.string.watchdog_interrupted, "x")) }
+        compose.runOnIdle { ui = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = context.getString(R.string.card_interrupted), stateCause = "x") }
         tone(StateTone.WARNING)
+        assertEquals(colors.getValue("onWarning"), stateColor())
+        // The cause below the state is drawn in the colour of the state, on the same card.
+        compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.card_interrupted))
+        assertEquals(colors.getValue("onWarning"), textColor("home_state_detail"))
+        assertTrue("an outage stands on the warning container", near(colors.getValue("warning"), edgePixel()))
 
         // PR #108: not hearing the camera is said in the state, in the warning colour.
         val muted = context.getString(R.string.watchdog_connected_muted)
         compose.runOnIdle { ui = connected.copy(silent = true, stateText = muted, hearingInState = true) }
         compose.onNodeWithTag("home_state").assertTextEquals(muted)
         tone(StateTone.WARNING)
-        assertEquals(colors.getValue("error"), stateColor())
+        assertEquals(colors.getValue("onWarning"), stateColor())
 
-        // An alarm that sounds after monitoring has ended (F41) is a warning, not a calm "off".
+        // An alarm that sounds after monitoring has ended (F41) is a warning, not a calm "off", and
+        // as every alarm its card is red, with a border in the full error colour, unlike an outage.
         compose.runOnIdle { ui = MonitorUi(alarmSounding = true) }
         tone(StateTone.WARNING)
-        assertEquals(colors.getValue("error"), stateColor())
+        assertEquals(colors.getValue("onAlarm"), stateColor())
+        // In the middle of the border, 3 dp wide, whatever the density of the emulator.
+        val border = with(compose.density) { (ALARM_BORDER_DP / 2).dp.roundToPx() }
+        assertTrue("an alarm has the border of the error colour", near(colors.getValue("error"), edgePixel(border)))
+        assertTrue("an alarm stands on the error container", near(colors.getValue("alarm"), edgePixel(insideBorder())))
         compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
         // F41: it is acknowledged first; a start would end it unacknowledged.
         compose.onNodeWithTag("home_start").assertIsNotEnabled()
@@ -238,11 +251,11 @@ class HomeScreenUiTest {
         compose.runOnIdle { ui = MonitorUi(endedUnexpectedly = true) }
         compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.home_monitoring_off))
         tone(StateTone.WARNING)
-        assertEquals(colors.getValue("error"), stateColor())
-        assertTrue("no grey surface", near(colors.getValue("background"), edgePixel()))
+        assertEquals(colors.getValue("onWarning"), stateColor())
+        assertTrue("no grey surface", near(colors.getValue("warning"), edgePixel()))
         compose.runOnIdle { ui = MonitorUi(notice = "The camera rejects the user name or password.", noticeStartFailed = true) }
         tone(StateTone.WARNING)
-        assertEquals(colors.getValue("error"), stateColor())
+        assertEquals(colors.getValue("onWarning"), stateColor())
         // A notice that only informs, left from before a stop, leaves "off" as it is.
         compose.runOnIdle { ui = MonitorUi(notice = context.getString(R.string.notice_back_text, "42 s")) }
         tone(StateTone.OFF)
@@ -253,7 +266,11 @@ class HomeScreenUiTest {
         compose.onNodeWithTag("home_start").assertIsEnabled()
     }
 
-    /** O11: with twice the font size on a phone 320 dp wide the ways to the other screens wrap. */
+    /**
+     * O11, issue #114: with twice the font size on a phone 320 dp wide the name in the top bar
+     * stays whole on one line and the symbols for the camera and the settings stay on the phone,
+     * each 48 dp to tap.
+     */
     @Test
     fun aLargeFontOnANarrowPhoneKeepsEveryLineWhole() {
         compose.setContent {
@@ -264,17 +281,7 @@ class HomeScreenUiTest {
         }
         compose.onNodeWithTag("home_state").assertIsDisplayed()
         compose.onNodeWithTag("home_start").assertIsDisplayed()
-        // Each button keeps its word on one line instead of being squeezed beside the others, and
-        // the word fits into its width and the button into the phone.
-        val phoneWidth = 320 * context.resources.displayMetrics.density
-        for (label in listOf(R.string.action_camera, R.string.action_settings, R.string.action_debug)) {
-            val word = context.getString(label)
-            val node = compose.onNode(hasText(word), useUnmergedTree = true).fetchSemanticsNode()
-            val layout = layout(node)
-            assertEquals("$word on one line", 1, layout.lineCount)
-            assertTrue("$word fits its width", layout.getLineRight(0) <= layout.size.width + 1f)
-            assertTrue("$word stays on the phone", node.boundsInRoot.right <= phoneWidth + 1f)
-        }
+        assertTopBarFits(320 * context.resources.displayMetrics.density)
     }
 
     /**
@@ -307,14 +314,11 @@ class HomeScreenUiTest {
         val pixels = context.resources.displayMetrics.density
         val phoneWidth = SMALL_WIDTH_DP * pixels
         val phoneHeight = SMALL_HEIGHT_DP * pixels
-        for (label in listOf(R.string.action_camera, R.string.action_settings, R.string.action_debug)) {
-            val word = germanResources.getString(label)
-            val node = compose.onNode(hasText(word), useUnmergedTree = true).fetchSemanticsNode()
-            val layout = layout(node)
-            assertEquals("$word on one line", 1, layout.lineCount)
-            assertTrue("$word fits its width", layout.getLineRight(0) <= layout.size.width + 1f)
-            assertTrue("$word stays on the phone", node.boundsInRoot.right <= phoneWidth + 1f)
-        }
+        assertTopBarFits(phoneWidth)
+        // The symbols carry the German names for TalkBack.
+        compose.onNodeWithTag("home_settings").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(germanResources.getString(R.string.action_settings))),
+        )
         val stateNode = compose.onNodeWithTag("home_state").fetchSemanticsNode()
         val stateLayout = layout(stateNode)
         for (line in 0 until stateLayout.lineCount) {
@@ -463,6 +467,28 @@ class HomeScreenUiTest {
         assertTrue(compose.onAllNodesWithTag("setup_alarm_volume_note").fetchSemanticsNodes().isEmpty())
     }
 
+    /**
+     * The name of the app in the top bar stands on one line, whole, and the two symbols stand
+     * beside it on the phone, each at least 48 dp to tap.
+     */
+    private fun assertTopBarFits(phoneWidth: Float) {
+        val title = compose.onNodeWithTag("home_bar_title").fetchSemanticsNode()
+        val titleLayout = layout(title)
+        assertEquals("the name on one line", 1, titleLayout.lineCount)
+        assertFalse("the name is not cut off", titleLayout.isLineEllipsized(0))
+        assertTrue("the name fits its width", titleLayout.getLineRight(0) <= titleLayout.size.width + 1f)
+        for (tag in listOf("home_camera", "home_settings")) {
+            // The symbol is drawn 40 dp large; the area that takes a tap is 48 dp.
+            val node = compose.onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .assertTouchWidthIsEqualTo(48.dp)
+                .assertTouchHeightIsEqualTo(48.dp)
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag stays on the phone: $bounds", bounds.left >= 0f && bounds.right <= phoneWidth + 1f)
+            assertTrue("$tag stands beside the name", bounds.left >= title.boundsInRoot.right - 1f)
+        }
+    }
+
     private fun titleIs(text: Int): Boolean = runCatching {
         compose.onAllNodesWithTag("setup_alarm_volume_title").fetchSemanticsNodes().any { node ->
             node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") == context.getString(text)
@@ -471,17 +497,105 @@ class HomeScreenUiTest {
 
     private fun textNode(text: Int) = compose.onNode(hasText(context.getString(text)))
 
+    /**
+     * Issue #114: red belongs to the alarm alone. The card of an outage is amber and that of an
+     * alarm red, and they differ at a glance; no other state of the card, a test alarm included,
+     * has a red surface, red words or a red border.
+     */
+    @Test
+    fun onlyTheAlarmIsRed() {
+        var ui by mutableStateOf(MonitorUi())
+        var colors = emptyMap<String, Color>()
+        compose.setContent {
+            NapTheme {
+                colors = themeColors()
+                home(ui)
+            }
+        }
+        val border = with(compose.density) { (ALARM_BORDER_DP / 2).dp.roundToPx() }
+        val interrupted = MonitorUi(state = WatchdogState.INTERRUPTED, stateText = context.getString(R.string.card_interrupted), stateCause = "x")
+        val notAlarms = mapOf(
+            "off" to MonitorUi(),
+            "connected" to connected,
+            "connecting" to MonitorUi(state = WatchdogState.CONNECTING, stateText = context.getString(R.string.watchdog_connecting)),
+            "interrupted" to interrupted,
+            "muted" to connected.copy(silent = true, stateText = context.getString(R.string.watchdog_connected_muted), hearingInState = true),
+            "volume zero" to connected.copy(
+                volumeZero = true,
+                stateText = context.getString(R.string.watchdog_connected_volume_zero),
+                hearingInState = true,
+            ),
+            "ended by itself" to MonitorUi(endedUnexpectedly = true),
+            "start failed" to MonitorUi(notice = "The camera rejects the user name or password.", noticeStartFailed = true),
+            "test alarm" to MonitorUi(testAlarmSounding = true),
+        )
+        notAlarms.forEach { (name, state) ->
+            compose.runOnIdle { ui = state }
+            compose.waitForIdle()
+            val card = edgePixel(insideBorder())
+            val edge = edgePixel(border)
+            listOf("error", "alarm").forEach { red ->
+                assertFalse("$name: the card is not $red", near(colors.getValue(red), card))
+                assertFalse("$name: no $red border", near(colors.getValue(red), edge))
+            }
+            assertNotEquals("$name: the words are not those of an alarm", colors.getValue("onAlarm"), stateColor())
+            assertNotEquals("$name: the words are not red", colors.getValue("error"), stateColor())
+            // The hints under the card that say why "off" warns are amber, not red.
+            listOf("home_ended_hint", "home_notice").forEach { tag ->
+                if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) {
+                    val color = textColor(tag)
+                    assertNotEquals("$name: $tag is not red", colors.getValue("error"), color)
+                    assertEquals("$name: $tag is in the warning colour", colors.getValue("warningText"), color)
+                }
+            }
+        }
+        // Both hints were looked at.
+        compose.runOnIdle { ui = MonitorUi(endedUnexpectedly = true) }
+        assertEquals(colors.getValue("warningText"), textColor("home_ended_hint"))
+        compose.runOnIdle { ui = MonitorUi(notice = "The camera rejects the user name or password.", noticeStartFailed = true) }
+        assertEquals(colors.getValue("warningText"), textColor("home_notice"))
+
+        compose.runOnIdle { ui = interrupted }
+        compose.waitForIdle()
+        val outage = edgePixel(insideBorder())
+        assertTrue("an outage is amber", near(colors.getValue("warning"), outage))
+        compose.runOnIdle { ui = interrupted.copy(alarm = true, stateText = context.getString(R.string.card_alarm), stateCause = "x") }
+        tone(StateTone.WARNING)
+        val alarm = edgePixel(insideBorder())
+        assertTrue("an alarm is red", near(colors.getValue("alarm"), alarm))
+        // During an alarm the cause stays as legible as the state: the same colour on the red card.
+        assertEquals(colors.getValue("onAlarm"), stateColor())
+        assertEquals(colors.getValue("onAlarm"), textColor("home_state_detail"))
+        assertFalse("an outage and an alarm have different cards", near(outage, alarm))
+        assertNotEquals(colors.getValue("onWarning"), colors.getValue("onAlarm"))
+    }
+
+    @Composable
+    private fun themeColors() = mapOf(
+        "error" to MaterialTheme.colorScheme.error,
+        "alarm" to MaterialTheme.colorScheme.errorContainer,
+        "onAlarm" to MaterialTheme.colorScheme.onErrorContainer,
+        "warning" to NapTheme.extended.warningContainer,
+        "onWarning" to NapTheme.extended.onWarningContainer,
+        "warningText" to NapTheme.extended.warning,
+        "normal" to MaterialTheme.colorScheme.onSurface,
+        "calm" to MaterialTheme.colorScheme.surfaceContainer,
+        "off" to MaterialTheme.colorScheme.onSurfaceVariant,
+        "surface" to MaterialTheme.colorScheme.surfaceVariant,
+        "background" to MaterialTheme.colorScheme.background,
+    )
+
+    /** Pixels from the edge of the card to a point clear of the border of an alarm. */
+    private fun insideBorder(): Int = with(compose.density) { (ALARM_BORDER_DP + 4).dp.roundToPx() }
+
     private fun tone(expected: StateTone) {
         compose.onNodeWithTag("home_state_tone").assert(SemanticsMatcher.expectValue(HomeStateTone, expected))
     }
 
-    /**
-     * A pixel at the right edge of the state line, halfway down: beside the short words of these
-     * states, and inside the grey surface where there is one.
-     */
-    private fun edgePixel(): Color {
+    /** A pixel at the right edge of the state card, halfway down: the colour of the card. */
+    private fun edgePixel(fromEdge: Int = EDGE_PX): Color {
         val image = compose.onNodeWithTag("home_state_tone").captureToImage().toPixelMap()
-        return image[image.width - 1 - EDGE_PX, image.height / 2]
+        return image[image.width - 1 - fromEdge, image.height / 2]
     }
 
     private fun near(expected: Color, actual: Color): Boolean =
@@ -521,7 +635,6 @@ class HomeScreenUiTest {
             onDismissEnded = { },
             onOpenCamera = { },
             onOpenSettings = { },
-            onOpenDebug = { },
         )
     }
 
@@ -534,7 +647,10 @@ class HomeScreenUiTest {
     private fun fontSize(node: SemanticsNode): Float = layout(node).layoutInput.style.fontSize.value
 
     /** The colour the state is drawn in, as laid out. */
-    private fun stateColor(): Color = layout(compose.onNodeWithTag("home_state").fetchSemanticsNode()).layoutInput.style.color
+    private fun stateColor(): Color = textColor("home_state")
+
+    /** The colour the text with [tag] is drawn in, as laid out. */
+    private fun textColor(tag: String): Color = layout(compose.onNodeWithTag(tag).fetchSemanticsNode()).layoutInput.style.color
 
     /** Connected and heard, as the service writes it. */
     private val connected = MonitorUi(
@@ -566,6 +682,9 @@ class HomeScreenUiTest {
         const val SMALL_WIDTH_DP = 320
         const val SMALL_HEIGHT_DP = 640
         const val EDGE_PX = 3
+
+        /** The border of the card of an alarm, in dp. */
+        const val ALARM_BORDER_DP = 3f
         const val COLOR_TOLERANCE = 0.02f
 
         /** The setup reads the phone twice a second. */

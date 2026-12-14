@@ -10,14 +10,15 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -33,13 +34,14 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
+import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
-import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.LivePreview
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import org.junit.After
@@ -108,26 +110,38 @@ class CameraSetupUiTest {
         val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
         val address = RtspUrl.redacted(cameraUrl)
 
+        DiagnosticLog.clear()
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_name")
-        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(address)
-        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
-        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.enterCamera("Test camera", address, user, password)
+
+        // Issue #114, b2, b3: the rows tick, and the camera shows its picture and the level of its sound.
+        compose.waitUntil(CHECK_WAIT_MS) { compose.hasCameraTag("camera_check_passed") }
+        for (row in listOf("reachable", "signed_in", "streams", "picture", "sound")) waitForTag("camera_check_row_$row")
+        compose.onNodeWithTag("camera_check_video").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("camera_check_level").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("camera_check_noise").performScrollTo().assertIsDisplayed()
+        assertEquals("the live picture plays", 1, LivePreview.open.get())
+        compose.onNodeWithTag("camera_save").inReach().performClick()
 
         // Back on the home screen, with the name of the camera and the start button.
         waitForTag("home_start")
         compose.onNodeWithText("Test camera").assertIsDisplayed()
+        // The player of the check went with the screen.
+        compose.waitUntil(10_000) { LivePreview.open.get() == 0 }
 
-        // F4: the camera is stored, and the password is not in the clear.
+        // F4: the camera is stored, and the password is not in the clear, nor in the log.
         val stored = checkNotNull(CameraStore(context).selected())
         assertEquals(address, stored.settings.mainUrl)
         assertEquals(password, stored.credentials.password)
         val raw = preferences().all.values.joinToString("\n") { it.toString() }
         assertFalse(password in raw)
         assertFalse(user in raw)
+        assertFalse("the log holds no password", password in DiagnosticLog.text())
+        // Issue #114, g: the check that passed is kept for the page of the camera, without credentials.
+        val check = checkNotNull(CameraStore(context).lastCheck(stored.id))
+        assertEquals(address, check.mainUrl)
+        assertTrue("the picture arrived", check.picture)
 
         compose.onNodeWithTag("home_start").performClick()
         compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
@@ -168,12 +182,12 @@ class CameraSetupUiTest {
     fun aCameraWithoutNameOrWithAWrongAddressIsNotSaved() {
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_main_url")
-        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("http://192.0.2.10/")
-        // As a user taps save: with the keyboard open for the field just typed into, which Android
+        compose.enterCameraByHand()
+        typeSettled("camera_main_url", "http://192.0.2.10/")
+        // As a user taps on: with the keyboard open for the field just typed into, which Android
         // keeps in view.
         val keyboard = waitForKeyboard()
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
 
         // The screen goes back to the first field in error by itself and gives it the focus, and
         // the button says why.
@@ -187,33 +201,46 @@ class CameraSetupUiTest {
         if (keyboard) assertTrue("the keyboard stays open for the field in error", keyboardShown())
         compose.onNodeWithTag("camera_check_fields").assertExists()
         compose.onNodeWithText(context.getString(R.string.camera_problem_name)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.camera_problem_main_url))
+        val address = compose.onNodeWithTag("camera_main_url").fetchSemanticsNode().config
+        assertTrue(
+            "the address is in error: ${address.getOrNull(SemanticsProperties.EditableText)} ${address.getOrNull(SemanticsProperties.Error)}",
+            address.getOrNull(SemanticsProperties.Error) != null,
+        )
+        compose.onNodeWithText(context.getString(R.string.camera_problem_main_url), useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
         assertTrue(CameraStore(context).isEmpty())
+        // Nothing was checked: the page stays.
+        assertTrue(compose.onAllNodesWithTag("camera_check").fetchSemanticsNodes().isEmpty())
     }
 
-    /** F3: the connection test names the tracks of the stream, or the reason why it failed. */
+    /**
+     * F3, issue #114: the check names the tracks of the stream, or the reason why it failed and what
+     * to do. f1: a refused password leads back to the sign-in, with the field in error.
+     */
     @Test
-    fun theConnectionTestShowsTracksOrTheReasonForAFailure() {
+    fun theCheckShowsTracksOrTheReasonForAFailure() {
         val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_main_url")
-        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(RtspUrl.redacted(cameraUrl))
-        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
-        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
-
-        // It tests what is typed, without a name and without saving.
-        compose.onNodeWithTag("camera_test").performScrollTo().performClick()
+        // It checks what is typed, and nothing is saved by it.
+        compose.enterCamera("Test camera", RtspUrl.redacted(cameraUrl), user, password)
+        compose.waitUntil(CHECK_WAIT_MS) { compose.hasCameraTag("camera_check_passed") }
         waitForText("H.264")
         waitForText("G.711 A-law")
-        waitForText(context.getString(R.string.camera_test_ok))
         assertTrue(CameraStore(context).isEmpty())
 
+        // Back to the sign-in, with everything kept.
+        compose.onNodeWithTag("camera_back").performClick()
+        waitForTag("camera_signin_next")
+        compose.waitUntil(10_000) { LivePreview.open.get() == 0 }
+        compose.onNodeWithTag("camera_main_url").assertTextContains(RtspUrl.redacted(cameraUrl))
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("wrong")
-        compose.onNodeWithTag("camera_test").performScrollTo().performClick()
-        waitForText(context.getString(R.string.camera_test_auth_failed))
+        compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_sign_in_refused") || compose.hasCameraTag("camera_check") }
+        // f1: back on the sign-in, the password in error, the hint about the account still there.
+        waitForTag("camera_sign_in_refused")
+        compose.onNodeWithTag("camera_account_hint").assertExists()
+        waitForText(context.getString(R.string.camera_sign_in_refused))
         // The technical line is folded away behind "Details", and it holds no credentials (F4).
         assertTrue(compose.onAllNodesWithTag("camera_test_technical").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("camera_test_details").performScrollTo().performClick()
@@ -225,14 +252,20 @@ class CameraSetupUiTest {
         // A path the camera does not know is named as such: the test camera answers it with 404.
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:8554/empty")
-        compose.onNodeWithTag("camera_test").performScrollTo().performClick()
-        waitForText(context.getString(R.string.camera_test_not_found))
+        compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
+        waitForText(context.getString(R.string.camera_check_not_found_by_hand))
+        // The camera says the path does not exist: saving it unchecked is not offered, it would not work.
+        assertTrue(compose.onAllNodesWithTag("camera_save_unchecked").fetchSemanticsNodes().isEmpty())
 
         // An address where nothing listens is "no answer", not an unreadable stream.
+        compose.onNodeWithTag("camera_back").performClick()
+        waitForTag("camera_signin_next")
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:1/cam")
-        assertTrue(compose.onAllNodesWithTag("camera_test_result").fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithTag("camera_test").performScrollTo().performClick()
-        waitForText(context.getString(R.string.camera_test_no_answer))
+        compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
+        waitForText(context.getString(R.string.camera_check_not_reached_text))
+        // Whoever cannot wait (the camera is off) saves without the check, as before #114.
+        compose.onNodeWithTag("camera_save_unchecked").performScrollTo().assertIsEnabled()
+        assertTrue(CameraStore(context).isEmpty())
     }
 
     /** F10b: the switch tests the camera, is stored with it, and the background then asks for sound alone. */
@@ -241,24 +274,26 @@ class CameraSetupUiTest {
         val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_name")
-        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(RtspUrl.redacted(cameraUrl))
-        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
+        compose.enterCamera("Test camera", RtspUrl.redacted(cameraUrl), user, password)
+        compose.saveCheckedCamera()
+        // Issue #114: the switch is on the page of the stored camera.
+        waitForTag("home_camera")
+        compose.onNodeWithTag("home_camera").performClick()
+        waitForTag("camera_audio_only")
 
         // With a wrong password the test fails, and the switch stays off.
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("wrong")
-        compose.onNodeWithTag("camera_audio_only").performScrollTo().performClick()
+        compose.tapAfterTyping("camera_audio_only", tryMs = AUDIO_ONLY_TRY_MS) { compose.hasCameraTag("camera_audio_only_note") }
         waitForText(context.getString(R.string.camera_test_auth_failed))
         compose.onNodeWithTag("camera_audio_only").assertIsOff()
 
         // The test camera sends sound alone: the switch goes on and says what the limit is.
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
-        compose.onNodeWithTag("camera_audio_only").performScrollTo().performClick()
+        compose.tapAfterTyping("camera_audio_only", tryMs = AUDIO_ONLY_TRY_MS) { compose.hasCameraTag("camera_audio_only_note") }
         waitForText(context.getString(R.string.camera_audio_only_passed))
         compose.onNodeWithTag("camera_audio_only").assertIsOn()
 
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
         waitForTag("home_start")
         assertTrue(checkNotNull(CameraStore(context).selected()).settings.audioOnlyInBackground)
 
@@ -317,12 +352,8 @@ class CameraSetupUiTest {
         val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_name")
-        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(RtspUrl.redacted(cameraUrl))
-        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
-        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.enterCamera("Test camera", RtspUrl.redacted(cameraUrl), user, password)
+        compose.saveCheckedCamera()
         waitForTag("home_start")
 
         // Without access to the local network there is no way to start.
@@ -355,68 +386,83 @@ class CameraSetupUiTest {
         compose.waitUntil(30_000) { MonitorMode.state == WatchdogState.CONNECTED }
     }
 
-    /** F35, F39: the search finds the test camera by its RTSP port and fills in its address. */
+    /**
+     * F35, F39, issue #114 a, b, d, e: the search of a new camera starts at once and finds the test
+     * camera by its RTSP port. Picked, it is signed in to and asked for its streams; the test camera
+     * names none (no ONVIF, no usual path), and the way by hand starts with its address and port.
+     */
     @Test
     fun theSearchFindsTheTestCamera() {
-        waitForTag("home_camera")
-        compose.onNodeWithTag("home_camera").performClick()
-        waitForTag("camera_search_start")
-        compose.onNodeWithTag("camera_search_start").performClick()
-        waitForTag("camera_search")
+        waitForTag("home_setup_camera")
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_find")
 
         // The emulator reaches the machine it runs on, and with it the test camera, at 10.0.2.2.
-        compose.waitUntil(15_000) {
-            compose.onAllNodesWithTag("camera_search_result_10.0.2.2").fetchSemanticsNodes().isNotEmpty()
-        }
+        compose.waitUntil(15_000) { compose.hasCameraTag("camera_search_result_10.0.2.2") }
+        // "Enter by hand" is offered during the search as well.
+        compose.onNodeWithTag("camera_by_hand").assertExists()
         // F39: it ends by itself.
-        compose.waitUntil(15_000) {
-            compose.onAllNodesWithTag("camera_search_again").fetchSemanticsNodes().isNotEmpty()
-        }
+        compose.waitUntil(15_000) { compose.hasCameraTag("camera_find_again") }
         compose.onNodeWithTag("camera_search_result_10.0.2.2").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
 
-        waitForTag("camera_search_picked")
-        compose.onNodeWithTag("camera_main_url").performScrollTo().assertTextContains("rtsp://10.0.2.2:8554/")
-        // Issue #93: the found camera can be asked for its streams at once, without typing a path.
-        compose.onNodeWithTag("camera_streams_start").performScrollTo().assertIsEnabled()
-        assertTrue(compose.onAllNodesWithTag("camera_streams_needs_address").fetchSemanticsNodes().isEmpty())
+        waitForTag("camera_signin_found")
+        compose.onNodeWithTag("camera_signin_found").assert(hasMergedText(context.getString(R.string.camera_found_here, "10.0.2.2")))
+        compose.onNodeWithTag("camera_account_hint").assertExists()
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
+        compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
 
-        // A typed path survives a second pick.
-        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.9:8554/cam")
-        compose.onNodeWithTag("camera_search_start").performScrollTo().performClick()
-        compose.waitUntil(15_000) {
-            compose.onAllNodesWithTag("camera_search_result_10.0.2.2").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithTag("camera_search_result_10.0.2.2").performScrollTo().performClick()
-        compose.onNodeWithTag("camera_main_url").performScrollTo().assertTextContains("rtsp://10.0.2.2:8554/cam")
+        compose.waitUntil(CHECK_WAIT_MS) { compose.hasCameraTag("camera_check_no_streams") }
+        compose.onNodeWithTag("camera_check_by_hand").inReach().performClick()
+        waitForTag("camera_host")
+        compose.onNodeWithTag("camera_host").assertTextContains("10.0.2.2")
+        compose.onNodeWithTag("camera_port").assertTextContains("8554")
+        compose.onNodeWithTag("camera_maker_Other").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_path").performScrollTo().performTextReplacement("/cam")
+        compose.tapAfterTyping("camera_signin_next") { compose.hasCameraTag("camera_check") }
+        compose.waitUntil(CHECK_WAIT_MS) { compose.hasCameraTag("camera_check_passed") }
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        waitForTag("home_start")
+        assertEquals("rtsp://10.0.2.2:8554/cam", checkNotNull(CameraStore(context).selected()).settings.mainUrl)
     }
 
-    /** F37: a camera without ONVIF, like the test camera, leaves the typed address as it is. */
+    /**
+     * F37: a camera without ONVIF, like the test camera, leaves the typed address as it is. On the
+     * page of a stored camera (issue #114, g), where the streams are asked for.
+     */
     @Test
     fun aCameraWithoutOnvifSaysSoAndKeepsTheAddress() {
+        val (user, password) = checkNotNull(RtspUrl.credentialsIn(cameraUrl)) { "the test camera has credentials" }
+        waitForTag("home_setup_camera")
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        compose.enterCamera("Test camera", RtspUrl.redacted(cameraUrl), user, password)
+        compose.saveCheckedCamera()
         waitForTag("home_camera")
         compose.onNodeWithTag("home_camera").performClick()
         waitForTag("camera_main_url")
-        // Without an address there is nobody to ask, and the screen says where the address comes from.
+        // Without an address there is nobody to ask.
+        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("")
         compose.onNodeWithTag("camera_streams_start").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithTag("camera_streams_needs_address").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:8554/cam")
         compose.onNodeWithTag("camera_streams_start").performScrollTo().assertIsEnabled()
 
         // Without a user name nothing is asked.
-        compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("")
+        compose.tapAfterTyping("camera_streams_start") { compose.hasCameraTag("camera_streams") }
         waitForTag("camera_streams_sign_in_missing")
         compose.onNodeWithTag("camera_streams_close").performClick()
 
         // The sign-in does not leave the home network.
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/cam")
-        compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
+        compose.tapAfterTyping("camera_streams_start") { compose.hasCameraTag("camera_streams") }
         waitForTag("camera_streams_outside")
         compose.onNodeWithTag("camera_streams_close").performClick()
 
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://10.0.2.2:8554/cam")
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
-        compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
+        compose.tapAfterTyping("camera_streams_start") { compose.hasCameraTag("camera_streams") }
         waitForTag("camera_streams")
         // The test camera has no ONVIF, and it wants the password itself: it is not asked further.
         compose.waitUntil(30_000) {
@@ -434,26 +480,32 @@ class CameraSetupUiTest {
     fun leavingWithUnsavedChangesAsksFirst() {
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_name")
+        waitForTag("camera_find")
 
         // Nothing changed: Android's back leaves without a question.
         systemBack()
         waitForTag("home_setup_camera")
         assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
 
-        // Something typed: Android's back asks, and "keep editing" keeps it.
+        // Something typed: Android's back goes one page back, then asks, and "keep editing" keeps it.
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_name")
+        compose.enterCameraByHand()
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
+        systemBack()
+        waitForTag("camera_find")
+        assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
         systemBack()
         waitForTag("camera_discard")
         compose.onNodeWithText(context.getString(R.string.camera_discard_title)).assertIsDisplayed()
         compose.onNodeWithTag("camera_discard_keep").assertTextContains(context.getString(R.string.action_keep_editing))
         compose.onNodeWithTag("camera_discard_keep").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty() }
+        compose.enterCameraByHand()
         compose.onNodeWithTag("camera_name").performScrollTo().assertTextContains("Test camera")
 
         // The arrow at the top asks the same, and "discard" leaves without saving.
+        compose.onNodeWithTag("camera_back").performClick()
+        waitForTag("camera_find")
         compose.onNodeWithTag("camera_back").performClick()
         waitForTag("camera_discard")
         compose.onNodeWithTag("camera_discard_confirm").assertTextContains(context.getString(R.string.action_discard))
@@ -463,12 +515,17 @@ class CameraSetupUiTest {
 
         // Typed and taken back again is no change.
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_name")
-        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("")
-        compose.onNodeWithTag("camera_back").performClick()
+        compose.enterCameraByHand()
+        // The search may have found the test camera by now, and its address stands in the field.
+        typeSettled("camera_main_url", "")
+        typeSettled("camera_name", "Test camera")
+        typeSettled("camera_name", "")
+        compose.tapAfterTyping("camera_back") { compose.hasCameraTag("camera_find") }
+        compose.tapAfterTyping("camera_back") {
+            compose.hasCameraTag("home_setup_camera") || compose.hasCameraTag("camera_discard")
+        }
+        assertTrue("no question without a change", compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
         waitForTag("home_setup_camera")
-        assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
     }
 
     /** The code that really reads the phone runs without failing and answers with sensible values. */
@@ -484,6 +541,10 @@ class CameraSetupUiTest {
         checks.raiseMediaVolumeTo(30)
         checks.raiseAlarmVolume()
         assertTrue(checks.state().alarmVolumePercent > 0)
+    }
+
+    private fun hasMergedText(text: String) = SemanticsMatcher("has the text \"$text\"") { node ->
+        node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.any { it.text == text }
     }
 
     private fun systemBack() {
@@ -503,6 +564,24 @@ class CameraSetupUiTest {
             runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
         }
     }
+
+    /**
+     * Types [text] into the field [tag] once its keyboard is there. Text put in while the keyboard
+     * is still connecting can be overwritten by what the keyboard last knew of the field: a field
+     * the app had filled (the address of a camera the search found) then got its old text back.
+     * A person types through the keyboard and never meets this.
+     */
+    private fun typeSettled(tag: String, text: String) {
+        compose.onNodeWithTag(tag).performScrollTo().performClick()
+        waitForKeyboard()
+        compose.onNodeWithTag(tag).performTextReplacement(text)
+        compose.waitUntil(UI_WAIT_MS) { fieldText(tag) == text }
+        compose.waitForIdle()
+        assertEquals("the field $tag keeps what was typed", text, fieldText(tag))
+    }
+
+    private fun fieldText(tag: String): String? =
+        compose.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
 
     /**
      * Waits until the keyboard is shown and has slid in; true if it is. An emulator without a
@@ -556,6 +635,9 @@ class CameraSetupUiTest {
         const val KEYBOARD_SETTLE_MS = 1_000L
         const val POLL_MS = 50L
         const val UI_WAIT_MS = 5_000L
+
+        /** A test of "audio only" takes up to the time of a connection test. */
+        const val AUDIO_ONLY_TRY_MS = 20_000L
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,

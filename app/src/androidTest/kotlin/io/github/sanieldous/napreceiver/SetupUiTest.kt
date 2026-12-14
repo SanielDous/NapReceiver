@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -142,7 +143,10 @@ class SetupUiTest {
         assertTrue(compose.onAllNodesWithTag("setup").fetchSemanticsNodes().isEmpty())
     }
 
-    /** The step the user is on survives the activity being built anew. */
+    /**
+     * The step the user is on survives the activity being built anew, and so does "What happens
+     * without it?" unfolded on it (issue #114).
+     */
     @Test
     fun thePositionSurvivesARecreate() {
         open()
@@ -151,9 +155,15 @@ class SetupUiTest {
         waitForText(context.getString(R.string.setup_step_count, 2, stepCount()))
         goOn()
         waitForText(context.getString(R.string.setup_step_count, 3, stepCount()))
+        assertTrue("folded at first", compose.onAllNodesWithTag("setup_without_text").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("setup_without").performScrollTo().performClick()
+        waitForTag("setup_without_text")
 
         checkNotNull(scenario).recreate()
         waitForText(context.getString(R.string.setup_step_count, 3, stepCount()))
+        waitForTag("setup_without_text")
+        compose.onNodeWithTag("setup_without")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.settings_expanded)))
     }
 
     /** O8 with the real camera screen: a camera is set up, and the next step tests it. */
@@ -173,12 +183,10 @@ class SetupUiTest {
         assertSkipOnly()
         compose.onNodeWithTag("setup_open_camera").performClick()
 
-        waitForTag("camera_name")
-        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(RtspUrl.redacted(cameraUrl))
-        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(user)
-        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(password)
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        // Issue #114: the assistant of the camera screen, by hand, and its check before saving.
+        waitForTag("camera_sections")
+        compose.enterCamera("Test camera", RtspUrl.redacted(cameraUrl), user, password)
+        compose.saveCheckedCamera()
 
         // Back in the setup, one step further.
         waitForTag("setup_test")
@@ -191,7 +199,7 @@ class SetupUiTest {
 
         // Back goes to the camera step, which now names the camera.
         compose.onNodeWithTag("setup_back").performClick()
-        waitForText(context.getString(R.string.setup_camera_stored, "Test camera"))
+        waitForTagText("setup_camera_state", context.getString(R.string.setup_camera_stored, "Test camera"))
     }
 
     /**
@@ -251,7 +259,7 @@ class SetupUiTest {
         assertTrue(SetupMarker(context).finished)
         assertTrue("no camera, no start", compose.onAllNodesWithTag("home_start").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_name")
+        waitForTag("camera_find")
         assertEquals(WatchdogState.OFF, MonitorMode.state)
     }
 
@@ -334,7 +342,7 @@ class SetupUiTest {
         SetupMarker(context).finished = true
         open()
         toTestAlarmFromTheSettings()
-        compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
+        compose.onNodeWithTag("setup_alarm_start").performClick()
         waitForTag("setup_alarm_sounding")
         assertTrue(MonitorMode.testAlarmSounding)
         assertFalse("nothing may take it for an alarm of monitoring", MonitorMode.alarmSounding)
@@ -349,7 +357,7 @@ class SetupUiTest {
         compose.onNodeWithTag("setup_alarm_acknowledge").assert(filled)
         compose.onNodeWithTag("setup_next").assert(SemanticsMatcher.expectValue(FilledButton, false))
         assertEquals(1, compose.onAllNodes(filled).fetchSemanticsNodes().size)
-        compose.onNodeWithTag("setup_alarm_acknowledge").performScrollTo().performClick()
+        compose.onNodeWithTag("setup_alarm_acknowledge").performClick()
         waitForText(context.getString(R.string.setup_alarm_acknowledged))
         assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
         compose.waitUntil(10_000) { testAlarmNotification() == null }
@@ -369,7 +377,7 @@ class SetupUiTest {
         open()
         toTestAlarmFromTheSettings()
         DiagnosticLog.clear()
-        compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
+        compose.onNodeWithTag("setup_alarm_start").performClick()
         waitForTag("setup_alarm_sounding")
         compose.onNodeWithTag("setup_back").performClick()
         compose.waitForIdle()
@@ -387,7 +395,7 @@ class SetupUiTest {
         open()
         toTestAlarmFromTheSettings()
         DiagnosticLog.clear()
-        compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
+        compose.onNodeWithTag("setup_alarm_start").performClick()
         waitForTag("setup_alarm_sounding")
 
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
@@ -397,7 +405,7 @@ class SetupUiTest {
         assertFalse(MonitorMode.testAlarmSounding)
         assertTrue(DiagnosticLog.text(), "test alarm ended: MONITORING_STARTED" in DiagnosticLog.text())
         compose.waitUntil(10_000) { testAlarmNotification() == null }
-        compose.onNodeWithTag("setup_alarm_start").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("setup_alarm_start").assertIsNotEnabled()
 
         // Asked for all the same, the service refuses it.
         context.startService(MonitorService.testAlarmIntent(context))
@@ -411,17 +419,66 @@ class SetupUiTest {
     fun theTestAlarmOfTheSettingsKeepsTheSettingsOpen() {
         SetupMarker(context).finished = true
         open()
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_test_alarm_start")
-        compose.onNodeWithTag("settings_test_alarm_start").performScrollTo().performClick()
+        // Issue #114: on the page "Alarm" of the settings.
+        compose.openSetting("settings_test_alarm_start").performClick()
         waitForTag("settings_test_alarm_sounding")
         assertTrue(MonitorMode.testAlarmSounding)
         compose.waitUntil(10_000) { testAlarmNotification() != null }
         compose.onNodeWithTag("settings_test_alarm_acknowledge").performScrollTo().performClick()
         waitForTag("settings_test_alarm_note")
         assertFalse(MonitorMode.testAlarmSounding)
-        assertTrue(compose.onAllNodesWithTag("settings_show_setup").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodesWithTag("settings_page_back").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    /**
+     * Issue #114: wherever the user goes in the settings, the test alarm keeps a way to stop it in
+     * view: a bar at the top of the list, the search and every page, "Alarm" scrolled down to
+     * "Advanced" included, also when the settings are opened anew from home.
+     */
+    @Test
+    fun theTestAlarmCanBeAcknowledgedFromEveryPageOfTheSettings() {
+        SetupMarker(context).finished = true
+        open()
+        compose.openSetting("settings_test_alarm_start").performClick()
+        waitForTag("settings_test_alarm_sounding")
+        barShown()
+
+        // Down on "Alarm", under "Advanced", where the row of the test alarm is scrolled away.
+        compose.openSetting("settings_reconnect_delay")
+        barShown()
+        compose.onNodeWithTag("settings_page_back").performClick()
+        barShown()
+        compose.onNodeWithTag("settings_search").performClick()
+        waitForTag("settings_search_field")
+        barShown()
+        compose.onNodeWithTag("settings_search_back").performClick()
+        compose.openSetting("settings_theme_system")
+        barShown()
+
+        // Home, and the settings opened again while it sounds.
+        compose.onNodeWithTag("settings_page_back").performClick()
+        waitForTag("settings_back")
+        compose.onNodeWithTag("settings_back").performClick()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_back")
+        barShown()
+        compose.onNodeWithTag("settings_test_alarm_bar_acknowledge").performClick()
+        compose.waitUntil(10_000) { !MonitorMode.testAlarmSounding }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("settings_test_alarm_bar").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /**
+     * The bar of the test alarm is in view. A slow emulator may outlast the minute of a test alarm
+     * (O12) over all the steps: then a new one is started, so that each step sees a sounding one.
+     */
+    private fun barShown() {
+        if (!MonitorMode.testAlarmSounding) {
+            context.startService(MonitorService.testAlarmIntent(context))
+            compose.waitUntil(10_000) { MonitorMode.testAlarmSounding }
+        }
+        waitForTag("settings_test_alarm_bar_acknowledge")
+        compose.onNodeWithTag("settings_test_alarm_bar_acknowledge").assertIsDisplayed()
     }
 
     /** With "always at full volume" the test raises the alarm volume and puts it back afterwards. */
@@ -438,10 +495,10 @@ class SetupUiTest {
             SetupMarker(context).finished = true
             open()
             toTestAlarmFromTheSettings()
-            compose.onNodeWithTag("setup_alarm_start").performScrollTo().performClick()
+            compose.onNodeWithTag("setup_alarm_start").performClick()
             waitForTag("setup_alarm_sounding")
             compose.waitUntil(10_000) { audio.getStreamVolume(AudioManager.STREAM_ALARM) == maximum }
-            compose.onNodeWithTag("setup_alarm_acknowledge").performScrollTo().performClick()
+            compose.onNodeWithTag("setup_alarm_acknowledge").performClick()
             compose.waitUntil(10_000) { audio.getStreamVolume(AudioManager.STREAM_ALARM) == low }
         } finally {
             audio.setStreamVolume(AudioManager.STREAM_ALARM, before, 0)

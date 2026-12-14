@@ -8,9 +8,11 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -34,8 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -72,6 +74,8 @@ fun PrototypeScreen(
     onVideoWanted: (Boolean) -> Unit,
     detailedLog: Boolean,
     onDetailedLog: (Boolean) -> Unit,
+    // Issue #114: it opens from the settings, under "Diagnostics", and leads back there.
+    onBack: () -> Unit = {},
 ) {
     var url by rememberSaveable { mutableStateOf(initialUrl) }
     var backgroundUrl by rememberSaveable { mutableStateOf(initialBackgroundUrl) }
@@ -83,7 +87,12 @@ fun PrototypeScreen(
     val receiveRate = rememberReceiveRateKbit()
 
     NapTheme {
-        Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = { ScreenTopBar(title = stringResource(R.string.action_debug), onBack = onBack, backTag = "debug_back") },
+            // Edge to edge: clear of the system bars, a cutout and the keyboard.
+            contentWindowInsets = WindowInsets.safeDrawing,
+        ) { padding ->
             Column(
                 modifier = Modifier
                     .padding(padding)
@@ -99,7 +108,7 @@ fun PrototypeScreen(
                 Text(stringResource(R.string.audio_level, rememberAudioLevelDbfs()))
                 WatchdogStatus()
                 status.tracks.forEach { Text(it) }
-                status.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                status.error?.let { Text(it, color = NapTheme.extended.warning) }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(
@@ -268,7 +277,7 @@ private fun WatchdogStatus() {
         }
     }
     if (notice.isNotEmpty()) {
-        Text(text = notice, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleMedium)
+        Text(text = notice, color = NapTheme.extended.warning, style = MaterialTheme.typography.titleMedium)
         OutlinedButton(
             onClick = {
                 MonitorMode.notice = ""

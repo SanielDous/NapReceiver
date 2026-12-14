@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.discovery
 
+import io.github.sanieldous.napreceiver.core.camera.StreamOffer
 import io.github.sanieldous.napreceiver.core.discovery.HttpAnswer
 import io.github.sanieldous.napreceiver.core.discovery.OnvifHttp
 import io.github.sanieldous.napreceiver.core.discovery.OnvifMedia
@@ -25,7 +26,22 @@ data class FoundStream(
     val url: String,
     /** For a stream that does not tell its size: which of the two streams of a camera it is. */
     val kind: StreamKind? = null,
-)
+    /** Issue #132: the video encoding the camera announces for it, empty if unknown. */
+    val videoEncoding: String = "",
+    /** Issue #132: whether the camera announces sound for it; null if it was not asked. */
+    val announcesAudio: Boolean? = null,
+) {
+    /** What the check orders and chooses by (issue #132): an announcement, not a proof. */
+    fun offer(): StreamOffer = StreamOffer(
+        url = url,
+        name = name,
+        width = width,
+        height = height,
+        large = kind?.let { it == StreamKind.LARGE },
+        videoEncoding = videoEncoding,
+        announcesAudio = announcesAudio,
+    )
+}
 
 enum class StreamKind { LARGE, SMALL }
 
@@ -108,7 +124,14 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
                 val uri = answer?.body?.let(OnvifMedia::streamUriOf) ?: return@mapNotNull null
                 // The camera says port and path; where it is, the user has said.
                 val url = PickedAddress.streamAt(uri, host) ?: return@mapNotNull null
-                FoundStream(profile.name, profile.width, profile.height, url)
+                FoundStream(
+                    profile.name,
+                    profile.width,
+                    profile.height,
+                    url,
+                    videoEncoding = profile.videoEncoding,
+                    announcesAudio = profile.announcesAudio,
+                )
             }.distinctBy { it.url }
             if (streams.isEmpty()) StreamsResult.NoAnswer else StreamsResult.Found(streams)
         }

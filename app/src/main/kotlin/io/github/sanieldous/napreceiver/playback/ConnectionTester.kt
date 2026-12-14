@@ -13,7 +13,11 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
@@ -96,34 +100,13 @@ class ConnectionTester @VisibleForTesting constructor(
         // F4 before anything is logged; then the player logs like the one of monitoring, the RTSP
         // exchange only into the detailed log (section 14.3).
         DiagnosticLog.protectCredentialsIn(url)
-        // N4a: the test goes the way monitoring goes. Without one the camera is not asked at all:
-        // the request carries its credentials.
         val kind = if (audioOnly) "audio only test" else "connection test"
+        // N4a: read once per test; with the setting the texts name a VPN app as a way as well.
         val allowed = vpnAllowed()
-        val blocked = try {
-            val way = withContext(Dispatchers.IO) { wayTo(Uri.parse(url).host) }
-            if (way == null) ConnectionFailure.NO_WIFI else null
-        } catch (_: VpnBlocksHomeNetworkException) {
-            ConnectionFailure.VPN_BLOCKS_HOME_NETWORK
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Android failed to tell about its networks: no way known, so the camera is not asked.
-            DiagnosticLog.add(LOG_TAG, "$kind: the networks could not be read", e)
-            ConnectionFailure.NO_WIFI
-        }
-        if (blocked != null) {
-            // With the setting the text names the VPN app as a way as well.
-            val told = VpnHint.failure(blocked, WayKind.NONE, allowed)
-            DiagnosticLog.add(LOG_TAG, "$kind: $told, the camera was not asked")
-            return ConnectionTestResult.Failed(told)
-        }
+        blockedWay(url, kind, allowed)?.let { return ConnectionTestResult.Failed(it) }
         DiagnosticLog.captureMedia3()
-        val sockets = TimedSocketFactory(network = ::wayTo)
         val player = ExoPlayer.Builder(context.applicationContext)
-            .setMediaSourceFactory(
-                RtspMediaSource.Factory().setForceUseRtpTcp(true).setSocketFactory(sockets).setDebugLoggingEnabled(true),
-            )
+            .setMediaSourceFactory(cameraSource())
             .build()
         return try {
             player.volume = 0f
@@ -176,15 +159,131 @@ class ConnectionTester @VisibleForTesting constructor(
                 // The camera described its stream but then sent nothing in time.
                 ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
             }
-            // N4a: a camera that did not answer through a VPN app, or a connection through it that
-            // went elsewhere and was closed: the text says so.
-            val told = if (result is ConnectionTestResult.Failed) result.copy(reason = VpnHint.failure(result.reason, wayOfTest, allowed)) else result
+            val told = told(result, allowed)
             DiagnosticLog.add(LOG_TAG, "$kind: ${describe(told)}")
             told
         } finally {
             player.release()
         }
     }
+
+    /**
+     * Issue #114, the check of the camera screen: tests [url] like [test] and, if the stream plays,
+     * waits a few seconds for decoded sound and keeps playing it muted, for the live picture and the
+     * level of the page. The caller releases the [LiveCheck.preview] on every way out; a check that
+     * is cancelled before it returns releases its player itself. F15: refused beside monitoring.
+     */
+    suspend fun checkLive(url: String): LiveCheck {
+        check(Looper.myLooper() == Looper.getMainLooper()) { "the check runs on the main thread" }
+        if (MonitorMode.state != WatchdogState.OFF) {
+            return LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.MONITORING_RUNNING), soundArrived = false, preview = null)
+        }
+        if (localNetworkPermissionMissing()) {
+            return LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.PERMISSION_MISSING), soundArrived = false, preview = null)
+        }
+        DiagnosticLog.protectCredentialsIn(url)
+        val allowed = vpnAllowed()
+        blockedWay(url, "live check", allowed)?.let {
+            return LiveCheck(ConnectionTestResult.Failed(it), soundArrived = false, preview = null)
+        }
+        DiagnosticLog.captureMedia3()
+        val level = LevelMeter()
+        // The level meter taps the decoded sound, as in monitoring (F30); sound that passes the
+        // decoder by is refused, so that what the page shows is what the watchdog will count.
+        val renderers = object : DefaultRenderersFactory(context.applicationContext) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                DecodedOnlyAudioSink(DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(TeeAudioProcessor(level))).build())
+        }
+        val player = ExoPlayer.Builder(context.applicationContext, renderers)
+            .setMediaSourceFactory(cameraSource())
+            .build()
+        val preview = LivePreview(player, level)
+        var kept = false
+        try {
+            player.volume = 0f
+            level.beginSession(1)
+            val ready = told(awaitReady(player, url), allowed)
+            var sound = false
+            if (ready is ConnectionTestResult.Reachable && ready.hasAudio) {
+                sound = withTimeoutOrNull(SOUND_WAIT_MS) {
+                    while (level.sessionBuffers == 0 && player.playerError == null) delay(POLL_MS)
+                    level.sessionBuffers > 0
+                } ?: false
+            }
+            // An error of the player while it waited for the sound is the failure it stands for,
+            // not "the sound track sends nothing".
+            val error = player.playerError.takeIf { !sound && ready is ConnectionTestResult.Reachable }
+            val result = error?.let { told(failure(it), allowed) } ?: ready
+            DiagnosticLog.add(LOG_TAG, "live check: ${describe(result)}, decoded sound ${if (sound) "arrived" else "missing"}")
+            kept = result is ConnectionTestResult.Reachable
+            return LiveCheck(result, sound, preview.takeIf { kept })
+        } finally {
+            if (!kept) preview.release()
+        }
+    }
+
+    /**
+     * N4a: the tests and the check go the way monitoring goes. Without one the camera is not asked
+     * at all, because the request carries its credentials: the reason, or null if there is a way.
+     */
+    private suspend fun blockedWay(url: String, kind: String, allowed: Boolean): ConnectionFailure? {
+        val blocked = try {
+            val way = withContext(Dispatchers.IO) { wayTo(Uri.parse(url).host) }
+            if (way == null) ConnectionFailure.NO_WIFI else null
+        } catch (_: VpnBlocksHomeNetworkException) {
+            ConnectionFailure.VPN_BLOCKS_HOME_NETWORK
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Android failed to tell about its networks: no way known, so the camera is not asked.
+            DiagnosticLog.add(LOG_TAG, "$kind: the networks could not be read", e)
+            ConnectionFailure.NO_WIFI
+        }
+        // With the setting the text names the VPN app as a way as well.
+        val told = blocked?.let { VpnHint.failure(it, WayKind.NONE, allowed) }
+        if (told != null) DiagnosticLog.add(LOG_TAG, "$kind: $told, the camera was not asked")
+        return told
+    }
+
+    /**
+     * N4a: every socket of the player goes the way [CameraRoutes] chooses, checked again per socket;
+     * the kind of the way is kept for the text of a failure ([told]).
+     */
+    private fun cameraSource(): RtspMediaSource.Factory =
+        RtspMediaSource.Factory()
+            .setForceUseRtpTcp(true)
+            .setSocketFactory(TimedSocketFactory(network = ::wayTo))
+            .setDebugLoggingEnabled(true)
+
+    /**
+     * Waits until [player] plays [url] or fails, at most [TIMEOUT_MS]. The tracks are known after the
+     * first answer of the camera; the test only passes once the stream is ready to play.
+     */
+    private suspend fun awaitReady(player: ExoPlayer, url: String): ConnectionTestResult =
+        withTimeoutOrNull(TIMEOUT_MS) {
+            suspendCancellableCoroutine { continuation ->
+                player.addListener(
+                    object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_READY && continuation.isActive) {
+                                continuation.resume(ConnectionTestResult.Reachable(read(player.currentTracks)))
+                            }
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            if (continuation.isActive) continuation.resume(failure(error))
+                        }
+                    },
+                )
+                player.setMediaItem(MediaItem.fromUri(url))
+                player.playWhenReady = true
+                player.prepare()
+            }
+        } ?: if (player.currentTracks.groups.isEmpty()) {
+            ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER)
+        } else {
+            ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
+        }
 
     private fun read(tracks: Tracks): List<StreamTrack> = tracks.groups.map { group ->
         val format = group.getTrackFormat(0)
@@ -242,6 +341,13 @@ class ConnectionTester @VisibleForTesting constructor(
         return ConnectionTestResult.Failed(reason, "${error.errorCodeName}: $detail")
     }
 
+    /**
+     * N4a: a camera that did not answer through a VPN app, or a connection through it that went
+     * elsewhere and was closed: the text says so.
+     */
+    private fun told(result: ConnectionTestResult, allowed: Boolean): ConnectionTestResult =
+        if (result is ConnectionTestResult.Failed) result.copy(reason = VpnHint.failure(result.reason, wayOfTest, allowed)) else result
+
     private fun describe(result: ConnectionTestResult): String = when (result) {
         is ConnectionTestResult.Reachable ->
             result.tracks.joinToString { "${it.mimeType} ${it.detail}".trim() }.ifEmpty { "no tracks" }
@@ -258,6 +364,9 @@ class ConnectionTester @VisibleForTesting constructor(
         const val TIMEOUT_MS = 15_000L
         const val MIN_PLAYED_MS = 3_000L
         const val POLL_MS = 100L
+
+        /** How long a stream with a sound track may take to give the first decoded sound. */
+        const val SOUND_WAIT_MS = 5_000L
         const val MAX_DETAIL = 200
         const val SDK_LOCAL_NETWORK = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"

@@ -299,7 +299,7 @@ class RestartNoticeTest {
         assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
         assertEquals(EDITED_NAME, fieldText("camera_name"))
 
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
         waitForTag("start_check")
         compose.onNodeWithTag("home_title").assertExists()
         assertEquals(EDITED_NAME, CameraStore(context).selected()?.settings?.name)
@@ -331,7 +331,7 @@ class RestartNoticeTest {
         open()
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_name")
+        compose.enterCameraByHand()
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement(EDITED_NAME)
 
         tap()
@@ -395,7 +395,7 @@ class RestartNoticeTest {
 
         // And the camera screen opens as usual afterwards.
         compose.onNodeWithTag("home_camera").performClick()
-        waitForTag("camera_name")
+        waitForTag("camera_screen")
         settle(1_500)
         assertTrue("still on the camera screen", compose.onAllNodesWithTag("home_title").fetchSemanticsNodes().isEmpty())
     }
@@ -426,7 +426,7 @@ class RestartNoticeTest {
         waitForTag("home_title")
 
         compose.onNodeWithTag("home_camera").performClick()
-        waitForTag("camera_name")
+        waitForTag("camera_screen")
         settle(2_000)
         assertTrue("still on the camera screen", compose.onAllNodesWithTag("home_title").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
@@ -512,15 +512,11 @@ class RestartNoticeTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
     }
 
-    /** S4: the switch is in the advanced settings and is stored. */
+    /** S4: the switch is on the page "Display" of the settings and is stored. */
     @Test
-    fun theSwitchIsInTheAdvancedSettings() {
+    fun theSwitchIsInTheDisplaySettings() {
         open()
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_advanced")
-        compose.onNodeWithTag("settings_advanced").performScrollTo().performClick()
-        waitForTag("settings_start_after_restart")
+        compose.openSetting("settings_start_after_restart")
         assertFalse(SettingsStore(context).load().startAfterBoot)
 
         compose.onNodeWithTag("settings_start_after_restart").performScrollTo().performClick()

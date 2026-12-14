@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.camera.StreamOffer
 import io.github.sanieldous.napreceiver.discovery.FoundStream
 import io.github.sanieldous.napreceiver.discovery.StreamKind
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
@@ -43,6 +44,8 @@ fun StreamPickDialog(
     onApply: (main: String, background: String) -> Unit,
     onAllowLocalNetwork: () -> Unit,
     onClose: () -> Unit,
+    // Issue #132: what the last check proved of these streams, by address. The choice stays free.
+    marks: Map<String, StreamMark> = emptyMap(),
 ) {
     var result by remember { mutableStateOf<StreamsResult?>(null) }
     var main by remember { mutableStateOf("") }
@@ -84,7 +87,7 @@ fun StreamPickDialog(
                     is StreamsResult.Found -> {
                         Text(stringResource(R.string.camera_streams_main), style = MaterialTheme.typography.titleSmall)
                         current.streams.forEach { stream ->
-                            StreamRow(stream.label(), stream.url, selected = main == stream.url, tag = "camera_streams_main_${stream.url}") {
+                            StreamRow(stream.label(), stream.url, marks[stream.url], selected = main == stream.url, tag = "camera_streams_main_${stream.url}") {
                                 main = stream.url
                             }
                         }
@@ -92,6 +95,7 @@ fun StreamPickDialog(
                         StreamRow(
                             stringResource(R.string.camera_streams_no_background),
                             "",
+                            null,
                             selected = background.isEmpty(),
                             tag = "camera_streams_background_none",
                         ) { background = "" }
@@ -99,6 +103,7 @@ fun StreamPickDialog(
                             StreamRow(
                                 stream.label(),
                                 stream.url,
+                                marks[stream.url],
                                 selected = background == stream.url,
                                 tag = "camera_streams_background_${stream.url}",
                             ) { background = stream.url }
@@ -112,7 +117,7 @@ fun StreamPickDialog(
                     StreamsResult.NoWifi -> Problem(R.string.camera_search_no_wifi, "camera_streams_no_wifi")
                     StreamsResult.ThroughVpn -> Problem(R.string.camera_search_through_vpn, "camera_streams_through_vpn")
                     StreamsResult.PermissionMissing -> {
-                        Problem(R.string.cause_local_network_permission, "camera_streams_permission")
+                        Problem(R.string.camera_local_network_permission, "camera_streams_permission")
                         OutlinedButton(onClick = onAllowLocalNetwork) { Text(stringResource(R.string.action_allow)) }
                     }
                 }
@@ -149,7 +154,7 @@ private fun FoundStream.label(): String {
 }
 
 @Composable
-private fun StreamRow(label: String, url: String, selected: Boolean, tag: String, onSelect: () -> Unit) {
+private fun StreamRow(label: String, url: String, mark: StreamMark?, selected: Boolean, tag: String, onSelect: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -161,11 +166,42 @@ private fun StreamRow(label: String, url: String, selected: Boolean, tag: String
         Column {
             Text(label)
             if (url.isNotEmpty()) Text(url, style = MaterialTheme.typography.bodySmall)
+            // Information, not a warning: the user may still choose it.
+            if (mark != null) {
+                Text(
+                    if (mark.passed) {
+                        stringResource(R.string.camera_streams_proven)
+                    } else {
+                        stringResource(R.string.camera_streams_skipped, stringResource(mark.skipReason ?: R.string.camera_check_skip_unreadable))
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("camera_streams_mark"),
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun Problem(text: Int, tag: String) {
-    Text(stringResource(text), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag(tag))
+    Text(stringResource(text), color = NapTheme.extended.warning, modifier = Modifier.testTag(tag))
+}
+
+/**
+ * Issue #132: a stream as the check names it: its name and picture size, else the path of its
+ * address (never the sign-in, which is not part of the path).
+ */
+@Composable
+internal fun offerLabel(offer: StreamOffer): String {
+    val size = if (offer.width > 0 && offer.height > 0) stringResource(R.string.camera_streams_size, offer.width, offer.height) else ""
+    val unnamed = stringResource(R.string.camera_streams_unnamed)
+    val named = listOf(offer.name, size).filter { it.isNotEmpty() }.joinToString(" ")
+    return named.ifEmpty { pathOf(offer.url).ifEmpty { unnamed } }
+}
+
+/** The path of an RTSP address, without host, sign-in or query. */
+internal fun pathOf(url: String): String {
+    val rest = url.substringAfter("://", "").substringAfter('/', "")
+    return rest.substringBefore('?').substringBefore('#').takeIf { it.isNotEmpty() }?.let { "/$it" }.orEmpty()
 }

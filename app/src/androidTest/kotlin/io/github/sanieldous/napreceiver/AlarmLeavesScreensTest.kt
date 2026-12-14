@@ -93,33 +93,32 @@ class AlarmLeavesScreensTest {
     fun anAlarmLeavesTheSettingsWithAQuestionOpen() {
         SettingsStore(context).save(AppSettings(startAfterBoot = true))
         open()
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_reset_all")
-        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        compose.openSetting("settings_reset_all").performClick()
         waitForTag("settings_reset_confirm")
 
         alarm(true)
         waitForTag("home_acknowledge")
         compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
         assertGone("settings_reset_confirm")
-        assertGone("settings_advanced")
+        assertGone("settings_page_back")
 
         // Acknowledged: the home screen stays, and the question did not reset anything.
         alarm(false)
         settle(1_500)
         compose.onNodeWithTag("home_state").assertIsDisplayed()
-        assertGone("settings_advanced")
+        assertGone("settings_page_back")
         assertGone("settings_reset_confirm")
         assertTrue(SettingsStore(context).load().startAfterBoot)
     }
 
-    /** The debug screen gives way to the alarm like the settings do. */
+    /**
+     * The debug screen gives way to the alarm like the settings do. Issue #114: it opens from the
+     * settings, under "Diagnostics".
+     */
     @Test
     fun anAlarmLeavesTheDebugScreen() {
         open()
-        waitForTag("home_debug")
-        compose.onNodeWithTag("home_debug").performClick()
+        compose.openSetting("settings_debug").performClick()
         waitForTag("debug_screen")
 
         alarm(true)
@@ -128,38 +127,71 @@ class AlarmLeavesScreensTest {
     }
 
     /**
-     * The camera screen stays, with its own button and what was typed. An open question about
-     * leaving does not stand in front of the alarm, and asks again on the next way out.
+     * The camera screen stays, with its own button and what was typed, the password as well. An
+     * open question about leaving does not stand in front of the alarm, and asks again on the next
+     * way out. Issue #114: back goes one page of the assistant back first, with everything kept.
      */
     @Test
     fun anAlarmKeepsTheCameraScreenAndClosesItsQuestion() {
         open()
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
-        waitForTag("camera_name")
+        compose.enterCameraByHand()
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Edited camera")
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
 
         alarm(true)
         waitForTag("camera_acknowledge")
         settle(1_000)
         assertGone("home_acknowledge")
         assertEquals("Edited camera", fieldText("camera_name"))
+        // F4: drawn as dots, and still all six characters of it.
+        assertEquals(6, fieldText("camera_password").length)
+        assertTrue("secret" !in fieldText("camera_password"))
         alarm(false)
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("camera_acknowledge").fetchSemanticsNodes().isEmpty() }
 
+        // One page back first, to the search; from there the screen asks.
+        compose.onNodeWithTag("camera_back").performClick()
+        waitForTag("camera_find")
+        assertGone("camera_discard")
         compose.onNodeWithTag("camera_back").performClick()
         waitForTag("camera_discard")
         alarm(true)
         waitForTag("camera_acknowledge")
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("camera_acknowledge").assertIsDisplayed()
-        assertEquals("Edited camera", fieldText("camera_name"))
         alarm(false)
         // While the alarm sounds no question opens; once the screen knows it is over, it asks again.
         waitUntilGone("camera_acknowledge")
+        compose.onNodeWithTag("camera_by_hand").inReach().performClick()
+        waitForTag("camera_name")
+        assertEquals("Edited camera", fieldText("camera_name"))
+        assertEquals(6, fieldText("camera_password").length)
 
         compose.onNodeWithTag("camera_back").performClick()
+        waitForTag("camera_find")
+        compose.onNodeWithTag("camera_back").performClick()
         waitForTag("camera_discard")
+    }
+
+    /** Issue #114: the search of a new camera runs at once; an alarm during it leaves the page as it is. */
+    @Test
+    fun anAlarmDuringTheSearchKeepsThePage() {
+        open()
+        waitForTag("home_setup_camera")
+        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("camera_find")
+        alarm(true)
+        waitForTag("camera_acknowledge")
+        compose.onNodeWithTag("camera_acknowledge").assertIsDisplayed()
+        compose.onNodeWithTag("camera_find").assertExists()
+        // "Enter by hand" stays offered, during the search as after it.
+        compose.onNodeWithTag("camera_by_hand").assertExists()
+        // The service ends the alarm; here the test does.
+        alarm(false)
+        waitUntilGone("camera_acknowledge")
+        compose.onNodeWithTag("camera_find").assertExists()
     }
 
     /** The question "delete camera?" does not stand in front of the alarm either, and the camera stays. */
@@ -187,12 +219,16 @@ class AlarmLeavesScreensTest {
         assertEquals("Test camera", CameraStore(context).selected()?.settings?.name)
     }
 
-    /** The search for cameras and the list of streams close for an alarm; what was typed stays. */
+    /**
+     * The search for cameras and the list of streams close for an alarm; what was typed stays.
+     * Issue #114: both are on the page of a stored camera.
+     */
     @Test
     fun anAlarmClosesTheSearchAndTheListOfStreams() {
+        storeCamera()
         open()
-        waitForTag("home_setup_camera")
-        compose.onNodeWithTag("home_setup_camera").performClick()
+        waitForTag("home_camera")
+        compose.onNodeWithTag("home_camera").performClick()
         waitForTag("camera_name")
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Edited camera")
 
@@ -207,8 +243,12 @@ class AlarmLeavesScreensTest {
         assertGone("camera_search")
 
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
-        compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick()
-        waitForTag("camera_streams")
+        // Edge to edge the screen makes room for the keyboard that the field opened. While it slides
+        // in, a button scrolled into view a moment before can end up below the room; tap again then.
+        compose.waitUntil(10_000) {
+            runCatching { compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick() }
+            runCatching { compose.onAllNodesWithTag("camera_streams").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
         alarm(true)
         waitForTag("camera_acknowledge")
         waitUntilGone("camera_streams")
@@ -241,8 +281,8 @@ class AlarmLeavesScreensTest {
     }
 
     /**
-     * While an alarm sounds the settings and the debug screen cannot be opened, and the way back from
-     * the camera screen into the setup ends on the home screen: the setup has no button to
+     * While an alarm sounds the settings, and with them the debug screen, cannot be opened, and the
+     * way back from the camera screen into the setup ends on the home screen: the setup has no button to
      * acknowledge. Afterwards nothing leads back by itself.
      */
     @Test
@@ -260,7 +300,7 @@ class AlarmLeavesScreensTest {
         }
         waitForTag("setup_open_camera")
         compose.onNodeWithTag("setup_open_camera").performClick()
-        waitForTag("camera_name")
+        waitForTag("camera_find")
 
         alarm(true)
         waitForTag("camera_acknowledge")
@@ -270,7 +310,6 @@ class AlarmLeavesScreensTest {
         assertGone("setup")
         assertGone("setup_open_camera")
         compose.onNodeWithTag("home_settings").assertIsNotEnabled()
-        compose.onNodeWithTag("home_debug").assertIsNotEnabled()
         compose.onNodeWithTag("home_camera").assertIsEnabled()
 
         alarm(false)

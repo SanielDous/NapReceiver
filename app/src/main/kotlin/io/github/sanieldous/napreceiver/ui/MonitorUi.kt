@@ -1,21 +1,24 @@
 package io.github.sanieldous.napreceiver.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.media3.common.Player
+import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.device.BatteryNow
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import kotlinx.coroutines.delay
 
 /** What the screens show of the running service. */
 data class MonitorUi(
     val state: WatchdogState = WatchdogState.OFF,
+    /** The state alone, the large line of the home card ("Interrupted", "Alarm", "Connecting…"). */
     val stateText: String = "",
+    /** Why, on the smaller line below the state; empty where the state has no reason to say. */
+    val stateCause: String = "",
     /** The connection stands, and [stateText] says why the user does not hear the monitor (issue #93). */
     val hearingInState: Boolean = false,
     val alarm: Boolean = false,
@@ -25,6 +28,8 @@ data class MonitorUi(
     /** F22a: [notice] says that monitoring did not start; any other notice is an information. */
     val noticeStartFailed: Boolean = false,
     val silenceHint: String = "",
+    /** F18b: the main stream runs in place of the background stream that failed; empty if not. */
+    val streamHint: String = "",
     val callHint: String = "",
     val noiseHint: String = "",
     /** F11, F33: no sound of the monitor on this phone, by the user's mute or by a call. */
@@ -44,6 +49,10 @@ data class MonitorUi(
     val testAlarmSounding: Boolean = false,
     /** O12: how the last test alarm ended, or why it did not start. */
     val testAlarmEnded: MonitorMode.TestAlarmEnded? = null,
+    /** Issue #114: the battery of this phone, as the service last read it (F28); null until read. */
+    val battery: BatteryNow? = null,
+    /** Issue #114: whole minutes without sound from the camera (F29a), 0 without sound data. */
+    val quietMinutes: Int = 0,
 ) {
     val running: Boolean get() = state != WatchdogState.OFF
 
@@ -52,7 +61,10 @@ data class MonitorUi(
     }
 }
 
-/** Reads the state of the service a few times per second. Activity and service share a process. */
+/**
+ * Reads the state of the service a few times per second. Activity and service share a process.
+ * The battery comes from the service as well, which reads it for the battery warning (F28).
+ */
 @Composable
 fun rememberMonitorUi(): MonitorUi {
     var ui by remember { mutableStateOf(readMonitorUi()) }
@@ -71,15 +83,18 @@ private fun readMonitorUi(): MonitorUi {
     return readMonitorUi(notice)
 }
 
-private fun readMonitorUi(notice: MonitorMode.Notice) = MonitorUi(
+private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = MonitorMode.stateWords) = MonitorUi(
     state = MonitorMode.state,
-    stateText = MonitorMode.watchdogText,
+    // State and cause from one read: never the state of one moment with the cause of another.
+    stateText = words.headline,
+    stateCause = words.cause,
     hearingInState = MonitorMode.hearingInState,
     alarm = MonitorMode.alarm,
     alarmSounding = MonitorMode.alarmSounding,
     notice = notice.text,
     noticeStartFailed = notice.startFailed,
     silenceHint = MonitorMode.silenceText,
+    streamHint = MonitorMode.streamText,
     callHint = MonitorMode.callText,
     noiseHint = MonitorMode.noiseText,
     silent = MonitorMode.volume == 0f,
@@ -92,23 +107,8 @@ private fun readMonitorUi(notice: MonitorMode.Notice) = MonitorUi(
     starting = MonitorMode.starting,
     testAlarmSounding = MonitorMode.testAlarmSounding,
     testAlarmEnded = MonitorMode.testAlarmEnded,
+    battery = MonitorMode.battery,
+    quietMinutes = MonitorMode.quietMinutes,
 )
-
-/** True while the sound of the monitor is muted on this phone. */
-@Composable
-fun rememberMuted(player: Player?): Boolean {
-    var muted by remember { mutableStateOf(false) }
-    DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onVolumeChanged(volume: Float) {
-                muted = volume == 0f
-            }
-        }
-        muted = player?.volume == 0f
-        player?.addListener(listener)
-        onDispose { player?.removeListener(listener) }
-    }
-    return muted
-}
 
 private const val REFRESH_MS = 250L

@@ -65,16 +65,16 @@ fun CameraSearchDialog(
                 }
                 when (state.problem) {
                     SearchProblem.NO_WIFI ->
-                        Text(stringResource(R.string.camera_search_no_wifi), color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.camera_search_no_wifi), color = NapTheme.extended.warning)
 
                     SearchProblem.THROUGH_VPN -> Text(
                         stringResource(R.string.camera_search_through_vpn),
-                        color = MaterialTheme.colorScheme.error,
+                        color = NapTheme.extended.warning,
                         modifier = Modifier.testTag("camera_search_through_vpn"),
                     )
 
                     SearchProblem.PERMISSION_MISSING -> {
-                        Text(stringResource(R.string.cause_local_network_permission), color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.camera_local_network_permission), color = NapTheme.extended.warning)
                         OutlinedButton(onClick = onAllowLocalNetwork) { Text(stringResource(R.string.action_allow)) }
                     }
 

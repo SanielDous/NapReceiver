@@ -1,0 +1,117 @@
+package io.github.sanieldous.napreceiver.core.settings
+
+import java.text.Normalizer
+import java.util.Locale
+
+/**
+ * S3, issue #114 (settings A): the categories of the settings, in the order of their list. Each
+ * opens its own page.
+ */
+public enum class SettingsCategory { ALARM, SOUND, WARNINGS, DISPLAY, CONNECTION, DIAGNOSTICS, FILE }
+
+/**
+ * S3, issue #114: every row of the settings, where it stands and what it changes. The one list the
+ * category list, the pages and the search are built from, so that nothing can be missing from one
+ * of them. Within a category the order is the order on its page; [advanced] rows stand under
+ * "Advanced" at the end of the page. A row without a [category] stands on the list itself.
+ *
+ * [controls] names the fields of [AppSettings] the row changes; a row that only acts (the test
+ * alarm, sharing the log, the settings file) changes none.
+ */
+public enum class SettingsItem(
+    public val category: SettingsCategory?,
+    public val controls: Set<String> = emptySet(),
+    public val advanced: Boolean = false,
+) {
+    GRACE(SettingsCategory.ALARM, setOf("gracePeriodSeconds")),
+    ALARM_SOUND(SettingsCategory.ALARM, setOf("alarmSoundUri")),
+    // O12: right under the sound, to hear what was chosen.
+    TEST_ALARM(SettingsCategory.ALARM),
+    VIBRATION(SettingsCategory.ALARM, setOf("alarmVibration")),
+    ALARM_MAXIMUM(SettingsCategory.ALARM, setOf("alarmVolume")),
+    DETECTION(SettingsCategory.ALARM, setOf("detectionTimeSeconds"), advanced = true),
+    SILENCE_ON_RECONNECT(SettingsCategory.ALARM, setOf("silenceAlarmOnReconnect"), advanced = true),
+    RAMP(SettingsCategory.ALARM, setOf("alarmRampSeconds"), advanced = true),
+    REPEAT(SettingsCategory.ALARM, setOf("alarmRepeatMinutes"), advanced = true),
+    RECONNECT_DELAY(SettingsCategory.ALARM, setOf("maxReconnectDelaySeconds"), advanced = true),
+
+    CALL_QUIETER(SettingsCategory.SOUND, setOf("callBehavior")),
+    NOISE_VIBRATION(SettingsCategory.SOUND, setOf("noiseVibration")),
+    SILENCE_HINT(SettingsCategory.SOUND, setOf("silenceHintMinutes")),
+
+    BATTERY_WARNING(SettingsCategory.WARNINGS, setOf("lowBatteryPercent")),
+    ALARM_VOLUME_WARNING(SettingsCategory.WARNINGS, setOf("warnOnLowAlarmVolume")),
+    VOLUME_WARNING(SettingsCategory.WARNINGS, setOf("lowMediaVolumePercent")),
+    BLUETOOTH_WARNING(SettingsCategory.WARNINGS, setOf("warnOnBluetoothOutput")),
+
+    THEME(SettingsCategory.DISPLAY, setOf("theme")),
+    KEEP_SCREEN_ON(SettingsCategory.DISPLAY, setOf("keepScreenOnWithVideo")),
+    LEVEL_IN_NOTIFICATION(SettingsCategory.DISPLAY, setOf("levelInNotification")),
+    NOTIFICATION_PICTURE(SettingsCategory.DISPLAY, setOf("notificationPicture")),
+    PICTURE_LOCK_SCREEN(SettingsCategory.DISPLAY, setOf("pictureOnLockScreen")),
+    START_AFTER_RESTART(SettingsCategory.DISPLAY, setOf("startAfterBoot")),
+
+    // N4a, issue #131: a page of its own, which nobody opens by chance; nothing else stands there,
+    // so the row is not folded under "Advanced" as well. Switching it on asks first (S5).
+    VPN_OVER_MOBILE_DATA(SettingsCategory.CONNECTION, setOf("vpnOverMobileData")),
+
+    DEBUG_SCREEN(SettingsCategory.DIAGNOSTICS),
+    SHARE_LOG(SettingsCategory.DIAGNOSTICS),
+    DIAGNOSTIC_LOG(SettingsCategory.DIAGNOSTICS, setOf("diagnosticLog"), advanced = true),
+
+    EXPORT(SettingsCategory.FILE),
+    IMPORT(SettingsCategory.FILE),
+    RESET_ALL(SettingsCategory.FILE),
+
+    SHOW_SETUP(null),
+    SAFETY_NOTE(null),
+    ;
+
+    public companion object {
+        /** The rows of one category, in the order of its page. */
+        public fun of(category: SettingsCategory): List<SettingsItem> = entries.filter { it.category == category }
+
+        /**
+         * Fields of [AppSettings] without a row: "Ton anderer Apps" (14.2) does nothing yet and
+         * appears together with its function.
+         */
+        public val NOT_SHOWN: Set<String> = setOf("otherAudioBehavior")
+    }
+}
+
+/**
+ * Issue #114: the search over all settings. It looks at the words a row shows (its title and the
+ * text under it) in the language of the app, so it finds what the user reads.
+ */
+public object SettingsSearch {
+
+    /**
+     * The rows whose words hold every word of [query], those found in their title first, each in
+     * the order of the settings. Case, accents and umlauts do not count; an empty query finds nothing.
+     */
+    public fun find(query: String, words: (SettingsItem) -> SearchWords): List<SettingsItem> {
+        val parts = normalized(query).split(' ').filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return emptyList()
+        val found = SettingsItem.entries.mapNotNull { item ->
+            val text = words(item)
+            val title = normalized(text.title)
+            val all = title + " " + normalized(text.more.joinToString(" "))
+            when {
+                parts.all { it in title } -> item to 0
+                parts.all { it in all } -> item to 1
+                else -> null
+            }
+        }
+        return found.sortedBy { it.second }.map { it.first }
+    }
+
+    private fun normalized(text: String): String =
+        Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .replace("ß", "ss")
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim()
+}
+
+/** What a row of the settings shows: its title, and the other texts that belong to it. */
+public data class SearchWords(val title: String, val more: List<String> = emptyList())

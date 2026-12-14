@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Issue #114: the window is dark from the first frame, like the app (F8). The splash screen
+         shows the icon on its indigo circle. The screens are drawn edge to edge (enableEdgeToEdge),
+         and the colours of their bars come from there and from NapTheme. -->
+    <style name="Theme.NapReceiver" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:colorBackground">@color/window_background</item>
+        <item name="android:windowSplashScreenBackground">@color/window_background</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/launcher_background</item>
+    </style>
+</resources>
