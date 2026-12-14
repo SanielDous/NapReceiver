@@ -45,6 +45,9 @@ sealed interface StreamsResult {
     data object SignInMissing : StreamsResult
 
     data object NoWifi : StreamsResult
+
+    /** No home network, and the camera is reached only through a VPN app, where the questions do not go (N4a). */
+    data object ThroughVpn : StreamsResult
     data object PermissionMissing : StreamsResult
 }
 
@@ -69,7 +72,8 @@ class OnvifClient(private val homeNetwork: HomeNetwork) {
         withContext(Dispatchers.IO) {
             if (user.isEmpty()) return@withContext StreamsResult.SignInMissing
             if (!homeNetwork.localNetworkAllowed()) return@withContext StreamsResult.PermissionMissing
-            val home = homeNetwork.find() ?: return@withContext StreamsResult.NoWifi
+            val home = homeNetwork.find()
+                ?: return@withContext if (homeNetwork.onlyThroughVpn()) StreamsResult.ThroughVpn else StreamsResult.NoWifi
             // F36: names are looked up in the home network too. The address found here is the one
             // every request goes to, so a name cannot point somewhere else a moment later.
             val address = home.ipv4Of(host)

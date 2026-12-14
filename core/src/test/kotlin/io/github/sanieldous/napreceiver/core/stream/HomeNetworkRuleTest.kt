@@ -170,8 +170,9 @@ class HomeNetworkRuleTest {
         // The VPN let the camera through earlier in this run: a later silence is no VPN matter.
         assertFalse(VpnHint.applies(OutageCause.CONNECT_TIMEOUT, WayKind.THROUGH_VPN, connectedThroughVpnBefore = true))
         assertTrue(VpnHint.applies(OutageCause.CONNECT_TIMEOUT, WayKind.THROUGH_VPN, connectedThroughVpnBefore = false))
-        // Back on a bound way, or no way at all: the hint does not stay.
-        for (way in WayKind.entries - WayKind.THROUGH_VPN) {
+        // Back on a bound way, or no way at all: the hint does not stay. The way through a VPN over
+        // mobile data has its own hint (VpnOverMobileDataRuleTest).
+        for (way in WayKind.entries - WayKind.THROUGH_VPN - WayKind.THROUGH_VPN_OVER_MOBILE_DATA) {
             assertFalse(VpnHint.applies(OutageCause.CONNECT_TIMEOUT, way), "$way")
             assertEquals(ConnectionFailure.NO_ANSWER, VpnHint.failure(ConnectionFailure.NO_ANSWER, way))
         }

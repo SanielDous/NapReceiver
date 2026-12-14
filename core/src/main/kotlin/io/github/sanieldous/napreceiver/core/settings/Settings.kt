@@ -85,6 +85,11 @@ public data class AppSettings(
     val notificationPicture: Boolean = false,
     /** F11a: the picture also stands on the lock screen. Off, it is only shown while the phone is unlocked. */
     val pictureOnLockScreen: Boolean = false,
+    /**
+     * N4a, issue #131: the camera may also be reached through a VPN app over mobile data. Off by
+     * default; switched on only after a confirmation, and never by a settings file (S7).
+     */
+    val vpnOverMobileData: Boolean = false,
 ) {
     /** Forces every number back into its limits, e.g. after importing a settings file (S7). */
     public fun coerced(): AppSettings = copy(

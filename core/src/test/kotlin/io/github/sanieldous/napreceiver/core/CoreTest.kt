@@ -85,6 +85,7 @@ class SettingsDefaultsTest {
         assertFalse(s.diagnosticLog)
         assertFalse(s.notificationPicture)
         assertFalse(s.pictureOnLockScreen)
+        assertFalse(s.vpnOverMobileData)
     }
 
     @Test

@@ -137,6 +137,16 @@ class SettingsFileTest {
     }
 
     @Test
+    fun `a settings file never switches on the way through a VPN over mobile data`() {
+        val text = SettingsFile.write(SettingsFileContent(app.copy(vpnOverMobileData = true), listOf(camera)))
+        assertFalse("vpnOverMobileData" in text, text)
+        assertFalse(assertNotNull(SettingsFile.read(text)).app.vpnOverMobileData)
+        // Written by hand or by another app: still off.
+        val read = assertNotNull(SettingsFile.read("napreceiver-settings 1\n[app]\nvpnOverMobileData=true\n"))
+        assertFalse(read.app.vpnOverMobileData)
+    }
+
+    @Test
     fun `no more cameras than the limit are read`() {
         val many = (1..SettingsFile.MAX_CAMERAS + 5).joinToString("") { "[camera]\nname=C$it\nmainUrl=rtsp://192.0.2.10/s$it\n" }
         val read = assertNotNull(SettingsFile.read("napreceiver-settings 1\n$many"))

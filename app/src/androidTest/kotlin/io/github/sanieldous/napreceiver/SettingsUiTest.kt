@@ -205,6 +205,35 @@ class SettingsUiTest {
         compose.onNodeWithTag("settings_noise_vibration_when_inaudible").performScrollTo().assertIsSelected()
     }
 
+    /**
+     * N4a, issue #131: the way through a VPN app over mobile data is stored only after the
+     * question, survives a recreate, and "reset all" switches it off.
+     */
+    @Test
+    fun theWayThroughAVpnOverMobileDataIsStoredOnlyAfterTheQuestion() {
+        openAdvancedSettings()
+        compose.onNodeWithTag("settings_vpn_mobile").performScrollTo().performClick()
+        waitForTag("settings_vpn_mobile_cancel")
+        compose.onNodeWithTag("settings_vpn_mobile_cancel").performClick()
+        compose.waitForIdle()
+        assertFalse(SettingsStore(context).load().vpnOverMobileData)
+
+        compose.onNodeWithTag("settings_vpn_mobile").performScrollTo().performClick()
+        waitForTag("settings_vpn_mobile_confirm")
+        compose.onNodeWithTag("settings_vpn_mobile_confirm").performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings(vpnOverMobileData = true) }
+
+        compose.activityRule.scenario.recreate()
+        waitForTag("settings_vpn_mobile")
+        compose.onNodeWithTag("settings_vpn_mobile").performScrollTo().assertIsOn()
+
+        compose.onNodeWithTag("settings_reset_all").performScrollTo().performClick()
+        waitForTag("settings_reset_confirm")
+        compose.onNodeWithTag("settings_reset_confirm").performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
+        compose.onNodeWithTag("settings_vpn_mobile").performScrollTo().assertIsOff()
+    }
+
     /** S4, S5: every slider is stored within its limits, survives a recreate, and "reset all" puts it back. */
     @Test
     fun everySliderIsStoredAndSurvivesARecreate() {
@@ -394,7 +423,10 @@ class SettingsUiTest {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val SETTINGS_PREFERENCES = "settings"
 
-        /** Every switch of the settings screen, basic and advanced. */
+        /**
+         * Every switch of the settings screen, basic and advanced, but the way through a VPN over
+         * mobile data: it asks first and has its own test.
+         */
         val SWITCHES = listOf(
             "settings_vibration",
             "settings_alarm_maximum",
