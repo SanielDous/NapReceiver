@@ -118,7 +118,9 @@ class LevelMeter : TeeAudioProcessor.AudioBufferSink {
 
     override fun handleBuffer(buffer: ByteBuffer) {
         totalBuffers++
-        if (sessionBuffers++ == 0) firstBufferAtMs = SystemClock.elapsedRealtime()
+        // The time of the first buffer before the count: whoever sees a buffer sees its time too.
+        if (sessionBuffers == 0) firstBufferAtMs = SystemClock.elapsedRealtime()
+        sessionBuffers++
         if (encoding != C.ENCODING_PCM_16BIT) return
         val shorts = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
         val count = shorts.remaining()

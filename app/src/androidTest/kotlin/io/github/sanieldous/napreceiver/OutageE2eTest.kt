@@ -283,6 +283,76 @@ class OutageE2eTest {
     }
 
     /**
+     * F16: the camera ends a stream that plays, once, and serves it again at once. The session
+     * that ended cannot come back by itself, so the first attempt follows after its wait of one
+     * second, though the sound of that session was less than two seconds old; it is not left out
+     * in the hope of a return. Before, the next attempt came only once the time of an attempt
+     * without sound was over, plus the wait of the second attempt: some 6 to 7 seconds after the
+     * end, and with the shortest grace period the return came close to the alarm.
+     */
+    @Test
+    fun aPlayingStreamThatTheCameraEndsIsTriedAgainAfterOneSecond() {
+        useRelay(TcpRelay(cameraHost(), cameraPort(), filtering = true))
+        // Only the first connection ends, this long after its first sound.
+        relay().mediaLifetimeMs = PLAYING_LIFE_MS
+        startConnected()
+        DiagnosticLog.clear()
+        relay().mediaLifetimeMs = TcpRelay.NEVER
+        val playing = relay().openedConnections.get()
+
+        waitUntil("the camera ends the stream", PLAYING_LIFE_MS + SLOW_MARGIN_MS) { relay().endedConnections.get() == 1 }
+        val endedAt = relay().lastEndedAtMs
+        waitUntil("the next attempt", SLOW_MARGIN_MS) { relay().openedConnections.get() > playing }
+        val attemptAfterMs = relay().lastOpenedAtMs - endedAt
+        waitUntil("connected again", GRACE_MS + SLOW_MARGIN_MS) { "INTERRUPTED -> CONNECTED" in DiagnosticLog.text() }
+        val log = DiagnosticLog.text()
+        assertTrue("the end is seen: $log", "the camera ended the connection" in log || "player error" in log)
+        assertTrue("the first attempt waits one second: $log", "reconnect attempt 1 in 1 s" in log)
+        // The wait of one second, and not the time of an attempt without sound and a second wait.
+        assertTrue(
+            "the next attempt $attemptAfterMs ms after the end: $log",
+            attemptAfterMs in FIRST_RECONNECT_DELAY_MS - CLOCK_TOLERANCE_MS..PROMPT_ATTEMPT_MS,
+        )
+        assertFalse("the first attempt was enough: $log", "reconnect attempt 2 " in log)
+        assertFalse("no alarm: $log", "-> ALARM" in log)
+        assertFalse(MonitorMode.alarm)
+        assertEquals(log, playing + 1, relay().openedConnections.get())
+        assertEquals(log, 1, relay().endedConnections.get())
+    }
+
+    /**
+     * F16, the other side: a session that still stands and brings its sound while the next attempt
+     * waits is left alone; no new connection tears down a session that plays. Here a camera that
+     * comes back after an outage and needs longer to its first sound than one attempt may wait
+     * (F22a): the next attempt is scheduled, the sound arrives during its wait (the wait of the
+     * third attempt, 4 s, leaves the watchdog the ticks to see it), and the attempt does nothing.
+     */
+    @Test
+    fun aSessionWhoseSoundArrivesDuringTheWaitIsLeftAlone() {
+        SettingsStore(context).save(SHORT.copy(gracePeriodSeconds = SLOW_RETURN_GRACE_S))
+        useRelay(TcpRelay(cameraHost(), cameraPort(), filtering = true))
+        startConnected()
+        DiagnosticLog.clear()
+        relay().cut()
+        waitUntil("the app tries again", RECONNECT_MS) { "reconnect attempt 2 " in DiagnosticLog.text() }
+        // The camera is back, but its sound comes later than an attempt waits for it.
+        relay().mediaDelayMs = SLOW_RETURN_SOUND_MS
+        val before = relay().openedConnections.get()
+        relay().pass()
+        waitUntil("the slow session opens", RECONNECT_MS) { relay().openedConnections.get() > before }
+        val connections = relay().openedConnections.get()
+        val attemptsBefore = attemptLines()
+        waitUntil("back with the sound", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        // Past the end of the longest wait of the settings, with room for a slow runner.
+        SystemClock.sleep(SHORT.maxReconnectDelaySeconds * 1_000L + TICKS_MS)
+        val log = DiagnosticLog.text()
+        // The positive control: an attempt was scheduled while the slow session waited for its sound.
+        assertEquals("one attempt waited during the slow session: $log", attemptsBefore + 1, attemptLines())
+        assertEquals("the session that brought its sound was left alone: $log", connections, relay().openedConnections.get())
+        assertEquals(log, WatchdogState.CONNECTED, MonitorMode.state)
+    }
+
+    /**
      * F16, F18: a start while the camera is away. The app keeps trying by itself, without an alarm
      * and without giving up within the grace period, and connects once the camera is there.
      */
@@ -584,6 +654,9 @@ class OutageE2eTest {
 
     private fun relay(): TcpRelay = checkNotNull(relay)
 
+    /** The lines of the log that schedule an attempt. */
+    private fun attemptLines(): Int = DiagnosticLog.text().lines().count { "reconnect attempt " in it }
+
     private fun useRelay(next: TcpRelay) {
         relay?.close()
         relay = next
@@ -685,6 +758,24 @@ class OutageE2eTest {
 
         /** The wait before the first attempt after an outage. */
         const val FIRST_RECONNECT_DELAY_MS = 1_000L
+
+        /** How long the stream plays before the camera ends it: well past the first connection. */
+        const val PLAYING_LIFE_MS = 6_000L
+
+        /**
+         * The first attempt after the end of a session: its wait of one second, with room for a slow
+         * runner, and well before the 6 s at which the next attempt came when it was left out.
+         */
+        const val PROMPT_ATTEMPT_MS = 4_000L
+
+        /**
+         * A grace period whose attempts wait 7 s for their sound ([SLOW_RETURN_SOUND_MS] is longer),
+         * with room for the return after it.
+         */
+        const val SLOW_RETURN_GRACE_S = 14
+
+        /** After the scheduling of the next attempt (7 s), and before its wait of 4 s is over. */
+        const val SLOW_RETURN_SOUND_MS = 8_500L
         const val CLOCK_TOLERANCE_MS = 100L
 
         /** What the service and the card need to follow a change; generous for slow runners. */
