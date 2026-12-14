@@ -75,6 +75,7 @@ import io.github.sanieldous.napreceiver.core.picture.PictureConditions
 import io.github.sanieldous.napreceiver.core.picture.PictureSchedule
 import io.github.sanieldous.napreceiver.core.reconnect.AttemptTime
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
+import io.github.sanieldous.napreceiver.core.reconnect.ScheduledAttempt
 import io.github.sanieldous.napreceiver.core.resume.ResumeDecision
 import io.github.sanieldous.napreceiver.core.resume.ResumePolicy
 import io.github.sanieldous.napreceiver.core.session.SessionAccess
@@ -815,7 +816,7 @@ class MonitorService : MediaSessionService() {
             return
         }
         // It came back at its old address while the question was out, or is just coming back.
-        if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastAudioAtMs < RECOVERING_MS) return
+        if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastAudioAtMs < ScheduledAttempt.RECOVERING_MS) return
         if (PickedAddress.hostOf(mainUrl) != oldHost) return
         DiagnosticLog.add(LOG_TAG, "camera answers at a new address, trying it")
         pendingMove = PendingMove(mainUrl, backgroundUrl, oldHost, result.host, attempt, clock())
@@ -904,13 +905,12 @@ class MonitorService : MediaSessionService() {
     private val reconnect = Runnable {
         reconnectPending = false
         if (!monitoring) return@Runnable
-        // F18b: after a fallback that was told to the watchdog, the sound of the session that ended
-        // early is no return; the next attempt goes to the main stream now.
-        val fallingBack = fallback.active && activeUrl != mainUrl
-        // The stream came back by itself while we were waiting: leave it alone.
-        if (watchdog.snapshot.state == WatchdogState.CONNECTED || (!fallingBack && clock() - lastAudioAtMs < RECOVERING_MS)) {
-            return@Runnable
-        }
+        // A session that still stands and came back by itself while we were waiting is left alone.
+        // One that failed or ended cannot come back: its attempt runs, however recent its last
+        // sound (F16). This also covers the attempt to the main stream after a fallback that was
+        // told to the watchdog (F18b): it follows a session that ended.
+        val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
+        if (!ScheduledAttempt.runs(sessionAlive, connected, clock() - lastAudioAtMs)) return@Runnable
         lookForMovedCamera()
         reconnectsTotal++
         followMode()
@@ -3385,7 +3385,6 @@ class MonitorService : MediaSessionService() {
          * for a day.
          */
         private const val RTP_TIMEOUT_MS = 24 * 60 * 60 * 1_000L
-        private const val RECOVERING_MS = 2_000L
         private const val BACKGROUND_DELAY_MS = 10_000L
         private const val SDK_LOCAL_NETWORK = 37
         private const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"

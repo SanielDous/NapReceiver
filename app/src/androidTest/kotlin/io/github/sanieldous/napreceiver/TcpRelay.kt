@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver
 
+import android.os.SystemClock
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -79,6 +80,19 @@ class TcpRelay(
 
     /** The connections the relay ended because their [mediaLifetimeMs] was over. */
     val endedConnections = AtomicInteger()
+
+    /** When the relay last ended a connection for its [mediaLifetimeMs], in [SystemClock.elapsedRealtime]. */
+    @Volatile
+    var lastEndedAtMs: Long = 0
+        private set
+
+    /** The connections of the app the relay took and led on to the camera; not the refused ones. */
+    val openedConnections = AtomicInteger()
+
+    /** When the relay last took a connection of the app, in [SystemClock.elapsedRealtime]. */
+    @Volatile
+    var lastOpenedAtMs: Long = 0
+        private set
 
     /**
      * Drops the RTP packets (picture and sound, the even interleaved channels) and passes RTCP on:
@@ -171,6 +185,8 @@ class TcpRelay(
     }
 
     private fun open(client: Socket) {
+        lastOpenedAtMs = SystemClock.elapsedRealtime()
+        openedConnections.incrementAndGet()
         sockets += client
         val upstream = Socket()
         sockets += upstream
@@ -226,6 +242,7 @@ class TcpRelay(
                     val now = System.currentTimeMillis()
                     if (firstMediaAt == 0L) firstMediaAt = now
                     if (lifetimeMs < NEVER && now - firstMediaAt >= lifetimeMs) {
+                        lastEndedAtMs = SystemClock.elapsedRealtime()
                         endedConnections.incrementAndGet()
                         break
                     }
