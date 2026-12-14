@@ -208,9 +208,11 @@ class BackgroundFallbackE2eTest {
         val lockedAt = SystemClock.elapsedRealtime()
         instrumentation.runOnMainSync { MonitorMode.set(false) }
 
+        // The change was connected when the camera ended it: only a connection after the fallback counts.
+        val fallbackSaid = "background stream failed (ended_early), the main stream is used for the rest of this run"
         waitUntil("the background stream ended early and the main stream is back", FALLBACK_MS) {
-            "background stream failed (ended_early), the main stream is used for the rest of this run" in DiagnosticLog.text() &&
-                MonitorMode.state == WatchdogState.CONNECTED
+            val text = DiagnosticLog.text()
+            fallbackSaid in text && "-> CONNECTED" in text.substringAfter(fallbackSaid) && MonitorMode.state == WatchdogState.CONNECTED
         }
         val backAfterMs = SystemClock.elapsedRealtime() - lockedAt
         val log = DiagnosticLog.text()
