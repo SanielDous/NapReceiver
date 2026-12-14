@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -21,13 +22,26 @@ class NotificationPictureTest {
     }
 
     @Test
-    fun `a picture gives the frames back well before the player would wait for the video`() {
-        // Media3's default joining time, which the service sets on the video renderer.
-        assertEquals(5.seconds, PictureSchedule.VIDEO_JOINING_TIME)
-        assertTrue(PictureSchedule.CAPTURE_TIMEOUT + 2.seconds <= PictureSchedule.VIDEO_JOINING_TIME)
-        assertTrue(PictureSchedule.CAPTURE_TIMEOUT >= 1.seconds, "a frame needs some time")
-        // A wait of the player is watched until the renderer had its full joining time again.
-        assertTrue(PictureSchedule.WATCH_AFTER_CAPTURE > PictureSchedule.VIDEO_JOINING_TIME)
+    fun `a picture waits for the key frame of a new decoder, a stuck decoder longer`() {
+        assertEquals(10.seconds, PictureSchedule.CAPTURE_TIMEOUT)
+        assertEquals(20.seconds, PictureSchedule.DECODER_STALL_LIMIT)
+        assertTrue(PictureSchedule.CAPTURE_TIMEOUT < PictureSchedule.DECODER_STALL_LIMIT)
+        assertEquals(1.seconds, PictureSchedule.WAIT_CHECK)
+        assertEquals(1500.milliseconds, PictureSchedule.DATA_FLOW)
+        assertTrue(PictureSchedule.WAIT_CHECK + PictureSchedule.DATA_FLOW < 3.seconds)
+        assertEquals(500.milliseconds, PictureSchedule.WAIT_LOOK)
+        assertEquals(6, PictureSchedule.WAIT_SAMPLES)
+    }
+
+    @Test
+    fun `the log says why no picture is taken`() {
+        assertEquals(null, allowed.heldBackBy)
+        assertEquals("no working connection", allowed.copy(working = false).heldBackBy)
+        assertEquals("the app is in front", allowed.copy(inBackground = false).heldBackBy)
+        assertEquals("the screen is off or locked", allowed.copy(locked = true).heldBackBy)
+        assertEquals(null, allowed.copy(locked = true, lockScreenAllowed = true).heldBackBy)
+        // The first reason that holds, as the log needs only one.
+        assertEquals("no working connection", allowed.copy(working = false, inBackground = false, locked = true).heldBackBy)
     }
 
     @Test
@@ -194,21 +208,53 @@ class NotificationPictureTest {
     }
 
     @Test
-    fun `a wait of the player is the picture's only when the joining time after the give-back runs out`() {
-        assertEquals(1.seconds, PictureSchedule.JOINING_MARGIN)
-        // A wait while the renderer still counts as ready is the network's.
-        assertFalse(PictureSchedule.waitMayBeThePictures(0))
-        assertFalse(PictureSchedule.waitMayBeThePictures(2_500))
-        assertFalse(PictureSchedule.waitMayBeThePictures(3_999))
-        // Around the end of the joining time of 5 s.
-        assertTrue(PictureSchedule.waitMayBeThePictures(4_000))
-        assertTrue(PictureSchedule.waitMayBeThePictures(5_000))
-        assertTrue(PictureSchedule.waitMayBeThePictures(7_000))
-        // Later the renderer had its frame long ago.
-        assertFalse(PictureSchedule.waitMayBeThePictures(7_001))
-        assertFalse(PictureSchedule.waitMayBeThePictures(60_000))
-        // A picture under way never reaches the joining time of its own lend.
-        assertTrue(PictureSchedule.CAPTURE_TIMEOUT < PictureSchedule.VIDEO_JOINING_TIME - PictureSchedule.JOINING_MARGIN)
+    fun `a wait the video renderer causes in the background ends the picture at once`() {
+        assertTrue(PictureSchedule.waitIsTheVideos(tapOn = true, videoReady = false))
+        // The renderer said it was ready: the wait is another's.
+        assertFalse(PictureSchedule.waitIsTheVideos(tapOn = true, videoReady = true))
+        // Without the picture's surface the video is not the picture's business.
+        assertFalse(PictureSchedule.waitIsTheVideos(tapOn = false, videoReady = false))
+    }
+
+    @Test
+    fun `a wait that goes on while the data comes in ends the picture, one for the network does not`() {
+        // Every 0.5 s: data all along, through both windows.
+        val flowing = listOf(1_000L, 2_000, 3_000, 4_000, 5_000, 6_000)
+        assertTrue(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, flowing))
+        // Ended by itself: the network's.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = false, connected = true, flowing))
+        // The connection is gone: the watchdog's.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = false, flowing))
+        // Too early to tell: the windows are not full yet.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, flowing.dropLast(1)))
+        // No data came: the network's.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, List(6) { 1_000L }))
+        // The data came back only at the end of the first window (CI, PR 115): the player gets its time.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, listOf(1_000L, 1_000, 1_000, 9_000, 9_500, 9_900)))
+        // Data in the first window, then none: the network's again.
+        assertFalse(PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, listOf(1_000L, 2_000, 3_000, 3_000, 3_000, 3_000)))
+    }
+
+    @Test
+    fun `the windows slide along a long wait, so a first second without data is no way out`() {
+        // A gap of the Wi-Fi for the first 2 s, then the data comes back and the player waits on.
+        val counts = mutableListOf<Long>()
+        val verdicts = (0 until 12).map { look ->
+            counts += if (look <= 4) 1_000L else 1_000L + (look - 4) * 1_000L
+            PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = true, counts.takeLast(PictureSchedule.WAIT_SAMPLES))
+        }
+        // The data is back at the look at 2.5 s, and keeps coming. The player then has 1.5 s to
+        // play again; at 4 s it still waits, and only then is the wait blamed, not before.
+        assertEquals(8, verdicts.indexOf(true))
+        assertTrue(verdicts.drop(8).all { it })
+    }
+
+    @Test
+    fun `a decoder is stuck only when it gives no frame for the limit while video waits for it`() {
+        assertFalse(PictureSchedule.decoderStalled(sinceLastFrameMs = 19_999, videoWaiting = true))
+        assertTrue(PictureSchedule.decoderStalled(sinceLastFrameMs = 20_000, videoWaiting = true))
+        // A camera that sends no video gives the decoder nothing to do.
+        assertFalse(PictureSchedule.decoderStalled(sinceLastFrameMs = 600_000, videoWaiting = false))
     }
 
     @Test

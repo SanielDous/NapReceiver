@@ -41,6 +41,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
@@ -906,8 +907,10 @@ class MonitorService : MediaSessionService() {
     /** Switching to the background stream waits a little, so that a short look away costs no gap. */
     private val delayedMode = Runnable {
         if (monitoring) {
-            updateVideoDecoding()
+            // F11a: the picture surface goes to the renderer between the two sessions (connect).
+            updateVideoDecoding(pushTap = false)
             applyMode()
+            pushFrameTap()
         }
     }
 
@@ -920,10 +923,20 @@ class MonitorService : MediaSessionService() {
     /**
      * F10c: the video decoder is released while the app is not visible. The camera keeps sending
      * both tracks; the video is thrown away unread. F11a: the picture in the notification keeps it
-     * running, until a picture fails.
+     * running, until a picture fails, and gives it the picture surface in the background.
+     * [pushTap] false: a change of stream follows, which hands the surface over (connect).
      */
-    private fun updateVideoDecoding() {
+    private fun updateVideoDecoding(pushTap: Boolean = true) {
         val wanted = MonitorMode.foreground || !MonitorMode.skipVideoDecodeInBackground || pictureKeepsDecoder()
+        updateFrameTap()
+        // The decoder goes before the surface changes, and comes back only after: none is set up
+        // in between on an output that is about to change.
+        if (!wanted) publishVideoDecoding(false)
+        if (pushTap) pushFrameTap()
+        if (wanted) publishVideoDecoding(true)
+    }
+
+    private fun publishVideoDecoding(wanted: Boolean) {
         if (wanted == decodeVideo) return
         decodeVideo = wanted
         DiagnosticLog.add(LOG_TAG, if (wanted) "video decoder wanted again" else "video decoder switched off")
@@ -987,7 +1000,62 @@ class MonitorService : MediaSessionService() {
     }
 
     /** The decoder runs on in the background for the picture: frames are there whenever one is due. */
-    private fun pictureKeepsDecoder(): Boolean = pictureOn && !pictureSchedule.failed
+    private fun pictureKeepsDecoder(): Boolean = pictureOn && !pictureSchedule.failed && !audioOnlyInBackground
+
+    /** The picture surface the video renderer has in the background, null while it has none. */
+    private var frameTap: FrameTap? = null
+
+    /** The latest picture surface, also after it ended, to tell its frames in the log. */
+    private var lastFrameTap: FrameTap? = null
+
+    /** The picture surface the renderer was last given (pushFrameTap). */
+    private var sentFrameTap: FrameTap? = null
+
+    /**
+     * F11a: in the background, with the picture on, the video decoder draws into the picture
+     * surface for the whole time, and the video renderer never makes the player wait (see
+     * GatedVideoRenderer). This decides whether there is one; pushFrameTap() hands it over. With a
+     * change of stream that happens in connect(), between the end of the old session and the start
+     * of the new one, so that no decoder is set up on it for the old stream and the decoder of the
+     * new session starts on it. With equal addresses it happens at once: the running decoder is
+     * released and a new one starts with the next key frame.
+     */
+    private fun updateFrameTap() {
+        val wanted = videoRenderer != null && monitoring && pictureKeepsDecoder() && !MonitorMode.foreground
+        val current = frameTap
+        if (wanted && current == null) {
+            frameTap = pictureTaker.newTap().also { lastFrameTap = it }
+            framesAtLastMinute = 0
+        } else if (!wanted && current != null) {
+            pictureTaker.dropTap()
+            frameTap = null
+            // Never handed over: nothing draws into it.
+            if (current !== sentFrameTap) current.detach()
+        }
+    }
+
+    /** Gives the renderer the picture surface of now, or takes it back; nothing if it has it. */
+    private fun pushFrameTap() {
+        val renderer = videoRenderer ?: return
+        val tap = frameTap
+        val sent = sentFrameTap
+        if (tap === sent) return
+        sentFrameTap = tap
+        player.createMessage(renderer).setType(GatedVideoRenderer.MSG_SET_FRAME_TAP).setPayload(tap).send()
+        if (tap != null) {
+            // Whether the app's screen still has a surface: one that is only stopped keeps it (8.1).
+            val screen = if ((renderer as? GatedVideoRenderer)?.hasScreenOutput == true) "keeps its surface" else "has no surface"
+            DiagnosticLog.add(
+                LOG_TAG,
+                "picture surface for the background: the video decoder draws there, the video never holds the sound; the app's screen $screen",
+            )
+        } else if (sent != null) {
+            DiagnosticLog.add(LOG_TAG, "picture surface ${sent.width}x${sent.height} ended after ${sent.framesSeen.get()} frames")
+        }
+    }
+
+    /** Why no picture was taken, last said in the log; see pictureConditions. */
+    private var pictureHeldBackBy: String? = null
 
     /**
      * Only beside a working connection, never beside "connecting", an outage or an alarm, where an
@@ -1026,6 +1094,8 @@ class MonitorService : MediaSessionService() {
     private fun startPictures() {
         picturesInPeriod = 0
         pictureOn = false
+        pictureHeldBackBy = null
+        backgroundWaitsLogged = 0
         if (settingsListener == null) {
             settingsListener = SettingsStore(this).listen {
                 handler.removeCallbacks(settingsChanged)
@@ -1088,6 +1158,9 @@ class MonitorService : MediaSessionService() {
         pictureOn = false
         picture = null
         pictureShown = false
+        // The video renderer gets the screen's output back.
+        updateFrameTap()
+        pushFrameTap()
     }
 
     /** Once a second: takes a picture when one is due, and drops the one shown when it may not stay. */
@@ -1096,6 +1169,12 @@ class MonitorService : MediaSessionService() {
         val now = clock()
         val conditions = pictureConditions()
         if (pictureTaker.busy && !conditions.allowed) pictureTaker.abort()
+        // Diagnostics: why no picture comes, said once whenever the reason changes.
+        val heldBackBy = conditions.heldBackBy
+        if (heldBackBy != pictureHeldBackBy) {
+            pictureHeldBackBy = heldBackBy
+            DiagnosticLog.add(LOG_TAG, if (heldBackBy == null) "pictures allowed now" else "no picture now: $heldBackBy")
+        }
         val format = player.videoFormat
         val video = when {
             activeAudioOnly -> PictureSchedule.Video.NOT_EXPECTED
@@ -1135,28 +1214,82 @@ class MonitorService : MediaSessionService() {
         showState(watchdog.snapshot)
     }
 
+    /** Lines about waits of the player in the background in this run; see logBackgroundWait. */
+    private var backgroundWaitsLogged = 0
+
     /**
-     * The player went back to buffering. Only a wait that begins when the renderer's joining time
-     * after the last picture runs out can be the picture's (PictureSchedule.waitMayBeThePictures).
-     * If a moment later the player still waits, the camera's data still arrives and the connection
-     * stands, it waits for the video, not for the network: the picture is off for the run, and
-     * with it the decoder, which makes the renderer ready again. Any other wait is the network's,
-     * and a lost connection the watchdog's business.
+     * F11a, the second line of defence. The player went back to buffering while the picture is
+     * on. In the background the video renderer cannot make it wait, by design; if it did all the
+     * same, the picture goes at once, at this first wait. A wait that still goes on 1.5 s after
+     * the camera's data came back, with the connection standing, is no wait for the network
+     * either: the picture goes then too, whatever the cause, since nothing else of the sound
+     * changed with it. Any other wait is the network's, and a lost connection the watchdog's.
      */
     private fun checkPictureWait() {
-        val gaveBackAt = pictureTaker.gaveBackAtMs ?: return
-        if (!PictureSchedule.waitMayBeThePictures(clock() - gaveBackAt)) return
-        val id = sessionId
-        val before = traffic?.bytesReceived ?: return
-        handler.postDelayed({
-            val after = traffic?.bytesReceived ?: return@postDelayed
-            val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
-            // A wait for the video does not end by itself; one that ended was the network's.
-            val stillWaiting = player.playbackState == Player.STATE_BUFFERING
-            if (monitoring && pictureOn && id == sessionId && connected && stillWaiting && after > before) {
-                pictureFailed("the player waited for the video around a picture")
+        val renderer = videoRenderer as? GatedVideoRenderer
+        val tap = frameTap
+        // Only an answer the renderer gave with this very picture surface counts: one from before
+        // the surface reached it may be false for reasons of the screen.
+        val videoReady = renderer?.readyFor(tap) ?: true
+        logBackgroundWait(videoReady)
+        if (PictureSchedule.waitIsTheVideos(tap != null, videoReady)) {
+            pictureFailed("the player waited for the video")
+            return
+        }
+        if (tap != null) watchWait(sessionId)
+    }
+
+    /** The looks at a wait in the background; see watchWait. */
+    private var waitLook: Runnable? = null
+
+    /**
+     * Looks at the camera's data every [PictureSchedule.WAIT_LOOK] for as long as the player waits
+     * in this session with the picture surface on, so that the windows of
+     * [PictureSchedule.waitWithDataArriving] slide along the wait.
+     */
+    private fun watchWait(id: Int) {
+        waitLook?.let(handler::removeCallbacks)
+        val counts = ArrayDeque<Long>()
+        val look = object : Runnable {
+            override fun run() {
+                val bytes = traffic?.bytesReceived
+                if (!monitoring || !pictureOn || frameTap == null || id != sessionId || bytes == null ||
+                    player.playbackState != Player.STATE_BUFFERING
+                ) {
+                    if (waitLook === this) waitLook = null
+                    return
+                }
+                counts.addLast(bytes)
+                if (counts.size > PictureSchedule.WAIT_SAMPLES) counts.removeFirst()
+                val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
+                if (PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = connected, bytes = counts.toList())) {
+                    waitLook = null
+                    val flowMs = PictureSchedule.DATA_FLOW.inWholeMilliseconds
+                    pictureFailed("the player still waited $flowMs ms after the data had come in again")
+                    return
+                }
+                handler.postDelayed(this, PictureSchedule.WAIT_LOOK.inWholeMilliseconds)
             }
-        }, PICTURE_WAIT_CHECK_MS)
+        }
+        waitLook = look
+        look.run()
+    }
+
+    /**
+     * Diagnostics for the device test: each wait of the player in the background while the picture
+     * is on, with what the video renderer said and how much the player had buffered; at most
+     * [MAX_BACKGROUND_WAIT_LINES] lines a run.
+     */
+    private fun logBackgroundWait(videoReady: Boolean) {
+        if (MonitorMode.foreground || backgroundWaitsLogged >= MAX_BACKGROUND_WAIT_LINES) return
+        backgroundWaitsLogged++
+        val tap = frameTap
+        DiagnosticLog.add(
+            LOG_TAG,
+            "the player waits in the background: video ready $videoReady, " +
+                "picture surface ${if (tap == null) "none" else "${tap.width}x${tap.height}, ${tap.framesSeen.get()} frames"}, " +
+                "buffered ${player.totalBufferedDuration} ms",
+        )
     }
 
     /** An error of the video renderer, which is mostly its decoder. */
@@ -1166,6 +1299,9 @@ class MonitorService : MediaSessionService() {
         return MimeTypes.isVideo(rendererError.rendererFormat?.sampleMimeType) ||
             rendererError.rendererName == videoRenderer?.name
     }
+
+    /** Turns the picture into the bitmap of the media session; keeps the one shown (F11a). */
+    private val bitmapLoader = PictureBitmapLoader()
 
     /** The picture the notification shows now, if any; see [pictureConditions]. */
     private fun shownPicture(snapshot: WatchdogSnapshot): ByteArray? {
@@ -1656,6 +1792,8 @@ class MonitorService : MediaSessionService() {
             CardQuestion.NONE -> details.ifEmpty { getString(R.string.app_name) }
         }
         sessionPlayer.show(title, subtitle, shownPicture)
+        // N4: the bitmap of a picture that is no longer shown does not stay in memory.
+        if (shownPicture == null) bitmapLoader.forget()
         if (monitoring) {
             // Where Android shows the plain notification instead of the card, its buttons are
             // words: the question names the one to tap.
@@ -1816,8 +1954,17 @@ class MonitorService : MediaSessionService() {
     }
 
     /** F11a: the pictures taken since the last minute line, said only while the picture is on. */
-    private fun takePictures(): String =
-        if (pictureOn) "pictures $picturesInPeriod, ".also { picturesInPeriod = 0 } else ""
+    private fun takePictures(): String {
+        if (!pictureOn) return ""
+        val tap = frameTap
+        val frames = tap?.framesSeen?.get() ?: 0
+        val surface = if (tap == null) "" else " (picture surface ${tap.width}x${tap.height}, ${frames - framesAtLastMinute} frames)"
+        framesAtLastMinute = frames
+        return "pictures $picturesInPeriod$surface, ".also { picturesInPeriod = 0 }
+    }
+
+    /** The frames of the picture surface at the last minute line. */
+    private var framesAtLastMinute = 0
 
     private fun audioSummary(): String {
         val audio = levelMeter.takeSummary()
@@ -1877,19 +2024,19 @@ class MonitorService : MediaSessionService() {
                     .setEnableDecoderFallback(enableDecoderFallback)
                     .setEventHandler(eventHandler)
                     .setEventListener(eventListener)
-                    // F11a: the picture gives the frames back well within this time.
-                    .setAllowedJoiningTimeMs(PictureSchedule.VIDEO_JOINING_TIME.inWholeMilliseconds)
+                    .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
                     .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY)
-                // F11a: what the renderer says about a picture reaches the main thread by a post only.
+                // F11a: what the renderer says about the picture surface reaches the main thread by a post only.
                 val renderer = GatedVideoRenderer(
                     builder,
                     decodingWanted = { decodeVideo },
-                    captureRefused = { handler.post { pictureTaker.refused() } },
-                    captureFailed = { e -> handler.post { pictureTaker.failed(e) } },
+                    tapFailed = { reason -> handler.post { if (monitoring) pictureFailed(reason) } },
                     hooks = if (debuggable()) {
                         GatedVideoRenderer.TestHooks(
                             failDecoder = { failVideoDecoderForTests.also { if (it) failVideoDecoderForTests = false } },
                             notReady = { videoNotReadyForTests },
+                            withholdFrames = { videoWithholdsFramesForTests },
+                            holdPlayer = { videoHoldsPlayerForTests },
                         )
                     } else {
                         GatedVideoRenderer.TestHooks()
@@ -1914,6 +2061,16 @@ class MonitorService : MediaSessionService() {
             // F33: other apps must never stop the monitor, so no automatic audio focus handling.
             .setAudioAttributes(audioAttributes, false)
             .build()
+        // F11a, detailed log: where the first frame of each new decoder or output went.
+        player.addAnalyticsListener(
+            object : AnalyticsListener {
+                override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                    if (!monitoring) return
+                    val where = if (lastFrameTap?.owns(output) == true) "the picture surface" else "the screen"
+                    DiagnosticLog.add(LOG_TAG, "first video frame on $where")
+                }
+            },
+        )
         player.addListener(
             object : Player.Listener {
                 override fun onVolumeChanged(volume: Float) {
@@ -1927,13 +2084,12 @@ class MonitorService : MediaSessionService() {
                     sessionReady = false
                     sessionAlive = false
                     if (!monitoring) return
-                    // F11a: an error while a picture is taken, and any error of the video decoder,
-                    // which only runs in the background for the picture: whether the picture
-                    // caused it or not, it is not tried again in this run, and the decoder goes off.
-                    // The reconnect below runs as always.
-                    if (pictureOn && pictureTaker.busy) {
-                        pictureFailed("player error while a picture was taken")
-                    } else if (pictureOn && !MonitorMode.foreground && isVideoRendererError(error)) {
+                    // F11a: an error of the video decoder in the background, which runs there only
+                    // for the picture, should never get here (GatedVideoRenderer keeps it from the
+                    // player). If one does, the picture is not tried again in this run, and the
+                    // decoder goes off. A picture under way ends. The reconnect below runs as always.
+                    if (pictureOn) pictureTaker.abort()
+                    if (pictureOn && !MonitorMode.foreground && isVideoRendererError(error)) {
                         pictureFailed("error of the video decoder in the background")
                     }
                     val reason = rejectReason(error)
@@ -1977,9 +2133,8 @@ class MonitorService : MediaSessionService() {
                         if (monitoring) learnDeviceId()
                     }
                     if (playbackState == Player.STATE_IDLE) everReady = false
-                    // F11a: the player may wait for the video while a picture is taken or just
-                    // after it, when the renderer still needs a frame on its old output. The sound
-                    // stops meanwhile; no picture is worth that.
+                    // F11a, second line of defence: a wait the video causes in the background, or
+                    // one that goes on while the data comes in, ends the picture at once.
                     if (rebuffer && monitoring && pictureOn) checkPictureWait()
                     DiagnosticLog.add(LOG_TAG, "playback state $playbackState", detail = routine)
                     // Review item 6: a live stream that ended has no session any more. Treated
@@ -2012,8 +2167,6 @@ class MonitorService : MediaSessionService() {
             },
         )
         pictureTaker = PictureTaker(
-            player,
-            renderer = { videoRenderer as? GatedVideoRenderer },
             handler = handler,
             session = { sessionId },
             onPicture = ::pictureTaken,
@@ -2025,7 +2178,7 @@ class MonitorService : MediaSessionService() {
         session = MediaSession.Builder(this, sessionPlayer)
             .setCallback(sessionCallback)
             // F11a: a dropped picture must not come back late; see PictureBitmapLoader.
-            .setBitmapLoader(PictureBitmapLoader())
+            .setBitmapLoader(bitmapLoader)
             .build()
         MonitorMode.listener = {
             handler.removeCallbacks(delayedMode)
@@ -2036,8 +2189,10 @@ class MonitorService : MediaSessionService() {
                         pictureTaker.abort()
                         showState(watchdog.snapshot)
                     }
-                    updateVideoDecoding()
+                    // The picture surface goes back between the two sessions (connect).
+                    updateVideoDecoding(pushTap = false)
                     applyMode()
+                    pushFrameTap()
                 } else {
                     val delayMs = (if (debuggable()) backgroundDelayForTestsMs else null) ?: BACKGROUND_DELAY_MS
                     handler.postDelayed(delayedMode, delayMs)
@@ -2803,6 +2958,8 @@ class MonitorService : MediaSessionService() {
         // The answer of an earlier attempt says nothing about this one (D4).
         feed(WatchdogEvent.AttemptStarted)
         player.stop()
+        // F11a: between the two sessions, behind the stop on the playback thread.
+        pushFrameTap()
         // Review item 8: stop() works on the playback thread, after this call returns, and the old
         // session may still decode a buffer until then. The level meter starts counting for the
         // new session on that thread, behind the stop, so only sound of the new session is proof
@@ -2877,8 +3034,11 @@ class MonitorService : MediaSessionService() {
         session?.release()
         session = null
         player.release()
-        // F11a: the renderer has let go of every surface it was lent.
-        pictureTaker.releaseNow()
+        // F11a: the decoder has let go of the picture surface with the player.
+        frameTap?.detach()
+        sentFrameTap?.takeIf { it !== frameTap }?.detach()
+        frameTap = null
+        sentFrameTap = null
         super.onDestroy()
     }
 
@@ -3065,8 +3225,8 @@ class MonitorService : MediaSessionService() {
         private const val TEST_ALARM_LOCK_MARGIN_MS = 10_000L
         private const val LEVEL_SECONDS = 5
 
-        /** F11a: how long after a wait of the player the camera's data is looked at again. */
-        private const val PICTURE_WAIT_CHECK_MS = 1_000L
+        /** F11a: lines about waits of the player in the background, at most this many a run. */
+        private const val MAX_BACKGROUND_WAIT_LINES = 30
         private const val LEVEL_STEPS = 5
         private const val CHANNEL_MONITORING = NotificationChannels.MONITORING
         private const val CHANNEL_ALARM = NotificationChannels.ALARM
@@ -3187,12 +3347,29 @@ class MonitorService : MediaSessionService() {
         var failVideoDecoderForTests = false
 
         /**
-         * F11a: tests hold the video renderer not ready, as a decoder that gives no frame after a
-         * picture would; the player then buffers. Debug builds only.
+         * F11a: tests report the video renderer not ready, as one that waits for a frame would. In
+         * the foreground the player then buffers; with the picture surface in the background it
+         * must not. Debug builds only.
          */
         @Volatile
         @VisibleForTesting
         var videoNotReadyForTests = false
+
+        /**
+         * F11a: tests keep every decoded frame in the video decoder, a decoder that is stuck. With
+         * the picture surface in the background the sound must not notice. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var videoWithholdsFramesForTests = false
+
+        /**
+         * F11a: tests make the video renderer not ready even with the picture surface, as if that
+         * guarantee were broken, to test the second line of defence. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var videoHoldsPlayerForTests = false
 
         /**
          * The player commands a controller of the media session gets. Without the right to change

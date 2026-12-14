@@ -6,201 +6,196 @@ import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.Looper
-import android.os.SystemClock
 import android.view.Surface
-import androidx.annotation.OptIn
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import io.github.sanieldous.napreceiver.core.picture.PictureSchedule
 import java.io.ByteArrayOutputStream
-import java.util.Collections
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * F11a: takes one still picture of the stream that plays anyway, without a connection or a
- * session of its own. For a moment the video renderer gives its frames to a surface of an
- * [ImageReader] instead of the placeholder it decodes onto in the background; the first frame is
- * scaled down, compressed in memory and handed over, and the frames go back. Nothing is written to
- * the disk or to the log.
+ * session of its own. In the background the video renderer draws into the surface of a [FrameTap]
+ * all the time; a picture is the next frame that arrives there after [take], scaled down and
+ * compressed in memory. Nothing is written to the disk or to the log, and nothing here touches the
+ * decoder or the player.
  *
- * Main thread only, apart from the callbacks of the renderer, which only post. Whatever goes wrong
- * reaches [onFailure] once; the caller switches the picture off for the run.
+ * Main thread only; the tap's results come by a post. Whatever goes wrong reaches [onFailure]
+ * once; the caller switches the picture off for the run.
  */
-@OptIn(UnstableApi::class)
 internal class PictureTaker(
-    private val player: ExoPlayer,
-    private val renderer: () -> GatedVideoRenderer?,
     private val handler: Handler,
     private val session: () -> Int,
     private val onPicture: (ByteArray) -> Unit,
     private val onFailure: (String) -> Unit,
 ) {
-    private var thread: HandlerThread? = null
-    private var grabber: FrameGrabber? = null
+    /** The tap of this time in the background, null while there is none. */
+    private var tap: FrameTap? = null
+    private var waiting = false
 
     /** The session the picture began in. */
     private var startedIn = 0
 
-    /** Readers the renderer may still hold, until the playback thread has let go of them. */
-    private val open = Collections.synchronizedSet(mutableSetOf<FrameGrabber>())
-
-    // A new session in the meantime, as with a change of mode, starts a new decoder only after
-    // the picture: no frame is no failure then.
+    // A new session in the meantime, as with a change of mode, gives frames only from its first
+    // key frame on: no frame is no failure then.
     private val timeout = Runnable {
+        if (!waiting) return@Runnable
+        val current = tap
         when {
-            grabber == null -> Unit
-            session() != startedIn -> giveBack()
-            else -> fail("no frame within ${PictureSchedule.CAPTURE_TIMEOUT.inWholeMilliseconds} ms")
+            current == null -> abort()
+            session() != startedIn -> abort()
+            else -> fail(
+                "no frame within ${PictureSchedule.CAPTURE_TIMEOUT.inWholeSeconds} s " +
+                    "(${current.framesSeen.get()} frames at the picture surface so far)",
+            )
         }
     }
 
     /** A picture is being taken. */
     val busy: Boolean
-        get() = grabber != null
+        get() = waiting
 
-    /**
-     * When the frames of the last picture went back ([SystemClock.elapsedRealtime]), or null.
-     * From then on the renderer joins its old output again.
-     */
-    var gaveBackAtMs: Long? = null
-        private set
+    /** A new tap for the background; its frames are handed over on the main thread. */
+    fun newTap(): FrameTap {
+        lateinit var created: FrameTap
+        created = FrameTap { result -> handler.post { arrived(created, result) } }
+        tap = created
+        return created
+    }
 
-    /**
-     * Starts a picture. False if there is nothing to take one of right now (no video renderer or
-     * no video format yet); that is no failure.
-     */
+    /** The tap goes back to the renderer's care; a picture under way ends without a failure. */
+    fun dropTap() {
+        abort()
+        tap = null
+    }
+
+    /** Starts a picture. False if there is nothing to take one of right now; that is no failure. */
     fun take(timeoutMs: Long): Boolean {
-        if (grabber != null) return true
-        val target = renderer() ?: return false
-        val format = player.videoFormat ?: return false
-        if (format.width <= 0 || format.height <= 0) return false
-        val looper = (thread ?: HandlerThread("picture").also { it.start(); thread = it }).looper
-        val next = try {
-            FrameGrabber(format.width, format.height, looper) { from, result -> handler.post { arrived(from, result) } }
-        } catch (e: Exception) {
-            fail("no reader for ${format.width}x${format.height}: ${e.javaClass.simpleName}")
-            return true
-        }
-        grabber = next
+        if (waiting) return true
+        val current = tap ?: return false
+        waiting = true
         startedIn = session()
-        open += next
-        player.createMessage(target).setType(GatedVideoRenderer.MSG_SET_CAPTURE_OUTPUT).setPayload(next.surface).send()
+        current.request()
         handler.postDelayed(timeout, timeoutMs)
         return true
     }
 
-    /** The renderer kept the frames for the screen; the picture is dropped without a failure. */
-    fun refused() {
-        if (grabber != null) giveBack()
-    }
-
-    /** The renderer could not switch its output. */
-    fun failed(e: Exception) {
-        if (grabber != null) fail("the video output could not be switched: ${e.javaClass.simpleName}")
-    }
-
     /** Ends a picture under way without a failure, for example when the connection is lost. */
     fun abort() {
-        if (grabber != null) giveBack()
-    }
-
-    /** After the player is released nothing holds the readers any more. */
-    fun releaseNow() {
         handler.removeCallbacks(timeout)
-        grabber = null
-        val looper = thread?.looper
-        synchronized(open) {
-            open.forEach { g -> if (looper != null) Handler(looper).post { g.close() } }
-            open.clear()
-        }
-        thread?.quitSafely()
-        thread = null
+        if (!waiting) return
+        waiting = false
+        tap?.cancel()
     }
 
-    private fun arrived(from: FrameGrabber, result: Result<ByteArray>) {
-        if (from !== grabber) return
+    private fun arrived(from: FrameTap, result: Result<ByteArray>) {
+        if (from !== tap || !waiting) return
+        handler.removeCallbacks(timeout)
+        waiting = false
         val picture = result.getOrElse { e ->
-            fail("the frame could not be read: ${e.javaClass.simpleName}")
+            onFailure("the frame could not be read: ${e.javaClass.simpleName}")
             return
         }
-        giveBack()
         onPicture(picture)
     }
 
     private fun fail(reason: String) {
-        giveBack()
+        abort()
         onFailure(reason)
-    }
-
-    /**
-     * Gives the frames back to the usual output. The reader is closed on its own thread once the
-     * playback thread has handled the switch, which comes before in the same queue: never while
-     * the decoder may still draw into it, and never while a frame of it is being read.
-     */
-    private fun giveBack() {
-        handler.removeCallbacks(timeout)
-        val done = grabber ?: return
-        grabber = null
-        gaveBackAtMs = SystemClock.elapsedRealtime()
-        val looper = thread?.looper ?: return
-        renderer()?.let { player.createMessage(it).setType(GatedVideoRenderer.MSG_SET_CAPTURE_OUTPUT).setPayload(null).send() }
-        player.createMessage { _, _ ->
-            done.close()
-            open -= done
-        }.setLooper(looper).send()
     }
 }
 
 /**
- * One [ImageReader] for one picture. Its listener runs on the picture thread and takes every frame
- * that arrives, so that the decoder never waits for it; only the first is read.
+ * F11a: the surface the video decoder draws into in the background, an [ImageReader]. Every frame
+ * is taken off at once, so that the decoder never waits for it; the first one after [request] is
+ * turned into a picture on the tap's own thread. The reader is made on the playback thread, only
+ * while no decoder runs, and closed on the tap's thread, after the decoder that drew into it was
+ * released ([detach]); so it is never closed while a decoder may still draw into it, nor while a
+ * frame of it is being read.
  */
-private class FrameGrabber(
-    width: Int,
-    height: Int,
-    looper: Looper,
-    private val done: (FrameGrabber, Result<ByteArray>) -> Unit,
-) {
-    private val reader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, MAX_IMAGES)
-    val surface: Surface = reader.surface
-    private var finished = false
-    private var closed = false
+internal class FrameTap(private val onFrame: (Result<ByteArray>) -> Unit) {
+    private val thread = HandlerThread("picture").apply { start() }
+    private val handler = Handler(thread.looper)
+    private val wanted = AtomicBoolean(false)
 
-    init {
-        reader.setOnImageAvailableListener({ onImage() }, Handler(looper))
+    /** Frames that reached the surface, for the diagnostic log. */
+    val framesSeen = AtomicInteger()
+
+    @Volatile
+    private var reader: ImageReader? = null
+
+    /** Every surface this tap gave out, for the log of the first frames. */
+    private val surfaces = CopyOnWriteArraySet<Surface>()
+
+    /** Whether [output], as the player names the output of a frame, is one of this tap's. */
+    fun owns(output: Any): Boolean = surfaces.any { it === output }
+
+    /** The size of the current surface, for the diagnostic log; 0 before there is one. */
+    @Volatile
+    var width = 0
+        private set
+
+    @Volatile
+    var height = 0
+        private set
+
+    /**
+     * The surface for frames of [width] x [height]. Playback thread only, while no decoder draws
+     * into the surface given before: one of another size replaces it.
+     */
+    fun surfaceFor(width: Int, height: Int): Surface {
+        reader?.let { current ->
+            if (current.width == width && current.height == height) return current.surface
+            close(current)
+            reader = null
+        }
+        val next = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, MAX_IMAGES)
+        next.setOnImageAvailableListener({ onImage(next) }, handler)
+        reader = next
+        surfaces += next.surface
+        this.width = width
+        this.height = height
+        return next.surface
     }
 
-    private fun onImage() {
-        if (closed) return
+    /** The next frame becomes a picture. Any thread. */
+    fun request() = wanted.set(true)
+
+    /** No picture is wanted any more. Any thread. */
+    fun cancel() = wanted.set(false)
+
+    /** After the decoder let go of the surface: the reader closes, then the thread ends. */
+    fun detach() {
+        reader?.let(::close)
+        reader = null
+        handler.post { thread.quitSafely() }
+    }
+
+    private fun close(old: ImageReader) {
+        handler.post {
+            old.setOnImageAvailableListener(null, null)
+            old.close()
+        }
+    }
+
+    private fun onImage(from: ImageReader) {
         val image = try {
-            reader.acquireLatestImage() ?: return
+            from.acquireLatestImage() ?: return
         } catch (e: Exception) {
-            // For example a frame of another size than the reader expects.
-            if (!finished) {
-                finished = true
-                done(this, Result.failure(e))
-            }
+            // A closed reader, or a frame of a kind the reader cannot give.
+            if (wanted.getAndSet(false)) onFrame(Result.failure(e))
             return
         }
         try {
-            if (!finished) {
-                finished = true
-                done(this, runCatching { Jpeg.of(image) })
-            }
+            framesSeen.incrementAndGet()
+            if (wanted.getAndSet(false)) onFrame(runCatching { Jpeg.of(image) })
         } finally {
             image.close()
         }
     }
 
-    /** On the picture thread only, after the renderer let go of the surface. */
-    fun close() {
-        if (closed) return
-        closed = true
-        reader.setOnImageAvailableListener(null, null)
-        reader.close()
-    }
-
     private companion object {
+        /** One being read, one just arrived, one for the decoder to fill. */
         const val MAX_IMAGES = 3
     }
 }
