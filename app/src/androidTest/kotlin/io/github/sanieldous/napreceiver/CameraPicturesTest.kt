@@ -328,7 +328,9 @@ class CameraPicturesTest {
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
         compose.onNodeWithTag("camera_save").inReach().performClick()
         waitFor("camera_save_background_failed")
-        compose.onNodeWithTag("camera_save_main_passed").performScrollTo()
+        // The keyboard of the password field may still take the lower half: the lines and the
+        // buttons below them, scrolled up to its edge.
+        compose.onNodeWithTag("camera_check_again").performScrollTo()
         save("camera-edit-background-failed")
         compose.onNodeWithTag("camera_save_unchecked_note").performScrollTo()
         save("camera-edit-background-failed-bottom")
