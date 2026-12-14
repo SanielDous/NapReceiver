@@ -33,6 +33,8 @@ public object StatusLine {
      * [silenceHint] is the short form of the hint (F29a); the long one is for the home screen.
      * [picture] says when the picture in the notification was taken (F11a); it stands last and,
      * like the level, only beside a working connection.
+     * [stream] says that the main stream runs in place of the background stream (F18b); it stands
+     * behind the silence hint, beside a working connection only, like the hint.
      * Empty texts are left out.
      */
     public fun parts(
@@ -44,13 +46,14 @@ public object StatusLine {
         level: String,
         hearingInTitle: Boolean = false,
         picture: String = "",
+        stream: String = "",
     ): List<String> {
         val heard = when {
             hearingInTitle -> listOf(vibrates)
             hearing.isEmpty() -> emptyList()
             else -> listOf(hearing, vibrates)
         }
-        val rest = if (cause.isEmpty()) listOf(battery, silenceHint, level, picture) else listOf(battery)
+        val rest = if (cause.isEmpty()) listOf(battery, silenceHint, stream, level, picture) else listOf(battery)
         return (listOf(cause) + heard + rest).filter { it.isNotEmpty() }
     }
 

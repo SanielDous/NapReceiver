@@ -61,5 +61,5 @@ paths:
       -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/silent
     runOnInitRestart: yes
   # A path that nobody publishes to: the server answers DESCRIBE with 404, as a camera does
-  # for a path it does not know.
+  # for a path it does not know. It also plays a background stream the camera no longer has (F18b).
   empty:

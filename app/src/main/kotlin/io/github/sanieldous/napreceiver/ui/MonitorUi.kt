@@ -28,6 +28,8 @@ data class MonitorUi(
     /** F22a: [notice] says that monitoring did not start; any other notice is an information. */
     val noticeStartFailed: Boolean = false,
     val silenceHint: String = "",
+    /** F18b: the main stream runs in place of the background stream that failed; empty if not. */
+    val streamHint: String = "",
     val callHint: String = "",
     val noiseHint: String = "",
     /** F11, F33: no sound of the monitor on this phone, by the user's mute or by a call. */
@@ -92,6 +94,7 @@ private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = Monito
     notice = notice.text,
     noticeStartFailed = notice.startFailed,
     silenceHint = MonitorMode.silenceText,
+    streamHint = MonitorMode.streamText,
     callHint = MonitorMode.callText,
     noiseHint = MonitorMode.noiseText,
     silent = MonitorMode.volume == 0f,

@@ -192,6 +192,17 @@ object MonitorMode {
     var silenceText: String = ""
 
     /**
+     * F18b: the background stream failed in this run and the main stream runs in its place, in
+     * words for the home screen; empty if not.
+     */
+    @Volatile
+    var streamText: String = ""
+
+    /** F18b: the id of the camera whose background stream failed in the running monitoring, empty if none. */
+    @Volatile
+    var backgroundFallbackCamera: String = ""
+
+    /**
      * Issue #114: whole minutes without sound from the camera, by the same count as the hint
      * (F29a), while the connection stands and the level can be measured; 0 otherwise.
      */

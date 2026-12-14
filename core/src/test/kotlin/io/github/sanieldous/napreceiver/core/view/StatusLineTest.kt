@@ -115,6 +115,30 @@ class StatusLineTest {
     }
 
     @Test
+    fun `the main stream in place of the background stream is said behind the silence hint, never beside an outage`() {
+        val connected = StatusLine.parts(
+            cause = "",
+            hearing = "",
+            vibrates = "",
+            battery = "Battery 12 %",
+            silenceHint = "quiet for 30 min",
+            level = "Sound ▮▯▯▯▯",
+            stream = "main stream in use",
+        )
+        assertEquals(listOf("Battery 12 %", "quiet for 30 min", "main stream in use", "Sound ▮▯▯▯▯"), connected)
+        val outage = StatusLine.parts(
+            cause = "No data from the camera",
+            hearing = "",
+            vibrates = "",
+            battery = "",
+            silenceHint = "",
+            level = "",
+            stream = "main stream in use",
+        )
+        assertEquals(listOf("No data from the camera"), outage)
+    }
+
+    @Test
     fun `nothing to say gives an empty line`() {
         assertEquals("", StatusLine.join(StatusLine.parts("", "", "", "", "", "")))
     }
