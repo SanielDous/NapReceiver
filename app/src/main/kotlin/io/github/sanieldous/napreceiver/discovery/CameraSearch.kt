@@ -29,8 +29,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
-/** Why a search could not run. */
-enum class SearchProblem { NO_WIFI, PERMISSION_MISSING }
+/** Why a search could not run. [THROUGH_VPN]: the camera is reached only through a VPN app, where the search does not go. */
+enum class SearchProblem { NO_WIFI, THROUGH_VPN, PERMISSION_MISSING }
 
 /** What the search knows so far. The last state has [finished] set. */
 data class SearchState(
@@ -56,7 +56,7 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
         }
         val home = homeNetwork.find()
         if (home == null) {
-            send(SearchState(finished = true, problem = SearchProblem.NO_WIFI))
+            send(SearchState(finished = true, problem = if (homeNetwork.onlyThroughVpn()) SearchProblem.THROUGH_VPN else SearchProblem.NO_WIFI))
             return@channelFlow
         }
         val own = home.address to home.prefixLength

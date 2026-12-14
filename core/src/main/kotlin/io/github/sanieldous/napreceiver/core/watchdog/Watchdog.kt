@@ -176,6 +176,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             WatchdogEvent.PlayerError -> failed(OutageCause.PLAYER_ERROR, nowMs)
             WatchdogEvent.NetworkLost -> failed(OutageCause.NETWORK_LOST, nowMs)
             WatchdogEvent.VpnBlocksHomeNetwork -> failed(OutageCause.VPN_BLOCKS_HOME_NETWORK, nowMs)
+            WatchdogEvent.VpnWithoutNameServer -> failed(OutageCause.VPN_WITHOUT_NAME_SERVER, nowMs)
             WatchdogEvent.KeepaliveTimeout -> failed(OutageCause.KEEPALIVE_TIMEOUT, nowMs)
             WatchdogEvent.AttemptStarted -> {
                 answeredAtMs = null
@@ -415,6 +416,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         get() = when (this) {
             OutageCause.NETWORK_LOST,
             OutageCause.VPN_BLOCKS_HOME_NETWORK,
+            OutageCause.VPN_WITHOUT_NAME_SERVER,
             OutageCause.AUTHENTICATION_FAILED,
             OutageCause.NO_AUDIO_TRACK,
             OutageCause.LOCAL_NETWORK_PERMISSION_MISSING -> true

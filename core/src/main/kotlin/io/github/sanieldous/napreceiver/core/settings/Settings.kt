@@ -81,6 +81,11 @@ public data class AppSettings(
     val diagnosticLog: Boolean = false,
     /** F27, issue #93: warn before a start when the alarm volume is below half. At zero it always warns. */
     val warnOnLowAlarmVolume: Boolean = true,
+    /**
+     * N4a, issue #131: the camera may also be reached through a VPN app over mobile data. Off by
+     * default; switched on only after a confirmation, and never by a settings file (S7).
+     */
+    val vpnOverMobileData: Boolean = false,
 ) {
     /** Forces every number back into its limits, e.g. after importing a settings file (S7). */
     public fun coerced(): AppSettings = copy(
