@@ -118,6 +118,14 @@ class StreamChoiceTest {
         run(noWifi, mapOf(main to (ConnectionTestResult.Failed(ConnectionFailure.NO_WIFI) to false), minor to (ConnectionTestResult.Failed(ConnectionFailure.NO_WIFI) to false)))
         assertEquals(1, noWifi.trials.size)
         assertFalse(noWifi.cameraAnswered)
+
+        // N4a, issue #131: no usable way through the VPN app ends it as well.
+        for (failure in listOf(ConnectionFailure.NO_WIFI_OR_VPN, ConnectionFailure.NOT_IN_VPN, ConnectionFailure.VPN_WITHOUT_NAME_SERVER)) {
+            val noWay = StreamSelection(listOf(main, minor))
+            run(noWay, mapOf(main to (ConnectionTestResult.Failed(failure) to false), minor to (ConnectionTestResult.Failed(failure) to false)))
+            assertEquals(1, noWay.trials.size, failure.name)
+            assertEquals(failure, noWay.failure?.failure)
+        }
     }
 
     @Test

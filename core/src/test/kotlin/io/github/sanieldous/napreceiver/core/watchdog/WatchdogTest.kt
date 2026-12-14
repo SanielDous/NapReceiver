@@ -173,6 +173,24 @@ class WatchdogTest {
     }
 
     @Test
+    fun `N4a a VPN without DNS server for the camera's name interrupts at once and is a telling cause`() {
+        val h = Harness()
+        h.connectG711()
+        h.silence(5)
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+        h.send(WatchdogEvent.VpnWithoutNameServer)
+        assertEquals(OutageCause.VPN_WITHOUT_NAME_SERVER, h.watchdog.snapshot.cause)
+        val start = Harness()
+        start.send(Start)
+        start.send(WatchdogEvent.VpnWithoutNameServer)
+        assertEquals(WatchdogState.INTERRUPTED, start.state)
+        start.silence(29)
+        assertTrue(start.effects.isEmpty())
+        start.silence(1)
+        assertEquals(ReportStartFailure(OutageCause.VPN_WITHOUT_NAME_SERVER), start.effects.single())
+    }
+
+    @Test
     fun `N4a a lost network never dates the outage or the alarm later than the missing data does`() {
         // The stream stops at the same moment in both runs; one hears of the lost network at once.
         val byData = Harness()

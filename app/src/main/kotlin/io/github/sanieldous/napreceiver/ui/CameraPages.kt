@@ -178,6 +178,13 @@ internal fun FindPage(
                 Text(stringResource(R.string.camera_search_no_wifi), modifier = Modifier.testTag("camera_find_no_wifi"))
             }
 
+            // N4a, issue #131: the phone reaches the camera only through a VPN app, which the search
+            // does not use. Entering by hand stays possible below.
+            SearchProblem.THROUGH_VPN -> {
+                PageTitle(R.string.camera_find_through_vpn_title)
+                Text(stringResource(R.string.camera_search_through_vpn), modifier = Modifier.testTag("camera_search_through_vpn"))
+            }
+
             // N5a, Android 17: the search needs the permission for the local network. The page says
             // so and offers it; entering by hand stays possible below.
             SearchProblem.PERMISSION_MISSING -> {
@@ -823,6 +830,8 @@ internal fun CheckPage(
                 val text = when (outcome.result) {
                     StreamsResult.OutsideHomeNetwork -> R.string.camera_streams_outside
                     StreamsResult.NoWifi -> R.string.camera_search_no_wifi
+                    // N4a, issue #131: the questions to the camera do not go through a VPN app.
+                    StreamsResult.ThroughVpn -> R.string.camera_search_through_vpn
                     StreamsResult.PermissionMissing -> R.string.camera_local_network_permission
                     else -> R.string.camera_streams_none
                 }
@@ -1119,7 +1128,8 @@ internal fun rememberSwapGuard(key: Any): () -> Boolean {
 internal const val SWAP_GUARD_MS = 400L
 
 /** Issue #132: the failures that, of a camera that answered otherwise, belong to the stream. */
-private val STREAM_SILENT_REASONS = setOf(ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN)
+private val STREAM_SILENT_REASONS =
+    setOf(ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN, ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA)
 
 /** The failures after which the camera was not reached, against those where it answered. */
 private val NOT_REACHED_REASONS =
@@ -1128,4 +1138,8 @@ private val NOT_REACHED_REASONS =
         ConnectionFailure.NO_ANSWER_THROUGH_VPN,
         ConnectionFailure.NO_WIFI,
         ConnectionFailure.VPN_BLOCKS_HOME_NETWORK,
+        ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA,
+        ConnectionFailure.NO_WIFI_OR_VPN,
+        ConnectionFailure.NOT_IN_VPN,
+        ConnectionFailure.VPN_WITHOUT_NAME_SERVER,
     )

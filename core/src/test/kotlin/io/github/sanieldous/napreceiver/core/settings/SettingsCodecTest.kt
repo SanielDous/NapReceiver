@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class SettingsCodecTest {
 
@@ -33,6 +34,7 @@ class SettingsCodecTest {
         warnOnLowAlarmVolume = false,
         notificationPicture = true,
         pictureOnLockScreen = true,
+        vpnOverMobileData = true,
     )
 
     @Test
@@ -118,6 +120,18 @@ class SettingsCodecTest {
     fun `the map holds nothing but settings`() {
         val keys = SettingsCodec.toMap(changed).keys
         assertFalse(keys.any { "password" in it.lowercase() || "user" in it.lowercase() })
+    }
+
+    @Test
+    fun `the way through a VPN over mobile data is off unless it was switched on`() {
+        assertFalse(AppSettings().vpnOverMobileData)
+        // Settings stored before the setting existed have no entry: off.
+        assertFalse(SettingsCodec.fromMap(SettingsCodec.toMap(AppSettings()) - "vpnOverMobileData").vpnOverMobileData)
+        assertFalse(SettingsCodec.fromMap(emptyMap()).vpnOverMobileData)
+        for (text in listOf("", "yes", "1", "on", "TRUE", "false")) {
+            assertFalse(SettingsCodec.fromMap(mapOf("vpnOverMobileData" to text)).vpnOverMobileData, text)
+        }
+        assertTrue(SettingsCodec.fromMap(mapOf("vpnOverMobileData" to "true")).vpnOverMobileData)
     }
 
     @Test

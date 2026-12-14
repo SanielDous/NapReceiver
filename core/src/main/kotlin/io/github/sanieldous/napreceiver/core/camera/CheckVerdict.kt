@@ -36,10 +36,18 @@ public enum class CheckVerdict {
          * back in the Wi-Fi or the VPN lets it through. Not after a
          * refused sign-in, a path the camera does not know, a missing permission or a running
          * monitoring: then saving would store what is known not to work, or nothing was tried.
+         *
+         * The ways of issue #131 go with their nearest: no answer through the VPN over mobile data
+         * as [ConnectionFailure.NO_ANSWER_THROUGH_VPN]; no Wi-Fi and no usable VPN as
+         * [ConnectionFailure.NO_WIFI]; a connection that left past the VPN as
+         * [ConnectionFailure.VPN_BLOCKS_HOME_NETWORK]; and a camera stored by name behind a VPN
+         * without a DNS server as well, because the camera was not asked and its name works at home.
          */
         public fun uncheckedSaveAllowed(reason: ConnectionFailure): Boolean = when (reason) {
             ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN, ConnectionFailure.NO_WIFI,
             ConnectionFailure.VPN_BLOCKS_HOME_NETWORK, ConnectionFailure.STREAM_UNREADABLE,
+            ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA, ConnectionFailure.NO_WIFI_OR_VPN,
+            ConnectionFailure.NOT_IN_VPN, ConnectionFailure.VPN_WITHOUT_NAME_SERVER,
             -> true
             ConnectionFailure.AUTHENTICATION_FAILED, ConnectionFailure.STREAM_NOT_FOUND,
             ConnectionFailure.PERMISSION_MISSING, ConnectionFailure.MONITORING_RUNNING,

@@ -777,7 +777,11 @@ private sealed interface SaveCheck {
     ) : SaveCheck {
         /** A stream that does not answer, of a camera that does. */
         val streamSilent: Boolean
-            get() = cameraAnswered && failure.reason in setOf(ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN)
+            get() = cameraAnswered && failure.reason in setOf(
+                ConnectionFailure.NO_ANSWER,
+                ConnectionFailure.NO_ANSWER_THROUGH_VPN,
+                ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA,
+            )
     }
 }
 

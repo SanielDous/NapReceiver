@@ -31,7 +31,9 @@ import io.github.sanieldous.napreceiver.core.stream.VpnHint
 import io.github.sanieldous.napreceiver.core.stream.WayKind
 import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
 import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
+import io.github.sanieldous.napreceiver.core.stream.vpnWithoutNameServer
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.discovery.CameraRoutes
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -63,7 +65,10 @@ class ConnectionTester @VisibleForTesting constructor(
 
     constructor(context: Context) : this(context, null)
 
-    private val routes = CameraRoutes(context)
+    /** N4a: whether the settings allow the way through a VPN app over mobile data; read at each test. */
+    private fun vpnAllowed(): Boolean = runCatching { SettingsStore(context).load().vpnOverMobileData }.getOrDefault(false)
+
+    private val routes = CameraRoutes(context, ::vpnAllowed)
     private val wayFor: (String?) -> CameraNetwork? = wayFor ?: routes::routeFor
 
     /** The kind of way the last connection of the test took (N4a), for the text of a camera that does not answer. */
@@ -96,7 +101,9 @@ class ConnectionTester @VisibleForTesting constructor(
         // exchange only into the detailed log (section 14.3).
         DiagnosticLog.protectCredentialsIn(url)
         val kind = if (audioOnly) "audio only test" else "connection test"
-        blockedWay(url, kind)?.let { return ConnectionTestResult.Failed(it) }
+        // N4a: read once per test; with the setting the texts name a VPN app as a way as well.
+        val allowed = vpnAllowed()
+        blockedWay(url, kind, allowed)?.let { return ConnectionTestResult.Failed(it) }
         DiagnosticLog.captureMedia3()
         val player = ExoPlayer.Builder(context.applicationContext)
             .setMediaSourceFactory(cameraSource())
@@ -152,7 +159,7 @@ class ConnectionTester @VisibleForTesting constructor(
                 // The camera described its stream but then sent nothing in time.
                 ConnectionTestResult.Failed(ConnectionFailure.STREAM_UNREADABLE)
             }
-            val told = told(result)
+            val told = told(result, allowed)
             DiagnosticLog.add(LOG_TAG, "$kind: ${describe(told)}")
             told
         } finally {
@@ -175,7 +182,8 @@ class ConnectionTester @VisibleForTesting constructor(
             return LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.PERMISSION_MISSING), soundArrived = false, preview = null)
         }
         DiagnosticLog.protectCredentialsIn(url)
-        blockedWay(url, "live check")?.let {
+        val allowed = vpnAllowed()
+        blockedWay(url, "live check", allowed)?.let {
             return LiveCheck(ConnectionTestResult.Failed(it), soundArrived = false, preview = null)
         }
         DiagnosticLog.captureMedia3()
@@ -194,7 +202,7 @@ class ConnectionTester @VisibleForTesting constructor(
         try {
             player.volume = 0f
             level.beginSession(1)
-            val result = told(awaitReady(player, url))
+            val result = told(awaitReady(player, url), allowed)
             var sound = false
             if (result is ConnectionTestResult.Reachable && result.hasAudio) {
                 sound = withTimeoutOrNull(SOUND_WAIT_MS) {
@@ -214,7 +222,7 @@ class ConnectionTester @VisibleForTesting constructor(
      * N4a: the tests and the check go the way monitoring goes. Without one the camera is not asked
      * at all, because the request carries its credentials: the reason, or null if there is a way.
      */
-    private suspend fun blockedWay(url: String, kind: String): ConnectionFailure? {
+    private suspend fun blockedWay(url: String, kind: String, allowed: Boolean): ConnectionFailure? {
         val blocked = try {
             val way = withContext(Dispatchers.IO) { wayTo(Uri.parse(url).host) }
             if (way == null) ConnectionFailure.NO_WIFI else null
@@ -227,8 +235,10 @@ class ConnectionTester @VisibleForTesting constructor(
             DiagnosticLog.add(LOG_TAG, "$kind: the networks could not be read", e)
             ConnectionFailure.NO_WIFI
         }
-        if (blocked != null) DiagnosticLog.add(LOG_TAG, "$kind: $blocked, the camera was not asked")
-        return blocked
+        // With the setting the text names the VPN app as a way as well.
+        val told = blocked?.let { VpnHint.failure(it, WayKind.NONE, allowed) }
+        if (told != null) DiagnosticLog.add(LOG_TAG, "$kind: $told, the camera was not asked")
+        return told
     }
 
     /**
@@ -305,6 +315,8 @@ class ConnectionTester @VisibleForTesting constructor(
         }
         // N4a: the way went away during the test.
         if (error.vpnBlocksHomeNetwork()) return ConnectionTestResult.Failed(ConnectionFailure.VPN_BLOCKS_HOME_NETWORK)
+        // N4a, issue #131: a camera name the VPN over mobile data cannot look up without DNS server.
+        if (error.vpnWithoutNameServer()) return ConnectionTestResult.Failed(ConnectionFailure.VPN_WITHOUT_NAME_SERVER)
         if (error.homeNetworkMissing()) return ConnectionTestResult.Failed(ConnectionFailure.NO_WIFI)
         // The RTSP source reports a refused or unreachable address as a plain I/O error, so the
         // kind of exception decides, not only the error code.
@@ -329,8 +341,8 @@ class ConnectionTester @VisibleForTesting constructor(
      * N4a: a camera that did not answer through a VPN app, or a connection through it that went
      * elsewhere and was closed: the text says so.
      */
-    private fun told(result: ConnectionTestResult): ConnectionTestResult =
-        if (result is ConnectionTestResult.Failed) result.copy(reason = VpnHint.failure(result.reason, wayOfTest)) else result
+    private fun told(result: ConnectionTestResult, allowed: Boolean): ConnectionTestResult =
+        if (result is ConnectionTestResult.Failed) result.copy(reason = VpnHint.failure(result.reason, wayOfTest, allowed)) else result
 
     private fun describe(result: ConnectionTestResult): String = when (result) {
         is ConnectionTestResult.Reachable ->

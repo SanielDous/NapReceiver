@@ -55,6 +55,10 @@ class CheckVerdictTest {
                 ConnectionFailure.NO_WIFI,
                 ConnectionFailure.VPN_BLOCKS_HOME_NETWORK,
                 ConnectionFailure.STREAM_UNREADABLE,
+                ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA,
+                ConnectionFailure.NO_WIFI_OR_VPN,
+                ConnectionFailure.NOT_IN_VPN,
+                ConnectionFailure.VPN_WITHOUT_NAME_SERVER,
             ),
             allowed,
         )

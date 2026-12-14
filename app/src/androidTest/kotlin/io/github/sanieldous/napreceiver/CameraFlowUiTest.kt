@@ -1086,6 +1086,26 @@ class CameraFlowUiTest {
         compose.runOnIdle { assertEquals(listOf(signedIn("/stream2"), signedIn("/stream8"), signedIn("/stream1")), checked) }
     }
 
+    /**
+     * N4a, issue #131: with the way through a VPN app allowed, but neither Wi-Fi nor a usable VPN,
+     * the check stops at its first stream, names no row of the camera as failed, says what to do
+     * with the phone, and lets the camera be saved unchecked, as without Wi-Fi.
+     */
+    @Test
+    fun withoutWifiOrAVpnTheCheckStopsAndSaysWhatToDo() {
+        check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_WIFI_OR_VPN), false, null) }
+        streams = StreamsResult.Found(THREE_STREAMS_ANNOUNCED)
+        signInToTheFoundCamera()
+        compose.waitUntil(5_000) { has("camera_check_failed") }
+        compose.onNodeWithTag("camera_check_failed").assertTextEquals(context.getString(R.string.camera_check_not_reached_title))
+        compose.onNodeWithTag("camera_test_failure").assertTextEquals(context.getString(R.string.camera_test_no_wifi_or_vpn))
+        assertFalse("no row of the camera", has("camera_check_row_reachable"))
+        compose.runOnIdle { assertEquals("one stream tried, then stopped: $checked", 1, checked.size) }
+        compose.onNodeWithTag("camera_save_unchecked").performScrollTo().performClick()
+        compose.runOnIdle { assertNull("nothing passed", passed) }
+        compose.runOnIdle { assertTrue("saved unchecked", saved != null) }
+    }
+
     @Test
     fun aStoredCameraWithAChangedNameIsSavedWithoutACheck() {
         screen(STORED)

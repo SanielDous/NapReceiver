@@ -201,6 +201,33 @@ class SettingsUiTest {
         compose.openSetting("settings_noise_vibration_when_inaudible").assertIsSelected()
     }
 
+    /**
+     * N4a, issue #131: the way through a VPN app over mobile data is stored only after the
+     * question, survives a recreate, and "reset all" switches it off.
+     */
+    @Test
+    fun theWayThroughAVpnOverMobileDataIsStoredOnlyAfterTheQuestion() {
+        compose.openSetting("settings_vpn_mobile").performClick()
+        waitForTag("settings_vpn_mobile_cancel")
+        compose.onNodeWithTag("settings_vpn_mobile_cancel").performClick()
+        compose.waitForIdle()
+        assertFalse(SettingsStore(context).load().vpnOverMobileData)
+
+        compose.openSetting("settings_vpn_mobile").performClick()
+        waitForTag("settings_vpn_mobile_confirm")
+        compose.onNodeWithTag("settings_vpn_mobile_confirm").performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings(vpnOverMobileData = true) }
+
+        compose.activityRule.scenario.recreate()
+        compose.openSetting("settings_vpn_mobile").assertIsOn()
+
+        compose.openSetting("settings_reset_all").performClick()
+        waitForTag("settings_reset_confirm")
+        compose.onNodeWithTag("settings_reset_confirm").performClick()
+        compose.waitUntil(10_000) { SettingsStore(context).load() == AppSettings() }
+        compose.openSetting("settings_vpn_mobile").assertIsOff()
+    }
+
     /** S4, S5: every slider is stored within its limits, survives a recreate, and "reset all" puts it back. */
     @Test
     fun everySliderIsStoredAndSurvivesARecreate() {
@@ -376,7 +403,10 @@ class SettingsUiTest {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val SETTINGS_PREFERENCES = "settings"
 
-        /** Every switch of the settings, basic and advanced. */
+        /**
+         * Every switch of the settings screen, basic and advanced, but the way through a VPN over
+         * mobile data: it asks first and has its own test.
+         */
         val SWITCHES = listOf(
             "settings_vibration",
             "settings_alarm_maximum",

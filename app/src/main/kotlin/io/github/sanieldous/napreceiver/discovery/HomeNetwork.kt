@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
+import io.github.sanieldous.napreceiver.data.SettingsStore
 import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -15,12 +16,13 @@ import java.net.Socket
  * F36, N4a: the network the cameras are in, for the search and the questions to a camera. They
  * go the way [CameraRoutes] chooses: bound to the Wi-Fi or the network cable, or through a VPN
  * that runs over them, and never through mobile data, also when Android prefers another network
- * for the internet.
+ * for the internet. Not through a VPN app over mobile data either, also where the settings allow
+ * that for the stream: the search and the questions accept only the home network ([find]).
  */
 class HomeNetwork(context: Context) {
 
     private val context = context.applicationContext
-    private val routes = CameraRoutes(this.context)
+    private val routes = CameraRoutes(this.context) { SettingsStore(this.context).load().vpnOverMobileData }
 
     /**
      * The home network as the search sees it: the way into it, and the phone's own IPv4 address
@@ -75,6 +77,13 @@ class HomeNetwork(context: Context) {
      * blocks the way into it (N4a). The phone's own hotspot is not searched (F36).
      */
     suspend fun find(): Found? = routes.homeForSearch()
+
+    /**
+     * Where [find] found nothing: whether the camera is reached through a VPN app over mobile data
+     * right now, as the settings allow. The search and the questions to the camera do not go there,
+     * and the texts say so instead of "no Wi-Fi".
+     */
+    fun onlyThroughVpn(): Boolean = runCatching { routes.onlyThroughVpnOverMobileData() }.getOrDefault(false)
 
     private companion object {
         const val ANDROID_17 = 37

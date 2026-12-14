@@ -467,7 +467,8 @@ data class StreamMark(val passed: Boolean, val skipReason: Int? = null)
 /** Issue #132: why a stream was skipped, in a few words. */
 internal fun skipReason(trial: StreamTrial): Int = when (trial.failure) {
     null -> R.string.camera_check_skip_no_sound
-    ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN -> R.string.camera_check_skip_no_answer
+    ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN, ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA,
+    -> R.string.camera_check_skip_no_answer
     ConnectionFailure.STREAM_NOT_FOUND -> R.string.camera_check_skip_not_found
     else -> R.string.camera_check_skip_unreadable
 }
@@ -565,7 +566,8 @@ private suspend fun runCheck(
 
                 // Through a VPN app too the camera was asked; only the text adds the VPN. Issue #132:
                 // where the camera itself answered, it is this stream that does not.
-                ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN -> {
+                ConnectionFailure.NO_ANSWER, ConnectionFailure.NO_ANSWER_THROUGH_VPN, ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA,
+                -> {
                     // The title names the stream; no row says "no picture" for a stream that did not answer.
                     if (report.cameraAnswered) {
                         set(CheckRow.REACHABLE, RowStatus.DONE)
@@ -576,8 +578,12 @@ private suspend fun runCheck(
                 }
 
                 // N4a: the phone had no way to the camera, so the camera was not asked; no row of the
-                // camera failed, the text says what to do with the phone.
-                ConnectionFailure.NO_WIFI, ConnectionFailure.VPN_BLOCKS_HOME_NETWORK -> {
+                // camera failed, the text says what to do with the phone. Issue #131: so too with the
+                // way through a VPN app allowed, when there is none, it let a connection past it, or it
+                // names no DNS server for a camera stored by name.
+                ConnectionFailure.NO_WIFI, ConnectionFailure.VPN_BLOCKS_HOME_NETWORK, ConnectionFailure.NO_WIFI_OR_VPN,
+                ConnectionFailure.NOT_IN_VPN, ConnectionFailure.VPN_WITHOUT_NAME_SERVER,
+                -> {
                     state.rows = emptyList()
                     state.outcome = CheckOutcome.NotReached(result)
                 }

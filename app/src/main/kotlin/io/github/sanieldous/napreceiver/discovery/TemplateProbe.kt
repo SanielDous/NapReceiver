@@ -32,7 +32,8 @@ class TemplateProbe(private val homeNetwork: HomeNetwork) {
         // An empty password would be a wrong sign-in at nearly every camera.
         if (user.isEmpty() || password.isEmpty()) return@withContext StreamsResult.SignInMissing
         if (!homeNetwork.localNetworkAllowed()) return@withContext StreamsResult.PermissionMissing
-        val home = homeNetwork.find() ?: return@withContext StreamsResult.NoWifi
+        val home = homeNetwork.find()
+            ?: return@withContext if (homeNetwork.onlyThroughVpn()) StreamsResult.ThroughVpn else StreamsResult.NoWifi
         val address = home.ipv4Of(host)
         val addressText = address?.hostAddress
         if (address == null || addressText == null ||

@@ -369,6 +369,26 @@ class SetupPagesUiTest {
     }
 
     /**
+     * N4a, issue #131: with the way through a VPN app over mobile data allowed, the note says so
+     * instead of "never over mobile data", and its longer line still stands whole above
+     * "Understood", on the smallest phone too.
+     */
+    @Test
+    fun theSafetyNoteWithTheVpnAllowedStillStandsWhole() {
+        host.settings = AppSettings(vpnOverMobileData = true)
+        var look by mutableStateOf(Look(412, 915, fontScale = 1f))
+        compose.setContent { Sized(look) { Screen() } }
+        for (next in listOf(Look(412, 915, 1f), Look(360, 640, 1f), Look(320, 640, 1f))) {
+            compose.runOnIdle { look = next }
+            compose.waitUntil(UI_WAIT_MS) { count("safety_note") == 1 }
+            compose.waitForIdle()
+            compose.onNodeWithTag("safety_note_network").assertTextEquals(context.getString(R.string.setup_safety_unencrypted_vpn))
+            assertTrue("every statement above Understood in $next", bounds("safety_note").bottom <= bounds("setup_acknowledge").top + 1f)
+            assertEquals("nothing scrolls in $next", 0f, scrollMax(), 0.5f)
+        }
+    }
+
+    /**
      * Red belongs to the alarm (issue #114): on the pages of the setup nothing is red but "Acknowledge
      * alarm" of the test alarm, on its page and on the bar of the other pages; a refusal, a missing
      * part, a low alarm volume and the bar itself are amber or calm.
@@ -595,7 +615,7 @@ class SetupPagesUiTest {
                     step = host.step,
                     situation = host.situation,
                     camera = host.camera,
-                    settings = AppSettings(),
+                    settings = host.settings,
                     monitoring = false,
                     deviceState = { host.device },
                     onTest = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
@@ -666,6 +686,7 @@ class SetupPagesUiTest {
     /** What the pages show; the test changes it. */
     private class Host {
         var step by mutableStateOf(SetupStep.SAFETY_NOTE)
+        var settings by mutableStateOf(AppSettings())
         var situation by mutableStateOf(SetupSituation(localNetworkPermission = false))
         var camera by mutableStateOf<Camera?>(null)
         var device by mutableStateOf(READY)

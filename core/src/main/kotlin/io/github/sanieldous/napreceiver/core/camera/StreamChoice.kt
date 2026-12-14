@@ -95,6 +95,10 @@ public object StreamChoice {
         ConnectionFailure.AUTHENTICATION_FAILED,
         ConnectionFailure.NO_WIFI,
         ConnectionFailure.VPN_BLOCKS_HOME_NETWORK,
+        // N4a, issue #131: no way to the camera, or none that may be used, for any of its streams.
+        ConnectionFailure.NO_WIFI_OR_VPN,
+        ConnectionFailure.NOT_IN_VPN,
+        ConnectionFailure.VPN_WITHOUT_NAME_SERVER,
         ConnectionFailure.PERMISSION_MISSING,
         ConnectionFailure.MONITORING_RUNNING,
     )

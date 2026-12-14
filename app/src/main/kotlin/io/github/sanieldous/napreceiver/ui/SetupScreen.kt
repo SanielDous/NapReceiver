@@ -482,7 +482,7 @@ private fun SetupPage(
         onToggle = act { expanded = !expanded },
         body = {
             when (step) {
-                SetupStep.SAFETY_NOTE -> SafetyNoteText(compact = true)
+                SetupStep.SAFETY_NOTE -> SafetyNoteText(compact = true, vpnOverMobileData = settings.vpnOverMobileData)
 
                 SetupStep.LOCAL_NETWORK -> {
                     Why(R.string.setup_network_why)
@@ -1051,9 +1051,11 @@ private fun Without(texts: List<Int>, expanded: Boolean, onToggle: () -> Unit) {
 /**
  * O13: the same words at the first start and in the settings, one line with a symbol each. The
  * setup gives them a [compact] size, so that all of them stand in view on a usual phone (issue #114).
+ * N4a: with the way through a VPN app over mobile data allowed ([vpnOverMobileData]), the note
+ * does not say that the app never uses mobile data.
  */
 @Composable
-fun SafetyNoteText(compact: Boolean = false) {
+fun SafetyNoteText(compact: Boolean = false, vpnOverMobileData: Boolean = false) {
     val tight = compact && LocalSafetyTight.current
     val style = when {
         tight -> MaterialTheme.typography.bodySmall
@@ -1083,7 +1085,13 @@ fun SafetyNoteText(compact: Boolean = false) {
             )
         }
         SafetyLine(R.drawable.ic_alarm_bell, style) { Text(stringResource(R.string.setup_safety_alarm_meaning), style = style) }
-        SafetyLine(R.drawable.ic_wifi, style) { Text(stringResource(R.string.setup_safety_unencrypted), style = style) }
+        SafetyLine(R.drawable.ic_wifi, style) {
+            Text(
+                stringResource(if (vpnOverMobileData) R.string.setup_safety_unencrypted_vpn else R.string.setup_safety_unencrypted),
+                style = style,
+                modifier = Modifier.testTag("safety_note_network"),
+            )
+        }
         SafetyLine(R.drawable.ic_power, style) { Text(stringResource(R.string.setup_safety_no_alarm), style = style) }
     }
 }

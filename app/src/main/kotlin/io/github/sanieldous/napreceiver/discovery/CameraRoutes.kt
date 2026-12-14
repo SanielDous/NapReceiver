@@ -14,10 +14,13 @@ import io.github.sanieldous.napreceiver.core.stream.HomeCandidate
 import io.github.sanieldous.napreceiver.core.stream.HomeNetworkRule
 import io.github.sanieldous.napreceiver.core.stream.LocalInterface
 import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
+import io.github.sanieldous.napreceiver.core.stream.NoHomeNetworkException
 import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
 import io.github.sanieldous.napreceiver.core.stream.Transport
 import io.github.sanieldous.napreceiver.core.stream.VpnBlocksHomeNetworkException
+import io.github.sanieldous.napreceiver.core.stream.VpnWithoutNameServerException
 import io.github.sanieldous.napreceiver.core.stream.WayKind
+import io.github.sanieldous.napreceiver.core.stream.description
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import java.io.IOException
 import java.net.DatagramSocket
@@ -35,8 +38,11 @@ import java.net.UnknownHostException
  *
  * While monitoring runs it follows the home networks ([follow]); otherwise every question looks
  * at the networks Android has right now. Any thread may ask for a way.
+ *
+ * [vpnOverMobileData] gives the setting that allows the way through a VPN app over mobile data
+ * (issue #131), asked before every way. Off, every way is the one of before the setting.
  */
-class CameraRoutes(context: Context) {
+class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolean = { false }) {
 
     private val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
 
@@ -58,6 +64,15 @@ class CameraRoutes(context: Context) {
      */
     @Volatile
     var overHotspot: Boolean = false
+        private set
+
+    /**
+     * As [overHotspot], for the way through a VPN app over mobile data: the VPN of that way while
+     * it is the last way given, null on every other way. One field, so that a reader on another
+     * thread never sees "on that way" without its VPN; read it once and use that value.
+     */
+    @Volatile
+    var vpnOfWay: Network? = null
         private set
 
     /**
@@ -91,7 +106,7 @@ class CameraRoutes(context: Context) {
                     if (!networks.remove(network)) return
                     networks.size
                 }
-                if (NetworkLoss.fromHomeNetworks(left, overHotspot)) onLastHomeNetworkLost()
+                if (NetworkLoss.fromHomeNetworks(left, overHotspot, vpnOfWay != null)) onLastHomeNetworkLost()
             }
 
             override fun onLost(network: Network) {
@@ -99,7 +114,7 @@ class CameraRoutes(context: Context) {
                     if (!networks.remove(network)) return
                     networks.size
                 }
-                if (NetworkLoss.fromHomeNetworks(left, overHotspot)) onLastHomeNetworkLost()
+                if (NetworkLoss.fromHomeNetworks(left, overHotspot, vpnOfWay != null)) onLastHomeNetworkLost()
             }
         }
         following = runCatching { connectivity.registerNetworkCallback(request(), newCallback, handler) }
@@ -113,14 +128,57 @@ class CameraRoutes(context: Context) {
         callback = null
         following = false
         synchronized(networks) { networks.clear() }
+        overHotspot = false
+        vpnOfWay = null
     }
 
     /**
      * The way to the camera at [host] for one attempt. Null if there is none (no Wi-Fi, no cable,
-     * no hotspot with the camera in it); throws a [VpnBlocksHomeNetworkException] if a VPN blocks
-     * the way into the home network.
+     * no hotspot with the camera in it, and no VPN the settings allow); throws a
+     * [VpnBlocksHomeNetworkException] if a VPN blocks the way into the home network.
      */
     fun routeFor(host: String?): CameraNetwork? {
+        val decision = decide(host)
+        val route = decision.route
+        tell(route, decision.vpnAllowed)
+        overHotspot = route is CameraRoute.Hotspot
+        vpnOfWay = (decision.default?.network).takeIf { route == CameraRoute.ThroughVpnOverMobileData }
+        return when (route) {
+            CameraRoute.Home -> BoundNetwork(checkNotNull(decision.home))
+            // Decided now: the addresses of the home network and of the VPN the connection may leave from.
+            CameraRoute.ThroughVpn -> ThroughVpnNetwork(SourceAddresses(addressesOf(checkNotNull(decision.home)) + vpnAddresses()))
+            is CameraRoute.Hotspot -> HotspotNetwork(InetAddress.getByAddress(ipv4Bytes(route.localAddress)))
+            CameraRoute.VpnBlocks -> throw VpnBlocksHomeNetworkException()
+            CameraRoute.NoNetwork -> null
+            // Decided now as well: the addresses of the VPN, read together with its transports.
+            CameraRoute.ThroughVpnOverMobileData -> {
+                val default = checkNotNull(decision.default)
+                ThroughVpnOverMobileDataNetwork(default.network, HomeNetworkRule.vpnSources(default.vpnAddresses), default.vpnHasNameServers)
+            }
+        }
+    }
+
+    /**
+     * F36, N4a: whether the camera is reached only through a VPN app over mobile data right now,
+     * where the search and the questions to the camera do not go. They say so instead of "no Wi-Fi".
+     */
+    fun onlyThroughVpnOverMobileData(): Boolean = decide(null).route == CameraRoute.ThroughVpnOverMobileData
+
+    /** What one way is chosen from, and the choice. */
+    private class Decision(val route: CameraRoute, val home: Network?, val default: DefaultNetwork?, val vpnAllowed: Boolean)
+
+    /**
+     * The default network, its transports and, only where asked for, the addresses of the VPN it is
+     * and whether that VPN names DNS servers of its own.
+     */
+    private class DefaultNetwork(
+        val network: Network,
+        val transports: Set<Transport>,
+        val vpnAddresses: List<InetAddress>,
+        val vpnHasNameServers: Boolean,
+    )
+
+    private fun decide(host: String?): Decision {
         val candidates = candidates()
         val chosen = HomeNetworkRule.choose(candidates, host)
         val bind = chosen?.let { bindOutcome(it) }
@@ -129,25 +187,22 @@ class CameraRoutes(context: Context) {
         // Without the list of interfaces Android has a network for, mobile data cannot be told
         // from a hotspot: then there is no hotspot way at all.
         val networkNames = if (camera != null) networkInterfaceNames() else null
+        // A setting that cannot be read is off.
+        val vpnAllowed = runCatching { vpnOverMobileData() }.getOrDefault(false)
+        // Off, the addresses of a VPN are not even read.
+        val default = defaultNetwork(withVpnAddresses = vpnAllowed)
         val route = HomeNetworkRule.route(
             homeNetwork = home != null,
             bindRefused = bind == Bind.REFUSED,
-            defaultTransports = defaultTransports(),
+            defaultTransports = default?.transports,
             camera = host,
             interfaces = if (networkNames != null) localInterfaces() else emptyList(),
             networkInterfaces = networkNames.orEmpty(),
             homeLinks = candidates.firstOrNull { it.network == home }?.links.orEmpty(),
+            vpnOverMobileData = vpnAllowed,
+            vpnHasAddresses = default?.vpnAddresses?.isNotEmpty() == true,
         )
-        tell(route)
-        overHotspot = route is CameraRoute.Hotspot
-        return when (route) {
-            CameraRoute.Home -> BoundNetwork(checkNotNull(home))
-            // Decided now: the addresses of the home network and of the VPN the connection may leave from.
-            CameraRoute.ThroughVpn -> ThroughVpnNetwork(SourceAddresses(addressesOf(checkNotNull(home)) + vpnAddresses()))
-            is CameraRoute.Hotspot -> HotspotNetwork(InetAddress.getByAddress(ipv4Bytes(route.localAddress)))
-            CameraRoute.VpnBlocks -> throw VpnBlocksHomeNetworkException()
-            CameraRoute.NoNetwork -> null
-        }
+        return Decision(route, home, default, vpnAllowed)
     }
 
     /** The home network for the search (F36), never the hotspot. Null if there is none or a VPN blocks it. */
@@ -216,6 +271,21 @@ class CameraRoutes(context: Context) {
         connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }?.let { transportsOf(it) }
     }.getOrNull()
 
+    /**
+     * The default network, read once: transports and addresses belong to the same network. Null if
+     * there is none or Android fails to tell; then there is no way that depends on it.
+     */
+    private fun defaultNetwork(withVpnAddresses: Boolean): DefaultNetwork? = runCatching {
+        val active = connectivity.activeNetwork ?: return@runCatching null
+        val transports = connectivity.getNetworkCapabilities(active)?.let { transportsOf(it) } ?: return@runCatching null
+        val readVpn = withVpnAddresses && Transport.VPN in transports
+        val links = if (readVpn) connectivity.getLinkProperties(active) else null
+        val vpn = links?.linkAddresses.orEmpty().map { it.address }
+        // N4a, issue #131: unreadable counts as none, so a camera name is then not looked up.
+        val nameServers = links?.dnsServers?.isNotEmpty() == true
+        DefaultNetwork(active, transports, vpn, nameServers)
+    }.getOrNull()
+
     /** All addresses of [network], IPv4 and IPv6. */
     private fun addressesOf(network: Network): List<InetAddress> = runCatching {
         connectivity.getLinkProperties(network)?.linkAddresses.orEmpty().map { it.address }
@@ -253,14 +323,8 @@ class CameraRoutes(context: Context) {
         connectivity.allNetworks.mapNotNull { connectivity.getLinkProperties(it)?.interfaceName }.toSet()
     }.onFailure { DiagnosticLog.add(LOG_TAG, "the networks could not be read, no hotspot way", it) }.getOrNull()
 
-    private fun tell(route: CameraRoute) {
-        val text = when (route) {
-            CameraRoute.Home -> "bound to the Wi-Fi or cable"
-            CameraRoute.ThroughVpn -> "through the VPN, which runs over the Wi-Fi or cable"
-            is CameraRoute.Hotspot -> "from the phone's own hotspot"
-            CameraRoute.VpnBlocks -> "none, a VPN refuses the Wi-Fi and runs over mobile data"
-            CameraRoute.NoNetwork -> "none, no Wi-Fi or cable"
-        }
+    private fun tell(route: CameraRoute, vpnAllowed: Boolean) {
+        val text = route.description(vpnAllowed)
         if (text != lastRoute) {
             lastRoute = text
             DiagnosticLog.add(LOG_TAG, "way to the camera: $text")
@@ -335,6 +399,48 @@ class ThroughVpnNetwork(private val sources: SourceAddresses) : CameraNetwork {
     override fun checkConnected(socket: Socket) {
         if (!sources.allow(socket.localAddress)) {
             DiagnosticLog.add("Network", "a connection through the VPN went another way and was closed before use")
+        }
+        sources.check(socket)
+    }
+}
+
+/**
+ * N4a, issue #131: only with the setting that allows it, through the VPN app that is the default
+ * network, whatever that VPN runs over. The socket stays unbound, and the system picks the way at
+ * the connect: into the tunnel, or past it where the VPN leaves the camera's address out (split
+ * tunneling) or has gone, which on mobile data is plain mobile data. So each connection is checked
+ * before it is handed on: from an address other than the VPN's own [sources] it did not go into
+ * the tunnel and is closed before a byte is sent. Names are looked up in [vpn] alone, so that a
+ * VPN that has gone does not send the lookup over mobile data, and only when the VPN names DNS
+ * servers of its own ([hasNameServers]); otherwise the lookup could go to the resolver of the
+ * mobile network, and the camera is not tried ([HomeNetworkRule.mayLookUpThroughVpn]). Addresses
+ * are never looked up. The search's UDP never goes this way.
+ */
+class ThroughVpnOverMobileDataNetwork(
+    private val vpn: Network,
+    private val sources: SourceAddresses,
+    private val hasNameServers: Boolean,
+) : CameraNetwork {
+    override fun resolve(host: String): List<InetAddress> {
+        if (!HomeNetworkRule.mayLookUpThroughVpn(host, hasNameServers)) {
+            // Never the name itself: it may be a household's.
+            DiagnosticLog.add("Network", "the VPN names no DNS server, the camera's name is not looked up and the camera not tried")
+            throw VpnWithoutNameServerException()
+        }
+        return vpn.getAllByName(host).toList()
+    }
+
+    override fun bind(socket: Socket) = Unit
+
+    override fun bind(socket: DatagramSocket): Unit = throw NoHomeNetworkException()
+
+    override val checksAfterConnect: Boolean get() = true
+
+    override val kind: WayKind get() = WayKind.THROUGH_VPN_OVER_MOBILE_DATA
+
+    override fun checkConnected(socket: Socket) {
+        if (!sources.allow(socket.localAddress)) {
+            DiagnosticLog.add("Network", "a connection did not go into the VPN and was closed before use")
         }
         sources.check(socket)
     }

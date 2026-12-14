@@ -33,6 +33,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -171,6 +172,24 @@ class SettingsPicturesTest {
         waitForTag("debug_screen")
         settle()
         save("nav-debug")
+    }
+
+    /**
+     * N4a, issue #131: the way through a VPN app over mobile data switched on: its line on the list,
+     * and its page with the warning below the switch.
+     */
+    @Test
+    fun theConnectionPageWithTheVpnOn() {
+        SettingsStore(context).save(AppSettings(vpnOverMobileData = true))
+        app()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForList()
+        compose.onNodeWithTag("settings_group_connection").performScrollTo()
+        save("settings-list-vpn-on")
+        openPage("settings_group_connection")
+        compose.onNodeWithTag("settings_vpn_mobile").assertIsOn()
+        save("settings-connection-vpn-on")
     }
 
     /** The list in the light theme, with "follow the phone" on a phone in light mode. */

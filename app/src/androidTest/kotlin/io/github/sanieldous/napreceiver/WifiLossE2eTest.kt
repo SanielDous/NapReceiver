@@ -11,7 +11,9 @@ import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -75,6 +77,27 @@ class WifiLossE2eTest {
      */
     @Test
     fun withTheWifiOffTheCameraIsNotReachedOverMobileData() {
+        wifiOffReachesNothing(
+            cause = context.getString(R.string.cause_network_lost),
+            way = "way to the camera: none, no Wi-Fi or cable",
+        )
+    }
+
+    /**
+     * Issue #131: the same with the way through a VPN app over mobile data allowed. The emulator
+     * has no VPN, so there is still no way: nothing goes over plain mobile data, and the cause
+     * names the rule with the VPN in it.
+     */
+    @Test
+    fun withTheVpnAllowedButNoVpnTheCameraIsNotReachedOverMobileData() {
+        SettingsStore(context).save(AppSettings(vpnOverMobileData = true))
+        wifiOffReachesNothing(
+            cause = context.getString(R.string.cause_no_wifi_or_vpn),
+            way = "way to the camera: none, no Wi-Fi, cable or usable VPN",
+        )
+    }
+
+    private fun wifiOffReachesNothing(cause: String, way: String) {
         assumeTrue("the emulator has mobile data beside the Wi-Fi", hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
@@ -90,8 +113,8 @@ class WifiLossE2eTest {
                 SystemClock.sleep(100)
             }
             val log = DiagnosticLog.text()
-            assertEquals(log, context.getString(R.string.cause_network_lost), MonitorMode.causeText)
-            assertTrue("the attempts found no way: $log", "way to the camera: none, no Wi-Fi or cable" in log)
+            assertEquals(log, cause, MonitorMode.causeText)
+            assertTrue("the attempts found no way: $log", way in log)
             assertFalse("no connect went out anywhere: $log", "failed to connect to" in log)
         } catch (e: Throwable) {
             failure = e

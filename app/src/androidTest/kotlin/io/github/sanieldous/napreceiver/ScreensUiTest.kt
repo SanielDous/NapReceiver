@@ -57,6 +57,7 @@ import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.FirstStart
 import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
+import io.github.sanieldous.napreceiver.discovery.SearchProblem
 import io.github.sanieldous.napreceiver.discovery.SearchState
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
 import io.github.sanieldous.napreceiver.ui.CameraScreen
@@ -93,6 +94,10 @@ class ScreensUiTest {
             ConnectionFailure.NO_ANSWER_THROUGH_VPN to R.string.camera_test_no_answer_vpn,
             ConnectionFailure.NO_WIFI to R.string.camera_test_no_wifi,
             ConnectionFailure.VPN_BLOCKS_HOME_NETWORK to R.string.camera_test_vpn_blocks,
+            ConnectionFailure.NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA to R.string.camera_test_no_answer_vpn_mobile,
+            ConnectionFailure.NO_WIFI_OR_VPN to R.string.camera_test_no_wifi_or_vpn,
+            ConnectionFailure.NOT_IN_VPN to R.string.camera_test_not_in_vpn,
+            ConnectionFailure.VPN_WITHOUT_NAME_SERVER to R.string.camera_test_vpn_without_name_server,
             ConnectionFailure.PERMISSION_MISSING to R.string.camera_local_network_permission,
             // Without the button "Ask the camera for its streams" on the screen, as in the setup.
             ConnectionFailure.STREAM_NOT_FOUND to R.string.camera_test_not_found_setup,
@@ -655,6 +660,130 @@ class ScreensUiTest {
     }
 
     /**
+     * N4a, issue #131: the way through a VPN app over mobile data is switched on only after the
+     * question that says what it means; "Cancel" leaves it off, switching it off asks nothing. While
+     * it is on, the warning stands below it and the safety note no longer says "never mobile data".
+     */
+    @Test
+    fun theWayThroughAVpnOverMobileDataIsSwitchedOnOnlyAfterTheQuestion() {
+        var settings by mutableStateOf(AppSettings())
+        compose.setContent {
+            SettingsScreen(
+                settings = settings,
+                monitoring = false,
+                onChange = { change -> settings = change(settings) },
+                fileNote = null,
+                fileNoteNames = "",
+                onExport = { },
+                onImport = { },
+                onShowSetup = { },
+                onBack = { },
+            )
+        }
+        // Issue #114: on a page of its own, "Connection to the camera", not folded away.
+        val switch = compose.openSetting("settings_vpn_mobile")
+        compose.onNodeWithTag("screen_title").assertTextEquals(context.getString(R.string.settings_group_connection))
+        switch
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assert(hasMergedText(context.getString(R.string.setting_vpn_mobile_title)))
+            .assertIsOff()
+        compose.onNodeWithText(context.getString(R.string.setting_vpn_mobile_text)).assertExists()
+        assertTrue(compose.onAllNodesWithText(context.getString(R.string.setting_vpn_mobile_warning)).fetchSemanticsNodes().isEmpty())
+
+        // Cancel: nothing changes.
+        switch.performClick()
+        compose.onNodeWithTag("settings_vpn_mobile_dialog").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.setting_vpn_mobile_confirm_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.setting_vpn_mobile_confirm_text)).assertExists()
+        compose.runOnIdle { assertEquals(false, settings.vpnOverMobileData) }
+        compose.onNodeWithTag("settings_vpn_mobile_cancel").performClick()
+        assertTrue(compose.onAllNodesWithTag("settings_vpn_mobile_dialog").fetchSemanticsNodes().isEmpty())
+        compose.runOnIdle { assertEquals(AppSettings(), settings) }
+        switch.assertIsOff()
+
+        // Allow: on, with its warning.
+        switch.performClick()
+        compose.onNodeWithTag("settings_vpn_mobile_confirm").performClick()
+        compose.runOnIdle { assertEquals(AppSettings(vpnOverMobileData = true), settings) }
+        switch.assertIsOn()
+        compose.onNodeWithText(context.getString(R.string.setting_vpn_mobile_warning)).assertExists()
+        compose.openSetting("settings_safety_note").performClick()
+        compose.onNodeWithTag("safety_note_network").assertTextEquals(context.getString(R.string.setup_safety_unencrypted_vpn))
+        compose.onNodeWithTag("settings_safety_note_close").performClick()
+        // The list names it under its category.
+        compose.onNodeWithTag(SettingsCategory.CONNECTION.tag + "_value", useUnmergedTree = true)
+            .assertTextEquals(context.getString(R.string.settings_summary_vpn_mobile))
+
+        // Off again: at once, without a question.
+        compose.openSetting("settings_vpn_mobile").performClick()
+        assertTrue(compose.onAllNodesWithTag("settings_vpn_mobile_dialog").fetchSemanticsNodes().isEmpty())
+        compose.runOnIdle { assertEquals(AppSettings(), settings) }
+        compose.openSetting("settings_safety_note").performClick()
+        compose.onNodeWithTag("safety_note_network").assertTextEquals(context.getString(R.string.setup_safety_unencrypted))
+        // Not running: no note about a running monitoring.
+        assertTrue(compose.onAllNodesWithTag("settings_vpn_mobile_running").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * S3, issue #131: while monitoring runs, the switch for the VPN over mobile data says that it
+     * holds for the running monitoring from the next connection attempt, either way; the other
+     * settings keep their "from the next start".
+     */
+    @Test
+    fun theSwitchForTheVpnOverMobileDataSaysWhenItHoldsForARunningMonitoring() {
+        var settings by mutableStateOf(AppSettings(vpnOverMobileData = true))
+        compose.setContent {
+            SettingsScreen(
+                settings = settings,
+                monitoring = true,
+                onChange = { change -> settings = change(settings) },
+                fileNote = null,
+                fileNoteNames = "",
+                onExport = { },
+                onImport = { },
+                onShowSetup = { },
+                onBack = { },
+            )
+        }
+        compose.openSetting("settings_vpn_mobile").assertIsOn()
+        compose.onNodeWithTag("settings_vpn_mobile_running").performScrollTo()
+            .assertTextEquals(context.getString(R.string.setting_vpn_mobile_running))
+        // Switched off during the run: stored at once, the note stays.
+        compose.onNodeWithTag("settings_vpn_mobile").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(AppSettings(), settings) }
+        compose.onNodeWithTag("settings_vpn_mobile_running").assertExists()
+    }
+
+    /**
+     * F36, N4a: where the camera is reached only through a VPN app, the search says that it does
+     * not look there and that the address can be entered by hand, instead of "no Wi-Fi".
+     */
+    @Test
+    fun theSearchSaysThatItDoesNotLookThroughAVpn() {
+        // Issue #114: the search runs at once on the page "Find" of a new camera.
+        compose.setContent { NewCameraScreen(problem = SearchProblem.THROUGH_VPN) }
+        compose.onNodeWithTag("camera_search_through_vpn").assertTextEquals(context.getString(R.string.camera_search_through_vpn))
+        // "Enter by hand" stays the way on.
+        compose.onNodeWithTag("camera_by_hand").assertExists()
+    }
+
+    /** N4a, issue #114: the settings search finds the way through a VPN by the words people use. */
+    @Test
+    fun theSearchFindsTheWayThroughAVpn() {
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("de"))) { Settings() }
+        }
+        compose.onNodeWithTag("settings_search").performClick()
+        for (words in listOf("VPN", "mobile Daten", "unterwegs")) {
+            compose.onNodeWithTag("settings_search_field").performTextReplacement(words)
+            compose.onNodeWithTag("settings_search_result_vpn_over_mobile_data").assertExists()
+        }
+        compose.onNodeWithTag("settings_search_result_vpn_over_mobile_data").performClick()
+        compose.onNodeWithTag("settings_vpn_mobile").assertIsDisplayed()
+        compose.onNodeWithTag("screen_title").assertTextEquals("Verbindung zur Kamera")
+    }
+
+    /**
      * Issue #93: until a step is done, its own action is the filled button and the way on is a quiet
      * "Skip"; once done, "Continue" takes over. The count of the steps keeps its total with or
      * without a camera, because the connection test always counts.
@@ -735,6 +864,7 @@ class ScreensUiTest {
         monitoring: Boolean = false,
         alarmSounding: Boolean = false,
         found: List<FoundCamera> = emptyList(),
+        problem: SearchProblem? = null,
         onSave: (Camera) -> Unit = { },
         onAcknowledge: () -> Unit = { },
         onBack: () -> Unit = { },
@@ -749,7 +879,7 @@ class ScreensUiTest {
             onTest = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
             onTestAudioOnly = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
             onAllowLocalNetwork = { },
-            onSearch = { flowOf(SearchState(cameras = found, finished = true)) },
+            onSearch = { flowOf(SearchState(cameras = found, finished = true, problem = problem)) },
             onFindStreams = { _, _, _, _, _ -> StreamsResult.NoAnswer },
             onSave = onSave,
             onDelete = { },
@@ -814,6 +944,7 @@ class ScreensUiTest {
             "settings_notification_picture",
             "settings_picture_lock_screen",
             "settings_start_after_restart",
+            "settings_vpn_mobile",
             "settings_diagnostic_log",
             "settings_share_log",
             "settings_debug",

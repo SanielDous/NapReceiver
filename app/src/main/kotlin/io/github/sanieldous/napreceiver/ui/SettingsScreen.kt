@@ -158,6 +158,7 @@ fun SettingsScreen(
     val default = remember { AppSettings() }
     var confirmReset by remember { mutableStateOf(false) }
     var safetyNote by rememberSaveable { mutableStateOf(false) }
+    var confirmVpnOverMobileData by rememberSaveable { mutableStateOf(false) }
 
     // The page that goes stays as it was and does nothing more.
     val go: (() -> Unit) -> Unit = { action -> if (!leaving) action() }
@@ -179,6 +180,7 @@ fun SettingsScreen(
         testAlarmEnded = testAlarmEnded,
         onTestAlarm = { go(onTestAlarm) },
         onAcknowledgeTestAlarm = { go(onAcknowledgeTestAlarm) },
+        onAskVpnOverMobileData = { go { confirmVpnOverMobileData = true } },
     )
 
     val category = page.category
@@ -199,10 +201,37 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { safetyNote = false },
             title = { Text(stringResource(R.string.setup_safety_title)) },
-            text = { Column(modifier = Modifier.verticalScroll(rememberScrollState())) { SafetyNoteText() } },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) { SafetyNoteText(vpnOverMobileData = settings.vpnOverMobileData) }
+            },
             confirmButton = {
                 TextButton(onClick = { safetyNote = false }, modifier = Modifier.testTag("settings_safety_note_close")) {
                     Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
+
+    if (confirmVpnOverMobileData) {
+        AlertDialog(
+            onDismissRequest = { confirmVpnOverMobileData = false },
+            modifier = Modifier.testTag("settings_vpn_mobile_dialog"),
+            title = { Text(stringResource(R.string.setting_vpn_mobile_confirm_title)) },
+            text = { Text(stringResource(R.string.setting_vpn_mobile_confirm_text), modifier = Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmVpnOverMobileData = false
+                        onChange { current -> current.copy(vpnOverMobileData = true) }
+                    },
+                    modifier = Modifier.testTag("settings_vpn_mobile_confirm"),
+                ) {
+                    Text(stringResource(R.string.action_allow))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmVpnOverMobileData = false }, modifier = Modifier.testTag("settings_vpn_mobile_cancel")) {
+                    Text(stringResource(R.string.action_cancel))
                 }
             },
         )
@@ -392,6 +421,8 @@ private class Rows(
     val testAlarmEnded: MonitorMode.TestAlarmEnded?,
     val onTestAlarm: () -> Unit,
     val onAcknowledgeTestAlarm: () -> Unit,
+    // N4a: switching the way through a VPN app over mobile data on asks first (S5).
+    val onAskVpnOverMobileData: () -> Unit,
 )
 
 /** The first page: the categories with their values, then the setup and the safety note. */
@@ -1147,6 +1178,31 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
                 onChange = { onChange { current -> current.copy(startAfterBoot = it) } },
             )
         }
+        // N4a, issue #131: on only after the confirmation; off at once. Unlike the other settings it
+        // holds for a running monitoring as well, from its next connection attempt (S3).
+        SettingsItem.VPN_OVER_MOBILE_DATA -> Padded {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SwitchSetting(
+                    tag = item.tag,
+                    title = R.string.setting_vpn_mobile_title,
+                    description = R.string.setting_vpn_mobile_text,
+                    checked = settings.vpnOverMobileData,
+                    default = default.vpnOverMobileData,
+                    warning = R.string.setting_vpn_mobile_warning.takeIf { settings.vpnOverMobileData },
+                    onChange = { on ->
+                        if (on) rows.onAskVpnOverMobileData() else onChange { current -> current.copy(vpnOverMobileData = false) }
+                    },
+                )
+                if (rows.monitoring) {
+                    Text(
+                        stringResource(R.string.setting_vpn_mobile_running),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("settings_vpn_mobile_running"),
+                    )
+                }
+            }
+        }
         // Issue #114: the debug screen moved here from the home screen.
         SettingsItem.DEBUG_SCREEN -> ActionRow(
             title = stringResource(item.title),
@@ -1316,6 +1372,9 @@ private fun summary(category: SettingsCategory, settings: AppSettings): String {
             stringResource(R.string.settings_summary_picture).takeIf { settings.notificationPicture },
             stringResource(R.string.settings_summary_restart).takeIf { settings.startAfterBoot },
         )
+        SettingsCategory.CONNECTION -> listOf(
+            stringResource(if (settings.vpnOverMobileData) R.string.settings_summary_vpn_mobile else R.string.settings_summary_wifi_only),
+        )
         SettingsCategory.DIAGNOSTICS -> listOf(
             stringResource(if (settings.diagnosticLog) R.string.settings_summary_detailed_log else R.string.settings_summary_short_log),
             stringResource(R.string.settings_summary_debug),
@@ -1331,6 +1390,7 @@ val SettingsCategory.title: Int
         SettingsCategory.SOUND -> R.string.settings_group_sound
         SettingsCategory.WARNINGS -> R.string.settings_group_warnings
         SettingsCategory.DISPLAY -> R.string.settings_group_display
+        SettingsCategory.CONNECTION -> R.string.settings_group_connection
         SettingsCategory.DIAGNOSTICS -> R.string.settings_group_diagnostics
         SettingsCategory.FILE -> R.string.settings_group_file
     }
@@ -1341,6 +1401,7 @@ private val SettingsCategory.icon: Int
         SettingsCategory.SOUND -> R.drawable.ic_call
         SettingsCategory.WARNINGS -> R.drawable.ic_warning
         SettingsCategory.DISPLAY -> R.drawable.ic_dark_mode
+        SettingsCategory.CONNECTION -> R.drawable.ic_wifi
         SettingsCategory.DIAGNOSTICS -> R.drawable.ic_bug_report
         SettingsCategory.FILE -> R.drawable.ic_save_file
     }
@@ -1374,6 +1435,7 @@ val SettingsItem.title: Int
         SettingsItem.NOTIFICATION_PICTURE -> R.string.setting_notification_picture_title
         SettingsItem.PICTURE_LOCK_SCREEN -> R.string.setting_picture_lock_screen_title
         SettingsItem.START_AFTER_RESTART -> R.string.setting_start_after_restart_title
+        SettingsItem.VPN_OVER_MOBILE_DATA -> R.string.setting_vpn_mobile_title
         SettingsItem.DEBUG_SCREEN -> R.string.action_open_debug
         SettingsItem.SHARE_LOG -> R.string.action_share_log
         SettingsItem.DIAGNOSTIC_LOG -> R.string.setting_diagnostic_log_title
@@ -1415,6 +1477,7 @@ val SettingsItem.texts: List<Int>
         SettingsItem.NOTIFICATION_PICTURE -> listOf(R.string.setting_notification_picture_text)
         SettingsItem.PICTURE_LOCK_SCREEN -> listOf(R.string.setting_picture_lock_screen_text)
         SettingsItem.START_AFTER_RESTART -> listOf(R.string.setting_start_after_restart_text)
+        SettingsItem.VPN_OVER_MOBILE_DATA -> listOf(R.string.setting_vpn_mobile_text, R.string.setting_vpn_mobile_confirm_title)
         SettingsItem.DEBUG_SCREEN -> listOf(R.string.settings_debug_text)
         SettingsItem.SHARE_LOG -> listOf(R.string.settings_share_log_text)
         SettingsItem.DIAGNOSTIC_LOG -> listOf(R.string.setting_diagnostic_log_text)
@@ -1430,6 +1493,7 @@ val SettingsItem.tag: String
     get() = when (this) {
         SettingsItem.THEME -> "settings_theme_system"
         SettingsItem.DEBUG_SCREEN -> "settings_debug"
+        SettingsItem.VPN_OVER_MOBILE_DATA -> "settings_vpn_mobile"
         else -> "settings_" + name.lowercase()
     }
 

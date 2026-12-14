@@ -7,7 +7,7 @@ import java.util.Locale
  * S3, issue #114 (settings A): the categories of the settings, in the order of their list. Each
  * opens its own page.
  */
-public enum class SettingsCategory { ALARM, SOUND, WARNINGS, DISPLAY, DIAGNOSTICS, FILE }
+public enum class SettingsCategory { ALARM, SOUND, WARNINGS, DISPLAY, CONNECTION, DIAGNOSTICS, FILE }
 
 /**
  * S3, issue #114: every row of the settings, where it stands and what it changes. The one list the
@@ -50,6 +50,10 @@ public enum class SettingsItem(
     NOTIFICATION_PICTURE(SettingsCategory.DISPLAY, setOf("notificationPicture")),
     PICTURE_LOCK_SCREEN(SettingsCategory.DISPLAY, setOf("pictureOnLockScreen")),
     START_AFTER_RESTART(SettingsCategory.DISPLAY, setOf("startAfterBoot")),
+
+    // N4a, issue #131: a page of its own, which nobody opens by chance; nothing else stands there,
+    // so the row is not folded under "Advanced" as well. Switching it on asks first (S5).
+    VPN_OVER_MOBILE_DATA(SettingsCategory.CONNECTION, setOf("vpnOverMobileData")),
 
     DEBUG_SCREEN(SettingsCategory.DIAGNOSTICS),
     SHARE_LOG(SettingsCategory.DIAGNOSTICS),
