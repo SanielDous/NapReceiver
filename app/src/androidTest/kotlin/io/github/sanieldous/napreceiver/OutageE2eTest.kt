@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.reconnect.AttemptTime
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
@@ -324,8 +325,17 @@ class OutageE2eTest {
      * F16, the other side: a session that still stands and brings its sound while the next attempt
      * waits is left alone; no new connection tears down a session that plays. Here a camera that
      * comes back after an outage and needs longer to its first sound than one attempt may wait
-     * (F22a): the next attempt is scheduled, the sound arrives during its wait (the wait of the
-     * third attempt, 4 s, leaves the watchdog the ticks to see it), and the attempt does nothing.
+     * (F22a): the next attempt is scheduled, the sound arrives during its wait, and the attempt
+     * does nothing.
+     *
+     * The relay holds the sound of the slow session until the test has seen the attempt scheduled
+     * and lets it through then, so the test does not depend on which tick of the watchdog sees
+     * what. The attempt is the third one, with a wait of 4 s. What remains: the sound must reach
+     * the watchdog before that wait is over, which takes the test's poll (0.1 s), the relay and the
+     * decoder (some 0.5 s) and at most one tick (1 s): about 2.4 s of margin. The grace period
+     * (16 s) leaves the attempt 8 s for its sound (the session is held some 8 to 9 s, about as
+     * long as the slow first sound of the other tests), and the sound arrives some 13.5 s after
+     * the outage began at the latest on time: about 2.5 s before the alarm would be due.
      */
     @Test
     fun aSessionWhoseSoundArrivesDuringTheWaitIsLeftAlone() {
@@ -335,19 +345,30 @@ class OutageE2eTest {
         DiagnosticLog.clear()
         relay().cut()
         waitUntil("the app tries again", RECONNECT_MS) { "reconnect attempt 2 " in DiagnosticLog.text() }
-        // The camera is back, but its sound comes later than an attempt waits for it.
-        relay().mediaDelayMs = SLOW_RETURN_SOUND_MS
+        // The camera is back, but its sound comes only when the test lets it.
+        relay().holdingMedia = true
         val before = relay().openedConnections.get()
         relay().pass()
         waitUntil("the slow session opens", RECONNECT_MS) { relay().openedConnections.get() > before }
         val connections = relay().openedConnections.get()
         val attemptsBefore = attemptLines()
+
+        // The positive control: an attempt is scheduled while the session has no sound.
+        waitUntil("an attempt is scheduled during the slow session", AttemptTime.longestMs(SLOW_RETURN_GRACE_S) + TICKS_MS) {
+            attemptLines() > attemptsBefore
+        }
+        relay().holdingMedia = false
+        val scheduled = DiagnosticLog.text()
+        assertEquals("one attempt scheduled: $scheduled", attemptsBefore + 1, attemptLines())
+        assertTrue("it waits 4 s: $scheduled", "reconnect attempt 3 in 4 s" in scheduled)
+        assertEquals("still the slow session: $scheduled", connections, relay().openedConnections.get())
+        assertTrue("no sound before the attempt was scheduled: $scheduled", MonitorMode.state != WatchdogState.CONNECTED)
+
         waitUntil("back with the sound", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         // Past the end of the longest wait of the settings, with room for a slow runner.
         SystemClock.sleep(SHORT.maxReconnectDelaySeconds * 1_000L + TICKS_MS)
         val log = DiagnosticLog.text()
-        // The positive control: an attempt was scheduled while the slow session waited for its sound.
-        assertEquals("one attempt waited during the slow session: $log", attemptsBefore + 1, attemptLines())
+        assertEquals("no further attempt: $log", attemptsBefore + 1, attemptLines())
         assertEquals("the session that brought its sound was left alone: $log", connections, relay().openedConnections.get())
         assertEquals(log, WatchdogState.CONNECTED, MonitorMode.state)
     }
@@ -769,13 +790,11 @@ class OutageE2eTest {
         const val PROMPT_ATTEMPT_MS = 4_000L
 
         /**
-         * A grace period whose attempts wait 7 s for their sound ([SLOW_RETURN_SOUND_MS] is longer),
-         * with room for the return after it.
+         * A grace period whose attempts wait 8 s for their sound, short enough that the relay holds
+         * a session no longer than the other tests do, and long enough for the return before the
+         * alarm.
          */
-        const val SLOW_RETURN_GRACE_S = 14
-
-        /** After the scheduling of the next attempt (7 s), and before its wait of 4 s is over. */
-        const val SLOW_RETURN_SOUND_MS = 8_500L
+        const val SLOW_RETURN_GRACE_S = 16
         const val CLOCK_TOLERANCE_MS = 100L
 
         /** What the service and the card need to follow a change; generous for slow runners. */

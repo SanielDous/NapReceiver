@@ -18,8 +18,10 @@ public object ScheduledAttempt {
 
     /**
      * Whether the scheduled attempt runs. [sessionAlive]: the current session has not failed or
-     * ended. [connected]: the watchdog says connected. [sinceLastSoundMs]: how long ago sound of
-     * the current session last arrived.
+     * ended. [connected]: the watchdog says connected. [sinceLastSoundMs]: how long ago sound was
+     * last counted, at a tick of the watchdog. That sound may belong to an earlier session: the
+     * time is not reset when a new session begins, so shortly after a session ended with sound
+     * it is still recent.
      */
     public fun runs(sessionAlive: Boolean, connected: Boolean, sinceLastSoundMs: Long): Boolean =
         !sessionAlive || (!connected && sinceLastSoundMs >= RECOVERING_MS)
