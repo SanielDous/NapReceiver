@@ -202,14 +202,18 @@ class ConnectionTester @VisibleForTesting constructor(
         try {
             player.volume = 0f
             level.beginSession(1)
-            val result = told(awaitReady(player, url), allowed)
+            val ready = told(awaitReady(player, url), allowed)
             var sound = false
-            if (result is ConnectionTestResult.Reachable && result.hasAudio) {
+            if (ready is ConnectionTestResult.Reachable && ready.hasAudio) {
                 sound = withTimeoutOrNull(SOUND_WAIT_MS) {
                     while (level.sessionBuffers == 0 && player.playerError == null) delay(POLL_MS)
                     level.sessionBuffers > 0
                 } ?: false
             }
+            // An error of the player while it waited for the sound is the failure it stands for,
+            // not "the sound track sends nothing".
+            val error = player.playerError.takeIf { !sound && ready is ConnectionTestResult.Reachable }
+            val result = error?.let { told(failure(it), allowed) } ?: ready
             DiagnosticLog.add(LOG_TAG, "live check: ${describe(result)}, decoded sound ${if (sound) "arrived" else "missing"}")
             kept = result is ConnectionTestResult.Reachable
             return LiveCheck(result, sound, preview.takeIf { kept })

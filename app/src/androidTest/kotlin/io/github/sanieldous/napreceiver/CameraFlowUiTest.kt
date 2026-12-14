@@ -964,9 +964,10 @@ class CameraFlowUiTest {
     @Test
     fun aStoredCameraNamesAFailingBackgroundStream() {
         val background = STORED.copy(settings = STORED.settings.copy(backgroundUrl = "rtsp://192.0.2.10:554/stream2"))
+        // F1: the background stream gets the live check of the main stream; here it does not answer.
+        check = { url -> if (url.endsWith("/stream2")) LiveCheck(NO_ANSWER, false, null) else LiveCheck(PICTURE_AND_SOUND, true, null) }
         screen(background)
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
-        // The background stream is tested with onTest, which answers "no answer" here.
         compose.tapAfterTyping("camera_save") { has("camera_save_check_failed") }
         compose.onNode(hasText(context.getString(R.string.camera_test_background)) and hasAnyAncestor(hasTestTag("camera_test_result")))
             .assertExists()
@@ -1115,6 +1116,86 @@ class CameraFlowUiTest {
             assertEquals("rtsp://192.0.2.10:554/stream1", saved?.settings?.mainUrl)
             assertNull("nothing passed", passed)
         }
+    }
+
+    /**
+     * F1: a background stream chosen from the list is played like the main stream; without decoded
+     * sound the camera is not saved as checked with it. The honest way on is saving without a
+     * background stream of its own, with the check of the main stream; saving unchecked with it is
+     * not offered (f2).
+     */
+    @Test
+    fun aChosenBackgroundStreamWithoutSoundIsNotSavedAsChecked() {
+        check = { url ->
+            if (url.endsWith("/stream8")) {
+                LiveCheck(ConnectionTestResult.Reachable(listOf(VIDEO, AUDIO)), soundArrived = false, preview = null)
+            } else {
+                LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null)
+            }
+        }
+        streams = StreamsResult.Found(THREE_STREAMS_ANNOUNCED)
+        signInToTheFoundCamera()
+        compose.waitUntil(5_000) { has("camera_check_passed") }
+        compose.onNodeWithTag("camera_check_streams").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_streams_apply") }
+        compose.onNodeWithTag("camera_streams_background_rtsp://192.0.2.10:554/stream8").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_streams_apply").performClick()
+        compose.waitUntil(5_000) { has("camera_save_without_background") }
+        compose.mainClock.advanceTimeBy(SWAP_GUARD_MS + 100)
+        assertFalse("not saved as checked with it", has("camera_save"))
+        assertFalse("not unchecked either", has("camera_save_unchecked"))
+        compose.onNodeWithTag("camera_check_background_why").assertTextEquals(context.getString(R.string.camera_check_background_no_sound))
+        compose.onNodeWithTag("camera_save_without_background").inReach().performClick()
+        compose.runOnIdle {
+            assertEquals("rtsp://192.0.2.10:554/stream1", checkNotNull(saved).settings.mainUrl)
+            assertEquals("", checkNotNull(saved).settings.backgroundUrl)
+            assertEquals("rtsp://192.0.2.10:554/stream1", passed?.mainUrl)
+        }
+    }
+
+    /** F1, the same on the page of a stored camera: the background stream needs decoded sound too. */
+    @Test
+    fun aStoredCameraWithASilentBackgroundStreamIsSavedWithoutIt() {
+        check = { url ->
+            if (url.endsWith("/stream2")) {
+                LiveCheck(ConnectionTestResult.Reachable(listOf(VIDEO, AUDIO)), soundArrived = false, preview = null)
+            } else {
+                LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null)
+            }
+        }
+        screen(STORED.copy(settings = STORED.settings.copy(backgroundUrl = "rtsp://192.0.2.10:554/stream2")))
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
+        compose.tapAfterTyping("camera_save") { has("camera_save_without_background") }
+        compose.onNodeWithTag("camera_save_no_sound").assertTextEquals(context.getString(R.string.camera_check_background_no_sound))
+        compose.runOnIdle { assertNull("not saved as checked with it", saved) }
+        assertFalse("not unchecked either", has("camera_save_unchecked"))
+        compose.onNodeWithTag("camera_save_without_background").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals("", checkNotNull(saved).settings.backgroundUrl)
+            assertEquals("rtsp://192.0.2.10:554/stream1", passed?.mainUrl)
+        }
+    }
+
+    /**
+     * Issue #132: after a proof in which no stream passed, "Check again" asks the camera and proves
+     * its streams anew, not only the stream the failed proof wrote into the form.
+     */
+    @Test
+    fun checkingAgainAfterAFailedProofProvesAllStreamsAgain() {
+        check = { LiveCheck(NO_ANSWER, false, null) }
+        streams = StreamsResult.Found(THREE_STREAMS_ANNOUNCED.take(2))
+        signInToTheFoundCamera()
+        compose.waitUntil(5_000) { has("camera_check_failed") }
+        val before = compose.runOnIdle { checked.size }
+        check = { LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) }
+        compose.mainClock.advanceTimeBy(SWAP_GUARD_MS + 100)
+        compose.onNodeWithTag("camera_check_again").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_check_passed") }
+        compose.runOnIdle {
+            assertEquals("the camera is asked again", 2, asked.size)
+            assertEquals(listOf(signedIn("/stream2"), signedIn("/stream1")), checked.drop(before))
+        }
+        compose.onNodeWithTag("camera_check_background_stream").assertTextContains("minorStream", substring = true)
     }
 
     @Test

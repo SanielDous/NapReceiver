@@ -639,6 +639,7 @@ internal fun CheckPage(
     saveFailed: Boolean,
     onAgain: () -> Unit,
     onSave: (checked: Boolean) -> Unit,
+    onSaveWithoutBackground: () -> Unit,
     onByHand: () -> Unit,
     onSignIn: () -> Unit,
     onPickStreams: () -> Unit,
@@ -674,7 +675,8 @@ internal fun CheckPage(
     val mainAction = when {
         state.interrupted -> "again"
         outcome == null -> "cancel"
-        outcome is CheckOutcome.Checked && outcome.verdict.passed -> "save"
+        outcome is CheckOutcome.Checked && outcome.savable -> "save"
+        outcome is CheckOutcome.Checked && outcome.verdict.passed -> "save_without_background"
         outcome is CheckOutcome.NoStreams -> "by_hand"
         else -> "again"
     }
@@ -697,9 +699,16 @@ internal fun CheckPage(
                     Text(stringResource(R.string.action_cancel))
                 }
 
-                outcome is CheckOutcome.Checked && outcome.verdict.passed ->
+                outcome is CheckOutcome.Checked && outcome.savable ->
                     Button(onClick = guarded { onSave(true) }, enabled = canSave, modifier = wide.testTag("camera_save")) {
                         Text(stringResource(if (outcome.verdict == CheckVerdict.SOUND_ONLY) R.string.action_save_anyway else R.string.action_save))
+                    }
+
+                // F1: the chosen background stream did not pass; the honest way on is the main
+                // stream, which did, also in the background.
+                outcome is CheckOutcome.Checked && outcome.verdict.passed ->
+                    Button(onClick = guarded(onSaveWithoutBackground), enabled = canSave, modifier = wide.testTag("camera_save_without_background")) {
+                        Text(stringResource(R.string.action_save_without_background))
                     }
 
                 // f2: no saving without sound.
@@ -723,10 +732,15 @@ internal fun CheckPage(
                             Text(stringResource(if (outcome.verdict == CheckVerdict.SOUND_ONLY) R.string.action_other_stream else R.string.action_change_streams))
                         }
                     }
-                    if (preview.ended) {
+                    val backgroundFailed = outcome.backgroundFailed
+                    if (preview.ended || backgroundFailed != null) {
                         TextButton(onClick = onAgain, modifier = wide.testTag("camera_check_again")) {
                             Text(stringResource(R.string.action_check_again))
                         }
+                    }
+                    // F1: with the background stream as chosen, only where its failure allows it.
+                    if (backgroundFailed != null && uncheckedAllowed && CheckVerdict.backgroundUncheckedSaveAllowed(backgroundFailed)) {
+                        UncheckedSave(canSave, onSave)
                     }
                 } else if (state.foundStreams != null) {
                     OutlinedButton(onClick = onPickStreams, modifier = wide.testTag("camera_check_streams")) {
@@ -959,7 +973,7 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder,
             val format = listOf(track.formatName, track.detail).filter { it.isNotEmpty() }.joinToString(", ")
             Chip(stringResource(R.string.camera_test_track, stringResource(kind), format))
         }
-        if (outcome.background) Chip(stringResource(R.string.camera_chip_background))
+        if (outcome.background && outcome.backgroundFailed == null) Chip(stringResource(R.string.camera_chip_background))
     }
     if (outcome.verdict.passed) ProvenStreams(outcome, report) else FailedStream(report)
     when (outcome.verdict) {
@@ -982,7 +996,7 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder,
             modifier = Modifier.testTag("camera_check_skipped"),
         )
     }
-    outcome.backgroundFailure?.let { failure ->
+    outcome.backgroundFailed?.let { trial ->
         Text(
             stringResource(R.string.camera_check_background_failed_title),
             style = MaterialTheme.typography.titleSmall,
@@ -992,12 +1006,16 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder,
         Text(stringResource(R.string.camera_check_background_failed))
         report?.backgroundFailed?.let { Text(stringResource(R.string.camera_check_failed_stream, offerLabel(it))) }
         // Issue #132: the main stream played, so the camera answers; it is this stream that does not.
-        val text = when (failure.reason) {
-            ConnectionFailure.STREAM_NOT_FOUND -> R.string.camera_check_not_found_plain
-            in STREAM_SILENT_REASONS -> R.string.camera_check_stream_no_answer_text
-            else -> failureText(failure.reason)
+        // F1: one that played without decoded sound would end in an alarm in the background.
+        val reason = trial.failure
+        val text = when {
+            reason == null -> R.string.camera_check_background_no_sound
+            reason == ConnectionFailure.STREAM_NOT_FOUND -> R.string.camera_check_not_found_plain
+            reason in STREAM_SILENT_REASONS -> R.string.camera_check_stream_no_answer_text
+            else -> failureText(reason)
         }
-        Text(stringResource(text), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(text), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("camera_check_background_why"))
+        Text(stringResource(R.string.camera_save_without_background_note), style = MaterialTheme.typography.bodySmall)
     }
 }
 

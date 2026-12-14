@@ -178,7 +178,12 @@ internal fun CameraAssistant(
         if (alarmSounding) state.pickingStreams = false
     }
 
-    fun save(checked: Boolean) {
+    /**
+     * [withoutBackground]: F1, a chosen background stream did not pass; the camera is saved without
+     * one of its own, so that the main stream, which passed, runs in the background as well.
+     */
+    fun save(checked: Boolean, withoutBackground: Boolean = false) {
+        if (withoutBackground) form.backgroundUrl = ""
         val camera = form.edited()
         val problems = camera.problems()
         if (problems.isNotEmpty()) {
@@ -187,7 +192,8 @@ internal fun CameraAssistant(
             return
         }
         val outcome = state.outcome
-        if (checked && outcome is CheckOutcome.Checked && outcome.verdict.passed) {
+        val passed = outcome is CheckOutcome.Checked && (outcome.savable || (withoutBackground && outcome.verdict.passed))
+        if (checked && passed && outcome is CheckOutcome.Checked) {
             onCheckPassed(LastCheck(System.currentTimeMillis(), camera.normalized().settings.mainUrl, outcome.verdict == CheckVerdict.PICTURE_AND_SOUND))
         }
         onSave(camera)
@@ -207,6 +213,7 @@ internal fun CameraAssistant(
                 form.mainUrl = PickedAddress.moved("", found.host, found.rtspPorts)
                 form.backgroundUrl = ""
                 state.foundStreams = null
+                state.provenStreams = null
                 state.streamMarks = emptyMap()
             }
         }
@@ -300,7 +307,8 @@ internal fun CameraAssistant(
                     state.clearResults()
                     state.checkRun++
                 },
-                onSave = ::save,
+                onSave = { checked -> save(checked) },
+                onSaveWithoutBackground = { save(checked = true, withoutBackground = true) },
                 onByHand = ::byHand,
                 onSignIn = { onPage(CameraPage.SIGN_IN) },
                 onPickStreams = { state.pickingStreams = true },
@@ -367,6 +375,10 @@ internal class AssistantState {
     var foundStreams by mutableStateOf<List<FoundStream>?>(null)
     var pickingStreams by mutableStateOf(false)
 
+    // Issue #132: the streams the last proof wrote into the form ([streamAddresses]). While the form
+    // holds them, "Check again" repeats the whole proof instead of playing the one stream written.
+    var provenStreams by mutableStateOf<String?>(null)
+
     // Issue #132: which stream the check plays now, what it proved of the streams, and what the
     // list of streams marks of the last check.
     var progress by mutableStateOf<StreamProgress?>(null)
@@ -410,9 +422,13 @@ private fun forgetFoundCamera(form: CameraForm, state: AssistantState) {
         form.deviceId = null
     }
     state.foundStreams = null
+    state.provenStreams = null
     state.streamMarks = emptyMap()
     state.picked = null
 }
+
+/** The addresses of the streams of the form, without the sign-in, as one text. */
+internal fun CameraForm.streamAddresses(): String = edited().normalized().settings.let { "${it.mainUrl}\n${it.backgroundUrl}" }
 
 /** The streams and the sign-in of the form as one text, to tell whether a check was made with them. */
 internal fun CameraForm.streamsKey(): String = edited().normalized().let { "${it.mainStreamUrl}\n${it.backgroundStreamUrl}" }
@@ -427,13 +443,19 @@ internal data class CheckRowState(val row: CheckRow, val status: RowStatus, val 
 
 /** What the check came to. */
 internal sealed interface CheckOutcome {
-    /** The main stream plays; [verdict] says what of it arrives. */
+    /**
+     * The main stream plays; [verdict] says what of it arrives. [backgroundFailed]: the background
+     * stream of its own that was chosen and did not play with decoded sound (F1).
+     */
     data class Checked(
         val verdict: CheckVerdict,
         val tracks: List<StreamTrack>,
         val background: Boolean,
-        val backgroundFailure: ConnectionTestResult.Failed? = null,
-    ) : CheckOutcome
+        val backgroundFailed: StreamTrial? = null,
+    ) : CheckOutcome {
+        /** The camera can be saved as checked, with its streams as they are. */
+        val savable: Boolean get() = CheckVerdict.savedAsChecked(verdict, backgroundFailed)
+    }
 
     /** The stream was not reached. */
     data class NotReached(val failure: ConnectionTestResult.Failed) : CheckOutcome
@@ -457,7 +479,7 @@ internal data class StreamReport(
     val skipped: List<StreamTrial> = emptyList(),
     val failed: StreamOffer? = null,
     val cameraAnswered: Boolean = false,
-    /** The background stream that failed while the main stream played (a choice by hand). */
+    /** The background stream that failed or had no sound while the main stream played (a choice by hand). */
     val backgroundFailed: StreamOffer? = null,
 )
 
@@ -528,7 +550,7 @@ private suspend fun runCheck(
      * What the check came to, from the stream that decides it ([live]); [report] names the streams.
      * The rows tick, and the player of a stream that plays stays for the page.
      */
-    suspend fun conclude(live: LiveCheck, report: StreamReport, background: Boolean, backgroundResult: ConnectionTestResult?) {
+    suspend fun conclude(live: LiveCheck, report: StreamReport, background: Boolean, backgroundTrial: StreamTrial?) {
         // F15: gone to the background or monitoring started meanwhile: the player goes at once, and a
         // check that was stopped for it ends here.
         if (!currentCoroutineContext().isActive) {
@@ -553,7 +575,7 @@ private suspend fun runCheck(
                     verdict = verdict,
                     tracks = result.tracks,
                     background = background,
-                    backgroundFailure = backgroundResult as? ConnectionTestResult.Failed,
+                    backgroundFailed = backgroundTrial?.takeIf { !CheckVerdict.backgroundPassed(it) },
                 )
             }
 
@@ -611,7 +633,10 @@ private suspend fun runCheck(
         state.rows = state.rows.filter { it.status != RowStatus.RUNNING }
     }
 
-    if (!state.byHand && !PickedAddress.hasPath(form.mainUrl)) {
+    // Issue #132: streams the camera named are proven anew, also once a proof wrote one into the
+    // form; a stream typed or chosen is checked as it is.
+    val proofAgain = state.provenStreams != null && state.provenStreams == form.streamAddresses()
+    if (!state.byHand && (!PickedAddress.hasPath(form.mainUrl) || proofAgain)) {
         set(CheckRow.REACHABLE, RowStatus.RUNNING)
         val host = PickedAddress.hostOf(form.mainUrl).orEmpty()
         val announced = state.picked?.takeIf { it.host == host }?.onvifAddresses.orEmpty()
@@ -637,7 +662,7 @@ private suspend fun runCheck(
                 state.foundStreams = own
                 set(CheckRow.PICTURE, RowStatus.RUNNING)
                 val proved = proveStreams(form, state, own, onCheck)
-                conclude(proved.live, proved.report, background = proved.report.background != null, backgroundResult = null)
+                conclude(proved.live, proved.report, background = proved.report.background != null, backgroundTrial = null)
                 return
             }
 
@@ -696,13 +721,14 @@ private suspend fun runCheck(
     val backgroundTrial = backgroundLive?.let { StreamTrial(offerOf(checked.settings.backgroundUrl), it.result, it.soundArrived) }
     val report = StreamReport(
         main = mainTrial.takeIf { it.passed },
-        background = backgroundTrial?.takeIf { it.result is ConnectionTestResult.Reachable },
+        // F1: a background stream of its own counts only with decoded sound, as the main stream.
+        background = backgroundTrial?.takeIf { it.passed },
         failed = mainTrial.offer.takeIf { live.result is ConnectionTestResult.Failed },
-        backgroundFailed = backgroundTrial?.offer?.takeIf { backgroundTrial.result is ConnectionTestResult.Failed },
+        backgroundFailed = backgroundTrial?.offer?.takeIf { !backgroundTrial.passed },
         // Another stream of the camera played: then a main stream that does not answer is that stream.
         cameraAnswered = backgroundLive?.result is ConnectionTestResult.Reachable,
     )
-    conclude(live, report, background = background != null, backgroundResult = backgroundLive?.result)
+    conclude(live, report, background = background != null, backgroundTrial = backgroundTrial)
 }
 
 /** What [proveStreams] came to: the stream that decides the check, and what was proved of all. */
@@ -755,6 +781,7 @@ private suspend fun proveStreams(
             form.mainUrl = decisive.offer.url
             form.backgroundUrl = background?.offer?.url.orEmpty()
         }
+        state.provenStreams = form.streamAddresses()
     }
     state.streamMarks = selection.trials.associate { trial ->
         trial.offer.url to StreamMark(passed = trial.passed, skipReason = if (trial.passed) null else skipReason(trial))

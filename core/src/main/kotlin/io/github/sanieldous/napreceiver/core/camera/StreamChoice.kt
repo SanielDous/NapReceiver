@@ -148,12 +148,14 @@ public class StreamSelection(
     }
 
     private fun nextMain(): StreamOffer? {
-        if (stopped != null || main != null || mainTrials.size >= maxMain) return null
+        if (stopped != null || main != null) return null
+        val untried = mainOrder.filter { offer -> mainTrials.none { it.offer.url == offer.url } }
+        // Beyond the bound only the stream that passed as background is played again: it is proven
+        // to work, and "a stream that fails is skipped as long as another passes".
+        if (mainTrials.size >= maxMain) return backgroundPassed?.offer?.takeIf { proven -> untried.any { it.url == proven.url } }
         // A stream that failed already is not played again; one that passed as background is, for
         // its picture and the live view.
-        return mainOrder.firstOrNull { offer ->
-            mainTrials.none { it.offer.url == offer.url } && backgroundTrials.none { it.offer.url == offer.url && !it.passed }
-        }
+        return untried.firstOrNull { offer -> backgroundTrials.none { it.offer.url == offer.url && !it.passed } }
     }
 
     /** What playing [offer] proved. */
@@ -165,8 +167,15 @@ public class StreamSelection(
     /** The main stream: the largest that passed. */
     public val main: StreamTrial? get() = mainTrials.firstOrNull { it.passed }
 
-    /** The background stream, null for "none of its own": then the main stream is used. */
-    public val background: StreamTrial? get() = backgroundPassed?.takeIf { it.offer.url != main?.offer?.url }
+    /**
+     * The background stream, null for "none of its own": then the main stream is used. Without a
+     * main stream none either: a proven background never goes with a main stream that failed.
+     */
+    public val background: StreamTrial?
+        get() {
+            val main = main ?: return null
+            return backgroundPassed?.takeIf { it.offer.url != main.offer.url }
+        }
 
     /**
      * Without a main stream, the trial that says best why: the failure of the camera or the phone,

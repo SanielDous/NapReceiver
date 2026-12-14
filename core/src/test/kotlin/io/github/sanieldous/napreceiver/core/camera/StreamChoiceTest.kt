@@ -105,6 +105,39 @@ class StreamChoiceTest {
         assertEquals(listOf(main), selection.skipped.map { it.offer })
     }
 
+    /**
+     * The bound of two main streams does not end the check while the stream that passed as
+     * background was not played again: it is proven, so it becomes the main stream.
+     */
+    @Test
+    fun `beyond the bound of main streams the stream proven as background is played again`() {
+        val small = jpeg.copy(videoEncoding = "H264", announcesAudio = true)
+        val selection = StreamSelection(listOf(main, minor, small))
+        val played = run(selection, mapOf(main to (noAnswer to false), minor to (noAnswer to false), small to (sound to true)))
+        assertEquals(listOf(small, main, minor, small), played)
+        assertEquals(small, selection.main?.offer)
+        assertNull(selection.background)
+        assertNull(selection.failure)
+    }
+
+    /** A background stream that passed never goes with a main stream that failed. */
+    @Test
+    fun `without a main stream there is no background stream either`() {
+        val small = jpeg.copy(videoEncoding = "H264", announcesAudio = true)
+        val selection = StreamSelection(listOf(main, minor, small))
+        // The small stream passes for the background, and then, played again, does not answer.
+        var proven = false
+        while (true) {
+            val offer = selection.next() ?: break
+            val passes = offer == small && !proven
+            if (passes) proven = true
+            selection.record(offer, if (passes) sound else noAnswer, soundArrived = passes)
+        }
+        assertNull(selection.main)
+        assertNull(selection.background)
+        assertEquals(main, selection.failure?.offer)
+    }
+
     @Test
     fun `a failure of the camera or the phone ends the check at once`() {
         val refused = ConnectionTestResult.Failed(ConnectionFailure.AUTHENTICATION_FAILED, "DESCRIBE 401")

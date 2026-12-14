@@ -181,8 +181,11 @@ internal fun CameraEditPage(
         saveJob[0] = scope.launch {
             try {
                 val background = candidate.backgroundStreamUrl.takeIf { it.isNotEmpty() && it != candidate.mainStreamUrl }
-                // One after the other: many cameras allow few connections.
-                val backgroundResult = background?.let { connectionTest(onTest, it) }
+                // One after the other: many cameras allow few connections. F1: the background stream
+                // of its own counts only with decoded sound, as the main stream; its picture is not
+                // shown, the player goes at once.
+                val backgroundLive = background?.let { url -> liveCheck(onCheck, url).also { it.preview?.release() } }
+                val backgroundResult = backgroundLive?.result
                 val live = liveCheck(onCheck, candidate.mainStreamUrl)
                 // The picture is not shown here; the player goes at once.
                 live.preview?.release()
@@ -191,7 +194,9 @@ internal fun CameraEditPage(
                 if (!sameStreams(now.normalized(), candidate)) return@launch
                 val verdict = CheckVerdict.of(live.result, live.soundArrived)
                 val mainFailed = live.result as? ConnectionTestResult.Failed
-                val backgroundFailed = backgroundResult as? ConnectionTestResult.Failed
+                val backgroundTrial = backgroundLive?.let {
+                    StreamTrial(StreamOffer(candidate.settings.backgroundUrl), it.result, it.soundArrived)
+                }
                 // Issue #132: the stream a failure belongs to is named; where the other stream of the
                 // camera played, a stream that does not answer is that stream, not the camera.
                 val mainStream = candidate.settings.mainUrl
@@ -207,12 +212,22 @@ internal fun CameraEditPage(
                         stream = mainStream,
                         cameraAnswered = backgroundResult is ConnectionTestResult.Reachable,
                     )
-                    backgroundFailed != null -> saveCheck = SaveCheck.Failed(
-                        backgroundFailed,
-                        background = true,
-                        stream = backgroundStream,
-                        cameraAnswered = true,
-                    )
+                    backgroundTrial != null && !CheckVerdict.backgroundPassed(backgroundTrial) -> {
+                        // F1: the main stream passed; saving without a background stream of its own
+                        // keeps that check.
+                        val mainPassed = LastCheck(System.currentTimeMillis(), candidate.settings.mainUrl, verdict == CheckVerdict.PICTURE_AND_SOUND)
+                        val failed = backgroundTrial.result as? ConnectionTestResult.Failed
+                        saveCheck = if (failed != null) {
+                            SaveCheck.Failed(failed, background = true, stream = backgroundStream, cameraAnswered = true, mainPassed = mainPassed, checked = candidate)
+                        } else {
+                            SaveCheck.NoSound(
+                                silentTrack = (backgroundTrial.result as? ConnectionTestResult.Reachable)?.hasAudio == true,
+                                stream = backgroundStream,
+                                mainPassed = mainPassed,
+                                checked = candidate,
+                            )
+                        }
+                    }
                     else -> {
                         onCheckPassed(LastCheck(System.currentTimeMillis(), candidate.settings.mainUrl, verdict == CheckVerdict.PICTURE_AND_SOUND))
                         onSave(now)
@@ -226,6 +241,20 @@ internal fun CameraEditPage(
                 }
             }
         }
+    }
+
+    /**
+     * F1: the chosen background stream did not pass, the main stream did. Saved without a
+     * background stream of its own, the main stream runs in the background, with its check.
+     */
+    fun saveWithoutBackground(check: SaveCheck) {
+        val mainPassed = check.mainPassed ?: return
+        // Only what was checked: a field changed since then is checked anew by "Save".
+        if (!sameStreams(form.edited().normalized(), check.checked ?: return)) return
+        form.backgroundUrl = ""
+        saveCheck = null
+        onCheckPassed(mainPassed)
+        onSave(form.edited())
     }
 
     // Issue #114: "Cancel", or the question about leaving: the check stops, and nothing is saved.
@@ -372,7 +401,14 @@ internal fun CameraEditPage(
             when (val check = saveCheck) {
                 is SaveCheck.NoSound -> {
                     Text(
-                        stringResource(if (check.silentTrack) R.string.camera_check_sound_silent else R.string.camera_check_no_sound),
+                        stringResource(
+                            when {
+                                // F1: a background stream without sound would end in an alarm once the screen is locked.
+                                check.mainPassed != null -> R.string.camera_check_background_no_sound
+                                check.silentTrack -> R.string.camera_check_sound_silent
+                                else -> R.string.camera_check_no_sound
+                            },
+                        ),
                         color = NapTheme.extended.warning,
                         modifier = Modifier
                             .semantics { liveRegion = LiveRegionMode.Polite }
@@ -454,6 +490,20 @@ internal fun CameraEditPage(
                 ) {
                     Text(stringResource(R.string.action_save))
                 }
+            }
+            // F1: the main stream passed, the chosen background stream did not.
+            saveCheck?.takeIf { it.mainPassed != null }?.let { check ->
+                Button(
+                    onClick = { saveWithoutBackground(check) },
+                    enabled = idle,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("camera_save_without_background"),
+                ) {
+                    Text(stringResource(R.string.action_save_without_background))
+                }
+                Text(stringResource(R.string.camera_save_without_background_note), style = MaterialTheme.typography.bodySmall)
             }
             // The same rule as in the assistant: only a camera that did not answer can be saved unchecked.
             if ((saveCheck as? SaveCheck.Failed)?.let { CheckVerdict.uncheckedSaveAllowed(it.failure.reason) } == true) {
@@ -760,10 +810,21 @@ private fun streamName(url: String): String {
     return "/$rest".takeIf { rest.isNotEmpty() } ?: bare
 }
 
-/** What the check before saving came to, where it stops the saving. */
+/**
+ * What the check before saving came to, where it stops the saving. [mainPassed]: F1, the main stream
+ * passed and only the background stream of its own did not, which [checked] was saved with.
+ */
 private sealed interface SaveCheck {
+    val mainPassed: LastCheck?
+    val checked: Camera?
+
     /** [silentTrack]: the stream names an audio track, but nothing of it arrived. [stream]: its address. */
-    data class NoSound(val silentTrack: Boolean, val stream: String) : SaveCheck
+    data class NoSound(
+        val silentTrack: Boolean,
+        val stream: String,
+        override val mainPassed: LastCheck? = null,
+        override val checked: Camera? = null,
+    ) : SaveCheck
 
     /**
      * [background]: the background stream failed, the main stream did not. [stream]: the address
@@ -774,6 +835,8 @@ private sealed interface SaveCheck {
         val background: Boolean,
         val stream: String,
         val cameraAnswered: Boolean,
+        override val mainPassed: LastCheck? = null,
+        override val checked: Camera? = null,
     ) : SaveCheck {
         /** A stream that does not answer, of a camera that does. */
         val streamSilent: Boolean

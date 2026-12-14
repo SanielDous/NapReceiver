@@ -608,6 +608,9 @@
     <string name="camera_check_background_failed_title">Der Hintergrund-Stream geht nicht</string>
     <string name="camera_check_background_failed">Die App spielt den Hintergrund-Stream, solange sie nicht zu sehen ist. Wähle dafür einen anderen Stream oder keinen.</string>
     <string name="camera_check_preview_ended">Das Live-Bild ist beendet, um die Kamera zu schonen. „Erneut prüfen“ zeigt es wieder.</string>
+    <string name="camera_check_background_no_sound">Vom Hintergrund-Stream kam in 5 Sekunden kein Ton an. Ohne Ton gäbe die App kurz nach dem Sperren des Bildschirms Alarm.</string>
+    <string name="action_save_without_background">Ohne eigenen Hintergrund-Stream speichern</string>
+    <string name="camera_save_without_background_note">Ohne eigenen Hintergrund-Stream läuft im Hintergrund der Haupt-Stream, der die Prüfung bestanden hat.</string>
     <string name="action_save_unchecked">Ungeprüft speichern</string>
     <string name="camera_save_unchecked_note">Die App hat diese Kamera noch nicht gehört. Die Überwachung meldet, wenn kein Ton ankommt; testen kannst du die Kamera später auf ihrer Seite.</string>
     <string name="camera_last_checked_both">Zuletzt geprüft: Bild und Ton kommen an</string>

@@ -611,6 +611,9 @@
     <string name="camera_check_background_failed_title">The background stream does not work</string>
     <string name="camera_check_background_failed">The app plays the background stream while it is not on screen. Pick another stream for it, or none.</string>
     <string name="camera_check_preview_ended">The live picture has ended, to spare the camera. \"Check again\" shows it again.</string>
+    <string name="camera_check_background_no_sound">No sound of the background stream arrived within 5 seconds. Without sound the app would raise the alarm soon after the screen is locked.</string>
+    <string name="action_save_without_background">Save without a background stream of its own</string>
+    <string name="camera_save_without_background_note">Without a background stream of its own, the main stream, which passed the check, runs in the background.</string>
     <string name="action_save_unchecked">Save without the check</string>
     <string name="camera_save_unchecked_note">The app has not heard this camera yet. Monitoring tells you if no sound arrives; you can test the camera later on its page.</string>
     <string name="camera_last_checked_both">Last check: picture and sound arrive</string>

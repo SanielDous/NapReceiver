@@ -55,6 +55,26 @@ public enum class CheckVerdict {
         }
 
         /**
+         * F1, issue #132: a background stream of its own is used while the app is not on screen,
+         * so it counts only once it played with decoded sound, as the main stream does; without one
+         * of its own ([background] null) the main stream runs in the background. A background that
+         * did not pass would end in an alarm soon after the screen is locked.
+         */
+        public fun backgroundPassed(background: StreamTrial?): Boolean = background == null || background.passed
+
+        /** Whether the camera may be saved as checked: its main stream passed, and its background stream of its own if any. */
+        public fun savedAsChecked(main: CheckVerdict, background: StreamTrial?): Boolean = main.passed && backgroundPassed(background)
+
+        /**
+         * For a background stream of its own that did not pass: whether the camera may still be saved
+         * unchecked with it. Not after it played without sound (f2: known not to work), otherwise as
+         * for its failure ([uncheckedSaveAllowed]). Saving without a background stream of its own is
+         * always possible once the main stream passed.
+         */
+        public fun backgroundUncheckedSaveAllowed(background: StreamTrial): Boolean =
+            !background.passed && background.failure?.let(::uncheckedSaveAllowed) == true
+
+        /**
          * [soundArrived]: decoded sound of the stream reached the level meter in time. A track the
          * stream names is not enough, because the watchdog counts decoded sound (F19).
          */

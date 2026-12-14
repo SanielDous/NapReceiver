@@ -10,6 +10,28 @@ class CheckVerdictTest {
     private val video = StreamTrack(TrackKind.VIDEO, "video/avc", "1920x1080")
     private val audio = StreamTrack(TrackKind.AUDIO, "audio/g711-alaw", "8000 Hz")
 
+    /** F1, issue #132: a background stream of its own counts only with decoded sound, as the main stream. */
+    @Test
+    fun `a background stream of its own must pass before the camera is saved as checked`() {
+        val offer = StreamOffer("rtsp://192.0.2.10:554/stream2")
+        val passed = StreamTrial(offer, ConnectionTestResult.Reachable(listOf(video, audio)), soundArrived = true)
+        val silent = StreamTrial(offer, ConnectionTestResult.Reachable(listOf(video, audio)), soundArrived = false)
+        val noAnswer = StreamTrial(offer, ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), soundArrived = false)
+        val unknownPath = StreamTrial(offer, ConnectionTestResult.Failed(ConnectionFailure.STREAM_NOT_FOUND), soundArrived = false)
+
+        assertTrue(CheckVerdict.savedAsChecked(CheckVerdict.PICTURE_AND_SOUND, background = null))
+        assertTrue(CheckVerdict.savedAsChecked(CheckVerdict.PICTURE_AND_SOUND, passed))
+        assertFalse(CheckVerdict.savedAsChecked(CheckVerdict.PICTURE_AND_SOUND, silent))
+        assertFalse(CheckVerdict.savedAsChecked(CheckVerdict.PICTURE_AND_SOUND, noAnswer))
+        assertFalse(CheckVerdict.savedAsChecked(CheckVerdict.NO_SOUND, passed))
+
+        // Unchecked with it: only where the failure allows it, never after it played without sound.
+        assertTrue(CheckVerdict.backgroundUncheckedSaveAllowed(noAnswer))
+        assertFalse(CheckVerdict.backgroundUncheckedSaveAllowed(silent))
+        assertFalse(CheckVerdict.backgroundUncheckedSaveAllowed(unknownPath))
+        assertFalse(CheckVerdict.backgroundUncheckedSaveAllowed(passed))
+    }
+
     @Test
     fun `picture and decoded sound pass`() {
         val verdict = CheckVerdict.of(ConnectionTestResult.Reachable(listOf(video, audio)), soundArrived = true)
