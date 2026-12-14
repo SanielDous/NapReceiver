@@ -62,6 +62,7 @@ import io.github.sanieldous.napreceiver.core.settings.NoiseVibration
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -85,6 +86,10 @@ fun SettingsScreen(
     onImport: (Uri) -> Unit,
     onShowSetup: () -> Unit,
     onBack: () -> Unit,
+    testAlarmSounding: Boolean = false,
+    testAlarmEnded: MonitorMode.TestAlarmEnded? = null,
+    onTestAlarm: () -> Unit = {},
+    onAcknowledgeTestAlarm: () -> Unit = {},
 ) {
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) onExport(uri)
@@ -96,6 +101,7 @@ fun SettingsScreen(
     var advanced by rememberSaveable { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var safetyNote by rememberSaveable { mutableStateOf(false) }
+    var confirmVpnOverMobileData by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -161,6 +167,17 @@ fun SettingsScreen(
             AlarmSoundSetting(
                 soundUri = settings.alarmSoundUri,
                 onChange = { uri -> onChange { current -> current.copy(alarmSoundUri = uri) } },
+            )
+            // O12: hear what was just chosen, the way of a real alarm; the screen stays open.
+            TestAlarmControls(
+                sounding = testAlarmSounding,
+                ended = testAlarmEnded,
+                monitoring = monitoring,
+                repeatMinutes = settings.alarmRepeatMinutes,
+                primary = false,
+                tag = "settings_test_alarm",
+                onStart = onTestAlarm,
+                onAcknowledge = onAcknowledgeTestAlarm,
             )
             SwitchSetting(
                 tag = "settings_alarm_maximum",
@@ -395,6 +412,36 @@ fun SettingsScreen(
                 )
             }
 
+            // N4a, issue #131: everything in this group is advanced. Switching it on asks first (S5).
+            if (advanced) {
+                GroupHeading(R.string.settings_group_connection, "settings_group_connection")
+                SwitchSetting(
+                    tag = "settings_vpn_mobile",
+                    title = R.string.setting_vpn_mobile_title,
+                    description = R.string.setting_vpn_mobile_text,
+                    checked = settings.vpnOverMobileData,
+                    default = default.vpnOverMobileData,
+                    warning = R.string.setting_vpn_mobile_warning.takeIf { settings.vpnOverMobileData },
+                    onChange = { on ->
+                        if (on) {
+                            confirmVpnOverMobileData = true
+                        } else {
+                            onChange { current -> current.copy(vpnOverMobileData = false) }
+                        }
+                    },
+                )
+                // S3: unlike the other settings, this one holds for a running monitoring as well,
+                // from its next connection attempt, either way; a connection that stands stays.
+                if (monitoring) {
+                    Text(
+                        stringResource(R.string.setting_vpn_mobile_running),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("settings_vpn_mobile_running"),
+                    )
+                }
+            }
+
             if (advanced) {
                 GroupHeading(R.string.settings_group_diagnostics, "settings_group_diagnostics")
                 DiagnosticLogSetting(
@@ -488,10 +535,37 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { safetyNote = false },
             title = { Text(stringResource(R.string.setup_safety_title)) },
-            text = { Column(modifier = Modifier.verticalScroll(rememberScrollState())) { SafetyNoteText() } },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) { SafetyNoteText(vpnOverMobileData = settings.vpnOverMobileData) }
+            },
             confirmButton = {
                 TextButton(onClick = { safetyNote = false }, modifier = Modifier.testTag("settings_safety_note_close")) {
                     Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
+
+    if (confirmVpnOverMobileData) {
+        AlertDialog(
+            onDismissRequest = { confirmVpnOverMobileData = false },
+            modifier = Modifier.testTag("settings_vpn_mobile_dialog"),
+            title = { Text(stringResource(R.string.setting_vpn_mobile_confirm_title)) },
+            text = { Text(stringResource(R.string.setting_vpn_mobile_confirm_text), modifier = Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmVpnOverMobileData = false
+                        onChange { current -> current.copy(vpnOverMobileData = true) }
+                    },
+                    modifier = Modifier.testTag("settings_vpn_mobile_confirm"),
+                ) {
+                    Text(stringResource(R.string.action_allow))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmVpnOverMobileData = false }, modifier = Modifier.testTag("settings_vpn_mobile_cancel")) {
+                    Text(stringResource(R.string.action_cancel))
                 }
             },
         )

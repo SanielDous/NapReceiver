@@ -52,6 +52,7 @@ jobs:
         run: echo "SHARD_ARGS=$(bash e2e/shard-args.sh ${{ matrix.shard }})" >> "$GITHUB_ENV"
       - name: Prepare the tests
         uses: ./.github/actions/e2e-prepare
+      # --offline as in ci.yml: the preparation downloaded everything the test runs need.
       - name: Run the tests in the emulator, ${{ env.RUNS }} times
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -59,7 +60,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: bash e2e/repeat-tests.sh "$RUNS" nightly-results "$SHARD_ARGS"
+          script: bash e2e/repeat-tests.sh "$RUNS" nightly-results --offline "$SHARD_ARGS"
       - name: List the failed and flaky tests
         if: always()
         run: python3 -I e2e/junit-summary.py --repeats "API ${{ matrix.api }}, shard ${{ matrix.shard }} of 3" nightly-results

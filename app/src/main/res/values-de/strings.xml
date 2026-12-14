@@ -31,7 +31,7 @@
     <string name="short_silence_hint_switch">Hinweis bei Stille schon nach 2 Minuten (Test, gilt ab dem nächsten Start)</string>
     <string name="verbose_log_switch">Ausführliches Log (RTSP-Nachrichten, jede Ratenmessung)</string>
     <string name="audio_level">Tonpegel: %1$d dBFS</string>
-    <string name="channel_alarm">Alarm und Verbindungsmeldungen</string>
+    <string name="channel_alarm">Alarm</string>
     <string name="watchdog_line">Watchdog: %1$s</string>
     <string name="watchdog_connecting">Verbindet …</string>
     <string name="watchdog_connecting_cause">Verbindet …\n%1$s</string>
@@ -46,10 +46,16 @@
     <string name="watchdog_interrupted">Unterbrochen: %1$s</string>
     <string name="watchdog_alarm">Alarm: %1$s</string>
     <string name="cause_connect_timeout">Die Kamera antwortet nicht</string>
+    <string name="cause_connect_timeout_vpn">Die Kamera antwortet nicht (VPN-App aktiv)</string>
+    <string name="cause_connect_timeout_vpn_long">Die Kamera antwortet nicht. Ist sie eingeschaltet, und stimmt die Adresse? Eine VPN-App ist aktiv und leitet die Verbindung möglicherweise um: Läuft die Kamera, schalte die VPN-App aus oder nimm das Heimnetzwerk oder diese App bei ihr aus.</string>
     <string name="cause_no_data">Keine Daten von der Kamera</string>
     <string name="cause_no_audio">Die Kamera sendet keinen Ton</string>
     <string name="cause_player_error">Die Verbindung zur Kamera ist fehlgeschlagen</string>
-    <string name="cause_network_lost">Keine Netzwerkverbindung</string>
+    <string name="cause_network_lost">Kein WLAN – die App verbindet sich nur über WLAN mit der Kamera</string>
+    <string name="cause_vpn_blocks">VPN-App leitet über mobile Daten – so verbindet sich die App nicht mit der Kamera</string>
+    <string name="cause_no_wifi_or_vpn">Kein WLAN, kein VPN – die App verbindet sich nur über WLAN oder durch eine VPN-App mit der Kamera</string>
+    <string name="cause_vpn_without_name_server">VPN ohne DNS-Server – den Namen der Kamera löst die App nicht auf; speichere sie mit ihrer IP-Adresse</string>
+    <string name="cause_not_in_vpn">Nicht im VPN – ohne VPN verbindet sich die App nicht über mobile Daten</string>
     <string name="cause_authentication_failed">Die Kamera lehnt Benutzername oder Passwort ab</string>
     <string name="cause_no_audio_track">Der Stream enthält keinen Ton</string>
     <string name="cause_local_network_permission">Die Berechtigung für Geräte im lokalen Netzwerk fehlt</string>
@@ -195,7 +201,13 @@
     <string name="camera_test_not_found">Die Kamera antwortet, bietet unter dieser Adresse aber keinen Stream. Prüfe den Teil der Adresse hinter dem letzten Schrägstrich oder tippe auf „Kamera nach ihren Streams fragen“.</string>
     <string name="camera_test_not_found_setup">Die Kamera antwortet, bietet unter dieser Adresse aber keinen Stream. Prüfe den Teil der Adresse hinter dem letzten Schrägstrich oder frag die Kamera auf der Kamera-Seite nach ihren Streams.</string>
     <string name="camera_test_no_answer">Die Kamera antwortet nicht. Ist sie eingeschaltet, im selben WLAN wie das Handy, und stimmt die Adresse?</string>
-    <string name="camera_test_no_wifi">Die Kamera antwortet nicht, und das Handy ist in keinem WLAN. Zu Hause erreicht die App die Kamera über das WLAN.</string>
+    <string name="camera_test_no_wifi">Das Handy ist mit keinem WLAN verbunden. NapReceiver verbindet sich mit der Kamera nur über WLAN, ein Netzwerkkabel oder den eigenen Hotspot des Handys, nie über mobile Daten – auch nicht durch eine VPN-App. So gelangen Bild, Ton und Zugangsdaten nicht ins Mobilfunknetz. Verbinde das Handy mit dem WLAN, in dem die Kamera ist. Wer die Kamera von unterwegs durch eine VPN-App erreichen will, kann das in den Einstellungen erlauben.</string>
+    <string name="camera_test_no_wifi_or_vpn">Das Handy hat kein WLAN, das die App nutzen kann, und keine VPN-App, durch die sie gehen kann. NapReceiver verbindet sich mit der Kamera nur über WLAN, ein Netzwerkkabel oder den eigenen Hotspot des Handys – oder durch eine VPN-App, weil du das in den Einstellungen erlaubt hast –, nie über bloße mobile Daten. Verbinde das Handy mit dem WLAN, in dem die Kamera ist, oder schalte die VPN-App ein, die in dein Heimnetz führt.</string>
+    <string name="camera_test_vpn_without_name_server">Die Kamera ist mit ihrem Namen gespeichert, und die VPN-App nennt keinen eigenen DNS-Server. Der Name könnte dann im Mobilfunknetz aufgelöst werden, das ihn so erführe; deshalb hat NapReceiver ihn nicht aufgelöst und die Kamera nicht gefragt. Speichere die Kamera mit ihrer IP-Adresse, oder gib der VPN-App einen DNS-Server (in ihren Einstellungen, oft unter „DNS“).</string>
+    <string name="camera_test_not_in_vpn">Eine Verbindung zur Kamera ging nicht in den Tunnel der VPN-App und wurde geschlossen, bevor etwas gesendet wurde. Vielleicht hat sich die VPN-App gerade getrennt, oder sie nimmt die Adresse der Kamera von ihrem Tunnel aus (oft „Split-Tunneling“ oder „Lokales Netzwerk ausschließen“); dann ginge die Verbindung über bloße mobile Daten, und das tut NapReceiver nie. Prüfe, dass die VPN-App verbunden ist und die Adresse der Kamera durch ihren Tunnel leitet.</string>
+    <string name="camera_test_no_answer_vpn_mobile">Die Kamera antwortet nicht durch die VPN-App. Ist sie eingeschaltet, stimmt die Adresse, und führt die VPN-App in das Netz, in dem die Kamera ist?</string>
+    <string name="camera_test_no_answer_vpn">Die Kamera antwortet nicht. Ist sie eingeschaltet, und stimmt die Adresse? Eine VPN-App ist aktiv und leitet die Verbindung möglicherweise um: Läuft die Kamera, schalte die VPN-App aus oder nimm das Heimnetzwerk oder diese App bei ihr aus.</string>
+    <string name="camera_test_vpn_blocks">Eine VPN-App auf dem Handy leitet die Verbindungen gerade über mobile Daten. Über mobile Daten verbindet sich NapReceiver nie mit der Kamera, damit Bild, Ton und Zugangsdaten nicht ins Mobilfunknetz gelangen, und hat die Kamera deshalb nicht gefragt. Nimm NapReceiver oder das Heimnetzwerk in der VPN-App aus (oft „Apps ausschließen“ oder „Split-Tunneling“) oder schalte das VPN aus. Wer die Kamera von unterwegs durch eine VPN-App erreichen will, kann das in den Einstellungen erlauben.</string>
     <string name="action_details">Details</string>
     <string name="camera_check_fields">Bitte prüfe die rot markierten Felder oben.</string>
     <string name="track_video">Video</string>
@@ -268,6 +280,7 @@
     <string name="camera_search_title">Kameras in deinem Netz</string>
     <string name="camera_search_running">Suche läuft, höchstens zehn Sekunden …</string>
     <string name="camera_search_nothing">Keine Kamera gefunden. Manche Kameras antworten erst, wenn RTSP oder ONVIF in der App des Herstellers eingeschaltet ist. Auch ein Gäste-WLAN, das Geräte voneinander trennt, verbirgt sie. Du kannst die Adresse auch von Hand eingeben.</string>
+    <string name="camera_search_through_vpn">Suche und Fragen an die Kamera gehen nur im WLAN, in dem das Handy ist, nicht durch eine VPN-App – und das Handy erreicht die Kamera gerade nur durch die VPN-App. Gib die Adresse von Hand ein oder versuche es im WLAN der Kamera.</string>
     <string name="camera_search_no_wifi">Das Handy ist in keinem WLAN. Die Suche schaut nur in das WLAN, in dem das Handy ist.</string>
     <string name="camera_search_unnamed">Kamera ohne Namen</string>
     <string name="camera_search_no_port">Hat auf die Suche geantwortet, aber nicht auf einem üblichen Stream-Port.</string>
@@ -353,13 +366,14 @@
     <string name="settings_setup_title">Einrichtung</string>
     <string name="settings_setup_text">Die Schritte des ersten Starts noch einmal: Kamera, Verbindungstest, Berechtigungen und Probealarm.</string>
     <string name="setup_safety_alarm_meaning">Der Alarm meldet eine verlorene Verbindung zur Kamera. Über dein Kind sagt er nichts.</string>
-    <string name="setup_safety_unencrypted">Bild und Ton laufen unverschlüsselt durch dein Heimnetz (RTSP): Wer in deinem WLAN ist, könnte mitsehen und mithören. Schütze dein WLAN mit einem guten Passwort.</string>
+    <string name="setup_safety_unencrypted">Bild und Ton laufen unverschlüsselt durch dein Heimnetz (RTSP): Wer in deinem WLAN ist, könnte mitsehen und mithören. Schütze dein WLAN mit einem guten Passwort. Über mobile Daten verbindet sich NapReceiver nie mit der Kamera, nur über WLAN, ein Netzwerkkabel oder den eigenen Hotspot des Handys.</string>
+    <string name="setup_safety_unencrypted_vpn">Bild und Ton laufen unverschlüsselt durch dein Heimnetz (RTSP): Wer in deinem WLAN ist, könnte mitsehen und mithören. Schütze dein WLAN mit einem guten Passwort. NapReceiver verbindet sich mit der Kamera über WLAN, ein Netzwerkkabel oder den eigenen Hotspot des Handys – und, weil du das in den Einstellungen erlaubt hast, durch eine VPN-App über mobile Daten. Ohne VPN-App verbindet es sich nie über mobile Daten.</string>
     <string name="setup_network_if_refused">Fragt Android nicht mehr, öffnet „Erlauben“ die Einstellungen der App in Android. Du kannst den Zugriff dort unter „Berechtigungen“ erlauben.</string>
     <string name="setup_notifications_why">Der Alarmbildschirm und der Hinweis, dass die Überwachung läuft, erscheinen als Benachrichtigung. Ohne sie ertönt der Alarm trotzdem, aber der Alarmbildschirm öffnet sich nicht.</string>
     <string name="setup_notifications_if_refused">Fragt Android nicht mehr, öffnet „Erlauben“ die Einstellungen der App in Android. Du kannst Benachrichtigungen dort erlauben.</string>
     <string name="setup_test_not_while_monitoring">Der Test geht nur, solange die Überwachung aus ist, weil die Kamera nur wenige Verbindungen erlaubt.</string>
     <string name="setup_battery_how">Suche in der Liste NapReceiver (falls nötig unter „Alle Apps“) und schalte die Optimierung für die App aus. Komm danach hierher zurück.</string>
-    <string name="setup_alarm_why">So weißt du, wie der Alarm auf diesem Handy klingt und wie du ihn beendest. Den Alarmbildschirm und die Benachrichtigung zeigt der Test nicht.</string>
+    <string name="setup_alarm_why">So weißt du, wie der Alarm auf diesem Handy klingt und wie du ihn beendest. Der Test geht den Weg eines echten Alarms, mit seiner Benachrichtigung und auf dem Sperrbildschirm mit dem Alarmbildschirm, wo Android das erlaubt; beide sagen, dass es ein Test ist. Nach einer Minute hört er von selbst auf.</string>
     <string name="setup_alarm_sounding">Probealarm. Ein echter Alarm nutzt denselben Ton und dieselbe Vibration, in der Alarmlautstärke, die das Handy dann hat.</string>
     <string name="setup_alarm_how_to_stop">Einen echten Alarm bestätigst du mit demselben Knopf: auf der Startseite der App, auf dem Alarmbildschirm oder in der Benachrichtigung. Bleibt die Verbindung weg, kommt der Alarm nach %1$d min wieder.</string>
     <string name="duration_seconds">%1$d s</string>
@@ -380,7 +394,6 @@
         <item quantity="other">%1$d Prozent</item>
     </plurals>
     <string name="sound_level_bar">Tonpegel der Kamera</string>
-    <string name="setup_alarm_left">Der Probealarm hat aufgehört, weil du die App verlassen hast.</string>
     <string name="camera_streams_needs_address">Dafür braucht die App die Adresse der Kamera: Suche oben nach ihr oder trage sie unten von Hand ein.</string>
     <string name="camera_streams_applied">Die Adressen der Streams sind unten eingetragen. Teste dort die Verbindung und speichere dann.</string>
     <string name="camera_section_by_hand">Von Hand</string>
@@ -397,6 +410,13 @@
     <string name="settings_group_warnings">Warnungen vor dem Start</string>
     <string name="settings_group_display">Anzeige</string>
     <string name="settings_group_diagnostics">Diagnose</string>
+    <string name="settings_group_connection">Verbindung zur Kamera</string>
+    <string name="setting_vpn_mobile_title">Kamera auch durch eine VPN-App über mobile Daten erreichen</string>
+    <string name="setting_vpn_mobile_text">Aus: Die App verbindet sich mit der Kamera nur über WLAN, ein Netzwerkkabel oder den eigenen Hotspot des Handys. An: Gibt es keinen dieser Wege, geht die Verbindung durch eine VPN-App, etwa von unterwegs in dein Heimnetz. Suche und Fragen an die Kamera gehen weiter nur im WLAN. In einem fremden WLAN verbindet sich die App mit dem Gerät, das dort die Adresse der Kamera hat, ob VPN oder nicht: Sie kann dieses WLAN nicht von deinem unterscheiden.</string>
+    <string name="setting_vpn_mobile_running">Die Überwachung läuft: Dieser Schalter gilt für die laufende Überwachung ab dem nächsten Verbindungsaufbau, an wie aus. Eine bestehende Verbindung bleibt.</string>
+    <string name="setting_vpn_mobile_warning">An: Bild, Ton und die Anmeldung bei der Kamera können durch den Tunnel der VPN-App über das Mobilfunknetz gehen. Ohne VPN-App nutzt die App nie mobile Daten.</string>
+    <string name="setting_vpn_mobile_confirm_title">Durch eine VPN-App über mobile Daten verbinden?</string>
+    <string name="setting_vpn_mobile_confirm_text">Bild, Ton und die Anmeldung bei der Kamera gehen dann durch den Tunnel der VPN-App über das Mobilfunknetz. Was die VPN-App damit macht, kann NapReceiver nicht prüfen: Nutze nur eine VPN-App, der du vertraust und die in dein Heimnetz führt. Das braucht Datenvolumen: an einer Kamera gemessen rund 0,5 bis 1,2 Mbit/s, also einige hundert MB pro Stunde. Ohne VPN-App verbindet sich NapReceiver auch dann nie über mobile Daten.</string>
     <string name="setup_test_no_camera">Es ist noch keine Kamera eingerichtet, es gibt also nichts zu testen. Richte eine ein oder überspringe diesen Schritt.</string>
     <string name="setup_media_card">Während der Überwachung zeigt die Medienkarte auf dem Sperrbildschirm den Zustand, und Stummschalten oder Beenden braucht dort zwei Tipps, damit ein einzelner Tipp im Dunkeln nichts verändert.</string>
     <string name="camera_discard_text_monitoring">Was du hier geändert hast, ist nicht gespeichert, und solange die Überwachung läuft, lässt es sich nicht speichern. Um es zu speichern, beende zuerst die Überwachung, etwa in der Benachrichtigung.</string>
@@ -411,4 +431,26 @@
     <string name="setting_alarm_volume_warning_title">Warnen, wenn die Alarmlautstärke niedrig ist</string>
     <string name="setting_alarm_volume_warning_text">Vor dem Start der Überwachung, wenn sie unter der Hälfte ist. Bei null warnt die App immer.</string>
     <string name="setting_alarm_volume_warning_off">Ohne diese Warnung beginnst du vielleicht eine Nacht, in der der Alarm zu leise ist, um dich zu wecken.</string>
+
+    <!-- Issue #93: every channel says in Android's settings what it is for. -->
+    <string name="channel_monitoring_text">Die ruhige Benachrichtigung, solange die Überwachung läuft, mit den Knöpfen zum Stummschalten und Beenden.</string>
+    <string name="channel_alarm_text">Jeder Alarm der App: wenn die Verbindung zur Kamera weg ist, wenn die Überwachung unterbrochen war oder beendet ist, und der Probealarm. Öffnet den Alarmbildschirm über dem Sperrbildschirm. Der Ton kommt von der App in der Alarmlautstärke. Ausgeschaltet oder gedämpft ertönt der Alarm trotzdem, aber kein Alarmbildschirm erscheint.</string>
+    <string name="channel_notices">Hinweise</string>
+    <string name="channel_notices_text">Hinweise, die nur informieren, ohne eigenen Ton: Die Verbindung ist wieder da, die Überwachung ist nicht gestartet, die Kamera hat eine neue Adresse.</string>
+    <string name="channel_warning_text">Warnungen während der Überwachung, etwa ein schwacher Akku. Einen kurzen Ton spielt die App selbst.</string>
+    <string name="channel_resumed_text">Kommt, wenn die Überwachung unterbrochen war und wieder läuft, zum Beispiel nach einem Update der App.</string>
+    <string name="channel_restart_text">Die Erinnerung, die Überwachung nach einem Neustart des Handys wieder zu starten.</string>
+    <string name="channel_ended_text">Klingelt wie ein Wecker, wenn die Überwachung beendet ist und nicht wieder aufgenommen werden konnte.</string>
+    <!-- Issue #98 -->
+    <string name="notice_after_update">Die App wurde aktualisiert.</string>
+    <!-- O12: the test alarm of the service -->
+    <string name="test_alarm_title">Probealarm</string>
+    <string name="test_alarm_text">Das ist nur ein Test. Die Überwachung ist aus. Ein echter Alarm klingt genauso.</string>
+    <string name="test_alarm_ended_monitoring">Der Probealarm hat aufgehört, weil die Überwachung gestartet ist.</string>
+    <string name="test_alarm_not_started">Der Probealarm konnte nicht starten. Ein Probealarm geht nur, solange die Überwachung aus ist und kein Alarm ertönt.</string>
+    <string name="start_problem_alarm_channel_title">Der Alarmbildschirm kann nicht erscheinen</string>
+    <string name="start_problem_alarm_channel_text">In den Einstellungen von Android sind die Benachrichtigungen des Alarms ausgeschaltet oder gedämpft. Der Alarm ertönt trotzdem, aber der Alarmbildschirm erscheint nicht.</string>
+    <string name="start_problem_notice_channels_title">Wichtige Benachrichtigungen sind ausgeschaltet</string>
+    <string name="start_problem_notice_channels_text">In den Einstellungen von Android sind Benachrichtigungen dieser App aus- oder stummgeschaltet, die für die Sicherheit zählen: der Hinweis, dass die Überwachung nicht gestartet ist, oder die Benachrichtigung, die klingelt, wenn die Überwachung beendet ist und die App den Alarm nicht ertönen lassen kann. Du würdest sie verpassen.</string>
+    <string name="notice_after_update_late">Die Überwachung war schon vorher beendet und wurde nach dem Update der App wieder gestartet.</string>
 </resources>

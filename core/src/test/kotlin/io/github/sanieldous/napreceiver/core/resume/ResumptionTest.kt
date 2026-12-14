@@ -16,6 +16,15 @@ class ResumptionTest {
     private val run = RunRecord(running = true, bootCount = 7, heartbeatMs = 1_000_000, startedMs = 1_000_000 - 60 * minute)
 
     @Test
+    fun `a run silent longer than an update takes had ended before the update`() {
+        assertEquals(2 * minute, ResumePolicy.UPDATE_TAKES_AT_MOST.inWholeMilliseconds)
+        assertFalse(ResumePolicy.endedBeforeUpdate(run, 1_000_000 + 30_000))
+        assertFalse(ResumePolicy.endedBeforeUpdate(run, 1_000_000 + 2 * minute))
+        assertTrue(ResumePolicy.endedBeforeUpdate(run, 1_000_000 + 2 * minute + 1))
+        assertTrue(ResumePolicy.endedBeforeUpdate(run, 1_000_000 + 180 * minute))
+    }
+
+    @Test
     fun `nothing resumes when monitoring was not running`() {
         assertEquals(ResumeDecision.NotRunning, ResumePolicy.decide(run.copy(running = false), 7, 1_010_000))
     }
@@ -167,6 +176,35 @@ class ResumptionTest {
     @Test
     fun `a crash noted exactly at the last sign of life counts`() {
         assertEquals(ResumeDecision.Resume(1_000_000, 10_000, 1, 1), ResumePolicy.decide(run, 7, 1_010_000, crashAtMs = 1_000_000))
+    }
+
+    @Test
+    fun `an update resumes with the gap since the latest possible moment and is no death`() {
+        assertEquals(ResumeDecision.Resume(1_000_000 + late, 40_000 - late, 0, 0), ResumePolicy.decide(run, 7, 1_040_000, afterUpdate = true))
+    }
+
+    @Test
+    fun `an update does not take a noted crash for its cause`() {
+        val decision = ResumePolicy.decide(run, 7, 1_040_000, crashAtMs = 1_002_000, afterUpdate = true)
+        assertEquals(ResumeDecision.Resume(1_000_000 + late, 40_000 - late, 0, 0), decision)
+    }
+
+    @Test
+    fun `an update after quick deaths keeps their count, without adding to it`() {
+        // Two crashes in a row soon after each start; a third would give up.
+        val record = run.copy(startedMs = 1_000_000 - 20_000, deathsInRow = 2, crashesInRow = 2)
+        assertEquals(ResumeDecision.Resume(1_000_000 + late, 10_000 - late, 2, 2), ResumePolicy.decide(record, 7, 1_010_000, afterUpdate = true))
+        // A run that lived long before the update starts the count again.
+        assertEquals(
+            ResumeDecision.Resume(1_000_000 + late, 10_000 - late, 0, 0),
+            ResumePolicy.decide(record.copy(startedMs = 1_000_000 - 4 * minute), 7, 1_010_000, afterUpdate = true),
+        )
+    }
+
+    @Test
+    fun `an update of a run that was not running or belongs to another start of the phone resumes nothing`() {
+        assertEquals(ResumeDecision.NotRunning, ResumePolicy.decide(run.copy(running = false), 7, 1_040_000, afterUpdate = true))
+        assertEquals(ResumeDecision.OtherBoot, ResumePolicy.decide(run, 8, 1_040_000, afterUpdate = true))
     }
 
     @Test

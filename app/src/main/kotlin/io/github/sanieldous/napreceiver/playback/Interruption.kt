@@ -1,13 +1,10 @@
 package io.github.sanieldous.napreceiver.playback
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.os.SystemClock
 import io.github.sanieldous.napreceiver.AlarmActivity
 import io.github.sanieldous.napreceiver.MainActivity
@@ -30,15 +27,10 @@ object Interruption {
     const val NOTIFICATION_ID = 7
 
     /** "Was interrupted and runs again": worth seeing, but the user may silence it. */
-    private const val CHANNEL_RESUMED = "resumed"
+    private const val CHANNEL_RESUMED = NotificationChannels.RESUMED
 
-    /**
-     * "Ended unexpectedly": nothing is monitored. Rings like an alarm clock, also when no process
-     * of the app is left to sound the alarm. A channel keeps the sound it was made with, so this
-     * one has a new id; the one before it without that sound is deleted.
-     */
-    private const val CHANNEL_ENDED = "ended_alarm"
-    private const val CHANNEL_ENDED_BEFORE = "ended"
+    /** "Ended unexpectedly": nothing is monitored. Rings like an alarm clock; see [NotificationChannels.ENDED]. */
+    private const val CHANNEL_ENDED = NotificationChannels.ENDED
     private const val LOG_TAG = "Interruption"
     private const val SILENT_GROUP = "interruption_silent"
 
@@ -59,19 +51,31 @@ object Interruption {
     /**
      * F41: monitoring runs again; said once the stream is back. Silent when the alarm sounds
      * anyway. Returns the text, for the app (F25: also when notifications are not allowed).
+     *
+     * Issue #98: after an update of the app it says so, and comes without a sound: the update was
+     * no fault, and nothing is to be done. [endedBeforeUpdate]: the run had ended long before the
+     * update (see [ResumePolicy.endedBeforeUpdate]); then the update is not named as the cause.
      */
-    fun notifyResumed(context: Context, gapMs: Long, afterError: Boolean, alarm: Boolean): String {
+    fun notifyResumed(
+        context: Context,
+        gapMs: Long,
+        afterError: Boolean,
+        alarm: Boolean,
+        afterUpdate: Boolean = false,
+        endedBeforeUpdate: Boolean = false,
+    ): String {
         val gap = GapLength.of(gapMs)
+        val reason = reason(afterError, afterUpdate, endedBeforeUpdate)
         val text = context.getString(
             if (gap.inMinutes) R.string.notice_resumed_minutes else R.string.notice_resumed_seconds,
             gap.amount,
-        ) + if (afterError) " " + context.getString(R.string.notice_after_error) else ""
+        ) + (reason?.let { " " + context.getString(it) } ?: "")
         notify(
             context,
             builder(context, CHANNEL_RESUMED, context.getString(R.string.notice_resumed_title), text)
                 .setContentIntent(openApp(context))
                 .setCategory(Notification.CATEGORY_STATUS)
-                .apply { if (alarm) silent() },
+                .apply { if (alarm || afterUpdate) silent() },
         )
         return text
     }
@@ -82,10 +86,18 @@ object Interruption {
      * the lock screen as far as Android allows; that is for when the service cannot sound the
      * alarm itself. Otherwise it comes without sound, next to the alarm of the service.
      */
-    fun notifyEnded(context: Context, ended: Ended, afterError: Boolean, ringing: Boolean) {
+    fun notifyEnded(
+        context: Context,
+        ended: Ended,
+        afterError: Boolean,
+        ringing: Boolean,
+        afterUpdate: Boolean = false,
+        endedBeforeUpdate: Boolean = false,
+    ) {
+        val reason = reason(afterError, afterUpdate, endedBeforeUpdate)
         val text = context.getString(
             if (ended == Ended.REPEATED) R.string.notice_ended_repeated else R.string.notice_ended_text,
-        ) + if (afterError) " " + context.getString(R.string.notice_after_error) else ""
+        ) + (reason?.let { " " + context.getString(it) } ?: "")
         val title = context.getString(R.string.notice_ended_title)
         val builder = builder(context, CHANNEL_ENDED, title, text)
             .setContentIntent(
@@ -122,6 +134,14 @@ object Interruption {
         if (ringing) notification.flags = notification.flags or Notification.FLAG_INSISTENT
         context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
         DiagnosticLog.add(LOG_TAG, "notice: monitoring ended ($ended), ringing=$ringing")
+    }
+
+    /** The sentence after the notice that says why monitoring was interrupted, if one is known. */
+    private fun reason(afterError: Boolean, afterUpdate: Boolean, endedBeforeUpdate: Boolean): Int? = when {
+        afterUpdate && endedBeforeUpdate -> R.string.notice_after_update_late
+        afterUpdate -> R.string.notice_after_update
+        afterError -> R.string.notice_after_error
+        else -> null
     }
 
     /**
@@ -195,26 +215,7 @@ object Interruption {
     }
 
     private fun builder(context: Context, channel: String, title: String, text: String): Notification.Builder {
-        val notifications = context.getSystemService(NotificationManager::class.java)
-        notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL_RESUMED, context.getString(R.string.channel_resumed), NotificationManager.IMPORTANCE_DEFAULT),
-        )
-        notifications.deleteNotificationChannel(CHANNEL_ENDED_BEFORE)
-        notifications.createNotificationChannel(
-            // The sound of the channel is the alarm sound of the phone; the one chosen in the app
-            // (F23) needs the service, which is not there when this has to ring.
-            NotificationChannel(CHANNEL_ENDED, context.getString(R.string.channel_ended), NotificationManager.IMPORTANCE_HIGH).apply {
-                setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build(),
-                )
-                enableVibration(true)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            },
-        )
+        NotificationChannels.ensure(context)
         return Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setContentTitle(title)

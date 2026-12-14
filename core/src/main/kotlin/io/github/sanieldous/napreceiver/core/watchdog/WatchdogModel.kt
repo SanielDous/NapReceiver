@@ -15,6 +15,15 @@ public enum class OutageCause {
     KEEPALIVE_TIMEOUT,
     PLAYER_ERROR,
     NETWORK_LOST,
+
+    /** N4a: a VPN app refuses the way into the Wi-Fi and runs over mobile data. */
+    VPN_BLOCKS_HOME_NETWORK,
+
+    /**
+     * N4a, issue #131: on the way through a VPN app over mobile data, the camera is stored by name
+     * and the VPN names no DNS server, so the name is not looked up and the camera not tried.
+     */
+    VPN_WITHOUT_NAME_SERVER,
     AUTHENTICATION_FAILED,
     NO_AUDIO_TRACK,
     LOCAL_NETWORK_PERMISSION_MISSING,
@@ -98,6 +107,12 @@ public sealed interface WatchdogEvent {
 
     /** The WLAN connection is gone (F21). */
     public data object NetworkLost : WatchdogEvent
+
+    /** N4a: a VPN on the phone refused the way into the home network; the camera was not tried. */
+    public data object VpnBlocksHomeNetwork : WatchdogEvent
+
+    /** N4a, issue #131: the VPN over mobile data names no DNS server for the camera's name; the camera was not tried. */
+    public data object VpnWithoutNameServer : WatchdogEvent
 
     /**
      * The camera did not answer the periodic RTSP request (F19a). The service sends no such request

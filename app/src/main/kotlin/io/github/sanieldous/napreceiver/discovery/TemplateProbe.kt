@@ -1,6 +1,5 @@
 package io.github.sanieldous.napreceiver.discovery
 
-import android.net.Network
 import io.github.sanieldous.napreceiver.core.discovery.PortProbe
 import io.github.sanieldous.napreceiver.core.discovery.RtspProbe
 import java.io.ByteArrayOutputStream
@@ -33,8 +32,9 @@ class TemplateProbe(private val homeNetwork: HomeNetwork) {
         // An empty password would be a wrong sign-in at nearly every camera.
         if (user.isEmpty() || password.isEmpty()) return@withContext StreamsResult.SignInMissing
         if (!homeNetwork.localNetworkAllowed()) return@withContext StreamsResult.PermissionMissing
-        val home = homeNetwork.find() ?: return@withContext StreamsResult.NoWifi
-        val address = runCatching { home.network.getByName(host) }.getOrNull() as? Inet4Address
+        val home = homeNetwork.find()
+            ?: return@withContext if (homeNetwork.onlyThroughVpn()) StreamsResult.ThroughVpn else StreamsResult.NoWifi
+        val address = home.ipv4Of(host)
         val addressText = address?.hostAddress
         if (address == null || addressText == null ||
             !PortProbe.inOwnNetwork(home.addressText, home.prefixLength, addressText, wholeNetwork = true)
@@ -42,7 +42,7 @@ class TemplateProbe(private val homeNetwork: HomeNetwork) {
             return@withContext StreamsResult.OutsideHomeNetwork
         }
         val job = currentCoroutineContext()[Job]
-        val session = Session(home.network, address, host, port, user, password, System.nanoTime() + TOTAL_MS * 1_000_000L) {
+        val session = Session(home, address, host, port, user, password, System.nanoTime() + TOTAL_MS * 1_000_000L) {
             job?.isActive != false
         }
         session.use {
@@ -73,7 +73,7 @@ class TemplateProbe(private val homeNetwork: HomeNetwork) {
 
     /** The questions go over one connection, as players do it: many servers tie the sign-in to it. */
     private inner class Session(
-        private val network: Network,
+        private val home: HomeNetwork.Found,
         private val address: Inet4Address,
         private val host: String,
         private val port: Int,
@@ -128,8 +128,9 @@ class TemplateProbe(private val homeNetwork: HomeNetwork) {
         private fun exchange(url: String, authorization: String?, readMs: Int): Answer {
             if (!wanted() || System.nanoTime() >= deadlineNanos) return Answer.TimedOut
             return try {
-                val open = socket ?: network.socketFactory.createSocket().also {
+                val open = socket ?: home.socket().also {
                     it.connect(InetSocketAddress(address, port), CONNECT_MS)
+                    home.check(it)
                     socket = it
                 }
                 open.soTimeout = readMs

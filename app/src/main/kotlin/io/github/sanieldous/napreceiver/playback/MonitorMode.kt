@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.playback
 
+import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 
@@ -82,28 +83,61 @@ object MonitorMode {
     var outageSinceMs: Long = 0
 
     /**
-     * The latest message for the user (failed start, connection back, new address, resumed), shown
-     * in the app. Setting it makes it an information; [tellStartFailed] makes it a warning.
+     * The latest message for the user (failed start, connection back, new address, resumed) and
+     * whether it says that monitoring did not start, in one value: a screen that reads it while the
+     * service writes never gets the text of one message with the kind of another.
      */
+    class Notice(val text: String = "", val startFailed: Boolean = false)
+
+    /** See [Notice]. Read it once and take both parts from what was read. */
     @Volatile
-    var notice: String = ""
+    var currentNotice: Notice = Notice()
+        private set
+
+    /**
+     * The text of [currentNotice], shown in the app. Setting it makes it an information;
+     * [tellStartFailed] makes it a warning.
+     */
+    var notice: String
+        get() = currentNotice.text
         set(value) {
-            field = value
-            noticeStartFailed = false
+            currentNotice = Notice(value)
         }
 
     /**
      * F22a: [notice] says that monitoring did not start. Only then does "monitoring is off" stand
      * in the warning tone; an information that stays after a stop leaves it calm.
      */
-    @Volatile
-    var noticeStartFailed: Boolean = false
-        private set
+    val noticeStartFailed: Boolean
+        get() = currentNotice.startFailed
 
     /** F22a: the notice that monitoring did not start, a warning until it is dismissed. */
     fun tellStartFailed(text: String) {
-        notice = text
-        noticeStartFailed = true
+        currentNotice = Notice(text, startFailed = true)
+    }
+
+    /**
+     * O12: the test alarm of the service sounds. It is no alarm of monitoring: [alarmSounding]
+     * stays false, so that no screen gives way to it and no start waits for it (decision of
+     * 12.12.2026, issues #92 and #93).
+     */
+    @Volatile
+    var testAlarmSounding: Boolean = false
+
+    /**
+     * O12: how the last test alarm ended, or why it did not start; null before the first. [number]
+     * counts the ends, so that a screen sees a new end of the same kind.
+     */
+    data class TestAlarmEnded(val how: TestAlarm.End, val number: Int)
+
+    @Volatile
+    var testAlarmEnded: TestAlarmEnded? = null
+        private set
+
+    /** O12: a test alarm ended, or did not start. Only the service and the screen that starts it write it. */
+    @Synchronized
+    fun testAlarmEndedNow(how: TestAlarm.End) {
+        testAlarmEnded = TestAlarmEnded(how, (testAlarmEnded?.number ?: 0) + 1)
     }
 
     /**

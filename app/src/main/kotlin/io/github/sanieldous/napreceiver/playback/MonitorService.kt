@@ -2,7 +2,6 @@ package io.github.sanieldous.napreceiver.playback
 
 import android.annotation.SuppressLint
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -53,6 +52,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import io.github.sanieldous.napreceiver.AlarmActivity
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
 import io.github.sanieldous.napreceiver.core.audio.Hearing
 import io.github.sanieldous.napreceiver.core.audio.MonitorVolume
@@ -72,9 +72,18 @@ import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
+import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
+import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
+import io.github.sanieldous.napreceiver.core.stream.NoWay
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
+import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
-import io.github.sanieldous.napreceiver.core.stream.connectTimedOut
+import io.github.sanieldous.napreceiver.core.stream.VpnHint
+import io.github.sanieldous.napreceiver.core.stream.WayKind
+import io.github.sanieldous.napreceiver.core.stream.cameraUnreachable
+import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
+import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
+import io.github.sanieldous.napreceiver.core.stream.vpnWithoutNameServer
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
@@ -92,8 +101,13 @@ import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.BatteryReader
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
 import io.github.sanieldous.napreceiver.discovery.CameraLocator
+import io.github.sanieldous.napreceiver.discovery.CameraRoutes
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import io.github.sanieldous.napreceiver.discovery.Located
+import io.github.sanieldous.napreceiver.discovery.ThroughVpnOverMobileDataNetwork
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.Socket
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -926,31 +940,143 @@ class MonitorService : MediaSessionService() {
     }
 
     /**
-     * F17: a new attempt at once when a network comes back. F21: a lost network is an outage.
-     * When the WLAN drops and mobile data takes over, Android may report only the new network;
-     * the outage is then found by the missing data a few seconds later.
+     * F17: a new attempt at once when a home network comes (back). Only Wi-Fi or a network cable
+     * counts: mobile data or a VPN taking over is no way to the camera (N4a).
+     */
+    private fun homeNetworkAvailable() {
+        if (!monitoring || !isBroken()) return
+        DiagnosticLog.add(LOG_WATCHDOG, "network available, reconnecting at once")
+        attempt = 0
+        // F38: the camera may have a new address in the network that just came back; an
+        // address that was only being tried belongs to the network before.
+        relocation.reset()
+        pendingMove?.let { move ->
+            reconnectsTotal++
+            revertMove(move)
+            return
+        }
+        reconnectsTotal++
+        followMode()
+        connect()
+    }
+
+    /**
+     * N4a: the way to the camera; it follows the Wi-Fi and cable networks while monitoring runs.
+     * The setting for the way through a VPN app over mobile data is read from the store before
+     * every attempt (S3, issue #131): switched off or on during a run, it holds from the next
+     * connection attempt; a connection that stands is left as it is.
+     */
+    private val cameraRoutes by lazy { CameraRoutes(this) { vpnOverMobileDataNow() } }
+
+    /** The setting for the VPN over mobile data as the last way was decided with; the texts follow it. */
+    @Volatile
+    private var vpnAllowed = false
+
+    /** Reads the setting from the store, for one decision of the way. A store that cannot be read is off. */
+    private fun vpnOverMobileDataNow(): Boolean =
+        runCatching { SettingsStore(this).load().vpnOverMobileData }.getOrDefault(false).also { vpnAllowed = it }
+
+    /** N4a: follows the home networks; asked again before every attempt if Android refused. */
+    private fun followHomeNetworks() {
+        if (!cameraRoutes.following) cameraRoutes.follow(handler, ::homeNetworkAvailable, ::lastHomeNetworkLost)
+    }
+
+    /**
+     * F21: the last Wi-Fi or cable network went, so the stream has. Mobile data or a VPN that
+     * takes over is no way to the camera (N4a); every attempt after this fails at once.
+     */
+    private fun lastHomeNetworkLost() {
+        if (!monitoring) return
+        DiagnosticLog.add(LOG_WATCHDOG, "network lost")
+        feed(WatchdogEvent.NetworkLost)
+    }
+
+    /**
+     * N4a: the kind of way the last attempt took, for the texts of its cause ([VpnHint]). Set by
+     * every attempt, so a hint does not outlast the way it was about.
+     */
+    @Volatile
+    private var wayOfAttempt = WayKind.NONE
+
+    /**
+     * N4a: a connection of this run stood on a way through a VPN, so the VPN lets the camera
+     * through; a camera that stops answering later is not pointed at the VPN. Reset at each start.
+     */
+    @Volatile
+    private var connectedThroughVpn = false
+
+    /** Whether the text of [cause] names a VPN app ([VpnHint]). */
+    private fun vpnHint(cause: OutageCause?): Boolean = VpnHint.applies(cause, wayOfAttempt, connectedThroughVpn)
+
+    /** As [vpnHint], on the way through a VPN app over mobile data that the settings allow. */
+    private fun vpnHintOverMobileData(cause: OutageCause?): Boolean =
+        VpnHint.appliesOverMobileData(cause, wayOfAttempt, connectedThroughVpn)
+
+    /** N4a: which text tells that the app's own rule sent nothing, or null for any other cause. */
+    private fun noWay(cause: OutageCause?): NoWay? = VpnHint.noWay(cause, wayOfAttempt, vpnAllowed)
+
+    /** Any thread. Tests may take every way away from the player alone, or send it through a VPN. */
+    private fun cameraRoute(host: String?): CameraNetwork? {
+        val way = try {
+            val vpnSources = throughVpnOverMobileDataForTests
+            when {
+                debuggable() && noHomeNetworkForTests -> null
+                debuggable() && throughVpnForTests -> ThroughVpnForTests
+                // The real way and its check; the default network of the emulator stands in for the VPN.
+                debuggable() && vpnSources != null -> getSystemService(ConnectivityManager::class.java).activeNetwork
+                    ?.let { ThroughVpnOverMobileDataNetwork(it, vpnSources, hasNameServers = !vpnWithoutNameServerForTests) }
+                else -> cameraRoutes.routeFor(host)
+            }
+        } catch (e: Throwable) {
+            wayChanged(WayKind.NONE)
+            throw e
+        }
+        wayChanged(way?.kind ?: WayKind.NONE)
+        return way
+    }
+
+    private fun wayChanged(kind: WayKind) {
+        if (wayOfAttempt == kind) return
+        wayOfAttempt = kind
+        // A cause that stays the same over a change of the way gets the text of the new way.
+        handler.post {
+            val snapshot = watchdog.snapshot
+            if (!monitoring || (snapshot.cause != OutageCause.CONNECT_TIMEOUT && snapshot.cause != OutageCause.NETWORK_LOST)) return@post
+            publishState(snapshot)
+            // F24: an alarm that sounds names the cause of now, as on a change of the cause. The
+            // update alerts not again (setOnlyAlertOnce); the sound is the alarm player's and goes on.
+            val outage = snapshot.state == WatchdogState.ALARM || snapshot.state == WatchdogState.INTERRUPTED
+            if (outage && snapshot.alarmSounding && !snapshot.resumeAlarm && backNotice == null) {
+                getSystemService(NotificationManager::class.java).notify(
+                    NOTIFICATION_ALARM,
+                    buildAlarmNotification(MonitorMode.alarmTitle, causeText(checkNotNull(snapshot.cause)), snapshot.outageSinceMs, update = true),
+                )
+            }
+        }
+    }
+
+    /**
+     * F21: the default network as a source of a lost network, only while the home networks cannot
+     * be followed. Otherwise a Wi-Fi without internet beside mobile data would see an outage when
+     * mobile data goes, though the camera is still there.
      */
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            if (!monitoring || !isBroken()) return
-            DiagnosticLog.add(LOG_WATCHDOG, "network available, reconnecting at once")
-            attempt = 0
-            // F38: the camera may have a new address in the network that just came back; an
-            // address that was only being tried belongs to the network before.
-            relocation.reset()
-            pendingMove?.let { move ->
-                reconnectsTotal++
-                revertMove(move)
-                return
-            }
-            reconnectsTotal++
-            followMode()
-            connect()
+        override fun onLost(network: Network) {
+            val throughVpn = cameraRoutes.vpnOfWay != null
+            if (!monitoring || !NetworkLoss.fromDefaultNetwork(cameraRoutes.following, cameraRoutes.overHotspot, throughVpn)) return
+            DiagnosticLog.add(LOG_WATCHDOG, "network lost")
+            feed(WatchdogEvent.NetworkLost)
         }
 
-        override fun onLost(network: Network) {
-            if (!monitoring) return
-            DiagnosticLog.add(LOG_WATCHDOG, "network lost")
+        /**
+         * N4a: on the way through a VPN app over mobile data, another default network means the
+         * VPN went; Android may tell that without a loss of the VPN. On every other way nothing.
+         */
+        override fun onAvailable(network: Network) {
+            // Read once: the way and its VPN belong together.
+            val vpn = cameraRoutes.vpnOfWay
+            if (!monitoring || !NetworkLoss.fromDefaultChange(vpn != null, network == vpn)) return
+            DiagnosticLog.add(LOG_WATCHDOG, "network lost, the VPN is no longer the default network")
             feed(WatchdogEvent.NetworkLost)
         }
     }
@@ -980,8 +1106,9 @@ class MonitorService : MediaSessionService() {
             )
         }
         if (after.state != before.state || after.cause != before.cause || after.resumeAlarm != before.resumeAlarm) {
-            DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause $it" } ?: ""))
+            DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause ${causeLog(it)}" } ?: ""))
             if (after.state == WatchdogState.CONNECTED) {
+                if (wayOfAttempt == WayKind.THROUGH_VPN || wayOfAttempt == WayKind.THROUGH_VPN_OVER_MOBILE_DATA) connectedThroughVpn = true
                 attempt = 0
                 relocation.reset()
                 // A change of mode that waited for the connection (applyMode), after this event.
@@ -1024,6 +1151,8 @@ class MonitorService : MediaSessionService() {
         if (before.state != WatchdogState.INTERRUPTED && after.state == WatchdogState.INTERRUPTED && backNotice != null) {
             backNotice = null
             if (after.alarmSounding && !after.resumeAlarm) {
+                // The alarm screen counts from this outage, like the notification below.
+                after.outageSinceMs?.let { MonitorMode.outageSinceMs = it }
                 getSystemService(NotificationManager::class.java).notify(
                     NOTIFICATION_ALARM,
                     buildAlarmNotification(
@@ -1054,7 +1183,14 @@ class MonitorService : MediaSessionService() {
         if (after.state == WatchdogState.CONNECTED && before.state != WatchdogState.CONNECTED && pendingResumeNotice) {
             pendingResumeNotice = false
             val gapMs = before.outageSinceMs?.let { clock() - it } ?: 0
-            MonitorMode.notice = Interruption.notifyResumed(this, gapMs, resumedAfterError, alarm = watchdog.snapshot.alarmSounding)
+            MonitorMode.notice = Interruption.notifyResumed(
+                this,
+                gapMs,
+                resumedAfterError,
+                alarm = watchdog.snapshot.alarmSounding,
+                afterUpdate = resumedAfterUpdate,
+                endedBeforeUpdate = resumedEndedBeforeUpdate,
+            )
         }
         // After the effects: the notice of the move must not be replaced by "connection is back".
         confirmMove()
@@ -1078,9 +1214,11 @@ class MonitorService : MediaSessionService() {
                 MonitorMode.alarmOfInterruption = interruption
                 MonitorMode.alarmSounding = true
                 showAcknowledgeButton(true)
+                // A "connection is back" from before must not stand beside the new alarm.
+                notifications.cancel(NOTIFICATION_BACK)
                 DiagnosticLog.add(
                     LOG_WATCHDOG,
-                    "alarm, cause ${effect.cause}, sound available=$sound, " +
+                    "alarm, cause ${causeLog(effect.cause)}, sound available=$sound, " +
                         "full screen allowed=${fullScreenAllowed(notifications)}",
                 )
                 notifications.notify(
@@ -1118,19 +1256,33 @@ class MonitorService : MediaSessionService() {
                         NOTIFICATION_ALARM,
                         buildAlarmNotification(getString(R.string.notice_back_title), text, outageSinceMs = null, update = true),
                     )
-                    else -> notifications.notify(
-                        NOTIFICATION_ALARM,
-                        buildNoticeNotification(getString(R.string.notice_back_title), text),
-                    )
+                    else -> showBackNotice(text)
                 }
             }
             is WatchdogEffect.ReportStartFailure -> {
-                DiagnosticLog.add(LOG_WATCHDOG, "monitoring did not start, cause ${effect.cause}")
+                DiagnosticLog.add(LOG_WATCHDOG, "monitoring did not start, cause ${causeLog(effect.cause)}")
                 val cause = causeText(effect.cause)
-                MonitorMode.tellStartFailed(getString(R.string.notice_start_failed_title) + ": " + cause)
+                // The app has room for why and what to do; the notification below has not.
+                val causeInApp = when {
+                    vpnHint(effect.cause) -> getString(R.string.cause_connect_timeout_vpn_long)
+                    vpnHintOverMobileData(effect.cause) -> getString(R.string.camera_test_no_answer_vpn_mobile)
+                    // N4a: the app's own rule sent nothing; it says so, and why.
+                    else -> when (noWay(effect.cause)) {
+                        NoWay.VPN_OVER_MOBILE_DATA -> getString(R.string.camera_test_vpn_blocks)
+                        NoWay.NO_WIFI -> getString(R.string.camera_test_no_wifi)
+                        NoWay.NO_WIFI_OR_VPN -> getString(R.string.camera_test_no_wifi_or_vpn)
+                        NoWay.NOT_IN_VPN -> getString(R.string.camera_test_not_in_vpn)
+                        null -> if (effect.cause == OutageCause.VPN_WITHOUT_NAME_SERVER) {
+                            getString(R.string.camera_test_vpn_without_name_server)
+                        } else {
+                            cause
+                        }
+                    }
+                }
+                MonitorMode.tellStartFailed(getString(R.string.notice_start_failed_title) + ": " + causeInApp)
                 // F22a: said clearly, but without a tone or a vibration: whoever tapped start may
-                // still stand in the child's room. The channel of the alarm notifications shows it
-                // at the top of the screen without a sound; it stays until tapped or swiped away.
+                // still stand in the child's room. The channel of the notices shows it at the top
+                // of the screen without a sound; it stays until tapped or swiped away.
                 notifications.notify(
                     NOTIFICATION_START_FAILURE,
                     buildNoticeNotification(
@@ -1304,14 +1456,32 @@ class MonitorService : MediaSessionService() {
         return getString(R.string.notice_back_text, time)
     }
 
+    /** The cause for the log, with the way when the text names it. */
+    private fun causeLog(cause: OutageCause): String = when {
+        vpnHintOverMobileData(cause) || (cause == OutageCause.NETWORK_LOST && wayOfAttempt == WayKind.THROUGH_VPN_OVER_MOBILE_DATA) ->
+            "$cause, through the VPN over mobile data"
+        vpnHint(cause) || (cause == OutageCause.NETWORK_LOST && VpnHint.overMobileData(cause, wayOfAttempt)) -> "$cause, through a VPN"
+        else -> cause.toString()
+    }
+
+    /** The short cause, the same on every surface; it names a VPN app the attempt went through ([VpnHint]). */
     private fun causeText(cause: OutageCause): String = getString(
         when (cause) {
-            OutageCause.CONNECT_TIMEOUT -> R.string.cause_connect_timeout
+            OutageCause.CONNECT_TIMEOUT ->
+                if (vpnHint(cause) || vpnHintOverMobileData(cause)) R.string.cause_connect_timeout_vpn else R.string.cause_connect_timeout
             OutageCause.NO_DATA -> R.string.cause_no_data
             OutageCause.NO_AUDIO -> R.string.cause_no_audio
             OutageCause.KEEPALIVE_TIMEOUT -> R.string.cause_no_data
             OutageCause.PLAYER_ERROR -> R.string.cause_player_error
-            OutageCause.NETWORK_LOST -> R.string.cause_network_lost
+            // N4a: no Wi-Fi, or a VPN app that took the way to mobile data; either way the app's own rule.
+            OutageCause.NETWORK_LOST, OutageCause.VPN_BLOCKS_HOME_NETWORK -> when (noWay(cause)) {
+                NoWay.VPN_OVER_MOBILE_DATA -> R.string.cause_vpn_blocks
+                NoWay.NO_WIFI_OR_VPN -> R.string.cause_no_wifi_or_vpn
+                NoWay.NOT_IN_VPN -> R.string.cause_not_in_vpn
+                NoWay.NO_WIFI, null -> R.string.cause_network_lost
+            }
+            // N4a, issue #131: the camera's name is not looked up through a VPN without DNS server.
+            OutageCause.VPN_WITHOUT_NAME_SERVER -> R.string.cause_vpn_without_name_server
             OutageCause.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed
             OutageCause.NO_AUDIO_TRACK -> R.string.cause_no_audio_track
             OutageCause.LOCAL_NETWORK_PERMISSION_MISSING -> R.string.cause_local_network_permission
@@ -1489,14 +1659,20 @@ class MonitorService : MediaSessionService() {
                         revertMove(move)
                         return
                     }
-                    // F16: the camera did not answer the connect within its time limit, at one of
-                    // its addresses at least. That is the attempt timing out, which the watchdog
-                    // sees by itself: as "the camera does not answer", whether the limit or the
-                    // detection time runs out first. It is told only that this attempt got no
-                    // answer, so that "sends no sound" of an earlier one does not stay (D4).
+                    // N4a: no Wi-Fi and no cable, so the camera was not even tried: the network
+                    // is lost (F21), with the clock of the outage as it is.
+                    // F16: the camera did not answer the connect within its time limit, refused it
+                    // or has no route to it, at one of its addresses at least. That is the attempt
+                    // getting no answer, which the watchdog sees by itself: as "the camera does
+                    // not answer", whether the attempt or the detection time ends first. It is
+                    // told only that this attempt got no answer, so that "sends no sound" of an
+                    // earlier one does not stay (D4).
                     when {
                         reason != null -> feed(WatchdogEvent.StreamRejected(reason))
-                        error.connectTimedOut() -> feed(WatchdogEvent.AttemptUnanswered)
+                        error.homeNetworkMissing() -> feed(WatchdogEvent.NetworkLost)
+                        error.vpnBlocksHomeNetwork() -> feed(WatchdogEvent.VpnBlocksHomeNetwork)
+                        error.vpnWithoutNameServer() -> feed(WatchdogEvent.VpnWithoutNameServer)
+                        error.cameraUnreachable() -> feed(WatchdogEvent.AttemptUnanswered)
                         else -> feed(WatchdogEvent.PlayerError)
                     }
                     // After an error the player stands still, so the next attempt is ours (F16).
@@ -1562,30 +1738,8 @@ class MonitorService : MediaSessionService() {
                 }
             }
         }
-        val notifications = getSystemService(NotificationManager::class.java)
-        notifications.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_MONITORING,
-                getString(R.string.channel_monitoring),
-                NotificationManager.IMPORTANCE_LOW,
-            ),
-        )
-        notifications.createNotificationChannel(
-            // The sound comes from the service on the alarm stream, not from the notification.
-            NotificationChannel(
-                CHANNEL_ALARM,
-                getString(R.string.channel_alarm),
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply { setSound(null, null) },
-        )
-        notifications.createNotificationChannel(
-            // F28: the service plays the warning tone itself on the alarm stream.
-            NotificationChannel(
-                CHANNEL_WARNING,
-                getString(R.string.channel_warning),
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply { setSound(null, null) },
-        )
+        // The alarm has a channel of its own, apart from the notices (issue #93).
+        NotificationChannels.ensure(this)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -1615,7 +1769,8 @@ class MonitorService : MediaSessionService() {
         // they send what stands for the restart. The buttons of the plain notification count as
         // well: a "stop" or "confirm" handed over again after a death stops nothing, the run
         // resumes; a run that was stopped properly finds nothing to resume.
-        val restarted = !monitoring && endedAlarm == null &&
+        // A test alarm sounds in this very process: nothing died, and its "acknowledge" ends the test.
+        val restarted = !monitoring && endedAlarm == null && !testAlarm &&
             (action == null || action == ACTION_ACKNOWLEDGE || action == ACTION_MUTE ||
                 action == ACTION_ASK_STOP || action == ACTION_CONFIRM || action == ACTION_CANCEL ||
                 (action == ACTION_RESTARTED_FOR_TESTS && debuggable()))
@@ -1634,6 +1789,9 @@ class MonitorService : MediaSessionService() {
                 }
                 ACTION_STOP -> stopMonitoring()
                 ACTION_ACKNOWLEDGE -> acknowledgeAlarm()
+                ACTION_TEST_ALARM -> startTestAlarm()
+                ACTION_ACKNOWLEDGE_TEST -> acknowledgeTestAlarm()
+                ACTION_RESUME_AFTER_UPDATE -> resumeAfterUpdate()
                 ACTION_MUTE -> toggleMute()
                 // F11: the buttons of the plain notification ask and answer like those of the card.
                 ACTION_ASK_STOP -> askOnCard(CardQuestion.STOP)
@@ -1659,14 +1817,14 @@ class MonitorService : MediaSessionService() {
      * After too many deaths in a row, or without a camera to resume, monitoring stays off and the
      * alarm says so.
      */
-    private fun resumeAfterDeath() {
+    private fun resumeAfterDeath(afterUpdate: Boolean = false) {
         // A start of the user came first: nothing to resume.
         if (monitoring) return
         // The alarm that said monitoring ended was acknowledged; a second tap or a command handed
         // over again finds nothing to do. The hint on the home screen stays (F42).
         if (marker.endedAcknowledged) {
             DiagnosticLog.add(LOG_TAG, "started again after the end of monitoring was acknowledged: nothing to do")
-            stopUnlessStartedAgain()
+            leaveFront()
             return
         }
         val now = clock()
@@ -1674,17 +1832,21 @@ class MonitorService : MediaSessionService() {
         val record = marker.record()
         // Only a crash of the run that died counts, not one of the screens before it started.
         val crash = CrashNote.take(this)?.takeIf { it.bootCount == bootCount && it.atMs in record.heartbeatMs..now }
-        val decision = ResumePolicy.decide(record, bootCount, now, crash?.atMs)
+        // Issue #98: an update ended the process, not the crash.
+        val decision = ResumePolicy.decide(record, bootCount, now, crash?.atMs, afterUpdate = afterUpdate)
         DiagnosticLog.add(
             LOG_TAG,
-            "started again by Android after the process ended: ${decision.javaClass.simpleName}" +
-                (crash?.let { ", last crash: ${it.line}" } ?: ""),
+            (if (afterUpdate) "started after an update of the app: " else "started again by Android after the process ended: ") +
+                decision.javaClass.simpleName + (crash?.let { ", last crash: ${it.line}" } ?: ""),
         )
         // The notices say "after an error in the app" only for a crash the app noted itself.
-        val afterError = crash != null
+        val afterError = crash != null && !afterUpdate
+        resumedAfterUpdate = afterUpdate
+        // Issue #98: a run silent for longer than an update takes had ended before it.
+        resumedEndedBeforeUpdate = afterUpdate && ResumePolicy.endedBeforeUpdate(record, now)
         when (decision) {
             // Nothing that was running belongs here: the restart has no job.
-            ResumeDecision.NotRunning, ResumeDecision.OtherBoot -> stopUnlessStartedAgain()
+            ResumeDecision.NotRunning, ResumeDecision.OtherBoot -> leaveFront()
             is ResumeDecision.GiveUp -> {
                 marker.counted(decision.deathsInRow, decision.crashesInRow, now)
                 DiagnosticLog.add(
@@ -1724,7 +1886,14 @@ class MonitorService : MediaSessionService() {
             buildNotification(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted)),
         )
         if (!inFront) {
-            Interruption.notifyEnded(this, Interruption.Ended.NOT_RESUMED, afterError, ringing = true)
+            Interruption.notifyEnded(
+                this,
+                Interruption.Ended.NOT_RESUMED,
+                afterError,
+                ringing = true,
+                afterUpdate = resumedAfterUpdate,
+                endedBeforeUpdate = resumedEndedBeforeUpdate,
+            )
             stopUnlessStartedAgain()
             return
         }
@@ -1753,9 +1922,51 @@ class MonitorService : MediaSessionService() {
         return result.isSuccess
     }
 
+    /**
+     * Ends the service when it has nothing to do. A service that the receiver of an update started
+     * in front (issue #98) leaves the front first; stopping it alone would be a start in front that
+     * never came, which Android punishes with the end of the process.
+     */
+    private fun leaveFront() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopUnlessStartedAgain()
+    }
+
+    /**
+     * Issue #98: the app was replaced by an update while monitoring ran. Android ended the process
+     * like a forced stop and does not start the service again by itself; the receiver of the update
+     * did ([io.github.sanieldous.napreceiver.UpdateReceiver]). It was started to go in front, so it
+     * goes in front first, whatever follows; then it resumes as after the death of the process,
+     * with the gap since the last sign of life and an outage that was going on keeping its clock.
+     */
+    private fun resumeAfterUpdate() {
+        // A start of the user came first, or the alarm that said monitoring ended sounds, or a
+        // test alarm: the service stands in front already.
+        if (monitoring || endedAlarm != null || testAlarm) return
+        val inFront = goInFront(
+            NOTIFICATION_ID,
+            buildNotification(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted)),
+        )
+        if (!inFront) {
+            Interruption.notifyEnded(
+                this,
+                Interruption.Ended.NOT_RESUMED,
+                afterError = false,
+                ringing = true,
+                afterUpdate = true,
+                endedBeforeUpdate = ResumePolicy.endedBeforeUpdate(marker.record(), clock()),
+            )
+            stopUnlessStartedAgain()
+            return
+        }
+        resumeAfterDeath(afterUpdate = true)
+    }
+
     /** F41: why the alarm sounds that says monitoring could not be resumed; null while none does. */
     private var endedAlarm: Interruption.Ended? = null
     private var endedAfterError = false
+    private var endedAfterUpdate = false
+    private var endedBeforeUpdate = false
 
     /** F41: "runs again" is said at the first connection after a resume, and whether a crash caused the gap. */
     private var pendingResumeNotice = false
@@ -1763,6 +1974,12 @@ class MonitorService : MediaSessionService() {
     /** F25, E1: the connection came back while the alarm went on; said again once it is acknowledged. */
     private var backNotice: String? = null
     private var resumedAfterError = false
+
+    /** Issue #98: the run that resumes, or the alarm that it could not, follows an update of the app. */
+    private var resumedAfterUpdate = false
+
+    /** Issue #98: the run had ended long before the update; the update is not named as its cause. */
+    private var resumedEndedBeforeUpdate = false
 
     /**
      * F41: monitoring could not be resumed and is off for the rest of the night unless somebody
@@ -1775,18 +1992,25 @@ class MonitorService : MediaSessionService() {
     // The alarm has no fixed end; the lock is released when it is acknowledged.
     @SuppressLint("WakelockTimeout")
     private fun soundEndedAlarm(ended: Interruption.Ended, afterError: Boolean, ringFirst: Boolean = false) {
+        // Issue #98: the run that could not be resumed may follow an update.
+        val afterUpdate = resumedAfterUpdate
+        val late = resumedEndedBeforeUpdate
+        // Nothing of the run that ended stands beside this alarm.
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
         val title = getString(R.string.alarm_title_ended)
         val cause = getString(
             if (ended == Interruption.Ended.REPEATED) R.string.cause_ended_repeated else R.string.cause_ended_not_resumed,
         )
-        Interruption.notifyEnded(this, ended, afterError, ringing = ringFirst)
+        Interruption.notifyEnded(this, ended, afterError, ringing = ringFirst, afterUpdate = afterUpdate, endedBeforeUpdate = late)
         if (!goInFront(NOTIFICATION_ALARM, buildAlarmNotification(title, cause, outageSinceMs = null))) {
-            Interruption.notifyEnded(this, ended, afterError, ringing = true)
+            Interruption.notifyEnded(this, ended, afterError, ringing = true, afterUpdate = afterUpdate, endedBeforeUpdate = late)
             stopUnlessStartedAgain()
             return
         }
         endedAlarm = ended
         endedAfterError = afterError
+        endedAfterUpdate = afterUpdate
+        endedBeforeUpdate = late
         wakeLock.acquire()
         val stored = SettingsStore(this).load()
         val sound = alarmPlayer.start(
@@ -1822,9 +2046,108 @@ class MonitorService : MediaSessionService() {
         // What stays is the notification with the way back to monitoring, posted when the alarm
         // began; again here in case it was swiped away. The marker stays too, for the hint on the
         // home screen (F42).
-        Interruption.notifyEnded(this, ended, endedAfterError, ringing = false)
+        Interruption.notifyEnded(
+            this,
+            ended,
+            endedAfterError,
+            ringing = false,
+            afterUpdate = endedAfterUpdate,
+            endedBeforeUpdate = endedBeforeUpdate,
+        )
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopUnlessStartedAgain()
+    }
+
+    /** O12: a test alarm sounds through this service; see [startTestAlarm]. */
+    private var testAlarm = false
+
+    private val testAlarmOver = Runnable { endTestAlarm(TestAlarm.End.BY_ITSELF) }
+
+    /**
+     * O12 (decision of 12.12.2026, issues #92 and #93): the test alarm takes the way of the real
+     * one: the alarm player with the alarm settings as stored (sound, volume with "always at full
+     * volume", growing louder, vibration), the notification on the alarm channel with the alarm
+     * screen over the lock screen, and "acknowledge" to end it. Notification and screen say that it
+     * is a test. It is refused while monitoring runs or an alarm of the service sounds, so that it
+     * is never taken for a real alarm and never covers one; a start of monitoring ends it first. It
+     * ends by itself after [TestAlarm.LIMIT]. It is no state of monitoring: nothing of the
+     * watchdog, the marker or the media card changes, and Android does not start it again.
+     */
+    private fun startTestAlarm() {
+        val refusal = TestAlarm.refusal(
+            monitoring = monitoring,
+            alarmSounding = endedAlarm != null || MonitorMode.alarmSounding,
+            testSounding = testAlarm,
+        )
+        if (refusal != null) {
+            DiagnosticLog.add(LOG_TAG, "test alarm refused: $refusal")
+            if (refusal != TestAlarm.Refusal.ALREADY_SOUNDING) testAlarmEnded(TestAlarm.End.NOT_STARTED)
+            return
+        }
+        val notification = buildAlarmNotification(
+            getString(R.string.test_alarm_title),
+            getString(R.string.test_alarm_text),
+            outageSinceMs = null,
+            test = true,
+        )
+        // Before the notification: its alarm screen may open at once and asks what sounds.
+        testAlarm = true
+        MonitorMode.testAlarmSounding = true
+        if (!goInFront(NOTIFICATION_ALARM, notification)) {
+            testAlarm = false
+            MonitorMode.testAlarmSounding = false
+            testAlarmEnded(TestAlarm.End.NOT_STARTED)
+            stopUnlessStartedAgain()
+            return
+        }
+        val limitMs = (if (debuggable()) testAlarmLimitForTestsMs else null) ?: TestAlarm.LIMIT.inWholeMilliseconds
+        // The screen may be off: the test must end on time all the same.
+        wakeLock.acquire(limitMs + TEST_ALARM_LOCK_MARGIN_MS)
+        val stored = SettingsStore(this).load()
+        val sound = alarmPlayer.start(
+            vibrate = stored.alarmVibration,
+            rampSeconds = stored.alarmRampSeconds,
+            alwaysMaximum = stored.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
+            soundUri = stored.alarmSoundUri,
+        )
+        handler.postDelayed(testAlarmOver, limitMs)
+        DiagnosticLog.add(
+            LOG_TAG,
+            "test alarm started, sound available=$sound, " +
+                "full screen allowed=${fullScreenAllowed(getSystemService(NotificationManager::class.java))}",
+        )
+    }
+
+    /**
+     * Ends a test alarm that sounds. [leaveFront]: the service has nothing else to do and ends; a
+     * start of monitoring or a stop takes over the service instead.
+     */
+    private fun endTestAlarm(how: TestAlarm.End, leaveFront: Boolean = true) {
+        if (!testAlarm) return
+        testAlarm = false
+        handler.removeCallbacks(testAlarmOver)
+        alarmPlayer.stop()
+        if (wakeLock.isHeld) wakeLock.release()
+        MonitorMode.testAlarmSounding = false
+        testAlarmEnded(how)
+        DiagnosticLog.add(LOG_TAG, "test alarm ended: $how")
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        if (leaveFront) leaveFront()
+    }
+
+    private fun testAlarmEnded(how: TestAlarm.End) = MonitorMode.testAlarmEndedNow(how)
+
+    /**
+     * O12: "acknowledge" of the test alarm. It never resumes anything: a tap that comes after the
+     * test ended (twice, in the app and in the notification, after the minute) finds nothing to do.
+     */
+    private fun acknowledgeTestAlarm() {
+        if (testAlarm) {
+            endTestAlarm(TestAlarm.End.ACKNOWLEDGED)
+        } else {
+            DiagnosticLog.add(LOG_TAG, "test alarm acknowledged after it ended: nothing to do")
+            if (!monitoring && endedAlarm == null) stopUnlessStartedAgain()
+        }
     }
 
     // Monitoring has no fixed end, so the lock has none either. It is released in stopWatching().
@@ -1845,6 +2168,8 @@ class MonitorService : MediaSessionService() {
         heardDespiteCall = false
         player.volume = 1f
         if (monitoring) stopWatching()
+        // O12: a test alarm gives way to monitoring, before anything of the run begins.
+        endTestAlarm(TestAlarm.End.MONITORING_STARTED, leaveFront = false)
         // F41: a start of the user ends the alarm that said monitoring had ended.
         endEndedAlarm(acknowledged = false)
         wakeLock.acquire()
@@ -1860,6 +2185,9 @@ class MonitorService : MediaSessionService() {
         // F41: an outage that was going on when the process died keeps its clock.
         val earlierOutage = if (resume == null) null else marker.record().outage
         val interruptionAlarm = resume != null && marker.interruptionAlarm
+        // F25: a "connection is back" of an earlier run, also one left by a process that died,
+        // does not stand beside this one.
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
         if (resume == null) {
             marker.startRun(camera, clock())
         } else {
@@ -1869,11 +2197,16 @@ class MonitorService : MediaSessionService() {
         }
         lastHeartbeatMs = clock()
         pendingResumeNotice = resume != null
+        if (resume == null) {
+            resumedAfterUpdate = false
+            resumedEndedBeforeUpdate = false
+        }
         RestartNotice.cancel(this)
         // F42: monitoring runs again, the hint that it ended has done its job.
         MonitorMode.endedUnexpectedly = false
         if (resume == null) Interruption.cancel(this)
         settings = SettingsStore(this).load()
+        vpnAllowed = settings.vpnOverMobileData
         // Section 14.3, "Diagnose-Log": the stored setting decides, also when no screen is open.
         DiagnosticLog.verbose = settings.diagnosticLog
         // F33: a call that is already going on counts from the start.
@@ -1949,6 +2282,9 @@ class MonitorService : MediaSessionService() {
             // A start fails for good (F22a). A resumed run is an outage and goes on to the alarm.
             if (!monitoring) return
         }
+        // N4a: followed before the first attempt, beginning with the networks there already.
+        followHomeNetworks()
+        connectedThroughVpn = false
         applyMode()
         handler.removeCallbacks(rateLogger)
         lastRxBytes = TrafficStats.getUidRxBytes(Process.myUid())
@@ -1959,6 +2295,10 @@ class MonitorService : MediaSessionService() {
     }
 
     private fun acknowledgeAlarm() {
+        if (testAlarm) {
+            endTestAlarm(TestAlarm.End.ACKNOWLEDGED)
+            return
+        }
         if (endedAlarm != null) {
             endEndedAlarm(acknowledged = true)
             return
@@ -1973,11 +2313,21 @@ class MonitorService : MediaSessionService() {
             watchdog.snapshot.state == WatchdogState.CONNECTED || watchdog.snapshot.state == WatchdogState.CONNECTING
         }
         backNotice = null
-        if (back != null) {
-            notifications.notify(NOTIFICATION_ALARM, buildNoticeNotification(getString(R.string.notice_back_title), back))
-        } else {
-            notifications.cancel(NOTIFICATION_ALARM)
-        }
+        // The alarm notification goes in every case. During monitoring the service is in front with
+        // its own notification, never with this one.
+        notifications.cancel(NOTIFICATION_ALARM)
+        if (back != null) showBackNotice(back)
+    }
+
+    /**
+     * F25: "connection is back" on the channel of the notices, under an id of its own. It does not
+     * replace the alarm notification: a post on a channel the user switched off is dropped, and the
+     * alarm with its running clock would stay. The alarm notification is cancelled instead.
+     */
+    private fun showBackNotice(text: String) {
+        val notifications = getSystemService(NotificationManager::class.java)
+        notifications.cancel(NOTIFICATION_ALARM)
+        notifications.notify(NOTIFICATION_BACK, buildNoticeNotification(getString(R.string.notice_back_title), text))
     }
 
     /** Ends everything that belongs to a monitoring run, but leaves the service running. */
@@ -2004,10 +2354,12 @@ class MonitorService : MediaSessionService() {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
         }
+        cameraRoutes.stop()
         feed(WatchdogEvent.Stop)
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BATTERY)
         MonitorMode.batteryText = ""
         batteryShort = ""
@@ -2125,7 +2477,12 @@ class MonitorService : MediaSessionService() {
         val id = ++sessionId
         val session = SessionTraffic { handler.post { sessionEnded(id, "the camera ended the connection") } }
         traffic = session
-        rtspSources.setSocketFactory(TimedSocketFactory().also { it.traffic = session })
+        // N4a: only the way CameraRoutes allows; without one the attempt fails at once. If Android
+        // refused to tell about home networks before, it is asked again now.
+        followHomeNetworks()
+        rtspSources.setSocketFactory(
+            TimedSocketFactory(network = ::cameraRoute).also { it.traffic = session },
+        )
         tickSessionBytes = 0
         // The answer of an earlier attempt says nothing about this one (D4).
         feed(WatchdogEvent.AttemptStarted)
@@ -2149,6 +2506,7 @@ class MonitorService : MediaSessionService() {
     private fun monitoringWasOn(): Boolean = currentItem != null
 
     private fun stopMonitoring() {
+        endTestAlarm(TestAlarm.End.STOPPED, leaveFront = false)
         stopWatching()
         monitoring = false
         // 14.3: stopped by the user, or a start that failed for good. Nothing to offer after a restart.
@@ -2183,11 +2541,18 @@ class MonitorService : MediaSessionService() {
     /** F12: swiping the app away does not end monitoring. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         // F41: nor the alarm that says monitoring ended.
-        if (!monitoring && endedAlarm == null) stopUnlessStartedAgain()
+        // Nor a test alarm, which ends by itself (O12).
+        if (!monitoring && endedAlarm == null && !testAlarm) stopUnlessStartedAgain()
     }
 
     override fun onDestroy() {
         MonitorMode.listener = null
+        handler.removeCallbacks(testAlarmOver)
+        if (testAlarm) {
+            testAlarm = false
+            MonitorMode.testAlarmSounding = false
+            testAlarmEnded(TestAlarm.End.STOPPED)
+        }
         stopWatching()
         monitoring = false
         handler.removeCallbacks(resetCard)
@@ -2217,11 +2582,13 @@ class MonitorService : MediaSessionService() {
         text: String,
         outageSinceMs: Long?,
         update: Boolean = false,
+        test: Boolean = false,
     ): Notification {
+        // O12: the test alarm has an acknowledge of its own, which never resumes monitoring.
         val acknowledge = PendingIntent.getService(
             this,
-            2,
-            Intent(this, MonitorService::class.java).setAction(ACTION_ACKNOWLEDGE),
+            if (test) 10 else 2,
+            Intent(this, MonitorService::class.java).setAction(if (test) ACTION_ACKNOWLEDGE_TEST else ACTION_ACKNOWLEDGE),
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_ALARM)
@@ -2258,8 +2625,9 @@ class MonitorService : MediaSessionService() {
             .build()
     }
 
+    /** A notice that only informs, on a channel of its own: switching it off leaves the alarm alone. */
     private fun buildNoticeNotification(title: String, text: String): Notification =
-        Notification.Builder(this, CHANNEL_ALARM)
+        Notification.Builder(this, CHANNEL_NOTICES)
             .setSmallIcon(R.drawable.ic_stat_monitor)
             .setContentTitle(title)
             .setContentText(text)
@@ -2344,6 +2712,15 @@ class MonitorService : MediaSessionService() {
         private const val REQUEST_CONFIRM = 8
         private const val REQUEST_CANCEL = 9
 
+        /** O12: acknowledges the test alarm only; see [acknowledgeTestAlarm]. */
+        private const val ACTION_ACKNOWLEDGE_TEST = "io.github.sanieldous.napreceiver.action.ACKNOWLEDGE_TEST"
+
+        /** O12: the test alarm, through the real alarm of the service. */
+        private const val ACTION_TEST_ALARM = "io.github.sanieldous.napreceiver.action.TEST_ALARM"
+
+        /** Issue #98: monitoring was running when the app was updated. */
+        private const val ACTION_RESUME_AFTER_UPDATE = "io.github.sanieldous.napreceiver.action.RESUME_AFTER_UPDATE"
+
         /** F41: stands for the start without an intent with which Android restarts a sticky service. Debug builds only. */
         @VisibleForTesting
         const val ACTION_RESTARTED_FOR_TESTS = "io.github.sanieldous.napreceiver.action.RESTARTED_FOR_TESTS"
@@ -2353,11 +2730,13 @@ class MonitorService : MediaSessionService() {
         const val CARD_QUESTION_MS = 5_000L
 
         private const val CARD_LOCK_MS = 8_000L
+        private const val TEST_ALARM_LOCK_MARGIN_MS = 10_000L
         private const val LEVEL_SECONDS = 5
         private const val LEVEL_STEPS = 5
-        private const val CHANNEL_MONITORING = "monitoring"
-        private const val CHANNEL_ALARM = "alarm"
-        private const val CHANNEL_WARNING = "warning"
+        private const val CHANNEL_MONITORING = NotificationChannels.MONITORING
+        private const val CHANNEL_ALARM = NotificationChannels.ALARM
+        private const val CHANNEL_NOTICES = NotificationChannels.NOTICES
+        private const val CHANNEL_WARNING = NotificationChannels.WARNING
         private const val NOTIFICATION_BATTERY = 4
         private const val NOTIFICATION_MOVED = 5
 
@@ -2366,6 +2745,10 @@ class MonitorService : MediaSessionService() {
         private const val BATTERY_FIRST_CHECK_SECONDS = 5
         private const val NOTIFICATION_ID = 1
         private const val NOTIFICATION_ALARM = 2
+
+        /** F25: "connection is back", apart from the alarm (Interruption uses 7, RestartNotice 6). */
+        @VisibleForTesting
+        const val NOTIFICATION_BACK = 8
         private const val NOTIFICATION_START_FAILURE = 3
         private const val LOG_TAG = "Monitor"
         private const val LOG_WATCHDOG = "Watchdog"
@@ -2403,10 +2786,47 @@ class MonitorService : MediaSessionService() {
         @VisibleForTesting
         var callForTests: Boolean? = null
 
+        /** O12: tests let the test alarm end by itself sooner. Debug builds only. */
+        @Volatile
+        @VisibleForTesting
+        var testAlarmLimitForTestsMs: Long? = null
+
         /** F38: tests put their own answers in the place of the questions to the network. */
         @Volatile
         @VisibleForTesting
         var locatorForTests: CameraLocating? = null
+
+        /** N4a: tests let the player find no Wi-Fi and no cable, as on a phone without them. Debug builds only. */
+        @Volatile
+        @VisibleForTesting
+        var noHomeNetworkForTests: Boolean = false
+
+        /** N4a: tests let the player go a way of the kind "through a VPN", unbound. Debug builds only. */
+        @Volatile
+        @VisibleForTesting
+        var throughVpnForTests: Boolean = false
+
+        /**
+         * N4a: tests let the player go the way through a VPN app over mobile data, with its real
+         * check against these addresses; the default network of the emulator stands in for the
+         * VPN. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var throughVpnOverMobileDataForTests: SourceAddresses? = null
+
+        /** N4a: on that way, tests let the VPN name no DNS server, so a camera name is not looked up. Debug builds only. */
+        @Volatile
+        @VisibleForTesting
+        var vpnWithoutNameServerForTests: Boolean = false
+
+        /** Unbound and unchecked like the way through a VPN, for [throughVpnForTests]. */
+        private object ThroughVpnForTests : CameraNetwork {
+            override fun resolve(host: String): List<InetAddress> = InetAddress.getAllByName(host).toList()
+            override fun bind(socket: Socket) = Unit
+            override fun bind(socket: DatagramSocket) = Unit
+            override val kind: WayKind get() = WayKind.THROUGH_VPN
+        }
 
         /** F14: tests may let the change to the background stream follow sooner. Debug builds only. */
         @Volatile
@@ -2453,5 +2873,17 @@ class MonitorService : MediaSessionService() {
 
         fun acknowledgeIntent(context: Context): Intent =
             Intent(context, MonitorService::class.java).setAction(ACTION_ACKNOWLEDGE)
+
+        /** O12: acknowledges the test alarm, and nothing else. */
+        fun acknowledgeTestIntent(context: Context): Intent =
+            Intent(context, MonitorService::class.java).setAction(ACTION_ACKNOWLEDGE_TEST)
+
+        /** O12: sounds the test alarm, from the app in front; refused while monitoring runs. */
+        fun testAlarmIntent(context: Context): Intent =
+            Intent(context, MonitorService::class.java).setAction(ACTION_TEST_ALARM)
+
+        /** Issue #98: started in front by the receiver of an update of the app. */
+        fun resumeAfterUpdateIntent(context: Context): Intent =
+            Intent(context, MonitorService::class.java).setAction(ACTION_RESUME_AFTER_UPDATE)
     }
 }

@@ -19,6 +19,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Start
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Stop
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.StreamRejected
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Tick
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.VpnBlocksHomeNetwork
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -150,6 +151,70 @@ class WatchdogTest {
             assertEquals(WatchdogState.INTERRUPTED, h.state)
             assertEquals(cause, h.watchdog.snapshot.cause)
         }
+    }
+
+    @Test
+    fun `N4a a VPN that blocks the way interrupts at once and is a telling cause`() {
+        val h = Harness()
+        h.connectG711()
+        h.silence(5)
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+        h.send(VpnBlocksHomeNetwork)
+        assertEquals(OutageCause.VPN_BLOCKS_HOME_NETWORK, h.watchdog.snapshot.cause)
+        // A start that never worked still ends without an alarm after the grace period.
+        val start = Harness()
+        start.send(Start)
+        start.send(VpnBlocksHomeNetwork)
+        assertEquals(WatchdogState.INTERRUPTED, start.state)
+        start.silence(29)
+        assertTrue(start.effects.isEmpty())
+        start.silence(1)
+        assertEquals(ReportStartFailure(OutageCause.VPN_BLOCKS_HOME_NETWORK), start.effects.single())
+    }
+
+    @Test
+    fun `N4a a VPN without DNS server for the camera's name interrupts at once and is a telling cause`() {
+        val h = Harness()
+        h.connectG711()
+        h.silence(5)
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+        h.send(WatchdogEvent.VpnWithoutNameServer)
+        assertEquals(OutageCause.VPN_WITHOUT_NAME_SERVER, h.watchdog.snapshot.cause)
+        val start = Harness()
+        start.send(Start)
+        start.send(WatchdogEvent.VpnWithoutNameServer)
+        assertEquals(WatchdogState.INTERRUPTED, start.state)
+        start.silence(29)
+        assertTrue(start.effects.isEmpty())
+        start.silence(1)
+        assertEquals(ReportStartFailure(OutageCause.VPN_WITHOUT_NAME_SERVER), start.effects.single())
+    }
+
+    @Test
+    fun `N4a a lost network never dates the outage or the alarm later than the missing data does`() {
+        // The stream stops at the same moment in both runs; one hears of the lost network at once.
+        val byData = Harness()
+        byData.connectG711()
+        val lossAt = byData.nowMs
+        byData.silence(5)
+        val byDataInterrupted = byData.watchdog.snapshot
+        byData.silence(30)
+        val byDataAlarm = byData.effects.single() as StartAlarm
+
+        val bySignal = Harness()
+        bySignal.connectG711()
+        bySignal.send(NetworkLost)
+        val bySignalInterrupted = bySignal.watchdog.snapshot
+        // A loss that is only seen in the data still interrupts after the detection time.
+        bySignal.silence(30)
+        val bySignalAlarm = bySignal.effects.single() as StartAlarm
+
+        assertEquals(byDataInterrupted.outageSinceMs, bySignalInterrupted.outageSinceMs)
+        assertTrue(bySignalInterrupted.interruptedSinceMs!! <= byDataInterrupted.interruptedSinceMs!!)
+        assertEquals(lossAt + 30_000, bySignal.nowMs)
+        assertEquals(lossAt + 35_000, byData.nowMs)
+        assertEquals(byDataAlarm.outageSinceMs, bySignalAlarm.outageSinceMs)
+        assertEquals(OutageCause.NETWORK_LOST, bySignalAlarm.cause)
     }
 
     @Test

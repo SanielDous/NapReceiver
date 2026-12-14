@@ -29,6 +29,18 @@ public data class DeviceState(
      * nor "always at full volume" can raise the alarm volume then.
      */
     val volumeFixed: Boolean = false,
+    /**
+     * The user switched off the notification channel of the alarm in Android's settings, or turned
+     * it below high importance, while notifications as a whole are allowed: the alarm still sounds,
+     * but the alarm screen does not appear.
+     */
+    val alarmChannelBlocked: Boolean = false,
+    /**
+     * A channel with a message that matters for safety is switched off: that monitoring did not
+     * start (notices), or the notice that rings when monitoring ended and the app cannot sound the
+     * alarm (turned down so that it no longer rings, or off).
+     */
+    val noticeChannelsBlocked: Boolean = false,
 )
 
 /**
@@ -56,6 +68,18 @@ public enum class StartProblem(public val blocking: Boolean, public val fixable:
     NOTIFICATIONS_DENIED(blocking = false, fixable = true),
 
     /**
+     * The notifications of the alarm are switched off or turned down on their own: the alarm still
+     * sounds, but the alarm screen does not appear.
+     */
+    ALARM_CHANNEL_BLOCKED(blocking = false, fixable = true),
+
+    /**
+     * A channel with a message that matters for safety is switched off: "monitoring did not start"
+     * (F22a), or the notice that rings when monitoring ended without the app (F41).
+     */
+    NOTICE_CHANNELS_BLOCKED(blocking = false, fixable = true),
+
+    /**
      * G3: the alarm still sounds, but on the lock screen only a notification appears instead of
      * the alarm screen.
      */
@@ -81,6 +105,8 @@ public object StartChecks {
         if (!state.localNetworkAllowed) add(StartProblem.LOCAL_NETWORK_DENIED)
         alarmVolumeProblem(state, settings)?.let(::add)
         if (!state.notificationsAllowed) add(StartProblem.NOTIFICATIONS_DENIED)
+        if (alarmChannelOff(state)) add(StartProblem.ALARM_CHANNEL_BLOCKED)
+        if (state.notificationsAllowed && state.noticeChannelsBlocked) add(StartProblem.NOTICE_CHANNELS_BLOCKED)
         if (fullScreenMissing(state)) add(StartProblem.FULL_SCREEN_DENIED)
         if (state.batteryOptimized) add(StartProblem.BATTERY_OPTIMIZED)
         val lowVolume = settings.lowMediaVolumePercent
@@ -124,5 +150,13 @@ public object StartChecks {
      * G3: worth saying only while notifications are allowed. Without them no notification shows
      * at all, and the problem with notifications already says that the alarm screen cannot open.
      */
-    public fun fullScreenMissing(state: DeviceState): Boolean = state.notificationsAllowed && !state.fullScreenAllowed
+    public fun fullScreenMissing(state: DeviceState): Boolean =
+        state.notificationsAllowed && !state.alarmChannelBlocked && !state.fullScreenAllowed
+
+    /**
+     * Worth saying only while notifications as a whole are allowed: otherwise the problem with
+     * notifications says it already. A blocked channel opens no alarm screen either, so the missing
+     * full-screen permission is not said beside it.
+     */
+    public fun alarmChannelOff(state: DeviceState): Boolean = state.notificationsAllowed && state.alarmChannelBlocked
 }

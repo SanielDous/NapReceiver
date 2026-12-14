@@ -61,6 +61,8 @@ import kotlinx.coroutines.delay
  *
  * F41: it also shows the notice that monitoring ended when no service is left to sound the alarm
  * ([endedIntent]); then the sound is that of the notice, and acknowledging takes the notice away.
+ *
+ * O12: the test alarm of the service opens it the same way, with the title and text of a test.
  */
 class AlarmActivity : ComponentActivity() {
 
@@ -77,6 +79,8 @@ class AlarmActivity : ComponentActivity() {
             var cause by remember { mutableStateOf(MonitorMode.causeText) }
             var seconds by remember { mutableLongStateOf(0L) }
             var interruption by remember { mutableStateOf(MonitorMode.alarmOfInterruption) }
+            // O12: the test alarm of the service shows on this screen too, said as a test.
+            var test by remember { mutableStateOf(!MonitorMode.alarmSounding && MonitorMode.testAlarmSounding) }
             LaunchedEffect(endedNow) {
                 while (true) {
                     if (endedNow != null) {
@@ -92,7 +96,9 @@ class AlarmActivity : ComponentActivity() {
                             break
                         }
                     } else {
-                        if (!MonitorMode.alarmSounding) {
+                        // A real alarm always comes first; a test can only sound without one.
+                        test = !MonitorMode.alarmSounding && MonitorMode.testAlarmSounding
+                        if (!MonitorMode.alarmSounding && !test) {
                             finish()
                             break
                         }
@@ -103,14 +109,18 @@ class AlarmActivity : ComponentActivity() {
                     delay(250)
                 }
             }
+            val testNow = endedNow == null && test
             AlarmScreen(
-                cause = endedNow?.second ?: cause,
+                cause = endedNow?.second ?: if (testNow) stringResource(R.string.test_alarm_text) else cause,
                 seconds = seconds,
                 repeatMinutes = MonitorMode.alarmRepeatMinutes,
                 onAcknowledge = {
                     if (endedNow != null) {
                         // No service rings; the notice does, and goes. The home screen still tells.
                         Interruption.cancel(this@AlarmActivity)
+                    } else if (testNow) {
+                        // O12: the test has an acknowledge of its own, which never resumes anything.
+                        startService(MonitorService.acknowledgeTestIntent(this@AlarmActivity))
                     } else {
                         startService(MonitorService.acknowledgeIntent(this@AlarmActivity))
                     }
@@ -120,9 +130,10 @@ class AlarmActivity : ComponentActivity() {
                     startActivity(Intent(this@AlarmActivity, MainActivity::class.java))
                     finish()
                 },
-                // F41: an interruption of monitoring, or its end, has a title of its own.
-                title = endedNow?.first ?: MonitorMode.alarmTitle,
-                interruption = endedNow != null || interruption,
+                // F41: an interruption of monitoring, or its end, has a title of its own. O12: so
+                // has the test, which counts no time and promises no other attempt either.
+                title = endedNow?.first ?: if (testNow) stringResource(R.string.test_alarm_title) else MonitorMode.alarmTitle,
+                interruption = endedNow != null || interruption || testNow,
             )
         }
     }

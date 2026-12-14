@@ -21,6 +21,8 @@ mkdir -p "$out"
 for k in $(seq 1 "$runs"); do
   echo "::group::Run $k of $runs"
   rm -rf "$results" "$reports"
+  # WifiLossE2eTest switches the Wi-Fi off; if a run was killed meanwhile, it would stay off.
+  adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
   # --rerun: the task would otherwise count as up to date after the first run.
   if ! ./gradlew :app:connectedFossDebugAndroidTest --rerun --console=plain "$@"; then
     echo "Run $k of $runs failed."

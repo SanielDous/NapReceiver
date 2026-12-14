@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -255,14 +256,17 @@ private fun StateText(ui: MonitorUi, tone: StateTone) {
         StateTone.WARNING -> MaterialTheme.colorScheme.error
     }
     Column(modifier = Modifier.fillMaxWidth()) {
-        StateHeadline(state, color, off)
+        // O11: TalkBack hears the cause with the state, in the one announcement of the line. The
+        // second line appears and goes with the cause; a live region of its own would not be
+        // announced as it appears, or the cause twice.
+        StateHeadline(state, color, off, spoken = if (detail.isEmpty()) state else "$state. $detail")
         if (detail.isNotEmpty()) {
             Text(
                 text = detail,
                 style = MaterialTheme.typography.bodyLarge,
                 color = color,
                 modifier = Modifier
-                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .semantics { hideFromAccessibility() }
                     .testTag("home_state_detail"),
             )
         }
@@ -270,7 +274,7 @@ private fun StateText(ui: MonitorUi, tone: StateTone) {
 }
 
 @Composable
-private fun StateHeadline(text: String, color: Color, off: Boolean) {
+private fun StateHeadline(text: String, color: Color, off: Boolean, spoken: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.headlineSmall,
@@ -292,6 +296,7 @@ private fun StateHeadline(text: String, color: Color, off: Boolean) {
                 heading()
                 liveRegion = LiveRegionMode.Polite
                 traversalIndex = -1f
+                contentDescription = spoken
             }
             .testTag("home_state"),
     )
@@ -406,7 +411,9 @@ private fun BottomActions(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (ui.alarmSounding) {
+        // O12: the test alarm is acknowledged with the same button; it is no alarm, so nothing
+        // else on this screen gives way to it.
+        if (ui.alarmSounding || ui.testAlarmSounding) {
             Button(
                 onClick = onAcknowledge,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),

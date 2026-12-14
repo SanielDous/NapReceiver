@@ -67,6 +67,12 @@ fun CameraSearchDialog(
                     SearchProblem.NO_WIFI ->
                         Text(stringResource(R.string.camera_search_no_wifi), color = MaterialTheme.colorScheme.error)
 
+                    SearchProblem.THROUGH_VPN -> Text(
+                        stringResource(R.string.camera_search_through_vpn),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("camera_search_through_vpn"),
+                    )
+
                     SearchProblem.PERMISSION_MISSING -> {
                         Text(stringResource(R.string.cause_local_network_permission), color = MaterialTheme.colorScheme.error)
                         OutlinedButton(onClick = onAllowLocalNetwork) { Text(stringResource(R.string.action_allow)) }

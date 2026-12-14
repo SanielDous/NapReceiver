@@ -21,8 +21,35 @@ public enum class ConnectionFailure {
     /** Nothing answers at this address in time. */
     NO_ANSWER,
 
-    /** Nothing answered, and the phone is in no Wi-Fi and on no network cable. */
+    /** As [NO_ANSWER], and the test went through a VPN app, which may send it into its tunnel (N4a). */
+    NO_ANSWER_THROUGH_VPN,
+
+    /** The phone is in no Wi-Fi and on no network cable, so the camera was not asked (N4a). */
     NO_WIFI,
+
+    /** A VPN app refuses the way into the Wi-Fi and runs over mobile data, so the camera was not asked (N4a). */
+    VPN_BLOCKS_HOME_NETWORK,
+
+    /**
+     * As [NO_ANSWER], and the test went through a VPN app over mobile data, as the settings allow
+     * (N4a): the VPN may not lead into the network of the camera.
+     */
+    NO_ANSWER_THROUGH_VPN_OVER_MOBILE_DATA,
+
+    /** With the VPN over mobile data allowed: no Wi-Fi, no cable, no hotspot and no usable VPN app (N4a). */
+    NO_WIFI_OR_VPN,
+
+    /**
+     * With the VPN over mobile data allowed: the connection did not leave from an address of the
+     * VPN and was closed before anything was sent (N4a).
+     */
+    NOT_IN_VPN,
+
+    /**
+     * With the VPN over mobile data allowed: the camera is stored by name and the VPN names no DNS
+     * server, so the name was not looked up and the camera not asked (N4a).
+     */
+    VPN_WITHOUT_NAME_SERVER,
 
     /** The app may not reach devices in the local network (N5a). */
     PERMISSION_MISSING,
@@ -37,17 +64,6 @@ public enum class ConnectionFailure {
     MONITORING_RUNNING,
 }
 
-/**
- * A test that got no answer while the phone was in no Wi-Fi and on no cable is named after the
- * missing Wi-Fi. Every other result stands: the test itself always runs, because monitoring also
- * works over networks the check does not see (hotspot, VPN).
- */
-public fun ConnectionTestResult.seenWithoutWifi(noWifi: Boolean): ConnectionTestResult =
-    if (noWifi && this is ConnectionTestResult.Failed && reason == ConnectionFailure.NO_ANSWER) {
-        copy(reason = ConnectionFailure.NO_WIFI)
-    } else {
-        this
-    }
 
 /**
  * The answers of a camera that the connection test and monitoring can name. Media3's RTSP client
