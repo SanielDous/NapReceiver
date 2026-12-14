@@ -1,10 +1,13 @@
 package io.github.sanieldous.napreceiver.core.stream
 
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
- * F18b: how an attempt to connect ended before the first decoded sound of its session. Only some
- * of these are faults of the stream itself; the others would hit the main stream alike.
+ * F18b: how an attempt to connect failed, before the first decoded sound of its session or, for
+ * [BackgroundFallback.endedEarly], soon after it. Only some of these are faults of the stream
+ * itself; the others would hit the main stream alike.
  */
 public enum class AttemptFailure {
     /** N4a, N5a: no way to the camera by the app's rule, a VPN, or the permission; nothing was sent. */
@@ -31,7 +34,10 @@ public enum class AttemptFailure {
      */
     CAMERA_REFUSED,
 
-    /** The stream was described, but the player could not play it, or the session ended before any sound. */
+    /**
+     * The stream was described, but the player could not play it, or the session ended: the camera
+     * ended the connection, or the stream ended.
+     */
     UNREADABLE,
 
     /** The stream was described without an audio track. */
@@ -57,15 +63,20 @@ public enum class AttemptFailure {
 }
 
 /**
- * F18b: an attempt that ended before the first decoded sound of its session, with what the
- * service knows about it.
+ * F18b: an attempt whose session failed, with what the service knows about it: before its first
+ * decoded sound, or after it ([soundArrived]).
  */
 public data class FailedAttempt(
     /** The address the attempt went to. */
     val url: String,
     val failure: AttemptFailure,
-    /** Decoded sound of the attempt's session arrived; then it failed as an outage, not as a stream. */
+    /**
+     * Decoded sound of the attempt's session arrived; then it failed as an outage, not as a
+     * stream, unless it ended early ([BackgroundFallback.endedEarly]).
+     */
     val soundArrived: Boolean = false,
+    /** How long before the failure the first decoded sound of the session came; zero without sound. */
+    val soundFor: Duration = Duration.ZERO,
     /**
      * Data of the session kept arriving until the attempt ended. Only then is [AttemptFailure.NO_SOUND]
      * the stream's: a session that stalled after the answers is more likely the network.
@@ -117,6 +128,14 @@ public class BackgroundFallback {
     public var reason: AttemptFailure? = null
         private set
 
+    /** The fallback came from a session that brought sound and ended early ([endedEarly]). */
+    public var endedEarly: Boolean = false
+        private set
+
+    /** The reason as the log names it: `ended_early` or the failure (`stream_refused`); null while not active. */
+    public val logReason: String?
+        get() = if (endedEarly) ENDED_EARLY else reason?.name?.lowercase()
+
     /**
      * The stream for the mode of now: the main stream in the foreground (F5), in the background
      * the background stream (F2) with the track selection of F10b, or the main stream with both
@@ -132,21 +151,53 @@ public class BackgroundFallback {
 
     /**
      * [attempt] failed. The fallback becomes active if the attempt went to a background stream of
-     * its own, no decoded sound of its session had arrived, and the failure is the stream's own
-     * ([isStreamsOwn]). [connected]: the watchdog counts the stream as connected; then the failure
-     * is still told to it ([FallbackStep.REPORTED]). Once active, it stays; later failures give
-     * [FallbackStep.NONE].
+     * its own and either no decoded sound of its session had arrived and the failure is the
+     * stream's own ([isStreamsOwn]), or the session brought sound and ended early ([endedEarly]).
+     * [connected]: the watchdog counts the stream as connected; then the failure is still told to
+     * it ([FallbackStep.REPORTED]). Once active, it stays; later failures give [FallbackStep.NONE].
      */
     public fun attemptFailed(attempt: FailedAttempt, mainUrl: String, backgroundUrl: String, connected: Boolean): FallbackStep {
-        if (active || attempt.soundArrived) return FallbackStep.NONE
+        if (active) return FallbackStep.NONE
         if (!hasOwnBackgroundStream(mainUrl, backgroundUrl) || attempt.url != backgroundUrl) return FallbackStep.NONE
-        if (!isStreamsOwn(attempt, ownServer(mainUrl, backgroundUrl))) return FallbackStep.NONE
+        val early = attempt.soundArrived
+        if (early && !endedEarly(attempt)) return FallbackStep.NONE
+        if (!early && !isStreamsOwn(attempt, ownServer(mainUrl, backgroundUrl))) return FallbackStep.NONE
         active = true
         reason = attempt.failure
+        endedEarly = early
         return if (connected) FallbackStep.REPORTED else FallbackStep.QUIET
     }
 
     public companion object {
+
+        /**
+         * F18b: a session that brought sound and ends by itself sooner than this after its first
+         * sound counts as a failure of the stream. Well above the stabilisation time of 3 s (F22b):
+         * a stream that ends before that never ends an outage, so every attempt to it leads to the
+         * alarm, and one that lives a few seconds longer still gives an outage each time. Well
+         * below the life of a stream that works: what ends one that played for longer is an outage.
+         */
+        public val EARLY_END: Duration = 10.seconds
+
+        /** The reason the log names for [endedEarly]. */
+        public const val ENDED_EARLY: String = "ended_early"
+
+        /**
+         * F18b: [attempt]'s session brought sound and then ended by itself, by a reason of the
+         * stream, less than [EARLY_END] after its first sound: the camera ended the connection or
+         * the stream, the player could not go on (both [AttemptFailure.UNREADABLE], only while the
+         * way to the camera stood), or the camera refused the stream ([AttemptFailure.STREAM_REFUSED]).
+         * A session that stalled ([AttemptFailure.NO_SOUND]) or got no answer is more likely the
+         * network, and the reasons that would hit the main stream alike never count.
+         */
+        public fun endedEarly(attempt: FailedAttempt): Boolean {
+            if (!attempt.soundArrived || attempt.soundFor >= EARLY_END) return false
+            return when (attempt.failure) {
+                AttemptFailure.STREAM_REFUSED -> true
+                AttemptFailure.UNREADABLE -> attempt.wayStood
+                else -> false
+            }
+        }
 
         /** F2: a background address that differs from the main one; an empty one means the main stream. */
         public fun hasOwnBackgroundStream(mainUrl: String, backgroundUrl: String): Boolean =

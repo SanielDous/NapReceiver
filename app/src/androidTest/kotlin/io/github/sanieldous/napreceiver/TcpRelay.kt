@@ -37,6 +37,9 @@ import kotlin.concurrent.thread
  * opened: a camera that needs a while to its first sound. What the camera sent meanwhile is held
  * and passed on then, so that the first packet carries the timestamp the answer to PLAY announced,
  * as with a real camera. With [NEVER], picture and sound are dropped and the answers pass.
+ *
+ * With [mediaLifetimeMs], the relay ends every connection that long after the first picture or
+ * sound it passed on: a camera that serves a stream for a moment and then ends the connection.
  */
 class TcpRelay(
     private val upstreamHost: String,
@@ -61,6 +64,21 @@ class TcpRelay(
             check(filtering) { "a relay without filtering cannot switch its media" }
             field = value
         }
+
+    /**
+     * How long a connection lives after the first picture or sound it passed on; then the relay
+     * ends it, as a camera that ends its stream a moment after it began (F18b). A connection takes
+     * the value it finds when it opens; [NEVER] for no end. Needs [filtering].
+     */
+    @Volatile
+    var mediaLifetimeMs: Long = NEVER
+        set(value) {
+            check(filtering) { "a relay without filtering cannot end its connections" }
+            field = value
+        }
+
+    /** The connections the relay ended because their [mediaLifetimeMs] was over. */
+    val endedConnections = AtomicInteger()
 
     /**
      * Drops the RTP packets (picture and sound, the even interleaved channels) and passes RTCP on:
@@ -179,6 +197,8 @@ class TcpRelay(
     private fun pumpFiltered(from: Socket, to: Socket) = start("relay-pump") {
         val openedAt = System.currentTimeMillis()
         val delayMs = mediaDelayMs
+        val lifetimeMs = mediaLifetimeMs
+        var firstMediaAt = 0L
         try {
             val input = DataInputStream(BufferedInputStream(from.getInputStream()))
             val output = to.getOutputStream()
@@ -201,6 +221,13 @@ class TcpRelay(
                     if (!media || (rtp && rtcpOnly) || delayMs >= NEVER) {
                         withheldFrames.incrementAndGet()
                         continue
+                    }
+                    // A camera that ends the connection a moment after its stream began.
+                    val now = System.currentTimeMillis()
+                    if (firstMediaAt == 0L) firstMediaAt = now
+                    if (lifetimeMs < NEVER && now - firstMediaAt >= lifetimeMs) {
+                        endedConnections.incrementAndGet()
+                        break
                     }
                     byteArrayOf(first.toByte(), channel.toByte(), (length shr 8).toByte(), length.toByte()) + packet
                 } else {
