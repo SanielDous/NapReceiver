@@ -38,6 +38,7 @@ import kotlin.concurrent.thread
  * opened: a camera that needs a while to its first sound. What the camera sent meanwhile is held
  * and passed on then, so that the first packet carries the timestamp the answer to PLAY announced,
  * as with a real camera. With [NEVER], picture and sound are dropped and the answers pass.
+ * [holdingMedia] holds them the same way, for as long as the test wants.
  *
  * With [mediaLifetimeMs], the relay ends every connection that long after the first picture or
  * sound it passed on: a camera that serves a stream for a moment and then ends the connection.
@@ -57,6 +58,18 @@ class TcpRelay(
      */
     @Volatile
     var mediaDelayMs: Long = mediaDelayMs
+
+    /**
+     * While set, every connection holds its picture and sound as with [mediaDelayMs], until the
+     * test clears it: a camera whose first sound comes when the test says, not after a fixed time.
+     * Needs [filtering].
+     */
+    @Volatile
+    var holdingMedia: Boolean = false
+        set(value) {
+            check(filtering) { "a relay without filtering cannot hold its media" }
+            field = value
+        }
 
     /** Whether picture and sound of the camera reach the app. */
     @Volatile
@@ -230,7 +243,7 @@ class TcpRelay(
                     // A slow camera: its first packet comes late, with the timestamp its PLAY answer
                     // announced. So the stream is held, not cut short at its beginning.
                     if (delayMs < NEVER) {
-                        while (System.currentTimeMillis() - openedAt < delayMs && !closed && !from.isClosed) {
+                        while ((System.currentTimeMillis() - openedAt < delayMs || holdingMedia) && !closed && !from.isClosed) {
                             Thread.sleep(HANG_POLL_MS)
                         }
                     }

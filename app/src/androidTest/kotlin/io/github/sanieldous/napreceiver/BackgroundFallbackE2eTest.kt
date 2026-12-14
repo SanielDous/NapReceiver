@@ -264,13 +264,24 @@ class BackgroundFallbackE2eTest {
         start(relay.route(cameraUrl), relay.route(aacUrl))
         DiagnosticLog.clear()
         instrumentation.runOnMainSync { MonitorMode.set(false) }
-        waitUntil("the background stream plays", UI_MS + BACKGROUND_DELAY_MS) {
-            "mode change to the background stream: first sound after" in DiagnosticLog.text() &&
+        // The change has ended and the background stream (AAC) plays with sound. Its first sound may
+        // come later than the detection time on a slow emulator: then the change ends as an outage
+        // ("no sound") and the same session connects once its sound arrives. Both ways it is the
+        // session of the change, and the time it played is counted from its first sound, so both
+        // are the precondition: CONNECTED after the line of the change, on the AAC stream.
+        waitUntil("the background stream plays", PLAYS_MS) {
+            val text = DiagnosticLog.text()
+            "mode change to the background stream:" in text && "audio/mp4a-latm" in text &&
                 MonitorMode.state == WatchdogState.CONNECTED
         }
         // Longer than the early end (10 s), with a margin.
         SystemClock.sleep(PLAYED_MS)
-        assertEquals(DiagnosticLog.text(), WatchdogState.CONNECTED, MonitorMode.state)
+        val playedLog = DiagnosticLog.text()
+        assertEquals(playedLog, WatchdogState.CONNECTED, MonitorMode.state)
+        assertFalse("no fallback: $playedLog", "background stream failed" in playedLog)
+        assertFalse("no alarm: $playedLog", "-> ALARM" in playedLog)
+        // Only the outage from here on: a slow start may have logged lines of its own.
+        DiagnosticLog.clear()
 
         relay.cut()
         waitUntil("the outage, with attempts that find no camera", NO_WAY_MS) {
@@ -374,6 +385,13 @@ class BackgroundFallbackE2eTest {
          * it takes 5 s more and needs a second attempt, which the test sees in the log.
          */
         const val PROMPT_RETURN_MS = 15_000L
+
+        /**
+         * The delay of the change, the longest an attempt that the camera answered waits for its
+         * sound with the grace period of 30 s (15 s), the stabilisation time after an outage (3 s),
+         * and room for a slow runner.
+         */
+        const val PLAYS_MS = 30_000L
 
         /** Longer than the early end of F18b (10 s). */
         const val PLAYED_MS = 13_000L
