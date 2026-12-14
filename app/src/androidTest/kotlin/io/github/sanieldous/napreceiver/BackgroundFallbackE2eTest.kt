@@ -191,6 +191,103 @@ class BackgroundFallbackE2eTest {
     }
 
     /**
+     * Scenario 12c, the sequence of a device test: the camera serves its background stream with
+     * sound and ends the connection about a second later, every time, while the main stream works.
+     * A relay before the background stream plays that camera; the main stream goes to the camera
+     * directly. The app goes back to the main stream after the first such session, with its very
+     * next attempt, and stays there without an alarm.
+     */
+    @Test
+    fun aBackgroundStreamThatTheCameraEndsAfterASecondGivesWayToTheMainStream() {
+        val camera = Uri.parse(cameraUrl)
+        val relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, filtering = true)
+        this.relay = relay
+        relay.mediaLifetimeMs = SHORT_LIFE_MS
+        start(cameraUrl, relay.route(cameraUrl))
+        DiagnosticLog.clear()
+        val lockedAt = SystemClock.elapsedRealtime()
+        instrumentation.runOnMainSync { MonitorMode.set(false) }
+
+        waitUntil("the background stream ended early and the main stream is back", FALLBACK_MS) {
+            "background stream failed (ended_early), the main stream is used for the rest of this run" in DiagnosticLog.text() &&
+                MonitorMode.state == WatchdogState.CONNECTED
+        }
+        val backAfterMs = SystemClock.elapsedRealtime() - lockedAt
+        val log = DiagnosticLog.text()
+        // As on the phone: the change brought sound, and then the camera ended the connection.
+        assertTrue("the change had sound: $log", "mode change to the background stream: first sound after" in log)
+        val fallbackLine = log.lines().indexOfFirst { "background stream failed" in it }
+        // Media3 does not report the end; should it fail on the end instead, that is the same.
+        val endLine = log.lines().indexOfFirst { "the camera ended the connection" in it || "player error" in it }
+        assertTrue("the end came first: $log", endLine in 0 until fallbackLine)
+        // The background stream was tried once; the very next attempt went to the main stream, said once.
+        assertEquals(log, 1, relay.endedConnections.get())
+        assertEquals(log, 1, log.lines().count { "the next attempt goes to the main stream" in it })
+        assertFalse("no second attempt was needed: $log", "reconnect attempt 2 " in log)
+        assertTrue("the main stream plays, with its picture: $log", "video/avc" in log.substringAfter("the next attempt goes to the main stream"))
+        // Lock, the delay of the change, the session of a second, one wait and the return of 3 s.
+        assertTrue("back after $backAfterMs ms: $log", backAfterMs < PROMPT_RETURN_MS)
+        // The line of the fallback names no address and no credentials.
+        val line = log.lines()[fallbackLine]
+        assertFalse(line, "rtsp" in line || "tester" in line || "secret" in line || "10.0.2.2" in line || "127.0.0.1" in line)
+
+        // Quietly: the line below the state and the home screen say it, with no alarm.
+        val short = context.getString(R.string.notification_stream_fallback)
+        waitUntil("the notification says the main stream runs", UI_MS) { short in ongoingText() }
+        assertEquals(context.getString(R.string.home_stream_fallback), MonitorMode.streamText)
+
+        // Monitoring goes on without an alarm, past the grace period from the end of the session.
+        while (SystemClock.elapsedRealtime() - lockedAt < GRACE_MS + WATCH_MARGIN_MS) {
+            assertNotEquals("no alarm: ${DiagnosticLog.text()}", WatchdogState.ALARM, MonitorMode.state)
+            SystemClock.sleep(POLL_MS)
+        }
+        val after = DiagnosticLog.text()
+        assertEquals(after, WatchdogState.CONNECTED, MonitorMode.state)
+        assertFalse("no alarm: $after", "-> ALARM" in after)
+        assertFalse(MonitorMode.alarm)
+        assertEquals(after, 1, relay.endedConnections.get())
+    }
+
+    /**
+     * The other side of scenario 12c: a background stream that played for longer than the early
+     * end of F18b and then loses the camera, both streams alike, is an outage and no fallback.
+     * Both streams go through one relay, the camera's own server; the relay drops every connection
+     * and refuses new ones, and lets them through again.
+     */
+    @Test
+    fun aBackgroundStreamThatPlayedAWhileAndLosesTheCameraDoesNotFallBack() {
+        val camera = Uri.parse(cameraUrl)
+        val relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT)
+        this.relay = relay
+        start(relay.route(cameraUrl), relay.route(aacUrl))
+        DiagnosticLog.clear()
+        instrumentation.runOnMainSync { MonitorMode.set(false) }
+        waitUntil("the background stream plays", UI_MS + BACKGROUND_DELAY_MS) {
+            "mode change to the background stream: first sound after" in DiagnosticLog.text() &&
+                MonitorMode.state == WatchdogState.CONNECTED
+        }
+        // Longer than the early end (10 s), with a margin.
+        SystemClock.sleep(PLAYED_MS)
+        assertEquals(DiagnosticLog.text(), WatchdogState.CONNECTED, MonitorMode.state)
+
+        relay.cut()
+        waitUntil("the outage, with attempts that find no camera", NO_WAY_MS) {
+            MonitorMode.state == WatchdogState.INTERRUPTED && "reconnect attempt 2 " in DiagnosticLog.text()
+        }
+        val outageLog = DiagnosticLog.text()
+        assertFalse("no fallback: $outageLog", "background stream failed" in outageLog)
+        assertFalse(outageLog, "the next attempt goes to the main stream" in outageLog)
+
+        relay.pass()
+        waitUntil("the background stream is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        val log = DiagnosticLog.text()
+        assertTrue("the background stream plays again, with AAC: $log", "audio/mp4a-latm" in log.substringAfter("reconnect attempt 2 "))
+        assertFalse("no fallback: $log", "background stream failed" in log)
+        assertFalse("no alarm: $log", "-> ALARM" in log)
+        assertEquals("", MonitorMode.streamText)
+    }
+
+    /**
      * A change to the background stream while the app has no way to the camera (N4a) fails as
      * "no Wi-Fi" on both streams alike: no fallback. Once the way is back, the attempt goes to the
      * background stream, which works.
@@ -265,6 +362,19 @@ class BackgroundFallbackE2eTest {
         const val WATCH_MARGIN_MS = 5_000L
         const val SETTLE_MS = 3_000L
         const val NO_WAY_MS = 20_000L
+
+        /** How long the camera of scenario 12c serves its background stream before it ends it. */
+        const val SHORT_LIFE_MS = 1_200L
+
+        /**
+         * Scenario 12c: from the lock to the main stream's return, about 1 + 1.5 + 1 + 1 + 3 s, with
+         * room for a slow runner. Without its prompt attempt (a wait for a stuck attempt, then 2 s)
+         * it takes 5 s more and needs a second attempt, which the test sees in the log.
+         */
+        const val PROMPT_RETURN_MS = 15_000L
+
+        /** Longer than the early end of F18b (10 s). */
+        const val PLAYED_MS = 13_000L
         const val RECONNECT_MS = 30_000L
         const val UI_MS = 10_000L
         const val POLL_MS = 100L

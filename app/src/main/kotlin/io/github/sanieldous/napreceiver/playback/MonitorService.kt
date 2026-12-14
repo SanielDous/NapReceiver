@@ -126,6 +126,7 @@ import java.net.InetAddress
 import java.net.Socket
 import java.util.Date
 import java.util.concurrent.Executors
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -668,7 +669,8 @@ class MonitorService : MediaSessionService() {
         val described = sessionReady
         sessionReady = false
         DiagnosticLog.add(LOG_TAG, what + if (described) "" else " before it described its stream")
-        // F18b: a background stream that ends before its first sound gives way to the main stream.
+        // F18b: a background stream that ends before its first sound, or soon after it, gives way
+        // to the main stream.
         if (backgroundStreamFailed(if (described) AttemptFailure.UNREADABLE else AttemptFailure.NO_ANSWER)) return
         // A device that takes the connection and closes it before it described a stream has not
         // answered; the watchdog says so by itself (F16), as for an attempt that runs out.
@@ -902,8 +904,11 @@ class MonitorService : MediaSessionService() {
     private val reconnect = Runnable {
         reconnectPending = false
         if (!monitoring) return@Runnable
+        // F18b: after a fallback that was told to the watchdog, the sound of the session that ended
+        // early is no return; the next attempt goes to the main stream now.
+        val fallingBack = fallback.active && activeUrl != mainUrl
         // The stream came back by itself while we were waiting: leave it alone.
-        if (watchdog.snapshot.state == WatchdogState.CONNECTED || clock() - lastAudioAtMs < RECOVERING_MS) {
+        if (watchdog.snapshot.state == WatchdogState.CONNECTED || (!fallingBack && clock() - lastAudioAtMs < RECOVERING_MS)) {
             return@Runnable
         }
         lookForMovedCamera()
@@ -2960,8 +2965,9 @@ class MonitorService : MediaSessionService() {
     }
 
     /**
-     * F18b: an attempt ended before the first sound of its session. If that was the background
-     * stream failing by itself, the main stream takes its place for the rest of the run, said once
+     * F18b: an attempt failed, before the first sound of its session or after it. If that was the
+     * background stream failing by itself (also a session that ended soon after its first sound,
+     * [BackgroundFallback.endedEarly]), the main stream takes its place for the rest of the run, said once
      * and quietly. While the stream does not count as connected, the failure is not told to the
      * watchdog, whose clocks go on as they are (a change of mode counts from its beginning, an
      * outage keeps its grace period), and the attempt to the main stream begins at once: true, and
@@ -2971,10 +2977,13 @@ class MonitorService : MediaSessionService() {
     private fun backgroundStreamFailed(failure: AttemptFailure): Boolean {
         // F38: whatever fails at an address that is only being tried says nothing about the stream.
         if (!monitoring || pendingMove != null) return false
+        val soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0
         val attempt = FailedAttempt(
             url = activeUrl,
             failure = failure,
-            soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0,
+            soundArrived = soundArrived,
+            // F18b: a session that the camera ends soon after its first sound is the stream's fault.
+            soundFor = if (soundArrived) (clock() - levelMeter.firstBufferAtMs).coerceAtLeast(0L).milliseconds else Duration.ZERO,
             // A session that stalled after its answers is more likely the network than the stream.
             dataUntilEnd = lastSessionDataAtMs > 0 && clock() - lastSessionDataAtMs < settings.detectionTimeSeconds * 1000L,
             // A read error or no answer after the way to the camera went is the network's.
@@ -2984,7 +2993,7 @@ class MonitorService : MediaSessionService() {
         val step = fallback.attemptFailed(attempt, mainUrl, backgroundUrl, connected)
         if (step == FallbackStep.NONE) return false
         // No address: the reason and that it is the background stream say enough.
-        DiagnosticLog.add(LOG_TAG, "background stream failed (${failure.name.lowercase()}), the main stream is used for the rest of this run")
+        DiagnosticLog.add(LOG_TAG, "background stream failed (${fallback.logReason}), the main stream is used for the rest of this run")
         streamShort = getString(R.string.notification_stream_fallback)
         MonitorMode.streamText = getString(R.string.home_stream_fallback)
         MonitorMode.backgroundFallbackCamera = cameraId
