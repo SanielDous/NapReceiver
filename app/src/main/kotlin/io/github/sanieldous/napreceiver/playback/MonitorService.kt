@@ -83,7 +83,11 @@ import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.BatteryWatch
+import io.github.sanieldous.napreceiver.core.stream.AttemptFailure
+import io.github.sanieldous.napreceiver.core.stream.BackgroundFallback
 import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
+import io.github.sanieldous.napreceiver.core.stream.FailedAttempt
+import io.github.sanieldous.napreceiver.core.stream.FallbackStep
 import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.NoWay
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
@@ -518,6 +522,12 @@ class MonitorService : MediaSessionService() {
     /** F10b: set for cameras that passed the test for audio alone. */
     private var audioOnlyInBackground = false
     private var activeAudioOnly = false
+
+    /** F18b: the background stream failed in this run, and the main stream runs in its place. */
+    private var fallback = BackgroundFallback()
+
+    /** F18b: the short note for the media card and the notification, empty without a fallback. */
+    private var streamShort = ""
     private val handler = Handler(Looper.getMainLooper())
     private var lastRxBytes = 0L
 
@@ -640,7 +650,10 @@ class MonitorService : MediaSessionService() {
         val session = traffic ?: return
         if (!sessionReady) return
         val bytes = session.bytesReceived
-        if (bytes > tickSessionBytes) feed(WatchdogEvent.DataReceived)
+        if (bytes > tickSessionBytes) {
+            lastSessionDataAtMs = clock()
+            feed(WatchdogEvent.DataReceived)
+        }
         tickSessionBytes = bytes
     }
 
@@ -650,11 +663,13 @@ class MonitorService : MediaSessionService() {
      * watchdog is told, and the next attempt follows the usual waits (F16).
      */
     private fun sessionEnded(id: Int, what: String) {
-        if (!monitoring || id != sessionId || !sessionAlive) return
+        if (!monitoring || id != sessionId || !sessionAlive || id == fellBackFromSession) return
         sessionAlive = false
         val described = sessionReady
         sessionReady = false
         DiagnosticLog.add(LOG_TAG, what + if (described) "" else " before it described its stream")
+        // F18b: a background stream that ends before its first sound gives way to the main stream.
+        if (backgroundStreamFailed(if (described) AttemptFailure.UNREADABLE else AttemptFailure.NO_ANSWER)) return
         // A device that takes the connection and closes it before it described a stream has not
         // answered; the watchdog says so by itself (F16), as for an attempt that runs out.
         if (described) feed(WatchdogEvent.PlayerError)
@@ -1460,6 +1475,9 @@ class MonitorService : MediaSessionService() {
 
     /** Hands an event to the watchdog, logs what changed and carries out the effects. */
     private fun feed(event: WatchdogEvent) {
+        if (event == WatchdogEvent.NetworkLost || event == WatchdogEvent.VpnBlocksHomeNetwork || event == WatchdogEvent.VpnWithoutNameServer) {
+            wayLostAtMs = clock()
+        }
         val before = watchdog.snapshot
         val effects = watchdog.handle(event, clock())
         val after = watchdog.snapshot
@@ -1783,6 +1801,8 @@ class MonitorService : MediaSessionService() {
                 level = if (snapshot.state == WatchdogState.CONNECTED) levelShown else "",
                 hearingInTitle = hearingInTitle,
                 picture = if (shownPicture != null) pictureTime else "",
+                stream = streamShort,
+                connected = snapshot.state == WatchdogState.CONNECTED,
             ),
         )
         // The card shows icons only, so a question it asks stands in words below the title.
@@ -1909,10 +1929,12 @@ class MonitorService : MediaSessionService() {
      * of mode and on a return alike (review item 3). See [AttemptTime.longestMs] for the bound.
      */
     private fun reconnectIfStuck() {
-        if (!monitoring || !isBroken() || reconnectPending) return
+        if (!monitoring || !isBroken() || reconnectPending || sessionId == fellBackFromSession) return
         val now = clock()
         if (now - maxOf(lastAttemptAtMs, lastAudioAtMs) < AttemptTime.USUAL_MS) return
         if (sessionReady && now - lastAttemptAtMs < AttemptTime.longestMs(settings.gracePeriodSeconds)) return
+        // F18b: the attempt ran out without sound; on the background stream that may be the stream's fault.
+        if (backgroundStreamFailed(if (sessionReady) AttemptFailure.NO_SOUND else AttemptFailure.NO_ANSWER)) return
         scheduleReconnect()
     }
 
@@ -2081,9 +2103,13 @@ class MonitorService : MediaSessionService() {
 
                 override fun onPlayerError(error: PlaybackException) {
                     DiagnosticLog.add(LOG_TAG, "player error ${error.errorCodeName}", error)
+                    // F18b: whether the camera had described the stream of this attempt.
+                    val described = sessionReady
                     sessionReady = false
                     sessionAlive = false
                     if (!monitoring) return
+                    // F18b: this session already gave way to the main stream.
+                    if (sessionId == fellBackFromSession) return
                     // F11a: an error of the video decoder in the background, which runs there only
                     // for the picture, should never get here (GatedVideoRenderer keeps it from the
                     // player). If one does, the picture is not tried again in this run, and the
@@ -2100,6 +2126,16 @@ class MonitorService : MediaSessionService() {
                         revertMove(move)
                         return
                     }
+                    // F18b: a background stream that fails by itself gives way to the main stream.
+                    val failure = when {
+                        reason != null -> AttemptFailure.LOGIN_REFUSED
+                        error.homeNetworkMissing() || error.vpnBlocksHomeNetwork() || error.vpnWithoutNameServer() ->
+                            AttemptFailure.NO_WAY
+                        error.cameraUnreachable() -> AttemptFailure.NO_ANSWER
+                        else -> refusedStatus(error)?.let { AttemptFailure.ofRefusal(it) }
+                            ?: if (described) AttemptFailure.UNREADABLE else AttemptFailure.NO_ANSWER
+                    }
+                    if (backgroundStreamFailed(failure)) return
                     // N4a: no Wi-Fi and no cable, so the camera was not even tried: the network
                     // is lost (F21), with the clock of the outage as it is.
                     // F16: the camera did not answer the connect within its time limit, refused it
@@ -2156,7 +2192,10 @@ class MonitorService : MediaSessionService() {
                         // F38: a device without sound is not the camera.
                         revertMove(move)
                     } else if (audio == null) {
-                        feed(WatchdogEvent.StreamRejected(RejectReason.NO_AUDIO_TRACK))
+                        // F18b: a background stream without sound says nothing about the main stream.
+                        if (sessionId != fellBackFromSession && !backgroundStreamFailed(AttemptFailure.NO_AUDIO_TRACK)) {
+                            feed(WatchdogEvent.StreamRejected(RejectReason.NO_AUDIO_TRACK))
+                        }
                     } else {
                         // G.711 sends during silence too, so missing audio alone is an outage (F19).
                         val mime = audio.getTrackFormat(0).sampleMimeType
@@ -2711,6 +2750,13 @@ class MonitorService : MediaSessionService() {
         audioOnlyInBackground = audioOnly
         activeAudioOnly = false
         activeUrl = ""
+        // F18b: every run tries the background stream again.
+        fallback = BackgroundFallback()
+        fellBackFromSession = -1
+        wayLostAtMs = 0
+        streamShort = ""
+        MonitorMode.streamText = ""
+        MonitorMode.backgroundFallbackCamera = ""
         startedAtMs = SystemClock.elapsedRealtime()
         // The home screen shows the battery from the start on (issue #114), from this reading.
         val batteryNow = BatteryReader.read(this)
@@ -2810,6 +2856,7 @@ class MonitorService : MediaSessionService() {
         handler.removeCallbacks(reconnect)
         handler.removeCallbacks(delayedMode)
         handler.removeCallbacks(modeAfterConnect)
+        handler.removeCallbacks(fallBack)
         handler.removeCallbacks(rateLogger)
         reconnectPending = false
         // Answers to questions that are still out belong to the run that ends here.
@@ -2845,6 +2892,9 @@ class MonitorService : MediaSessionService() {
         MonitorMode.silenceText = ""
         MonitorMode.quietMinutes = 0
         silenceShort = ""
+        streamShort = ""
+        MonitorMode.streamText = ""
+        MonitorMode.backgroundFallbackCamera = ""
         // After the state of the stop was shown, which reads the volume once more.
         MonitorMode.mediaVolumeZero = false
         MonitorMode.state = WatchdogState.OFF
@@ -2904,10 +2954,74 @@ class MonitorService : MediaSessionService() {
      * or add a track in a running one (F10a).
      */
     private fun wantedStream(): Pair<String, Boolean> {
-        val foreground = MonitorMode.foreground
-        val target = if (foreground) mainUrl else backgroundUrl.ifBlank { mainUrl }
-        return target to (!foreground && audioOnlyInBackground)
+        // F18b: after a fallback the main stream, with both tracks, in every mode.
+        val wanted = fallback.wanted(MonitorMode.foreground, mainUrl, backgroundUrl, audioOnlyInBackground)
+        return wanted.url to wanted.audioOnly
     }
+
+    /**
+     * F18b: an attempt ended before the first sound of its session. If that was the background
+     * stream failing by itself, the main stream takes its place for the rest of the run, said once
+     * and quietly. While the stream does not count as connected, the failure is not told to the
+     * watchdog, whose clocks go on as they are (a change of mode counts from its beginning, an
+     * outage keeps its grace period), and the attempt to the main stream begins at once: true, and
+     * the caller does nothing else about it. While it counts as connected, the caller tells the
+     * failure as always (false), and the next attempt goes to the main stream.
+     */
+    private fun backgroundStreamFailed(failure: AttemptFailure): Boolean {
+        // F38: whatever fails at an address that is only being tried says nothing about the stream.
+        if (!monitoring || pendingMove != null) return false
+        val attempt = FailedAttempt(
+            url = activeUrl,
+            failure = failure,
+            soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0,
+            // A session that stalled after its answers is more likely the network than the stream.
+            dataUntilEnd = lastSessionDataAtMs > 0 && clock() - lastSessionDataAtMs < settings.detectionTimeSeconds * 1000L,
+            // A read error or no answer after the way to the camera went is the network's.
+            wayStood = wayLostAtMs < lastAttemptAtMs,
+        )
+        val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
+        val step = fallback.attemptFailed(attempt, mainUrl, backgroundUrl, connected)
+        if (step == FallbackStep.NONE) return false
+        // No address: the reason and that it is the background stream say enough.
+        DiagnosticLog.add(LOG_TAG, "background stream failed (${failure.name.lowercase()}), the main stream is used for the rest of this run")
+        streamShort = getString(R.string.notification_stream_fallback)
+        MonitorMode.streamText = getString(R.string.home_stream_fallback)
+        MonitorMode.backgroundFallbackCamera = cameraId
+        if (step == FallbackStep.REPORTED) {
+            showState(watchdog.snapshot)
+            return false
+        }
+        // Later news of the same session (a second report of its tracks, an error behind the one
+        // handled here) is about the failure already handled.
+        fellBackFromSession = sessionId
+        handler.removeCallbacks(reconnect)
+        reconnectPending = false
+        // Not inside the listener of the player that reported the failure.
+        handler.post(fallBack)
+        showState(watchdog.snapshot)
+        return true
+    }
+
+    /** F18b: the session whose failure made the quiet fallback; -1 if none. */
+    private var fellBackFromSession = -1
+
+    /** F18b: when the watchdog was last told that the way to the camera went (F21, N4a). */
+    private var wayLostAtMs = 0L
+
+    /** F18b: when data of the current session last arrived, 0 before any. */
+    private var lastSessionDataAtMs = 0L
+
+    /** F18b: the attempt to the main stream after a fallback; it stops the failed session first (F15). */
+    private val fallBack = Runnable {
+        if (!monitoring) return@Runnable
+        followMode()
+        connect()
+    }
+
+    /** F18b: the status of a request the camera refused, named in the error or one of its causes. */
+    private fun refusedStatus(error: Throwable): Int? =
+        generateSequence(error) { it.cause }.mapNotNull { it.message }.firstNotNullOfOrNull(RtspAnswers::statusIn)
 
     private fun useStream(target: String, audioOnly: Boolean) {
         activeUrl = target
@@ -2941,6 +3055,7 @@ class MonitorService : MediaSessionService() {
         handler.removeCallbacks(reconnect)
         reconnectPending = false
         lastAttemptAtMs = clock()
+        lastSessionDataAtMs = 0
         sessionReady = false
         sessionAlive = true
         // F19: the new session counts on its own. The old connection is closed on the playback

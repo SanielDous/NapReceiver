@@ -1062,6 +1062,11 @@ private fun Notices(
     // F29a: a quiet hint in the normal text colour, not a warning.
     if (ui.silenceHint.isNotEmpty()) Text(ui.silenceHint)
 
+    // F18b: quiet as well: monitoring goes on, only on the main stream.
+    if (ui.running && ui.streamHint.isNotEmpty()) {
+        Text(ui.streamHint, modifier = Modifier.testTag("home_stream_hint"))
+    }
+
     // F28: stays until the phone is on the charger or monitoring ends.
     if (ui.batteryWarning.isNotEmpty()) {
         Text(

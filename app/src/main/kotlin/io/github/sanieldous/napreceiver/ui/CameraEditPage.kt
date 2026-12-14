@@ -59,6 +59,7 @@ import io.github.sanieldous.napreceiver.data.LastCheck
 import io.github.sanieldous.napreceiver.discovery.SearchState
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
 import io.github.sanieldous.napreceiver.playback.LiveCheck
+import io.github.sanieldous.napreceiver.playback.MonitorMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -595,6 +596,16 @@ internal fun CameraEditPage(
             tag = "camera_streams_background",
             onClick = { pickingStreams = true },
         )
+        // F18b: in the monitoring that runs, the background stream of this camera failed, and the
+        // main stream runs in its place. The stored streams stay as they are; the user checks them.
+        if (monitoring && camera.id.isNotEmpty() && MonitorMode.backgroundFallbackCamera == camera.id) {
+            Text(
+                stringResource(R.string.camera_background_stream_failed),
+                color = NapTheme.extended.warning,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("camera_background_stream_failed"),
+            )
+        }
         if (streamsNote) {
             Text(
                 stringResource(R.string.camera_streams_applied),

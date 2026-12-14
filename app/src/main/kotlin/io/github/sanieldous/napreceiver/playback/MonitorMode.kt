@@ -1,5 +1,8 @@
 package io.github.sanieldous.napreceiver.playback
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.view.StateWords
@@ -190,6 +193,20 @@ object MonitorMode {
     /** F29a: hint that the camera has been silent for a long time, empty if there is none. */
     @Volatile
     var silenceText: String = ""
+
+    /**
+     * F18b: the background stream failed in this run and the main stream runs in its place, in
+     * words for the home screen; empty if not.
+     */
+    @Volatile
+    var streamText: String = ""
+
+    /**
+     * F18b: the id of the camera whose background stream failed in the running monitoring, empty if
+     * none. Observable, so that a camera page that is open shows the note when it comes and goes.
+     * Written on the main thread.
+     */
+    var backgroundFallbackCamera: String by mutableStateOf("")
 
     /**
      * Issue #114: whole minutes without sound from the camera, by the same count as the hint
