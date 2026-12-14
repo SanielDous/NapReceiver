@@ -740,7 +740,8 @@ internal fun CheckPage(
                     }
                     // F1: with the background stream as chosen, only where its failure allows it.
                     if (backgroundFailed != null && uncheckedAllowed && CheckVerdict.backgroundUncheckedSaveAllowed(backgroundFailed)) {
-                        UncheckedSave(canSave, onSave)
+                        // F18b: the main stream is checked; only the background stream is saved unchecked.
+                        UncheckedSave(canSave, onSave, note = R.string.camera_save_unchecked_background_note)
                     }
                 } else if (state.foundStreams != null) {
                     OutlinedButton(onClick = onPickStreams, modifier = wide.testTag("camera_check_streams")) {
@@ -861,7 +862,7 @@ internal fun CheckPage(
 }
 
 @Composable
-private fun UncheckedSave(enabled: Boolean, onSave: (checked: Boolean) -> Unit) {
+private fun UncheckedSave(enabled: Boolean, onSave: (checked: Boolean) -> Unit, note: Int = R.string.camera_save_unchecked_note) {
     TextButton(
         onClick = { onSave(false) },
         enabled = enabled,
@@ -872,7 +873,7 @@ private fun UncheckedSave(enabled: Boolean, onSave: (checked: Boolean) -> Unit) 
     ) {
         Text(stringResource(R.string.action_save_unchecked))
     }
-    Text(stringResource(R.string.camera_save_unchecked_note), style = MaterialTheme.typography.bodySmall)
+    Text(stringResource(note), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("camera_save_unchecked_note"))
 }
 
 /** One row of the check. TalkBack reads its result once, when it is there. */
@@ -997,14 +998,16 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder,
         )
     }
     outcome.backgroundFailed?.let { trial ->
+        // F1: the main stream passed (the line above); this one, named by its path, did not, and
+        // the reason follows.
         Text(
-            stringResource(R.string.camera_check_background_failed_title),
+            stringResource(R.string.camera_check_stream_background, offerLabel(trial.offer), stringResource(R.string.camera_check_proof_failed)),
             style = MaterialTheme.typography.titleSmall,
             color = NapTheme.extended.warning,
-            modifier = Modifier.testTag("camera_check_background_failed"),
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("camera_check_background_failed"),
         )
-        Text(stringResource(R.string.camera_check_background_failed))
-        report?.backgroundFailed?.let { Text(stringResource(R.string.camera_check_failed_stream, offerLabel(it))) }
         // Issue #132: the main stream played, so the camera answers; it is this stream that does not.
         // F1: one that played without decoded sound would end in an alarm in the background.
         val reason = trial.failure
@@ -1015,6 +1018,7 @@ private fun CheckedResult(outcome: CheckOutcome.Checked, preview: PreviewHolder,
             else -> failureText(reason)
         }
         Text(stringResource(text), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("camera_check_background_why"))
+        Text(stringResource(R.string.camera_check_background_failed))
         Text(stringResource(R.string.camera_save_without_background_note), style = MaterialTheme.typography.bodySmall)
     }
 }

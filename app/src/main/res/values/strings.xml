@@ -612,7 +612,6 @@
     <string name="camera_check_failed_title">The check failed</string>
     <string name="camera_check_not_reached_title">Camera not reached</string>
     <string name="camera_check_no_streams_title">The camera names no stream</string>
-    <string name="camera_check_background_failed_title">The background stream does not work</string>
     <string name="camera_check_background_failed">The app plays the background stream while it is not on screen. Pick another stream for it, or none.</string>
     <string name="camera_check_preview_ended">The live picture has ended, to spare the camera. \"Check again\" shows it again.</string>
     <string name="camera_check_background_no_sound">No sound of the background stream arrived within 5 seconds. Without sound the app would raise the alarm soon after the screen is locked.</string>
@@ -620,6 +619,7 @@
     <string name="camera_save_without_background_note">Without a background stream of its own, the main stream, which passed the check, runs in the background.</string>
     <string name="action_save_unchecked">Save without the check</string>
     <string name="camera_save_unchecked_note">The app has not heard this camera yet. Monitoring tells you if no sound arrives; you can test the camera later on its page.</string>
+    <string name="camera_save_unchecked_background_note">The main stream is checked; the background stream is saved unchecked. If no sound comes from it during monitoring although the camera answers, the main stream runs in the background as well until that monitoring ends, and the notification and the home screen say so.</string>
     <string name="camera_last_checked_both">Last check: picture and sound arrive</string>
     <string name="camera_last_checked_sound">Last check: sound arrives, no picture</string>
     <string name="camera_last_checked_never">Not checked at this address yet</string>
@@ -657,6 +657,7 @@
     <string name="camera_check_stream_background_none">Background stream: none of its own; the main stream runs in the background</string>
     <string name="camera_check_proof_picture_sound">picture and sound ✓</string>
     <string name="camera_check_proof_sound">sound ✓</string>
+    <string name="camera_check_proof_failed">did not pass</string>
     <string name="camera_check_stream_skipped">%1$s skipped: %2$s</string>
     <string name="camera_check_skip_no_answer">does not answer</string>
     <string name="camera_check_skip_no_sound">no sound</string>

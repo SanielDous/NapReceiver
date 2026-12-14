@@ -968,12 +968,60 @@ class CameraFlowUiTest {
         check = { url -> if (url.endsWith("/stream2")) LiveCheck(NO_ANSWER, false, null) else LiveCheck(PICTURE_AND_SOUND, true, null) }
         screen(background)
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
-        compose.tapAfterTyping("camera_save") { has("camera_save_check_failed") }
-        compose.onNode(hasText(context.getString(R.string.camera_test_background)) and hasAnyAncestor(hasTestTag("camera_test_result")))
-            .assertExists()
-        // Issue #132: the stream is named, and as the main stream played, the camera is not said to be off.
-        compose.onNodeWithTag("camera_save_failed_stream").assertTextEquals(context.getString(R.string.camera_check_failed_stream, "/stream2"))
+        compose.tapAfterTyping("camera_save") { has("camera_save_background_failed") }
+        // The main stream passed and only the background stream did not: the page says exactly that,
+        // not that the check failed.
+        assertFalse(has("camera_save_check_failed"))
+        compose.onNodeWithTag("camera_save_main_passed").assertTextEquals(
+            context.getString(R.string.camera_check_stream_main, "/stream1", context.getString(R.string.camera_check_proof_picture_sound)),
+        )
+        compose.onNodeWithTag("camera_save_background_failed").assertTextEquals(
+            context.getString(R.string.camera_check_stream_background, "/stream2", context.getString(R.string.camera_check_proof_failed)),
+        )
+        // Issue #132: as the main stream played, the camera is not said to be off.
         compose.onNodeWithTag("camera_test_failure").assertTextEquals(context.getString(R.string.camera_check_stream_no_answer_text))
+        // Exactly one filled action: saving without the background stream; "Save" would only check
+        // the same again and is "Check again" here.
+        assertFalse(has("camera_save"))
+        compose.onNodeWithTag("camera_check_again").assertTextEquals(context.getString(R.string.action_check_again))
+        assertTrue(has("camera_save_without_background"))
+        // F18b: saved unchecked, only the background stream is unchecked.
+        compose.onNodeWithTag("camera_save_unchecked_note").performScrollTo()
+            .assertTextEquals(context.getString(R.string.camera_save_unchecked_background_note))
+        compose.onNodeWithTag("camera_save_unchecked").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("rtsp://192.0.2.10:554/stream2", checkNotNull(saved).settings.backgroundUrl) }
+    }
+
+    /**
+     * F1 in the assistant: a background stream chosen from the list does not answer. The page names
+     * the main stream as passed and this one as not, with one filled action; saved unchecked, only
+     * the background stream is unchecked (F18b).
+     */
+    @Test
+    fun aChosenBackgroundStreamThatDoesNotAnswerIsNamedBesideThePassedMainStream() {
+        check = { url -> if (url.endsWith("/stream8")) LiveCheck(NO_ANSWER, false, null) else LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) }
+        streams = StreamsResult.Found(THREE_STREAMS_ANNOUNCED)
+        signInToTheFoundCamera()
+        compose.waitUntil(5_000) { has("camera_check_passed") }
+        compose.onNodeWithTag("camera_check_streams").inReach().performClick()
+        compose.waitUntil(5_000) { has("camera_streams_apply") }
+        compose.onNodeWithTag("camera_streams_background_rtsp://192.0.2.10:554/stream8").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_streams_apply").performClick()
+        compose.waitUntil(5_000) { has("camera_check_background_failed") }
+        compose.mainClock.advanceTimeBy(SWAP_GUARD_MS + 100)
+        compose.onNodeWithTag("camera_check_main_stream").assertTextEquals(
+            context.getString(R.string.camera_check_stream_main, "mainStream ${size(2304, 1296)}", context.getString(R.string.camera_check_proof_picture_sound)),
+        )
+        compose.onNodeWithTag("camera_check_background_failed").assertTextEquals(
+            context.getString(R.string.camera_check_stream_background, "jpegStream ${size(640, 360)}", context.getString(R.string.camera_check_proof_failed)),
+        )
+        compose.onNodeWithTag("camera_check_background_why").assertTextEquals(context.getString(R.string.camera_check_stream_no_answer_text))
+        assertFalse(has("camera_save"))
+        assertTrue(has("camera_save_without_background"))
+        compose.onNodeWithTag("camera_save_unchecked_note").performScrollTo()
+            .assertTextEquals(context.getString(R.string.camera_save_unchecked_background_note))
+        compose.onNodeWithTag("camera_save_unchecked").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("rtsp://192.0.2.10:554/stream8", checkNotNull(saved).settings.backgroundUrl) }
     }
 
     /** Issue #132: what the camera announces as unplayable (JPEG, no sound) is tried last, here never. */
@@ -1166,7 +1214,11 @@ class CameraFlowUiTest {
         screen(STORED.copy(settings = STORED.settings.copy(backgroundUrl = "rtsp://192.0.2.10:554/stream2")))
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
         compose.tapAfterTyping("camera_save") { has("camera_save_without_background") }
+        compose.onNodeWithTag("camera_save_background_failed").assertTextEquals(
+            context.getString(R.string.camera_check_stream_background, "/stream2", context.getString(R.string.camera_check_proof_failed)),
+        )
         compose.onNodeWithTag("camera_save_no_sound").assertTextEquals(context.getString(R.string.camera_check_background_no_sound))
+        assertFalse("one filled action", has("camera_save"))
         compose.runOnIdle { assertNull("not saved as checked with it", saved) }
         assertFalse("not unchecked either", has("camera_save_unchecked"))
         compose.onNodeWithTag("camera_save_without_background").performScrollTo().performClick()

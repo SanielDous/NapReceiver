@@ -454,9 +454,10 @@ class ResumeAfterDeathTest {
     @Test
     fun aShortOutageWhileTheAlarmGoesOnIsToldBothWays() {
         SettingsStore(context).save(AppSettings(silenceAlarmOnReconnect = false))
-        // A change of mode without a way to the camera becomes an outage. Not a background stream that
-        // does not answer: since F18b that gives way to the main stream, and there is no outage.
-        val id = storeCamera(background = cameraUrl.replace(":8554/", ":1/"))
+        // A change of mode (to sound only in the background, F10b) without a way to the camera becomes
+        // an outage. Not a background stream that does not answer: since F18b that gives way to the
+        // main stream, and there is no outage.
+        val id = storeCamera(audioOnlyInBackground = true)
         open()
         waitForTag("home_start")
         alarmWithTheStreamBack(id)
@@ -481,15 +482,16 @@ class ResumeAfterDeathTest {
     }
 
     /**
-     * E1 off: an outage that reaches the alarm while the alarm goes on says the cause of now, also
-     * when it changed during the grace period. No new alarm starts that would write it.
+     * E1 off: an outage that reaches the alarm while the alarm goes on says its cause, although no
+     * new alarm starts that would write it.
      */
     @Test
     fun anOutageThatReachesTheAlarmWhileTheAlarmGoesOnSaysItsCause() {
         SettingsStore(context).save(AppSettings(silenceAlarmOnReconnect = false))
-        // A change of mode without a way to the camera becomes an outage. Not a background stream that
-        // does not answer: since F18b that gives way to the main stream, and there is no outage.
-        val id = storeCamera(background = cameraUrl.replace(":8554/", ":1/"))
+        // A change of mode (to sound only in the background, F10b) without a way to the camera becomes
+        // an outage. Not a background stream that does not answer: since F18b that gives way to the
+        // main stream, and there is no outage.
+        val id = storeCamera(audioOnlyInBackground = true)
         open()
         waitForTag("home_start")
         alarmWithTheStreamBack(id)

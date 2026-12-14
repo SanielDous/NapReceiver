@@ -310,6 +310,67 @@ class CameraPicturesTest {
         save("camera-edit-check-failed")
     }
 
+    /**
+     * F1, F18b: the background stream of a stored camera does not answer, the main stream passed:
+     * the page says so, with one filled action and, at its end, what saving unchecked means.
+     */
+    @Test
+    fun aStoredCameraWhoseBackgroundStreamDoesNotAnswer() {
+        screen(camera = STORED.copy(settings = STORED.settings.copy(backgroundUrl = "rtsp://192.0.2.10:554/stream8")))
+        waitFor("camera_last_check")
+        check = { url ->
+            if (url.endsWith("/stream8")) {
+                LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null)
+            } else {
+                LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null)
+            }
+        }
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        waitFor("camera_save_background_failed")
+        compose.onNodeWithTag("camera_save_main_passed").performScrollTo()
+        save("camera-edit-background-failed")
+        compose.onNodeWithTag("camera_save_unchecked_note").performScrollTo()
+        save("camera-edit-background-failed-bottom")
+    }
+
+    /** The same in the assistant: a background stream chosen from the list does not answer. */
+    @Test
+    fun aChosenBackgroundStreamThatDoesNotAnswer() {
+        search.value = SearchState(cameras = listOf(TAPO), finished = true)
+        streams = StreamsResult.Found(
+            listOf(
+                FoundStream("mainStream", 2304, 1296, "rtsp://192.0.2.10:554/stream1"),
+                FoundStream("minorStream", 1280, 720, "rtsp://192.0.2.10:554/stream2"),
+                FoundStream("jpegStream", 640, 360, "rtsp://192.0.2.10:554/stream8"),
+            ),
+        )
+        check = { url ->
+            if (url.endsWith("/stream8")) {
+                LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null)
+            } else {
+                LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null)
+            }
+        }
+        screen()
+        waitFor("camera_find_next")
+        compose.onNodeWithTag("camera_find_next").inReach().performClick()
+        waitFor("camera_signin_found")
+        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
+        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
+        next()
+        waitFor("camera_check_passed")
+        compose.onNodeWithTag("camera_check_streams").inReach().performClick()
+        waitFor("camera_streams_apply")
+        compose.onNodeWithTag("camera_streams_background_rtsp://192.0.2.10:554/stream8").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_streams_apply").performClick()
+        waitFor("camera_check_background_failed")
+        compose.onNodeWithTag("camera_check_main_stream").performScrollTo()
+        save("camera-check-background-failed")
+        compose.onNodeWithTag("camera_save_unchecked_note").performScrollTo()
+        save("camera-check-background-failed-bottom")
+    }
+
     /** Landscape, a phone on its side. */
     @Test
     fun inLandscape() {

@@ -399,13 +399,23 @@ internal fun CameraEditPage(
                         .testTag("camera_save_interrupted"),
                 )
             }
+            // F1: the main stream passed and only the chosen background stream did not; the page
+            // says exactly that, not that the check failed.
+            saveCheck?.let { check -> check.mainPassed?.let { BackgroundFailedLines(it, check.stream) } }
             when (val check = saveCheck) {
-                is SaveCheck.NoSound -> {
+                is SaveCheck.NoSound -> if (check.mainPassed != null) {
+                    // F1: a background stream without sound would end in an alarm once the screen is locked.
+                    Text(
+                        stringResource(R.string.camera_check_background_no_sound),
+                        color = NapTheme.extended.warning,
+                        modifier = Modifier
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .testTag("camera_save_no_sound"),
+                    )
+                } else {
                     Text(
                         stringResource(
                             when {
-                                // F1: a background stream without sound would end in an alarm once the screen is locked.
-                                check.mainPassed != null -> R.string.camera_check_background_no_sound
                                 check.silentTrack -> R.string.camera_check_sound_silent
                                 else -> R.string.camera_check_no_sound
                             },
@@ -418,7 +428,16 @@ internal fun CameraEditPage(
                     CheckedStream(check.stream)
                 }
 
-                is SaveCheck.Failed -> {
+                is SaveCheck.Failed -> if (check.mainPassed != null) {
+                    // The reason, below the lines above.
+                    TestResult(
+                        null,
+                        check.failure,
+                        onAllowLocalNetwork,
+                        streamsButton = true,
+                        text = R.string.camera_check_stream_no_answer_text.takeIf { check.streamSilent },
+                    )
+                } else {
                     // Saving unchecked is offered only where the rule allows it; otherwise the
                     // sentence says what to do instead.
                     val next = when {
@@ -481,15 +500,30 @@ internal fun CameraEditPage(
                 ) {
                     Text(stringResource(if (testing) R.string.camera_test_running else R.string.action_test_connection))
                 }
-                Button(
-                    onClick = { save() },
-                    enabled = idle,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("camera_save"),
-                ) {
-                    Text(stringResource(R.string.action_save))
+                if (saveCheck?.mainPassed != null) {
+                    // Exactly one filled action per state, as in the assistant: here it is saving
+                    // without the background stream; "Save" would only run the same check again.
+                    OutlinedButton(
+                        onClick = { save() },
+                        enabled = idle,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("camera_check_again"),
+                    ) {
+                        Text(stringResource(R.string.action_check_again))
+                    }
+                } else {
+                    Button(
+                        onClick = { save() },
+                        enabled = idle,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("camera_save"),
+                    ) {
+                        Text(stringResource(R.string.action_save))
+                    }
                 }
             }
             // F1: the main stream passed, the chosen background stream did not.
@@ -517,7 +551,12 @@ internal fun CameraEditPage(
                 ) {
                     Text(stringResource(R.string.action_save_unchecked))
                 }
-                Text(stringResource(R.string.camera_save_unchecked_note), style = MaterialTheme.typography.bodySmall)
+                // F18b: with the main stream checked, only the background stream is unchecked.
+                Text(
+                    stringResource(if (saveCheck?.mainPassed != null) R.string.camera_save_unchecked_background_note else R.string.camera_save_unchecked_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("camera_save_unchecked_note"),
+                )
             }
             if (checkedAt == CheckedAt.SAVE || checkedAt == CheckedAt.TEST) CheckFieldsLine()
             testResults.forEach { (label, result) -> TestResult(label, result, onAllowLocalNetwork, streamsButton = true) }
@@ -829,10 +868,13 @@ private sealed interface SaveCheck {
     val mainPassed: LastCheck?
     val checked: Camera?
 
+    /** The address of the stream the check stopped at. */
+    val stream: String
+
     /** [silentTrack]: the stream names an audio track, but nothing of it arrived. [stream]: its address. */
     data class NoSound(
         val silentTrack: Boolean,
-        val stream: String,
+        override val stream: String,
         override val mainPassed: LastCheck? = null,
         override val checked: Camera? = null,
     ) : SaveCheck
@@ -844,7 +886,7 @@ private sealed interface SaveCheck {
     data class Failed(
         val failure: ConnectionTestResult.Failed,
         val background: Boolean,
-        val stream: String,
+        override val stream: String,
         val cameraAnswered: Boolean,
         override val mainPassed: LastCheck? = null,
         override val checked: Camera? = null,
@@ -884,6 +926,27 @@ private enum class CheckedAt { TEST, AUDIO_ONLY, SAVE }
 internal fun checkTime(atMillis: Long, locale: Locale, hours24: Boolean): String {
     val pattern = DateFormat.getBestDateTimePattern(locale, if (hours24) "MMMdHHmm" else "MMMdhmma")
     return SimpleDateFormat(pattern, locale).format(Date(atMillis))
+}
+
+/**
+ * F1: the main stream passed the check before saving and the background stream of its own did not;
+ * by the paths of their addresses (never the sign-in), as the assistant names them.
+ */
+@Composable
+private fun BackgroundFailedLines(main: LastCheck, background: String) {
+    val proof = if (main.picture) R.string.camera_check_proof_picture_sound else R.string.camera_check_proof_sound
+    Text(
+        stringResource(R.string.camera_check_stream_main, pathOf(main.mainUrl), stringResource(proof)),
+        modifier = Modifier.testTag("camera_save_main_passed"),
+    )
+    Text(
+        stringResource(R.string.camera_check_stream_background, pathOf(background), stringResource(R.string.camera_check_proof_failed)),
+        style = MaterialTheme.typography.titleSmall,
+        color = NapTheme.extended.warning,
+        modifier = Modifier
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag("camera_save_background_failed"),
+    )
 }
 
 /** Issue #132: the stream a save check failed for, by the path of its address (never the sign-in). */

@@ -3014,7 +3014,8 @@ class MonitorService : MediaSessionService() {
 
     /** F18b: the attempt to the main stream after a fallback; it stops the failed session first (F15). */
     private val fallBack = Runnable {
-        if (!monitoring) return@Runnable
+        // Another connect (the way back, a change of mode) ran in between and already took over.
+        if (!monitoring || sessionId != fellBackFromSession) return@Runnable
         followMode()
         connect()
     }

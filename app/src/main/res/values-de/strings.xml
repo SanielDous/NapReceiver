@@ -608,7 +608,6 @@
     <string name="camera_check_failed_title">Die Prüfung ist fehlgeschlagen</string>
     <string name="camera_check_not_reached_title">Kamera nicht erreicht</string>
     <string name="camera_check_no_streams_title">Die Kamera nennt keinen Stream</string>
-    <string name="camera_check_background_failed_title">Der Hintergrund-Stream geht nicht</string>
     <string name="camera_check_background_failed">Die App spielt den Hintergrund-Stream, solange sie nicht zu sehen ist. Wähle dafür einen anderen Stream oder keinen.</string>
     <string name="camera_check_preview_ended">Das Live-Bild ist beendet, um die Kamera zu schonen. „Erneut prüfen“ zeigt es wieder.</string>
     <string name="camera_check_background_no_sound">Vom Hintergrund-Stream kam in 5 Sekunden kein Ton an. Ohne Ton gäbe die App kurz nach dem Sperren des Bildschirms Alarm.</string>
@@ -616,6 +615,7 @@
     <string name="camera_save_without_background_note">Ohne eigenen Hintergrund-Stream läuft im Hintergrund der Haupt-Stream, der die Prüfung bestanden hat.</string>
     <string name="action_save_unchecked">Ungeprüft speichern</string>
     <string name="camera_save_unchecked_note">Die App hat diese Kamera noch nicht gehört. Die Überwachung meldet, wenn kein Ton ankommt; testen kannst du die Kamera später auf ihrer Seite.</string>
+    <string name="camera_save_unchecked_background_note">Der Haupt-Stream ist geprüft, der Hintergrund-Stream wird ungeprüft gespeichert. Kommt von ihm in einer Überwachung kein Ton, obwohl die Kamera antwortet, läuft bis zu ihrem Ende auch im Hintergrund der Haupt-Stream; Benachrichtigung und Startseite sagen es.</string>
     <string name="camera_last_checked_both">Zuletzt geprüft: Bild und Ton kommen an</string>
     <string name="camera_last_checked_sound">Zuletzt geprüft: Ton kommt an, kein Bild</string>
     <string name="camera_last_checked_never">An dieser Adresse noch nicht geprüft</string>
@@ -653,6 +653,7 @@
     <string name="camera_check_stream_background_none">Hintergrund-Stream: keiner eigener, im Hintergrund läuft der Haupt-Stream</string>
     <string name="camera_check_proof_picture_sound">Bild und Ton ✓</string>
     <string name="camera_check_proof_sound">Ton ✓</string>
+    <string name="camera_check_proof_failed">nicht bestanden</string>
     <string name="camera_check_stream_skipped">%1$s übersprungen: %2$s</string>
     <string name="camera_check_skip_no_answer">antwortet nicht</string>
     <string name="camera_check_skip_no_sound">kein Ton</string>
