@@ -1088,8 +1088,8 @@ class CameraFlowUiTest {
 
     /**
      * N4a, issue #131: with the way through a VPN app allowed, but neither Wi-Fi nor a usable VPN,
-     * the check stops at its first stream, names no row of the camera as failed, says what to do
-     * with the phone, and lets the camera be saved unchecked, as without Wi-Fi.
+     * the check stops at its first stream, names no row of the camera as failed and says what to do
+     * with the phone.
      */
     @Test
     fun withoutWifiOrAVpnTheCheckStopsAndSaysWhatToDo() {
@@ -1101,9 +1101,20 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_test_failure").assertTextEquals(context.getString(R.string.camera_test_no_wifi_or_vpn))
         assertFalse("no row of the camera", has("camera_check_row_reachable"))
         compose.runOnIdle { assertEquals("one stream tried, then stopped: $checked", 1, checked.size) }
+    }
+
+    /** N4a, issue #131: as without Wi-Fi, a camera typed by hand can then be saved unchecked. */
+    @Test
+    fun withoutWifiOrAVpnTheCameraCanBeSavedUnchecked() {
+        check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_WIFI_OR_VPN), false, null) }
+        enterByHand()
+        compose.waitUntil(5_000) { has("camera_check_failed") }
+        compose.onNodeWithTag("camera_test_failure").assertTextEquals(context.getString(R.string.camera_test_no_wifi_or_vpn))
         compose.onNodeWithTag("camera_save_unchecked").performScrollTo().performClick()
-        compose.runOnIdle { assertNull("nothing passed", passed) }
-        compose.runOnIdle { assertTrue("saved unchecked", saved != null) }
+        compose.runOnIdle {
+            assertEquals("rtsp://192.0.2.10:554/stream1", saved?.settings?.mainUrl)
+            assertNull("nothing passed", passed)
+        }
     }
 
     @Test
