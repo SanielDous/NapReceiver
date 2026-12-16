@@ -232,7 +232,9 @@ class TcpRelay(
         val before = mode
         mode = next
         // What a hang or a silence held is stale; the relay's own connections leave the queue.
-        if (next == Mode.CUT || before == Mode.HANG || before == Mode.SILENT) dropAll()
+        // A hang that goes silent keeps holding them: a camera that stalled and then went away.
+        val stillHeld = before == Mode.HANG && next == Mode.SILENT
+        if (next == Mode.CUT || ((before == Mode.HANG || before == Mode.SILENT) && !stillHeld)) dropAll()
         if (before == Mode.SILENT && next != Mode.SILENT) dropFillers()
     }
 
