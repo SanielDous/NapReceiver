@@ -1,1 +1,1 @@
-Baby monitor for your own RTSP camera: sound in the background, alarm on dropout
+Baby monitor with your own camera, no cloud: sound when locked, alarm on loss

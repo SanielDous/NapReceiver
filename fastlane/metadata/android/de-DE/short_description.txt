@@ -1,1 +1,1 @@
-Babyphone für deine eigene RTSP-Kamera: Ton im Hintergrund, Alarm bei Abbruch
+Babyphone mit eigener Kamera, ohne Cloud: Ton im Hintergrund, Alarm bei Abbruch

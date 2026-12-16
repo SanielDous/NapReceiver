@@ -1,49 +1,28 @@
-NapReceiver macht dein Android-Handy zum Empfänger eines Babyphones. Dazu kommt eine WLAN-Kamera mit lokalem Stream (RTSP), der Ton enthält. Die App kommt ohne Cloud und ohne Konto aus.
+Hör ins Kinderzimmer, während du kochst, dich ausruhst oder selbst schläfst. NapReceiver macht dein Android-Handy zum Empfänger eines Babyphones, zusammen mit einer eigenen WLAN-Kamera. Bild und Ton bleiben in deinem WLAN: Sie gehen direkt von der Kamera zu deinem Handy, nicht über eine Cloud.*
 
-SO FUNKTIONIERT ES
-- App offen: Bild und Ton.
-- App geschlossen oder Bildschirm gesperrt: nur Ton, dauerhaft im Hintergrund.
-- Verbindung weg: Die App verbindet sich selbst neu. Bleibt die Kamera länger weg als die Wartezeit (standardmäßig 30 Sekunden, einstellbar von 10 bis 120 Sekunden), schlägt das Handy Alarm. Er läuft als Wecker-Alarm, deshalb schaltet „Nicht stören“ ihn nicht stumm, solange Wecker dort erlaubt sind.
+- Privat: keine Cloud, kein Konto, keine Werbung, kein Tracking. Deine Bilder bleiben zu Hause.*
+- Der Ton läuft weiter, auch bei ausgeschaltetem Bildschirm und während du andere Apps nutzt.
+- Ein Alarm, wenn die Verbindung zur Kamera abreißt. Nach einer Wartezeit, die du wählst (standardmäßig 30 Sekunden), wird aus einer verlorenen Verbindung ein Alarm statt Stille.
+- Bild und Ton, solange die App offen ist, mit Zoom und Vollbild.
+- Für die Nacht gemacht: in der Voreinstellung dunkel, mit einer Hand bedienbar, Stummschalten und Beenden auch aus der Benachrichtigung.
+- Einmal kaufen: kein Abo, kein Kauf in der App.
 
-WAS DU BRAUCHST
+* NapReceiver selbst verbindet sich nie mit dem Internet. Ob deine Kamera es tut, entscheidest du in deinem Router: Sperr dort den Internetzugang der Kamera, dann verlassen Bild und Ton dein Zuhause nicht. Wie das geht, zeigt die Anleitung: https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html#internet
+
+Was du brauchst:
 - Ein Handy mit Android 13 oder neuer.
-- Eine Kamera am Stromnetz mit lokalem RTSP-Stream, der Ton enthält. Ton: G.711, AAC oder Opus. Video: H.264; H.265 wird auch abgespielt, ist aber weniger erprobt.
+- Eine WLAN-Kamera am Stromnetz, die in deinem Heimnetz einen lokalen Stream (RTSP) mit Ton anbietet. Mit der App getestet: TP-Link Tapo C110. Sollten funktionieren, noch nicht ausprobiert: andere Tapo-Kameras am Stromnetz (etwa C100, C200, C210 und C220) und Reolink-Kameras am Stromnetz wie die E1 Pro. Kameras nur mit Cloud (Ring, Blink, Arlo, Google Nest), Akku-Kameras und fertige Babyphones funktionieren nicht. Kameraliste: https://sanieldous.github.io/NapReceiver/de/
 - Handy und Kamera im selben WLAN.
 
-Mit der App getestet: TP-Link Tapo C110. Sollten funktionieren, noch nicht ausprobiert: andere Tapo-Kameras am Stromnetz (etwa C100, C200, C210 und C220) und Reolink-Kameras am Stromnetz wie die E1 Pro. Kameras nur mit Cloud (Ring, Blink, Arlo, Google Nest), Akku-Kameras und die üblichen fertigen Babyphones funktionieren nicht. Schau vor dem Kauf in die Kameraliste und die Anleitung: https://sanieldous.github.io/NapReceiver/de/
+Die App erkennt kein Weinen und keine Bewegung, nimmt nichts auf, hat kein Gegensprechen und funktioniert nicht von außerhalb des Heimnetzes. Sie spielt eine Kamera zur Zeit.
 
-WAS SIE BIETET
-- Eine geführte Einrichtung: Hinweis zur Sicherheit, Berechtigungen, Kamera, Verbindungstest, Akkuoptimierung und ein Probealarm.
-- Eine Suche nach Kameras im WLAN und einen Verbindungstest, der zeigt, ob Bild und Ton ankommen.
-- Zoom und Vollbild, solange die App offen ist.
-- Tonpegel, Stummschalten und Beenden, auch aus der Benachrichtigung.
-- Prüfungen vor jedem Start, etwa eine niedrige Medienlautstärke oder Ton, der auf ein Bluetooth-Gerät geht.
-- Eine Akkuwarnung, wenn das Handy nicht lädt.
-- Eine Vibration bei einem Geräusch, wenn du das Babyphone nicht hören kannst, etwa während eines Telefonats.
-- Auf Wunsch eine Erinnerung nach einem Neustart des Handys.
-- In der Voreinstellung dunkel und nachts mit einer Hand bedienbar. Deutsch und Englisch.
-
-WAS SIE NICHT TUT
-- Sie erkennt kein Weinen und keine Bewegung. Du hörst den Raum.
-- Keine Aufnahme, kein Gegensprechen, keine Steuerung der Kamera.
-- Kein Zugriff von außerhalb des Heimnetzes.
-- Eine Kamera zur Zeit.
-
-DATENSCHUTZ
-- Die App stellt keine Verbindung ins Internet her. Sie hat keinen eigenen Server und enthält keine Analyse, keine Absturzberichte und keine Werbung.
-- Sie verbindet sich nur mit der Adresse der Kamera, die du einträgst, und fragt, wenn du die Kamerasuche antippst, die Geräte in deinem WLAN, ob sie eine Kamera sind.
-- Benutzername und Passwort der Kamera liegen verschlüsselt auf dem Handy.
-- Das Diagnose-Log bleibt auf dem Handy, bis du es selbst teilst oder speicherst.
-
-WICHTIG
+Wichtig:
 - NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.
 - Der Alarm meldet eine verlorene Verbindung zur Kamera. Er sagt nichts über dein Kind.
-- Bild und Ton laufen unverschlüsselt durch dein Heimnetz (RTSP). Wer in deinem WLAN ist, könnte mitsehen und mithören: Schütze es mit einem guten Passwort, gib der Kamera ein eigenes, sicheres Passwort und mach sie nie aus dem Internet erreichbar.
+- Bild und Ton laufen unverschlüsselt durch dein Heimnetz (RTSP). Schütze dein WLAN mit einem guten Passwort und gib der Kamera ein eigenes, sicheres Passwort.
 - Ein stummgeschaltetes Mikrofon oder der Privatmodus einer Kamera klingen wie ein stiller Raum.
-- Android kann jede App ohne Vorwarnung beenden. Beendet Android die App, startet das Handy neu oder geht es aus, gibt es keinen Alarm.
+- Beendet Android die App, startet das Handy neu oder geht es aus, gibt es keinen Alarm.
 - Probier den Alarm nach der Einrichtung einmal aus: Zieh den Stecker der Kamera und warte, bis er ertönt.
 
-PREIS
-Einmaliger Kauf bei Google Play. Keine Testzeit, kein Kauf in der App, kein Abo, keine Werbung. Wenn die App für dich nicht passt, frag bis zu einer Woche nach dem Kauf nach einer Erstattung, über die Kontaktadresse des Entwicklers in diesem Eintrag und mit der Bestellnummer aus Googles Beleg, und der Entwickler erstattet dir den Kauf.
-
-NapReceiver ist Open Source unter der GNU GPL v3 oder neuer.
+Preis:
+Einmaliger Kauf bei Google Play, ohne Testzeit. Wenn die App für dich nicht passt, frag bis zu einer Woche nach dem Kauf nach einer Erstattung, über die Kontaktadresse des Entwicklers in diesem Eintrag und mit der Bestellnummer aus Googles Beleg, und der Entwickler erstattet dir den Kauf.
