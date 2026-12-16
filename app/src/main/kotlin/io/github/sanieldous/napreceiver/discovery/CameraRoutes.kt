@@ -76,6 +76,14 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         private set
 
     /**
+     * The home network the last way given is bound to, null on every other way. For the
+     * diagnostics of an outage (issue #116): its Wi-Fi and its router, never another network.
+     */
+    @Volatile
+    var homeOfWay: Network? = null
+        private set
+
+    /**
      * Follows the home networks until [stop]. [onHomeNetwork] is called on [handler] when one comes
      * (F17), [onLastHomeNetworkLost] when the last one goes (F21). The networks there already count at once,
      * so that the first attempt does not wait for Android's first answer. If Android refuses, that
@@ -130,6 +138,7 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         synchronized(networks) { networks.clear() }
         overHotspot = false
         vpnOfWay = null
+        homeOfWay = null
     }
 
     /**
@@ -143,6 +152,7 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
         tell(route, decision.vpnAllowed)
         overHotspot = route is CameraRoute.Hotspot
         vpnOfWay = (decision.default?.network).takeIf { route == CameraRoute.ThroughVpnOverMobileData }
+        homeOfWay = decision.home.takeIf { route == CameraRoute.Home }
         return when (route) {
             CameraRoute.Home -> BoundNetwork(checkNotNull(decision.home))
             // Decided now: the addresses of the home network and of the VPN the connection may leave from.
