@@ -141,6 +141,8 @@
     <string name="setting_diagnostic_log_title">Ausführliches Diagnose-Log</string>
     <string name="setting_diagnostic_log_text">Die App führt immer ein kurzes Log darüber, was passiert ist, zum Beispiel Verbindungen, Ausfälle und Alarme. Es liegt nur im Speicher des Handys und ist weg, sobald die App beendet wird. An: Das Log enthält zusätzlich jede Nachricht zwischen App und Kamera und jede Messung der Datenrate; diese Zeilen reichen höchstens etwa eine Stunde zurück. Gilt sofort. Das Log bleibt auf diesem Handy, bis du es selbst teilst oder speicherst; ein als Datei geteiltes Log liegt als Kopie im Cache der App bis zum nächsten Teilen, „Log leeren“ oder dem nächsten Start der App. Die App entfernt Passwörter und Benutzernamen, wo sie sie erkennt. Lies den Text, bevor du ihn weitergibst: Adressen und Hostnamen deiner Kamera und die Modelle von Handy und Kamera bleiben darin.</string>
     <string name="action_share_log">Neueste Zeilen als Text teilen</string>
+    <string name="setting_rtp_wrap_guard_title">RTP-Schutz vor dem Überlauf der Paketnummern</string>
+    <string name="setting_rtp_wrap_guard_text">Lass ihn an. Schalte ihn nur aus, wenn eine Kamera damit Probleme macht; das gilt ab der nächsten Verbindung, und nach einem Neustart der App ist er wieder an.</string>
     <string name="setting_diagnostic_log_subject">NapReceiver-Log</string>
     <string name="setting_diagnostic_log_empty">Das Log ist noch leer.</string>
     <string name="setting_diagnostic_log_not_shared">Das Log konnte nicht übergeben werden.</string>
@@ -470,6 +472,7 @@
     <string name="home_no_picture_off">Kein Bild, solange die Überwachung aus ist</string>
     <string name="home_no_picture_yet">Noch kein Bild</string>
     <string name="home_no_picture_lost">Kein Bild von der Kamera</string>
+    <string name="home_picture_stuck">Das Bild hängt. Es startet neu, wenn du die App das nächste Mal öffnest, oder mit der nächsten Verbindung. Der Ton läuft weiter.</string>
     <string name="home_chip_battery_charging">%1$s, lädt</string>
     <string name="home_chip_battery_not_charging">%1$s, lädt nicht</string>
     <string name="start_problem_alarm_volume_fixed_title">Die Alarmlautstärke lässt sich nicht erhöhen</string>

@@ -45,6 +45,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
@@ -124,9 +125,12 @@ import io.github.sanieldous.napreceiver.discovery.CameraRoutes
 import io.github.sanieldous.napreceiver.discovery.HomeNetwork
 import io.github.sanieldous.napreceiver.discovery.Located
 import io.github.sanieldous.napreceiver.discovery.ThroughVpnOverMobileDataNetwork
+import java.io.IOException
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.Socket
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.concurrent.Executors
 import kotlin.time.Duration
@@ -928,6 +932,7 @@ class MonitorService : MediaSessionService() {
     /** Switching to the background stream waits a little, so that a short look away costs no gap. */
     private val delayedMode = Runnable {
         if (monitoring) {
+            rearmPictures()
             // F11a: the picture surface goes to the renderer between the two sessions (connect).
             updateVideoDecoding(pushTap = false)
             applyMode()
@@ -969,16 +974,22 @@ class MonitorService : MediaSessionService() {
     }
 
     private var videoFramesInPeriod = 0
+    private var shownFramesInPeriod = 0
+    private var lastShownFrames = 0
+    private var keyFramesAtLastMinute = 0
+    private var restartsAtLastMinute = 0
 
     /**
-     * Adds the video frames that left the decoder, shown or not, since the previous call. It runs
-     * every second, because the player's counters start again at zero with every new session; a
-     * count taken once a minute would lose everything before the last reconnect.
+     * Adds the video frames that left the decoder, shown or not, since the previous call, and
+     * those of them that were shown (drawn on the screen or the picture surface). It runs every
+     * second, because the player's counters start again at zero with every new session; a count
+     * taken once a minute would lose everything before the last reconnect.
      */
     private fun countVideoFrames() {
         val counters = player.videoDecoderCounters
         if (counters == null) {
             lastVideoFrames = 0
+            lastShownFrames = 0
             return
         }
         counters.ensureUpdated()
@@ -986,12 +997,29 @@ class MonitorService : MediaSessionService() {
             counters.droppedBufferCount
         videoFramesInPeriod += if (total >= lastVideoFrames) total - lastVideoFrames else total
         lastVideoFrames = total
+        val shown = counters.renderedOutputBufferCount
+        shownFramesInPeriod += if (shown >= lastShownFrames) shown - lastShownFrames else shown
+        lastShownFrames = shown
     }
 
-    /** Video frames since the previous call. */
-    private fun takeVideoFrames(): Int {
+    /**
+     * F5a, for the minute line: the video frames since the previous call, how many of them were
+     * shown, the key frames the decoder was given and the restarts of a picture that stood still.
+     */
+    private fun takeVideoFrames(): String {
         countVideoFrames()
-        return videoFramesInPeriod.also { videoFramesInPeriod = 0 }
+        val renderer = videoRenderer as? GatedVideoRenderer
+        val keyFrames = renderer?.keyFrames?.get() ?: 0
+        val restarts = renderer?.restarts?.get() ?: 0
+        val text = "video frames $videoFramesInPeriod (shown $shownFramesInPeriod, " +
+            "key frames ${keyFrames - keyFramesAtLastMinute}" +
+            (if (restarts != restartsAtLastMinute) ", decoder restarts ${restarts - restartsAtLastMinute}" else "") +
+            (renderer?.offForSession?.let { ", decoder off until the next connection: $it" } ?: "") + ")"
+        videoFramesInPeriod = 0
+        shownFramesInPeriod = 0
+        keyFramesAtLastMinute = keyFrames
+        restartsAtLastMinute = restarts
+        return text
     }
 
     // --- F11a: the picture in the notification -------------------------------------------------
@@ -1138,6 +1166,7 @@ class MonitorService : MediaSessionService() {
             pictureOn = true
             pictureSchedule = (if (debuggable()) pictureIntervalForTestsMs else null)
                 ?.let { PictureSchedule(interval = it.milliseconds) } ?: PictureSchedule()
+            pictureOffReason = null
             picture = null
             pictureShown = false
             DiagnosticLog.add(
@@ -1224,15 +1253,57 @@ class MonitorService : MediaSessionService() {
         showState(watchdog.snapshot)
     }
 
-    /** Any failure switches the picture off for this run; monitoring goes on as it was. */
-    private fun pictureFailed(reason: String) {
-        if (!pictureOn || pictureSchedule.failed) return
+    /** When and why the picture went off in this run, for the minute line; null while it is on. */
+    private var pictureOffReason: String? = null
+
+    /**
+     * A failure switches the picture off; monitoring goes on as it was. One that [threatensSound]
+     * (the player waited for the video, or the decoder's error reached the player) keeps it off for
+     * this run; any other lets it come back when the app next goes to the background
+     * (rearmPictures), up to PictureSchedule.MAX_FAILED_REARMS times without a picture.
+     */
+    private fun pictureFailed(reason: String, threatensSound: Boolean = false) {
+        if (!pictureOn) return
+        if (pictureSchedule.failed) {
+            // Off already for a harmless failure; one that touched the sound keeps it off for the run.
+            if (threatensSound && !pictureSchedule.offForRun) {
+                pictureSchedule.fail(threatensSound = true)
+                pictureOffReason = "${LocalTime.now().format(MINUTE_LINE_TIME)} ($reason) for this run"
+                DiagnosticLog.add(LOG_TAG, "picture in the notification off for this run: $reason")
+            }
+            return
+        }
         pictureTaker.abort()
-        pictureSchedule.fail()
+        pictureSchedule.fail(threatensSound)
         picture = null
-        DiagnosticLog.add(LOG_TAG, "picture in the notification off for this run: $reason")
+        val forRun = pictureSchedule.offForRun
+        val repeated = if (forRun && !threatensSound) {
+            ", after ${pictureSchedule.failedRearms} comebacks without a picture"
+        } else {
+            ""
+        }
+        val until = if (forRun) "for this run" else "until the app goes to the background again"
+        pictureOffReason = "${LocalTime.now().format(MINUTE_LINE_TIME)} ($reason$repeated) $until"
+        DiagnosticLog.add(LOG_TAG, "picture in the notification off $until: $reason$repeated")
         updateVideoDecoding()
         showState(watchdog.snapshot)
+    }
+
+    /**
+     * F11a, issue #116: the app went to the background again. A picture that failed without
+     * touching the sound comes back, with the decoder for it; opening and leaving the app is what
+     * a parent does who sees no picture.
+     */
+    private fun rearmPictures() {
+        if (!pictureOn || MonitorMode.foreground) return
+        val offSince = pictureOffReason
+        if (!pictureSchedule.rearm()) return
+        pictureOffReason = null
+        DiagnosticLog.add(
+            LOG_TAG,
+            "pictures on again after the failure at $offSince, back in the background " +
+                "(comeback ${pictureSchedule.rearms} of this run)",
+        )
     }
 
     /** Lines about waits of the player in the background in this run; see logBackgroundWait. */
@@ -1254,7 +1325,7 @@ class MonitorService : MediaSessionService() {
         val videoReady = renderer?.readyFor(tap) ?: true
         logBackgroundWait(videoReady)
         if (PictureSchedule.waitIsTheVideos(tap != null, videoReady)) {
-            pictureFailed("the player waited for the video")
+            pictureFailed("the player waited for the video", threatensSound = true)
             return
         }
         if (tap != null) watchWait(sessionId)
@@ -1286,7 +1357,7 @@ class MonitorService : MediaSessionService() {
                 if (PictureSchedule.waitWithDataArriving(stillWaiting = true, connected = connected, bytes = counts.toList())) {
                     waitLook = null
                     val flowMs = PictureSchedule.DATA_FLOW.inWholeMilliseconds
-                    pictureFailed("the player still waited $flowMs ms after the data had come in again")
+                    pictureFailed("the player still waited $flowMs ms after the data had come in again", threatensSound = true)
                     return
                 }
                 handler.postDelayed(this, PictureSchedule.WAIT_LOOK.inWholeMilliseconds)
@@ -1972,7 +2043,7 @@ class MonitorService : MediaSessionService() {
                     LOG_TAG,
                     "1 min: ${minuteRates.average().toLong()} kbit/s (${minuteRates.min()} to ${minuteRates.max()}), " +
                         "rebuffers $rebuffers, state ${player.playbackState}, battery ${batteryPercent()} %, " +
-                        "video frames ${takeVideoFrames()}, " + takePictures() + audioSummary(),
+                        "${takeVideoFrames()}, " + takePictures() + audioSummary(),
                 )
                 minuteRates.clear()
                 rebuffers = 0
@@ -1981,9 +2052,14 @@ class MonitorService : MediaSessionService() {
         }
     }
 
-    /** F11a: the pictures taken since the last minute line, said only while the picture is on. */
+    /**
+     * F11a: the pictures taken since the last minute line, said only while the picture is on; once
+     * it failed, why and since when, in every line, so that a log that lost the line of the failure
+     * still tells.
+     */
     private fun takePictures(): String {
         if (!pictureOn) return ""
+        pictureOffReason?.let { return "pictures off since $it, " }
         val tap = frameTap
         val frames = tap?.framesSeen?.get() ?: 0
         val surface = if (tap == null) "" else " (picture surface ${tap.width}x${tap.height}, ${frames - framesAtLastMinute} frames)"
@@ -2049,8 +2125,18 @@ class MonitorService : MediaSessionService() {
                 allowedVideoJoiningTimeMs: Long,
                 out: ArrayList<Renderer>,
             ) {
+                // Debug builds: tests make the setup of a new video decoder fail, as a real one can.
+                val adapters = if (debuggable()) {
+                    val real = codecAdapterFactory
+                    MediaCodecAdapter.Factory { configuration ->
+                        if (newVideoDecoderFailsForTests) throw IOException("a new video decoder refused for tests")
+                        real.createAdapter(configuration)
+                    }
+                } else {
+                    codecAdapterFactory
+                }
                 val builder = MediaCodecVideoRenderer.Builder(context)
-                    .setCodecAdapterFactory(codecAdapterFactory)
+                    .setCodecAdapterFactory(adapters)
                     .setMediaCodecSelector(mediaCodecSelector)
                     .setEnableDecoderFallback(enableDecoderFallback)
                     .setEventHandler(eventHandler)
@@ -2062,6 +2148,9 @@ class MonitorService : MediaSessionService() {
                     builder,
                     decodingWanted = { decodeVideo },
                     tapFailed = { reason -> handler.post { if (monitoring) pictureFailed(reason) } },
+                    // F5a: from the playback thread; the log takes lines from any thread.
+                    log = { line -> DiagnosticLog.add(LOG_TAG, line) },
+                    offChanged = { off -> MonitorMode.videoOffForSession = off },
                     hooks = if (debuggable()) {
                         GatedVideoRenderer.TestHooks(
                             failDecoder = { failVideoDecoderForTests.also { if (it) failVideoDecoderForTests = false } },
@@ -2125,7 +2214,7 @@ class MonitorService : MediaSessionService() {
                     // decoder goes off. A picture under way ends. The reconnect below runs as always.
                     if (pictureOn) pictureTaker.abort()
                     if (pictureOn && !MonitorMode.foreground && isVideoRendererError(error)) {
-                        pictureFailed("error of the video decoder in the background")
+                        pictureFailed("error of the video decoder in the background", threatensSound = true)
                     }
                     val reason = rejectReason(error)
                     // F38: whatever refuses at a new address is not the camera. Back at once,
@@ -2217,6 +2306,7 @@ class MonitorService : MediaSessionService() {
         pictureTaker = PictureTaker(
             handler = handler,
             session = { sessionId },
+            decoderRestarts = { (videoRenderer as? GatedVideoRenderer)?.restarts?.get() ?: 0 },
             onPicture = ::pictureTaken,
             onFailure = ::pictureFailed,
         )
@@ -2241,6 +2331,10 @@ class MonitorService : MediaSessionService() {
                     updateVideoDecoding(pushTap = false)
                     applyMode()
                     pushFrameTap()
+                    // F5a: a video decoder that gave up in this session gets one more try, after the tap went.
+                    videoRenderer?.let {
+                        player.createMessage(it).setType(GatedVideoRenderer.MSG_RETRY_IF_OFF).send()
+                    }
                 } else {
                     val delayMs = (if (debuggable()) backgroundDelayForTestsMs else null) ?: BACKGROUND_DELAY_MS
                     handler.postDelayed(delayedMode, delayMs)
@@ -2777,6 +2871,12 @@ class MonitorService : MediaSessionService() {
         levelMeter.takeSummary()
         lastVideoFrames = 0
         videoFramesInPeriod = 0
+        lastShownFrames = 0
+        shownFramesInPeriod = 0
+        (videoRenderer as? GatedVideoRenderer)?.let {
+            keyFramesAtLastMinute = it.keyFrames.get()
+            restartsAtLastMinute = it.restarts.get()
+        }
         silenceHint = SilenceHint(
             after = settings.silenceHintAfter,
         )
@@ -2789,7 +2889,7 @@ class MonitorService : MediaSessionService() {
             LOG_TAG,
             "start monitoring, own background stream=${background.isNotBlank()}, " +
                 "audio only in background=$audioOnly, " +
-                "battery $batteryAtStart %, " +
+                "RTP wrap guard=${MonitorMode.rtpWrapGuard.also { rtpWrapGuardInLog = it }}, battery $batteryAtStart %, " +
                 "detection ${settings.detectionTimeSeconds} s, grace ${settings.gracePeriodSeconds} s, " +
                 "repeat ${settings.alarmRepeatMinutes} min, longest wait ${settings.maxReconnectDelaySeconds} s, " +
                 // Issue #142: which build wrote the log; nothing about the phone.
@@ -2902,6 +3002,7 @@ class MonitorService : MediaSessionService() {
         backNotice = null
         MonitorMode.causeText = ""
         MonitorMode.silenceText = ""
+        MonitorMode.videoOffForSession = false
         MonitorMode.quietMinutes = 0
         silenceShort = ""
         streamShort = ""
@@ -3067,6 +3168,9 @@ class MonitorService : MediaSessionService() {
      * at zero, and resuming at the old position makes the player wait that long for the picture.
      * Stopping first closes the old connection before the new one opens (F15).
      */
+    /** Issue #140: the state of the RTP wrap guard the log last told, at the start or at a connect. */
+    private var rtpWrapGuardInLog = true
+
     private fun connect() {
         val item = currentItem ?: return
         handler.removeCallbacks(reconnect)
@@ -3083,8 +3187,24 @@ class MonitorService : MediaSessionService() {
         // N4a: only the way CameraRoutes allows; without one the attempt fails at once. If Android
         // refused to tell about home networks before, it is asked again now.
         followHomeNetworks()
+        // Issue #140: Media3 would lose the packet after sequence number 65535. Settings, Diagnose,
+        // Erweitert can turn the guard off, should it ever do harm; a change shows here.
+        val guardRtp = MonitorMode.rtpWrapGuard
+        if (guardRtp != rtpWrapGuardInLog) {
+            rtpWrapGuardInLog = guardRtp
+            DiagnosticLog.add(LOG_TAG, "RTP wrap guard ${if (guardRtp) "on" else "off"} from this connection on")
+        }
         rtspSources.setSocketFactory(
-            TimedSocketFactory(network = ::cameraRoute).also { it.traffic = session },
+            TimedSocketFactory(
+                guardRtp = guardRtp,
+                onRenumbered = { channel, from, to ->
+                    DiagnosticLog.add(
+                        LOG_TAG,
+                        "RTP channel $channel renumbered from $from to $to ahead of the wrap of its sequence numbers",
+                    )
+                },
+                network = ::cameraRoute,
+            ).also { it.traffic = session },
         )
         tickSessionBytes = 0
         // The answer of an earlier attempt says nothing about this one (D4).
@@ -3359,6 +3479,10 @@ class MonitorService : MediaSessionService() {
 
         /** F11a: lines about waits of the player in the background, at most this many a run. */
         private const val MAX_BACKGROUND_WAIT_LINES = 30
+
+        /** The time of the picture's failure in the minute line, as the log writes its times. */
+        private val MINUTE_LINE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+
         private const val LEVEL_STEPS = 5
         private const val CHANNEL_MONITORING = NotificationChannels.MONITORING
         private const val CHANNEL_ALARM = NotificationChannels.ALARM
@@ -3500,6 +3624,14 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var videoHoldsPlayerForTests = false
+
+        /**
+         * F5a: tests make every new video decoder fail at its setup, as after a restart a real one
+         * can. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var newVideoDecoderFailsForTests = false
 
         /**
          * The player commands a controller of the media session gets. Without the right to change

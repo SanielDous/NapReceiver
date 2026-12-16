@@ -38,6 +38,10 @@ import javax.net.SocketFactory
  * were opened. With RTP over TCP (decision 5) picture, sound, RTCP and the RTSP answers all come
  * over this one connection, so these are exactly the bytes of the player's session, and nothing
  * else the app receives.
+ *
+ * Issue #140: with [guardRtp] (the default) the player reads each connection through an
+ * [InterleavedRtpGuard], so that Media3 loses no packet at the wrap of the RTP sequence numbers;
+ * [onRenumbered] hears of each renumbering ([RtpWrapGuard]). Off only for tests that show the loss.
  */
 public class TimedSocketFactory internal constructor(
     private val connectTimeoutMs: Int,
@@ -45,8 +49,16 @@ public class TimedSocketFactory internal constructor(
     private val network: (host: String?) -> CameraNetwork?,
 ) : SocketFactory() {
 
-    public constructor(connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS, network: (host: String?) -> CameraNetwork?) :
-        this(connectTimeoutMs, ::CountingSocket, network)
+    public constructor(
+        connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
+        guardRtp: Boolean = true,
+        onRenumbered: (channel: Int, from: Int, to: Int) -> Unit = { _, _, _ -> },
+        network: (host: String?) -> CameraNetwork?,
+    ) : this(
+        connectTimeoutMs,
+        { traffic -> CountingSocket(traffic, if (guardRtp) RtpWrapGuard(onRenumbered) else null) },
+        network,
+    )
 
     /**
      * Where the sockets opened from now on count what they receive. The caller sets a new one
@@ -181,8 +193,11 @@ public class SessionTraffic(private val onEnded: () -> Unit = {}) {
     }
 }
 
-/** A socket that counts what it receives into [traffic] and tells when the other side ends it. */
-internal class CountingSocket(private val traffic: SessionTraffic?) : Socket() {
+/**
+ * A socket that counts what it receives into [traffic] and tells when the other side ends it, and
+ * that gives the received RTP to [guard] first (issue #140).
+ */
+internal class CountingSocket(private val traffic: SessionTraffic?, private val guard: RtpWrapGuard? = null) : Socket() {
 
     @Volatile
     private var closedHere = false
@@ -190,8 +205,13 @@ internal class CountingSocket(private val traffic: SessionTraffic?) : Socket() {
 
     override fun getInputStream(): InputStream {
         val raw = super.getInputStream()
-        val session = traffic ?: return raw
-        return synchronized(this) { counted ?: CountingInputStream(raw, session).also { counted = it } }
+        if (traffic == null && guard == null) return raw
+        return synchronized(this) {
+            counted ?: run {
+                val guarded = guard?.let { InterleavedRtpGuard(raw, it) } ?: raw
+                traffic?.let { CountingInputStream(guarded, it) } ?: guarded
+            }.also { counted = it }
+        }
     }
 
     override fun close() {
