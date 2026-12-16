@@ -455,7 +455,7 @@ class TimedSocketFactoryTest {
     fun `the player reads the RTP of a connection renumbered ahead of the wrap, and the session counts every byte`() {
         ServerSocket(0, 1, ipv4).use { server ->
             val jumps = mutableListOf<String>()
-            val factory = TimedSocketFactory(LIMIT_MS, onRenumbered = { channel, from, to -> jumps += "$channel $from $to" }) { plain }
+            val factory = TimedSocketFactory(LIMIT_MS, onRenumbered = { channel, from, to, firstPacket -> jumps += "$channel $from $to $firstPacket" }) { plain }
             val session = SessionTraffic()
             factory.traffic = session
             factory.createSocket(ipv4.hostAddress, server.localPort).use { socket ->
@@ -464,7 +464,7 @@ class TimedSocketFactoryTest {
                     val read = ByteArray(nearTheWrap.size).also(DataInputStream(socket.getInputStream())::readFully)
                     assertEquals(RtpWrapGuard.RESTART_AT, sequenceAt(read, 6))
                     assertEquals(RtpWrapGuard.RESTART_AT + 1, sequenceAt(read, 30))
-                    assertEquals(listOf("0 65100 ${RtpWrapGuard.RESTART_AT}"), jumps)
+                    assertEquals(listOf("0 65100 ${RtpWrapGuard.RESTART_AT} true"), jumps)
                     assertEquals(nearTheWrap.size.toLong(), session.bytesReceived)
                 }
             }
