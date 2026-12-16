@@ -6,6 +6,10 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
@@ -25,6 +29,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -34,9 +39,11 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -55,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
@@ -70,10 +78,12 @@ import io.github.sanieldous.napreceiver.ui.MonitorUi
 import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.StateTone
+import io.github.sanieldous.napreceiver.ui.TouchExploration
 import java.io.File
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -274,27 +284,96 @@ class HomeLayoutUiTest {
 
     /**
      * A phone in landscape with its bars: the status bar and the gesture bar, the buttons of
-     * Android at the side, or a cutout at the side. The picture stands on the left, card, chips and
+     * Android at the side, or a cutout at the side. Issue #141, 2A: there is no top bar; the picture
+     * stands on the left, as high as the window allows, the symbols of the bar, card, chips and
      * buttons on the right, all in view without scrolling, above the gesture bar.
      */
     @Test
-    fun inLandscapeThePictureStandsLeftOfTheCardWithoutScrolling() {
+    fun inLandscapeThePictureTakesTheHeightBesideTheCardWithoutScrolling() {
         screen(Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP, insets = landscapePhones.first().insets)) { connected }
         for (phone in landscapePhones) {
             show(Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP, insets = phone.insets))
+            assertTrue("${phone.name}: no top bar", compose.onAllNodesWithTag("home_top_bar").fetchSemanticsNodes().isEmpty())
             val picture = bounds("video")
             val card = bounds("home_state_tone")
-            assertTrue("${phone.name}: the picture $picture left of the card $card", picture.right <= card.left)
-            assertTrue("${phone.name}: the picture fills its column: $picture", picture.width > card.width * 0.8f)
             val screen = bounds(SCREEN_TAG)
+            assertTrue("${phone.name}: the picture $picture left of the card $card", picture.right <= card.left)
+            // Before issue #141 the picture was about 400 x 225 dp here.
+            assertTrue(
+                "${phone.name}: the picture $picture takes most of the height of $screen",
+                picture.height >= screen.height * MIN_LOW_PICTURE_SHARE,
+            )
+            assertTrue("${phone.name}: the picture $picture is wider than the card $card", picture.width > card.width * 1.5f)
+            // The symbols of the bar stand above the card, in its column.
+            for (tag in listOf("home_camera", "home_settings")) {
+                val symbol = bounds(tag)
+                assertTrue("${phone.name}: $tag $symbol above the card $card", symbol.bottom <= card.top + 1f && symbol.left >= card.left - 1f)
+            }
             val above = screen.bottom - phone.bottomDp * density
-            for (tag in listOf("home_state", "home_chip_battery", "home_chip_quiet", "home_mute", "home_stop", "video")) {
+            for (tag in listOf("home_state", "home_chip_battery", "home_chip_quiet", "home_mute", "home_stop", "video", "home_fullscreen")) {
                 val part = bounds(tag)
                 assertTrue("${phone.name}: $tag on the screen, above the bar: $part in $screen", part.top >= screen.top && part.bottom <= above + 1f)
             }
             assertNoScroll(phone.name)
             save("landscape-connected-${phone.name}")
         }
+        // The phone of the proposal in issue #141: the picture more than three quarters as high as the window.
+        show(Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP, insets = landscapePhones.first().insets))
+        val picture = bounds("video")
+        assertTrue("the picture $picture", picture.height >= bounds(SCREEN_TAG).height * GESTURE_BAR_PICTURE_SHARE)
+    }
+
+    /**
+     * Issue #141, 2A: in a low window, with a cutout at the side, at twice the font size in German,
+     * and in landscape split screen, "acknowledge alarm" stands whole above the gesture bar and
+     * takes a tap; the settings are locked as in the top bar.
+     */
+    @Test
+    fun inALowWindowTheAlarmIsAcknowledgedInEveryForm() {
+        val cutout = landscapePhones.last()
+        val german = resources(Locale.GERMAN)
+        var words by mutableStateOf(context.resources)
+        val looks = listOf(
+            "cutout" to Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP, insets = cutout.insets),
+            "cutout-font2-de" to Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP, fontScale = 2f, locale = Locale.GERMAN, insets = cutout.insets),
+            "split-915x300" to Look(LANDSCAPE_WIDTH_DP, SPLIT_LOW_HEIGHT_DP, insets = WindowInsets(bottom = STATUS_BAR_DP.dp)),
+        )
+        screen(looks.first().second) {
+            alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_no_data))
+        }
+        for ((name, look) in looks) {
+            compose.runOnIdle { words = if (look.locale == null) context.resources else german }
+            show(look)
+            assertTrue("$name: no top bar", compose.onAllNodesWithTag("home_top_bar").fetchSemanticsNodes().isEmpty())
+            compose.onNodeWithTag("home_settings").assertIsNotEnabled()
+            save("low-alarm-$name")
+            // Each of them has the gesture bar at the bottom.
+            assertAlarmInReach(bottomDp = STATUS_BAR_DP, what = name)
+        }
+    }
+
+    /**
+     * Issue #141, 2C: a wide window with room in height (a tablet in landscape) keeps the top bar
+     * and gives the picture two thirds of the width.
+     */
+    @Test
+    fun aLargeWindowGivesThePictureTwoThirds() {
+        screen(Look(TABLET_WIDTH_DP, TABLET_HEIGHT_DP, insets = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp))) { connected }
+        compose.onNodeWithTag("home_top_bar").assertExists()
+        val picture = bounds("video")
+        val card = bounds("home_state_tone")
+        assertTrue("the picture $picture left of the card $card", picture.right <= card.left)
+        assertEquals("the picture $picture twice as wide as the card $card", 2f, picture.width / card.width, 0.15f)
+        assertNoScroll("tablet")
+        save("split-tablet")
+
+        // Upright, the right column keeps its room, and the picture takes what is left.
+        show(Look(TABLET_HEIGHT_DP, TABLET_WIDTH_DP, insets = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)))
+        val upright = bounds("video")
+        val uprightCard = bounds("home_state_tone")
+        assertTrue("upright: the picture $upright left of the card $uprightCard", upright.right <= uprightCard.left)
+        assertTrue("upright: the card $uprightCard keeps its room", uprightCard.width >= MIN_RIGHT_COLUMN_DP * density - 1f)
+        save("split-tablet-upright")
     }
 
     /** During an alarm in landscape, with bars: "acknowledge alarm" in view above the gesture bar. */
@@ -395,6 +474,229 @@ class HomeLayoutUiTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    /**
+     * Issue #141, full screen 1A: the button on the picture opens it while monitoring runs. Upright
+     * the picture is as wide as the screen, the state line stands above it and the controls below
+     * it, in the black. The button of the controls and back leave it, and the picture keeps its
+     * view throughout (F8).
+     */
+    @Test
+    fun theFullScreenOpensWithItsButtonAndClosesWithItsButtonAndBack() {
+        var ui by mutableStateOf(MonitorUi())
+        val bars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = NAVIGATION_BAR_DP.dp)
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, insets = bars)) { ui }
+        withControlsStaying {
+            // Only while monitoring runs.
+            assertGone("home_fullscreen")
+            compose.runOnIdle { ui = connected }
+            val enter = compose.onNodeWithTag("home_fullscreen")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.action_full_screen))))
+            assertTrue("48 dp to tap", enter.fetchSemanticsNode().size.height >= 48 * density - 1f)
+            val player = playerView()
+            val video = compose.onNodeWithTag("video").fetchSemanticsNode().id
+            enter.performClick()
+
+            compose.onNodeWithTag("home_fullscreen_state").assertTextEquals(connected.stateText)
+            for (tag in listOf("home_state_tone", "home_top_bar", "home_fullscreen", "home_chip_battery")) assertGone(tag)
+            assertSame("the same view of the picture", player, playerView())
+            assertEquals("the same picture", video, compose.onNodeWithTag("video").fetchSemanticsNode().id)
+            val screen = bounds(SCREEN_TAG)
+            val picture = bounds("video")
+            assertEquals("the picture $picture as wide as $screen", screen.width, picture.width, 2f)
+            assertTrue("the state line above the picture", bounds("home_fullscreen_state_line").bottom <= picture.top + 1f)
+            assertTrue("the controls below the picture", bounds("home_fullscreen_controls").top >= picture.bottom - 1f)
+            assertTrue("the controls above the bar", bounds("home_fullscreen_controls").bottom <= screen.bottom - NAVIGATION_BAR_DP * density + 1f)
+            compose.onNodeWithTag("home_mute").assertIsDisplayed()
+            compose.onNodeWithTag("home_stop").assertIsDisplayed()
+            compose.onNodeWithTag("home_fullscreen_exit")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(context.getString(R.string.action_leave_full_screen))))
+            save("fullscreen-portrait")
+
+            compose.onNodeWithTag("home_fullscreen_exit").performClick()
+            compose.onNodeWithTag("home_state_tone").assertExists()
+            assertGone("home_fullscreen_state_line")
+            assertSame("the same view of the picture", player, playerView())
+
+            // Back leaves the full screen, not the app.
+            compose.onNodeWithTag("home_fullscreen").performClick()
+            compose.onNodeWithTag("home_fullscreen_state_line").assertExists()
+            compose.runOnIdle { checkNotNull(backDispatcher).onBackPressed() }
+            compose.onNodeWithTag("home_state_tone").assertExists()
+            assertGone("home_fullscreen_state_line")
+            assertSame("the same view of the picture", player, playerView())
+            assertEquals("the same picture", video, compose.onNodeWithTag("video").fetchSemanticsNode().id)
+        }
+    }
+
+    /**
+     * Issue #141: in landscape the full screen shows the picture whole and as high as the screen,
+     * clear of a cutout, with the state line at its top and the controls at its bottom.
+     */
+    @Test
+    fun inLandscapeTheFullScreenShowsThePictureAsHighAsTheScreen() {
+        screen(Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP, insets = WindowInsets(left = CUTOUT_DP.dp))) { connected }
+        withControlsStaying {
+            compose.onNodeWithTag("home_fullscreen").performClick()
+            val screen = bounds(SCREEN_TAG)
+            val picture = bounds("video")
+            val cutout = CUTOUT_DP * density
+            assertEquals("the picture $picture as high as $screen", screen.height, picture.height, 2f)
+            assertTrue("the picture $picture clear of the cutout", picture.left >= screen.left + cutout - 1f)
+            assertEquals("the picture in the middle beside the cutout", screen.left + cutout + (screen.width - cutout) / 2f, picture.center.x, 2f)
+            for (tag in listOf("home_fullscreen_state_line", "home_fullscreen_controls", "home_mute", "home_stop", "home_fullscreen_exit")) {
+                val part = bounds(tag)
+                assertTrue("$tag $part on the screen, clear of the cutout", part.left >= screen.left + cutout - 1f && part.right <= screen.right + 1f && part.top >= screen.top - 1f && part.bottom <= screen.bottom + 1f)
+            }
+            save("fullscreen-landscape-controls")
+        }
+    }
+
+    /**
+     * Issue #141: an alarm and the test alarm end the full screen in the first frame that knows of
+     * them; "acknowledge alarm" stands there and takes a tap. Afterwards the home screen stays as
+     * it is. The end of monitoring ends it as well.
+     */
+    @Test
+    fun anAlarmTheTestAlarmAndTheEndOfMonitoringEndTheFullScreen() {
+        var ui by mutableStateOf(connected)
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { ui }
+        withControlsStaying {
+            for ((name, interrupting) in listOf("alarm" to alarm, "test-alarm" to connected.copy(testAlarmSounding = true))) {
+                compose.onNodeWithTag("home_fullscreen").performClick()
+                compose.onNodeWithTag("home_fullscreen_state_line").assertExists()
+                compose.mainClock.autoAdvance = false
+                try {
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync { ui = interrupting }
+                    compose.mainClock.advanceTimeByFrame()
+                    assertGone("home_fullscreen_state_line")
+                    compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+                save("fullscreen-ended-by-$name")
+                assertAlarmInReach(stateWhole = true, what = name)
+                // Acknowledged, the home screen stays.
+                compose.runOnIdle { ui = connected }
+                compose.onNodeWithTag("home_state_tone").assertExists()
+                assertGone("home_fullscreen_state_line")
+            }
+            compose.onNodeWithTag("home_fullscreen").performClick()
+            compose.onNodeWithTag("home_fullscreen_state_line").assertExists()
+            compose.runOnIdle { ui = MonitorUi() }
+            assertGone("home_fullscreen_state_line")
+            compose.onNodeWithTag("home_state_tone").assert(SemanticsMatcher.expectValue(HomeStateTone, StateTone.OFF))
+            compose.runOnIdle { ui = connected }
+            assertGone("home_fullscreen_state_line")
+        }
+    }
+
+    /**
+     * Issue #141, F6: the zoom stays when the full screen opens and closes, the same part of the
+     * same picture, only larger. A double tap still zooms there and is no single tap.
+     */
+    @Test
+    fun theZoomStaysWhenTheFullScreenOpensAndCloses() {
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected }
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
+        compose.onNodeWithTag("video_zoom_reset").assertExists()
+        compose.onNodeWithTag("home_fullscreen").performClick()
+        compose.onNodeWithTag("home_fullscreen_state_line").assertExists()
+        compose.onNodeWithTag("video_zoom_reset").assertExists()
+        // A double tap in the full screen shows the whole picture again; the controls stay.
+        compose.onNodeWithTag("home_fullscreen_controls").assertExists()
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
+        assertGone("video_zoom_reset")
+        compose.onNodeWithTag("home_fullscreen_controls").assertExists()
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
+        compose.onNodeWithTag("video_zoom_reset").assertExists()
+        compose.runOnIdle { checkNotNull(backDispatcher).onBackPressed() }
+        compose.onNodeWithTag("home_state_tone").assertExists()
+        compose.onNodeWithTag("video_zoom_reset").assertExists()
+    }
+
+    /**
+     * Issue #141: the controls of the full screen go after 5 seconds without a touch; the state line
+     * stays. A single tap on the picture or beside it brings them back. With TalkBack's touch
+     * exploration nothing goes, and during an outage they stay, with the state line in amber.
+     */
+    @Test
+    fun theControlsGoAfterFiveSecondsButStayWithTalkBackAndDuringAnOutage() {
+        var ui by mutableStateOf(connected)
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { ui }
+        compose.onNodeWithTag("home_fullscreen").performClick()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.mainClock.advanceTimeBy(CONTROLS_MS - SECOND_MS)
+            compose.onNodeWithTag("home_fullscreen_controls").assertExists()
+            compose.mainClock.advanceTimeBy(2 * SECOND_MS)
+            assertGone("home_fullscreen_controls")
+            compose.onNodeWithTag("home_fullscreen_state_line").assertIsDisplayed()
+            // A tap on the picture, once no second tap follows.
+            compose.onNodeWithTag("video").performClick()
+            compose.mainClock.advanceTimeBy(DOUBLE_TAP_WAIT_MS)
+            compose.onNodeWithTag("home_fullscreen_controls").assertExists()
+            // Another tap on the picture hides them again.
+            compose.onNodeWithTag("video").performClick()
+            compose.mainClock.advanceTimeBy(DOUBLE_TAP_WAIT_MS)
+            assertGone("home_fullscreen_controls")
+            // A tap beside the picture, in the black above it, brings them as well.
+            val screen = bounds(SCREEN_TAG)
+            val picture = bounds("video")
+            compose.onRoot().performTouchInput { click(Offset(screen.center.x, (bounds("home_fullscreen_state_line").bottom + picture.top) / 2f)) }
+            compose.mainClock.advanceTimeBy(DOUBLE_TAP_WAIT_MS)
+            compose.onNodeWithTag("home_fullscreen_controls").assertExists()
+            compose.mainClock.advanceTimeBy(CONTROLS_MS + SECOND_MS)
+            assertGone("home_fullscreen_controls")
+
+            // TalkBack: they come and stay.
+            TouchExploration.forTests = true
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("home_fullscreen_controls").assertExists()
+            compose.mainClock.advanceTimeBy(3 * CONTROLS_MS)
+            compose.onNodeWithTag("home_fullscreen_controls").assertExists()
+            TouchExploration.forTests = null
+
+            // An outage: the controls stay, the state line says it in amber.
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { ui = interrupted }
+            compose.mainClock.advanceTimeBy(3 * CONTROLS_MS)
+            compose.onNodeWithTag("home_fullscreen_controls").assertExists()
+            compose.onNodeWithTag("home_fullscreen_state").assertTextEquals(context.getString(R.string.card_interrupted))
+            compose.onNodeWithTag("home_fullscreen_state_line").assert(SemanticsMatcher.expectValue(HomeStateTone, StateTone.WARNING))
+            compose.onNode(hasText(context.getString(R.string.home_no_picture_lost))).assertExists()
+        } finally {
+            TouchExploration.forTests = null
+            compose.mainClock.autoAdvance = true
+        }
+        save("fullscreen-interrupted")
+    }
+
+    /** Runs [block] with TalkBack's touch exploration counted as on: the controls of the full screen stay. */
+    private fun withControlsStaying(block: () -> Unit) {
+        TouchExploration.forTests = true
+        try {
+            block()
+        } finally {
+            TouchExploration.forTests = null
+        }
+    }
+
+    private fun assertGone(tag: String) {
+        assertTrue("$tag is gone", compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty())
+    }
+
+    /** The one view the player draws the picture into. */
+    private fun playerView(): PlayerView {
+        var found: PlayerView? = null
+        compose.runOnIdle {
+            fun search(view: View) {
+                if (view is PlayerView) found = view
+                if (view is ViewGroup) for (index in 0 until view.childCount) search(view.getChildAt(index))
+            }
+            search(checkNotNull(hostView).rootView)
+        }
+        return checkNotNull(found) { "a view of the picture" }
     }
 
     /** How far the content is scrolled, and how far it can be. */
@@ -572,7 +874,7 @@ class HomeLayoutUiTest {
      * view by scrolling, uncovered.
      */
     private fun assertAlarmInReach(bottomDp: Int = 0, stateWhole: Boolean = false, stateStart: Boolean = false, what: String = "") {
-        val viewTop = bounds("home_top_bar").bottom
+        val viewTop = viewTop()
         val viewBottom = bounds(SCREEN_TAG).bottom - bottomDp * density
         // Where it is and how large it is, not only the part that is in view.
         val acknowledge = unclipped("home_acknowledge")
@@ -607,6 +909,12 @@ class HomeLayoutUiTest {
                 scrollBy(FAR)
             }
         }
+    }
+
+    /** Below the top bar, or in a low window without one (issue #141), below the bars of the phone. */
+    private fun viewTop(): Float {
+        val bar = compose.onAllNodesWithTag("home_top_bar").fetchSemanticsNodes()
+        return bar.singleOrNull()?.boundsInRoot?.bottom ?: (bounds(SCREEN_TAG).top + look.insets.getTop(Density(density)))
     }
 
     private fun scrollBy(pixels: Float) {
@@ -714,8 +1022,14 @@ class HomeLayoutUiTest {
     }
 
     /** The home screen with a player that plays nothing, so that its buttons look as in the app. */
+    /** Android's back of the screen under test, and its view, as the screen sees them. */
+    private var backDispatcher: OnBackPressedDispatcher? = null
+    private var hostView: View? = null
+
     @Composable
     private fun home(ui: MonitorUi) {
+        backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+        hostView = LocalView.current
         val base = LocalContext.current
         val player: Player = remember { ExoPlayer.Builder(base).build() }
         DisposableEffect(player) { onDispose { player.release() } }
@@ -811,6 +1125,14 @@ class HomeLayoutUiTest {
         quietMinutes = 3,
     )
 
+    /** An outage while monitoring runs, before its alarm. */
+    private val interrupted = MonitorUi(
+        state = WatchdogState.INTERRUPTED,
+        stateText = context.getString(R.string.card_interrupted),
+        stateCause = context.getString(R.string.cause_no_data),
+        battery = BatteryNow(64, onCharger = false),
+    )
+
     /** An alarm while monitoring runs, its sound playing. */
     private val alarm = MonitorUi(
         state = WatchdogState.ALARM,
@@ -845,6 +1167,21 @@ class HomeLayoutUiTest {
         const val THRESHOLD_HEIGHT_DP = 340
         const val LANDSCAPE_WIDTH_DP = 915
         const val LANDSCAPE_HEIGHT_DP = 412
+
+        /** Issue #141: how much of the height of a phone in landscape the picture takes at least, and with the gesture bar. */
+        const val MIN_LOW_PICTURE_SHARE = 0.68f
+        const val GESTURE_BAR_PICTURE_SHARE = 0.75f
+
+        /** Landscape split screen, and a tablet in landscape; the right column of two keeps 300 dp. */
+        const val SPLIT_LOW_HEIGHT_DP = 300
+        const val TABLET_WIDTH_DP = 1280
+        const val TABLET_HEIGHT_DP = 800
+        const val MIN_RIGHT_COLUMN_DP = 300
+
+        /** Issue #141: the controls of the full screen stay this long; a single tap counts after a double tap's wait. */
+        const val CONTROLS_MS = 5_000L
+        const val SECOND_MS = 1_000L
+        const val DOUBLE_TAP_WAIT_MS = 500L
         const val SMALL_WIDTH_DP = 320
         const val SMALL_HEIGHT_DP = 640
         const val TAP_WIDTH_DP = 360
