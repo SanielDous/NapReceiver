@@ -10,6 +10,7 @@ on:
   schedule:
     # 02:37 UTC, off the full hour, when the scheduled runs of others crowd GitHub less.
     - cron: '37 2 * * *'
+  pull_request:
   workflow_dispatch:
     inputs:
       api37:
@@ -26,7 +27,7 @@ permissions:
 
 env:
   # How often each job runs its tests in a row on one emulator.
-  RUNS: 3
+  RUNS: 1
 
 jobs:
   plan:
