@@ -14,6 +14,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.KeepaliveTim
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.ModeSwitchStarted
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.NetworkLost
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.PlayerError
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.RenewalStarted
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Resume
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Start
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Stop
@@ -427,6 +428,73 @@ class WatchdogTest {
         assertEquals(WatchdogState.INTERRUPTED, h.state)
         h.silence(25)
         assertEquals(WatchdogState.ALARM, h.state)
+    }
+
+    @Test
+    fun `a renewal that brings sound is no outage`() {
+        val h = Harness()
+        h.connectG711()
+        repeat(20) {
+            h.send(RenewalStarted)
+            assertEquals(WatchdogState.CONNECTING, h.state)
+            h.silence(1)
+            h.healthy(3)
+            assertEquals(WatchdogState.CONNECTED, h.state)
+        }
+        assertTrue(h.effects.isEmpty())
+    }
+
+    /** When an outage that begins after a healthy stream is seen, when it alarms, and from when it counts. */
+    private data class Outage(val seenAfterMs: Long, val alarmAfterMs: Long, val sinceMs: Long)
+
+    /**
+     * A stream that was healthy until [Harness.nowMs] falls silent; with [renewAfter] seconds a
+     * renewal begins that much into the silence and brings nothing. Times after the last sign of life.
+     */
+    private fun silentOutage(continuous: Boolean, renewAfter: Int?): Outage {
+        val h = Harness()
+        h.connect(continuous)
+        h.healthy(2)
+        val lastHealthy = h.nowMs
+        var seen: Long? = null
+        repeat(60) { second ->
+            if (second == renewAfter) {
+                h.send(RenewalStarted)
+                assertEquals(WatchdogState.CONNECTING, h.state)
+            }
+            h.silence(1)
+            if (seen == null && h.state == WatchdogState.INTERRUPTED) seen = h.nowMs - lastHealthy
+            if (h.state == WatchdogState.ALARM) {
+                val since = checkNotNull(h.watchdog.snapshot.outageSinceMs)
+                return Outage(checkNotNull(seen), h.nowMs - lastHealthy, since - lastHealthy)
+            }
+        }
+        error("no alarm")
+    }
+
+    @Test
+    fun `a renewal into an outage not yet seen sees it as early, counts it from the last sound and alarms one detection time earlier`() {
+        val detection = 5_000L
+        val grace = 30_000L
+        listOf(true, false).forEach { continuous ->
+            val plain = silentOutage(continuous, renewAfter = null)
+            assertEquals(Outage(seenAfterMs = detection, alarmAfterMs = detection + grace, sinceMs = 0), plain, "continuous $continuous")
+            for (renewAfter in 0..4) {
+                val renewed = silentOutage(continuous, renewAfter)
+                // Like a change of mode, the grace period runs from the beginning of the outage:
+                // the alarm never comes later, one detection time earlier.
+                assertEquals(Outage(seenAfterMs = detection, alarmAfterMs = grace, sinceMs = 0), renewed, "continuous $continuous, renewed after $renewAfter s")
+            }
+        }
+    }
+
+    @Test
+    fun `a renewal only out of a working connection`() {
+        val h = Harness()
+        h.connectG711()
+        h.send(PlayerError)
+        h.send(RenewalStarted)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
     }
 
     @Test

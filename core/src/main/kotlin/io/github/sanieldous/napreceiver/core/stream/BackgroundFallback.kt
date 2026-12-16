@@ -87,6 +87,12 @@ public data class FailedAttempt(
      * error ([AttemptFailure.UNREADABLE]) or no answer is more likely the network than the stream.
      */
     val wayStood: Boolean = true,
+    /**
+     * F5b: the session renewed one of the same stream that had played for hours. Whatever ends it
+     * is an outage of a stream that works, never the stream's own failure: the next attempt goes to
+     * the same stream, as after any session that played.
+     */
+    val renewal: Boolean = false,
 )
 
 /** F18b: what a failed attempt means for the stream of the next one. */
@@ -159,6 +165,7 @@ public class BackgroundFallback {
     public fun attemptFailed(attempt: FailedAttempt, mainUrl: String, backgroundUrl: String, connected: Boolean): FallbackStep {
         if (active) return FallbackStep.NONE
         if (!hasOwnBackgroundStream(mainUrl, backgroundUrl) || attempt.url != backgroundUrl) return FallbackStep.NONE
+        if (attempt.renewal) return FallbackStep.NONE
         val early = attempt.soundArrived
         if (early && !endedEarly(attempt)) return FallbackStep.NONE
         if (!early && !isStreamsOwn(attempt, ownServer(mainUrl, backgroundUrl))) return FallbackStep.NONE

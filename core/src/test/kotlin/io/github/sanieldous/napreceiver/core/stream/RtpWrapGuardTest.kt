@@ -415,6 +415,151 @@ class RtpWrapGuardTest {
         }
     }
 
+    // --- F5b: RTP-Info against the first packet ---------------------------------------------------
+
+    private data class Noted(val channel: Int, val clockHz: Int?, val rtpTime: Long, val firstTimestamp: Long)
+
+    /** A description as the test camera sends it: video and sound, each with its control. */
+    private val description = "v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:trackID=0\r\n" +
+        "m=audio 0 RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\na=control:trackID=1\r\n"
+
+    private fun noting(noted: MutableList<Noted>, failed: MutableList<Throwable> = mutableListOf()) = RtpWrapGuard(
+        onRtpInfo = { channel, clock, time, first -> noted += Noted(channel, clock, time, first) },
+        onRtpInfoFailed = { failed += it },
+    )
+
+    @Test
+    fun `a rtptime that differs from the first packet of its channel is told once, with the clock of its payload type`() {
+        val noted = mutableListOf<Noted>()
+        val guard = noting(noted)
+        guard.sdp(description)
+        guard.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=0;seq=100;rtptime=5000,url=rtsp://192.0.2.10/cam/trackID=1;seq=200;rtptime=1000")
+        guard.rewrite(0, rtp(100, 5_000), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(200, 1_800, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(201, 1_960, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(listOf(Noted(2, 8_000, 1_000, 1_800)), noted)
+    }
+
+    @Test
+    fun `an answer that comes after the first packet is compared then, one without seq or of no known track not at all`() {
+        val noted = mutableListOf<Noted>()
+        val guard = noting(noted)
+        guard.sdp(description)
+        guard.rewrite(0, rtp(100, 5_000), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(300, 77, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=1;rtptime=4000, url=rtsp://192.0.2.10/cam/trackID=0;seq=100;rtptime=4100, " +
+            "url=rtsp://192.0.2.10/cam/trackID=7;seq=300;rtptime=9")
+        assertEquals(listOf(Noted(0, 90_000, 4_100, 5_000)), noted)
+    }
+
+    @Test
+    fun `the sound is never compared with the video's rtptime, even when their numbers meet`() {
+        val noted = mutableListOf<Noted>()
+        val guard = noting(noted)
+        guard.sdp(description)
+        // Only the video's entry names number 300; the first packet of the sound has it too.
+        guard.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=0;seq=300;rtptime=4000")
+        guard.rewrite(2, rtp(300, 77, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(0, rtp(300, 4_500), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(listOf(Noted(0, 90_000, 4_000, 4_500)), noted)
+    }
+
+    @Test
+    fun `the guard of a connection finds the clocks in the sdp and rtp-info in the answer to play`() {
+        val out = ByteArrayOutputStream()
+        out.write(message("RTSP/1.0 200 OK", "CSeq: 2", body = description))
+        out.write(message("RTSP/1.0 200 OK", "CSeq: 4", "Session: 1", "RTP-Info: url=rtsp://192.0.2.10/cam/trackID=1;seq=9;rtptime=16000"))
+        out.write(frame(2, rtp(9, 24_000, payloadType = 8)))
+        out.write(frame(2, rtp(10, 24_160, payloadType = 8)))
+        val sent = out.toByteArray()
+        listOf(1, 3, 4096).forEach { piece ->
+            val noted = mutableListOf<Noted>()
+            assertContentEquals(sent, readAll(InterleavedRtpGuard(Trickle(sent, piece), noting(noted)), 1_000))
+            assertEquals(listOf(Noted(2, 8_000, 16_000, 24_000)), noted, "pieces of $piece")
+        }
+    }
+
+    @Test
+    fun `the clock is that of the media section, also when video and sound share a payload type`() {
+        val noted = mutableListOf<Noted>()
+        val guard = noting(noted)
+        guard.sdp("v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:trackID=0\r\n" +
+            "m=audio 0 RTP/AVP 96\r\na=rtpmap:96 MPEG4-GENERIC/16000/1\r\na=control:trackID=1\r\n")
+        guard.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=0;seq=10;rtptime=1000,url=rtsp://192.0.2.10/cam/trackID=1;seq=20;rtptime=2000")
+        guard.rewrite(0, rtp(10, 1_500), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(20, 2_100), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(listOf(Noted(0, 90_000, 1_000, 1_500), Noted(2, 16_000, 2_000, 2_100)), noted)
+    }
+
+    private data class Summary(val entries: Int, val matched: Int, val laterTicks: Map<Int, Long>)
+
+    private fun summarizing(summaries: MutableList<Summary>) = RtpWrapGuard(
+        onRtpInfoSummary = { entries, matched, later -> summaries += Summary(entries, matched, later) },
+    )
+
+    @Test
+    fun `once per connection a summary of rtp-info, when every entry of a track was compared`() {
+        val summaries = mutableListOf<Summary>()
+        val guard = summarizing(summaries)
+        guard.sdp(description)
+        guard.rewrite(0, rtp(100, 5_000), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=0;seq=100;rtptime=5000,url=rtsp://192.0.2.10/cam/trackID=1;seq=200;rtptime=1000")
+        assertEquals(emptyList(), summaries)
+        guard.rewrite(2, rtp(200, 200, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(201, 360, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(listOf(Summary(2, 2, mapOf(0 to 0L, 2 to -800L))), summaries)
+    }
+
+    @Test
+    fun `a summary also when nothing matched, and at the latest some packets after rtp-info`() {
+        val none = mutableListOf<Summary>()
+        summarizing(none).apply {
+            sdp(description)
+            rtpInfo("url=rtsp://192.0.2.10/other;seq=1;rtptime=2")
+        }
+        assertEquals(listOf(Summary(1, 0, emptyMap())), none)
+        val late = mutableListOf<Summary>()
+        val guard = summarizing(late)
+        guard.sdp(description)
+        guard.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=0;seq=100;rtptime=5000,url=rtsp://192.0.2.10/cam/trackID=1;seq=200;rtptime=1000")
+        guard.rewrite(0, rtp(100, 5_100), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        // The sound's first packet has another number: its entry is never compared.
+        repeat(RtpWrapGuard.SUMMARY_PACKETS - 2) { guard.rewrite(2, rtp(300 + it, 77L + it, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES) }
+        assertEquals(emptyList(), late)
+        guard.rewrite(2, rtp(999, 999, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(1_000, 1_000, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(listOf(Summary(2, 2, mapOf(0 to 100L))), late)
+    }
+
+    @Test
+    fun `a failure to read rtp-info is told once, the stream passes and nothing more is compared`() {
+        val noted = mutableListOf<Noted>()
+        val failed = mutableListOf<Throwable>()
+        val guard = RtpWrapGuard(
+            onRtpInfo = { channel, clock, time, first ->
+                noted += Noted(channel, clock, time, first)
+                throw IllegalStateException("test")
+            },
+            onRtpInfoFailed = { failed += it },
+        )
+        guard.sdp(description)
+        guard.rewrite(2, rtp(9, 24_000, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=1;seq=9;rtptime=16000")
+        guard.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=1;seq=9;rtptime=16000")
+        guard.sdp(description)
+        val packet = rtp(10, 24_160, payloadType = 8)
+        guard.rewrite(2, packet, 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(10, sequenceOf(packet))
+        assertEquals(1, noted.size)
+        assertEquals(1, failed.size)
+        // Also when it fails as the first packet is compared.
+        val late = RtpWrapGuard(onRtpInfo = { _, _, _, _ -> throw IllegalStateException("test") }, onRtpInfoFailed = { failed += it })
+        late.sdp(description)
+        late.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=1;seq=9;rtptime=16000")
+        late.rewrite(2, rtp(9, 24_000, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(2, failed.size)
+    }
+
     // --- the stream of the connection ----------------------------------------------------------------
 
     private fun message(vararg lines: String, body: String = ""): ByteArray {
