@@ -131,6 +131,13 @@ internal class GatedVideoRenderer(
     /** A restarted decoder has not given its first frame yet; the renderer counts as ready meanwhile. */
     private var restarting = false
 
+    /**
+     * Until this time (elapsedRealtime) after a picture moves again, the renderer still counts as
+     * ready: the first frames of a mended decoder can be late, and Media3 then drops to the next key
+     * frame and flushes the decoder, which would make the player wait (seen in the emulator test).
+     */
+    private var readyUntilMs = 0L
+
     /** Frames drawn and key frames given to the decoder at the last frame, for the log of a restart. */
     private var framesSeen = -1
     private var keyFramesAtFrame = 0
@@ -190,7 +197,7 @@ internal class GatedVideoRenderer(
             tap != null -> true
             // F5a: nor does a new decoder that waits for its key frame after a restart, nor the
             // video while its decoder is off for the session.
-            restarting || offForSession != null -> true
+            restarting || offForSession != null || SystemClock.elapsedRealtime() < readyUntilMs -> true
             else -> !hooks.notReady() && super.isReady()
         }
         val answer = lastAnswer
@@ -236,6 +243,7 @@ internal class GatedVideoRenderer(
     override fun onDisabled() {
         // The session ended; the next one starts with a decoder of its own.
         restarting = false
+        readyUntilMs = 0
         framesSeen = -1
         if (offForSession != null) {
             offForSession = null
@@ -363,6 +371,7 @@ internal class GatedVideoRenderer(
             VideoStallAction.RESTART_DECODER -> restartDecoder(now)
             VideoStallAction.RECOVERED -> {
                 restarting = false
+                readyUntilMs = now + RECOVERY_GRACE_MS
                 log(
                     "video moves again on ${where()}, ${stallWatch.recoveryMs} ms after " +
                         "video decoder restart ${stallWatch.restartsBeforeRecovery}",
@@ -465,5 +474,8 @@ internal class GatedVideoRenderer(
         private const val NO_SUCH_INPUT_BUFFER = 1_000
 
         private const val MS_PER_S = 1_000
+
+        /** See readyUntilMs: room for the late frames after a picture moves again. */
+        private const val RECOVERY_GRACE_MS = 5_000L
     }
 }
