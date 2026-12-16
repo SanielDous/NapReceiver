@@ -15,6 +15,28 @@ demo() {
   adb shell am broadcast -a com.android.systemui.demo -e command "$@" > /dev/null
 }
 
+# The emulator changes its language (-change-locale) after the boot and then restarts the
+# framework, while the script already runs. Wait until the framework is up again in that language.
+sleep 20
+ready=false
+for _ in $(seq 1 90); do
+  if [[ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" == 1 &&
+    "$(adb shell getprop persist.sys.locale 2> /dev/null | tr -d '\r')" == "$locale" ]] &&
+    adb shell am broadcast -a io.github.sanieldous.napreceiver.PING > /dev/null 2>&1 &&
+    adb shell pm path android > /dev/null 2>&1; then
+    ready=true
+    break
+  fi
+  sleep 2
+done
+if [[ $ready != true ]]; then
+  echo "::error::The emulator did not come up in $locale: locale '$(adb shell getprop persist.sys.locale | tr -d '\r')'."
+  exit 1
+fi
+# The framework that just started brings System UI up a few seconds after it answers.
+sleep 15
+adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
+
 adb shell settings put global sysui_demo_allowed 1
 demo enter
 demo clock -e hhmm 0730
