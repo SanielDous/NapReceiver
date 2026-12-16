@@ -1,14 +1,18 @@
 name: Store texts
 
 # Spec 12.7 R8: every pull request that touches the store listing in fastlane/metadata is checked,
-# without uploading anything. So far the lengths of the texts (.github/store/check_texts.py); the
-# sizes of the pictures follow with the pictures. Like the site check, this check is not required:
-# it runs only on pull requests that change these files.
+# without uploading anything: the lengths of the texts (.github/store/check_texts.py) and the
+# pictures against Play's rules (.github/store/check_images.py), with the app icon of the site,
+# which must be the render of its SVG source (issue #161). Like the site check, this check is not
+# required: it runs only on pull requests that change these files.
 
 on:
   pull_request:
     paths:
       - fastlane/**
+      - site/icon-512.png
+      - site/icon.svg
+      - docs/design/app-icon.svg
       - .github/store/**
       - .github/workflows/store.yml
 
@@ -29,7 +33,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the checker
-        run: python3 -I .github/store/test_check_texts.py
+      - name: Check the checkers
+        run: |
+          python3 -I .github/store/test_check_texts.py
+          python3 -I .github/store/test_check_images.py
       - name: Check the lengths of the texts
         run: python3 -I .github/store/check_texts.py fastlane/metadata/android
+      - name: Check the pictures and the icon
+        run: python3 -I .github/store/check_images.py check fastlane/metadata/android --icon site/icon-512.png
+      # The icon of the store is exported from its source by hand; it must still be that render.
+      # site/icon.svg is a copy of docs/design/app-icon.svg.
+      - name: Check that the icon is the render of its source
+        run: |
+          cmp site/icon.svg docs/design/app-icon.svg
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends librsvg2-bin > /dev/null
+          rsvg-convert --width 512 --height 512 docs/design/app-icon.svg --output "$RUNNER_TEMP/icon-render.png"
+          python3 -I .github/store/check_images.py same-render site/icon-512.png "$RUNNER_TEMP/icon-render.png"

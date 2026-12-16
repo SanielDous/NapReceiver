@@ -1,0 +1,142 @@
+name: Store screenshots
+
+# Issue #161, spec 12.7 R5a: the phone screenshots of the store listing come from here, never by
+# hand. For each language an emulator (a phone of 1080 x 1920 px, Play's 9:16) starts in that
+# language, the test camera sends a drawn nursery (e2e/store/), and StoreScreenshotsTest takes the
+# pictures of the real app. They are kept as an artifact of the run. Started by hand on main, the
+# run then proposes them in a pull request, but only if their pixels changed (a new encoding of
+# the same picture is no change; see .github/store/check_images.py, "changed").
+#
+# A pull request opened with the GITHUB_TOKEN of a workflow starts no other workflow (GitHub's rule
+# against loops), so its checks, among them the required "CI result", stay pending. The owner
+# closes and reopens it (or pushes to it), which starts them. See docs/releasing.md.
+#
+# Started by hand only. Uploading the pictures to Play is not done here (see docs/releasing.md).
+
+on:
+  workflow_dispatch:
+  # TEMPORARY: the trial run in the pull request of issue #161 (artifact only, no pull request).
+  # Removed before the merge.
+  pull_request:
+    paths:
+      - .github/workflows/store-screenshots.yml
+      - e2e/store/**
+      - e2e/start-camera.sh
+      - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/StoreScreenshotsTest.kt
+
+concurrency:
+  group: store-screenshots-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  shots:
+    name: Screenshots, ${{ matrix.locale }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: [de-DE, en-US]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Java, Gradle, KVM, the build and the test camera of the end-to-end tests; the camera is
+      # then replaced by the one of the store pictures.
+      - name: Prepare the emulator run
+        uses: ./.github/actions/e2e-prepare
+      - name: Start the camera of the store pictures
+        run: bash e2e/start-camera.sh store/mediamtx.yml cam
+      # A phone of Play's 9:16 (Pixel 2 profile: 1080 x 1920, 420 dpi), started in the language of
+      # the pictures, so that what Android draws around the app speaks it too. The app gets the
+      # same language as its own (per-app language) in the test.
+      - name: Take the pictures in the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -change-locale ${{ matrix.locale }}
+          script: |
+            adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
+            bash e2e/quiet-emulator.sh
+            bash e2e/store/take-screenshots.sh ${{ matrix.locale }} store-screenshots/${{ matrix.locale }}/images/phoneScreenshots
+      - name: Check the pictures against Play's rules
+        run: python3 -I .github/store/check_images.py check store-screenshots
+      - name: Save the camera log
+        if: always()
+        run: docker logs napreceiver-camera > camera.log 2>&1 || true
+      - name: Upload the pictures
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-screenshots-${{ matrix.locale }}
+          path: store-screenshots/
+          if-no-files-found: error
+      - name: Upload the test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-screenshots-results-${{ matrix.locale }}
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            app/build/outputs/connected_android_test_additional_output/
+            camera.log
+          if-no-files-found: warn
+
+  # Only on main, started by hand: the pictures whose pixels changed go into a pull request from the
+  # branch store/screenshots, which each run starts anew from main.
+  propose:
+    name: Propose the pictures
+    needs: shots
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # to push the branch store/screenshots
+      pull-requests: write # to open the pull request
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: store-screenshots-??-??
+          path: ${{ runner.temp }}/shots
+          merge-multiple: true
+      - name: Take the pictures whose pixels changed
+        id: take
+        run: bash e2e/store/take-changed.sh "$RUNNER_TEMP/shots" fastlane/metadata/android
+      - name: Open or update the pull request
+        if: steps.take.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          branch=store/screenshots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$branch"
+          git add -A fastlane/metadata/android/*/images/phoneScreenshots
+          git commit -q -m "docs: refresh the store screenshots" -m "Taken by $RUN_URL"
+          git push --force origin "$branch"
+          {
+            echo "The store screenshots, taken anew by [the workflow Store screenshots]($RUN_URL) from $GITHUB_SHA."
+            echo "Only pictures whose pixels changed are in here."
+            echo
+            cat "$RUNNER_TEMP/changed.md"
+            echo
+            echo "A pull request opened by a workflow starts no checks. Close and reopen it to start them;"
+            echo "until then the required check \"CI result\" stays pending."
+          } > "$RUNNER_TEMP/body.md"
+          if number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number') && [[ -n "$number" ]]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
+            echo "Updated pull request #$number." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            gh pr create --base main --head "$branch" --title "docs: refresh the store screenshots" --body-file "$RUNNER_TEMP/body.md"
+          fi

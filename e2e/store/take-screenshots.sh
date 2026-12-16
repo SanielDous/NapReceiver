@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Takes the store screenshots of one language on the running emulator (issue #161). Run by
+# .github/workflows/store-screenshots.yml inside the emulator step, with the test camera of
+# e2e/store/mediamtx.yml running. Usage: take-screenshots.sh <language tag> <output folder>
+#
+# Sets a clean status bar (Android's demo mode: 07:30, full battery, full Wi-Fi, no mobile data,
+# no notification icons), runs StoreScreenshotsTest in that language and copies its pictures to
+# <output folder>/<n>.png.
+set -euo pipefail
+
+locale=$1
+out=$2
+
+demo() {
+  adb shell am broadcast -a com.android.systemui.demo -e command "$@" > /dev/null
+}
+
+adb shell settings put global sysui_demo_allowed 1
+demo enter
+demo clock -e hhmm 0730
+demo battery -e level 100 -e plugged false -e powersave false
+demo network -e wifi show -e level 4 -e fully true
+demo network -e mobile hide
+demo network -e airplane hide
+demo notifications -e visible false
+demo status -e bluetooth hide -e volume hide -e alarm hide -e zen hide -e location hide -e mute hide -e speakerphone hide -e cast hide -e hotspot hide
+
+# The pictures of a run land in the extra output of the test runner, which Gradle copies here.
+results=app/build/outputs/connected_android_test_additional_output
+rm -rf "$results"
+./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain \
+  -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.StoreScreenshotsTest \
+  -Pandroid.testInstrumentationRunnerArguments.storeScreenshots=true \
+  -Pandroid.testInstrumentationRunnerArguments.storeLocale="$locale"
+
+mkdir -p "$out"
+found=0
+while IFS= read -r -d '' picture; do
+  name=$(basename "$picture")
+  cp "$picture" "$out/${name%%-*}.png"
+  found=$((found + 1))
+done < <(find "$results" -path '*/store/*.png' -print0)
+echo "$found pictures for $locale in $out"
+if ((found == 0)); then
+  echo "::error::The test saved no pictures."
+  exit 1
+fi
