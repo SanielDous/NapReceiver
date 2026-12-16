@@ -38,12 +38,15 @@ The owner decided on 16 December 2026 (marked "FIXED (owner, 16 Dec 2026)" below
   full-screen intent not declared as core functionality, app access by instructions without a demo
   stream, internal track first, no tablet, Wear or TV screenshots, no video, website = project
   site, the proposed content-rating answers, no advertising ID. The UNVERIFIED marks stay.
+- **Privacy policy inside the app:** resolved by PR #160. Settings → "Privacy policy" /
+  "Legal notice" ("Datenschutzerklärung" / "Impressum") open the pages of the project site in the
+  browser, in the language of the app (spec S3, G6; section 0).
 
 **Still yours to do** (OWNER rows): check payments profile, bank account and tax information;
 tick the declarations of "Create app"; give the contact e-mail for the content rating (IARC) and
 the public developer e-mail; a phone number is optional for a non-trader; record the foreground
 service video when asked; the first upload of the bundle by hand ([releasing.md](releasing.md),
-steps P4 and P5); and, as a code follow-up, the privacy policy link inside the app.
+steps P4 and P5). The privacy policy link inside the app is done (PR #160).
 
 ## 0. Before you start
 
@@ -59,7 +62,7 @@ These must be true before the app can be submitted for review. Several are not t
 | Impressum on the project site | Decided on 16 Dec 2026 (spec 12.6, W2): the site has a legal notice, `site/legal-notice.html` and `site/de/impressum.html`. | FIXED (W2) |
 | Privacy policy names who is responsible | The privacy policies point to the legal notice for the person responsible (W2). | FIXED (W2) |
 | Privacy policy is public | Yes: the repository is public and the site is published (W6). `https://sanieldous.github.io/NapReceiver/privacy.html` loads without login. | FIXED (W2, W6) |
-| Privacy policy linked inside the app | Google's User Data policy asks for "a privacy policy link or text within the app itself", also for apps that access no personal data. **The app has no such link today.** It needs a small change (for example a line in the settings that opens the policy URL in the browser); that is a code change and is not part of this sheet. | Follow-up |
+| Privacy policy linked inside the app | Google's User Data policy asks for "a privacy policy link or text within the app itself", also for apps that access no personal data. Resolved by PR #160: Settings → "Privacy policy" / "Legal notice" ("Datenschutzerklärung" / "Impressum"), on the list under "Safety note", open `privacy.html` / `legal-notice.html` (German app: `de/datenschutz.html` / `de/impressum.html`) in the browser; the app itself makes no connection (N4). | FIXED (S3, G6; PR #160) |
 | Refund contact route | M7 and the site say refunds are asked for "through the developer contact in the Google Play listing". That is the public e-mail address below. Whether it should be an address used only for the project is open (M7, issue #137). | OWNER |
 | An App Bundle of the `play` variant, signed with the upload key | The workflow **Play: upload the app bundle** builds one from a release tag with "Build only: keep the bundle" (R6; [releasing.md](releasing.md), steps P3 and P4). The first upload is done by hand (P5). | OWNER |
 | Store graphics | None exist yet (see section 4). | Follow-up |
@@ -135,7 +138,7 @@ Play Console → Home → Create app.
 
 | Field | Value | Mark |
 |---|---|---|
-| Privacy policy URL | `https://sanieldous.github.io/NapReceiver/privacy.html` (German version `https://sanieldous.github.io/NapReceiver/de/datenschutz.html`, linked from the English page). The page must be public, over HTTPS and a normal web page. | FIXED (12.6 site address, W2) |
+| Privacy policy URL | `https://sanieldous.github.io/NapReceiver/privacy.html` (German version `https://sanieldous.github.io/NapReceiver/de/datenschutz.html`, linked from the English page). The page must be public, over HTTPS and a normal web page. Inside the app the same page opens from Settings → "Privacy policy" in the browser (PR #160, spec S3, G6). | FIXED (12.6 site address, W2) |
 
 ### App access (sign-in details)
 
@@ -362,7 +365,8 @@ report's settings allow switching it off if it is no use.
 
 ## 10. Submit
 
-1. All of section 0 is true, in particular the link to the privacy policy inside the app.
+1. All of section 0 is true. The link to the privacy policy inside the app is there (Settings →
+   "Privacy policy" / "Legal notice", opening the browser; PR #160).
 2. App content complete (section 3), store listing and settings complete (sections 4 and 5).
 3. Price set (section 7) before the first upload to any track.
 4. Upload to internal testing, then to production (section 8); no closed test for this account.
