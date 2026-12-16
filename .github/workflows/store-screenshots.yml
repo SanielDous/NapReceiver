@@ -15,14 +15,6 @@ name: Store screenshots
 
 on:
   workflow_dispatch:
-  # TEMPORARY: the trial run in the pull request of issue #161 (artifact only, no pull request).
-  # Removed before the merge.
-  pull_request:
-    paths:
-      - .github/workflows/store-screenshots.yml
-      - e2e/store/**
-      - e2e/start-camera.sh
-      - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/StoreScreenshotsTest.kt
 
 concurrency:
   group: store-screenshots-${{ github.ref }}
