@@ -264,7 +264,8 @@ half created and never reached anyone may be deleted as above.
   recipe would have to pass the version (`-PappVersion=…`, from the tag name), because the
   version is not written into `app/build.gradle.kts`.
 - **Store texts and "What's new"** under `fastlane/metadata/android/` (spec R5) are not
-  generated from the release notes.
+  generated from the release notes. What to enter by hand in the Play Console is in
+  [play-console.md](play-console.md).
 - **Follow-ups for the workflow:**
   - Split the release job into a build-and-sign job with `contents: read` and a publish job
     without the key, so that no job holds the key and the right to push tags together.
