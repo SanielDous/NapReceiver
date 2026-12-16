@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.core.stream
 
+import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -27,17 +28,66 @@ import java.io.InputStream
  *
  * RTCP is left as it is. One instance belongs to one connection; [rewrite] is called on the
  * thread that reads it. [onRenumbered] hears of each jump.
+ *
+ * F5b, issue #150: it also compares, once per channel, the `rtptime` the answer to PLAY announced
+ * in `RTP-Info` ([rtpInfo]) with the timestamp of the channel's first packet, matched by the
+ * sequence number both name. Media3's readers of sound take the announced value as the base of
+ * their times when the answer comes before the first packet; one that lies behind the first packet
+ * brings the wrap of their distance that much closer. [onRtpInfo] hears of each that differs, with
+ * the clock of the channel's payload type from the SDP of the answer to DESCRIBE ([sdp]), if known.
  */
 public class RtpWrapGuard(
+    private val onRtpInfo: (channel: Int, clockHz: Int?, rtpTime: Long, firstTimestamp: Long) -> Unit = { _, _, _, _ -> },
     private val onRenumbered: (channel: Int, from: Int, to: Int) -> Unit = { _, _, _ -> },
 ) {
     private class Channel {
         /** Added to the camera's numbers, modulo 2^16. */
         var offset = 0
         var lastTimestamp = NO_TIMESTAMP
+
+        /** The camera's own number, timestamp and payload type of the first packet. */
+        var firstSequence = -1
+        var firstTimestamp = NO_TIMESTAMP
+        var payloadType = -1
+        var compared = false
     }
 
     private val channels = HashMap<Int, Channel>()
+
+    /** F5b: the clock of each payload type, from the SDP. */
+    private val clocks = HashMap<Int, Int>()
+
+    /** F5b: the `rtptime` of each sequence number `RTP-Info` named. */
+    private val announced = HashMap<Int, Long>()
+
+    /** F5b: the body of an RTSP message, an SDP or anything else; its `a=rtpmap` lines give the clocks. */
+    public fun sdp(body: String) {
+        RTPMAP.findAll(body).forEach { match ->
+            val type = match.groupValues[1].toIntOrNull() ?: return@forEach
+            val clock = match.groupValues[2].toIntOrNull() ?: return@forEach
+            if (clock > 0) clocks[type] = clock
+        }
+    }
+
+    /** F5b: the value of an `RTP-Info` header line (RFC 2326, 12.33). */
+    public fun rtpInfo(value: String) {
+        value.split(',').forEach { entry ->
+            val parameters = entry.split(';').associate { part ->
+                part.substringBefore('=').trim().lowercase() to part.substringAfter('=', "").trim()
+            }
+            val sequence = parameters["seq"]?.toIntOrNull() ?: return@forEach
+            val time = parameters["rtptime"]?.toLongOrNull() ?: return@forEach
+            announced[sequence and SEQUENCE_MASK] = time and TIMESTAMP_MASK
+        }
+        channels.forEach { (channel, state) -> compare(channel, state) }
+    }
+
+    private fun compare(channel: Int, state: Channel) {
+        if (state.compared || state.firstSequence < 0) return
+        val time = announced[state.firstSequence] ?: return
+        state.compared = true
+        if (time != state.firstTimestamp) onRtpInfo(channel, clocks[state.payloadType], time, state.firstTimestamp)
+    }
 
     /**
      * Renumbers, in place, the RTP packet of interleaved [channel] whose first [length] bytes
@@ -55,6 +105,12 @@ public class RtpWrapGuard(
             ((data[offset + 6].toLong() and 0xFF) shl 8) or
             (data[offset + 7].toLong() and 0xFF)
         val state = channels.getOrPut(channel, ::Channel)
+        if (state.firstSequence < 0) {
+            state.firstSequence = sequence
+            state.firstTimestamp = timestamp
+            state.payloadType = data[offset + 1].toInt() and 0x7F
+            compare(channel, state)
+        }
         var out = (sequence + state.offset) and SEQUENCE_MASK
         // The first packet of a channel may stand anywhere: Media3 has no number for it yet. So a
         // session whose first frame would span the wrap begins at RESTART_AT instead.
@@ -91,7 +147,17 @@ public class RtpWrapGuard(
         private const val RTP_VERSION = 2
         private const val SEQUENCE_MASK = 0xFFFF
         private const val NO_TIMESTAMP = -1L
+        private const val TIMESTAMP_MASK = 0xFFFF_FFFFL
         private val RTCP_TYPES = 72..76
+        private val RTPMAP = Regex("a=rtpmap:(\\d+) [^/\\s]+/(\\d+)")
+
+        /**
+         * F5b: how far the first packet lies ahead of the announced `rtptime`, in ticks of the
+         * channel's clock: the distance by which a reader that counts from the announced value
+         * starts. Negative if the announced value lies ahead.
+         */
+        public fun aheadTicks(rtpTime: Long, firstTimestamp: Long): Long =
+            ((firstTimestamp - rtpTime) and TIMESTAMP_MASK).let { if (it >= 1L shl 31) it - (1L shl 32) else it }
     }
 }
 
@@ -125,6 +191,9 @@ public class InterleavedRtpGuard(input: InputStream, private val guard: RtpWrapG
 
     private var inHeader = false
     private var bodyLength = 0L
+
+    /** F5b: the body of the message that passes now, for [RtpWrapGuard.sdp]; null while a packet passes. */
+    private var body: ByteArrayOutputStream? = null
     private val line = ByteArray(MAX_LINE_BYTES)
     private var lineLength = 0
     private var lineHeld = 0
@@ -201,9 +270,14 @@ public class InterleavedRtpGuard(input: InputStream, private val guard: RtpWrapG
         when (part) {
             Part.PASS -> {
                 val count = minOf(held.toLong(), passLeft).toInt()
+                body?.let { if (it.size() < MAX_BODY_BYTES) it.write(buffer, ready, minOf(count, MAX_BODY_BYTES - it.size())) }
                 ready += count
                 passLeft -= count
-                if (passLeft == 0L) part = Part.START
+                if (passLeft == 0L) {
+                    part = Part.START
+                    body?.let { guard.sdp(it.toString(Charsets.UTF_8.name())) }
+                    body = null
+                }
                 return true
             }
             Part.START -> {
@@ -262,9 +336,11 @@ public class InterleavedRtpGuard(input: InputStream, private val guard: RtpWrapG
             return
         }
         CONTENT_LENGTH.find(text)?.groupValues?.get(1)?.toLongOrNull()?.let { bodyLength = it }
+        RTP_INFO.find(text)?.groupValues?.get(1)?.let(guard::rtpInfo)
         if (text.isEmpty()) {
             if (bodyLength > 0) {
                 passLeft = bodyLength
+                body = ByteArrayOutputStream()
                 part = Part.PASS
             } else {
                 part = Part.START
@@ -282,9 +358,13 @@ public class InterleavedRtpGuard(input: InputStream, private val guard: RtpWrapG
         /** Longer lines are still followed to their end; they are no start line and no length. */
         const val MAX_LINE_BYTES = 8 * 1024
 
+        /** Of a body, the beginning that is looked at for the clocks; an SDP is far shorter. */
+        const val MAX_BODY_BYTES = 16 * 1024
+
         // As in Media3's RtspMessageUtil.
         val REQUEST_LINE = Regex("([A-Z_]+) (.*) RTSP/1\\.0")
         val STATUS_LINE = Regex("RTSP/1\\.0 (\\d+) (.+)")
         val CONTENT_LENGTH = Regex("Content-Length:\\s?(\\d+)", RegexOption.IGNORE_CASE)
+        val RTP_INFO = Regex("^RTP-Info:\\s*(.*)$", RegexOption.IGNORE_CASE)
     }
 }

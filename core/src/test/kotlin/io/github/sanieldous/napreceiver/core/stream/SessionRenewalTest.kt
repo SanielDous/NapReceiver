@@ -2,6 +2,7 @@ package io.github.sanieldous.napreceiver.core.stream
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -173,5 +174,26 @@ class SessionRenewalTest {
 
         /** The resting level of the tested camera. */
         const val QUIET = -69.0
+    }
+
+    @Test
+    fun `a clock of sound that starts its count ahead brings the limit earlier, video and a count behind do not`() {
+        val renewal = SessionRenewal()
+        renewal.sessionStarted(0)
+        renewal.tracks(listOf(90_000, 8_000))
+        val video = SessionRenewal.limitMs(90_000)
+        assertEquals(video, renewal.limitMs)
+        // A stale rtptime 140 h behind the first packet: the sound's distance wraps after 9 h 18 min.
+        val ticks = 140L * 3_600 * 8_000
+        renewal.startsAhead(8_000, ticks)
+        assertEquals(((1L shl 32) - ticks) * 1_000 / 8_000, renewal.limitMs)
+        assertTrue(renewal.limitMs < video)
+        renewal.startsAhead(90_000, 1L shl 31)
+        renewal.startsAhead(8_000, -5)
+        assertEquals(((1L shl 32) - ticks) * 1_000 / 8_000, renewal.limitMs)
+        // A small distance changes nothing: the video's limit comes first.
+        renewal.sessionStarted(1_000)
+        renewal.startsAhead(8_000, 8_000)
+        assertEquals(video, renewal.limitMs)
     }
 }

@@ -27,9 +27,11 @@ public enum class RenewalStep {
  * sample by the distance to the first timestamp of the session, masked to 32 bits
  * (`RtpReaderUtils.toSampleTimeUs`). That distance wraps 2^32 clock ticks after the session began,
  * for the video at 90 kHz exactly 13 h 15 min 22 s, and then the times of the samples fall back to
- * the start of the session: the player drops every frame as hours late, and the picture stands
- * still until the next connection. The sound is the player's clock and is not touched by the video;
- * its own clock (8 kHz for G.711) wraps only after about 149 h.
+ * the start of the session. Then the player waits for video it already has: the times of the
+ * frames lie hours behind, the buffered time of the whole stream is that of its slowest track, and
+ * Media3 stops the sound as well until the watchdog's next connection (F5b, seen on the emulator).
+ * The clock of the sound (8 kHz for G.711) wraps only after about 149 h, its distance counted from
+ * the `rtptime` of `RTP-Info` if that came before the first packet ([startsAhead]).
  *
  * Rewriting the timestamps cannot help: 32 bits never hold more than that time at 90 kHz, and the
  * readers count from the first timestamp of the session. Only a new session begins the count anew.
@@ -44,7 +46,8 @@ public enum class RenewalStep {
  * change under way. A session that is younger is never renewed.
  *
  * The limit belongs to the fastest RTP clock of the session's tracks ([tracks]); until they are
- * known, the video's 90 kHz is assumed. Not thread-safe; the caller passes a monotonic time.
+ * known, the video's 90 kHz is assumed. A clock of sound that starts its count ahead ([startsAhead])
+ * may bring its own limit earlier. Not thread-safe; the caller passes a monotonic time.
  */
 public class SessionRenewal(private val timingOf: (limitMs: Long) -> Timing = ::timingBefore) {
 
@@ -55,15 +58,33 @@ public class SessionRenewal(private val timingOf: (limitMs: Long) -> Timing = ::
     private var clockHz = VIDEO_CLOCK_HZ
     private var quietSinceMs: Long? = null
 
-    /** The limit of the current session, after which its fastest clock has wrapped. */
+    /** The ticks by which a clock of sound starts its count ahead, the largest for each clock. */
+    private val aheadTicks = HashMap<Int, Long>()
+
+    /** The limit of the current session, after which its fastest clock, or a clock that started ahead, has wrapped. */
     public val limitMs: Long
-        get() = limitMs(clockHz)
+        get() = aheadTicks.entries.fold(limitMs(clockHz)) { limit, (hz, ticks) ->
+            minOf(limit, ((1L shl 32) - ticks) * 1_000 / hz)
+        }
 
     /** A new session begins at [nowMs]: the count starts anew, with the video's clock until [tracks]. */
     public fun sessionStarted(nowMs: Long) {
         startedAtMs = nowMs
         clockHz = VIDEO_CLOCK_HZ
         quietSinceMs = null
+        aheadTicks.clear()
+    }
+
+    /**
+     * The first packet of a track with a clock of [clockHz] lies [ticks] ahead of the `rtptime`
+     * that `RTP-Info` announced ([RtpWrapGuard.aheadTicks]). Media3's readers of sound count from
+     * the announced value when it comes first, so their distance starts at [ticks] and wraps that
+     * much earlier. The reader of video counts from its first packet, so a clock of 90 kHz is left
+     * as it is; so is a count that starts behind, which is no earlier.
+     */
+    public fun startsAhead(clockHz: Int, ticks: Long) {
+        if (clockHz <= 0 || clockHz == VIDEO_CLOCK_HZ || ticks <= 0 || startedAtMs == null) return
+        aheadTicks[clockHz] = maxOf(aheadTicks[clockHz] ?: 0, minOf(ticks, (1L shl 32) - 1))
     }
 
     /** No session any more, for example monitoring stopped. */

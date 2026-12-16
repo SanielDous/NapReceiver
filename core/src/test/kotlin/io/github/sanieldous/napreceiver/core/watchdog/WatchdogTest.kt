@@ -14,6 +14,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.KeepaliveTim
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.ModeSwitchStarted
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.NetworkLost
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.PlayerError
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.RenewalStarted
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Resume
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Start
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Stop
@@ -427,6 +428,56 @@ class WatchdogTest {
         assertEquals(WatchdogState.INTERRUPTED, h.state)
         h.silence(25)
         assertEquals(WatchdogState.ALARM, h.state)
+    }
+
+    @Test
+    fun `a renewal that brings sound is no outage`() {
+        val h = Harness()
+        h.connectG711()
+        repeat(20) {
+            h.send(RenewalStarted)
+            assertEquals(WatchdogState.CONNECTING, h.state)
+            h.silence(1)
+            h.healthy(3)
+            assertEquals(WatchdogState.CONNECTED, h.state)
+        }
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `a renewal into an outage not yet seen neither delays it nor its alarm, and the outage keeps its beginning`() {
+        // Without the renewal: the camera fell silent, seen after the detection time, alarm after the grace period.
+        val plain = Harness()
+        plain.connectG711()
+        val lastHealthy = plain.nowMs
+        plain.silence(5)
+        assertEquals(WatchdogState.INTERRUPTED, plain.state)
+        assertEquals(lastHealthy, plain.watchdog.snapshot.outageSinceMs)
+        val plainAlarmAt = generateSequence { plain.silence(1); plain.state }.indexOfFirst { it == WatchdogState.ALARM }
+
+        // The same, with a renewal 3 s into the silence that brings nothing.
+        val renewed = Harness()
+        renewed.connectG711()
+        val lastHealthyRenewed = renewed.nowMs
+        renewed.silence(3)
+        renewed.send(RenewalStarted)
+        assertEquals(WatchdogState.CONNECTING, renewed.state)
+        renewed.silence(1)
+        assertEquals(WatchdogState.CONNECTING, renewed.state)
+        renewed.silence(1)
+        assertEquals(WatchdogState.INTERRUPTED, renewed.state, "seen at the same time")
+        assertEquals(lastHealthyRenewed, renewed.watchdog.snapshot.outageSinceMs, "counted from the last sound, not from the renewal")
+        val renewedAlarmAt = generateSequence { renewed.silence(1); renewed.state }.indexOfFirst { it == WatchdogState.ALARM }
+        assertTrue(renewedAlarmAt <= plainAlarmAt, "the alarm comes no later: $renewedAlarmAt s against $plainAlarmAt s")
+    }
+
+    @Test
+    fun `a renewal only out of a working connection`() {
+        val h = Harness()
+        h.connectG711()
+        h.send(PlayerError)
+        h.send(RenewalStarted)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
     }
 
     @Test

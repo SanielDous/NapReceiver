@@ -41,7 +41,8 @@ import javax.net.SocketFactory
  *
  * Issue #140: with [guardRtp] (the default) the player reads each connection through an
  * [InterleavedRtpGuard], so that Media3 loses no packet at the wrap of the RTP sequence numbers;
- * [onRenumbered] hears of each renumbering ([RtpWrapGuard]). Off only for tests that show the loss.
+ * [onRenumbered] hears of each renumbering ([RtpWrapGuard]), [onRtpInfo] of a `rtptime` in `RTP-Info`
+ * that differs from the first timestamp of its channel (F5b). Off only for tests that show the loss.
  */
 public class TimedSocketFactory internal constructor(
     private val connectTimeoutMs: Int,
@@ -53,10 +54,11 @@ public class TimedSocketFactory internal constructor(
         connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
         guardRtp: Boolean = true,
         onRenumbered: (channel: Int, from: Int, to: Int) -> Unit = { _, _, _ -> },
+        onRtpInfo: (channel: Int, clockHz: Int?, rtpTime: Long, firstTimestamp: Long) -> Unit = { _, _, _, _ -> },
         network: (host: String?) -> CameraNetwork?,
     ) : this(
         connectTimeoutMs,
-        { traffic -> CountingSocket(traffic, if (guardRtp) RtpWrapGuard(onRenumbered) else null) },
+        { traffic -> CountingSocket(traffic, if (guardRtp) RtpWrapGuard(onRtpInfo, onRenumbered) else null) },
         network,
     )
 

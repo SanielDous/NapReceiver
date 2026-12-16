@@ -232,6 +232,56 @@ class RtpWrapGuardTest {
         assertContentEquals(ByteArray(8), short)
     }
 
+    // --- F5b: RTP-Info against the first packet ---------------------------------------------------
+
+    private data class Noted(val channel: Int, val clockHz: Int?, val rtpTime: Long, val firstTimestamp: Long)
+
+    @Test
+    fun `a rtptime that differs from the first packet of its channel is told once, with the clock of its payload type`() {
+        val noted = mutableListOf<Noted>()
+        val guard = RtpWrapGuard(onRtpInfo = { channel, clock, time, first -> noted += Noted(channel, clock, time, first) })
+        guard.sdp("v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\nm=audio 0 RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\n")
+        guard.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=0;seq=100;rtptime=5000,url=rtsp://192.0.2.10/cam/trackID=1;seq=200;rtptime=1000")
+        guard.rewrite(0, rtp(100, 5_000), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(200, 1_800, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(201, 1_960, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(listOf(Noted(2, 8_000, 1_000, 1_800)), noted)
+        assertEquals(800, RtpWrapGuard.aheadTicks(1_000, 1_800))
+    }
+
+    @Test
+    fun `an answer that comes after the first packet is compared then, and one without seq not at all`() {
+        val noted = mutableListOf<Noted>()
+        val guard = RtpWrapGuard(onRtpInfo = { channel, clock, time, first -> noted += Noted(channel, clock, time, first) })
+        guard.rewrite(0, rtp(100, 5_000), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(300, 77, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rtpInfo("url=a;rtptime=4000, url=b;seq=100;rtptime=4100")
+        assertEquals(listOf(Noted(0, null, 4_100, 5_000)), noted)
+    }
+
+    @Test
+    fun `how far ahead the first packet lies, across the wrap of the timestamp`() {
+        assertEquals(0x200, RtpWrapGuard.aheadTicks(0xFFFF_FF00L, 0x100))
+        assertEquals(-100, RtpWrapGuard.aheadTicks(1_000, 900))
+        assertEquals(0, RtpWrapGuard.aheadTicks(7, 7))
+    }
+
+    @Test
+    fun `the guard of a connection finds the clocks in the sdp and rtp-info in the answer to play`() {
+        val out = ByteArrayOutputStream()
+        out.write(message("RTSP/1.0 200 OK", "CSeq: 2", body = "v=0\r\nm=audio 0 RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\n"))
+        out.write(message("RTSP/1.0 200 OK", "CSeq: 4", "Session: 1", "RTP-Info: url=rtsp://192.0.2.10/cam/trackID=1;seq=9;rtptime=16000"))
+        out.write(frame(0, rtp(9, 24_000, payloadType = 8)))
+        out.write(frame(0, rtp(10, 24_160, payloadType = 8)))
+        val sent = out.toByteArray()
+        listOf(1, 3, 4096).forEach { piece ->
+            val noted = mutableListOf<Noted>()
+            val guard = RtpWrapGuard(onRtpInfo = { channel, clock, time, first -> noted += Noted(channel, clock, time, first) })
+            assertContentEquals(sent, readAll(InterleavedRtpGuard(Trickle(sent, piece), guard), 1_000))
+            assertEquals(listOf(Noted(0, 8_000, 16_000, 24_000)), noted, "pieces of $piece")
+        }
+    }
+
     // --- the stream of the connection ----------------------------------------------------------------
 
     private fun message(vararg lines: String, body: String = ""): ByteArray {
