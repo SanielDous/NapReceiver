@@ -22,14 +22,23 @@ import java.io.InputStream
  * that size as a new start of the stream and loses nothing; its readers check the numbers only
  * within one frame, which never spans the jump (a reader of sound notes the jump with a warning and
  * keeps the packet). The first packet of a channel at or above [GUARD_START] is renumbered as
- * well, wherever in its frame it stands, so that a first frame cannot span the wrap either. Apart
- * from that, a channel whose packets all share one timestamp is never renumbered.
+ * well, wherever in its frame it stands, so that a first frame cannot span the wrap either: Media3
+ * has no number of the channel yet, so this is no jump for it. Apart from that, a channel whose
+ * packets all share one timestamp is never renumbered.
+ *
+ * What Media3 1.11.1 logs around this, all harmless: at a jump, a reader of sound without frames
+ * of several packets (`RtpPcmReader`, also Opus and AMR) warns "Expected: 61440; received: 4096"
+ * and keeps the packet. A connection may begin within a frame of several packets; the H.264 and
+ * H.265 readers then drop the rest of that frame, which could not be decoded anyway, with
+ * "Expected: 0; received: <the first number>. Dropping packet." (0 is what a reader that has no
+ * number yet expects). That happens with and without the guard.
  *
  * RTCP is left as it is. One instance belongs to one connection; [rewrite] is called on the
- * thread that reads it. [onRenumbered] hears of each jump.
+ * thread that reads it. [onRenumbered] hears of each jump, and whether it was the channel's first
+ * packet.
  */
 public class RtpWrapGuard(
-    private val onRenumbered: (channel: Int, from: Int, to: Int) -> Unit = { _, _, _ -> },
+    private val onRenumbered: (channel: Int, from: Int, to: Int, firstPacket: Boolean) -> Unit = { _, _, _, _ -> },
 ) {
     private class Channel {
         /** Added to the camera's numbers, modulo 2^16. */
@@ -62,7 +71,7 @@ public class RtpWrapGuard(
         val newFrame = !first && timestamp != state.lastTimestamp
         if ((first || newFrame) && out >= GUARD_START) {
             state.offset = (RESTART_AT - sequence) and SEQUENCE_MASK
-            onRenumbered(channel, out, RESTART_AT)
+            onRenumbered(channel, out, RESTART_AT, first)
             out = RESTART_AT
         }
         state.lastTimestamp = timestamp
