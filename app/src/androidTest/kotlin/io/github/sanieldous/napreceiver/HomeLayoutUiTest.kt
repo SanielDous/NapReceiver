@@ -572,6 +572,8 @@ class HomeLayoutUiTest {
                     compose.mainClock.advanceTimeByFrame()
                     assertGone("home_fullscreen_state_line")
                     compose.onNodeWithTag("home_acknowledge").assertIsDisplayed()
+                    // No full screen during an alarm, so no button for it either.
+                    assertGone("home_fullscreen")
                 } finally {
                     compose.mainClock.autoAdvance = true
                 }

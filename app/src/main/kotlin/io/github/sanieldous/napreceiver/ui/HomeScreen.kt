@@ -1223,9 +1223,9 @@ private fun Picture(
                 )
             }
         }
-        if (ui.running && !fullScreen) {
+        if (ui.running && !fullScreen && !ui.alarmSounding && !ui.testAlarmSounding) {
             // As large as the picture, so that the button stands in its corner; it takes no tap
-            // beside the button.
+            // beside the button. During an alarm there is no full screen, so there is no button.
             Box(contentAlignment = Alignment.BottomEnd) {
                 PictureButton(
                     icon = R.drawable.ic_fullscreen,
