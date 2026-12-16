@@ -61,8 +61,7 @@ import org.junit.runner.RunWith
  *
  * It must not share an emulator with other tests: it and `e2e/store/take-screenshots.sh` leave
  * the phone changed (system language, clock, snoozed notifications, dark mode, status bar demo
- * mode, heads-up notifications off, the tiles of the quick settings, mobile data off), which the
- * other tests do not expect.
+ * mode, heads-up notifications off, mobile data off), which the other tests do not expect.
  */
 @RunWith(AndroidJUnit4::class)
 class StoreScreenshotsTest {
@@ -200,7 +199,7 @@ class StoreScreenshotsTest {
             // (The camera sends a still: a newer picture can be the same bytes, its time not.)
             waitUntil("a picture at the fixed time: ${card.subtitle}", PICTURE_MS) { FIXED_TIME in card.subtitle }
             shell("cmd statusbar expand-notifications")
-            SystemClock.sleep(SHADE_MS)
+            SystemClock.sleep(SYSTEM_UI_MS)
             shoot(4, "notification")
             shell("cmd statusbar collapse")
             SystemClock.sleep(SHADE_MS)
@@ -212,7 +211,7 @@ class StoreScreenshotsTest {
         checkNotNull(relay).cut()
         waitUntil("the alarm", ALARM_MS) { MonitorMode.state == WatchdogState.ALARM }
         waitForTag("home_acknowledge")
-        settle(CALM_MS)
+        settle(SYSTEM_UI_MS)
         shoot(2, "alarm")
     }
 
@@ -414,6 +413,13 @@ class StoreScreenshotsTest {
         const val DAY_MS = 86_400_000L
         const val KEYBOARD_MS = 1_000L
         const val SHADE_MS = 2_000L
+
+        /**
+         * System UI animates what changes in it (the chip of the alarm notification in the status
+         * bar, the icons of the tiles above the shade); a picture taken before the end caught them
+         * half way, differently in each run.
+         */
+        const val SYSTEM_UI_MS = 6_000L
         const val PNG_QUALITY = 100
 
         val READY = DeviceState(
