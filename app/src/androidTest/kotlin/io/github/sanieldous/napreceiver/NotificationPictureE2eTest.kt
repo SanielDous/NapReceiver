@@ -393,6 +393,12 @@ class NotificationPictureE2eTest {
      * Review of PR 115: a picture surface that ends in the background (here the setting goes off)
      * gives the screen's output back only with the next decoder. Back in front much later, the new
      * decoder then has Media3's joining time for its first frame, and the player does not wait.
+     *
+     * Media3's joining time ends with that first frame. The frames after it can still be late, as
+     * the new decoder starts with no lead on the sound: once (run 49829455566) the player waited
+     * 61 ms, 376 ms after the first frame. The renderer then counts as ready for a while longer,
+     * as after a restart (F5a); a renderer that reports itself not ready right after the first
+     * frame stands in for the late frames.
      */
     @Test
     fun aPictureSurfaceEndedInTheBackgroundDoesNotMakeTheReturnWait() {
@@ -420,10 +426,39 @@ class NotificationPictureE2eTest {
             waitUntil("the screen shows the video again", PICTURE_MS) {
                 "first video frame on the screen" in after("video decoder wanted again")
             }
+            holdTheDecoder(SHORT_HOLD_MS)
             SystemClock.sleep(CHECK_SETTLE_MS)
             assertEquals("the player did not wait for the video at the return: ${DiagnosticLog.text()}", waitsBefore, waits())
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
+    }
+
+    /**
+     * F10c, as set by default: with the setting off, the decoder of an app that is only stopped
+     * goes off in the background, while the screen keeps its surface. Back in front a new decoder
+     * starts on the same output, which Media3 grants no joining time; it waits for the next key
+     * frame (every 2 s with the test camera). The sound must not wait with it.
+     */
+    @Test
+    fun withTheSettingOffTheReturnOfAStoppedAppDoesNotWaitForTheVideo() {
+        SettingsStore(context).save(QUICK)
+        startConnected()
+        DiagnosticLog.verbose = true
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+        waitUntil("the video decoder stops in the background", BACKGROUND_SEEN_MS) {
+            "video decoder switched off" in DiagnosticLog.text()
+        }
+        val waitsBefore = waits()
+
+        checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
+        waitUntil("the decoder is wanted again", UI_MS) { "video decoder wanted again" in DiagnosticLog.text() }
+        // Two key frames of the test camera, and the first frames after the first of them.
+        SystemClock.sleep(RETURN_WATCH_MS)
+        val log = DiagnosticLog.text()
+        assertEquals("the player did not wait for the video at the return: $log", waitsBefore, waits())
+        assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
     }
 
     /** The log after the last line with [marker], or nothing if there is none. */
@@ -600,6 +635,9 @@ class NotificationPictureE2eTest {
 
         /** More than Media3's joining time of 5 s for the first frame on a new output. */
         const val PAST_JOINING_MS = 7_000L
+
+        /** Two key frames of the test camera (one every 2 s) and the frames after them. */
+        const val RETURN_WATCH_MS = 5_000L
         const val PICTURE_OFF = "picture in the notification off"
         const val OFF_FOR_NOW = "$PICTURE_OFF until the app goes to the background again"
         const val TO_BACKGROUND = "mode change, reconnecting to background stream"
