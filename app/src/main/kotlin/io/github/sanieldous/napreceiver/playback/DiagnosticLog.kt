@@ -5,21 +5,36 @@ import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
 import io.github.sanieldous.napreceiver.core.stream.KnownSecrets
 import io.github.sanieldous.napreceiver.core.stream.LogExcerpt
+import io.github.sanieldous.napreceiver.core.stream.LogFile
 import io.github.sanieldous.napreceiver.core.stream.LogLine
 import io.github.sanieldous.napreceiver.core.stream.LogRedaction
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 /**
  * N4: diagnosis stays on the device. The log lives in memory only, holds the last lines of the
  * player and the RTSP exchange, and has credentials removed where they are recognised (F4). It
- * leaves the phone only when the user shares it from the settings or copies it on the debug screen.
+ * leaves the phone only when the user shares or saves it from the settings (issue #142).
  */
 object DiagnosticLog {
 
-    private const val MAX_LINES = 1000
+    /**
+     * Issue #142: a night of 12 hours writes about 720 summary lines in the compact log, one per
+     * minute, plus its events; 3000 lines hold that with room to spare. The details of the
+     * detailed log have their own 1000.
+     */
+    private const val MAX_EVENTS = 3000
+    private const val MAX_DETAILS = 1000
     private const val TAG_RTSP = "RtspClient"
+    private const val TAG_LOG = "Log"
+
+    /** Issue #142: the first line after the user cleared the log. */
+    const val CLEARED_LINE = "log cleared by the user"
+
+    /** The number of the line about lines let go: below every line written. */
+    private const val DROPPED_NUMBER = -1L
     private const val SHARED_LINE_CHARS = 2 * LogRedaction.MAX_LINE_CHARS
     private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
 
@@ -30,6 +45,12 @@ object DiagnosticLog {
     private val events = ArrayDeque<Entry>()
     private val details = ArrayDeque<Entry>()
     private var written = 0L
+
+    /** Issue #142: how many lines the rings let go since the log was cleared. */
+    private var dropped = 0L
+
+    /** Issue #142: the newest line that began a monitoring; it stays when its ring lets it go. */
+    private var lastStart: Entry? = null
 
     /** F4: never shown. Replaced as a whole under [secretsLock], read without a lock. */
     @Volatile
@@ -71,17 +92,24 @@ object DiagnosticLog {
 
     /**
      * A [detail] is only kept in the detailed log. Lines of the RTSP exchange always are details.
+     * A [start] begins a monitoring and names its settings: the newest one is never let go.
      */
-    fun add(tag: String, message: String, throwable: Throwable? = null, detail: Boolean = false) {
+    fun add(tag: String, message: String, throwable: Throwable? = null, detail: Boolean = false, start: Boolean = false) {
         val isDetail = detail || tag == TAG_RTSP
         if (!verbose && isDetail) return
         val time = LocalTime.now().format(timeFormat)
         val redacted = redact(LogRedaction.withCauses(message, throwable))
         synchronized(events) {
             val ring = if (isDetail) details else events
-            redacted.lineSequence().forEach { line ->
-                ring.addLast(Entry(written++, LogLine("$time $tag: $line", isDetail)))
-                if (ring.size > MAX_LINES) ring.removeFirst()
+            val max = if (isDetail) MAX_DETAILS else MAX_EVENTS
+            redacted.lineSequence().forEachIndexed { index, line ->
+                val entry = Entry(written++, LogLine("$time $tag: $line", isDetail, start = start && index == 0))
+                if (entry.line.start) lastStart = entry
+                ring.addLast(entry)
+                if (ring.size > max) {
+                    ring.removeFirst()
+                    dropped++
+                }
             }
             version++
         }
@@ -98,14 +126,55 @@ object DiagnosticLog {
         lines().map { it.copy(text = LogRedaction.redact(it.text, secrets, maxLineChars = SHARED_LINE_CHARS)) },
     )
 
+    /** Issue #142: the whole log as a file, redacted once more like [sharedText], but without a limit. */
+    fun fileText(head: LogFile.Head): String = LogFile.text(head, lines(), secrets)
+
+    /** One line as the settings show it; [number] stays the same for the line as long as it is kept. */
+    class Shown(val number: Long, val text: String)
+
+    /** Issue #142: every line, the oldest first, for the view of the log in the settings. */
+    fun shown(): List<Shown> = entries().map { Shown(it.number, it.line.text) }
+
     fun clear() = synchronized(events) {
         events.clear()
         details.clear()
+        dropped = 0
+        lastStart = null
         version++
     }
 
-    private fun lines(): List<LogLine> = synchronized(events) {
-        (events + details).sortedBy { it.number }.map { it.line }
+    /**
+     * Issue #142: "Clear log" in the settings. A running monitoring is not touched; its next lines
+     * follow the first line, which tells whoever reads the log later that older lines were removed.
+     * The line that began a monitoring that still runs follows it, with the settings of that run.
+     */
+    fun clearByUser(monitoring: Boolean = MonitorMode.state != WatchdogState.OFF) {
+        synchronized(events) {
+            val start = lastStart
+            clear()
+            add(TAG_LOG, CLEARED_LINE)
+            if (monitoring && start != null) {
+                val entry = Entry(written++, start.line)
+                events.addLast(entry)
+                lastStart = entry
+            }
+        }
+    }
+
+    private fun lines(): List<LogLine> = entries().map { it.line }
+
+    /**
+     * Both rings in the order they were written. Once lines were let go, a line in front says how
+     * many, and the newest start of a monitoring follows it if its ring let it go as well.
+     */
+    private fun entries(): List<Entry> = synchronized(events) {
+        val kept = (events + details).sortedBy { it.number }
+        val start = lastStart?.takeIf { pinned -> events.none { it === pinned } }
+        buildList {
+            if (dropped > 0) add(Entry(DROPPED_NUMBER, LogLine("[$dropped older lines no longer fit into the log and were left out.]")))
+            if (start != null) add(start)
+            addAll(kept)
+        }
     }
 
     /** Routes everything Media3 logs into this log instead of logcat. */

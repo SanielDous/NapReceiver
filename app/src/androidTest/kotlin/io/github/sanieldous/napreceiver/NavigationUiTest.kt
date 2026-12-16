@@ -48,7 +48,7 @@ import org.junit.runner.RunWith
 /**
  * Issue #114, navigation B: the home screen is the one main screen. The symbols in its top bar
  * open the camera screen and the settings above it, the pages of the settings open above their list,
- * "Diagnostics" opens the debug screen, and back leads the same way home. The settings are locked while a real alarm sounds, not during the test
+ * "Diagnostics" opens the log, and back leads the same way home. The settings are locked while a real alarm sounds, not during the test
  * alarm. Edge to edge, the buttons at the bottom end above the bar of Android.
  */
 @RunWith(AndroidJUnit4::class)
@@ -118,21 +118,21 @@ class NavigationUiTest {
     }
 
     /**
-     * The debug screen opens from the page "Diagnostics" of the settings and leads back there; back
-     * from the page leads to the list of the settings, and from there home.
+     * Issue #142: the log opens from the page "Diagnostics" of the settings and leads back there;
+     * back from the page leads to the list of the settings, and from there home.
      */
     @Test
-    fun theDebugScreenOpensFromTheSettings() {
+    fun theLogOpensFromTheSettings() {
         open()
-        compose.openSetting("settings_debug").performClick()
-        waitForTag("debug_screen")
-        compose.onNodeWithTag("debug_back").performClick()
-        waitForTag("settings_debug")
-        waitUntilGone("debug_screen")
-        compose.onNodeWithTag("settings_debug").performScrollTo().performClick()
-        waitForTag("debug_screen")
+        compose.openSetting("settings_log_view").performClick()
+        waitForTag("log_screen")
+        compose.onNodeWithTag("log_back").performClick()
+        waitForTag("settings_log_view")
+        waitUntilGone("log_screen")
+        compose.onNodeWithTag("settings_log_view").performScrollTo().performClick()
+        waitForTag("log_screen")
         systemBack()
-        waitForTag("settings_debug")
+        waitForTag("settings_log_view")
         systemBack()
         waitForTag("settings_back")
         waitUntilGone("settings_page_back")

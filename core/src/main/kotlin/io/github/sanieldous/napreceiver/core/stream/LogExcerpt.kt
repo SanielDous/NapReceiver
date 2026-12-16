@@ -1,21 +1,31 @@
 package io.github.sanieldous.napreceiver.core.stream
 
-/** One line of the diagnostic log. A [detail] is only kept in the detailed log (section 14.3). */
-public data class LogLine(val text: String, val detail: Boolean = false)
+/**
+ * One line of the diagnostic log. A [detail] is only kept in the detailed log (section 14.3). A
+ * [start] is the line that begins a monitoring, with the settings it runs with: wherever the log is
+ * cut, the newest one stays (issue #142).
+ */
+public data class LogLine(val text: String, val detail: Boolean = false, val start: Boolean = false)
 
 /**
- * N4: the part of the diagnostic log that leaves the phone, through the share sheet or the
- * clipboard. Android moves shared text between apps in one piece of about a megabyte at most and
- * copies it once more for the clipboard, so the text is limited. Older details go first, so that
- * the events reach as far back as they can; then the oldest lines. The cut is made between two
- * lines, and the first line says that something was left out.
+ * N4: the part of the diagnostic log that leaves the phone as text, through the share sheet.
+ * Android moves shared text between apps in one piece of about a megabyte at most, so the text is
+ * limited; the whole log goes as a file ([LogFile]). Older details go first, so that the events
+ * reach as far back as they can; then the oldest lines. The cut is made between two lines; the
+ * first line says how many lines were left out, and the newest line that began a monitoring
+ * follows it, so that the settings of the run are never lost (issue #142).
  */
 public object LogExcerpt {
 
     /** About 200 kB as Android passes it on, twice that with the copy for the clipboard. */
     public const val MAX_SHARED_CHARS: Int = 100_000
 
+    /** In front of a single line that had to be cut within itself. */
     public const val CUT_NOTE: String = "[Older lines were left out to keep the text short enough to share.]"
+
+    /** In front of the text when whole lines were left out. */
+    public fun cutNote(count: Int): String =
+        "[$count older lines were left out to keep the text short enough to share; the log as a file holds them all.]"
 
     /**
      * The text to share: the newest lines as in [newest], and in front a line that says how many
@@ -38,18 +48,28 @@ public object LogExcerpt {
 
     public fun newest(lines: List<LogLine>, maxChars: Int = MAX_SHARED_CHARS): String {
         var length = lines.sumOf { it.text.length + 1 } - 1
-        // Once something must go, the note needs its room as well.
-        val room = if (length > maxChars) maxChars - CUT_NOTE.length - 1 else maxChars
-        val kept = lines.toMutableList()
-        val iterator = kept.iterator()
-        while (length > room && iterator.hasNext()) {
-            val line = iterator.next()
-            if (line.detail) {
-                iterator.remove()
+        if (length <= maxChars) return lines.joinToString("\n") { it.text }
+        // The note needs its room as well; its number has at most as many digits as this one.
+        val room = maxChars - cutNote(lines.size).length - 1
+        val start = lines.lastOrNull { it.start }
+        val left = BooleanArray(lines.size)
+        var leftOut = 0
+        // Details first, then any line, each time the oldest. The newest start of a monitoring
+        // stays; everything older goes before anything newer, so it ends up right after the note.
+        for (details in listOf(true, false)) {
+            for (index in lines.indices) {
+                if (length <= room) break
+                val line = lines[index]
+                if (left[index] || (details && !line.detail) || line === start) continue
+                left[index] = true
+                leftOut++
                 length -= line.text.length + 1
             }
         }
-        return newest(kept.joinToString("\n") { it.text }, maxChars, cut = kept.size < lines.size)
+        val kept = lines.filterIndexed { index, _ -> !left[index] }.joinToString("\n") { it.text }
+        // A single line longer than the room: its end is better than nothing.
+        if (length > room) return newest(kept, maxChars, cut = true)
+        return cutNote(leftOut) + "\n" + kept
     }
 
     public fun newest(text: String, maxChars: Int = MAX_SHARED_CHARS): String = newest(text, maxChars, cut = false)

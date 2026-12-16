@@ -19,6 +19,15 @@ val appVersionCode: Int = run {
     major * 10000 + minor * 100 + patch
 }
 
+// Issue #142: the commit the app was built from, named in the log when monitoring starts. A build
+// outside a git checkout says "unknown".
+val gitCommit: String = runCatching {
+    providers.exec {
+        commandLine("git", "rev-parse", "--short=12", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrDefault("").ifEmpty { "unknown" }
+
 // Release signing only from the secrets of the release workflow; the keystore never lies in the
 // repository. Without them a release build stays unsigned. It never falls back to the debug key.
 val releaseKeystoreFile: String? =
@@ -42,6 +51,7 @@ android {
         versionCode = appVersionCode
         versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
     }
 
     signingConfigs {
@@ -93,6 +103,8 @@ android {
 
     buildFeatures {
         compose = true
+        // Issue #142: version and variant in the head of the log file.
+        buildConfig = true
     }
 
     // F-Droid: no encrypted dependency metadata blob in the APK.

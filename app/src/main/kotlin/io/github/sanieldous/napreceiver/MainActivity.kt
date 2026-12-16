@@ -47,8 +47,6 @@ class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller by mutableStateOf<MediaController?>(null)
 
-    /** Whether the user wants to see video while the app is visible. */
-    private var videoWanted = true
     private var visible = false
 
     /** M9: the one place that decides whether monitoring may start. */
@@ -104,10 +102,6 @@ class MainActivity : ComponentActivity() {
                 onStartRequestTaken = { startRequested = false },
                 onStart = ::startMonitoring,
                 onStop = { startService(MonitorService.stopIntent(this)) },
-                onVideoWanted = { wanted ->
-                    videoWanted = wanted
-                    applyVideoSelection()
-                },
             )
         }
         connectController()
@@ -267,9 +261,9 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /** The picture is wanted while the app is visible and the user has not switched it off. */
+    /** The picture is wanted while the app is visible. */
     private fun applyVideoSelection() {
-        MonitorMode.set(visible && videoWanted)
+        MonitorMode.set(visible)
     }
 
 

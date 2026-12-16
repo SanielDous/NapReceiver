@@ -62,6 +62,7 @@ import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.ui.AppScreen
 import io.github.sanieldous.napreceiver.ui.ThemeChoice
@@ -128,7 +129,7 @@ class SettingsPicturesTest {
         }
     }
 
-    /** The top bar of the home screen, the list, the pages, "Advanced", and the debug screen. */
+    /** The top bar of the home screen, the list, the pages, "Advanced", the page "Diagnostics" and the log. */
     @Test
     fun theListThePagesAndTheDebugScreen() {
         app()
@@ -167,11 +168,14 @@ class SettingsPicturesTest {
         save("settings-file")
         backToList()
 
+        // Issue #142: the page of the log, and the log itself.
+        DiagnosticLog.add("Monitor", "start monitoring, a line for the picture", start = true)
         openPage("settings_group_diagnostics")
-        compose.onNodeWithTag("settings_debug").performScrollTo().performClick()
-        waitForTag("debug_screen")
+        save("settings-diagnostics")
+        compose.onNodeWithTag("settings_log_view").performScrollTo().performClick()
+        waitForTag("log_screen")
         settle()
-        save("nav-debug")
+        save("settings-log")
     }
 
     /**
@@ -397,7 +401,6 @@ class SettingsPicturesTest {
                     onStartRequestTaken = { },
                     onStart = { },
                     onStop = { },
-                    onVideoWanted = { },
                 )
             }
         }

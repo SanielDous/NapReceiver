@@ -64,9 +64,10 @@ body:
     attributes:
       label: Diagnostic log
       description: |
-        Settings → Detailed diagnostic log → Share log. The app removes user names and passwords
-        where it recognises them, but **read the log before you paste it** and replace any
-        address, user name or password that is left.
+        Settings → Diagnostics → Advanced → Share newest lines as text, and paste it here. For the
+        whole log, use Settings → Diagnostics → Share log as file and attach the file to a comment.
+        The app removes user names and passwords where it recognises them, but **read the log
+        before you pass it on** and replace any address, user name or password that is left.
       render: text
   - type: checkboxes
     id: privacy

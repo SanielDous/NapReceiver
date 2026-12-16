@@ -44,7 +44,7 @@ import org.junit.runner.RunWith
 
 /**
  * Issue #93, decision of 12.12.2026: a real alarm brings the home screen from the settings and the
- * debug screen, also with a question open there; the camera screen stays with its own button. The
+ * log, also with a question open there; the camera screen stays with its own button. The
  * alarm is the state the service shows; the service itself is not needed for this. And the check
  * before a start against the alarm volume of the emulator.
  */
@@ -112,18 +112,18 @@ class AlarmLeavesScreensTest {
     }
 
     /**
-     * The debug screen gives way to the alarm like the settings do. Issue #114: it opens from the
-     * settings, under "Diagnostics".
+     * The log gives way to the alarm like the settings do. Issue #142: it opens from the settings,
+     * under "Diagnostics".
      */
     @Test
-    fun anAlarmLeavesTheDebugScreen() {
+    fun anAlarmLeavesTheLog() {
         open()
-        compose.openSetting("settings_debug").performClick()
-        waitForTag("debug_screen")
+        compose.openSetting("settings_log_view").performClick()
+        waitForTag("log_screen")
 
         alarm(true)
         waitForTag("home_acknowledge")
-        assertGone("debug_screen")
+        assertGone("log_screen")
     }
 
     /**
@@ -281,7 +281,7 @@ class AlarmLeavesScreensTest {
     }
 
     /**
-     * While an alarm sounds the settings, and with them the debug screen, cannot be opened, and the
+     * While an alarm sounds the settings, and with them the log, cannot be opened, and the
      * way back from the camera screen into the setup ends on the home screen: the setup has no button to
      * acknowledge. Afterwards nothing leads back by itself.
      */

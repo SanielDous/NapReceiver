@@ -152,13 +152,6 @@ object MonitorMode {
         testAlarmEnded = TestAlarmEnded(how, (testAlarmEnded?.number ?: 0) + 1)
     }
 
-    /**
-     * F10c: the video decoder is released while the app is not visible. The prototype can switch
-     * this off to compare the battery use.
-     */
-    @Volatile
-    var skipVideoDecodeInBackground: Boolean = true
-
     /** F26: minutes until an acknowledged alarm returns, as set for the running monitoring. */
     @Volatile
     var alarmRepeatMinutes: Int = SettingsSpec.alarmRepeatMinutes.default
@@ -221,10 +214,6 @@ object MonitorMode {
      */
     @Volatile
     var battery: BatteryNow? = null
-
-    /** Prototype only: the silence hint comes after two minutes instead of the setting. */
-    @Volatile
-    var shortSilenceHint: Boolean = false
 
     fun set(foreground: Boolean) {
         if (this.foreground == foreground) return

@@ -37,7 +37,7 @@ class MonitoringMarker(context: Context) {
             preferences.edit().clear().putBoolean(KEY_MONITORING, value).apply()
         }
 
-    /** The stored camera of the run, empty for a start without one (debug screen, tests). */
+    /** The stored camera of the run, empty for a start without one (tests). */
     val cameraId: String
         get() = preferences.getString(KEY_CAMERA, "").orEmpty()
 
