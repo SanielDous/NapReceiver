@@ -1,0 +1,61 @@
+name: "Play: check the connection"
+
+# Spec 12.7 (R6 to R9), set-up in docs/releasing.md, section "Google Play". Read-only: shows that
+# the credential works and what Google Play holds for the app (tracks, releases and their status,
+# uploaded version codes, store listing languages). It opens an edit to read and deletes it; it
+# changes nothing. The first thing to run after setting up the access.
+#
+# Runs only by hand, on main, in the environment "release", whose deployment-branch policy admits
+# only main. No Play workflow runs on a schedule, on a push or on a pull request. Before anything
+# else it checks that a credential is configured and names what is missing.
+#
+# The actions are pinned by commit, because the job can hold a credential for Google Play.
+
+on:
+  workflow_dispatch:
+
+# One Play run at a time across the Play workflows: Google Play allows one open edit per account,
+# and a new edit invalidates the open one.
+concurrency:
+  group: play-console
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    name: Check the connection to Google Play
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation: the GitHub OIDC token, nothing else
+    steps:
+      - name: Only on main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::The Play workflows run only on main."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the settings
+        id: pre
+        env:
+          PLAY_WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
+          PLAY_SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          HAS_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        run: python3 -I .github/play/play.py preflight-api
+      - name: Get an access token
+        id: auth
+        uses: ./.github/play/auth
+        with:
+          method: ${{ steps.pre.outputs.auth }}
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          credentials_json: ${{ steps.pre.outputs.auth == 'key' && secrets.PLAY_SERVICE_ACCOUNT_JSON || '' }}
+      - name: Read the app from Google Play
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 -I .github/play/play.py check

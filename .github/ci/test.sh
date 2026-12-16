@@ -30,6 +30,8 @@ expect_jobs "store texts only"                       "false false false" fastlan
 expect_jobs "site workflow"                          "false false false" .github/workflows/site.yml .github/site/htmlvalidate.json
 expect_jobs "store workflow and its script"          "false false false" .github/workflows/store.yml .github/store/check_texts.py
 expect_jobs "release set-up"                         "false false false" .github/workflows/release.yml .github/release/verify-apk.sh .releaserc.json
+expect_jobs "Play workflows and their scripts"        "false false false" .github/workflows/play-bundle.yml .github/play/play.py .github/play/test-bundle-variant.gradle
+expect_jobs "lookalike of the Play workflows"        "true true true"     .github/workflows/player.yml
 expect_jobs "nightly workflow"                       "false false false" .github/workflows/nightly.yml
 expect_jobs "title check, templates, dependabot"     "false false false" .github/workflows/pr-title.yml .github/ISSUE_TEMPLATE/1-bug.yml .github/pull_request_template.md .github/dependabot.yml
 expect_jobs "app code"                               "false true true"    app/src/main/kotlin/io/github/sanieldous/napreceiver/MainActivity.kt
@@ -131,7 +133,49 @@ result "CI result: build skipped though needed"     fail success   success   tru
 result "CI result: unit cancelled, rest skipped"    fail success   success   true  cancelled true  skipped   false skipped   false success
 result "CI result: gate cancelled"                  fail success   success   true  skipped   false skipped   false skipped   false cancelled
 
-# expect_night "<case>" "<apis>" <event> <weekday> <api37>  (e2e/nightly-plan.sh)
+# expect_carry "<case>" carry|build <runs JSON> <download ok|fails> <commit before>  (carry-apk.sh)
+# A stand-in for gh answers the run list from the JSON and the download as told.
+fake_bin=$(mktemp -d)
+cat > "$fake_bin/gh" << 'EOF'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "run list")
+    while (($#)); do [[ "$1" == --jq ]] && { jq -r "$2" <<< "$FAKE_RUNS"; exit; }; shift; done ;;
+  "run download")
+    [[ "$FAKE_DOWNLOAD" == ok ]] || exit 1
+    while (($#)); do [[ "$1" == --dir ]] && { mkdir -p "$2"; : > "$2/app-foss-debug.apk"; exit; }; shift; done ;;
+esac
+exit 1
+EOF
+chmod +x "$fake_bin/gh"
+expect_carry() {
+  local name=$1 want=$2 got dir
+  dir=$(mktemp -d)
+  if FAKE_RUNS=$3 FAKE_DOWNLOAD=$4 PATH="$fake_bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_STEP_SUMMARY=/dev/null \
+    bash "$here/carry-apk.sh" "$dir" "$5" > /dev/null 2>&1; then got=carry; else got=build; fi
+  rm -rf "$dir"
+  if [[ "$got" == "$want" ]]; then
+    echo "ok    carry: $name"
+  else
+    echo "FAIL  carry: $name: $got, expected $want"
+    failures=$((failures + 1))
+  fi
+}
+a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+run() { echo "{\"databaseId\":$1,\"headSha\":\"$2\",\"event\":\"$3\",\"conclusion\":\"$4\"}"; }
+expect_carry "predecessor green"                    carry "[$(run 3 $a push success),$(run 2 $b push success)]" ok "$a"
+expect_carry "predecessor green, older run first"   carry "[$(run 3 $b push success),$(run 2 $a push success)]" ok "$a"
+expect_carry "predecessor cancelled, older green"   build "[$(run 3 $a push cancelled),$(run 2 $b push success)]" ok "$a"
+expect_carry "predecessor failed"                   build "[$(run 3 $a push failure),$(run 2 $b push success)]" ok "$a"
+expect_carry "predecessor missing, older green"     build "[$(run 2 $b push success)]" ok "$a"
+expect_carry "predecessor only by hand"             build "[$(run 3 $a workflow_dispatch success)]" ok "$a"
+expect_carry "predecessor green, artifact expired"  build "[$(run 3 $a push success)]" fails "$a"
+expect_carry "no commit before"                     build "[$(run 3 $a push success)]" ok ""
+expect_carry "no runs at all"                       build "[]" ok "$a"
+rm -rf "$fake_bin"
+
+# expect_night "<case>" "<apis>" <event> <cron entry> <api37>  (e2e/nightly-plan.sh)
 expect_night() {
   local name=$1 want=$2 out got
   shift 2
@@ -145,14 +189,15 @@ expect_night() {
   fi
 }
 
-expect_night "Monday night"                     "36"      schedule 1 false
-expect_night "Friday night"                     "36"      schedule 5 false
-expect_night "night to Saturday"                "36 37.0" schedule 6 false
-expect_night "Sunday night"                     "36"      schedule 7 false
-expect_night "by hand without 37.0"             "36"      workflow_dispatch 6 false
-expect_night "by hand with 37.0"                "36 37.0" workflow_dispatch 3 true
-expect_night "trial in a pull request"          "36"      pull_request 6 ""
-night_matrix=$(bash "$here/../../e2e/nightly-plan.sh" schedule 6 false | sed -n 's/^matrix=//p')
+expect_night "daily entry"                      "36"      schedule '37 2 * * 0-5' false
+expect_night "weekly entry"                     "36 37.0" schedule '37 2 * * 6' false
+expect_night "unknown entry"                    "36"      schedule '0 0 * * *' false
+expect_night "schedule without an entry"        "36"      schedule "" false
+expect_night "by hand without 37.0"             "36"      workflow_dispatch "" false
+expect_night "by hand with 37.0"                "36 37.0" workflow_dispatch "" true
+expect_night "trial in a pull request"          "36"      pull_request "" ""
+
+night_matrix=$(bash "$here/../../e2e/nightly-plan.sh" schedule '37 2 * * 6' false | sed -n 's/^matrix=//p')
 if python3 -c 'import json,sys; m=json.loads(sys.argv[1]); assert m["api"]==["36","37.0"] and m["shard"]==[1,2,3] and m["include"]==[{"api":"37.0","optional":True}]' "$night_matrix"; then
   echo "ok    night: matrix of the weekly night"
 else

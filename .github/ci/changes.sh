@@ -22,6 +22,8 @@ outside_the_build() {
     .github/site/* | .github/store/* | .github/release/* | .releaserc.json) return 0 ;;
     .github/workflows/site.yml | .github/workflows/store.yml | .github/workflows/pr-title.yml) return 0 ;;
     .github/workflows/release.yml | .github/workflows/nightly.yml) return 0 ;;
+    # The Play workflows run by hand only; their scripts are checked by play-tests.yml.
+    .github/play/* | .github/workflows/play-*.yml) return 0 ;;
     LICENSE) return 0 ;;
   esac
   # Markdown only where it is known to be text for people: at the top, and directly in e2e/ and

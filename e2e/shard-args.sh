@@ -14,7 +14,8 @@ package=io.github.sanieldous.napreceiver
 # little less, because new classes land there.
 #   shard 1: 331 + 157 + 106 + 47 + 32 + 27 + 16 + 7 + 0 s       = about 723 s
 #   shard 2: 147 + 98 + 89 + 89 + 52 + 26 + 11 + 208 s           = about 720 s
-#   shard 3: all others (MonitoringE2eTest 257 s and 18 smaller) = about 621 s
+#   shard 3: all others (MonitoringE2eTest 257 s and 18 smaller) = about 621 s, plus classes
+#            added since, such as LegalPagesUiTest (#160)
 shard1=(
   OutageE2eTest
   NotificationPictureE2eTest

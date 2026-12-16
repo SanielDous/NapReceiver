@@ -6,9 +6,10 @@
 #   matrix=<JSON>    the matrix of the test jobs
 #   reason=<text>    why, for the summary of the run
 #
-# Usage: nightly-plan.sh <event> <weekday> <api37>
+# Usage: nightly-plan.sh <event> <schedule> <api37>
 #   event      schedule, workflow_dispatch or pull_request
-#   weekday    1 (Monday) to 7 (Sunday) in UTC, as date -u +%u prints it
+#   schedule   the cron entry that started a scheduled run (github.event.schedule), else empty;
+#              the weekly one is "37 2 * * 6". Not the clock: scheduled runs may start hours late.
 #   api37      true when a manual run asks for API 37.0 as well
 #
 # Every night runs API 36, changed or not: repeated nights on the same commit are how flaky tests
@@ -17,13 +18,13 @@
 # in a manual run that asks for it.
 set -euo pipefail
 
-event=$1 weekday=$2 api37=$3
-weekly_day=6
+event=$1 schedule=$2 api37=$3
+weekly='37 2 * * 6'
 
 with_37=false
 case "$event" in
   schedule)
-    if [[ "$weekday" == "$weekly_day" ]]; then
+    if [[ "$schedule" == "$weekly" ]]; then
       with_37=true
       reason="Weekly night: API 36 and API 37.0."
     else
