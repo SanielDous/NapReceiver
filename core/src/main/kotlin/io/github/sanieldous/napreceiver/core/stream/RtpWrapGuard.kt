@@ -30,14 +30,19 @@ import java.io.InputStream
  * thread that reads it. [onRenumbered] hears of each jump.
  *
  * F5b, issue #150: it also compares, once per channel, the `rtptime` the answer to PLAY announced
- * in `RTP-Info` ([rtpInfo]) with the timestamp of the channel's first packet, matched by the
- * sequence number both name. Media3's readers of sound take the announced value as the base of
- * their times when the answer comes before the first packet; one that lies behind the first packet
- * brings the wrap of their distance that much closer. [onRtpInfo] hears of each that differs, with
- * the clock of the channel's payload type from the SDP of the answer to DESCRIBE ([sdp]), if known.
+ * in `RTP-Info` ([rtpInfo]) with the timestamp of the channel's first packet. An entry of
+ * `RTP-Info` belongs to a channel when its URL names the `a=control` of a media section of the
+ * description ([sdp]) whose payload type the channel's first packet carries, and its `seq` is the
+ * number of that packet; so the sound is never compared with the video's `rtptime`. Media3's
+ * readers of sound take the announced value as the base of their times when the answer comes
+ * before the first packet ([SessionRenewal.rtpInfo]). [onRtpInfo] hears of each that differs,
+ * with the clock of the payload type from `a=rtpmap`, if known. Should the reading of a description
+ * or of `RTP-Info` ever fail, the stream passes as before, [onRtpInfoFailed] hears of it once, and
+ * nothing more is compared on this connection.
  */
 public class RtpWrapGuard(
     private val onRtpInfo: (channel: Int, clockHz: Int?, rtpTime: Long, firstTimestamp: Long) -> Unit = { _, _, _, _ -> },
+    private val onRtpInfoFailed: (Throwable) -> Unit = {},
     private val onRenumbered: (channel: Int, from: Int, to: Int) -> Unit = { _, _, _ -> },
 ) {
     private class Channel {
@@ -54,37 +59,75 @@ public class RtpWrapGuard(
 
     private val channels = HashMap<Int, Channel>()
 
-    /** F5b: the clock of each payload type, from the SDP. */
+    /** F5b: the clock of each payload type, from `a=rtpmap`. Payload types are 0 to 127. */
     private val clocks = HashMap<Int, Int>()
 
-    /** F5b: the `rtptime` of each sequence number `RTP-Info` named. */
-    private val announced = HashMap<Int, Long>()
+    /** F5b: the payload type of each `a=control` of a media section. */
+    private val controls = HashMap<String, Int>()
 
-    /** F5b: the body of an RTSP message, an SDP or anything else; its `a=rtpmap` lines give the clocks. */
+    /** F5b: the `rtptime` that `RTP-Info` announced, by payload type and sequence number. */
+    private val announced = HashMap<Pair<Int, Int>, Long>()
+
+    /** F5b: reading failed once; nothing more is compared. */
+    private var failed = false
+
+    /** F5b: the body of an RTSP message, a description or anything else. */
     public fun sdp(body: String) {
-        RTPMAP.findAll(body).forEach { match ->
-            val type = match.groupValues[1].toIntOrNull() ?: return@forEach
-            val clock = match.groupValues[2].toIntOrNull() ?: return@forEach
-            if (clock > 0) clocks[type] = clock
+        reading {
+            var type: Int? = null
+            body.lineSequence().forEach { raw ->
+                val line = raw.trim()
+                when {
+                    line.startsWith("m=") -> type = line.split(' ').getOrNull(3)?.toIntOrNull()?.takeIf { it in PAYLOAD_TYPES }
+                    line.startsWith("a=control:") -> {
+                        val control = line.removePrefix("a=control:").trim()
+                        val section = type
+                        if (section != null && control.isNotEmpty() && control != "*" && controls.size < MAX_TRACKS) {
+                            controls[control] = section
+                        }
+                    }
+                    else -> RTPMAP.matchEntire(line)?.let { match ->
+                        val payload = match.groupValues[1].toIntOrNull()?.takeIf { it in PAYLOAD_TYPES }
+                        val clock = match.groupValues[2].toIntOrNull()?.takeIf { it > 0 }
+                        if (payload != null && clock != null) clocks[payload] = clock
+                    }
+                }
+            }
         }
     }
 
     /** F5b: the value of an `RTP-Info` header line (RFC 2326, 12.33). */
     public fun rtpInfo(value: String) {
-        value.split(',').forEach { entry ->
-            val parameters = entry.split(';').associate { part ->
-                part.substringBefore('=').trim().lowercase() to part.substringAfter('=', "").trim()
+        reading {
+            value.split(',').forEach { entry ->
+                val parameters = entry.split(';').associate { part ->
+                    part.substringBefore('=').trim().lowercase() to part.substringAfter('=', "").trim()
+                }
+                val url = parameters["url"] ?: return@forEach
+                val sequence = parameters["seq"]?.toIntOrNull() ?: return@forEach
+                val time = parameters["rtptime"]?.toLongOrNull() ?: return@forEach
+                // Only a URL that names exactly one track.
+                val types = controls.filterKeys { url == it || url.endsWith("/$it") }.values.toSet()
+                val type = types.singleOrNull() ?: return@forEach
+                if (announced.size < MAX_TRACKS) announced[type to (sequence and SEQUENCE_MASK)] = time and TIMESTAMP_MASK
             }
-            val sequence = parameters["seq"]?.toIntOrNull() ?: return@forEach
-            val time = parameters["rtptime"]?.toLongOrNull() ?: return@forEach
-            announced[sequence and SEQUENCE_MASK] = time and TIMESTAMP_MASK
+            channels.forEach { (channel, state) -> compare(channel, state) }
         }
-        channels.forEach { (channel, state) -> compare(channel, state) }
+    }
+
+    private inline fun reading(block: () -> Unit) {
+        if (failed) return
+        try {
+            block()
+        } catch (e: RuntimeException) {
+            failed = true
+            onRtpInfoFailed(e)
+        }
     }
 
     private fun compare(channel: Int, state: Channel) {
-        if (state.compared || state.firstSequence < 0) return
-        val time = announced[state.firstSequence] ?: return
+        if (failed || state.compared || state.firstSequence < 0) return
+        val time = announced[state.payloadType to state.firstSequence] ?: return
         state.compared = true
         if (time != state.firstTimestamp) onRtpInfo(channel, clocks[state.payloadType], time, state.firstTimestamp)
     }
@@ -109,7 +152,7 @@ public class RtpWrapGuard(
             state.firstSequence = sequence
             state.firstTimestamp = timestamp
             state.payloadType = data[offset + 1].toInt() and 0x7F
-            compare(channel, state)
+            reading { compare(channel, state) }
         }
         var out = (sequence + state.offset) and SEQUENCE_MASK
         // The first packet of a channel may stand anywhere: Media3 has no number for it yet. So a
@@ -149,15 +192,11 @@ public class RtpWrapGuard(
         private const val NO_TIMESTAMP = -1L
         private const val TIMESTAMP_MASK = 0xFFFF_FFFFL
         private val RTCP_TYPES = 72..76
-        private val RTPMAP = Regex("a=rtpmap:(\\d+) [^/\\s]+/(\\d+)")
+        private val RTPMAP = Regex("a=rtpmap:(\\d+) [^/\\s]+/(\\d+).*")
+        private val PAYLOAD_TYPES = 0..127
 
-        /**
-         * F5b: how far the first packet lies ahead of the announced `rtptime`, in ticks of the
-         * channel's clock: the distance by which a reader that counts from the announced value
-         * starts. Negative if the announced value lies ahead.
-         */
-        public fun aheadTicks(rtpTime: Long, firstTimestamp: Long): Long =
-            ((firstTimestamp - rtpTime) and TIMESTAMP_MASK).let { if (it >= 1L shl 31) it - (1L shl 32) else it }
+        /** More tracks than a camera ever describes; what lies beyond is not compared. */
+        private const val MAX_TRACKS = 16
     }
 }
 

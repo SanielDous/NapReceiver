@@ -19,10 +19,11 @@ class SessionRenewalTest {
         toMs: Long,
         allowed: (Long) -> Boolean = { true },
         loudest: (Long) -> Double? = { LOUD },
+        flowing: (Long) -> Boolean = { true },
     ): Pair<Long, RenewalStep>? {
         var now = fromMs
         while (now <= toMs) {
-            val step = next(now, allowed(now), loudest(now))
+            val step = next(now, allowed(now), loudest(now), flowing(now))
             if (step != RenewalStep.NONE) return now to step
             now += second
         }
@@ -163,7 +164,7 @@ class SessionRenewalTest {
 
     @Test
     fun `a shortened timing, as the emulator tests use it`() {
-        val renewal = SessionRenewal { limit -> SessionRenewal.Timing(quietFromMs = 6_000, dueFromMs = 12_000, limitMs = limit) }
+        val renewal = SessionRenewal({ limit -> SessionRenewal.Timing(quietFromMs = 6_000, dueFromMs = 12_000, limitMs = limit) }, minimumAgeMs = 0)
         renewal.sessionStarted(0)
         assertEquals(12_000L to RenewalStep.DUE, renewal.firstStep(0, 60_000))
     }
@@ -177,23 +178,69 @@ class SessionRenewalTest {
     }
 
     @Test
-    fun `a clock of sound that starts its count ahead brings the limit earlier, video and a count behind do not`() {
+    fun `rtp-info brings the limit of the sound earlier by where its count starts, modulo 2^32 as media3 masks it`() {
         val renewal = SessionRenewal()
         renewal.sessionStarted(0)
         renewal.tracks(listOf(90_000, 8_000))
         val video = SessionRenewal.limitMs(90_000)
         assertEquals(video, renewal.limitMs)
-        // A stale rtptime 140 h behind the first packet: the sound's distance wraps after 9 h 18 min.
-        val ticks = 140L * 3_600 * 8_000
-        renewal.startsAhead(8_000, ticks)
-        assertEquals(((1L shl 32) - ticks) * 1_000 / 8_000, renewal.limitMs)
-        assertTrue(renewal.limitMs < video)
-        renewal.startsAhead(90_000, 1L shl 31)
-        renewal.startsAhead(8_000, -5)
-        assertEquals(((1L shl 32) - ticks) * 1_000 / 8_000, renewal.limitMs)
-        // A small distance changes nothing: the video's limit comes first.
+        // rtptime 140 h behind the first packet: the count starts at 140 h and wraps after 9 h 7 min 50 s.
+        val behind = 140L * 3_600 * 8_000
+        renewal.rtpInfo(8_000, rtpTime = 1_000, firstTimestamp = 1_000 + behind)
+        assertEquals(((1L shl 32) - behind) * 1_000 / 8_000, renewal.limitMs)
+        // rtptime 2 min ahead of the first packet: masked, the count starts just below 2^32 and
+        // wraps after 2 min. Across the wrap of the timestamps themselves alike.
+        val ahead = 2L * 60 * 8_000
+        renewal.rtpInfo(8_000, rtpTime = 0xFFFF_FFF0L, firstTimestamp = 0xFFFF_FFF0L - ahead)
+        assertEquals(2 * minute, renewal.limitMs)
         renewal.sessionStarted(1_000)
-        renewal.startsAhead(8_000, 8_000)
+        renewal.tracks(listOf(90_000, 8_000))
+        renewal.rtpInfo(8_000, rtpTime = 100, firstTimestamp = (1L shl 32) - ahead + 100)
+        assertEquals(2 * minute, renewal.limitMs)
+    }
+
+    @Test
+    fun `rtp-info leaves the video, unknown clocks and a count from the first packet alone`() {
+        val renewal = SessionRenewal()
+        renewal.sessionStarted(0)
+        val video = SessionRenewal.limitMs(90_000)
+        renewal.rtpInfo(90_000, rtpTime = 100, firstTimestamp = 50)
+        renewal.rtpInfo(null, rtpTime = 100, firstTimestamp = 50)
+        renewal.rtpInfo(8_000, rtpTime = 7, firstTimestamp = 7)
         assertEquals(video, renewal.limitMs)
+        // The test camera: rtptime about 0.2 s behind; the video's limit comes first.
+        renewal.rtpInfo(8_000, rtpTime = 3_558_902_768, firstTimestamp = 3_558_904_430)
+        assertEquals(video, renewal.limitMs)
+        assertEquals(1_662, SessionRenewal.startTicks(3_558_902_768, 3_558_904_430))
+    }
+
+    @Test
+    fun `never younger than 10 min, whatever the clocks say`() {
+        val renewal = SessionRenewal()
+        renewal.sessionStarted(0)
+        // An absurd clock and a count that wraps after a second.
+        renewal.tracks(listOf(Int.MAX_VALUE))
+        renewal.rtpInfo(8_000, rtpTime = 4_000, firstTimestamp = 0)
+        assertTrue(renewal.limitMs < second)
+        assertEquals(10 * minute to RenewalStep.LATE, renewal.firstStep(0, hour))
+    }
+
+    @Test
+    fun `not while data or sound stall for a moment, unless the limit is less than a minute away`() {
+        val renewal = SessionRenewal()
+        val limit = SessionRenewal.limitMs(90_000)
+        renewal.sessionStarted(0)
+        val due = limit - 15 * minute
+        assertEquals(RenewalStep.NONE, renewal.next(due, allowed = true, loudestDbfs = LOUD, flowing = false))
+        assertEquals(RenewalStep.NONE, renewal.next(limit - 61 * second, allowed = true, loudestDbfs = LOUD, flowing = false))
+        assertEquals(RenewalStep.DUE, renewal.next(limit - 60 * second, allowed = true, loudestDbfs = LOUD, flowing = false))
+        assertEquals(RenewalStep.LATE, renewal.next(limit + second, allowed = true, loudestDbfs = LOUD, flowing = false))
+        assertEquals(RenewalStep.DUE, renewal.next(due, allowed = true, loudestDbfs = LOUD, flowing = true))
+        // A stall breaks a quiet moment as well.
+        val quiet = SessionRenewal()
+        quiet.sessionStarted(0)
+        val from = limit - 75 * minute
+        val step = quiet.firstStep(from, from + minute, loudest = { QUIET }, flowing = { it != from + 5 * second })
+        assertEquals(from + 16 * second to RenewalStep.QUIET, step)
     }
 }

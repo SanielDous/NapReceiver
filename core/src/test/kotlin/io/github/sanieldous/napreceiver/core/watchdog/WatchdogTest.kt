@@ -444,31 +444,48 @@ class WatchdogTest {
         assertTrue(h.effects.isEmpty())
     }
 
-    @Test
-    fun `a renewal into an outage not yet seen neither delays it nor its alarm, and the outage keeps its beginning`() {
-        // Without the renewal: the camera fell silent, seen after the detection time, alarm after the grace period.
-        val plain = Harness()
-        plain.connectG711()
-        val lastHealthy = plain.nowMs
-        plain.silence(5)
-        assertEquals(WatchdogState.INTERRUPTED, plain.state)
-        assertEquals(lastHealthy, plain.watchdog.snapshot.outageSinceMs)
-        val plainAlarmAt = generateSequence { plain.silence(1); plain.state }.indexOfFirst { it == WatchdogState.ALARM }
+    /** When an outage that begins after a healthy stream is seen, when it alarms, and from when it counts. */
+    private data class Outage(val seenAfterMs: Long, val alarmAfterMs: Long, val sinceMs: Long)
 
-        // The same, with a renewal 3 s into the silence that brings nothing.
-        val renewed = Harness()
-        renewed.connectG711()
-        val lastHealthyRenewed = renewed.nowMs
-        renewed.silence(3)
-        renewed.send(RenewalStarted)
-        assertEquals(WatchdogState.CONNECTING, renewed.state)
-        renewed.silence(1)
-        assertEquals(WatchdogState.CONNECTING, renewed.state)
-        renewed.silence(1)
-        assertEquals(WatchdogState.INTERRUPTED, renewed.state, "seen at the same time")
-        assertEquals(lastHealthyRenewed, renewed.watchdog.snapshot.outageSinceMs, "counted from the last sound, not from the renewal")
-        val renewedAlarmAt = generateSequence { renewed.silence(1); renewed.state }.indexOfFirst { it == WatchdogState.ALARM }
-        assertTrue(renewedAlarmAt <= plainAlarmAt, "the alarm comes no later: $renewedAlarmAt s against $plainAlarmAt s")
+    /**
+     * A stream that was healthy until [Harness.nowMs] falls silent; with [renewAfter] seconds a
+     * renewal begins that much into the silence and brings nothing. Times after the last sign of life.
+     */
+    private fun silentOutage(continuous: Boolean, renewAfter: Int?): Outage {
+        val h = Harness()
+        h.connect(continuous)
+        h.healthy(2)
+        val lastHealthy = h.nowMs
+        var seen: Long? = null
+        repeat(60) { second ->
+            if (second == renewAfter) {
+                h.send(RenewalStarted)
+                assertEquals(WatchdogState.CONNECTING, h.state)
+            }
+            h.silence(1)
+            if (seen == null && h.state == WatchdogState.INTERRUPTED) seen = h.nowMs - lastHealthy
+            if (h.state == WatchdogState.ALARM) {
+                val since = checkNotNull(h.watchdog.snapshot.outageSinceMs)
+                return Outage(checkNotNull(seen), h.nowMs - lastHealthy, since - lastHealthy)
+            }
+        }
+        error("no alarm")
+    }
+
+    @Test
+    fun `a renewal into an outage not yet seen sees it as early, counts it from the last sound and alarms one detection time earlier`() {
+        val detection = 5_000L
+        val grace = 30_000L
+        listOf(true, false).forEach { continuous ->
+            val plain = silentOutage(continuous, renewAfter = null)
+            assertEquals(Outage(seenAfterMs = detection, alarmAfterMs = detection + grace, sinceMs = 0), plain, "continuous $continuous")
+            for (renewAfter in 0..4) {
+                val renewed = silentOutage(continuous, renewAfter)
+                // Like a change of mode, the grace period runs from the beginning of the outage:
+                // the alarm never comes later, one detection time earlier.
+                assertEquals(Outage(seenAfterMs = detection, alarmAfterMs = grace, sinceMs = 0), renewed, "continuous $continuous, renewed after $renewAfter s")
+            }
+        }
     }
 
     @Test

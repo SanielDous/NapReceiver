@@ -31,7 +31,7 @@ public enum class RenewalStep {
  * frames lie hours behind, the buffered time of the whole stream is that of its slowest track, and
  * Media3 stops the sound as well until the watchdog's next connection (F5b, seen on the emulator).
  * The clock of the sound (8 kHz for G.711) wraps only after about 149 h, its distance counted from
- * the `rtptime` of `RTP-Info` if that came before the first packet ([startsAhead]).
+ * the `rtptime` of `RTP-Info` if that came before the first packet ([rtpInfo]).
  *
  * Rewriting the timestamps cannot help: 32 bits never hold more than that time at 90 kHz, and the
  * readers count from the first timestamp of the session. Only a new session begins the count anew.
@@ -46,10 +46,16 @@ public enum class RenewalStep {
  * change under way. A session that is younger is never renewed.
  *
  * The limit belongs to the fastest RTP clock of the session's tracks ([tracks]); until they are
- * known, the video's 90 kHz is assumed. A clock of sound that starts its count ahead ([startsAhead])
- * may bring its own limit earlier. Not thread-safe; the caller passes a monotonic time.
+ * known, the video's 90 kHz is assumed. A clock of sound whose count starts at a distance from the
+ * first packet ([rtpInfo]) may bring its own limit earlier. Whatever the clocks say, a session
+ * younger than [minimumAgeMs] is never renewed, and one whose data or sound stopped for the moment
+ * is renewed only once the limit is near ([next]). Not thread-safe; the caller passes a monotonic
+ * time.
  */
-public class SessionRenewal(private val timingOf: (limitMs: Long) -> Timing = ::timingBefore) {
+public class SessionRenewal(
+    private val timingOf: (limitMs: Long) -> Timing = ::timingBefore,
+    private val minimumAgeMs: Long = MINIMUM_AGE.inWholeMilliseconds,
+) {
 
     /** When the renewal may come in a quiet moment and when it comes in any case, after the start of the session. */
     public data class Timing(val quietFromMs: Long, val dueFromMs: Long, val limitMs: Long)
@@ -58,12 +64,12 @@ public class SessionRenewal(private val timingOf: (limitMs: Long) -> Timing = ::
     private var clockHz = VIDEO_CLOCK_HZ
     private var quietSinceMs: Long? = null
 
-    /** The ticks by which a clock of sound starts its count ahead, the largest for each clock. */
-    private val aheadTicks = HashMap<Int, Long>()
+    /** The ticks at which a clock of sound starts its count, the largest for each clock. */
+    private val countStarts = HashMap<Int, Long>()
 
     /** The limit of the current session, after which its fastest clock, or a clock that started ahead, has wrapped. */
     public val limitMs: Long
-        get() = aheadTicks.entries.fold(limitMs(clockHz)) { limit, (hz, ticks) ->
+        get() = countStarts.entries.fold(limitMs(clockHz)) { limit, (hz, ticks) ->
             minOf(limit, ((1L shl 32) - ticks) * 1_000 / hz)
         }
 
@@ -72,19 +78,23 @@ public class SessionRenewal(private val timingOf: (limitMs: Long) -> Timing = ::
         startedAtMs = nowMs
         clockHz = VIDEO_CLOCK_HZ
         quietSinceMs = null
-        aheadTicks.clear()
+        countStarts.clear()
     }
 
     /**
-     * The first packet of a track with a clock of [clockHz] lies [ticks] ahead of the `rtptime`
-     * that `RTP-Info` announced ([RtpWrapGuard.aheadTicks]). Media3's readers of sound count from
-     * the announced value when it comes first, so their distance starts at [ticks] and wraps that
-     * much earlier. The reader of video counts from its first packet, so a clock of 90 kHz is left
-     * as it is; so is a count that starts behind, which is no earlier.
+     * `RTP-Info` announced [rtpTime] for a track with a clock of [clockHz] whose first packet has
+     * [firstTimestamp]. Media3's readers of sound (`RtpPcmReader`, `RtpAacReader` and the others
+     * that take the base in `onReceivingFirstPacket`) count from the announced value when it comes
+     * before the first packet, masked to 32 bits (`RtpReaderUtils.toSampleTimeUs`). So their
+     * distance starts at [startTicks] of the two, and wraps that much earlier: a value 1 s behind
+     * the first packet brings the wrap 1 s earlier, one 1 s ahead of it brings it to 1 s after the
+     * start. The readers of H.264 and H.265 count from their first packet, so a clock of 90 kHz is
+     * left as it is. Unknown clocks are left as well.
      */
-    public fun startsAhead(clockHz: Int, ticks: Long) {
-        if (clockHz <= 0 || clockHz == VIDEO_CLOCK_HZ || ticks <= 0 || startedAtMs == null) return
-        aheadTicks[clockHz] = maxOf(aheadTicks[clockHz] ?: 0, minOf(ticks, (1L shl 32) - 1))
+    public fun rtpInfo(clockHz: Int?, rtpTime: Long, firstTimestamp: Long) {
+        if (clockHz == null || clockHz <= 0 || clockHz == VIDEO_CLOCK_HZ || startedAtMs == null) return
+        val ticks = startTicks(rtpTime, firstTimestamp)
+        if (ticks > 0) countStarts[clockHz] = maxOf(countStarts[clockHz] ?: 0, ticks)
     }
 
     /** No session any more, for example monitoring stopped. */
@@ -109,15 +119,20 @@ public class SessionRenewal(private val timingOf: (limitMs: Long) -> Timing = ::
     /**
      * Once a tick, about once a second. [allowed] says whether a renewal may come now at all.
      * [loudestDbfs] is the loudest sound since the last call, null if none was measured: then the
-     * moment does not count as quiet, as nothing can be said about it.
+     * moment does not count as quiet, as nothing can be said about it. [flowing] says whether data
+     * and sound arrived since the last call: a session that stalls for a moment is not renewed,
+     * as its successor would have less than the detection time for its sound, unless the limit is
+     * less than [HARD_MARGIN] away.
      */
-    public fun next(nowMs: Long, allowed: Boolean, loudestDbfs: Double?): RenewalStep {
+    public fun next(nowMs: Long, allowed: Boolean, loudestDbfs: Double?, flowing: Boolean = true): RenewalStep {
         val started = startedAtMs ?: return RenewalStep.NONE
-        val quiet = allowed && loudestDbfs != null && loudestDbfs <= SilenceHint.DEFAULT_THRESHOLD_DBFS
+        val quiet = allowed && flowing && loudestDbfs != null && loudestDbfs <= SilenceHint.DEFAULT_THRESHOLD_DBFS
         quietSinceMs = if (quiet) quietSinceMs ?: nowMs else null
         if (!allowed) return RenewalStep.NONE
         val age = nowMs - started
+        if (age < minimumAgeMs) return RenewalStep.NONE
         val timing = timingOf(limitMs)
+        if (!flowing && age < timing.limitMs - HARD_MARGIN.inWholeMilliseconds) return RenewalStep.NONE
         return when {
             age >= timing.limitMs -> RenewalStep.LATE
             age >= timing.dueFromMs -> RenewalStep.DUE
@@ -139,6 +154,18 @@ public class SessionRenewal(private val timingOf: (limitMs: Long) -> Timing = ::
 
         /** This long before the limit the renewal comes in any case. */
         public val DUE_BEFORE_LIMIT: Duration = 15.minutes
+
+        /** Never a renewal of a younger session, whatever its clocks say. */
+        public val MINIMUM_AGE: Duration = 10.minutes
+
+        /** This close to the limit, a session is renewed also while its data or sound stalls. */
+        public val HARD_MARGIN: Duration = 60.seconds
+
+        /**
+         * Where a reader that counts from [rtpTime] stands at the packet with [firstTimestamp]: the
+         * distance between them modulo 2^32, as Media3 masks it.
+         */
+        public fun startTicks(rtpTime: Long, firstTimestamp: Long): Long = (firstTimestamp - rtpTime) and 0xFFFF_FFFFL
 
         /** After how long the distance of a clock of [clockHz] to the first timestamp wraps: 2^32 ticks. */
         public fun limitMs(clockHz: Int): Long = (1L shl 32) * 1_000 / clockHz

@@ -102,7 +102,6 @@ import io.github.sanieldous.napreceiver.core.stream.FallbackStep
 import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.NoWay
 import io.github.sanieldous.napreceiver.core.stream.RenewalStep
-import io.github.sanieldous.napreceiver.core.stream.RtpWrapGuard
 import io.github.sanieldous.napreceiver.core.stream.SessionRenewal
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
 import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
@@ -651,7 +650,10 @@ class MonitorService : MediaSessionService() {
         val allowed = monitoring && snapshot.state == WatchdogState.CONNECTED && !snapshot.alarmSounding &&
             !MonitorMode.alarm && !MonitorMode.alarmSounding && !testAlarm && sessionAlive && !reconnectPending &&
             pendingMove == null && switchingToForeground == null && renewingSinceMs == null
-        val step = plan.next(clock(), allowed, tickLoudestDbfs)
+        // Data and sound arrived in this tick: a session that stalls for a moment is not replaced by
+        // one that would have less than the detection time for its sound.
+        val flowing = clock() - lastSessionDataAtMs < TICK_MS && clock() - lastAudioAtMs < TICK_MS
+        val step = plan.next(clock(), allowed, tickLoudestDbfs, flowing)
         if (step == RenewalStep.NONE) return
         val age = plan.ageMs(clock()) / 60_000
         val limit = (plan.limitMs + 500) / 1_000
@@ -701,19 +703,30 @@ class MonitorService : MediaSessionService() {
     /**
      * F5b: the camera's answer to PLAY announced an `rtptime` for [channel] other than the
      * timestamp of its first packet. Media3's readers of sound count from the announced value when
-     * the answer came first, so a value that lies behind brings the wrap of their count earlier:
-     * the renewal then comes that much earlier. Once per session and channel.
+     * the answer came first, so their count starts that far from 0, modulo 2^32, and wraps that much
+     * earlier: the renewal then comes earlier ([SessionRenewal.rtpInfo]). Once per session and
+     * channel.
      */
     private fun rtpInfoDiffers(session: Int, channel: Int, clockHz: Int?, rtpTime: Long, firstTimestamp: Long) {
         if (session != sessionId) return
-        val ticks = RtpWrapGuard.aheadTicks(rtpTime, firstTimestamp)
+        val ticks = SessionRenewal.startTicks(rtpTime, firstTimestamp)
         val time = clockHz?.let { " (${ticks * 1_000 / it} ms at $it Hz)" } ?: " (clock not known)"
         DiagnosticLog.add(
             LOG_TAG,
-            "RTP channel $channel: the camera announced rtptime $rtpTime, its first packet has $firstTimestamp, " +
-                "$ticks ticks later$time",
+            "RTP channel $channel: the camera announced rtptime $rtpTime, its first packet has $firstTimestamp; " +
+                "a count from the announced value starts at $ticks ticks$time",
         )
-        if (clockHz != null) renewal?.startsAhead(clockHz, ticks)
+        val plan = renewal ?: return
+        val before = plan.limitMs
+        plan.rtpInfo(clockHz, rtpTime, firstTimestamp)
+        if (plan.limitMs < before) {
+            val limit = plan.limitMs / 1_000
+            DiagnosticLog.add(
+                LOG_TAG,
+                "so the times of the sound fall back after ${limit / 3600} h ${limit / 60 % 60} min ${limit % 60} s; " +
+                    "the connection is renewed before that",
+            )
+        }
     }
 
     /** F5b: the RTP clocks of the tracks the session plays: 90 kHz for video, the sample rate for sound. */
@@ -3201,7 +3214,8 @@ class MonitorService : MediaSessionService() {
         // F5b: tests shorten the times; debug builds only.
         renewal = when {
             debuggable() && sessionRenewalOffForTests -> null
-            debuggable() -> sessionRenewalForTests?.let { timing -> SessionRenewal { timing } } ?: SessionRenewal()
+            // The emulator tests shorten the hours to seconds, and so the minimum age to nothing.
+            debuggable() -> sessionRenewalForTests?.let { timing -> SessionRenewal({ timing }, minimumAgeMs = 0) } ?: SessionRenewal()
             else -> SessionRenewal()
         }
         inCall = callNow()
@@ -3607,6 +3621,11 @@ class MonitorService : MediaSessionService() {
                 guardRtp = guardRtp,
                 onRtpInfo = { channel, clockHz, rtpTime, firstTimestamp ->
                     handler.post { rtpInfoDiffers(id, channel, clockHz, rtpTime, firstTimestamp) }
+                },
+                onRtpInfoFailed = { e ->
+                    handler.post {
+                        DiagnosticLog.add(LOG_TAG, "RTP-Info could not be read on this connection, nothing compared: ${e.javaClass.simpleName}")
+                    }
                 },
                 onRenumbered = { channel, from, to ->
                     DiagnosticLog.add(

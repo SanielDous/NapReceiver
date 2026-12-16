@@ -125,8 +125,10 @@ class VideoAfterHoursE2eTest {
      * counts as an outage, and the state is "connected" again.
      *
      * That the sound was back in time is read from the app's own lines ("first sound after" in the
-     * service's clock) and from the watchdog, which saw no outage; the gap the test measures itself
-     * is only noted, as a slow runner can hold up the test's own thread.
+     * service's clock) and from the watchdog, which saw no outage. With a detection time of 3 s the
+     * watchdog would not catch a stall of the sound shorter than that after the first buffer, so the
+     * gap the test measures itself counts as well, with a bound well above a renewal (1.5 to 1.7 s
+     * in the runs of 16.12.2026) and below the detection time.
      */
     @Test
     fun aRenewalBeforeTheLimitKeepsThePictureMoving() {
@@ -143,7 +145,7 @@ class VideoAfterHoursE2eTest {
             shown += MonitorService.shownVideoFrames - from
         }
         val gapMs = sound.longestMs
-        waitUntil("connected again", UI_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        waitUntil("connected again after the last renewal", UI_MS) { connectedAfterRenewal() }
         val log = DiagnosticLog.text()
         val renewals = Regex("connection renewed: first sound after (\\d+) ms, connected after (\\d+) ms").findAll(log).toList()
         note("renewed before the limit: frames shown per $WINDOW_MS ms $shown; longest sound gap $gapMs ms; ${renewals.map { it.value }}")
@@ -155,6 +157,7 @@ class VideoAfterHoursE2eTest {
         assertFalse("never stood still: $log", STOOD_STILL in log)
         val firstSound = renewals.map { it.groupValues[1].toLong() }
         assertTrue("the sound was back within the detection time: $firstSound ms", firstSound.all { it < DETECTION_MS })
+        assertTrue("no stall of the sound after it was back: longest gap $gapMs ms", gapMs < RENEWAL_GAP_MS)
         assertFalse(MonitorMode.alarm)
     }
 
@@ -190,7 +193,16 @@ class VideoAfterHoursE2eTest {
         // The return from the test's outage may flap; from the renewal on there is none.
         assertTrue("an outage of the test: $log", "-> INTERRUPTED" in log.substringBefore(RENEWING))
         assertFalse("no outage from the renewal on: $log", "-> INTERRUPTED" in log.substringAfter(RENEWING))
-        waitUntil("connected", UI_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        waitUntil("connected after the renewal", UI_MS) { connectedAfterRenewal() }
+    }
+
+    /**
+     * The watchdog's own transition to CONNECTED after the last renewal began. The state the app
+     * shows stays CONNECTED through a renewal, so it says nothing here.
+     */
+    private fun connectedAfterRenewal(): Boolean {
+        val log = DiagnosticLog.text()
+        return log.lastIndexOf("-> CONNECTED") > log.lastIndexOf(RENEWING)
     }
 
     /**
@@ -292,6 +304,9 @@ class VideoAfterHoursE2eTest {
 
         /** Far above the time between two buffers of sound (about six a second). */
         const val SOUND_GAP_MS = 1_500L
+
+        /** The longest gap of the sound a renewal may bring, see aRenewalBeforeTheLimitKeepsThePictureMoving. */
+        const val RENEWAL_GAP_MS = 2_500L
         const val SOUND_POLL_MS = 20L
         const val UI_MS = 10_000L
         const val POLL_MS = 100L
