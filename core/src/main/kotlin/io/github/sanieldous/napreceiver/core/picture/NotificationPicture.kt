@@ -53,7 +53,13 @@ public enum class PictureAction {
  * again, but never sooner than [minimumGap] after the previous attempt, so that a screen switched
  * on and off does not make the service take a picture every time.
  *
- * A failure, of whatever kind, switches the picture off for the run ([failed]).
+ * A failure switches the picture off ([failed]). One that does not touch the sound (no frame in
+ * time, a decoder without frames, no surface, an image that cannot be read, no video size) lets it
+ * come back the next time the app goes to the background ([rearm]); so does opening and leaving the
+ * app after a night in which the picture went (issue #116). One that held up or stopped the sound
+ * (the player waited for the video, or the video decoder's error reached the player) keeps it off
+ * for the run ([offForRun]), and so do [MAX_FAILED_REARMS] times that the picture came back and
+ * failed again before a picture was taken.
  */
 public class PictureSchedule(
     private val interval: Duration = INTERVAL,
@@ -63,9 +69,24 @@ public class PictureSchedule(
     private var lastAttemptAtMs: Long? = null
     private var takenAtMs: Long? = null
 
-    /** A picture failed in this run; none is taken or shown until the next start. */
+    /** A picture failed; none is taken or shown until [rearm], or the next start. */
     public var failed: Boolean = false
         private set
+
+    /** The picture stays off until the next start: [rearm] does nothing. */
+    public var offForRun: Boolean = false
+        private set
+
+    /** Times the picture came back by [rearm] and failed again before a picture was taken. */
+    public var failedRearms: Int = 0
+        private set
+
+    /** Times the picture came back by [rearm] in this run. */
+    public var rearms: Int = 0
+        private set
+
+    /** Came back by [rearm], and no picture since. */
+    private var rearmedWithoutPicture = false
 
     /** Whether a picture is to be taken now. */
     public fun due(nowMs: Long, conditions: PictureConditions): Boolean {
@@ -121,13 +142,42 @@ public class PictureSchedule(
 
     /** A picture was taken at [nowMs]. */
     public fun taken(nowMs: Long) {
-        if (!failed) takenAtMs = nowMs
+        if (failed) return
+        takenAtMs = nowMs
+        rearmedWithoutPicture = false
     }
 
-    /** Taking a picture failed: no picture for the rest of the run. */
-    public fun fail() {
+    /**
+     * Taking a picture failed. [threatensSound]: the failure held up or stopped the sound, and the
+     * picture stays off for the run; otherwise it may come back with [rearm]. Such a failure counts
+     * also while the picture is already off for a harmless one: it then stays off for the run.
+     */
+    public fun fail(threatensSound: Boolean = true) {
+        if (failed) {
+            if (threatensSound) offForRun = true
+            return
+        }
         failed = true
         takenAtMs = null
+        if (rearmedWithoutPicture) {
+            rearmedWithoutPicture = false
+            failedRearms++
+        }
+        if (threatensSound || failedRearms >= MAX_FAILED_REARMS) offForRun = true
+    }
+
+    /**
+     * The app went to the background: a picture that failed without touching the sound comes back,
+     * unless it is off for the run. True if it came back; the next picture is due at once.
+     */
+    public fun rearm(): Boolean {
+        if (!failed || offForRun) return false
+        failed = false
+        lastAttemptAtMs = null
+        withoutVideoSinceMs = null
+        rearmedWithoutPicture = true
+        rearms++
+        return true
     }
 
     /**
@@ -204,6 +254,9 @@ public class PictureSchedule(
             videoWaiting && sinceLastFrameMs >= DECODER_STALL_LIMIT.inWholeMilliseconds
 
         public val DECODER_STALL_LIMIT: Duration = 20.seconds
+
+        /** Times the picture may come back by [rearm] and fail again before it stays off for the run. */
+        public const val MAX_FAILED_REARMS: Int = 3
 
         /** About once a minute (issue #17). */
         public val INTERVAL: Duration = 1.minutes

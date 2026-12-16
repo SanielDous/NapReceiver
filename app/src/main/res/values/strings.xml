@@ -144,6 +144,8 @@
     <string name="setting_diagnostic_log_title">Detailed diagnostic log</string>
     <string name="setting_diagnostic_log_text">The app always keeps a short log of what happened, such as connections, outages and alarms. It lives only in the memory of the phone and is gone when the app ends. On: the log also holds every message between the app and the camera and every measurement of the data rate; these extra lines reach back about an hour at most. Applies at once. The log stays on this phone until you share or save it yourself; a log shared as a file stays as a copy in the app\'s cache until the next share, “Clear log” or the next start of the app. The app removes passwords and user names where it recognises them. Read the text before you pass it on: the addresses and host names of your camera and the models of your phone and camera stay in it.</string>
     <string name="action_share_log">Share newest lines as text</string>
+    <string name="setting_rtp_wrap_guard_title">RTP protection against the wrap of the packet numbers</string>
+    <string name="setting_rtp_wrap_guard_text">Leave it on. Switch it off only if a camera misbehaves with it; it applies from the next connection and is on again after the app restarts.</string>
     <string name="setting_diagnostic_log_subject">NapReceiver log</string>
     <string name="setting_diagnostic_log_empty">The log is still empty.</string>
     <string name="setting_diagnostic_log_not_shared">The log could not be shared.</string>
@@ -472,6 +474,7 @@
     <string name="home_no_picture_off">No picture while monitoring is off</string>
     <string name="home_no_picture_yet">No picture yet</string>
     <string name="home_no_picture_lost">No picture from the camera</string>
+    <string name="home_picture_stuck">The picture is stuck. It starts again when you next open the app or with the next connection. The sound plays on.</string>
     <string name="home_chip_battery_charging">%1$s, charging</string>
     <string name="home_chip_battery_not_charging">%1$s, not charging</string>
     <string name="start_problem_alarm_volume_fixed_title">The alarm volume cannot be raised</string>

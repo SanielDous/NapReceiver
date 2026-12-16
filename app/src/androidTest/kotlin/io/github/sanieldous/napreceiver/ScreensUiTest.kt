@@ -946,6 +946,7 @@ class ScreensUiTest {
             "settings_start_after_restart",
             "settings_vpn_mobile",
             "settings_diagnostic_log",
+            "settings_rtp_wrap_guard",
             "settings_log_view",
             "settings_log_share",
             "settings_log_save",

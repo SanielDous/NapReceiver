@@ -1,0 +1,290 @@
+package io.github.sanieldous.napreceiver.core.stream
+
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
+
+/**
+ * Issue #140: keeps the RTP sequence numbers of every interleaved channel clear of their wrap from
+ * 65535 to 0.
+ *
+ * Media3 1.11.1 loses the packet numbered 0 that follows 65535: its reordering queue computes the
+ * distance between the two as 0 instead of 1 (`RtpPacketReorderingQueue`, androidx/media#3621,
+ * fixed in its main branch after 1.12.0-rc01, in no release yet). With RTP over TCP nothing else
+ * is ever lost, so this is the one gap of the stream: in the picture a frame, and when the packet
+ * belonged to a key frame, everything up to the next one ("Received RTP packet with unexpected
+ * sequence number. Expected: 0; received: 1" in the log). A camera that sends 1 Mbit/s wraps about
+ * every 12 minutes.
+ *
+ * So the numbers the player sees never come near the wrap: once a channel's number reaches
+ * [GUARD_START], its next packet that begins a new frame (a timestamp other than the packet
+ * before) is renumbered to [RESTART_AT], and the channel goes on from there. Media3 takes a jump of
+ * that size as a new start of the stream and loses nothing; its readers check the numbers only
+ * within one frame, which never spans the jump (a reader of sound notes the jump with a warning and
+ * keeps the packet). The first packet of a channel at or above [GUARD_START] is renumbered as
+ * well, wherever in its frame it stands, so that a first frame cannot span the wrap either. Apart
+ * from that, a channel whose packets all share one timestamp is never renumbered.
+ *
+ * RTCP is left as it is. One instance belongs to one connection; [rewrite] is called on the
+ * thread that reads it. [onRenumbered] hears of each jump.
+ */
+public class RtpWrapGuard(
+    private val onRenumbered: (channel: Int, from: Int, to: Int) -> Unit = { _, _, _ -> },
+) {
+    private class Channel {
+        /** Added to the camera's numbers, modulo 2^16. */
+        var offset = 0
+        var lastTimestamp = NO_TIMESTAMP
+    }
+
+    private val channels = HashMap<Int, Channel>()
+
+    /**
+     * Renumbers, in place, the RTP packet of interleaved [channel] whose first [length] bytes
+     * (at least its fixed header) stand at [offset] in [data]. Anything that is no RTP packet of
+     * version 2 stays as it is.
+     */
+    public fun rewrite(channel: Int, data: ByteArray, offset: Int, length: Int) {
+        if (length < RTP_HEADER_BYTES) return
+        if ((data[offset].toInt() and 0xFF) ushr 6 != RTP_VERSION) return
+        // RTCP shares the first byte with RTP; its packet types 200 to 204 read as these (RFC 5761).
+        if ((data[offset + 1].toInt() and 0x7F) in RTCP_TYPES) return
+        val sequence = ((data[offset + 2].toInt() and 0xFF) shl 8) or (data[offset + 3].toInt() and 0xFF)
+        val timestamp = ((data[offset + 4].toLong() and 0xFF) shl 24) or
+            ((data[offset + 5].toLong() and 0xFF) shl 16) or
+            ((data[offset + 6].toLong() and 0xFF) shl 8) or
+            (data[offset + 7].toLong() and 0xFF)
+        val state = channels.getOrPut(channel, ::Channel)
+        var out = (sequence + state.offset) and SEQUENCE_MASK
+        // The first packet of a channel may stand anywhere: Media3 has no number for it yet. So a
+        // session whose first frame would span the wrap begins at RESTART_AT instead.
+        val first = state.lastTimestamp == NO_TIMESTAMP
+        val newFrame = !first && timestamp != state.lastTimestamp
+        if ((first || newFrame) && out >= GUARD_START) {
+            state.offset = (RESTART_AT - sequence) and SEQUENCE_MASK
+            onRenumbered(channel, out, RESTART_AT)
+            out = RESTART_AT
+        }
+        state.lastTimestamp = timestamp
+        if (out != sequence) {
+            data[offset + 2] = (out ushr 8).toByte()
+            data[offset + 3] = out.toByte()
+        }
+    }
+
+    public companion object {
+        /**
+         * From here on, the next new frame is renumbered. 4096 packets before the wrap: a frame
+         * begins many times within them.
+         */
+        public const val GUARD_START: Int = 61_440
+
+        /**
+         * Where the numbers go on. Far more than Media3's 1000 away from where they were, so that
+         * Media3 starts anew instead of waiting for the packets in between.
+         */
+        public const val RESTART_AT: Int = 4_096
+
+        /** The fixed header of an RTP packet, with its sequence number and timestamp. */
+        public const val RTP_HEADER_BYTES: Int = 12
+
+        private const val RTP_VERSION = 2
+        private const val SEQUENCE_MASK = 0xFFFF
+        private const val NO_TIMESTAMP = -1L
+        private val RTCP_TYPES = 72..76
+    }
+}
+
+/**
+ * Issue #140: the stream of an RTSP connection with RTP over TCP (RFC 2326, 10.12), with [guard]
+ * applied to every interleaved packet before the player reads it. Every byte passes, in order and
+ * unchanged apart from the sequence numbers.
+ *
+ * To know where a packet begins, it follows the connection exactly as Media3 1.11.1 reads it
+ * (`RtspMessageChannel`): a unit that begins with `$` is a packet (channel, two bytes of length,
+ * the packet); anything else is an RTSP message, read line by line (each ending with CR LF) up to
+ * its start line, then its header lines up to an empty one, then as many bytes of body as its
+ * Content-Length says. Of a packet, only its first [RtpWrapGuard.RTP_HEADER_BYTES] are held back
+ * until they are all there; the camera sends them together.
+ *
+ * Only for the one thread that reads the connection, as Media3 does.
+ */
+public class InterleavedRtpGuard(input: InputStream, private val guard: RtpWrapGuard) : FilterInputStream(input) {
+    private val buffer = ByteArray(BUFFER_BYTES)
+
+    /** The bytes in [buffer]: [start] to [ready] may be read, [ready] to [end] are not looked at yet. */
+    private var start = 0
+    private var ready = 0
+    private var end = 0
+    private var ended = false
+
+    private var part = Part.START
+
+    /** The bytes of a packet or of a message body that still pass as they are. */
+    private var passLeft = 0L
+
+    private var inHeader = false
+    private var bodyLength = 0L
+    private val line = ByteArray(MAX_LINE_BYTES)
+    private var lineLength = 0
+    private var lineHeld = 0
+    private var lastByte: Byte = 0
+
+    private enum class Part { START, PASS, MESSAGE }
+
+    override fun read(): Int {
+        while (start == ready) {
+            if (!advance()) return -1
+        }
+        return buffer[start++].toInt() and 0xFF
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (off < 0 || len < 0 || len > b.size - off) throw IndexOutOfBoundsException()
+        if (len == 0) return 0
+        while (start == ready) {
+            if (!advance()) return -1
+        }
+        val count = minOf(len, ready - start)
+        System.arraycopy(buffer, start, b, off, count)
+        start += count
+        return count
+    }
+
+    override fun skip(n: Long): Long {
+        if (n <= 0) return 0
+        while (start == ready) {
+            if (!advance()) return 0
+        }
+        val count = minOf(n, (ready - start).toLong()).toInt()
+        start += count
+        return count.toLong()
+    }
+
+    override fun available(): Int = ready - start
+
+    override fun markSupported(): Boolean = false
+
+    override fun mark(readlimit: Int): Unit = Unit
+
+    override fun reset(): Unit = throw IOException("mark/reset not supported")
+
+    /**
+     * Makes bytes ready to read, from what is held or, if that is not enough, after reading more
+     * from the connection. False once the connection ended and every byte was read.
+     */
+    private fun advance(): Boolean {
+        if (start == ready && start > 0) {
+            System.arraycopy(buffer, start, buffer, 0, end - start)
+            end -= start
+            ready = 0
+            start = 0
+        }
+        if (look()) return true
+        if (ended) {
+            // A unit cut short by the end of the connection is handed on as it came.
+            if (end > ready) {
+                ready = end
+                return true
+            }
+            return false
+        }
+        val count = `in`.read(buffer, end, buffer.size - end)
+        if (count < 0) ended = true else end += count
+        return true
+    }
+
+    /** Looks at the bytes not looked at yet. True if some became ready to read. */
+    private fun look(): Boolean {
+        val held = end - ready
+        if (held == 0) return false
+        when (part) {
+            Part.PASS -> {
+                val count = minOf(held.toLong(), passLeft).toInt()
+                ready += count
+                passLeft -= count
+                if (passLeft == 0L) part = Part.START
+                return true
+            }
+            Part.START -> {
+                if (buffer[ready] != INTERLEAVED) {
+                    part = Part.MESSAGE
+                    inHeader = false
+                    bodyLength = 0
+                    lineLength = 0
+                    lineHeld = 0
+                    lastByte = 0
+                    return look()
+                }
+                if (held < INTERLEAVED_HEADER_BYTES) return false
+                val channel = buffer[ready + 1].toInt() and 0xFF
+                val length = ((buffer[ready + 2].toInt() and 0xFF) shl 8) or (buffer[ready + 3].toInt() and 0xFF)
+                val head = minOf(length, RtpWrapGuard.RTP_HEADER_BYTES)
+                if (held < INTERLEAVED_HEADER_BYTES + head) return false
+                guard.rewrite(channel, buffer, ready + INTERLEAVED_HEADER_BYTES, head)
+                ready += INTERLEAVED_HEADER_BYTES + head
+                passLeft = (length - head).toLong()
+                part = if (passLeft > 0) Part.PASS else Part.START
+                return true
+            }
+            Part.MESSAGE -> {
+                while (ready < end) {
+                    val byte = buffer[ready++]
+                    if (endOfLine(byte)) {
+                        lineEnded()
+                        if (part != Part.MESSAGE) break
+                    }
+                }
+                return true
+            }
+        }
+    }
+
+    /** Adds [byte] to the line; true if it ended the line (CR LF, as Media3 reads lines). */
+    private fun endOfLine(byte: Byte): Boolean {
+        val ends = byte == LF && lineLength >= 1 && lastByte == CR
+        if (lineHeld < line.size) line[lineHeld++] = byte
+        lineLength++
+        lastByte = byte
+        return ends
+    }
+
+    private fun lineEnded() {
+        // A line longer than the room for it keeps only its beginning, which never ends a header.
+        val whole = lineHeld == lineLength
+        val text = String(line, 0, if (whole) lineHeld - 2 else lineHeld, Charsets.UTF_8)
+        lineLength = 0
+        lineHeld = 0
+        lastByte = 0
+        if (!inHeader) {
+            // Media3 skips lines until a start line.
+            if (REQUEST_LINE.matches(text) || STATUS_LINE.matches(text)) inHeader = true
+            return
+        }
+        CONTENT_LENGTH.find(text)?.groupValues?.get(1)?.toLongOrNull()?.let { bodyLength = it }
+        if (text.isEmpty()) {
+            if (bodyLength > 0) {
+                passLeft = bodyLength
+                part = Part.PASS
+            } else {
+                part = Part.START
+            }
+        }
+    }
+
+    private companion object {
+        const val BUFFER_BYTES = 16 * 1024
+        const val INTERLEAVED_HEADER_BYTES = 4
+        const val INTERLEAVED = '$'.code.toByte()
+        const val CR = '\r'.code.toByte()
+        const val LF = '\n'.code.toByte()
+
+        /** Longer lines are still followed to their end; they are no start line and no length. */
+        const val MAX_LINE_BYTES = 8 * 1024
+
+        // As in Media3's RtspMessageUtil.
+        val REQUEST_LINE = Regex("([A-Z_]+) (.*) RTSP/1\\.0")
+        val STATUS_LINE = Regex("RTSP/1\\.0 (\\d+) (.+)")
+        val CONTENT_LENGTH = Regex("Content-Length:\\s?(\\d+)", RegexOption.IGNORE_CASE)
+    }
+}
