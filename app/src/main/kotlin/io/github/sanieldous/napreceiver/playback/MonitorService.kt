@@ -3476,10 +3476,17 @@ class MonitorService : MediaSessionService() {
         rtspSources.setSocketFactory(
             TimedSocketFactory(
                 guardRtp = guardRtp,
-                onRenumbered = { channel, from, to ->
+                onRenumbered = { channel, from, to, firstPacket ->
                     DiagnosticLog.add(
                         LOG_TAG,
-                        "RTP channel $channel renumbered from $from to $to ahead of the wrap of its sequence numbers",
+                        if (firstPacket) {
+                            // Media3 has no number of the channel yet: no jump for it. A reader of
+                            // video that joined within a frame drops its rest ("Expected: 0").
+                            "RTP channel $channel renumbered from $from to $to at its first packet, " +
+                                "near the wrap of its sequence numbers"
+                        } else {
+                            "RTP channel $channel renumbered from $from to $to ahead of the wrap of its sequence numbers"
+                        },
                     )
                 },
                 network = ::cameraRoute,
