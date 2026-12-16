@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Resources
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.LocaleList
@@ -179,7 +181,7 @@ class StoreScreenshotsTest {
         waitForTag("home_fullscreen_state_line")
         turn(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) { width, height -> width > height }
         waitForTag("home_fullscreen_state_line")
-        compose.waitUntil(CONTROLS_GONE_MS) { count("home_fullscreen_controls") == 0 }
+        waitUntil("the controls of the full screen have gone", CONTROLS_GONE_MS) { count("home_fullscreen_controls") == 0 }
         settle(CALM_MS)
         shoot(3, "fullscreen-landscape")
         turn(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) { width, height -> width < height }
@@ -198,6 +200,8 @@ class StoreScreenshotsTest {
             // Wait for a picture taken at the fixed time, so that its time below the state is that.
             // (The camera sends a still: a newer picture can be the same bytes, its time not.)
             waitUntil("a picture at the fixed time: ${card.subtitle}", PICTURE_MS) { FIXED_TIME in card.subtitle }
+            // The tile "Internet" in the shade shows the network in use, not the demo mode: Wi-Fi.
+            waitUntil("the phone on Wi-Fi", WIFI_MS) { onWifi() }
             shell("cmd statusbar expand-notifications")
             SystemClock.sleep(SHADE_MS)
             shoot(4, "notification")
@@ -305,14 +309,20 @@ class StoreScreenshotsTest {
         fixClock()
         if (scenario != null) settle(POLL_MS)
         compose.waitForIdle()
+        val opaque = save("store/$number-$name.png")
+        Log.i(LOG_TAG, "store picture $number ($name): ${opaque.width}x${opaque.height}")
+    }
+
+    /** The whole screen, without alpha, into the extra output of the run. */
+    private fun save(path: String): Bitmap {
         val dir = checkNotNull(arguments.getString("additionalTestOutputDir")) { "the runner names no folder for extra output" }
-        val screen = checkNotNull(instrumentation.uiAutomation.takeScreenshot()) { "no screenshot of $name" }
+        val screen = checkNotNull(instrumentation.uiAutomation.takeScreenshot()) { "no screenshot for $path" }
         val opaque = screen.copy(Bitmap.Config.ARGB_8888, true)
         opaque.setHasAlpha(false)
-        val file = File(dir, "store/$number-$name.png")
+        val file = File(dir, path)
         file.parentFile?.mkdirs()
-        file.outputStream().use { check(opaque.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it)) { "picture $name not written" } }
-        Log.i(LOG_TAG, "store picture $number ($name): ${opaque.width}x${opaque.height}")
+        file.outputStream().use { check(opaque.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it)) { "$path not written" } }
+        return opaque
     }
 
     /** Turns the activity and waits until its window has turned. */
@@ -327,6 +337,12 @@ class StoreScreenshotsTest {
             done
         }
         settle(CALM_MS)
+    }
+
+    private fun onWifi(): Boolean {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
     private fun shell(command: String): String =
@@ -361,6 +377,8 @@ class StoreScreenshotsTest {
             if (condition()) return
             if (scenario != null) settle(POLL_MS) else SystemClock.sleep(POLL_MS)
         }
+        // What the screen showed then, next to the pictures (not among them), for the reason.
+        runCatching { save("failed.png") }
         throw AssertionError("Timed out after $timeoutMs ms waiting until $what. State ${MonitorMode.state}. Log: ${DiagnosticLog.text()}")
     }
 
@@ -405,6 +423,7 @@ class StoreScreenshotsTest {
         const val DAY_MS = 86_400_000L
         const val KEYBOARD_MS = 1_000L
         const val SHADE_MS = 2_000L
+        const val WIFI_MS = 60_000L
         const val PNG_QUALITY = 100
 
         val READY = DeviceState(

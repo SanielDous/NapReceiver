@@ -40,6 +40,9 @@ fi
 # The framework that just started brings System UI up a few seconds after it answers.
 sleep 15
 adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
+# The tile "Internet" of the shade (picture 4) shows the network Android really uses, which demo mode
+# does not set: with mobile data off it can only be the emulator's Wi-Fi, which the test waits for.
+adb shell svc data disable || echo "Could not switch mobile data off."
 
 # The phone as the app prefers it: dark, like the app's default theme (also the status bar icons
 # follow the phone's mode). No heads-up notifications, which would cover the alarm in the app (the
