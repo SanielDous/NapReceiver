@@ -50,6 +50,10 @@ import kotlin.concurrent.thread
  * hang. The relay stops taking connections and fills the queue of its port with connections of its
  * own, until the kernel drops every further connect without a word (as [SilentPort]); [pass] takes
  * them out again, and the port answers at once.
+ *
+ * With [wrapSoon], the relay renumbers the RTP packets of each channel so that their sequence
+ * numbers wrap from 65535 to 0 after [WRAP_AFTER_PACKETS] packets (issue #140): a camera that
+ * reaches the wrap within seconds instead of minutes.
  */
 class TcpRelay(
     private val upstreamHost: String,
@@ -129,6 +133,17 @@ class TcpRelay(
     var rtcpOnly: Boolean = false
         set(value) {
             check(filtering) { "a relay without filtering cannot drop RTP" }
+            field = value
+        }
+
+    /**
+     * Whether the connections opened from now on number their RTP packets to wrap soon; see the
+     * class. Needs [filtering].
+     */
+    @Volatile
+    var wrapSoon: Boolean = false
+        set(value) {
+            check(filtering) { "a relay without filtering cannot renumber" }
             field = value
         }
 
@@ -307,6 +322,8 @@ class TcpRelay(
         val openedAt = System.currentTimeMillis()
         val delayMs = mediaDelayMs
         val lifetimeMs = mediaLifetimeMs
+        // Per channel: what is added to the camera's sequence numbers, modulo 2^16.
+        val wrapOffsets = if (wrapSoon) HashMap<Int, Int>() else null
         var firstMediaAt = 0L
         try {
             val input = DataInputStream(BufferedInputStream(from.getInputStream()))
@@ -338,6 +355,13 @@ class TcpRelay(
                         lastEndedAtMs = SystemClock.elapsedRealtime()
                         endedConnections.incrementAndGet()
                         break
+                    }
+                    if (rtp && wrapOffsets != null && length >= RTP_HEADER && (packet[0].toInt() and 0xC0) == RTP_VERSION_2) {
+                        val sequence = ((packet[2].toInt() and 0xFF) shl 8) or (packet[3].toInt() and 0xFF)
+                        val offset = wrapOffsets.getOrPut(channel) { (SEQUENCES - WRAP_AFTER_PACKETS - sequence) and SEQUENCE_MASK }
+                        val renumbered = (sequence + offset) and SEQUENCE_MASK
+                        packet[2] = (renumbered shr 8).toByte()
+                        packet[3] = renumbered.toByte()
                     }
                     byteArrayOf(first.toByte(), channel.toByte(), (length shr 8).toByte(), length.toByte()) + packet
                 } else {
@@ -419,6 +443,14 @@ class TcpRelay(
     companion object {
         /** A [mediaDelayMs] for connections that never get picture or sound. */
         const val NEVER = Long.MAX_VALUE / 2
+
+        /** With [wrapSoon], the packets of a channel up to the wrap of their numbers. */
+        const val WRAP_AFTER_PACKETS = 40
+
+        private const val RTP_HEADER = 12
+        private const val RTP_VERSION_2 = 0x80
+        private const val SEQUENCES = 65_536
+        private const val SEQUENCE_MASK = 0xFFFF
 
         private const val LOOPBACK = "127.0.0.1"
         private const val INTERLEAVED = '$'.code

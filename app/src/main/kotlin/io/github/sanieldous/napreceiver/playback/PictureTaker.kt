@@ -21,11 +21,15 @@ import java.util.concurrent.atomic.AtomicInteger
  * decoder or the player.
  *
  * Main thread only; the tap's results come by a post. Whatever goes wrong reaches [onFailure]
- * once; the caller switches the picture off for the run.
+ * once; the caller switches the picture off (for the run, or until the next background).
+ *
+ * [decoderRestarts] counts the video decoders the renderer restarted for a picture that stood
+ * still (F5a); like a new session, a new decoder gives frames only from its first key frame on.
  */
 internal class PictureTaker(
     private val handler: Handler,
     private val session: () -> Int,
+    private val decoderRestarts: () -> Int,
     private val onPicture: (ByteArray) -> Unit,
     private val onFailure: (String) -> Unit,
 ) {
@@ -33,17 +37,18 @@ internal class PictureTaker(
     private var tap: FrameTap? = null
     private var waiting = false
 
-    /** The session the picture began in. */
+    /** The session the picture began in, and the decoder restarts by then. */
     private var startedIn = 0
+    private var restartsAtStart = 0
 
-    // A new session in the meantime, as with a change of mode, gives frames only from its first
-    // key frame on: no frame is no failure then.
+    // A new session in the meantime, as with a change of mode, or a new decoder gives frames only
+    // from its first key frame on: no frame is no failure then.
     private val timeout = Runnable {
         if (!waiting) return@Runnable
         val current = tap
         when {
             current == null -> abort()
-            session() != startedIn -> abort()
+            session() != startedIn || decoderRestarts() != restartsAtStart -> abort()
             else -> fail(
                 "no frame within ${PictureSchedule.CAPTURE_TIMEOUT.inWholeSeconds} s " +
                     "(${current.framesSeen.get()} frames at the picture surface so far)",
@@ -75,6 +80,7 @@ internal class PictureTaker(
         val current = tap ?: return false
         waiting = true
         startedIn = session()
+        restartsAtStart = decoderRestarts()
         current.request()
         handler.postDelayed(timeout, timeoutMs)
         return true

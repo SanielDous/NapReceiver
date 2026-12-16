@@ -1,0 +1,316 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Issues #140 and #116, F5a: a picture that stands still while the sound plays, against the test
+ * camera of `e2e/start-camera.sh` behind a [TcpRelay].
+ *
+ * The relay makes the RTP sequence numbers wrap within seconds. Without the app's guard, Media3
+ * loses the packet after 65535 (shown first, so that the relay is known to provoke it); with it,
+ * the numbers are renumbered ahead of the wrap and nothing is lost. A decoder that gives no frame
+ * on the screen gets a new one after 6 s, the player never waits for it, and the picture moves
+ * again once frames come.
+ */
+@RunWith(AndroidJUnit4::class)
+class VideoRepairE2eTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val cameraUrl: String =
+        InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+    private var relay: TcpRelay? = null
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    @Before
+    fun setUp() {
+        val automation = instrumentation.uiAutomation
+        automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= ANDROID_17) {
+            automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
+        }
+        Cleanup.clearStores(context)
+        SetupMarker(context).finished = true
+        SettingsStore(context).save(QUICK)
+        val camera = Uri.parse(cameraUrl)
+        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, filtering = true)
+        // The app must be on screen, otherwise Android does not let it start the service; it
+        // stays in front, so that the screen shows the picture.
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        MonitorMode.notice = ""
+        DiagnosticLog.clear()
+    }
+
+    @After
+    fun tearDown() {
+        try {
+            Cleanup.stopMonitoring(context)
+        } finally {
+            try {
+                relay?.close()
+            } finally {
+                scenario?.close()
+                Cleanup.clearStores(context)
+                MonitorMode.rtpWrapGuard = true
+                MonitorService.videoWithholdsFramesForTests = false
+                MonitorService.newVideoDecoderFailsForTests = false
+                DiagnosticLog.verbose = false
+                MonitorMode.notice = ""
+            }
+        }
+        Cleanup.waitUntilServiceIsGone(context)
+    }
+
+    /**
+     * The positive control: the relay brings the wrap, and Media3 alone loses a packet there. With
+     * the switch of the debug screen off, as in a release build, the guard is off.
+     */
+    @Test
+    fun withoutTheGuardMedia3LosesThePacketAfterTheWrap() {
+        MonitorMode.rtpWrapGuard = false
+        relay().wrapSoon = true
+        startConnected()
+        assertTrue(DiagnosticLog.text(), "RTP wrap guard=false" in DiagnosticLog.text())
+        waitUntil(
+            "Media3 misses the packet numbered 0. If this no longer happens after a change of Media3, " +
+                "its fix of the wrap (androidx/media#3621: the shift in RtpPacketReorderingQueue, and " +
+                "`% 65535` in RtpH265Reader) may be released: check that, and that RtspMessageChannel " +
+                "still reads the connection as InterleavedRtpGuard does, then remove the guard " +
+                "(gradle/libs.versions.toml, next to media3)",
+            WRAP_MS,
+        ) { LOST_PACKET in DiagnosticLog.text() }
+        assertFalse("nothing was renumbered: ${DiagnosticLog.text()}", RENUMBERED in DiagnosticLog.text())
+    }
+
+    /**
+     * With the guard, as the app runs, each channel is renumbered once ahead of the wrap: no
+     * packet is missed, the sound plays on without a wait, and the picture does not stand still.
+     */
+    @Test
+    fun theGuardRenumbersAheadOfTheWrapAndNothingIsLost() {
+        relay().wrapSoon = true
+        startConnected()
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        waitUntil("picture and sound are renumbered", WRAP_MS) {
+            Regex("RTP channel (\\d+) $RENUMBERED").findAll(DiagnosticLog.text()).map { it.groupValues[1] }.toSet().size >= 2
+        }
+        assertTrue(DiagnosticLog.text(), "RTP wrap guard=true" in DiagnosticLog.text())
+        val waitsBefore = waits()
+        // Past the point where the camera's numbers wrap, for the sound too (about six packets a second).
+        val gapMs = longestSoundGapMs(PAST_WRAP_MS)
+        val log = DiagnosticLog.text()
+        assertFalse("no packet missed: $log", LOST_PACKET in log || "Dropping packet" in log)
+        assertFalse("the picture never stood still: $log", STOOD_STILL in log)
+        assertEquals("the player did not wait: $log", waitsBefore, waits())
+        assertSoundFlowed(gapMs)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        assertFalse(MonitorMode.alarm)
+    }
+
+    /**
+     * A decoder that keeps its frames on the screen, as one stuck after a lost key frame: after
+     * 6 s it is restarted, the player never waits for it and the sound plays on; once frames come
+     * again, the log says the picture moves again.
+     */
+    @Test
+    fun aPictureThatStandsStillOnTheScreenGetsANewDecoderAndTheSoundPlaysOn() {
+        startConnected()
+        waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        val waitsBefore = waits()
+
+        MonitorService.videoWithholdsFramesForTests = true
+        try {
+            waitUntil("the decoder is restarted", RESTART_MS) { "$STOOD_STILL on the screen" in DiagnosticLog.text() }
+            assertTrue(DiagnosticLog.text(), "video decoder restarted, from the next key frame (restart 1)" in DiagnosticLog.text())
+            // The new decoder is stuck as well; the sound must not notice.
+            val gapMs = longestSoundGapMs(STUCK_WATCH_MS)
+            assertEquals("the player did not wait for the video: ${DiagnosticLog.text()}", waitsBefore, waits())
+            assertSoundFlowed(gapMs)
+        } finally {
+            MonitorService.videoWithholdsFramesForTests = false
+        }
+        waitUntil("the picture moves again", UI_MS) { "video moves again on the screen" in DiagnosticLog.text() }
+        SystemClock.sleep(SETTLE_MS)
+        val log = DiagnosticLog.text()
+        assertEquals("the player did not wait at the return either: $log", waitsBefore, waits())
+        assertFalse(
+            "no player error, no outage: $log",
+            "player error" in log || "-> INTERRUPTED" in log || "-> CONNECTING" in log.substringAfter(STOOD_STILL),
+        )
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        assertFalse(MonitorMode.alarm)
+    }
+
+    /**
+     * A new decoder that cannot be set up after a restart, as a real one may refuse: its error
+     * never reaches the player. The decoder stays off until the next connection, the player never
+     * waits, the sound flows without a gap, nothing reconnects, and the home screen says that the
+     * picture is stuck. Back in front, one more decoder is tried, and the picture moves again.
+     */
+    @Test
+    fun aNewDecoderThatFailsAfterARestartNeverReachesThePlayer() {
+        startConnected()
+        waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        val waitsBefore = waits()
+
+        MonitorService.newVideoDecoderFailsForTests = true
+        MonitorService.videoWithholdsFramesForTests = true
+        try {
+            waitUntil("the decoder is restarted", RESTART_MS) { "$STOOD_STILL on the screen" in DiagnosticLog.text() }
+            waitUntil("the new decoder fails and the video goes off", UI_MS) { DECODER_OFF in DiagnosticLog.text() }
+            val gapMs = longestSoundGapMs(STUCK_WATCH_MS)
+            val log = DiagnosticLog.text()
+            assertTrue(log, "error of the video decoder after restart 1" in log.substringAfter(DECODER_OFF, ""))
+            assertEquals("the player did not wait: $log", waitsBefore, waits())
+            assertSoundFlowed(gapMs)
+            assertFalse(
+                "no player error, no outage: $log",
+                "player error" in log || "-> INTERRUPTED" in log || "-> CONNECTING" in log.substringAfter(STOOD_STILL),
+            )
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+            assertFalse(MonitorMode.alarm)
+            assertTrue("the home screen says the picture is stuck", MonitorMode.videoOffForSession)
+        } finally {
+            MonitorService.newVideoDecoderFailsForTests = false
+            MonitorService.videoWithholdsFramesForTests = false
+        }
+        // Off for the session: no further restart, although no frame comes.
+        SystemClock.sleep(SETTLE_MS)
+        assertFalse(DiagnosticLog.text(), "(restart 2)" in DiagnosticLog.text())
+
+        // Away and back in front, quicker than the change to the background stream.
+        val waitsBeforeReturn = waits()
+        checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+        waitUntil("the app is in the background", UI_MS) { !MonitorMode.foreground }
+        checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
+        waitUntil("one more decoder is tried", UI_MS) { RETRIED in DiagnosticLog.text() }
+        waitUntil("the picture moves again", UI_MS) {
+            "video moves again on the screen" in DiagnosticLog.text().substringAfter(RETRIED)
+        }
+        val log = DiagnosticLog.text()
+        assertFalse("the hint goes", MonitorMode.videoOffForSession)
+        assertEquals("the player did not wait at the return: $log", waitsBeforeReturn, waits())
+        assertFalse("no player error, no outage: $log", "player error" in log || "-> INTERRUPTED" in log)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+    }
+
+    /**
+     * The longest time within [ms] in which the level meter got no new buffer of sound. The
+     * player feeds the sink every few milliseconds while it plays; a wait of the player, or a
+     * playback thread held up, shows as a gap.
+     */
+    private fun longestSoundGapMs(ms: Long): Long {
+        val meter = checkNotNull(MonitorMode.levelMeter)
+        val end = SystemClock.elapsedRealtime() + ms
+        var buffers = meter.totalBuffers
+        var lastGrowthAt = SystemClock.elapsedRealtime()
+        var longest = 0L
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            val current = meter.totalBuffers
+            if (current != buffers) {
+                buffers = current
+                lastGrowthAt = now
+            }
+            longest = maxOf(longest, now - lastGrowthAt)
+            if (now >= end) return longest
+            SystemClock.sleep(SOUND_POLL_MS)
+        }
+    }
+
+    private fun assertSoundFlowed(gapMs: Long) {
+        assertTrue("the sound flowed without a gap; the longest was $gapMs ms", gapMs < SOUND_GAP_MS)
+    }
+
+    private fun relay(): TcpRelay = checkNotNull(relay)
+
+    /** Starts monitoring with the detailed log, which has the waits of the player. */
+    private fun startConnected() {
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        // After the start, which sets the log as the settings say.
+        DiagnosticLog.verbose = true
+    }
+
+    /** Waits of the player once it played: each is an audible gap. */
+    private fun waits(): Int = Regex("playback state 2").findAll(DiagnosticLog.text()).count()
+
+    /** T6: waits against the clock of the device, with a generous limit for slow runners. */
+    private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return
+            SystemClock.sleep(POLL_MS)
+        }
+        throw AssertionError(
+            "Timed out after $timeoutMs ms waiting until $what. State ${MonitorMode.state}, " +
+                "watchdog \"${MonitorMode.watchdogText}\", log: ${DiagnosticLog.text().takeLast(LOG_TAIL)}",
+        )
+    }
+
+    private companion object {
+        const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        const val RTSP_PORT = 554
+
+        /** A short detection time, so that a wait of the player would be seen. */
+        val QUICK = AppSettings(detectionTimeSeconds = 3, maxReconnectDelaySeconds = 5)
+
+        /** What Media3 logs when the packet after 65535 is gone. */
+        const val LOST_PACKET = "Expected: 0; received: 1"
+        const val RENUMBERED = "renumbered from"
+        const val STOOD_STILL = "video stood still"
+        const val DECODER_OFF = "video decoder off until the next connection"
+        const val RETRIED = "the app is in front again: video decoder tried once more"
+
+        /**
+         * Far above the time between two buffers of sound (the test camera sends about six a
+         * second). A shorter hold-up that is a wait of the player is caught by the count of waits;
+         * this catches one that is not, such as a playback thread held up by a decoder.
+         */
+        const val SOUND_GAP_MS = 1_500L
+        const val SOUND_POLL_MS = 20L
+
+        /** 40 packets of sound at about six a second, and a slow runner. */
+        const val WRAP_MS = 40_000L
+
+        /** Longer than the sound needs for 40 packets. */
+        const val PAST_WRAP_MS = 12_000L
+
+        /** The first restart after 6 s without a frame, and a slow runner. */
+        const val RESTART_MS = 25_000L
+
+        /** Less than the 10 s to the second restart. */
+        const val STUCK_WATCH_MS = 4_000L
+        const val SETTLE_MS = 2_000L
+        const val UI_MS = 10_000L
+        const val POLL_MS = 100L
+        const val LOG_TAIL = 3_000
+        const val ANDROID_17 = 37
+        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+    }
+}

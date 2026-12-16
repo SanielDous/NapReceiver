@@ -125,7 +125,7 @@ class NotificationPictureE2eTest {
 
             val log = DiagnosticLog.text()
             assertTrue("the log says the picture is on: $log", "picture in the notification on" in log)
-            assertFalse("no picture failed: $log", "off for this run" in log)
+            assertFalse("no picture failed: $log", PICTURE_OFF in log)
             assertFalse("no outage for the picture: $log", "-> INTERRUPTED" in log || "player error" in log)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
             assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
@@ -173,7 +173,7 @@ class NotificationPictureE2eTest {
             assertTrue("the decoder drew into the picture surface: $log", "picture surface for the background" in log)
             assertTrue("the stopped app kept its surface, as on the device: $log", "the app's screen keeps its surface" in log)
             assertTrue("the first frame went to the picture surface: $log", "first video frame on the picture surface" in log)
-            assertFalse("no picture failed: $log", "off for this run" in log)
+            assertFalse("no picture failed: $log", PICTURE_OFF in log)
             assertFalse("no outage for the picture: $log", "-> INTERRUPTED" in log || "player error" in log)
             assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
 
@@ -225,13 +225,13 @@ class NotificationPictureE2eTest {
 
     /**
      * A failing video decoder, which runs in the background only for the picture, ends the picture
-     * for the run and the decoder with it. The error never reaches the player: no player error, no
+     * until the app goes to the background again, and the decoder with it. The error never reaches the player: no player error, no
      * outage, no reconnect, and the sound plays on. The error is MediaCodec's own, provoked by a
      * call with an input buffer it never gave out; a fault the hardware reports by itself is not
      * covered, though Media3 hands it on the same way.
      */
     @Test
-    fun anErrorOfTheVideoDecoderEndsThePictureForTheRun() {
+    fun anErrorOfTheVideoDecoderEndsThePictureUntilTheNextBackground() {
         // One picture at once, the next only after a minute: the error comes between two pictures,
         // so it is the decoder's alone.
         MonitorService.pictureIntervalForTestsMs = 60_000
@@ -243,8 +243,8 @@ class NotificationPictureE2eTest {
             val meter = checkNotNull(MonitorMode.levelMeter)
 
             MonitorService.failVideoDecoderForTests = true
-            waitUntil("the picture is off for the run", UI_MS + SLOW_MARGIN_MS) {
-                "picture in the notification off for this run: error of the video decoder" in DiagnosticLog.text()
+            waitUntil("the picture is off", UI_MS + SLOW_MARGIN_MS) {
+                "$OFF_FOR_NOW: error of the video decoder" in DiagnosticLog.text()
             }
             waitUntil("the picture goes", UI_MS) { card.artwork == null }
             waitUntil("the video decoder stops", UI_MS) { "video decoder switched off" in DiagnosticLog.text() }
@@ -252,9 +252,9 @@ class NotificationPictureE2eTest {
             SystemClock.sleep(OFF_WATCH_MS)
             val log = DiagnosticLog.text()
             assertFalse("the error did not reach the player: $log", "player error" in log)
-            assertFalse("no outage: $log", "-> INTERRUPTED" in log || "-> CONNECTING" in log.substringAfter("off for this run"))
+            assertFalse("no outage: $log", "-> INTERRUPTED" in log || "-> CONNECTING" in log.substringAfter(PICTURE_OFF))
             assertTrue("the sound went on", meter.totalBuffers != buffersAfterError)
-            assertNull("no picture for the rest of the run", card.artwork)
+            assertNull("no picture while the app stays in the background", card.artwork)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
             assertFalse(MonitorMode.alarm)
         }
@@ -290,15 +290,16 @@ class NotificationPictureE2eTest {
             val log = DiagnosticLog.text()
             assertEquals("the player did not wait in the background: $log", waitsBefore, waits())
             assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
-            assertFalse("the picture stays on: $log", "off for this run" in log)
+            assertFalse("the picture stays on: $log", PICTURE_OFF in log)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
     }
 
     /**
      * A decoder that is stuck for real: it keeps every frame it decoded and soon takes no more
-     * input. In the background the player does not wait for it, the sound plays on, and after
-     * 20 s without a frame the picture is off for the run.
+     * input. In the background the player does not wait for it, the sound plays on, new decoders
+     * are tried (F5a), and after 20 s without a frame the picture is off. Issue #116: once the app
+     * was opened and left again, the picture comes back.
      */
     @Test
     fun aStuckDecoderNeverHoldsTheSoundAndEndsThePicture() {
@@ -316,17 +317,31 @@ class NotificationPictureE2eTest {
             MonitorService.videoWithholdsFramesForTests = true
             try {
                 waitUntil("the stuck decoder ends the picture", STALL_MS) {
-                    "picture in the notification off for this run: no frame from the video decoder" in DiagnosticLog.text()
+                    "$OFF_FOR_NOW: no frame from the video decoder" in DiagnosticLog.text()
                 }
             } finally {
                 MonitorService.videoWithholdsFramesForTests = false
             }
             val log = DiagnosticLog.text()
+            // F5a: new decoders were tried first, after 6 and 16 s.
+            assertTrue(
+                "the decoder was restarted before the picture went: $log",
+                "video decoder restarted" in log.substringBefore(PICTURE_OFF),
+            )
             assertEquals("the player did not wait for the stuck decoder: $log", waitsBefore, waits())
             assertFalse("no player error, no outage: $log", "player error" in log || "-> INTERRUPTED" in log)
             assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
             waitUntil("the picture goes", UI_MS) { card.artwork == null }
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+
+            // Issue #116: the parent opens the app and leaves it again; the picture comes back.
+            checkNotNull(scenario).close()
+            scenario = ActivityScenario.launch(MainActivity::class.java)
+            waitUntil("the app is in front", UI_MS) { MonitorMode.foreground }
+            closeTheApp()
+            waitUntil("the picture is on again", RECONNECT_MS) { "pictures on again after the failure" in DiagnosticLog.text() }
+            waitUntil("a picture on the card again", RECONNECT_MS) { card.artwork != null }
+            assertFalse(MonitorMode.alarm)
         }
     }
 
@@ -368,7 +383,7 @@ class NotificationPictureE2eTest {
                 val back = after(TO_MAIN)
                 assertTrue("the surface went back with the change: $back", "ended after" in back)
                 val log = DiagnosticLog.text()
-                assertFalse("no picture failed: $log", "off for this run" in log)
+                assertFalse("no picture failed: $log", PICTURE_OFF in log)
                 assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
             }
         }
@@ -473,7 +488,7 @@ class NotificationPictureE2eTest {
 
             val log = DiagnosticLog.text()
             assumeTrue("the player waited for the network: $log", waits() > waitsBefore)
-            assertFalse("the picture stays on: $log", "off for this run" in log)
+            assertFalse("the picture stays on: $log", PICTURE_OFF in log)
         }
     }
 
@@ -499,7 +514,7 @@ class NotificationPictureE2eTest {
         MediaCard(instrumentation).use { card ->
             closeTheApp()
             waitUntil("the picture gives up", NO_VIDEO_MS) {
-                "picture in the notification off for this run: no video" in DiagnosticLog.text()
+                "$OFF_FOR_NOW: no video" in DiagnosticLog.text()
             }
             waitUntil("the video decoder stops", UI_MS) { "video decoder switched off" in DiagnosticLog.text() }
             assertNull(card.artwork)
@@ -581,6 +596,8 @@ class NotificationPictureE2eTest {
 
         /** More than Media3's joining time of 5 s for the first frame on a new output. */
         const val PAST_JOINING_MS = 7_000L
+        const val PICTURE_OFF = "picture in the notification off"
+        const val OFF_FOR_NOW = "$PICTURE_OFF until the app goes to the background again"
         const val TO_BACKGROUND = "mode change, reconnecting to background stream"
         const val TO_MAIN = "mode change, reconnecting to main stream"
 

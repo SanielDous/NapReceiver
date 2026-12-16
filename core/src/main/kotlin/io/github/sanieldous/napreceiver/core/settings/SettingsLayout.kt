@@ -63,6 +63,8 @@ public enum class SettingsItem(
     // The newest part as text, to paste somewhere; the file holds all of it.
     SHARE_LOG(SettingsCategory.DIAGNOSTICS, advanced = true),
     DIAGNOSTIC_LOG(SettingsCategory.DIAGNOSTICS, setOf("diagnosticLog"), advanced = true),
+    // F5a, issue #140: the kill switch of the RTP wrap guard. Not stored; on with each start of the app.
+    RTP_WRAP_GUARD(SettingsCategory.DIAGNOSTICS, advanced = true),
 
     EXPORT(SettingsCategory.FILE),
     IMPORT(SettingsCategory.FILE),

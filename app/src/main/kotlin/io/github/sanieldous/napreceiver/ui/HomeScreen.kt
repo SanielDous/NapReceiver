@@ -940,6 +940,8 @@ private fun Picture(controller: Player?, ui: MonitorUi, keepScreenOn: Boolean) {
         VideoView(controller, keepScreenOn = keepScreenOn)
         val placeholder = when {
             !ui.running -> R.string.home_no_picture_off to R.drawable.ic_videocam
+            // F5a: the decoder gave up; the last picture would stand there as if all was well.
+            ui.state == WatchdogState.CONNECTED && ui.videoOff -> R.string.home_picture_stuck to R.drawable.ic_videocam
             ui.state == WatchdogState.CONNECTED -> null
             stateSymbol(ui).let { it == StateSymbol.INTERRUPTED || it == StateSymbol.ALARM } ->
                 R.string.home_no_picture_lost to R.drawable.ic_link_off
