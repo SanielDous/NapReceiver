@@ -32,6 +32,11 @@ expect_jobs "store workflow and its script"          "false false false" .github
 expect_jobs "release set-up"                         "false false false" .github/workflows/release.yml .github/release/verify-apk.sh .releaserc.json
 expect_jobs "Play workflows and their scripts"        "false false false" .github/workflows/play-bundle.yml .github/play/play.py .github/play/test-bundle-variant.gradle
 expect_jobs "lookalike of the Play workflows"        "true true true"     .github/workflows/player.yml
+expect_jobs "store screenshots workflow and camera"  "false false false" .github/workflows/store-screenshots.yml e2e/store/mediamtx.yml e2e/store/scene.png e2e/store/take-screenshots.sh
+expect_jobs "store screenshots test class"          "false true true"    app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/StoreScreenshotsTest.kt
+expect_jobs "camera script shared with the store"   "false false true"   e2e/start-camera.sh e2e/store/mediamtx.yml
+expect_jobs "store screenshots and icon"            "false false false" fastlane/metadata/android/de-DE/images/phoneScreenshots/1.png site/icon-512.png .github/store/check_images.py
+expect_jobs "lookalike of the store camera folder"  "false false true"   e2e/storex/mediamtx.yml
 expect_jobs "nightly workflow"                       "false false false" .github/workflows/nightly.yml
 expect_jobs "title check, templates, dependabot"     "false false false" .github/workflows/pr-title.yml .github/ISSUE_TEMPLATE/1-bug.yml .github/pull_request_template.md .github/dependabot.yml
 expect_jobs "app code"                               "false true true"    app/src/main/kotlin/io/github/sanieldous/napreceiver/MainActivity.kt

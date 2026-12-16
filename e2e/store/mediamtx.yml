@@ -1,0 +1,44 @@
+# Test camera for the store screenshots (issue #161, .github/workflows/store-screenshots.yml).
+# Started with `bash e2e/start-camera.sh store/mediamtx.yml cam`; this folder is mounted at /camera.
+# Same address and test credentials as the camera of the end-to-end tests (../mediamtx.yml), so the
+# app is set up the same way; only what the camera sends differs:
+#
+# - Picture: scene.png, a drawing of a nursery at night (no child, no real room), sent as a still
+#   in a loop, H.264 like the test picture. To use another drawing, replace scene.png (1280 x 720;
+#   scene.svg is its source) and run the workflow again; nothing else changes.
+# - Sound: a soft steady tone, 250 Hz at about -47 dBFS, G.711 A-law with 8 kHz like the test
+#   camera. That is above the threshold of "quiet" (-55 dBFS) and below that of a noise (-40), so
+#   the app shows "some sound", connected and calm. It is a tone and not noise on purpose: a period
+#   of 32 samples fits every buffer the decoder hands over, so the level is the same in every
+#   buffer and in every run, and the level bar in the pictures does not change from run to run.
+
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+
+authInternalUsers:
+  - user: tester
+    pass: secret
+    ips: []
+    permissions:
+      - action: read
+        path: cam
+  - user: publisher
+    pass: publish
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: publish
+        path: cam
+
+paths:
+  cam:
+    runOnInit: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -loop 1 -framerate 15 -i /camera/scene.png
+      -f lavfi -i sine=frequency=250:sample_rate=8000
+      -af volume=-29.5dB
+      -c:v libx264 -preset ultrafast -tune zerolatency -crf 18 -pix_fmt yuv420p -g 30
+      -c:a pcm_alaw -ar 8000 -ac 1
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/cam
+    runOnInitRestart: yes
