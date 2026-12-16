@@ -13,12 +13,14 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import android.view.WindowInsets
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -179,7 +181,7 @@ class StoreScreenshotsTest {
         waitForTag("home_fullscreen_state_line")
         turn(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) { width, height -> width > height }
         waitForTag("home_fullscreen_state_line")
-        waitUntil("the controls of the full screen have gone", CONTROLS_GONE_MS) { count("home_fullscreen_controls") == 0 }
+        hideFullScreenControls()
         settle(CALM_MS)
         shoot(3, "fullscreen-landscape")
         turn(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) { width, height -> width < height }
@@ -319,6 +321,21 @@ class StoreScreenshotsTest {
         file.parentFile?.mkdirs()
         file.outputStream().use { check(opaque.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it)) { "$path not written" } }
         return opaque
+    }
+
+    /**
+     * The controls of the full screen go by themselves a few seconds after the last touch. In some
+     * runs (de-DE, 2 of 4) they stayed, with the monitoring calm; then one tap on the picture hides
+     * them, as it does for a user, and the log of the run says so.
+     */
+    private fun hideFullScreenControls() {
+        val gone = runCatching {
+            compose.waitUntil(CONTROLS_GONE_MS) { count("home_fullscreen_controls") == 0 }
+        }.isSuccess
+        if (gone) return
+        Log.w(LOG_TAG, "the controls of the full screen did not go by themselves; hidden with a tap")
+        compose.onNodeWithTag("home_fullscreen_keys").performTouchInput { click() }
+        waitUntil("the controls of the full screen have gone after a tap", UI_WAIT_MS) { count("home_fullscreen_controls") == 0 }
     }
 
     /** Turns the activity and waits until its window has turned. */
