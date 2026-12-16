@@ -6,11 +6,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,7 +23,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -41,14 +35,11 @@ import org.junit.runner.RunWith
  * the video, the sound stops and the watchdog sees an outage. Then the renewal as the app runs it,
  * with its hours shortened to seconds: renewed before the limit, the picture never stops, the sound
  * is never gone for longer than a change of mode, and nothing counts as an outage. And never while
- * an alarm sounds: the renewal waits until it is acknowledged. And nobody hears or sees of a
- * renewal that succeeds: TalkBack says nothing, and a muted monitor stays "connected, muted".
+ * an alarm sounds: the renewal waits until it is acknowledged. That nobody hears or sees of a
+ * renewal that succeeds is [RenewalUnnoticedE2eTest]'s.
  */
 @RunWith(AndroidJUnit4::class)
 class VideoAfterHoursE2eTest {
-
-    @get:Rule
-    val compose = createEmptyComposeRule()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
@@ -168,38 +159,6 @@ class VideoAfterHoursE2eTest {
     }
 
     /**
-     * O11, F5b: a renewal that succeeds is no change of the state. The headline of the home screen
-     * is a polite live region; through every renewal it keeps its words, so TalkBack says nothing
-     * at night, and a muted monitor stays "connected, muted" (amber), never "receiving sound".
-     */
-    @Test
-    fun aRenewalIsNotSpokenAndKeepsTheMutedState() {
-        MonitorService.sessionRenewalForTests = SessionRenewal.Timing(quietFromMs = QUIET_RENEW_MS, dueFromMs = QUIET_RENEW_MS, limitMs = LIMIT_MS)
-        startConnected()
-        context.startService(MonitorService.muteIntent(context))
-        val muted = context.getString(R.string.watchdog_connected_muted)
-        waitUntil("muted", UI_MS) { MonitorMode.stateWords.headline == muted }
-        val heard = mutableSetOf<String>()
-        val states = mutableSetOf<WatchdogState>()
-        val end = SystemClock.elapsedRealtime() + SILENT_RENEWALS_MS
-        while (SystemClock.elapsedRealtime() < end) {
-            states += MonitorMode.state
-            heard += MonitorMode.stateWords.spoken
-            val node = compose.onNodeWithTag("home_state").fetchSemanticsNode().config
-            assertEquals("a live region", LiveRegionMode.Polite, node.getOrNull(SemanticsProperties.LiveRegion))
-            heard += node.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-            SystemClock.sleep(POLL_MS)
-        }
-        val log = DiagnosticLog.text()
-        val renewals = Regex("connection renewed: first sound after \\d+ ms, connected").findAll(log).count()
-        note("muted through $renewals renewals: words $heard, states $states")
-        assertTrue("renewed at least twice: $log", renewals >= 2)
-        assertFalse("no outage: $log", "-> INTERRUPTED" in log)
-        assertEquals("the headline kept its words through every renewal: $log", setOf(muted), heard)
-        assertEquals("the state stayed connected for the user: $log", setOf(WatchdogState.CONNECTED), states)
-    }
-
-    /**
      * Never during an alarm: after an outage the alarm sounds on while the connection is back
      * (with "silence the alarm on reconnect" off). The renewal is due, but waits until the alarm is
      * acknowledged, and comes then.
@@ -313,10 +272,6 @@ class VideoAfterHoursE2eTest {
         /** Renewed before that: in any case 9 s after the connect, which is before its first media. */
         const val RENEW_MS = 9_000L
         const val LIMIT_MS = 30_000L
-
-        /** Renewed every 5 s, while the test watches the headline for three of them and more. */
-        const val QUIET_RENEW_MS = 5_000L
-        const val SILENT_RENEWALS_MS = 17_000L
 
         /** Longer than the detection time and a reconnect, so that the outage shows. */
         const val STOPPED_WATCH_MS = 10_000L
