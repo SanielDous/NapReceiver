@@ -16,6 +16,11 @@ concurrency:
 permissions:
   contents: read
 
+# Issue #142: the commit the app names in its log. A pull request is built from a merge commit that
+# is on no branch; its head is the commit to name.
+env:
+  NAPRECEIVER_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   fast:
     name: Unit tests

@@ -38,17 +38,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
-import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.camera.Camera
-import io.github.sanieldous.napreceiver.core.camera.Credentials
-import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
-import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsFile
 import io.github.sanieldous.napreceiver.core.settings.Theme
 import io.github.sanieldous.napreceiver.core.start.DeviceState
@@ -80,7 +75,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { HOME, CAMERA, SETTINGS, DEBUG, SETUP }
+enum class Screen { HOME, CAMERA, SETTINGS, LOG, SETUP }
+
+/**
+ * Kept by name: a screen an older version saved and this one no longer has (the debug screen,
+ * issue #142) opens the home screen instead of failing.
+ */
+private val ScreenSaver: Saver<Screen, String> = Saver(
+    save = { it.name },
+    restore = { name -> Screen.entries.firstOrNull { it.name == name } ?: Screen.HOME },
+)
 
 /** The camera as it was read from the store. `loaded` is false until the first read is done. */
 private data class StoredCamera(
@@ -92,8 +96,7 @@ private data class StoredCamera(
 /**
  * The screens of the app and the way between them. A few screens need no navigation library.
  * Issue #114, navigation B: the home screen is the one main screen; the camera screen and the
- * settings open above it, the debug screen of the prototype above the settings, where it stays
- * reachable until the first public release. Back leads one screen back, with the preview of
+ * settings open above it, the log above the settings (issue #142). Back leads one screen back, with the preview of
  * Android's back gesture (predictive back) and a short transition.
  * O8: the guided first start opens by itself at the first start of a new install.
  */
@@ -108,11 +111,10 @@ fun AppScreen(
     onStartRequestTaken: () -> Unit,
     onStart: (Camera) -> Unit,
     onStop: () -> Unit,
-    onVideoWanted: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
+    var screen by rememberSaveable(stateSaver = ScreenSaver) { mutableStateOf(Screen.HOME) }
     var stored by remember { mutableStateOf(StoredCamera()) }
     // S7: what the last saving or reading of a settings file did.
     var fileNote by rememberSaveable { mutableStateOf<FileNote?>(null) }
@@ -131,7 +133,7 @@ fun AppScreen(
     val setupFinishedAtStart = remember { setupMarker.finished }
     var setupStepName by rememberSaveable { mutableStateOf(FirstStart.first.name) }
     var setupFromSettings by rememberSaveable { mutableStateOf(false) }
-    var cameraReturn by rememberSaveable { mutableStateOf(Screen.HOME) }
+    var cameraReturn by rememberSaveable(stateSaver = ScreenSaver) { mutableStateOf(Screen.HOME) }
     // 14.3, issue #93: a start from the reminder after a restart waits until the camera screen is
     // left. It lasts for this visit of the screen only; nothing of it is stored.
     var startWaitsForCamera by remember { mutableStateOf(false) }
@@ -154,7 +156,6 @@ fun AppScreen(
     val onvifClient = remember { OnvifClient(homeNetwork) }
     val templateProbe = remember { TemplateProbe(homeNetwork) }
     val transfer = remember { SettingsTransfer(settingsStore, cameras) }
-    val defaultName = stringResource(R.string.default_camera_name)
 
     // The keystore is slow enough to stay off the main thread.
     LaunchedEffect(Unit) {
@@ -299,7 +300,7 @@ fun AppScreen(
         }
     }
 
-    // A real alarm is answered on the home screen; the setup, the settings and the debug screen
+    // A real alarm is answered on the home screen; the setup, the settings and the log
     // must not stand in front of it (issue #93). This is a condition, not a moment: while an alarm
     // sounds, none of them is shown, however it was reached (the camera screen leads back to the
     // setup, for example). A question they had open goes with them, and a file or sound picker of
@@ -360,7 +361,7 @@ fun AppScreen(
         when (screen) {
             Screen.SETUP -> setupBack?.invoke()
             Screen.CAMERA -> screen = cameraReturn
-            Screen.DEBUG -> screen = Screen.SETTINGS
+            Screen.LOG -> screen = Screen.SETTINGS
             // Within the settings back leads one page back, from the list home.
             Screen.SETTINGS -> if (!settingsNav.back()) screen = Screen.HOME
             else -> screen = Screen.HOME
@@ -620,7 +621,7 @@ fun AppScreen(
                                 }
                             },
                             onShowSetup = ::openSetup,
-                            onOpenDebug = { screen = Screen.DEBUG },
+                            onOpenLog = { screen = Screen.LOG },
                             onBack = { screen = Screen.HOME },
                             testAlarmSounding = ui.testAlarmSounding,
                             testAlarmEnded = ui.testAlarmEnded,
@@ -728,47 +729,8 @@ fun AppScreen(
                         }
                     }
 
-                    Screen.DEBUG -> if (stored.loaded) {
-                        PrototypeScreen(
-                            controller = controller,
-                            initialUrl = stored.camera?.settings?.mainUrl.orEmpty(),
-                            initialBackgroundUrl = stored.camera?.settings?.backgroundUrl.orEmpty(),
-                            initialUser = stored.camera?.credentials?.user.orEmpty(),
-                            initialPassword = stored.camera?.credentials?.password.orEmpty(),
-                            onStart = { url, backgroundUrl, user, password ->
-                                // The debug screen starts without the checks before a start; the service still
-                                // refuses without access to the local network.
-                                // The debug screen edits the stored camera, like the camera screen does. F4: it
-                                // starts from the stored form, so that credentials typed into an address are
-                                // taken out of it, and an address that hides a password is not played as is.
-                                val previous = stored.camera
-                                val before = previous?.settings ?: CameraSettings(defaultName, url)
-                                val sameAddresses = previous != null &&
-                                    before.mainUrl == url.trim() && before.backgroundUrl == backgroundUrl.trim()
-                                val camera = Camera(
-                                    id = previous?.id ?: cameras.newId(),
-                                    settings = before.copy(
-                                        mainUrl = url.trim(),
-                                        backgroundUrl = backgroundUrl.trim(),
-                                        // F10b: the passed test belongs to the addresses it was made with.
-                                        audioOnlyInBackground = sameAddresses && before.audioOnlyInBackground,
-                                        // F38: the id belongs to the camera at the address it was read at.
-                                        deviceId = before.deviceId
-                                            .takeIf { PickedAddress.hostOf(url) == PickedAddress.hostOf(before.mainUrl) },
-                                    ),
-                                    credentials = Credentials(user, password),
-                                ).normalized()
-                                // Start first: a failing keystore must not keep anyone from monitoring.
-                                onStart(camera)
-                                save(camera) { }
-                            },
-                            onStop = onStop,
-                            onVideoWanted = onVideoWanted,
-                            detailedLog = detailedLog ?: false,
-                            onDetailedLog = { on -> change { it.copy(diagnosticLog = on) } },
-                            onBack = { screen = Screen.SETTINGS },
-                        )
-                    }
+                    // Issue #142: the log, above the page "Diagnostics" of the settings.
+                    Screen.LOG -> LogScreen(onBack = { screen = Screen.SETTINGS })
                 }
             }
         }
@@ -813,13 +775,13 @@ private class AlarmEntry {
 private class Kept<T>(var value: T)
 
 /** The screens that give way to the home screen when an alarm sounds. */
-private val ALARM_LEAVES = setOf(Screen.SETUP, Screen.SETTINGS, Screen.DEBUG)
+private val ALARM_LEAVES = setOf(Screen.SETUP, Screen.SETTINGS, Screen.LOG)
 
 /** Issue #114: the ways that open a screen above another; back goes them the other way. */
 private val OPENS_ABOVE = setOf(
     Screen.HOME to Screen.CAMERA,
     Screen.HOME to Screen.SETTINGS,
-    Screen.SETTINGS to Screen.DEBUG,
+    Screen.SETTINGS to Screen.LOG,
     Screen.SETTINGS to Screen.SETUP,
     Screen.SETUP to Screen.CAMERA,
 )

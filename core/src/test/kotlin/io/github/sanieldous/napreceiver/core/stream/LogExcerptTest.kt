@@ -45,10 +45,43 @@ class LogExcerptTest {
             LogLine("detail 2", detail = true),
             LogLine("event 3"),
         )
+        val room = LogExcerpt.cutNote(lines.size.toLong()).length + 1
         val withoutOldDetail = "event 1\nevent 2\ndetail 2\nevent 3"
-        assertEquals("$note\n$withoutOldDetail", LogExcerpt.newest(lines, maxChars = noteRoom + withoutOldDetail.length))
+        assertEquals("${LogExcerpt.cutNote(1)}\n$withoutOldDetail", LogExcerpt.newest(lines, maxChars = room + withoutOldDetail.length))
         // Details go before the oldest event does.
-        assertEquals("$note\nevent 2\nevent 3", LogExcerpt.newest(lines, maxChars = noteRoom + "event 2\nevent 3".length))
+        assertEquals("${LogExcerpt.cutNote(3)}\nevent 2\nevent 3", LogExcerpt.newest(lines, maxChars = room + "event 2\nevent 3".length))
+    }
+
+    /** Issue #142: the newest start of a monitoring, with its settings, stays right after the note. */
+    @Test
+    fun `the newest start of a monitoring is kept after the note`() {
+        val lines = listOf(
+            LogLine("start monitoring, first", start = true),
+            LogLine(old),
+            LogLine("start monitoring, second", start = true),
+        ) + (1..50).map { LogLine("minute $it " + "x".repeat(50)) }
+        val maxChars = 1_000
+        val text = LogExcerpt.newest(lines, maxChars)
+        assertTrue(text.length <= maxChars, "${text.length}")
+        val kept = text.lines()
+        assertTrue(kept[0].startsWith("[") && "older lines were left out" in kept[0], kept[0])
+        assertEquals("start monitoring, second", kept[1])
+        assertEquals(lines.last().text, kept.last())
+        assertTrue("start monitoring, first" !in text)
+        val leftOut = lines.size - (kept.size - 1)
+        assertEquals(LogExcerpt.cutNote(leftOut.toLong()), kept[0])
+    }
+
+    /** Issue #142: lines the log itself let go count in the same note, also when the text needs no cut. */
+    @Test
+    fun `lines the log let go are counted with those left out for sharing`() {
+        val lines = listOf(LogLine("start monitoring", start = true), LogLine("minute 1"), LogLine("minute 2"))
+        assertEquals("${LogExcerpt.cutNote(7)}\nstart monitoring\nminute 1\nminute 2", LogExcerpt.newest(lines, leftOutBefore = 7))
+        val room = LogExcerpt.cutNote(10).length + 1
+        assertEquals(
+            "${LogExcerpt.cutNote(8)}\nstart monitoring\nminute 2",
+            LogExcerpt.newest(lines, maxChars = room + "start monitoring\nminute 2".length, leftOutBefore = 7),
+        )
     }
 
     @Test
@@ -62,7 +95,7 @@ class LogExcerptTest {
         assertTrue(shared.length <= LogExcerpt.MAX_SHARED_CHARS)
         val head = shared.lines()
         assertTrue(head[0].startsWith("[The app removed "), head[0])
-        assertEquals(note, head[1])
+        assertEquals(LogExcerpt.cutNote(10_000L - (head.size - 2)), head[1])
         assertEquals("line 10000 <removed>", head.last())
     }
 

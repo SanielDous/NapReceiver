@@ -16,7 +16,7 @@ public enum class SettingsCategory { ALARM, SOUND, WARNINGS, DISPLAY, CONNECTION
  * "Advanced" at the end of the page. A row without a [category] stands on the list itself.
  *
  * [controls] names the fields of [AppSettings] the row changes; a row that only acts (the test
- * alarm, sharing the log, the settings file) changes none.
+ * alarm, the rows of the log, the settings file) changes none.
  */
 public enum class SettingsItem(
     public val category: SettingsCategory?,
@@ -55,8 +55,13 @@ public enum class SettingsItem(
     // so the row is not folded under "Advanced" as well. Switching it on asks first (S5).
     VPN_OVER_MOBILE_DATA(SettingsCategory.CONNECTION, setOf("vpnOverMobileData")),
 
-    DEBUG_SCREEN(SettingsCategory.DIAGNOSTICS),
-    SHARE_LOG(SettingsCategory.DIAGNOSTICS),
+    // Issue #142: see, share, save and clear the log here; the debug screen is gone.
+    LOG_VIEW(SettingsCategory.DIAGNOSTICS),
+    LOG_SHARE(SettingsCategory.DIAGNOSTICS),
+    LOG_SAVE(SettingsCategory.DIAGNOSTICS),
+    LOG_CLEAR(SettingsCategory.DIAGNOSTICS),
+    // The newest part as text, to paste somewhere; the file holds all of it.
+    SHARE_LOG(SettingsCategory.DIAGNOSTICS, advanced = true),
     DIAGNOSTIC_LOG(SettingsCategory.DIAGNOSTICS, setOf("diagnosticLog"), advanced = true),
 
     EXPORT(SettingsCategory.FILE),

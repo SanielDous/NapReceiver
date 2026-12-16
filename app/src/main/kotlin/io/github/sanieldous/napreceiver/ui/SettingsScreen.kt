@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -107,10 +108,13 @@ import io.github.sanieldous.napreceiver.core.settings.SettingsItem
 import io.github.sanieldous.napreceiver.core.settings.SettingsSearch
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.settings.Theme
+import io.github.sanieldous.napreceiver.data.LogExport
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -139,8 +143,8 @@ fun SettingsScreen(
     onImport: (Uri) -> Unit,
     onShowSetup: () -> Unit,
     onBack: () -> Unit,
-    // Issue #114: the debug screen of the prototype opens from here, under "Diagnostics".
-    onOpenDebug: () -> Unit = {},
+    // Issue #142: the log opens from here, under "Diagnostics".
+    onOpenLog: () -> Unit = {},
     testAlarmSounding: Boolean = false,
     testAlarmEnded: MonitorMode.TestAlarmEnded? = null,
     onTestAlarm: () -> Unit = {},
@@ -154,6 +158,26 @@ fun SettingsScreen(
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onImport(uri)
+    }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // Issue #142: what the last action on the log did, under the row it was started from.
+    var logNote by remember { mutableStateOf<LogNote?>(null) }
+    var confirmClearLog by rememberSaveable { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
+    val logSubject = stringResource(R.string.setting_diagnostic_log_subject)
+    // The file picker of Android, for a place such as "Downloads"; no permission for storage.
+    val logSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching { LogExport.saveTo(context, uri) }
+                        .onFailure { DiagnosticLog.add("Log", "log file not saved: ${it.javaClass.simpleName}") }
+                        .isSuccess
+                }
+                logNote = LogNote(SettingsItem.LOG_SAVE, if (saved) R.string.settings_log_saved else R.string.settings_log_not_saved)
+            }
+        }
     }
     val default = remember { AppSettings() }
     var confirmReset by remember { mutableStateOf(false) }
@@ -173,7 +197,37 @@ fun SettingsScreen(
         onExport = { go { exporter.launch(EXPORT_FILE_NAME) } },
         onImport = { go { importer.launch(arrayOf("text/*", "application/octet-stream")) } },
         onResetAll = { go { confirmReset = true } },
-        onOpenDebug = { go(onOpenDebug) },
+        onOpenLog = { go(onOpenLog) },
+        logNote = logNote,
+        onShareLogFile = {
+            // A second tap while the share sheet opens would replace the file the first one hands over.
+            if (!sharing) go {
+                sharing = true
+                logNote = null
+                scope.launch {
+                    try {
+                        val uri = withContext(Dispatchers.IO) {
+                            runCatching { LogExport.writeForSharing(context) }
+                                .onFailure { DiagnosticLog.add("Log", "log file not written: ${it.javaClass.simpleName}") }
+                                .getOrNull()
+                        }
+                        val shown = uri != null &&
+                            runCatching { context.startActivity(LogExport.shareIntent(context, uri, logSubject)) }.isSuccess
+                        if (!shown) logNote = LogNote(SettingsItem.LOG_SHARE, R.string.setting_diagnostic_log_not_shared)
+                        delay(SHARE_GUARD_MS)
+                    } finally {
+                        sharing = false
+                    }
+                }
+            }
+        },
+        onSaveLogFile = {
+            go {
+                logNote = null
+                logSaver.launch(LogExport.fileName())
+            }
+        },
+        onClearLog = { go { confirmClearLog = true } },
         onShowSetup = { go(onShowSetup) },
         onSafetyNote = { go { safetyNote = true } },
         testAlarmSounding = testAlarmSounding,
@@ -237,6 +291,35 @@ fun SettingsScreen(
         )
     }
 
+    // Issue #142: clearing cannot be undone, so it asks first. Monitoring goes on untouched.
+    if (confirmClearLog) {
+        AlertDialog(
+            onDismissRequest = { confirmClearLog = false },
+            modifier = Modifier.testTag("settings_log_clear_dialog"),
+            title = { Text(stringResource(R.string.settings_log_clear_title)) },
+            text = { Text(stringResource(R.string.settings_log_clear_confirm_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClearLog = false
+                        DiagnosticLog.clearByUser()
+                        // The shared copy goes with the log it was written from.
+                        scope.launch(Dispatchers.IO) { runCatching { LogExport.deleteShared(context) } }
+                        logNote = LogNote(SettingsItem.LOG_CLEAR, R.string.settings_log_cleared)
+                    },
+                    modifier = Modifier.testTag("settings_log_clear_confirm"),
+                ) {
+                    Text(stringResource(R.string.action_clear_log), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearLog = false }, modifier = Modifier.testTag("settings_log_clear_cancel")) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
@@ -293,7 +376,7 @@ class SettingsNav internal constructor(
     var query by mutableStateOf(query)
     private val expanded = mutableStateListOf<SettingsCategory>().apply { addAll(open) }
 
-    /** Back on the list it stands where it was left; so do the results and a page back from the debug screen. */
+    /** Back on the list it stands where it was left; so do the results and a page back from the log. */
     val listScroll = ScrollState(listScroll)
     val searchScroll = ScrollState(searchScroll)
     private val pageScrolls = SettingsCategory.entries.associateWith { ScrollState(pageScrollValues.getOrElse(it.ordinal) { 0 }) }
@@ -414,7 +497,11 @@ private class Rows(
     val onExport: () -> Unit,
     val onImport: () -> Unit,
     val onResetAll: () -> Unit,
-    val onOpenDebug: () -> Unit,
+    val onOpenLog: () -> Unit,
+    val logNote: LogNote?,
+    val onShareLogFile: () -> Unit,
+    val onSaveLogFile: () -> Unit,
+    val onClearLog: () -> Unit,
     val onShowSetup: () -> Unit,
     val onSafetyNote: () -> Unit,
     val testAlarmSounding: Boolean,
@@ -1203,13 +1290,14 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
                 }
             }
         }
-        // Issue #114: the debug screen moved here from the home screen.
-        SettingsItem.DEBUG_SCREEN -> ActionRow(
-            title = stringResource(item.title),
-            text = stringResource(R.string.settings_debug_text),
-            tag = item.tag,
-            onClick = rows.onOpenDebug,
-        )
+        // Issue #142: the log, and what can be done with it. N4: what it holds is said first.
+        SettingsItem.LOG_VIEW -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Padded { Text(stringResource(R.string.settings_log_hint), style = MaterialTheme.typography.bodyMedium) }
+            ActionRow(title = stringResource(item.title), text = null, tag = item.tag, onClick = rows.onOpenLog, icon = R.drawable.ic_visibility)
+        }
+        SettingsItem.LOG_SHARE -> LogActionRow(item, rows, R.string.settings_log_share_text, R.drawable.ic_open_in_new, rows.onShareLogFile)
+        SettingsItem.LOG_SAVE -> LogActionRow(item, rows, R.string.settings_log_save_text, R.drawable.ic_file_download, rows.onSaveLogFile)
+        SettingsItem.LOG_CLEAR -> LogActionRow(item, rows, R.string.settings_log_clear_text, R.drawable.ic_close, rows.onClearLog)
         SettingsItem.SHARE_LOG -> ShareLogRow(tag = item.tag)
         // Section 14.3, "Diagnose-Log".
         SettingsItem.DIAGNOSTIC_LOG -> Padded {
@@ -1297,9 +1385,34 @@ private fun FileNoteText(note: FileNote, names: String) {
     )
 }
 
+/** Issue #142: what the last action on the log did, and under which row it says so. */
+@Immutable
+private data class LogNote(val item: SettingsItem, val text: Int)
+
+/** Issue #142: a row that does something with the log, and under it what that did. */
+@Composable
+private fun LogActionRow(item: SettingsItem, rows: Rows, text: Int, icon: Int, onClick: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ActionRow(title = stringResource(item.title), text = stringResource(text), tag = item.tag, onClick = onClick, icon = icon)
+        rows.logNote?.takeIf { it.item == item }?.let { note ->
+            Padded {
+                Text(
+                    stringResource(note.text),
+                    style = MaterialTheme.typography.bodySmall,
+                    // The picker or the dialog closes and this is the only answer; TalkBack reads it.
+                    modifier = Modifier
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag(item.tag + "_note"),
+                )
+            }
+        }
+    }
+}
+
 /**
- * N4: the only way the log leaves the phone. The text goes to the share sheet of Android; where it
- * goes from there is the choice of the user. Credentials were removed where they were recognised (F4).
+ * N4: the newest part of the log as text, to paste somewhere. The text goes to the share sheet of
+ * Android; where it goes from there is the choice of the user. Credentials were removed where they
+ * were recognised (F4). The whole log goes as a file (issue #142).
  */
 @Composable
 private fun ShareLogRow(tag: String) {
@@ -1308,7 +1421,7 @@ private fun ShareLogRow(tag: String) {
     var note by remember { mutableStateOf<Int?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         ActionRow(
-            title = stringResource(R.string.action_share_log),
+            title = stringResource(SettingsItem.SHARE_LOG.title),
             text = stringResource(R.string.settings_share_log_text),
             tag = tag,
             onClick = {
@@ -1377,7 +1490,7 @@ private fun summary(category: SettingsCategory, settings: AppSettings): String {
         )
         SettingsCategory.DIAGNOSTICS -> listOf(
             stringResource(if (settings.diagnosticLog) R.string.settings_summary_detailed_log else R.string.settings_summary_short_log),
-            stringResource(R.string.settings_summary_debug),
+            stringResource(R.string.settings_summary_log),
         )
         SettingsCategory.FILE -> listOf(stringResource(R.string.settings_summary_file))
     }
@@ -1436,7 +1549,10 @@ val SettingsItem.title: Int
         SettingsItem.PICTURE_LOCK_SCREEN -> R.string.setting_picture_lock_screen_title
         SettingsItem.START_AFTER_RESTART -> R.string.setting_start_after_restart_title
         SettingsItem.VPN_OVER_MOBILE_DATA -> R.string.setting_vpn_mobile_title
-        SettingsItem.DEBUG_SCREEN -> R.string.action_open_debug
+        SettingsItem.LOG_VIEW -> R.string.action_show_log
+        SettingsItem.LOG_SHARE -> R.string.action_share_log_file
+        SettingsItem.LOG_SAVE -> R.string.action_save_log_file
+        SettingsItem.LOG_CLEAR -> R.string.action_clear_log
         SettingsItem.SHARE_LOG -> R.string.action_share_log
         SettingsItem.DIAGNOSTIC_LOG -> R.string.setting_diagnostic_log_title
         SettingsItem.EXPORT -> R.string.action_save_settings_file
@@ -1478,7 +1594,10 @@ val SettingsItem.texts: List<Int>
         SettingsItem.PICTURE_LOCK_SCREEN -> listOf(R.string.setting_picture_lock_screen_text)
         SettingsItem.START_AFTER_RESTART -> listOf(R.string.setting_start_after_restart_text)
         SettingsItem.VPN_OVER_MOBILE_DATA -> listOf(R.string.setting_vpn_mobile_text, R.string.setting_vpn_mobile_confirm_title)
-        SettingsItem.DEBUG_SCREEN -> listOf(R.string.settings_debug_text)
+        SettingsItem.LOG_VIEW -> listOf(R.string.settings_log_hint)
+        SettingsItem.LOG_SHARE -> listOf(R.string.settings_log_share_text)
+        SettingsItem.LOG_SAVE -> listOf(R.string.settings_log_save_text)
+        SettingsItem.LOG_CLEAR -> listOf(R.string.settings_log_clear_text)
         SettingsItem.SHARE_LOG -> listOf(R.string.settings_share_log_text)
         SettingsItem.DIAGNOSTIC_LOG -> listOf(R.string.setting_diagnostic_log_text)
         SettingsItem.EXPORT -> listOf(R.string.settings_file_title, R.string.settings_file_hint)
@@ -1492,7 +1611,6 @@ val SettingsItem.texts: List<Int>
 val SettingsItem.tag: String
     get() = when (this) {
         SettingsItem.THEME -> "settings_theme_system"
-        SettingsItem.DEBUG_SCREEN -> "settings_debug"
         SettingsItem.VPN_OVER_MOBILE_DATA -> "settings_vpn_mobile"
         else -> "settings_" + name.lowercase()
     }
@@ -1504,6 +1622,9 @@ private const val LIT_MS = 1_500
 private const val LIT_MARGIN_DP = 24
 
 private const val EXPORT_FILE_NAME = "napreceiver-settings.txt"
+
+/** Issue #142: how long after the share sheet was asked for a new tap on "Share log as file" waits. */
+private const val SHARE_GUARD_MS = 1_500L
 
 /** S7: what the last saving or reading of a settings file did. */
 enum class FileNote(val failed: Boolean = false) {
