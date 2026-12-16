@@ -31,8 +31,9 @@ import org.junit.runner.RunWith
 
 /**
  * Issue #172: the controls of the full screen go by themselves 5 seconds after it opened, without
- * a touch, while monitoring is calm (issue #141), each time, upright and in landscape, and a turn
- * while they are gone does not bring them back.
+ * a touch, while monitoring is calm (issue #141), each time, upright and in landscape. A turn to
+ * landscape while they are shown does not start their time anew, and a turn while they are gone
+ * does not bring them back.
  *
  * On purpose without a Compose test rule. A rule drives Compose with a test clock of its own while
  * it is active, for every window of the process: a `delay` in an effect then waits for that clock,
@@ -70,11 +71,17 @@ class FullScreenControlsE2eTest {
 
     @After
     fun tearDown() {
+        // Set back first, also when the activity never started: the next test must not inherit it.
         try {
-            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-            Cleanup.stopMonitoring(context)
+            if (::scenario.isInitialized) {
+                try {
+                    scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+                    Cleanup.stopMonitoring(context)
+                } finally {
+                    scenario.close()
+                }
+            }
         } finally {
-            scenario.close()
             Accessibility.forTests = null
             Cleanup.clearStores(context)
         }
@@ -99,8 +106,16 @@ class FullScreenControlsE2eTest {
 
         repeat(ROUNDS) { round ->
             val opened = openFullScreen()
+            // Turned well after the opening: a turn that started the 5 seconds anew would keep the
+            // controls until at least 5 seconds after it.
+            waitUntil("time before the turn", TURN_AFTER_MS + UI_WAIT_MS) { SystemClock.elapsedRealtime() - opened >= TURN_AFTER_MS }
+            val turning = SystemClock.elapsedRealtime()
             turn(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) { width, height -> width > height }
-            assertControlsGoByThemselves("turned to landscape, round ${round + 1}", opened)
+            val gone = assertControlsGoByThemselves("turned to landscape, round ${round + 1}", opened)
+            assertTrue(
+                "round ${round + 1}: the turn started the time of the controls anew (gone ${gone - turning} ms after it)",
+                gone - turning < CONTROLS_MS,
+            )
             // Turned back while they are gone: they stay gone.
             turn(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) { width, height -> width < height }
             val upright = SystemClock.elapsedRealtime()
@@ -115,8 +130,9 @@ class FullScreenControlsE2eTest {
     /** Opens the full screen with its button and returns when it did, on the clock of the device. */
     private fun openFullScreen(): Long {
         waitUntil("the button of the full screen", UI_WAIT_MS) { count("home_fullscreen") > 0 }
-        onUi { roots -> roots.nodesWithTag("home_fullscreen").first().config[SemanticsActions.OnClick].action?.invoke() }
+        // Before the click: the controls cannot go earlier than 5 seconds after this.
         val opened = SystemClock.elapsedRealtime()
+        onUi { roots -> roots.nodesWithTag("home_fullscreen").first().config[SemanticsActions.OnClick].action?.invoke() }
         waitUntil("the full screen with its controls", UI_WAIT_MS) { count(STATE_LINE) > 0 && count(CONTROLS) > 0 }
         return opened
     }
@@ -126,12 +142,19 @@ class FullScreenControlsE2eTest {
         waitUntil("the full screen has closed", UI_WAIT_MS) { count(STATE_LINE) == 0 }
     }
 
-    /** Not before the 5 seconds, and soon after them, with nobody touching anything. */
-    private fun assertControlsGoByThemselves(where: String, opened: Long) {
-        waitUntil("$where: the controls go by themselves", CONTROLS_MS + GONE_LATEST_MS) { count(CONTROLS) == 0 }
-        val after = SystemClock.elapsedRealtime() - opened
+    /**
+     * Not before the 5 seconds, and soon after them, both counted from the click that opened the
+     * full screen, with nobody touching anything. Returns when they were seen gone.
+     */
+    private fun assertControlsGoByThemselves(where: String, opened: Long): Long {
+        val latest = opened + CONTROLS_MS + GONE_LATEST_MS
+        while (count(CONTROLS) > 0 && SystemClock.elapsedRealtime() < latest) SystemClock.sleep(POLL_MS)
+        val gone = SystemClock.elapsedRealtime()
+        val after = gone - opened
+        assertTrue("$where: the controls still there $after ms after the opening", count(CONTROLS) == 0)
         assertTrue("$where: the controls went after $after ms, before the 5 seconds", after >= CONTROLS_MS)
         assertTrue("$where: still the full screen", count(STATE_LINE) > 0)
+        return gone
     }
 
     /** Turns the activity, which handles the change itself, and waits until its window has turned. */
@@ -191,6 +214,9 @@ class FullScreenControlsE2eTest {
         const val CONTROLS_MS = 5_000L
         const val GONE_LATEST_MS = 3_000L
         const val STAY_GONE_MS = 2_000L
+
+        /** How long after the opening the landscape rounds turn the phone. */
+        const val TURN_AFTER_MS = 3_000L
         const val CONNECT_MS = 30_000L
         const val FRAME_MS = 20_000L
         const val TURN_MS = 10_000L
