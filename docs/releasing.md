@@ -446,8 +446,8 @@ then `play-check` answers HTTP 403 with a hint.
 `0.1.0`, status as you left it in G5, version code 100. *Failures:* a missing setting is named
 before anything runs; HTTP 403 → G6 to G8 (or wait); HTTP 404 → the app has no bundle yet (G5).
 
-**G10. First `play-listing` diff.** Actions → **Play: store listing**, mode `diff`. The texts
-under `fastlane/metadata/android/` come with the Play Console sheet (pull request #154). *Success:*
+**G10. First `play-listing` diff.** Actions → **Play: store listing**, mode `diff`. It compares
+the texts under `fastlane/metadata/android/` (see the [Play Console sheet](play-console.md)). *Success:*
 a table per language and field (`same`, `changed`, `new`, `only in Google Play`) and a diff for
 each change; nothing is changed. Where you typed texts into the console by hand, decide which side
 is right: change the files in a pull request, or run mode `apply` with confirm `apply listing`
@@ -556,7 +556,8 @@ half created and never reached anyone may be deleted as above.
   version is not written into `app/build.gradle.kts`.
 - **Store texts and "What's new"** under `fastlane/metadata/android/` (spec R5) are not
   generated from the release notes. The bundle workflow falls back to the GitHub release notes
-  when no `changelogs/<versionCode>.txt` exists.
+  when no `changelogs/<versionCode>.txt` exists. What to enter by hand in the Play Console is in
+  [play-console.md](play-console.md).
 - **Follow-ups for the workflow:**
   - Split the release job into a build-and-sign job with `contents: read` and a publish job
     without the key, so that no job holds the key and the right to push tags together.
