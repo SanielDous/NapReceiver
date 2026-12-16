@@ -30,4 +30,14 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/privacy.html"/>
     <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/datenschutz.html"/>
   </url>
+  <url>
+    <loc>https://sanieldous.github.io/NapReceiver/legal-notice.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/legal-notice.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/impressum.html"/>
+  </url>
+  <url>
+    <loc>https://sanieldous.github.io/NapReceiver/de/impressum.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/legal-notice.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/impressum.html"/>
+  </url>
 </urlset>
