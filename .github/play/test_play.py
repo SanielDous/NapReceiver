@@ -1,0 +1,730 @@
+#!/usr/bin/env python3
+"""Tests of play.py without a credential and without the network. Run: python3 -I .github/play/test_play.py
+
+FakePlay stands in for the Google Play Developer API: it answers the requests play.py makes from a
+small in-memory app, records every request, and fails a test that makes a request it does not
+know. So the tests also show which commands write and which only read.
+"""
+
+import contextlib
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+import urllib.error
+import urllib.parse
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True  # no __pycache__ next to the scripts
+spec = importlib.util.spec_from_file_location("play", Path(__file__).with_name("play.py"))
+play = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(play)
+
+PREFIX = f"/androidpublisher/v3/applications/{play.PACKAGE}/"
+UPLOAD_PREFIX = f"/upload/androidpublisher/v3/applications/{play.PACKAGE}/"
+MUST_NOT = "Changes are sent for review automatically. The query parameter changesNotSentForReview must not be set."
+PLEASE = (
+    "Changes cannot be sent for review automatically. Please set the query parameter changesNotSentForReview to true. "
+    "Once committed, the changes in this edit can be sent for review from the Google Play Console UI."
+)
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="")
+
+
+class Response(io.BytesIO):
+    pass
+
+
+class FakePlay:
+    """A fake of the API with one app.
+
+    `fail` maps (method, path suffix) to (status, message) for every such request;
+    `commit_errors` is a list of messages for the next commits, one per commit (HTTP 400);
+    `network` is a set of (method, path suffix) that get no answer at all.
+    """
+
+    def __init__(self, tracks=None, bundles=None, listings=None, images=None, fail=None, commit_errors=None, network=None):
+        self.tracks = tracks if tracks is not None else [{"track": t, "releases": []} for t in ("internal", "alpha", "beta", "production")]
+        self.bundles = bundles or []
+        self.listings = listings or {}
+        self.images = images or {}
+        self.fail = fail or {}
+        self.commit_errors = list(commit_errors or [])
+        self.network = network or set()
+        self.requests = []
+        self.edits = 0
+        self.open_edits = set()
+        self.committed = []
+        self.upload_code = 401
+
+    def writes(self):
+        """Requests that change something beyond opening and deleting an edit."""
+        return [(m, p, q) for m, p, q, _ in self.requests if m not in ("GET", "DELETE") and p != "edits"]
+
+    def __call__(self, request, timeout=None):
+        url = urllib.parse.urlsplit(request.full_url)
+        method = request.get_method()
+        upload = url.path.startswith(UPLOAD_PREFIX)
+        path = url.path[len(UPLOAD_PREFIX if upload else PREFIX):]
+        query = dict(urllib.parse.parse_qsl(url.query))
+        assert request.headers.get("Authorization") == "Bearer test-token", "token missing"
+        body = request.data
+        self.requests.append((method, path, query, body))
+        for fail_method, suffix in self.network:
+            if method == fail_method and path.endswith(suffix):
+                raise urllib.error.URLError("timed out")
+        for (fail_method, suffix), (status, message) in self.fail.items():
+            if method == fail_method and path.endswith(suffix):
+                raise self.http_error(request, status, message)
+        if method == "POST" and path.endswith(":commit") and self.commit_errors:
+            raise self.http_error(request, 400, self.commit_errors.pop(0))
+        return Response(json.dumps(self.answer(method, path, query, body, upload)).encode())
+
+    @staticmethod
+    def http_error(request, status, message):
+        body = io.BytesIO(json.dumps({"error": {"code": status, "message": message}}).encode())
+        return urllib.error.HTTPError(request.full_url, status, "error", {}, body)
+
+    def answer(self, method, path, query, body, upload):
+        parts = path.split("/")
+        if method == "POST" and path == "edits":
+            self.edits += 1
+            self.open_edits.add(str(self.edits))
+            return {"id": str(self.edits), "expiryTimeSeconds": "1"}
+        edit = parts[1].split(":")[0]
+        assert edit in self.open_edits, f"request on an edit that is not open: {path}"
+        rest = parts[2:]
+        if method == "DELETE" and not rest:
+            self.open_edits.discard(edit)
+            return {}
+        if method == "POST" and parts[1].endswith(":commit"):
+            self.committed.append(query)
+            self.open_edits.discard(edit)
+            return {"id": edit}
+        if method == "GET" and rest == ["details"]:
+            return {"defaultLanguage": "en-US"}
+        if method == "GET" and rest == ["tracks"]:
+            return {"kind": "x", "tracks": self.tracks}
+        if method == "GET" and rest == ["bundles"]:
+            return {"bundles": self.bundles}
+        if method == "GET" and rest == ["listings"]:
+            return {"listings": [{"language": k, **v} for k, v in self.listings.items()]}
+        if method == "GET" and len(rest) == 3 and rest[0] == "listings":
+            return {"images": [{"id": str(i)} for i in range(self.images.get((rest[1], rest[2]), 0))]}
+        if method in ("PATCH", "PUT") and len(rest) == 2 and rest[0] == "listings":
+            return json.loads(body)
+        if method == "POST" and upload and rest == ["bundles"]:
+            return {"versionCode": self.upload_code, "sha256": hashlib.sha256(body).hexdigest()}
+        if method == "PUT" and len(rest) == 2 and rest[0] == "tracks":
+            return json.loads(body)
+        raise AssertionError(f"unexpected request {method} {path}")
+
+
+def quietly(function, *args, **kwargs):
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        result = function(*args, **kwargs)
+    return result, out.getvalue()
+
+
+def client(fake, read_only=True):
+    return play.Client("test-token", opener=fake, read_only=read_only)
+
+
+class VersionTest(unittest.TestCase):
+    def test_version_codes(self):
+        self.assertEqual(play.version_code("0.4.1"), 401)
+        self.assertEqual(play.version_code("1.4.2"), 10402)
+        self.assertEqual(play.version_code("0.0.1"), 1)
+
+    def test_bad_versions(self):
+        for version in ("1.4", "v1.4.2", "1.100.0", "1.0.100", "01.2.3", "", None):
+            with self.subTest(version=version), self.assertRaises(play.Refusal):
+                play.version_code(version)
+
+
+class RefTest(unittest.TestCase):
+    def fake_git(self, tags=None, commits=None, ancestors=None):
+        tags = tags or {}
+        commits = commits or {}
+        ancestors = ancestors or set()
+
+        def run(*args):
+            if args[:3] == ("rev-parse", "--verify", "--quiet"):
+                name = args[3].removesuffix("^{commit}")
+                if name.startswith("refs/tags/"):
+                    commit = tags.get(name[len("refs/tags/"):])
+                else:
+                    commit = commits.get(name)
+                return (0, commit) if commit else (1, "")
+            if args[0] == "merge-base":
+                return (0, "") if args[2] in ancestors else (1, "")
+            raise AssertionError(args)
+
+        return run
+
+    def test_tag_on_main(self):
+        run = self.fake_git(tags={"v0.4.1": "a" * 40}, ancestors={"a" * 40})
+        self.assertEqual(play.resolve_ref(" v0.4.1 ", run), ("tag", "a" * 40, "0.4.1", "v0.4.1"))
+
+    def test_commit_on_main(self):
+        run = self.fake_git(commits={"abc1234": "b" * 40}, ancestors={"b" * 40})
+        self.assertEqual(play.resolve_ref("abc1234", run), ("commit", "b" * 40, None, ""))
+
+    def test_refused_refs(self):
+        run = self.fake_git(tags={"v0.4.1": "a" * 40}, commits={"abc1234": "b" * 40})
+        for ref in ("", "v0.4.2", "v0.4.1", "abc1234", "main", "v1test", "refs/heads/x", "v0.4.1; rm -rf /"):
+            with self.subTest(ref=ref), self.assertRaises(play.Refusal):
+                play.resolve_ref(ref, run)
+
+
+class GuardTest(unittest.TestCase):
+    def test_tag_may_do_everything(self):
+        for dry_run in (True, False):
+            for keep in (True, False):
+                play.check_bundle_request("tag", "internal", "draft", dry_run, keep)
+
+    def test_commit_only_in_a_dry_run_that_keeps_nothing(self):
+        play.check_bundle_request("commit", "internal", "draft", True, False)
+        for dry_run, keep in ((False, False), (True, True), (False, True)):
+            with self.subTest(dry_run=dry_run, keep=keep), self.assertRaises(play.Refusal):
+                play.check_bundle_request("commit", "internal", "draft", dry_run, keep)
+
+    def test_unknown_track_and_status(self):
+        with self.assertRaises(play.Refusal):
+            play.check_bundle_request("tag", "beta", "draft", True, False)
+        with self.assertRaises(play.Refusal):
+            play.check_bundle_request("tag", "internal", "inProgress", True, False)
+
+    def test_production_needs_the_exact_confirmation(self):
+        play.check_production("production", "0.4.1", "production 0.4.1", False, False)
+        play.check_production("production", "0.4.1", "  production 0.4.1 ", False, False)
+        for confirm in ("", "production", "production 0.4.2", "Production 0.4.1", "yes", None):
+            with self.subTest(confirm=confirm), self.assertRaises(play.Refusal):
+                play.check_production("production", "0.4.1", confirm, False, False)
+
+    def test_production_confirmation_not_needed_without_upload(self):
+        play.check_production("production", "0.4.1", "", True, False)
+        play.check_production("production", "0.4.1", "", False, True)
+        play.check_production("internal", "0.4.1", "", False, False)
+
+    def test_listing_apply_needs_the_confirmation(self):
+        play.check_listing_request("diff", "")
+        play.check_listing_request("apply", "apply listing")
+        for confirm in ("", "apply", "yes", None):
+            with self.subTest(confirm=confirm), self.assertRaises(play.Refusal):
+                play.check_listing_request("apply", confirm)
+        with self.assertRaises(play.Refusal):
+            play.check_listing_request("push", "apply listing")
+
+
+class SigningAndAuthTest(unittest.TestCase):
+    release = {name: True for name in play.SIGNING_SETS["release"]}
+    upload = {name: True for name in play.SIGNING_SETS["upload"]}
+
+    def test_release_key_is_the_default(self):
+        self.assertEqual(play.choose_signing(self.release), "release")
+
+    def test_upload_key_wins(self):
+        self.assertEqual(play.choose_signing({**self.release, **self.upload}), "upload")
+        self.assertEqual(play.choose_signing(self.upload), "upload")
+
+    def test_half_an_upload_key_is_an_error(self):
+        partial = {**self.release, "PLAY_UPLOAD_KEYSTORE_BASE64": True}
+        with self.assertRaises(play.Refusal) as caught:
+            play.choose_signing(partial)
+        self.assertIn("PLAY_UPLOAD_KEY_ALIAS", str(caught.exception))
+
+    def test_no_key_names_the_missing_secrets(self):
+        with self.assertRaises(play.Refusal) as caught:
+            play.choose_signing({"RELEASE_KEYSTORE_BASE64": True})
+        self.assertIn("RELEASE_KEY_PASSWORD", str(caught.exception))
+
+    def test_fingerprint(self):
+        hex64 = "ab" * 32
+        self.assertEqual(play.normalize_fingerprint(":".join(["AB"] * 32)), hex64.upper())
+        self.assertEqual(play.normalize_fingerprint(hex64), hex64.upper())
+        for bad in ("", None, "ab" * 31, "zz" * 32, "SHA256: " + hex64):
+            with self.subTest(bad=bad), self.assertRaises(play.Refusal):
+                play.normalize_fingerprint(bad)
+
+    def test_auth(self):
+        provider = "projects/123/locations/global/workloadIdentityPools/github/providers/napreceiver"
+        account = "play-publisher@my-project.iam.gserviceaccount.com"
+        self.assertEqual(play.choose_auth(provider, account, False), "wif")
+        self.assertEqual(play.choose_auth(provider, account, True), "wif")
+        self.assertEqual(play.choose_auth("", "", True), "key")
+        cases = (("", "", False), (provider, "", True), ("", account, True), ("github", account, False), (provider, "someone@gmail.com", False))
+        for case in cases:
+            with self.subTest(case=case), self.assertRaises(play.Refusal):
+                play.choose_auth(*case)
+
+    def test_missing_credential_names_the_settings(self):
+        with self.assertRaises(play.Refusal) as caught:
+            play.choose_auth("", "", False)
+        for name in ("PLAY_WIF_PROVIDER", "PLAY_SERVICE_ACCOUNT", "PLAY_SERVICE_ACCOUNT_JSON"):
+            self.assertIn(name, str(caught.exception))
+
+
+class PreflightTest(unittest.TestCase):
+    def env(self, **extra):
+        base = {f"HAS_{name}": "true" for name in play.SIGNING_SETS["release"]}
+        base.update(
+            INPUT_REF=" v0.4.1", INPUT_TRACK="internal", INPUT_STATUS="draft", INPUT_DRY_RUN="true",
+            INPUT_KEEP_BUNDLE="false", INPUT_CONFIRM="", PLAY_UPLOAD_CERT_SHA256="AB" * 32,
+            PLAY_WIF_PROVIDER="", PLAY_SERVICE_ACCOUNT="", HAS_PLAY_SERVICE_ACCOUNT_JSON="true",
+        )
+        base.update(extra)
+        return base
+
+    def run_preflight(self, env):
+        def run(*args):
+            if args[0] == "rev-parse":
+                return (0, "a" * 40) if args[3] == "refs/tags/v0.4.1^{commit}" else (1, "")
+            return (0, "")
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": str(Path(tmp) / "out")}, clear=True):
+            quietly(play.cmd_preflight_bundle, None, run)
+            return dict(line.split("=", 1) for line in (Path(tmp) / "out").read_text().splitlines())
+
+    def test_outputs_with_the_normalised_tag(self):
+        self.assertEqual(
+            self.run_preflight(self.env()),
+            {"kind": "tag", "commit": "a" * 40, "version": "0.4.1", "tag": "v0.4.1", "signing": "release", "auth": "key"},
+        )
+
+    def test_build_only_needs_no_credential(self):
+        out = self.run_preflight(self.env(INPUT_KEEP_BUNDLE="true", HAS_PLAY_SERVICE_ACCOUNT_JSON="false"))
+        self.assertEqual(out["auth"], "")
+
+    def test_fails_closed(self):
+        cases = {
+            "fingerprint": self.env(PLAY_UPLOAD_CERT_SHA256=""),
+            "credential": self.env(HAS_PLAY_SERVICE_ACCOUNT_JSON="false"),
+            "signing": self.env(HAS_RELEASE_KEY_PASSWORD="false"),
+            "production": self.env(INPUT_TRACK="production", INPUT_DRY_RUN="false"),
+            "unknown tag": self.env(INPUT_REF="v9.9.9"),
+        }
+        for name, env in cases.items():
+            with self.subTest(name=name), self.assertRaises(play.Refusal):
+                self.run_preflight(env)
+
+
+class TextRulesTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_like_check_texts(self):
+        path = self.root / "t.txt"
+        path.write_bytes("Title\r\n\n".encode())
+        self.assertEqual(play.store_text(path), "Title")
+        path.write_bytes(" Title \n".encode())
+        self.assertEqual(play.store_text(path), " Title ")
+
+    def test_byte_order_mark_is_refused(self):
+        path = self.root / "t.txt"
+        path.write_bytes(b"\xef\xbb\xbfTitle\n")
+        with self.assertRaises(play.Refusal):
+            play.store_text(path)
+
+    def test_utf16_length(self):
+        self.assertEqual(play.length("abc"), 3)
+        self.assertEqual(play.length("ä"), 1)
+        self.assertEqual(play.length("\U0001F476"), 2)  # an emoji counts two
+
+    def test_shorten_counts_utf16_and_keeps_an_entry(self):
+        text = "Features:\n\n- " + "\U0001F476" * 400
+        short = play.shorten(text)
+        self.assertLessEqual(play.length(short), 500)
+        self.assertIn("- ", short)
+        self.assertTrue(short.endswith("…"))
+
+    def test_shorten_never_leaves_only_a_heading(self):
+        text = "Features:\n\n- " + "x" * 600
+        short = play.shorten(text)
+        self.assertNotEqual(short.rstrip("…").strip(), "Features:")
+        self.assertIn("- xxx", short)
+        self.assertLessEqual(play.length(short), 500)
+
+
+class NotesTest(unittest.TestCase):
+    GITHUB_NOTES = (
+        "## [0.2.0](https://github.com/SanielDous/NapReceiver/compare/v0.1.0...v0.2.0) (2026-12-20)\n\n"
+        "### Features\n\n"
+        "* add a full-screen picture ([#149](https://github.com/x/pull/149)) ([721e8fc](https://github.com/x/commit/721e8fc))\n\n"
+        "### Bug fixes\n\n"
+        "* **video:** stop losing the RTP packet ([#148](https://github.com/x/pull/148)) ([0a897b2](https://github.com/x/commit/0a897b2))\n"
+    )
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name) / "android"
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_changelog_files_win(self):
+        write(self.root / "en-US" / "changelogs" / "401.txt", "Fixed the alarm.\r\n")
+        write(self.root / "de-DE" / "changelogs" / "401.txt", "Alarm repariert.\n")
+        write(self.root / "de-DE" / "changelogs" / "400.txt", "Old.\n")
+        notes, source = play.select_notes(self.root, 401, self.GITHUB_NOTES)
+        self.assertEqual(source, "changelog files")
+        self.assertEqual(notes, {"de-DE": "Alarm repariert.", "en-US": "Fixed the alarm."})
+
+    def test_whitespace_only_changelog_counts_as_none(self):
+        write(self.root / "en-US" / "changelogs" / "401.txt", "  \n\t\n")
+        notes, source = play.select_notes(self.root, 401, "")
+        self.assertEqual((notes, source), ({}, "none"))
+
+    def test_too_long_changelog_is_refused(self):
+        write(self.root / "en-US" / "changelogs" / "401.txt", "\U0001F476" * 251)  # 502 code units
+        with self.assertRaises(play.Refusal):
+            play.select_notes(self.root, 401)
+
+    def test_github_notes_as_plain_text(self):
+        notes, source = play.select_notes(self.root, 200, self.GITHUB_NOTES)
+        self.assertEqual(source, "GitHub release notes")
+        self.assertEqual(
+            notes["en-US"],
+            "Features:\n\n- add a full-screen picture\n\nBug fixes:\n\n- video: stop losing the RTP packet",
+        )
+
+    def test_long_github_notes_are_shortened(self):
+        markdown = "### Features\n\n" + "".join(f"* change number {i} with some words\n" for i in range(40))
+        notes, _ = play.select_notes(None, 200, markdown)
+        self.assertLessEqual(play.length(notes["en-US"]), 500)
+        self.assertTrue(notes["en-US"].endswith("…"))
+
+    def test_no_notes(self):
+        self.assertEqual(play.select_notes(self.root, 200, ""), ({}, "none"))
+
+
+class ReadOnlyClientTest(unittest.TestCase):
+    def test_refuses_everything_that_writes(self):
+        fake = FakePlay()
+        reader = client(fake)
+        edit_id = reader.call("POST", "edits", body={})["id"]
+        reader.call("GET", f"edits/{edit_id}/tracks")
+        for method, path in (
+            ("PUT", f"edits/{edit_id}/tracks/internal"),
+            ("PATCH", f"edits/{edit_id}/listings/en-US"),
+            ("POST", f"edits/{edit_id}:commit"),
+            ("POST", f"edits/{edit_id}/bundles"),
+            ("DELETE", f"edits/{edit_id}/listings/en-US"),
+        ):
+            with self.subTest(method=method, path=path), self.assertRaises(play.Refusal):
+                reader.call(method, path)
+        with self.assertRaises(play.Refusal):
+            reader.call("POST", f"edits/{edit_id}/bundles", upload=True, data=b"x")
+        reader.call("DELETE", f"edits/{edit_id}")
+        self.assertEqual(fake.writes(), [])
+
+
+class CheckTest(unittest.TestCase):
+    def test_reads_and_deletes_its_edit(self):
+        fake = FakePlay(
+            tracks=[{"track": "internal", "releases": [{"name": "0.1.0", "status": "completed", "versionCodes": ["100"]}]}, {"track": "production"}],
+            bundles=[{"versionCode": 100}],
+            listings={"en-US": {"title": "NapReceiver"}},
+        )
+        report = play.Report()
+        result, _ = quietly(play.run_check, client(fake), report)
+        self.assertEqual(result, 0)
+        self.assertEqual(fake.writes(), [])
+        self.assertEqual(fake.open_edits, set())
+        self.assertIn("| internal | 0.1.0 | completed | 100 |", report.text())
+        self.assertIn("version codes): 100", report.text())
+
+    def test_errors_carry_a_hint(self):
+        fake = FakePlay(fail={("POST", "edits"): (404, "Package not found: io.github.sanieldous.napreceiver.")})
+        with self.assertRaises(play.ApiError) as caught:
+            quietly(play.run_check, client(fake), play.Report())
+        self.assertEqual(caught.exception.status, 404)
+        self.assertIn("first bundle", caught.exception.hint())
+        self.assertIn("Users and permissions", play.ApiError(403, "x").hint())
+        self.assertIn("release_status draft", play.ApiError(400, "Only releases with status draft may be created on draft app.").hint())
+
+    def test_a_failing_delete_does_not_hide_the_error(self):
+        fake = FakePlay(fail={("GET", "tracks"): (500, "Backend error")}, network={("DELETE", "edits/1")})
+        with self.assertRaises(play.ApiError) as caught:
+            quietly(play.run_check, client(fake), play.Report())
+        self.assertIn("Backend error", str(caught.exception))
+
+
+class UploadTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.aab = Path(self.dir.name) / "app.aab"
+        self.aab.write_bytes(b"bundle bytes")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def upload(self, fake, dry_run, status="draft", track="internal", allow=False, notes=None, confirm=""):
+        self.report = play.Report()
+        return quietly(
+            play.run_upload, client(fake, read_only=dry_run), self.report, str(self.aab), "0.4.1", track, status,
+            notes if notes is not None else {"en-US": "Fixed the alarm."}, dry_run, allow, confirm,
+        )
+
+    def test_dry_run_uploads_nothing(self):
+        fake = FakePlay()
+        result, out = self.upload(fake, dry_run=True)
+        self.assertEqual(result, 0)
+        self.assertEqual(fake.writes(), [])
+        self.assertEqual(fake.open_edits, set())
+        self.assertIn("Dry run", out)
+
+    def test_real_upload_needs_a_writing_client(self):
+        with self.assertRaises(play.Refusal):
+            quietly(play.run_upload, client(FakePlay()), play.Report(), str(self.aab), "0.4.1", "internal", "draft", {}, False, False)
+
+    def test_production_confirmation_is_checked_again(self):
+        fake = FakePlay()
+        with self.assertRaises(play.Refusal):
+            self.upload(fake, dry_run=False, track="production", confirm="")
+        self.assertEqual(fake.requests, [])
+        self.upload(FakePlay(), dry_run=False, track="production", confirm="production 0.4.1")
+
+    def test_upload_draft_held_back_from_review(self):
+        fake = FakePlay()
+        result, _ = self.upload(fake, dry_run=False)
+        self.assertEqual(result, 0)
+        methods = [(m, p.split("/", 2)[-1]) for m, p, _ in fake.writes()]
+        self.assertEqual(methods, [("POST", "bundles"), ("PUT", "tracks/internal"), ("POST", "1:commit")])
+        track = json.loads([b for m, p, _, b in fake.requests if m == "PUT"][0])
+        self.assertEqual(
+            track,
+            {"track": "internal", "releases": [{"name": "0.4.1", "versionCodes": ["401"], "status": "draft", "releaseNotes": [{"language": "en-US", "text": "Fixed the alarm."}]}]},
+        )
+        self.assertEqual(fake.committed, [{"changesNotSentForReview": "true"}])
+
+    def test_must_not_be_set_without_permission_commits_nothing(self):
+        fake = FakePlay(commit_errors=[MUST_NOT])
+        with self.assertRaises(play.Refusal) as caught:
+            self.upload(fake, dry_run=False, allow=False)
+        self.assertIn("allow_send_for_review", str(caught.exception))
+        self.assertEqual(fake.committed, [])
+        self.assertEqual(fake.open_edits, set())  # the edit was deleted
+
+    def test_must_not_be_set_with_permission_commits_the_same_edit_once_more(self):
+        fake = FakePlay(commit_errors=[MUST_NOT])
+        result, _ = self.upload(fake, dry_run=False, allow=True)
+        self.assertEqual(result, 0)
+        commits = [(p, q) for m, p, q, _ in fake.requests if p.endswith(":commit")]
+        self.assertEqual(commits, [("edits/1:commit", {"changesNotSentForReview": "true"}), ("edits/1:commit", {})])
+        self.assertEqual(fake.committed, [{}])
+        self.assertIn("sent for review", self.report.text())
+
+    def test_please_set_is_an_error_with_a_hint(self):
+        fake = FakePlay(commit_errors=[MUST_NOT, PLEASE])
+        with self.assertRaises(play.ApiError) as caught:
+            self.upload(fake, dry_run=False, allow=True)
+        self.assertIn("Play Console", caught.exception.hint())
+        self.assertEqual(fake.committed, [])
+
+    def test_commit_without_answer_is_not_retried(self):
+        fake = FakePlay(network={("POST", ":commit")})
+        with self.assertRaises(play.Refusal) as caught:
+            self.upload(fake, dry_run=False, allow=True)
+        self.assertIn("may have gone through", str(caught.exception))
+        commits = [p for m, p, _, _ in fake.requests if p.endswith(":commit")]
+        self.assertEqual(len(commits), 1)
+        self.assertFalse(any(m == "DELETE" for m, _, _, _ in fake.requests))
+
+    def test_used_version_code_is_refused(self):
+        fake = FakePlay(bundles=[{"versionCode": 401}])
+        with self.assertRaises(play.Refusal):
+            self.upload(fake, dry_run=True)
+        self.assertEqual(fake.open_edits, set())
+
+    def test_lower_than_the_track_is_refused(self):
+        tracks = [{"track": "internal", "releases": [{"name": "0.5.0", "status": "completed", "versionCodes": ["500"]}]}]
+        with self.assertRaises(play.Refusal):
+            self.upload(FakePlay(tracks=tracks), dry_run=True)
+
+    def test_a_draft_on_the_track_does_not_block(self):
+        tracks = [{"track": "internal", "releases": [{"name": "0.5.0", "status": "draft", "versionCodes": ["500"]}]}]
+        result, _ = self.upload(FakePlay(tracks=tracks), dry_run=True)
+        self.assertEqual(result, 0)
+
+    def test_unknown_track_is_refused(self):
+        with self.assertRaises(play.Refusal):
+            self.upload(FakePlay(tracks=[{"track": "production"}]), dry_run=True)
+
+    def test_wrong_version_code_from_google_is_not_committed(self):
+        fake = FakePlay()
+        fake.upload_code = 999
+        with self.assertRaises(play.Refusal):
+            self.upload(fake, dry_run=False)
+        self.assertEqual(fake.committed, [])
+        self.assertEqual(fake.open_edits, set())
+
+
+class ListingTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name) / "android"
+        write(self.root / "en-US" / "title.txt", "NapReceiver: RTSP Baby Monitor\n")
+        write(self.root / "en-US" / "short_description.txt", "Short text\r\n")
+        write(self.root / "en-US" / "full_description.txt", "Line one\nLine two\n")
+        write(self.root / "de-DE" / "title.txt", "NapReceiver: RTSP-Babyphone\n")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def run_listing(self, fake, mode, allow=False, confirm=None):
+        self.report = play.Report()
+        confirm = play.LISTING_CONFIRMATION if confirm is None and mode == "apply" else (confirm or "")
+        return quietly(play.run_listing, client(fake, read_only=mode != "apply"), self.report, self.root, mode, allow, confirm)
+
+    def play_listings(self):
+        return {
+            "en-US": {"title": "NapReceiver: RTSP Baby Monitor", "shortDescription": "Short text", "fullDescription": "Line one\nTyped in the console"},
+            "fr-FR": {"title": "Moniteur"},
+        }
+
+    def test_diff_changes_nothing(self):
+        fake = FakePlay(listings=self.play_listings(), images={("en-US", "phoneScreenshots"): 3})
+        result, _ = self.run_listing(fake, "diff")
+        text = self.report.text()
+        self.assertEqual(result, 0)
+        self.assertEqual(fake.writes(), [])
+        self.assertEqual(fake.open_edits, set())
+        self.assertIn("| en-US | fullDescription | changed |", text)
+        self.assertIn("| en-US | title | same |", text)
+        self.assertIn("| de-DE | title | new |", text)
+        self.assertIn("| fr-FR | title | only in Google Play |", text)
+        self.assertIn("-Typed in the console", text)
+        self.assertIn("+Line two", text)
+        self.assertIn("| en-US | 0 | 0 | 3 |", text)
+
+    def test_apply_writes_only_what_differs(self):
+        fake = FakePlay(listings=self.play_listings())
+        result, _ = self.run_listing(fake, "apply")
+        self.assertEqual(result, 0)
+        writes = [(m, p.split("/", 2)[-1], json.loads(b) if b else None) for m, p, _, b in fake.requests if m in ("PATCH", "PUT")]
+        self.assertEqual(
+            writes,
+            [
+                ("PUT", "listings/de-DE", {"language": "de-DE", "title": "NapReceiver: RTSP-Babyphone"}),
+                ("PATCH", "listings/en-US", {"language": "en-US", "fullDescription": "Line one\nLine two"}),
+            ],
+        )
+        self.assertEqual(fake.committed, [{"changesNotSentForReview": "true"}])
+
+    def test_apply_needs_the_confirmation_again(self):
+        fake = FakePlay(listings=self.play_listings())
+        with self.assertRaises(play.Refusal):
+            self.run_listing(fake, "apply", confirm="yes")
+        self.assertEqual(fake.requests, [])
+
+    def test_apply_needs_a_writing_client(self):
+        with self.assertRaises(play.Refusal):
+            quietly(play.run_listing, client(FakePlay()), play.Report(), self.root, "apply", False, play.LISTING_CONFIRMATION)
+
+    def test_apply_with_nothing_to_do_commits_nothing(self):
+        fake = FakePlay(listings={"en-US": {"title": "NapReceiver: RTSP Baby Monitor", "shortDescription": "Short text", "fullDescription": "Line one\nLine two"}, "de-DE": {"title": "NapReceiver: RTSP-Babyphone"}})
+        self.run_listing(fake, "apply")
+        self.assertEqual(fake.writes(), [])
+        self.assertEqual(fake.committed, [])
+
+    def test_empty_or_blank_file_never_blanks_google_play(self):
+        for content in ("\n", "   \n\t\n"):
+            with self.subTest(content=content):
+                write(self.root / "en-US" / "full_description.txt", content)
+                fake = FakePlay(listings=self.play_listings())
+                self.run_listing(fake, "apply")
+                self.assertIn("| en-US | fullDescription | empty in the repository |", self.report.text())
+                bodies = [json.loads(b) for m, _, _, b in fake.requests if m in ("PATCH", "PUT")]
+                self.assertFalse(any("fullDescription" in b for b in bodies))
+
+    def test_too_long_text_shows_the_diff_and_writes_nothing(self):
+        write(self.root / "en-US" / "title.txt", "\U0001F476" * 16)  # 32 code units
+        fake = FakePlay(listings=self.play_listings())
+        with self.assertRaises(play.Refusal):
+            self.run_listing(fake, "apply")
+        self.assertIn("| en-US | title | changed |", self.report.text())
+        self.assertEqual(fake.writes(), [])
+        self.assertEqual(fake.open_edits, set())
+
+    def test_byte_order_mark_is_refused(self):
+        (self.root / "en-US" / "title.txt").write_bytes(b"\xef\xbb\xbfNapReceiver\n")
+        with self.assertRaises(play.Refusal):
+            self.run_listing(FakePlay(listings=self.play_listings()), "diff")
+
+    def test_no_texts_in_the_repository(self):
+        with self.assertRaises(play.Refusal):
+            quietly(play.run_listing, client(FakePlay()), play.Report(), Path(self.dir.name) / "none", "diff", False)
+
+
+class LogSafetyTest(unittest.TestCase):
+    """Text from Google Play and the repository must never reach the log as a workflow command."""
+
+    def test_untrusted_text_goes_only_to_the_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "android"
+            write(root / "en-US" / "full_description.txt", "Hello\n::error::from the repository\n##[error]legacy\n")
+            write(root / "en-US" / "changelogs" / "401.txt", "::warning::from a changelog\n")
+            summary = Path(tmp) / "summary.md"
+            fake = FakePlay(listings={"en-US": {"fullDescription": "::add-mask::x\n::stop-commands::y"}}, tracks=[{"track": "internal", "releases": [{"name": "::error::name", "status": "draft", "versionCodes": ["1"]}]}])
+            aab = Path(tmp) / "app.aab"
+            aab.write_bytes(b"x")
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary), "PLAY_ACCESS_TOKEN": "test-token"}, clear=True), mock.patch.object(play.urllib.request, "urlopen", fake):
+                _, out_listing = quietly(play.main, ["play.py", "listing", "--mode", "diff", "--metadata", str(root), "--allow-send-for-review", "false"])
+                _, out_check = quietly(play.main, ["play.py", "check"])
+                notes = Path(tmp) / "notes.json"
+                _, out_notes = quietly(play.main, ["play.py", "notes", "--version", "0.4.1", "--metadata", str(root), "--out", str(notes)])
+                _, out_upload = quietly(play.main, ["play.py", "upload", "--aab", str(aab), "--version", "0.4.1", "--track", "internal", "--status", "draft", "--notes", str(notes), "--dry-run", "true", "--allow-send-for-review", "false"])
+            for out in (out_listing, out_check, out_notes, out_upload):
+                for line in out.splitlines():
+                    self.assertFalse(line.lstrip().startswith(("::error::from", "::warning::from", "##[", "::add-mask", "::stop-commands", "::error::name")), line)
+            written = summary.read_text(encoding="utf-8")
+            self.assertIn("::error::from the repository", written)
+            self.assertIn("::warning::from a changelog", written)
+
+    def test_annotations_stay_on_one_line(self):
+        _, out = quietly(play.annotate, "error", "first\n::error::second\r%")
+        self.assertEqual(out, "::error::first%0A::error::second%0D%25\n")
+
+    def test_fence_is_longer_than_any_backticks_inside(self):
+        self.assertEqual(play.fence("a ```` b"), "`````")
+        self.assertEqual(play.fence("plain"), "```")
+
+
+class MainTest(unittest.TestCase):
+    def test_no_token_fails_closed(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            result, out = quietly(play.main, ["play.py", "check"])
+        self.assertEqual(result, 1)
+        self.assertIn("PLAY_ACCESS_TOKEN", out)
+
+    def test_token_is_never_printed(self):
+        fake = FakePlay(fail={("POST", "edits"): (403, "The caller does not have permission")})
+        with mock.patch.dict(os.environ, {"PLAY_ACCESS_TOKEN": "test-token"}, clear=True), mock.patch.object(play.urllib.request, "urlopen", fake):
+            result, out = quietly(play.main, ["play.py", "check"])
+        self.assertEqual(result, 1)
+        self.assertIn("HTTP 403", out)
+        self.assertNotIn("test-token", out)
+
+    def test_network_error_is_reported(self):
+        fake = FakePlay(network={("POST", "edits")})
+        with mock.patch.dict(os.environ, {"PLAY_ACCESS_TOKEN": "test-token"}, clear=True), mock.patch.object(play.urllib.request, "urlopen", fake):
+            result, out = quietly(play.main, ["play.py", "check"])
+        self.assertEqual(result, 1)
+        self.assertIn("No answer from Google Play", out)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
