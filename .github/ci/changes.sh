@@ -22,6 +22,9 @@ outside_the_build() {
     .github/site/* | .github/store/* | .github/release/* | .releaserc.json) return 0 ;;
     .github/workflows/site.yml | .github/workflows/store.yml | .github/workflows/pr-title.yml) return 0 ;;
     .github/workflows/release.yml | .github/workflows/nightly.yml) return 0 ;;
+    # The store screenshots (issue #161): their workflow runs by hand, with a test camera of its
+    # own in e2e/store/. Their test class in the app is app code like any other.
+    .github/workflows/store-screenshots.yml | e2e/store/*) return 0 ;;
     # The Play workflows run by hand only; their scripts are checked by play-tests.yml.
     .github/play/* | .github/workflows/play-*.yml) return 0 ;;
     LICENSE) return 0 ;;

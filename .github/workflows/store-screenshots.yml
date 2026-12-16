@@ -1,0 +1,170 @@
+name: Store screenshots
+
+# Issue #161, spec 12.7 R5a: the phone screenshots of the store listing come from here, never by
+# hand. For each language an emulator (a phone of 1080 x 1920 px, Play's 9:16) starts in that
+# language, the test camera sends a drawn nursery (e2e/store/), and StoreScreenshotsTest takes the
+# pictures of the real app. They are kept as an artifact of the run. Started by hand on main, the
+# run then pushes the pictures whose pixels changed (a new encoding of the same picture is no
+# change; see .github/store/check_images.py, "changed") to the branch store/screenshots, and its
+# summary links the comparison with main. The owner opens the pull request from there himself: one
+# opened by a workflow would start no checks (GitHub's rule against loops), so the workflow needs
+# no right on pull requests at all.
+#
+# The branch store/screenshots belongs to this workflow: each run that changes a picture starts it
+# anew from main and overwrites it. A run whose pictures equal those already on it leaves it alone,
+# so an open pull request keeps its checks. See docs/releasing.md.
+#
+# Started by hand only. Uploading the pictures to Play is not done here (see docs/releasing.md).
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: store-screenshots-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  shots:
+    name: Screenshots, ${{ matrix.locale }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: [de-DE, en-US]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Java, Gradle, KVM, the build and the test camera of the end-to-end tests; the camera is
+      # then replaced by the one of the store pictures.
+      - name: Prepare the emulator run
+        uses: ./.github/actions/e2e-prepare
+      - name: Start the camera of the store pictures
+        run: bash e2e/start-camera.sh store/mediamtx.yml cam
+      # A phone of Play's 9:16 (Pixel 2 profile: 1080 x 1920, 420 dpi), started in the language of
+      # the pictures, so that what Android draws around the app speaks it too. The app gets the
+      # same language as its own (per-app language) in the test.
+      - name: Take the pictures in the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -change-locale ${{ matrix.locale }}
+          script: |
+            adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
+            bash e2e/quiet-emulator.sh
+            bash e2e/store/take-screenshots.sh ${{ matrix.locale }} store-screenshots/${{ matrix.locale }}/images/phoneScreenshots
+      - name: Check the pictures against Play's rules
+        run: python3 -I .github/store/check_images.py check store-screenshots
+      - name: Save the camera log
+        if: always()
+        run: docker logs napreceiver-camera > camera.log 2>&1 || true
+      - name: Upload the pictures
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-screenshots-${{ matrix.locale }}
+          path: store-screenshots/
+          if-no-files-found: error
+      - name: Upload the test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-screenshots-results-${{ matrix.locale }}
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            app/build/outputs/connected_android_test_additional_output/
+            camera.log
+          if-no-files-found: warn
+
+  # Only on main, started by hand: the pictures whose pixels changed go to the branch
+  # store/screenshots, which starts anew from main. Only the push step holds the token.
+  propose:
+    name: Propose the pictures
+    needs: shots
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # to push the branch store/screenshots
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: store-screenshots-??-??
+          path: ${{ runner.temp }}/shots
+          merge-multiple: true
+      - name: Take the pictures whose pixels changed
+        id: take
+        run: bash e2e/store/take-changed.sh "$RUNNER_TEMP/shots" fastlane/metadata/android
+      - name: Commit the pictures
+        if: steps.take.outputs.changed == 'true'
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C store/screenshots
+          git add -A fastlane/metadata/android/*/images/phoneScreenshots
+          git commit -q -m "docs: refresh the store screenshots" -m "Taken by $RUN_URL from $GITHUB_SHA."
+      # The pictures are compared with those already on the branch: the same tree is no new commit,
+      # so a pull request open from it keeps its checks.
+      - name: Push the branch store/screenshots
+        id: push
+        if: steps.take.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          remote() { git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" "$@"; }
+          folder=fastlane/metadata/android
+          ours=$(git rev-parse "HEAD:$folder")
+          theirs=
+          if remote fetch -q --depth=1 origin store/screenshots 2> /dev/null; then
+            theirs=$(git rev-parse "FETCH_HEAD:$folder" 2> /dev/null || true)
+          fi
+          if [[ "$ours" == "$theirs" ]]; then
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "The branch store/screenshots already holds these pictures; it stays as it is."
+          else
+            remote push -q --force origin HEAD:refs/heads/store/screenshots
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Link the pull request
+        if: always() && steps.take.outcome == 'success'
+        env:
+          CHANGED: ${{ steps.take.outputs.changed }}
+          PUSHED: ${{ steps.push.outputs.pushed }}
+        run: |
+          set -euo pipefail
+          link="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...store/screenshots?expand=1"
+          if [[ "$CHANGED" != true ]]; then
+            echo "No picture changed; there is nothing to propose." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            if [[ "$PUSHED" == true ]]; then
+              echo "The pictures whose pixels changed are on the branch store/screenshots."
+            else
+              echo "The branch store/screenshots already held these pictures; it was not pushed again."
+            fi
+            echo
+            cat "$RUNNER_TEMP/changed.md"
+            echo
+            echo "Open the pull request yourself: <$link>"
+            echo "The branch belongs to this workflow; the next run that changes a picture overwrites it."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Store screenshots::$(grep -c '^- ' "$RUNNER_TEMP/changed.md") pictures changed. Open the pull request: $link"
