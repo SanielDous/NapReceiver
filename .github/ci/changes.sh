@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Says which jobs of ci.yml a pull request can affect (issue #156). Reads the changed paths, one
+# per line, on standard input (git diff --name-only --no-renames: a renamed file comes as its old
+# and its new path) and prints one line per job for $GITHUB_OUTPUT:
+#
+#   unit=true|false     Unit tests (:core:test)
+#   build=true|false    Build and lint app
+#   e2e=true|false      the end-to-end shards
+#   scripts=true|false  CI scripts (the self-tests of these scripts)
+#
+# The rules are an allow-list: a job is skipped only when every path is known not to affect it.
+# Any other path, a new top-level folder, a Gradle file, this script or ci.yml, runs everything.
+# No paths at all also runs everything. The cases are in .github/ci/test.sh.
+set -euo pipefail
+
+# Paths that affect no build and no test of ci.yml: documentation, the project site and the store
+# listing (each with its own workflow), and the files of the other workflows.
+outside_the_build() {
+  case "$1" in
+    docs/* | site/* | fastlane/*) return 0 ;;
+    # Markdown inside a module or the Gradle folder could end up in the app; it runs everything.
+    app/* | core/* | gradle/*) return 1 ;;
+    *.md) return 0 ;;
+    LICENSE | LICENSE.* | LICENSE-*) return 0 ;;
+    .github/ISSUE_TEMPLATE/* | .github/dependabot.yml) return 0 ;;
+    .github/site/* | .github/store/* | .github/release/* | .releaserc.json) return 0 ;;
+    .github/workflows/site.yml | .github/workflows/store.yml | .github/workflows/pr-title.yml) return 0 ;;
+    .github/workflows/release.yml | .github/workflows/nightly.yml) return 0 ;;
+  esac
+  return 1
+}
+
+# Whether one path can affect one job.
+affects() {
+  local job=$1 path=$2
+  outside_the_build "$path" && return 1
+  case "$job" in
+    # :core:test builds and tests core only. The app's code and the emulator scripts are not in it.
+    unit)
+      case "$path" in app/* | e2e/*) return 1 ;; esac ;;
+    # The app is built from app and core/src/main; the unit tests of core and the emulator
+    # scripts are not part of it.
+    build)
+      case "$path" in core/src/test/* | e2e/*) return 1 ;; esac ;;
+    # The emulator tests run the app, not the unit tests of core.
+    e2e)
+      case "$path" in core/src/test/*) return 1 ;; esac ;;
+  esac
+  return 0
+}
+
+paths=()
+while IFS= read -r line || [[ -n "$line" ]]; do
+  line=${line%$'\r'}
+  [[ -n "$line" ]] && paths+=("$line")
+done
+
+for job in unit build e2e scripts; do
+  result=false
+  if ((${#paths[@]} == 0)); then
+    result=true
+  else
+    for path in "${paths[@]}"; do
+      if affects "$job" "$path"; then
+        result=true
+        break
+      fi
+    done
+  fi
+  echo "$job=$result"
+done

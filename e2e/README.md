@@ -16,7 +16,9 @@ camera. `shard-args.sh` names the classes of shards 1 and 2; shard 3 runs all ot
 test class lands there. Each shard keeps its results as the artifact `e2e-results-1` to
 `e2e-results-3` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
 run lists the failed tests, written by `junit-summary.py`. The check `End-to-end tests` passes
-only when all three shards passed.
+only when all three shards passed, or when they were skipped because the pull request changes
+nothing they test (only documentation, the site or the store texts, for example; the rules are in
+`.github/ci/changes.sh`, their cases in `.github/ci/test.sh`).
 
 Pull requests and the nightly run share the steps before the emulator starts (Java, Gradle, the
 build and the test camera) in the composite action `.github/actions/e2e-prepare`.

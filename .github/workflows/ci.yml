@@ -4,6 +4,12 @@ name: CI
 # current main and all its checks are green there, so main needs no second run of the same tests.
 # On main only the app is built: that gives the APK of the merged state and keeps the Gradle cache
 # fresh, which pull requests read but do not write.
+#
+# Issue #156: a pull request runs only the jobs its changes can affect. The job "Changed files"
+# sorts the changed paths (.github/ci/changes.sh, an allow-list: what it does not know runs
+# everything); the other jobs are skipped by their if, never by a paths filter of the workflow, so
+# that every required check still reports. A skipped job counts as passed. Should the sorting
+# fail, every job runs and the check "End-to-end tests" fails (.github/ci/gate.sh).
 on:
   push:
     branches: [main]
@@ -22,9 +28,75 @@ env:
   NAPRECEIVER_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
+  # The merge commit that pull requests are built from has main as its first parent, so its diff
+  # to that parent is exactly what the pull request changes on the current main. Renames come as
+  # their old and their new path.
+  changes:
+    name: Changed files
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      unit: ${{ steps.sort.outputs.unit }}
+      build: ${{ steps.sort.outputs.build }}
+      e2e: ${{ steps.sort.outputs.e2e }}
+      scripts: ${{ steps.sort.outputs.scripts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Sort the changed files
+        id: sort
+        run: |
+          git rev-parse --verify --quiet HEAD^2 > /dev/null || {
+            echo "::error::HEAD is not the merge commit of the pull request; cannot tell what changed."
+            exit 1
+          }
+          git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          bash .github/ci/changes.sh < "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT" > "$RUNNER_TEMP/jobs.txt"
+          {
+            echo "### Jobs this pull request needs"
+            echo '```'
+            cat "$RUNNER_TEMP/jobs.txt"
+            echo '```'
+            echo "<details><summary>$(wc -l < "$RUNNER_TEMP/changed.txt") changed files</summary>"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/changed.txt"
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/jobs.txt"
+
+  # The self-tests of the scripts the pipeline relies on: the sorting and the gate above, and the
+  # summary of the end-to-end results.
+  scripts:
+    name: CI scripts
+    needs: changes
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.scripts == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the sorting of changed files and the gate
+        run: bash .github/ci/test.sh
+      - name: Check the summary of the test results
+        run: python3 -I e2e/test_junit_summary.py
+      - name: Check the shell scripts
+        run: shellcheck .github/ci/*.sh
+
   fast:
     name: Unit tests
-    if: github.event_name == 'pull_request'
+    needs: changes
+    # Runs when the sorting failed: when in doubt, run.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.unit == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -45,6 +117,11 @@ jobs:
 
   app:
     name: Build and lint app
+    needs: changes
+    # On main always; "changes" is skipped there.
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'pull_request' ||
+      needs.changes.result != 'success' || needs.changes.outputs.build == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -84,7 +161,10 @@ jobs:
   # its own emulator and test camera. e2e/shard-args.sh says which classes each shard runs.
   e2e-shard:
     name: End-to-end tests, shard ${{ matrix.shard }} of 3
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -137,18 +217,29 @@ jobs:
             camera.log
           if-no-files-found: warn
 
-  # The required check. It fails unless every shard succeeded; it also runs when a shard failed
-  # or was cancelled, because a skipped required check would count as passed.
+  # The required check. It passes when every shard passed, or when the shards were skipped because
+  # the changes cannot affect them; a failed or cancelled shard fails it. It also covers the
+  # sorting of the changed files and the self-test of the CI scripts, which are not required
+  # checks themselves (.github/ci/gate.sh, cases in .github/ci/test.sh). It runs whatever happened
+  # before it, because a skipped required check would count as passed.
   e2e:
     name: End-to-end tests
     if: always() && github.event_name == 'pull_request'
-    needs: e2e-shard
+    needs: [changes, scripts, e2e-shard]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check that all shards passed
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the results
         env:
+          CHANGES: ${{ needs.changes.result }}
+          SCRIPTS: ${{ needs.scripts.result }}
+          SCRIPTS_NEEDED: ${{ needs.changes.outputs.scripts }}
           SHARDS: ${{ needs.e2e-shard.result }}
-        run: |
-          echo "Result of the shards: $SHARDS"
-          test "$SHARDS" = success
+          SHARDS_NEEDED: ${{ needs.changes.outputs.e2e }}
+        run: >-
+          bash .github/ci/gate.sh "$CHANGES"
+          "CI scripts" "$SCRIPTS" "$SCRIPTS_NEEDED"
+          "End-to-end shards" "$SHARDS" "$SHARDS_NEEDED"
