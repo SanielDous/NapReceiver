@@ -1,0 +1,35 @@
+name: Store texts
+
+# Spec 12.7 R8: every pull request that touches the store listing in fastlane/metadata is checked,
+# without uploading anything. So far the lengths of the texts (.github/store/check_texts.py); the
+# sizes of the pictures follow with the pictures. Like the site check, this check is not required:
+# it runs only on pull requests that change these files.
+
+on:
+  pull_request:
+    paths:
+      - fastlane/**
+      - .github/store/**
+      - .github/workflows/store.yml
+
+concurrency:
+  group: store-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  check:
+    name: Check the store texts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the checker
+        run: python3 -I .github/store/test_check_texts.py
+      - name: Check the lengths of the texts
+        run: python3 -I .github/store/check_texts.py fastlane/metadata/android
