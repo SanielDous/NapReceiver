@@ -54,7 +54,7 @@ public class TimedSocketFactory internal constructor(
     public constructor(
         connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
         guardRtp: Boolean = true,
-        onRenumbered: (channel: Int, from: Int, to: Int) -> Unit = { _, _, _ -> },
+        onRenumbered: (channel: Int, from: Int, to: Int, firstPacket: Boolean) -> Unit = { _, _, _, _ -> },
         onRtpInfo: (channel: Int, clockHz: Int?, rtpTime: Long, firstTimestamp: Long) -> Unit = { _, _, _, _ -> },
         onRtpInfoFailed: (Throwable) -> Unit = {},
         network: (host: String?) -> CameraNetwork?,
