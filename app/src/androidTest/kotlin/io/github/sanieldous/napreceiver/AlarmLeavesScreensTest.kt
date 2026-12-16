@@ -232,8 +232,8 @@ class AlarmLeavesScreensTest {
         waitForTag("camera_name")
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Edited camera")
 
-        compose.onNodeWithTag("camera_search_start").performScrollTo().performClick()
-        waitForTag("camera_search")
+        // Typing opened the keyboard: a tap while it slides in can miss (the nightly of 15.12.2026).
+        compose.tapAfterTyping("camera_search_start") { compose.hasCameraTag("camera_search") }
         alarm(true)
         waitForTag("camera_acknowledge")
         waitUntilGone("camera_search")
@@ -243,12 +243,7 @@ class AlarmLeavesScreensTest {
         assertGone("camera_search")
 
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
-        // Edge to edge the screen makes room for the keyboard that the field opened. While it slides
-        // in, a button scrolled into view a moment before can end up below the room; tap again then.
-        compose.waitUntil(10_000) {
-            runCatching { compose.onNodeWithTag("camera_streams_start").performScrollTo().performClick() }
-            runCatching { compose.onAllNodesWithTag("camera_streams").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
-        }
+        compose.tapAfterTyping("camera_streams_start") { compose.hasCameraTag("camera_streams") }
         alarm(true)
         waitForTag("camera_acknowledge")
         waitUntilGone("camera_streams")
