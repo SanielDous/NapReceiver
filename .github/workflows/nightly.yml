@@ -4,11 +4,22 @@ name: Nightly
 # one Android version of the pull requests, and several times in a row, so that a flaky test shows
 # as flaky instead of as a red pull request now and then. The pull request checks (ci.yml) stay as
 # they are. A red night opens or updates one issue; the next green night closes it.
+# Issue #156: API 36 runs every night, changed or not. API 37.0 runs only in the night to Saturday
+# (UTC) and in a manual run that asks for it (e2e/nightly-plan.sh).
 on:
   schedule:
-    # 02:37 UTC, off the full hour, when the scheduled runs of others crowd GitHub less.
-    - cron: '37 2 * * *'
+    # 02:37 UTC, off the full hour, when the scheduled runs of others crowd GitHub less. Two
+    # entries, so that the plan knows the weekly night from the entry, not from the clock:
+    # scheduled runs have started up to 15 hours late. The second one is the weekly night, the
+    # one to Saturday; e2e/nightly-plan.sh names it again.
+    - cron: '37 2 * * 0-5'
+    - cron: '37 2 * * 6'
   workflow_dispatch:
+    inputs:
+      api37:
+        description: Also run API 37.0 (its picture fails until a newer emulator image)
+        type: boolean
+        default: false
 
 concurrency:
   group: nightly-${{ github.ref }}
@@ -22,30 +33,50 @@ env:
   RUNS: 3
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apis: ${{ steps.plan.outputs.apis }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pick the Android versions
+        id: plan
+        shell: bash
+        env:
+          API37: ${{ inputs.api37 }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          set -euo pipefail
+          bash e2e/nightly-plan.sh "$GITHUB_EVENT_NAME" "$SCHEDULE" "${API37:-false}" | tee -a "$GITHUB_OUTPUT" > "$RUNNER_TEMP/plan.txt"
+          cat "$RUNNER_TEMP/plan.txt"
+          sed -n 's/^reason=//p' "$RUNNER_TEMP/plan.txt" >> "$GITHUB_STEP_SUMMARY"
+
   tests:
     name: API ${{ matrix.api }}${{ matrix.optional && ' (may fail)' || '' }}, shard ${{ matrix.shard }} of 3
     # Only main, the default branch: a manual start on another branch does nothing. (The payload of
     # a scheduled run names no repository, so the name stands here.) A pull request that changes
     # this workflow may add a pull_request trigger for a trial run; the issue step then only
     # says what it would do.
+    needs: plan
     if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 80
     continue-on-error: ${{ matrix.optional == true }}
     strategy:
       fail-fast: false
-      matrix:
-        # T4a: the Android versions of the nightly. 36 is the one of the pull requests (ci.yml),
-        # 37.0 the targetSdk; the system image is called android-37.0, so the value is a string.
-        api: ['36', '37.0']
-        shard: [1, 2, 3]
-        include:
-          # On the API 37.0 image the emulator's H.264 decoder fails: SELinux keeps the codec
-          # service from the app's buffer queue (avc denied, mediacodec on an untrusted_app
-          # memfd), so every test with a picture ends in "The connection to the camera failed".
-          # Until a newer image fixes that, its failures are listed but do not turn the night red.
-          - api: '37.0'
-            optional: true
+      # T4a: the Android versions of the nightly. 36 is the one of the pull requests (ci.yml),
+      # 37.0 the targetSdk; the system image is called android-37.0, so the value is a string.
+      # On the API 37.0 image the emulator's H.264 decoder fails: SELinux keeps the codec service
+      # from the app's buffer queue (avc denied, mediacodec on an untrusted_app memfd), so every
+      # test with a picture ends in "The connection to the camera failed". Until a newer image
+      # fixes that, its failures are listed but do not turn the night red (optional), and it runs
+      # once a week only. The matrix comes from e2e/nightly-plan.sh.
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the test classes of this shard
@@ -84,7 +115,7 @@ jobs:
 
   report:
     name: Report
-    needs: tests
+    needs: [plan, tests]
     if: always() && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -105,15 +136,20 @@ jobs:
       - name: Summarise the night
         env:
           RESULT: ${{ needs.tests.result }}
+          APIS: ${{ needs.plan.outputs.apis }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           echo "## Nightly end-to-end tests: $RESULT" > report.md
           echo >> report.md
           echo "$RUNS runs of the whole suite per Android version, in three shards. Results and logcats: artifacts \`nightly-results-<api>-shard-<n>\` of $RUN_URL." >> report.md
           echo >> report.md
-          echo "API 37.0 may fail without turning the night red: the H.264 decoder of its emulator image fails (see nightly.yml). Its results are listed all the same; its tests stop after 60 minutes, so a shard may list fewer runs." >> report.md
+          if [[ " $APIS " == *" 37.0 "* ]]; then
+            echo "API 37.0 may fail without turning the night red: the H.264 decoder of its emulator image fails (see nightly.yml). Its results are listed all the same; its tests stop after 60 minutes, so a shard may list fewer runs." >> report.md
+          else
+            echo "API 36 only; API 37.0 runs in the night to Saturday (UTC) and when started by hand with it." >> report.md
+          fi
           echo >> report.md
-          for api in 36 37.0; do
+          for api in ${APIS:-36 37.0}; do
             mkdir -p "by-api/$api"
             mv results/nightly-results-"$api"-shard-* "by-api/$api/" 2>/dev/null || true
             # Without the variables of Actions: the jobs above annotated the failures already.
