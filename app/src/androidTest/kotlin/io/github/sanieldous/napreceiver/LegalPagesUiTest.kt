@@ -169,9 +169,11 @@ class LegalPagesUiTest {
      * the browser; a tap hands the page to the browser, and nothing else.
      */
     private fun checkRows(words: Words, privacyUrl: String, legalUrl: String) {
-        val safety = compose.onNodeWithTag("settings_safety_note").performScrollTo().getUnclippedBoundsInRoot()
-        val privacy = compose.onNodeWithTag("settings_privacy_policy").performScrollTo().getUnclippedBoundsInRoot()
-        val legal = compose.onNodeWithTag("settings_legal_notice").performScrollTo().getUnclippedBoundsInRoot()
+        // Measured at one place of the list: scrolling between them would move the rows.
+        compose.onNodeWithTag("settings_legal_notice").performScrollTo()
+        val safety = compose.onNodeWithTag("settings_safety_note").getUnclippedBoundsInRoot()
+        val privacy = compose.onNodeWithTag("settings_privacy_policy").getUnclippedBoundsInRoot()
+        val legal = compose.onNodeWithTag("settings_legal_notice").getUnclippedBoundsInRoot()
         assertTrue("below the safety note", privacy.top >= safety.bottom && legal.top >= privacy.bottom)
 
         for ((tag, title, url) in listOf(

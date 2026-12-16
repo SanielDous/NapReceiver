@@ -76,6 +76,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -93,6 +94,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -861,10 +863,14 @@ private fun ActionRow(
             Spacer(Modifier.width(16.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
-            // Long German words such as "Datenschutzerklärung" break at a syllable with a large font, not anywhere.
+            // Long German words such as "Datenschutzerklärung" break at a syllable with a large font,
+            // not anywhere: by the rules of the language shown, also where the phone has another one.
             Text(
                 title,
-                style = MaterialTheme.typography.titleMedium.copy(hyphens = Hyphens.Auto),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    hyphens = Hyphens.Auto,
+                    localeList = LocaleList(LocalConfiguration.current.locales.toLanguageTags()),
+                ),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
             )
             text?.let {

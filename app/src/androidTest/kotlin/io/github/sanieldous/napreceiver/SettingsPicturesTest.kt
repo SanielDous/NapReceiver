@@ -72,7 +72,7 @@ import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.ui.AppScreen
 import io.github.sanieldous.napreceiver.ui.ThemeChoice
 import org.junit.After
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -356,7 +356,14 @@ class SettingsPicturesTest {
             val layouts = mutableListOf<TextLayoutResult>()
             node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val layout = layouts.single()
-            assertFalse("$title is not cut off (${layout.lineCount} lines)", layout.hasVisualOverflow)
+            val last = layout.lineCount - 1
+            // Every letter is laid out, no line reaches past the text's width, and the last line
+            // lies within its height: it may break, but nothing of it is cut off.
+            assertEquals("$title: every letter laid out", title.length, layout.getLineEnd(last))
+            for (line in 0..last) {
+                assertTrue("$title: line $line within the width", layout.getLineRight(line) <= layout.size.width + 1f)
+            }
+            assertTrue("$title: all ${layout.lineCount} lines within the height", layout.getLineBottom(last) <= layout.size.height + 1f)
             val bounds = node.fetchSemanticsNode().boundsInRoot
             assertTrue("$title within the screen: $bounds", bounds.right <= screen.right + 1f)
         }
