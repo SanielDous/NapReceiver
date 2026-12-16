@@ -2,8 +2,8 @@ name: CI
 
 # Issue #71: the tests run on pull requests only. A pull request is merged only when it holds the
 # current main and all its checks are green there, so main needs no second run of the same tests.
-# On main only the app is built: that gives the APK of the merged state and keeps the Gradle cache
-# fresh, which pull requests read but do not write.
+# On main the app is only built and linted: that gives the APK of the merged state and keeps the
+# Gradle cache fresh, which pull requests read but do not write.
 #
 # Issue #156: a pull request runs only the jobs its changes can affect. The job "Changed files"
 # sorts the changed paths (.github/ci/changes.sh, an allow-list: what it does not know runs
@@ -185,8 +185,13 @@ jobs:
       - name: Assemble both variants
         if: steps.carry.outcome != 'success'
         run: ./gradlew :app:assembleFossDebug :app:assemblePlayDebug --console=plain
+      # Also on main, where it costs about a minute: only what a build on main uses stays in the
+      # Gradle cache that pull requests read (setup-gradle removes the rest before it saves), and
+      # lint needs its own tool, eleven jars of about 110 MB from Google's Maven and Maven
+      # Central. Without lint on main, every pull request downloaded them, and Maven Central now
+      # and then answered with "429 Too Many Requests" even after the three tries Gradle makes.
       - name: Lint
-        if: github.event_name == 'pull_request'
+        if: steps.carry.outcome != 'success'
         run: ./gradlew :app:lintFossDebug --console=plain
       # Not run here, only built: what the test jobs of the pull requests need lands in the cache,
       # also the Unified Test Platform that only the test run itself would download
