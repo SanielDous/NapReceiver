@@ -87,25 +87,33 @@ class RenewalUnnoticedE2eTest {
         compose.waitUntil(CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         context.startService(MonitorService.muteIntent(context))
         val muted = context.getString(R.string.watchdog_connected_muted)
-        compose.waitUntil(UI_MS) { MonitorMode.stateWords.headline == muted }
+        // The screen reads the state a few times a second: it says "muted" before the test watches.
+        compose.waitUntil(UI_MS) { spoken() == listOf(muted) }
+        val words = mutableSetOf<String>()
         val heard = mutableSetOf<String>()
         val states = mutableSetOf<WatchdogState>()
         val end = SystemClock.elapsedRealtime() + WATCH_MS
         while (SystemClock.elapsedRealtime() < end) {
             states += MonitorMode.state
-            heard += MonitorMode.stateWords.spoken
-            val node = compose.onNodeWithTag("home_state").fetchSemanticsNode().config
-            assertEquals("a live region", LiveRegionMode.Polite, node.getOrNull(SemanticsProperties.LiveRegion))
-            heard += node.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+            words += MonitorMode.stateWords.spoken
+            heard += spoken()
             SystemClock.sleep(POLL_MS)
         }
         val log = DiagnosticLog.text()
         val renewals = Regex("connection renewed: first sound after \\d+ ms, connected").findAll(log).count()
-        Log.i(LOG_TAG, "muted through $renewals renewals: words $heard, states $states")
+        Log.i(LOG_TAG, "muted through $renewals renewals: on the screen $heard, from the service $words, states $states")
         assertTrue("renewed at least twice: $log", renewals >= 2)
         assertFalse("no outage: $log", "-> INTERRUPTED" in log)
+        assertEquals("the service kept the words through every renewal: $log", setOf(muted), words)
         assertEquals("the headline kept its words through every renewal: $log", setOf(muted), heard)
         assertEquals("the state stayed connected for the user: $log", setOf(WatchdogState.CONNECTED), states)
+    }
+
+    /** What TalkBack reads of the headline, which stays a polite live region. */
+    private fun spoken(): List<String> {
+        val node = compose.onNodeWithTag("home_state").fetchSemanticsNode().config
+        assertEquals("a live region", LiveRegionMode.Polite, node.getOrNull(SemanticsProperties.LiveRegion))
+        return node.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
     }
 
     private companion object {
