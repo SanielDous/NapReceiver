@@ -1,10 +1,18 @@
 package io.github.sanieldous.napreceiver.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,6 +49,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -55,28 +64,45 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -99,8 +125,12 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.audio.NoiseAlert
@@ -112,12 +142,14 @@ import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.delay
 
 /**
  * F8: the screen for the night. Issue #114, home screen A: a card with the state, the picture as
  * large as there is room, the battery and the quiet time as chips, and at the bottom, within reach
  * of the thumb, mute and start or stop. In landscape and on wide screens two columns: the picture
- * on the left, the rest on the right.
+ * on the left, the rest on the right. Issue #141: a low window (a phone in landscape) gives the
+ * picture its whole height, and a button on the picture opens it in full screen.
  */
 @Composable
 fun HomeScreen(
@@ -165,77 +197,221 @@ fun HomeScreen(
             },
         )
     }
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .semantics { isTraversalGroup = true },
-        // Issue #114, navigation B: the home screen is the one main screen. The camera screen and the
-        // settings open above it from the top bar and lead back to it.
-        topBar = { HomeTopBar(alarmSounding = ui.alarmSounding, insets = insets, onOpenCamera = onOpenCamera, onOpenSettings = onOpenSettings) },
-        // Edge to edge: the bar keeps clear of the system bars and of a cutout itself, the content
-        // keeps clear of a cutout at the side through the padding of the scaffold. The bottom is
-        // kept clear of the gesture bar by the layout below.
-        contentWindowInsets = insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-    ) { padding ->
-        BoxWithConstraints(
+    // Issue #141, full screen 1A: asked for with the button on the picture. An alarm, the test
+    // alarm and the end of monitoring end it in the first frame that knows of them, and it stays
+    // ended afterwards: the home screen with "acknowledge alarm" stands there.
+    var fullScreenAsked by rememberSaveable { mutableStateOf(false) }
+    val fullScreenAllowed = ui.running && !ui.alarmSounding && !ui.testAlarmSounding
+    val fullScreen = fullScreenAsked && fullScreenAllowed
+    // A request that is not allowed is dropped, not kept for later: a tap on the button in the very
+    // frame an alarm arrives must not open the full screen after "acknowledge alarm" by itself.
+    LaunchedEffect(fullScreen, fullScreenAsked) { if (fullScreenAsked && !fullScreen) fullScreenAsked = false }
+    val askFullScreen by rememberUpdatedState<() -> Unit>({ if (fullScreenAllowed) fullScreenAsked = true })
+    // Back leaves the full screen, not the app. A gesture that has begun keeps its handler to its
+    // end, also when an alarm ends the full screen meanwhile: Android would otherwise take the end
+    // of the gesture and send the app to the background during the alarm (see AppScreen).
+    var backInFullScreen by remember { mutableStateOf(false) }
+    PredictiveBackHandler(enabled = fullScreen || backInFullScreen) { events ->
+        backInFullScreen = true
+        try {
+            events.collect { }
+            fullScreenAsked = false
+        } finally {
+            backInFullScreen = false
+        }
+    }
+    SystemBarsHidden(fullScreen)
+    // Mute, stop and the way out of the full screen: a tap, a key or the click of an accessibility
+    // service shows them, and they go again after 5 seconds without a touch, or after the time
+    // the user chose for actions in the settings of Android if that is longer. Never while any
+    // accessibility service is on (TalkBack, Switch Access, Voice Access …), and not while a
+    // warning or an alarm is shown: then they stay.
+    val controlsStay = accessibilityOn() || stateTone(ui) != StateTone.CALM
+    val controlsShownMs = recommendedTimeoutMs(CONTROLS_SHOWN_MS, fullScreen)
+    var controlsShown by remember { mutableStateOf(true) }
+    var controlsTouched by remember { mutableIntStateOf(0) }
+    // They come with the full screen, and with what makes them stay.
+    LaunchedEffect(fullScreen, controlsStay) { controlsShown = true }
+    LaunchedEffect(fullScreen, controlsShown, controlsTouched, controlsStay) {
+        if (fullScreen && controlsShown && !controlsStay) {
+            delay(controlsShownMs)
+            controlsShown = false
+        }
+    }
+    val showControls by rememberUpdatedState<() -> Unit>(
+        {
+            controlsShown = true
+            controlsTouched++
+        },
+    )
+    val toggleControls by rememberUpdatedState<() -> Unit>(
+        { if (controlsShown && !controlsStay) controlsShown = false else showControls() },
+    )
+    // Keys: the full screen holds the focus while its controls are hidden, so that any key (a
+    // keyboard, a D-pad, a switch sending keys) reaches it and brings them back.
+    val fullScreenFocus = remember { FocusRequester() }
+    LaunchedEffect(fullScreen, controlsShown) {
+        if (fullScreen && !controlsShown) runCatching { fullScreenFocus.requestFocus() }
+    }
+    LaunchedEffect(fullScreen) {
+        if (fullScreen) runCatching { fullScreenFocus.requestFocus() }
+    }
+    // The button "whole picture" keeps clear of the state line where the line covers the picture.
+    var stateLineBottom by remember { mutableFloatStateOf(0f) }
+    var pictureTop by remember { mutableFloatStateOf(0f) }
+    val zoomResetTop = if (fullScreen) with(LocalDensity.current) { (stateLineBottom - pictureTop).coerceAtLeast(0f).toDp() } else 0.dp
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Issue #114: two columns from 600 dp on, as Android's window size classes have it
+        // ("medium" and wider), and in landscape where each column still has room. A phone
+        // upright in split screen is wider than high as well, but too narrow for two columns.
+        // Issue #141: a low wide window (a phone in landscape) gives the picture its whole height.
+        val density = LocalDensity.current
+        val direction = LocalLayoutDirection.current
+        val sides = with(density) { (insets.getLeft(density, direction) + insets.getRight(density, direction)).toDp() }
+        val windowWidth = maxWidth - sides
+        val wide = windowWidth >= WIDE_WINDOW_DP.dp || (windowWidth > maxHeight && windowWidth >= WIDE_LANDSCAPE_DP.dp)
+        val arrangement = when {
+            fullScreen -> HomeArrangement.FULL
+            wide && maxHeight < LOW_WINDOW_DP.dp -> HomeArrangement.LOW
+            wide -> HomeArrangement.SPLIT
+            else -> HomeArrangement.SINGLE
+        }
+        val withTopBar = arrangement == HomeArrangement.SINGLE || arrangement == HomeArrangement.SPLIT
+        Scaffold(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                // O11: TalkBack reads the content first, then the buttons at the bottom, and the
-                // top bar last (issue #114).
-                .semantics {
-                    isTraversalGroup = true
-                    traversalIndex = -1f
-                },
-        ) {
-            // Issue #114: two columns from 600 dp on, as Android's window size classes have it
-            // ("medium" and wider), and in landscape where each column still has room. A phone
-            // upright in split screen is wider than high as well, but too narrow for two columns.
-            val wide = maxWidth >= WIDE_WINDOW_DP.dp || (maxWidth > maxHeight && maxWidth >= WIDE_LANDSCAPE_DP.dp)
-            // A phone in landscape, split screen: less room around the parts, so that the state,
-            // the chips and the buttons fit beside the picture.
-            val compact = maxHeight < COMPACT_HEIGHT_DP.dp
-            val density = LocalDensity.current
-            HomeLayout(
-                wide = wide,
-                viewportHeight = constraints.maxHeight,
-                bottomInset = insets.getBottom(density),
-                top = {
-                    // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
-                    // for. The reasons for not hearing the camera follow right below its card.
-                    StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact)
-                    HearingHints(ui, muted, onRaiseVolume)
-                },
-                // F7: while the picture is on screen, unless switched off in the settings.
-                picture = { Picture(controller, ui, keepScreenOn = ui.running && keepScreenOn) },
-                rest = {
-                    Chips(ui, lowBatteryPercent)
-                    Notices(ui, credentialsLost, onDismissNotice, onDismissEnded, onEndedHintShown)
-                },
-                disclaimer = { Text(stringResource(R.string.home_disclaimer), style = MaterialTheme.typography.bodySmall) },
-                acknowledge = {
-                    Acknowledge(ui, compact) {
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                        onAcknowledge()
+                .semantics { isTraversalGroup = true },
+            // Issue #114, navigation B: the home screen is the one main screen. The camera screen and the
+            // settings open above it from the top bar and lead back to it. Issue #141: in a low window
+            // the symbols stand in the right column, and the full screen has none.
+            topBar = {
+                if (withTopBar) {
+                    HomeTopBar(alarmSounding = ui.alarmSounding, insets = insets, onOpenCamera = onOpenCamera, onOpenSettings = onOpenSettings)
+                }
+            },
+            // Issue #141: the full screen is black around the picture, also behind a cutout.
+            containerColor = if (fullScreen) Color.Black else MaterialTheme.colorScheme.background,
+            // Edge to edge: the bar keeps clear of the system bars and of a cutout itself, the content
+            // keeps clear of a cutout at the side through the padding of the scaffold. The bottom is
+            // kept clear of the gesture bar by the layout below.
+            contentWindowInsets = insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+        ) { padding ->
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    // O11: TalkBack reads the content first, then the buttons at the bottom, and the
+                    // top bar last (issue #114).
+                    .semantics {
+                        isTraversalGroup = true
+                        traversalIndex = -1f
                     }
-                },
-                // The same button, only measured: the room "acknowledge alarm" takes when an
-                // alarm begins, also while none sounds.
-                acknowledgeProbe = { AcknowledgeButton(compact, tagged = false) {} },
-                buttons = {
-                    MainButtons(
-                        controller = controller,
-                        camera = camera,
-                        cameraLoaded = cameraLoaded,
-                        ui = ui,
-                        muted = muted,
-                        compact = compact,
-                        onStart = onStart,
-                        onAskStop = { askStop = true },
-                        onOpenCamera = onOpenCamera,
-                    )
-                },
-            )
+                    // Issue #141: in the full screen a tap beside the picture shows or hides the
+                    // controls as well. The picture and the buttons take their own taps first.
+                    .pointerInput(fullScreen) {
+                        if (fullScreen) detectTapGestures { toggleControls() }
+                    }
+                    .then(
+                        if (fullScreen) {
+                            Modifier
+                                .focusRequester(fullScreenFocus)
+                                .onPreviewKeyEvent {
+                                    // Seen, not taken: the key still moves the focus or presses a button.
+                                    if (it.type == KeyEventType.KeyDown) showControls()
+                                    false
+                                }
+                                .focusTarget()
+                                .testTag("home_fullscreen_keys")
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                // A phone in landscape, split screen: less room around the parts, so that the state,
+                // the chips and the buttons fit beside the picture.
+                val compact = maxHeight < COMPACT_HEIGHT_DP.dp
+                HomeLayout(
+                    arrangement = arrangement,
+                    viewportHeight = constraints.maxHeight,
+                    bottomInset = insets.getBottom(density),
+                    top = {
+                        // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
+                        // for. The reasons for not hearing the camera follow right below its card.
+                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact)
+                        HearingHints(ui, muted, onRaiseVolume)
+                    },
+                    // F7: while the picture is on screen, unless switched off in the settings; in the
+                    // full screen as well, which is the same picture.
+                    picture = {
+                        Picture(
+                            controller = controller,
+                            ui = ui,
+                            keepScreenOn = ui.running && keepScreenOn,
+                            fullScreen = fullScreen,
+                            onFullScreen = { askFullScreen() },
+                            onTap = if (fullScreen) ({ toggleControls() }) else null,
+                            tapLabel = stringResource(
+                                if (controlsShown || controlsStay) R.string.action_hide_controls else R.string.action_show_controls,
+                            ),
+                            zoomResetTop = zoomResetTop,
+                            modifier = Modifier.onGloballyPositioned { pictureTop = it.boundsInRoot().top },
+                        )
+                    },
+                    rest = {
+                        Chips(ui, lowBatteryPercent)
+                        Notices(ui, credentialsLost, onDismissNotice, onDismissEnded, onEndedHintShown)
+                    },
+                    disclaimer = { Text(stringResource(R.string.home_disclaimer), style = MaterialTheme.typography.bodySmall) },
+                    acknowledge = {
+                        Acknowledge(ui, compact) {
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onAcknowledge()
+                        }
+                    },
+                    // The same button, only measured: the room "acknowledge alarm" takes when an
+                    // alarm begins, also while none sounds.
+                    acknowledgeProbe = { AcknowledgeButton(compact, tagged = false) {} },
+                    buttons = {
+                        MainButtons(
+                            controller = controller,
+                            camera = camera,
+                            cameraLoaded = cameraLoaded,
+                            ui = ui,
+                            muted = muted,
+                            compact = compact,
+                            onStart = onStart,
+                            onAskStop = { askStop = true },
+                            onOpenCamera = onOpenCamera,
+                        )
+                    },
+                    bar = {
+                        Row(Modifier.testTag("home_bar_actions")) {
+                            HomeBarActions(alarmSounding = ui.alarmSounding, onOpenCamera = onOpenCamera, onOpenSettings = onOpenSettings)
+                        }
+                    },
+                    full = {
+                        FullScreenOverlay(
+                            ui = ui,
+                            controlsShown = controlsShown || controlsStay,
+                            onTouched = { controlsTouched++ },
+                            onStateLineBottom = { stateLineBottom = it },
+                            onLeave = { fullScreenAsked = false },
+                        ) {
+                            MainButtons(
+                                controller = controller,
+                                camera = camera,
+                                cameraLoaded = cameraLoaded,
+                                ui = ui,
+                                muted = muted,
+                                compact = true,
+                                onStart = onStart,
+                                onAskStop = { askStop = true },
+                                onOpenCamera = onOpenCamera,
+                            )
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -250,17 +426,37 @@ internal val LocalHomeInsets = staticCompositionLocalOf<WindowInsets?> { null }
 private fun homeInsets(): WindowInsets = LocalHomeInsets.current ?: WindowInsets.safeDrawing
 
 /** The parts of the home screen, as [HomeLayout] places them. */
-private enum class Part { TOP, PICTURE, REST, DISCLAIMER }
+private enum class Part { TOP, PICTURE, REST, DISCLAIMER, BAR }
 
-/** The two layers of the home screen: the content that scrolls, and what stays above it. */
-private enum class Layer { CONTENT, OVERLAY, PROBE }
+/** The layers of the home screen: the content that scrolls, what stays above it, and the full screen. */
+private enum class Layer { CONTENT, OVERLAY, PROBE, FULL }
 
 /**
- * Issue #114: one layout for both forms of the home screen, so that turning the phone never moves
+ * Issue #141: how the home screen arranges its parts. Each is an arrangement of the same parts in
+ * the same layout, so that the picture keeps its view and the surface the player draws on (F8).
+ */
+internal enum class HomeArrangement {
+    /** One column below the top bar: a phone upright, a narrow window. */
+    SINGLE,
+
+    /** Two columns below the top bar, the picture on the left, 2:1 where the right column keeps its room (2C). */
+    SPLIT,
+
+    /** A low wide window, a phone in landscape: the picture as high as the window, no top bar (2A). */
+    LOW,
+
+    /** The full screen: the picture alone, with the state line and the controls above it (1A). */
+    FULL,
+}
+
+/**
+ * Issue #114: one layout for every form of the home screen, so that turning the phone never moves
  * the picture to another place in the composition: its view, and the surface the player draws on,
- * stay as they are (F6). Everything scrolls together when it does not fit (a small phone, a large
- * font), but the buttons at the bottom stay where they are, above the content, and so does the
- * left column in two columns. In portrait the disclaimer stands right above the buttons.
+ * stay as they are (F6). Issue #141: the same holds for the full screen and the low window; they
+ * are other arrangements ([HomeArrangement]) of the same parts. Everything scrolls together when
+ * it does not fit (a small phone, a large font), but the buttons at the bottom stay where they are,
+ * above the content, and so does the left column in two columns. In portrait the disclaimer stands
+ * right above the buttons.
  *
  * The buttons are not part of what scrolls: a scrolling area takes the first tap during a fling
  * for itself, to stop it, and "acknowledge alarm" must take the first tap (review of PR 119). They
@@ -281,11 +477,13 @@ private enum class Layer { CONTENT, OVERLAY, PROBE }
  *
  * Portrait: state, picture, chips and notices one below the other. Two columns: the picture on the
  * left, as large as the column and the window allow, with the disclaimer below it; the rest and
- * the buttons on the right.
+ * the buttons on the right. A low window: the picture on the left as high as the window, the
+ * symbols of the top bar at the top of the right column, the disclaimer beside them where it fits
+ * there, else above the buttons. The full screen: the picture whole in the middle, [full] above it.
  */
 @Composable
 private fun HomeLayout(
-    wide: Boolean,
+    arrangement: HomeArrangement,
     viewportHeight: Int,
     bottomInset: Int,
     acknowledgeProbe: @Composable () -> Unit,
@@ -295,12 +493,15 @@ private fun HomeLayout(
     disclaimer: @Composable () -> Unit,
     acknowledge: @Composable () -> Unit,
     buttons: @Composable () -> Unit,
+    bar: @Composable () -> Unit,
+    full: @Composable () -> Unit,
 ) {
     val scroll = rememberScrollState()
     val background = MaterialTheme.colorScheme.background
     // Where the content leaves room for buttons that scroll with it, in its own coordinates. The
     // content writes it as it is measured, before the buttons are placed.
     val flowAt = remember { mutableIntStateOf(0) }
+    val whole = arrangement == HomeArrangement.FULL
     SubcomposeLayout(
         Modifier
             .fillMaxSize()
@@ -308,11 +509,23 @@ private fun HomeLayout(
     ) { constraints ->
         val width = constraints.maxWidth
         val edge = EDGE_DP.dp.roundToPx()
-        val columnGap = COLUMN_GAP_DP.dp.roundToPx()
+        val columnGap = (if (arrangement == HomeArrangement.LOW) LOW_COLUMN_GAP_DP else COLUMN_GAP_DP).dp.roundToPx()
         // The room between the top bar and the gesture bar.
         val room = (viewportHeight - bottomInset).coerceAtLeast(0)
-        val leftWidth = if (wide) ((width - 2 * edge - columnGap) * PICTURE_SHARE).toInt() else 0
-        val columnX = if (wide) edge + leftWidth + columnGap else edge
+        val columns = (width - 2 * edge - columnGap).coerceAtLeast(0)
+        val leftWidth = when (arrangement) {
+            // Issue #141, 2C: two thirds for the picture where the right column keeps its room,
+            // never less than half.
+            HomeArrangement.SPLIT -> max(columns / 2, min(columns * 2 / 3, columns - SPLIT_RIGHT_DP.dp.roundToPx()))
+            // Issue #141, 2A: as wide as the picture is at the height of the window, where the
+            // right column keeps its room; never less than half, unless the picture is narrower.
+            HomeArrangement.LOW -> {
+                val asHigh = (room - edge).coerceAtLeast(0) * PICTURE_WIDTH / PICTURE_HEIGHT
+                max(min(asHigh, columns / 2), min(asHigh, columns - LOW_RIGHT_DP.dp.roundToPx()))
+            }
+            else -> 0
+        }
+        val columnX = if (leftWidth > 0) edge + leftWidth + columnGap else edge
         // The buttons have a margin of their own, and a background as wide as their column.
         val actionsX = columnX - edge
         val actionsWidth = width - actionsX
@@ -325,19 +538,20 @@ private fun HomeLayout(
                     .pointerInput(Unit) {}
                     .testTag("home_bottom_actions"),
             )
-            // The buttons after the content, before the top bar (O11); acknowledging first.
+            // The buttons after the content, before the top bar (O11); acknowledging first. The
+            // full screen has its own (and an alarm ends it).
             Box(
                 Modifier.semantics {
                     isTraversalGroup = true
                     traversalIndex = ACKNOWLEDGE_ORDER
                 },
-            ) { acknowledge() }
+            ) { if (!whole) acknowledge() }
             Box(
                 Modifier.semantics {
                     isTraversalGroup = true
                     traversalIndex = 1f
                 },
-            ) { buttons() }
+            ) { if (!whole) buttons() }
         }
         val acknowledgePart = overlay[1].measure(Constraints.fixedWidth(actionsWidth))
         val buttonsPart = overlay[2].measure(Constraints.fixedWidth(actionsWidth))
@@ -350,26 +564,33 @@ private fun HomeLayout(
         val pinned = acknowledgePart.height + if (pinButtons) buttonsPart.height else 0
         // The content keeps free at its end what stays; where mute and stop scroll, also the room
         // of "acknowledge alarm", so that it never comes to stand on them.
-        val kept = if (pinButtons) pinned else alarmRoom
+        val kept = when {
+            whole -> 0
+            pinButtons -> pinned
+            else -> alarmRoom
+        }
         val content = subcompose(Layer.CONTENT) {
             HomeContent(
-                wide = wide,
+                arrangement = arrangement,
                 viewportHeight = viewportHeight,
                 room = room,
                 leftWidth = leftWidth,
                 columnX = columnX,
                 kept = kept,
                 bottomInset = bottomInset,
-                flowHeight = if (pinButtons) 0 else buttonsPart.height,
+                flowHeight = if (pinButtons || whole) 0 else buttonsPart.height,
                 scroll = scroll,
                 flowAt = flowAt,
                 top = top,
                 picture = picture,
                 rest = rest,
                 disclaimer = disclaimer,
+                bar = bar,
             )
         }.single().measure(Constraints.fixed(width, viewportHeight))
         val shield = overlay[0].measure(Constraints.fixed(actionsWidth, pinned + bottomInset))
+        // Issue #141: the state line and the controls of the full screen, above the picture.
+        val fullPart = if (whole) subcompose(Layer.FULL) { full() }.single().measure(Constraints.fixed(width, room)) else null
         layout(width, viewportHeight) {
             content.place(0, 0)
             // Read here, so that scrolling only places the buttons again.
@@ -377,9 +598,10 @@ private fun HomeLayout(
             // Above what scrolls behind them. A button to acknowledge higher than the window
             // starts at its top.
             val pinnedY = max(0, room - pinned)
-            shield.place(actionsX, viewportHeight - shield.height)
+            if (!whole) shield.place(actionsX, viewportHeight - shield.height)
             acknowledgePart.place(actionsX, pinnedY)
             if (pinButtons) buttonsPart.place(actionsX, pinnedY + acknowledgePart.height)
+            fullPart?.place(0, 0)
         }
     }
 }
@@ -387,10 +609,11 @@ private fun HomeLayout(
 /**
  * What scrolls on the home screen, see [HomeLayout]. It keeps [kept] free at its end above the
  * gesture bar, and [flowHeight] for mute and stop where they scroll with it; [flowAt] says where.
+ * In the full screen it holds the picture alone; the other parts are empty then.
  */
 @Composable
 private fun HomeContent(
-    wide: Boolean,
+    arrangement: HomeArrangement,
     viewportHeight: Int,
     room: Int,
     leftWidth: Int,
@@ -404,9 +627,14 @@ private fun HomeContent(
     picture: @Composable () -> Unit,
     rest: @Composable () -> Unit,
     disclaimer: @Composable () -> Unit,
+    bar: @Composable () -> Unit,
 ) {
+    val whole = arrangement == HomeArrangement.FULL
+    val low = arrangement == HomeArrangement.LOW
     Layout(
         content = {
+            // The parts stay in their places of the composition in every arrangement; only what
+            // they hold changes. So the picture is never composed anew.
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 // O11: the state first, wherever it stands on the screen.
@@ -416,10 +644,19 @@ private fun HomeContent(
                         isTraversalGroup = true
                         traversalIndex = -1f
                     },
-            ) { top() }
+            ) { if (!whole) top() }
             Box(Modifier.layoutId(Part.PICTURE), propagateMinConstraints = true) { picture() }
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.layoutId(Part.REST)) { rest() }
-            Box(Modifier.layoutId(Part.DISCLAIMER)) { disclaimer() }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.layoutId(Part.REST)) { if (!whole) rest() }
+            Box(Modifier.layoutId(Part.DISCLAIMER)) { if (!whole) disclaimer() }
+            // Issue #141, 2A: the symbols of the top bar; TalkBack reads them last, as the bar (O11).
+            Box(
+                Modifier
+                    .layoutId(Part.BAR)
+                    .semantics {
+                        isTraversalGroup = true
+                        traversalIndex = BAR_ORDER
+                    },
+            ) { if (low) bar() }
         },
         modifier = Modifier
             .fillMaxSize()
@@ -430,49 +667,92 @@ private fun HomeContent(
         val width = constraints.maxWidth
         val edge = EDGE_DP.dp.roundToPx()
         val gap = GAP_DP.dp.roundToPx()
+        if (whole) {
+            // The picture whole, as large as the screen allows, in its middle (issue #141: shown
+            // whole; a zoom fills the screen where wanted).
+            val pictureWidth = min(width, room * PICTURE_WIDTH / PICTURE_HEIGHT)
+            val pictureHeight = pictureWidth * PICTURE_HEIGHT / PICTURE_WIDTH
+            val picturePart = part(Part.PICTURE).measure(Constraints.fixed(pictureWidth, pictureHeight))
+            if (flowAt.intValue != 0) flowAt.intValue = 0
+            return@Layout layout(width, viewportHeight) {
+                // Read here, as in two columns: the picture stands still.
+                picturePart.place((width - pictureWidth) / 2, scroll.value + (room - pictureHeight) / 2)
+            }
+        }
+        val split = arrangement == HomeArrangement.SPLIT
+        val columns = arrangement != HomeArrangement.SINGLE
         val columnWidth = (width - edge - columnX).coerceAtLeast(0)
         val topPart = part(Part.TOP).measure(Constraints.fixedWidth(columnWidth))
         val restPart = part(Part.REST).measure(Constraints.fixedWidth(columnWidth))
+        // 2A: the symbols at the top of the right column, the disclaimer beside them where it
+        // takes hardly more height than they do.
+        val barPart = if (low) part(Part.BAR).measure(Constraints(maxWidth = columnWidth)) else null
+        val beside = if (barPart != null) (columnWidth - barPart.width - gap).coerceAtLeast(0) else 0
+        val disclaimerText = part(Part.DISCLAIMER)
+        val disclaimerBeside = barPart != null && beside > 0 &&
+            disclaimerText.minIntrinsicHeight(beside) <= barPart.height + BESIDE_SLACK_DP.dp.roundToPx()
         // In two columns the disclaimer stands below the picture, where the left column has room.
-        val disclaimerPart = part(Part.DISCLAIMER).measure(Constraints.fixedWidth(if (wide) leftWidth else columnWidth))
-        // The picture of the camera is 16:9: as wide as its column, and in two columns no higher
-        // than the window leaves beside the disclaimer, above the gesture bar.
-        val pictureWidth = if (wide) {
-            val high = (room - 2 * edge - disclaimerPart.height - gap).coerceAtLeast(0)
-            min(leftWidth, high * PICTURE_WIDTH / PICTURE_HEIGHT)
-        } else {
-            columnWidth
+        val disclaimerWidth = when {
+            disclaimerBeside -> beside
+            split -> leftWidth
+            else -> columnWidth
+        }
+        val disclaimerPart = disclaimerText.measure(Constraints.fixedWidth(disclaimerWidth))
+        // The picture of the camera is 16:9: as wide as its column, in two columns no higher than
+        // the window leaves beside the disclaimer, above the gesture bar, and in a low window as
+        // high as the window.
+        val pictureWidth = when (arrangement) {
+            HomeArrangement.SPLIT -> {
+                val high = (room - 2 * edge - disclaimerPart.height - gap).coerceAtLeast(0)
+                min(leftWidth, high * PICTURE_WIDTH / PICTURE_HEIGHT)
+            }
+            HomeArrangement.LOW -> min(leftWidth, (room - edge).coerceAtLeast(0) * PICTURE_WIDTH / PICTURE_HEIGHT)
+            else -> columnWidth
         }
         val pictureHeight = pictureWidth * PICTURE_HEIGHT / PICTURE_WIDTH
         val picturePart = part(Part.PICTURE).measure(Constraints.fixed(pictureWidth, pictureHeight))
 
         val topY = edge / 2
-        val pictureY = topY + topPart.height + gap
-        val restTop = if (wide) topY + topPart.height else pictureY + pictureHeight
+        // Where the state begins: below the symbols in a low window.
+        val barRow = when {
+            barPart == null -> 0
+            disclaimerBeside -> max(barPart.height, disclaimerPart.height)
+            else -> barPart.height
+        }
+        val headY = if (barPart != null) topY + barRow + BAR_GAP_DP.dp.roundToPx() else topY
+        val pictureY = headY + topPart.height + gap
+        val restTop = if (columns) headY + topPart.height else pictureY + pictureHeight
         val restY = if (restPart.height > 0) restTop + gap else restTop
         val restBottom = restY + restPart.height
         val flows = flowHeight > 0
-        // Portrait: the disclaimer right above the buttons, or below the rest where that is longer.
-        // Buttons that scroll follow it at the end of the content, right above what stays.
+        // Portrait, and a low window where the disclaimer is not beside the symbols: the disclaimer
+        // right above the buttons, or below the rest where that is longer. Buttons that scroll
+        // follow it at the end of the content, right above what stays.
+        val disclaimerAbove = !split && !disclaimerBeside
         val disclaimerY = if (flows) restBottom + gap else max(restBottom + gap, room - kept - disclaimerPart.height - gap)
-        val flowY = if (wide) restBottom else disclaimerY + disclaimerPart.height
+        val flowY = if (disclaimerAbove) disclaimerY + disclaimerPart.height else restBottom
         if (flowAt.intValue != flowY) flowAt.intValue = flowY
         val contentBottom = when {
             flows -> flowY + flowHeight
-            wide -> restBottom + gap
-            else -> disclaimerY + disclaimerPart.height + gap
+            disclaimerAbove -> disclaimerY + disclaimerPart.height + gap
+            else -> restBottom + gap
         }
         val height = max(contentBottom + kept + bottomInset, viewportHeight)
         layout(width, height) {
-            topPart.place(columnX, topY)
+            topPart.place(columnX, headY)
             restPart.place(columnX, restY)
-            if (wide) {
+            if (barPart != null) barPart.place(columnX + columnWidth - barPart.width, topY + (barRow - barPart.height) / 2)
+            if (columns) {
                 // The left column stays where it is while the right one scrolls. Read here, so
                 // that scrolling only places it again.
-                val left = pictureHeight + gap + disclaimerPart.height
+                val left = pictureHeight + if (split) gap + disclaimerPart.height else 0
                 val leftY = scroll.value + max(topY, (room - left) / 2)
                 picturePart.place(edge + (leftWidth - pictureWidth) / 2, leftY)
-                disclaimerPart.place(edge, leftY + pictureHeight + gap)
+                when {
+                    split -> disclaimerPart.place(edge, leftY + pictureHeight + gap)
+                    disclaimerBeside -> disclaimerPart.place(columnX, topY + (barRow - disclaimerPart.height) / 2)
+                    else -> disclaimerPart.place(columnX, disclaimerY)
+                }
             } else {
                 picturePart.place(columnX, pictureY)
                 disclaimerPart.place(columnX, disclaimerY)
@@ -483,9 +763,8 @@ private fun HomeContent(
 
 /**
  * Issue #114, navigation B: the name of the app, and the ways to the camera screen and the settings
- * as symbols at the top right. While an alarm sounds the settings cannot be opened: they have no
- * button to acknowledge it (issue #93). The camera screen has one and stays within reach. With a
- * large font the name gets smaller instead of pushing the symbols off the screen.
+ * as symbols at the top right. With a large font the name gets smaller instead of pushing the
+ * symbols off the screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -502,28 +781,36 @@ private fun HomeTopBar(alarmSounding: Boolean, insets: WindowInsets, onOpenCamer
                     .testTag("home_bar_title"),
             )
         },
-        actions = {
-            BarAction(
-                icon = R.drawable.ic_videocam,
-                label = stringResource(R.string.action_camera),
-                onClick = onOpenCamera,
-                tag = "home_camera",
-            )
-            BarAction(
-                icon = R.drawable.ic_settings,
-                label = stringResource(R.string.action_settings),
-                onClick = onOpenSettings,
-                tag = "home_settings",
-                enabled = !alarmSounding,
-                lockedReason = stringResource(R.string.home_settings_locked),
-            )
-        },
+        actions = { HomeBarActions(alarmSounding, onOpenCamera, onOpenSettings) },
         // The top of the screen and, in landscape, a cutout at the side.
         windowInsets = insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         // O11: TalkBack reads the state and the rest of the screen first, the bar last.
         modifier = Modifier
             .semantics { traversalIndex = 1f }
             .testTag("home_top_bar"),
+    )
+}
+
+/**
+ * The symbols of the top bar, also in the right column of a low window (issue #141). While an
+ * alarm sounds the settings cannot be opened: they have no button to acknowledge it (issue #93).
+ * The camera screen has one and stays within reach.
+ */
+@Composable
+private fun HomeBarActions(alarmSounding: Boolean, onOpenCamera: () -> Unit, onOpenSettings: () -> Unit) {
+    BarAction(
+        icon = R.drawable.ic_videocam,
+        label = stringResource(R.string.action_camera),
+        onClick = onOpenCamera,
+        tag = "home_camera",
+    )
+    BarAction(
+        icon = R.drawable.ic_settings,
+        label = stringResource(R.string.action_settings),
+        onClick = onOpenSettings,
+        tag = "home_settings",
+        enabled = !alarmSounding,
+        lockedReason = stringResource(R.string.home_settings_locked),
     )
 }
 
@@ -879,37 +1166,7 @@ private fun SoundLevel(levelDbfs: Int, warning: Boolean, content: Color, compact
             modifier = Modifier.testTag("home_level_label"),
         )
     }
-    val description = stringResource(R.string.sound_level_bar)
-    val loudness = stringResource(
-        when {
-            levelDbfs <= SilenceHint.DEFAULT_THRESHOLD_DBFS -> R.string.home_level_quiet
-            levelDbfs <= NoiseAlert.DEFAULT_THRESHOLD_DBFS -> R.string.home_level_some
-            else -> R.string.home_level_loud
-        },
-    )
-    val bar = @Composable { modifier: Modifier ->
-        Box(
-            modifier
-                // The tag first: what stands after this is cleared.
-                .testTag("home_level_bar")
-                .clearAndSetSemantics {
-                    contentDescription = description
-                    stateDescription = loudness
-                },
-        ) {
-            LinearProgressIndicator(
-                progress = { ((levelDbfs - QUIET_DBFS) / -QUIET_DBFS.toFloat()).coerceIn(0f, 1f) },
-                color = if (warning) content else MaterialTheme.colorScheme.primary,
-                trackColor = content.copy(alpha = TRACK_ALPHA),
-                strokeCap = StrokeCap.Round,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(LEVEL_BAR_DP.dp),
-            )
-        }
-    }
+    val bar = @Composable { modifier: Modifier -> LevelBar(levelDbfs, warning, content, modifier) }
     if (compact) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             label()
@@ -923,21 +1180,78 @@ private fun SoundLevel(levelDbfs: Int, warning: Boolean, content: Color, compact
     }
 }
 
+/** The bar of the level, with its name and, when asked, how loud it is in three steps for TalkBack. */
+@Composable
+private fun LevelBar(levelDbfs: Int, warning: Boolean, content: Color, modifier: Modifier = Modifier) {
+    val description = stringResource(R.string.sound_level_bar)
+    val loudness = stringResource(
+        when {
+            levelDbfs <= SilenceHint.DEFAULT_THRESHOLD_DBFS -> R.string.home_level_quiet
+            levelDbfs <= NoiseAlert.DEFAULT_THRESHOLD_DBFS -> R.string.home_level_some
+            else -> R.string.home_level_loud
+        },
+    )
+    Box(
+        modifier
+            // The tag first: what stands after this is cleared.
+            .testTag("home_level_bar")
+            .clearAndSetSemantics {
+                contentDescription = description
+                stateDescription = loudness
+            },
+    ) {
+        LinearProgressIndicator(
+            progress = { ((levelDbfs - QUIET_DBFS) / -QUIET_DBFS.toFloat()).coerceIn(0f, 1f) },
+            color = if (warning) content else MaterialTheme.colorScheme.primary,
+            trackColor = content.copy(alpha = TRACK_ALPHA),
+            strokeCap = StrokeCap.Round,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(LEVEL_BAR_DP.dp),
+        )
+    }
+}
+
 /**
  * The picture of the camera, with rounded corners, as large as its place. Issue #114: while no
  * picture can come (off, connecting, an outage, an alarm), a calm placeholder says so: an old
  * picture left standing would look as if all was well. The picture itself stays below it, so
  * that nothing of its view or of the player changes.
+ *
+ * Issue #141: while monitoring runs, a button in its corner opens the full screen. There the
+ * picture has square corners on black, and a single tap on it ([onTap]) shows or hides the controls.
  */
 @Composable
-private fun Picture(controller: Player?, ui: MonitorUi, keepScreenOn: Boolean) {
+private fun Picture(
+    controller: Player?,
+    ui: MonitorUi,
+    keepScreenOn: Boolean,
+    fullScreen: Boolean,
+    onFullScreen: () -> Unit,
+    onTap: (() -> Unit)?,
+    tapLabel: String,
+    zoomResetTop: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val surface = if (fullScreen) Color.Black else MaterialTheme.colorScheme.surfaceContainerLow
     Box(
         propagateMinConstraints = true,
-        modifier = Modifier
-            .clip(RoundedCornerShape(CARD_RADIUS_DP.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = modifier
+            .clip(if (fullScreen) RectangleShape else RoundedCornerShape(CARD_RADIUS_DP.dp))
+            .background(surface)
+            .testTag("home_picture"),
     ) {
-        VideoView(controller, keepScreenOn = keepScreenOn)
+        // The layout gives the picture its size, also in the full screen and in landscape.
+        VideoView(
+            controller,
+            keepScreenOn = keepScreenOn,
+            capHeight = false,
+            onTap = onTap,
+            tapLabel = tapLabel,
+            zoomResetTop = zoomResetTop,
+        )
         val placeholder = when {
             !ui.running -> R.string.home_no_picture_off to R.drawable.ic_videocam
             // F5a: the decoder gave up; the last picture would stand there as if all was well.
@@ -953,7 +1267,7 @@ private fun Picture(controller: Player?, ui: MonitorUi, keepScreenOn: Boolean) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .background(surface)
                     .padding(16.dp)
                     .testTag("home_no_picture"),
             ) {
@@ -972,7 +1286,236 @@ private fun Picture(controller: Player?, ui: MonitorUi, keepScreenOn: Boolean) {
                 )
             }
         }
+        if (ui.running && !fullScreen && !ui.alarmSounding && !ui.testAlarmSounding) {
+            // As large as the picture, so that the button stands in its corner; it takes no tap
+            // beside the button. During an alarm there is no full screen, so there is no button.
+            Box(contentAlignment = Alignment.BottomEnd) {
+                PictureButton(
+                    icon = R.drawable.ic_fullscreen,
+                    label = stringResource(R.string.action_full_screen),
+                    onClick = onFullScreen,
+                    tag = "home_fullscreen",
+                )
+            }
+        }
     }
+}
+
+/** Issue #141: a symbol of 48 dp on a dark round ground, to be seen on any picture. */
+@Composable
+private fun PictureButton(@DrawableRes icon: Int, label: String, onClick: () -> Unit, tag: String) {
+    IconButton(
+        onClick = onClick,
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = Color.Black.copy(alpha = SCRIM_ALPHA),
+            contentColor = Color.White,
+        ),
+        modifier = Modifier
+            .padding(PICTURE_BUTTON_MARGIN_DP.dp)
+            .size(PICTURE_BUTTON_DP.dp)
+            .testTag(tag),
+    ) {
+        Icon(painterResource(icon), contentDescription = label)
+    }
+}
+
+/**
+ * Issue #141, full screen 1A: above the picture, the slim state line always, and at the bottom
+ * mute, stop and the way out while [controlsShown]. A touch on the controls counts as a touch
+ * ([onTouched]), so that they do not go while used. The words of the state are a live region, as
+ * on the card (O11).
+ */
+@Composable
+private fun FullScreenOverlay(
+    ui: MonitorUi,
+    controlsShown: Boolean,
+    onTouched: () -> Unit,
+    onStateLineBottom: (Float) -> Unit,
+    onLeave: () -> Unit,
+    buttons: @Composable () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        FullScreenStateLine(
+            ui,
+            Modifier
+                .align(Alignment.TopCenter)
+                .onGloballyPositioned { onStateLineBottom(it.boundsInRoot().bottom) },
+        )
+        if (controlsShown) {
+            // A double tap's time after they appear, the buttons take no tap: the second tap of a
+            // double tap that brought them must not mute or stop (as in the setup, SWAP_GUARD_MS).
+            // Accessibility services click through semantics and are not held up.
+            var settled by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                val start = withFrameMillis { it }
+                while (withFrameMillis { it } - start < SWAP_GUARD_MS) Unit
+                settled = true
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = SCRIM_ALPHA))
+                    // Seen before the buttons take it, and never taken from them.
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            onTouched()
+                        }
+                    }
+                    // A tap beside the buttons hides nothing.
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .semantics {
+                        isTraversalGroup = true
+                        traversalIndex = 1f
+                    }
+                    .testTag("home_fullscreen_controls"),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.widthIn(max = FULL_CONTROLS_MAX_DP.dp),
+                ) {
+                    Box(Modifier.weight(1f)) { buttons() }
+                    PictureButton(
+                        icon = R.drawable.ic_fullscreen_exit,
+                        label = stringResource(R.string.action_leave_full_screen),
+                        onClick = onLeave,
+                        tag = "home_fullscreen_exit",
+                    )
+                    Spacer(Modifier.width(PICTURE_BUTTON_MARGIN_DP.dp))
+                }
+                if (!settled) {
+                    // Above the buttons, it takes the touch from them; it has no semantics.
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .pointerInput(Unit) { detectTapGestures { } }
+                            .testTag("home_fullscreen_guard"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Issue #141: the state in the full screen, in one slim line: its symbol, its words and, while
+ * sound arrives, the level (F8). Calm on a dark ground; a warning in the amber of the card, an
+ * alarm that was acknowledged in its red. TalkBack announces a change, as on the card.
+ */
+@Composable
+private fun FullScreenStateLine(ui: MonitorUi, modifier: Modifier = Modifier) {
+    val tone = stateTone(ui)
+    val symbol = stateSymbol(ui)
+    val colors = MaterialTheme.colorScheme
+    val extended = NapTheme.extended
+    val alarm = ui.alarm || ui.alarmSounding
+    val (container, content) = when {
+        alarm -> colors.errorContainer to colors.onErrorContainer
+        tone == StateTone.WARNING -> extended.warningContainer to extended.onWarningContainer
+        else -> Color.Black.copy(alpha = SCRIM_ALPHA) to Color.White
+    }
+    val state = ui.stateText
+    val detail = ui.stateCause
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .background(container)
+            .padding(horizontal = EDGE_DP.dp, vertical = 8.dp)
+            .semantics {
+                isTraversalGroup = true
+                traversalIndex = -1f
+                homeStateTone = tone
+            }
+            .testTag("home_fullscreen_state_line"),
+    ) {
+        StateBadge(symbol, tone, content, container, alarm = alarm, size = FULL_SYMBOL_DP)
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = state,
+                style = MaterialTheme.typography.titleMedium,
+                color = content,
+                modifier = Modifier
+                    .semantics {
+                        heading()
+                        liveRegion = LiveRegionMode.Polite
+                        contentDescription = StateWords(state, detail).spoken
+                    }
+                    .testTag("home_fullscreen_state"),
+            )
+            if (detail.isNotEmpty()) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = content,
+                    modifier = Modifier.semantics { hideFromAccessibility() },
+                )
+            }
+        }
+        // F30: only while sound really arrives.
+        if (ui.state == WatchdogState.CONNECTED) {
+            LevelBar(ui.levelDbfs, warning = tone == StateTone.WARNING, content = content, modifier = Modifier.width(FULL_LEVEL_DP.dp))
+        }
+    }
+}
+
+/** Issue #141: hides the status and the navigation bar while [hidden]; a swipe from the edge brings them for a moment. */
+@Composable
+private fun SystemBarsHidden(hidden: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(hidden, view) {
+        val window = view.context.activity()?.window
+        if (!hidden || window == null) return@DisposableEffect onDispose { }
+        val bars = WindowCompat.getInsetsController(window, view)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+
+private tailrec fun Context.activity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
+}
+
+/**
+ * Issue #141: whether any accessibility service is on (TalkBack, Switch Access, Voice Access …).
+ * Conservative on purpose: Android does not say which of them needs the controls to stay, so
+ * all count. Tests set it in [Accessibility].
+ */
+@Composable
+private fun accessibilityOn(): Boolean {
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
+    var on by remember(manager) { mutableStateOf(manager?.isEnabled == true) }
+    DisposableEffect(manager) {
+        val listener = AccessibilityManager.AccessibilityStateChangeListener { on = it }
+        manager?.addAccessibilityStateChangeListener(listener)
+        onDispose { manager?.removeAccessibilityStateChangeListener(listener) }
+    }
+    return Accessibility.forTests ?: on
+}
+
+/** Issue #141: [ms], or the longer time the user chose for actions in the accessibility settings of Android. */
+@Composable
+private fun recommendedTimeoutMs(ms: Long, key: Any): Long {
+    val context = LocalContext.current
+    return remember(context, key) {
+        val manager = context.getSystemService(AccessibilityManager::class.java)
+        val flags = AccessibilityManager.FLAG_CONTENT_CONTROLS or
+            AccessibilityManager.FLAG_CONTENT_ICONS or
+            AccessibilityManager.FLAG_CONTENT_TEXT
+        maxOf(ms, manager?.getRecommendedTimeoutMillis(ms.toInt(), flags)?.toLong() ?: ms)
+    }
+}
+
+/** Issue #141: for tests, whether an accessibility service counts as on; null follows the phone. */
+internal object Accessibility {
+    var forTests: Boolean? by mutableStateOf(null)
 }
 
 /**
@@ -1369,8 +1912,37 @@ private const val EDGE_DP = 16
 private const val GAP_DP = 12
 private const val COLUMN_GAP_DP = 24
 
-/** In two columns the picture takes this share of the width. */
-private const val PICTURE_SHARE = 0.5f
+/**
+ * Issue #141: below this height a wide window has no top bar and the picture takes its whole height
+ * (2A). The right column keeps at least this width there, and in two columns below the top bar (2C).
+ */
+private const val LOW_WINDOW_DP = 480
+private const val LOW_RIGHT_DP = 300
+private const val LOW_COLUMN_GAP_DP = 16
+private const val SPLIT_RIGHT_DP = 300
+
+/**
+ * Between the symbols at the top of the right column and the state below them, and how much higher
+ * than the symbols the disclaimer beside them may be (four short lines of it are).
+ */
+private const val BAR_GAP_DP = 4
+private const val BESIDE_SLACK_DP = 20
+
+/** O11: the symbols of a low window are read last, after the buttons, as the top bar is. */
+private const val BAR_ORDER = 2f
+
+/** Issue #141: how long the controls of the full screen stay without a touch. */
+private const val CONTROLS_SHOWN_MS = 5_000L
+
+/** Issue #141: the full screen: the dark ground of its lines, the symbol of the state, the level. */
+private const val SCRIM_ALPHA = 0.6f
+private const val FULL_SYMBOL_DP = 32
+private const val FULL_LEVEL_DP = 96
+private const val FULL_CONTROLS_MAX_DP = 640
+
+/** Issue #141: the buttons on the picture: 48 dp to tap, a little away from its edge. */
+private const val PICTURE_BUTTON_DP = 48
+private const val PICTURE_BUTTON_MARGIN_DP = 4
 
 /** The shape of the picture: 16:9. */
 private const val PICTURE_WIDTH = 16

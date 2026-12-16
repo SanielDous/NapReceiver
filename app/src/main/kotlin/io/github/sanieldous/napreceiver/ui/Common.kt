@@ -30,10 +30,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -45,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -103,10 +106,22 @@ internal fun ScreenTopBar(title: String, onBack: (() -> Unit)?, backTag: String)
  * The picture of the camera. F7: the screen stays on while the picture is shown and wanted.
  * F6: two fingers zoom, one finger moves the enlarged picture. F8: a double tap zooms in on the
  * tapped point with one hand, the next one or the button shows the whole picture again.
+ *
+ * Issue #141: [onTap] is a single tap, where one is wanted (the controls of the full screen). It
+ * comes only once no second tap followed, so it never takes the double tap. Where the layout gives
+ * the picture its size ([capHeight] false), the picture does not limit its own height.
  */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun VideoView(player: Player?, keepScreenOn: Boolean, modifier: Modifier = Modifier) {
+internal fun VideoView(
+    player: Player?,
+    keepScreenOn: Boolean,
+    modifier: Modifier = Modifier,
+    capHeight: Boolean = true,
+    onTap: (() -> Unit)? = null,
+    tapLabel: String? = null,
+    zoomResetTop: Dp = 0.dp,
+) {
     var zoom by remember { mutableStateOf(Zoom()) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     val gestures = rememberTransformableState { zoomBy, pan, _ ->
@@ -115,7 +130,8 @@ internal fun VideoView(player: Player?, keepScreenOn: Boolean, modifier: Modifie
     // In landscape a picture as wide as the screen is taller than the screen. It takes at most half
     // the height of the window, so that state and buttons stay in view beside it.
     val windowHeight = LocalWindowInfo.current.containerSize.height
-    val maxHeight = if (windowHeight > 0) with(LocalDensity.current) { (windowHeight / 2).toDp() } else Dp.Infinity
+    val maxHeight = if (capHeight && windowHeight > 0) with(LocalDensity.current) { (windowHeight / 2).toDp() } else Dp.Infinity
+    val tap by rememberUpdatedState(onTap)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -165,15 +181,31 @@ internal fun VideoView(player: Player?, keepScreenOn: Boolean, modifier: Modifie
                     canPan = { pan -> zoom.canMoveBy(pan.x, pan.y, size.width.toFloat(), size.height.toFloat()) },
                     lockRotationOnZoomPan = true,
                 )
-                .pointerInput(Unit) {
+                // Without a single tap the detector reports none, and nothing waits for one.
+                .pointerInput(onTap != null) {
                     detectTapGestures(
-                        onDoubleTap = { tap ->
+                        onDoubleTap = { point ->
                             val width = size.width.toFloat()
                             val height = size.height.toFloat()
-                            zoom = zoom.toggled(tap.x - width / 2f, tap.y - height / 2f, width, height)
+                            zoom = zoom.toggled(point.x - width / 2f, point.y - height / 2f, width, height)
                         },
+                        onTap = if (onTap != null) { _: Offset -> tap?.invoke() } else null,
                     )
                 }
+                // Issue #141: the single tap as a click for accessibility services (Switch Access,
+                // Voice Access), with what it does as its label.
+                .then(
+                    if (onTap != null) {
+                        Modifier.semantics {
+                            onClick(label = tapLabel) {
+                                tap?.invoke()
+                                true
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
                 .testTag("video"),
         )
         if (zoom.isZoomed) {
@@ -181,7 +213,9 @@ internal fun VideoView(player: Player?, keepScreenOn: Boolean, modifier: Modifie
                 onClick = { zoom = Zoom() },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(8.dp)
+                    // Issue #141: below whatever covers the top of the picture (the state line of
+                    // the full screen in landscape).
+                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp, top = 8.dp + zoomResetTop)
                     .testTag("video_zoom_reset"),
             ) {
                 Text(stringResource(R.string.action_reset_zoom))
