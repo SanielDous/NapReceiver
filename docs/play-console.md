@@ -28,8 +28,8 @@ These must be true before the app can be submitted for review. Several are not t
 | EEA/UK trader declaration | Declared as **non-trader** for the personal account (owner, December 2026). Whether that fits a paid app is the owner's decision; see [0.1 Trader or non-trader](#01-trader-or-non-trader). | OWNER |
 | Payments profile, bank account, tax information | Presumably set up (owner, December 2026). Needed for a paid app before the price can be set (M7). Tax forms (for example for sales in the US) are asked for in the payments profile; which ones is UNVERIFIED. | OWNER |
 | Public address | With a paid app Google shows the full address of a personal account (M7, 12.6 "Zu klären vor der Veröffentlichung"). | OWNER |
-| Impressum on the project site | Open question of spec 12.6; a draft with placeholders is in [`site-drafts/`](site-drafts/README.md). Decide before the first Play release, because the app earns money from version 1. | OWNER |
-| Privacy policy names who is responsible | `site/privacy.html` and `site/de/datenschutz.html` name only the GitHub user and the issues as contact; name and address of the controller are missing (W2). | OWNER |
+| Impressum on the project site | Decided on 16 Dec 2026 (spec 12.6, W2): the site has a legal notice, `site/legal-notice.html` and `site/de/impressum.html`. | FIXED (W2) |
+| Privacy policy names who is responsible | The privacy policies point to the legal notice for the person responsible (W2). | FIXED (W2) |
 | Privacy policy is public | The URL below must load without login. Today the repository is private and publishing the site is switched off (W6, variable `PAGES_ENABLED`). | OWNER |
 | Privacy policy linked inside the app | Google's User Data policy asks for "a privacy policy link or text within the app itself", also for apps that access no personal data. **The app has no such link today.** It needs a small change (for example a line in the settings that opens the policy URL in the browser); that is a code change and is not part of this sheet. | Follow-up |
 | Refund contact route | M7 and the site say refunds are asked for "through the developer contact in the Google Play listing". That is the public e-mail address below. Whether it should be an address used only for the project is open (M7, issue #137). | OWNER |
@@ -71,15 +71,13 @@ This is no legal advice; Google itself says the same about its page.
 | Consumer law duties (withdrawal right, warranty for digital content) | Google tells buyers they do not apply; whether that holds for a paid app is a legal question (UNVERIFIED). | Presumably apply to the developer as seller; Google's page does not spell this out (UNVERIFIED). |
 | The refund promise of M7 | Stays as a voluntary promise. | Stays; it comes on top of the legal rights. |
 
-**What the German Impressum question means in each case** (spec 12.6, "Zu klären vor der
-Veröffentlichung"; no legal advice): the spec ties the question to the app earning money from
-version 1 and to a partner link on the site (W1c), not to the Play declaration. Both choices
-above therefore leave it open, and it must be settled before the first Play release. If an
-Impressum is needed, it carries a postal address for service and is published on the project site
-(W2); the draft with placeholders and the steps to publish it are in
-[`site-drafts/`](site-drafts/README.md). Personal data goes in only when it is published, never
-into the repository beforehand. Note that Google already shows the full address of a personal
-account that sells an app, whichever status is declared.
+**The German Impressum in each case** (spec 12.6 and W2; no legal advice): the spec tied the
+question to the app earning money from version 1 and to a partner link on the site (W1c), not to
+the Play declaration. It was decided on 16 December 2026: the site has a legal notice
+(`site/legal-notice.html`, `site/de/impressum.html`), and the privacy policies point to it for
+the person responsible. That holds for both choices above. What stays open is only what Google
+shows (M7): the full address of a personal account that sells an app is shown whichever status is
+declared; a trader also shows a phone number.
 
 ## 1. Create app
 
