@@ -43,6 +43,8 @@ adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi 
 adb shell cmd uimode night yes
 adb shell settings put global heads_up_notifications_enabled 0
 adb shell settings put secure immersive_mode_confirmations confirmed
+# System UI redraws its bars for the dark mode; the demo mode below must come after that.
+sleep 5
 
 adb shell settings put global sysui_demo_allowed 1
 demo enter
@@ -53,6 +55,10 @@ demo network -e mobile hide
 demo network -e airplane hide
 demo notifications -e visible false
 demo status -e bluetooth hide -e volume hide -e alarm hide -e zen hide -e location hide -e mute hide -e speakerphone hide -e cast hide -e hotspot hide
+# Once more after a pause: a status bar that System UI was still redrawing loses what it got.
+sleep 3
+demo network -e wifi show -e level 4 -e fully true
+demo network -e mobile hide
 
 # The pictures of a run land in the extra output of the test runner, which Gradle copies here.
 results=app/build/outputs/connected_android_test_additional_output

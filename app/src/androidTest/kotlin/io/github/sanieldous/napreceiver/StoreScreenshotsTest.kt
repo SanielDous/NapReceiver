@@ -37,6 +37,7 @@ import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.ui.Accessibility
 import java.io.File
 import org.junit.After
 import org.junit.Assume.assumeTrue
@@ -88,6 +89,10 @@ class StoreScreenshotsTest {
         // Only sooner: the picture of the notification comes after seconds instead of a minute.
         MonitorService.backgroundDelayForTestsMs = BACKGROUND_DELAY_MS
         MonitorService.pictureIntervalForTestsMs = PICTURE_INTERVAL_MS
+        // The test's own connection to Android (UiAutomation, for the screenshots) counts as an
+        // accessibility service, which would keep the controls of the full screen; a phone at
+        // night has none.
+        Accessibility.forTests = false
         MonitorMode.notice = ""
         DiagnosticLog.clear()
         useLanguage()
@@ -108,6 +113,7 @@ class StoreScreenshotsTest {
                 scenario?.close()
                 Cleanup.clearStores(context)
                 DeviceChecks.fixedForTests = null
+                Accessibility.forTests = null
                 MonitorService.backgroundDelayForTestsMs = null
                 MonitorService.pictureIntervalForTestsMs = null
                 MonitorMode.notice = ""
