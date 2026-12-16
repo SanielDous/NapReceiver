@@ -37,6 +37,11 @@ import org.junit.runner.RunWith
  * packet, and nothing is lost. A decoder that gives no frame
  * on the screen gets a new one after 6 s, the player never waits for it, and the picture moves
  * again once frames come.
+ *
+ * A picture that stops for any reason, here because the camera's video dies while its sound
+ * lives, is not shown as live: after 15 s the home screen says that no new picture comes, and the
+ * notice goes by itself with the next frame. A picture that stays old for a minute gets one new
+ * connection. A camera at a low frame rate is not told as old.
  */
 @RunWith(AndroidJUnit4::class)
 class VideoRepairE2eTest {
@@ -285,6 +290,128 @@ class VideoRepairE2eTest {
     }
 
     /**
+     * F5a: the camera's video dies while its sound lives. The sound plays on without a wait, and
+     * after 15 s the home screen says that no new picture comes; the log says that no video came
+     * in. When the video comes back, the notice goes by itself, without a new connection.
+     */
+    @Test
+    fun aPictureWithoutVideoIsToldAsOldAndTheNoticeGoesWhenTheVideoComesBack() {
+        startConnected()
+        waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        val waitsBefore = waits()
+
+        relay().video = false
+        val goneAt = SystemClock.elapsedRealtime()
+        val gapMs = soundGapUntil("the picture is told as old", OLD_MS) { MonitorMode.pictureOld }
+        val oldAfterMs = SystemClock.elapsedRealtime() - goneAt
+        var log = DiagnosticLog.text()
+        Log.i(TAG, "without video: told as old after $oldAfterMs ms, longest sound gap $gapMs ms")
+        assertTrue("the log says why: $log", "$PICTURE_OLD 15 s while the sound plays (no video came in" in log)
+        assertTrue("not before 15 s without a frame: $oldAfterMs ms", oldAfterMs >= OLD_AFTER_MS)
+        assertSoundFlowed(gapMs)
+        assertEquals("the player never waited for the video: $log", waitsBefore, waits())
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+
+        relay().video = true
+        waitUntil("the notice goes with the video", UI_MS) { !MonitorMode.pictureOld }
+        log = DiagnosticLog.text()
+        assertTrue("the log says so: $log", MOVES_AGAIN in log)
+        assertFalse("no new connection for it: $log", RECONNECTING in log)
+        assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
+        assertEquals("the player did not wait: $log", waitsBefore, waits())
+        assertFalse(MonitorMode.alarm)
+    }
+
+    /**
+     * F5a: the video of the session stays dead. A minute after the last frame the connection is
+     * renewed for the picture, as F5b renews one: no outage, the sound back within a second or two.
+     * The new session has video again, its first frame reaches the screen and the notice goes.
+     */
+    @Test
+    fun aPictureThatStaysOldGetsANewConnectionThatBringsItBack() {
+        startConnected()
+        waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+
+        relay().cutVideoOfOpenConnections()
+        val goneAt = SystemClock.elapsedRealtime()
+        val beforeGapMs = soundGapUntil("the picture is told as old", OLD_MS) { MonitorMode.pictureOld }
+        val gapMs = soundGapUntil("the connection is renewed for the picture", RECONNECT_MS) { RECONNECTED in DiagnosticLog.text() }
+        val reconnectAfterMs = SystemClock.elapsedRealtime() - goneAt
+        waitUntil("the new session shows the video", UI_MS) { "first video frame on the screen" in after(RECONNECTING) }
+        waitUntil("the notice goes", UI_MS) { !MonitorMode.pictureOld }
+        val log = DiagnosticLog.text()
+        Log.i(TAG, "dead video: renewed after $reconnectAfterMs ms, longest sound gap $gapMs ms")
+        assertSoundFlowed(beforeGapMs)
+        assertTrue("a minute after the last frame: $reconnectAfterMs ms, log: $log", reconnectAfterMs >= RECONNECT_AFTER_MS)
+        assertTrue("with sound, connected: $log", "$RECONNECTED first sound after" in log && "connected after" in after(RECONNECTED))
+        assertEquals("one reconnect: $log", 1, Regex(Regex.escape(RECONNECTING)).findAll(log).count())
+        assertTrue("the sound was back within a renewal's gap: $gapMs ms", gapMs < RENEWAL_GAP_MS)
+        assertFalse("no outage, no alarm: $log", "-> INTERRUPTED" in log || "-> ALARM" in log || "player error" in log)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        assertFalse(MonitorMode.alarm)
+    }
+
+    /**
+     * A camera at a low frame rate: only the key frames reach the app, one every 2 s. The picture
+     * moves in every window, is never told as old, and the player never waits.
+     */
+    @Test
+    fun aCameraWithOneFrameEveryTwoSecondsIsNotToldAsOld() {
+        startConnected()
+        waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        val waitsBefore = waits()
+
+        relay().videoKeyFramesOnly = true
+        val shown = mutableListOf<Long>()
+        repeat(FEW_FRAMES_WINDOWS) {
+            val from = MonitorService.shownVideoFrames
+            SystemClock.sleep(FEW_FRAMES_WINDOW_MS)
+            shown += MonitorService.shownVideoFrames - from
+        }
+        val log = DiagnosticLog.text()
+        Log.i(TAG, "key frames only: frames shown per $FEW_FRAMES_WINDOW_MS ms $shown")
+        assertTrue("the picture moved in every window: $shown, log: $log", shown.all { it > 0 })
+        assertFalse("never told as old: $log", PICTURE_OLD in log || MonitorMode.pictureOld)
+        assertEquals("the player did not wait: $log", waitsBefore, waits())
+        assertFalse("no outage, no new connection: $log", "-> INTERRUPTED" in log || RECONNECTING in log)
+    }
+
+    /** The log after the last line with [marker], or nothing if there is none. */
+    private fun after(marker: String): String = DiagnosticLog.text().substringAfterLast(marker, missingDelimiterValue = "")
+
+    /**
+     * Waits until [condition] holds, as [waitUntil], and returns the longest time meanwhile in
+     * which the level meter got no new buffer of sound.
+     */
+    private fun soundGapUntil(what: String, timeoutMs: Long, condition: () -> Boolean): Long {
+        val meter = checkNotNull(MonitorMode.levelMeter)
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        var buffers = meter.totalBuffers
+        var lastGrowthAt = SystemClock.elapsedRealtime()
+        var longest = 0L
+        while (!condition()) {
+            val now = SystemClock.elapsedRealtime()
+            if (now > deadline) {
+                throw AssertionError(
+                    "Timed out after $timeoutMs ms waiting until $what. State ${MonitorMode.state}, " +
+                        "log: ${DiagnosticLog.text().takeLast(LOG_TAIL)}",
+                )
+            }
+            val current = meter.totalBuffers
+            if (current != buffers) {
+                buffers = current
+                lastGrowthAt = now
+            }
+            longest = maxOf(longest, now - lastGrowthAt)
+            SystemClock.sleep(SOUND_POLL_MS)
+        }
+        return longest
+    }
+
+    /**
      * The longest time within [ms] in which the level meter got no new buffer of sound. The
      * player feeds the sink every few milliseconds while it plays; a wait of the player, or a
      * playback thread held up, shows as a gap.
@@ -356,6 +483,29 @@ class VideoRepairE2eTest {
         const val STOOD_STILL = "video stood still"
         const val DECODER_OFF = "video decoder off until the next connection"
         const val RETRIED = "the app is in front again: video decoder tried once more"
+        const val PICTURE_OLD = "no new picture on the screen for"
+        const val MOVES_AGAIN = "the picture on the screen moves again"
+        const val RECONNECTING = "reconnecting for the picture"
+        const val RECONNECTED = "reconnected for the picture:"
+
+        /** PictureRepair.OLD_AFTER, less the time the last frame may have come before the cut. */
+        const val OLD_AFTER_MS = 14_000L
+
+        /** 15 s, the video still buffered, and a slow runner. */
+        const val OLD_MS = 30_000L
+
+        /** PictureRepair.RECONNECT_AFTER. */
+        const val RECONNECT_AFTER_MS = 60_000L
+
+        /** A minute after the picture was told as old, and a slow runner. */
+        const val RECONNECT_MS = 75_000L
+
+        /** The longest gap of the sound a renewal may bring, as in VideoAfterHoursE2eTest. */
+        const val RENEWAL_GAP_MS = 2_500L
+
+        /** Twice the time after which a picture is told as old. */
+        const val FEW_FRAMES_WINDOWS = 4
+        const val FEW_FRAMES_WINDOW_MS = 8_000L
 
         /**
          * Far above the time between two buffers of sound (the test camera sends about six a

@@ -104,6 +104,8 @@ import io.github.sanieldous.napreceiver.core.stream.NoWay
 import io.github.sanieldous.napreceiver.core.stream.RenewalStep
 import io.github.sanieldous.napreceiver.core.stream.RtpInfoEffect
 import io.github.sanieldous.napreceiver.core.stream.SessionRenewal
+import io.github.sanieldous.napreceiver.core.video.PictureRepair
+import io.github.sanieldous.napreceiver.core.video.PictureRepairStep
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
 import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
@@ -625,6 +627,12 @@ class MonitorService : MediaSessionService() {
     /** F5b: the session a renewal began; whatever ends it is no failure of the background stream. */
     private var renewalSessionId = -1
 
+    /** F5a: the renewal under way is one for a picture that stood on the screen, not one of F5b. */
+    private var renewalForPicture = false
+
+    /** F5a: when a picture that stands on the screen gets a new connection; one per run of monitoring. */
+    private var pictureRepair = PictureRepair()
+
     /** F5b: the sound of the session arrives also in silence (G.711), as the watchdog was told. */
     private var continuousSound = true
 
@@ -650,18 +658,7 @@ class MonitorService : MediaSessionService() {
             DiagnosticLog.add(LOG_TAG, "renewal of the connection after 12 hours ${if (on) "on" else "off"} from now on")
         }
         if (!on) return
-        val snapshot = watchdog.snapshot
-        val allowed = monitoring && snapshot.state == WatchdogState.CONNECTED && !snapshot.alarmSounding &&
-            !MonitorMode.alarm && !MonitorMode.alarmSounding && !testAlarm && sessionAlive && !reconnectPending &&
-            pendingMove == null && switchingToForeground == null && renewingSinceMs == null
-        // Data and sound arrived in this tick: a session that stalls for a moment is not replaced by
-        // one that would have less than the detection time for its sound.
-        val flowing = SessionRenewal.flowing(
-            data = clock() - lastSessionDataAtMs < TICK_MS,
-            sound = clock() - lastAudioAtMs < TICK_MS,
-            continuousSound = continuousSound,
-        )
-        val step = plan.next(clock(), allowed, tickLoudestDbfs, flowing)
+        val step = plan.next(clock(), renewalAllowed(), tickLoudestDbfs, flowingNow())
         if (step == RenewalStep.NONE) return
         val age = plan.ageMs(clock()) / 60_000
         val limit = (plan.limitMs + 500) / 1_000
@@ -676,6 +673,63 @@ class MonitorService : MediaSessionService() {
                 "samples from the start of a connection, and they fall back to 0 after " +
                 "${limit / 3600} h ${limit / 60 % 60} min ${limit % 60} s; reconnecting to " + streamName(),
         )
+        renewalForPicture = false
+        renew()
+    }
+
+    /**
+     * F5b: whether a renewal may come now: never during an alarm, its sound or the test alarm,
+     * never out of anything but a working connection, never while a change, a reconnect or a move
+     * to a new address is under way.
+     */
+    private fun renewalAllowed(): Boolean {
+        val snapshot = watchdog.snapshot
+        return monitoring && snapshot.state == WatchdogState.CONNECTED && !snapshot.alarmSounding &&
+            !MonitorMode.alarm && !MonitorMode.alarmSounding && !testAlarm && sessionAlive && !reconnectPending &&
+            pendingMove == null && switchingToForeground == null && renewingSinceMs == null
+    }
+
+    /**
+     * F5b: data and sound arrived in this tick: a session that stalls for a moment is not replaced
+     * by one that would have less than the detection time for its sound.
+     */
+    private fun flowingNow(): Boolean = SessionRenewal.flowing(
+        data = clock() - lastSessionDataAtMs < TICK_MS,
+        sound = clock() - lastAudioAtMs < TICK_MS,
+        continuousSound = continuousSound,
+    )
+
+    /**
+     * F5a: once a tick. A picture that has stood on the screen for [PictureRepair.RECONNECT_AFTER]
+     * while the sound plays gets a new connection, the way a renewal reconnects; at most one that
+     * brings no frame, and only when a renewal would be allowed. Independent of the switch of the
+     * renewal after 12 hours, which is about the time of a connection, not about its picture.
+     */
+    private fun repairPicture() {
+        val since = (videoRenderer as? GatedVideoRenderer)?.pictureStoodSinceMs ?: 0L
+        val stoodMs = if (since > 0) SystemClock.elapsedRealtime() - since else null
+        val allowed = stoodMs != null && renewalAllowed() && flowingNow()
+        when (pictureRepair.next(clock(), stoodMs, shownVideoFrames, allowed)) {
+            PictureRepairStep.NONE -> Unit
+            PictureRepairStep.HELD -> DiagnosticLog.add(
+                LOG_TAG,
+                "no new picture on the screen for ${(stoodMs ?: 0) / 1_000} s, and the last reconnect for the picture " +
+                    "brought none either: no further one until the picture moves again; the screen says it is not up to date",
+            )
+            PictureRepairStep.RECONNECT -> {
+                DiagnosticLog.add(
+                    LOG_TAG,
+                    "reconnecting for the picture: no new picture on the screen for ${(stoodMs ?: 0) / 1_000} s " +
+                        "while the sound plays; reconnecting to " + streamName(),
+                )
+                renewalForPicture = true
+                renew()
+            }
+        }
+    }
+
+    /** F5b: a new session in place of the working one, like a change of mode. */
+    private fun renew() {
         renewingSinceMs = clock()
         // Like a change of mode (F22c): no outage, but the sound must be back in time; an outage
         // that had begun unseen before keeps its beginning.
@@ -705,7 +759,8 @@ class MonitorService : MediaSessionService() {
         val firstSound = levelMeter.firstBufferAtMs.takeIf { levelMeter.session == sessionId && it > 0 }
         val sound = firstSound?.let { "first sound after ${it - since} ms" } ?: "no sound"
         val end = if (snapshot.state == WatchdogState.CONNECTED) "connected" else "ended as an outage"
-        DiagnosticLog.add(LOG_TAG, "connection renewed: $sound, $end after ${clock() - since} ms")
+        val what = if (renewalForPicture) "reconnected for the picture" else "connection renewed"
+        DiagnosticLog.add(LOG_TAG, "$what: $sound, $end after ${clock() - since} ms")
     }
 
     /**
@@ -804,6 +859,7 @@ class MonitorService : MediaSessionService() {
             checkBattery()
             reconnectIfStuck()
             renewIfDue()
+            repairPicture()
             writeHeartbeat()
             if (monitoring) handler.postDelayed(this, TICK_MS)
         }
@@ -2573,6 +2629,7 @@ class MonitorService : MediaSessionService() {
                     log = { line -> DiagnosticLog.add(LOG_TAG, line) },
                     detailLog = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) },
                     offChanged = { off -> MonitorMode.videoOffForSession = off },
+                    pictureOldChanged = { old -> MonitorMode.pictureOld = old },
                     hooks = if (debuggable()) {
                         GatedVideoRenderer.TestHooks(
                             failDecoder = { failVideoDecoderForTests.also { if (it) failVideoDecoderForTests = false } },
@@ -3275,6 +3332,7 @@ class MonitorService : MediaSessionService() {
         // F33: a call that is already going on counts from the start.
         val audioManager = getSystemService(AudioManager::class.java)
         noiseAlert = NoiseAlert()
+        pictureRepair = PictureRepair()
         // F5b: tests shorten the times; debug builds only.
         renewal = when {
             debuggable() && sessionRenewalOffForTests -> null
@@ -3474,6 +3532,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.causeText = ""
         MonitorMode.silenceText = ""
         MonitorMode.videoOffForSession = false
+        MonitorMode.pictureOld = false
         MonitorMode.quietMinutes = 0
         silenceShort = ""
         streamShort = ""

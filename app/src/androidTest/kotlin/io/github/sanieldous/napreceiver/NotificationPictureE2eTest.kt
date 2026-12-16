@@ -185,7 +185,10 @@ class NotificationPictureE2eTest {
         }
     }
 
-    /** With the setting off, as by default, nothing changes: no picture, and the decoder stops. */
+    /**
+     * With the setting off, as by default, nothing changes: no picture, and the decoder stops. With
+     * the decoder off by design, no frame comes for long, and that is no old picture (F5a).
+     */
     @Test
     fun withTheSettingOffNoPictureIsTaken() {
         SettingsStore(context).save(QUICK)
@@ -195,10 +198,11 @@ class NotificationPictureE2eTest {
             waitUntil("the video decoder stops in the background", BACKGROUND_SEEN_MS) {
                 "video decoder switched off" in DiagnosticLog.text()
             }
-            SystemClock.sleep(OFF_WATCH_MS)
+            SystemClock.sleep(PAST_OLD_MS)
             assertNull("no picture on the card", card.artwork)
             assertNull("no picture in the notification", ongoing()?.getLargeIcon())
             assertFalse("nothing about pictures: ${DiagnosticLog.text()}", "picture in the notification" in DiagnosticLog.text())
+            assertFalse("no old picture told: ${DiagnosticLog.text()}", PICTURE_OLD in DiagnosticLog.text() || MonitorMode.pictureOld)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
     }
@@ -331,6 +335,8 @@ class NotificationPictureE2eTest {
             )
             assertEquals("the player did not wait for the stuck decoder: $log", waitsBefore, waits())
             assertFalse("no player error, no outage: $log", "player error" in log || "-> INTERRUPTED" in log)
+            // The picture surface is no screen: its pictures carry their time (F5a, F11a).
+            assertFalse("no old picture told on the picture surface: $log", PICTURE_OLD in log || MonitorMode.pictureOld)
             assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
             waitUntil("the picture goes", UI_MS) { card.artwork == null }
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
@@ -507,7 +513,8 @@ class NotificationPictureE2eTest {
      * Review of PR 168: the camera's picture dies while its sound lives, in the background with the
      * decoder off. The decoder set up at the return gets no video and never a first frame. It does
      * not hold the sound, and it does not leave the old picture on the screen as if it were live:
-     * after 25 s it goes off, the log says why, and the home screen says that the picture is stuck.
+     * after 15 s the log says why and the home screen says that no new picture comes. When the
+     * video is back, the first frame reaches the screen and the notice goes.
      */
     @Test
     fun aDecoderWithoutVideoAtTheReturnNeverHoldsTheSoundAndIsReported() {
@@ -529,15 +536,19 @@ class NotificationPictureE2eTest {
 
         checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
         waitUntil("the decoder is wanted again", UI_MS) { "video decoder wanted again" in DiagnosticLog.text() }
-        waitUntil("the old picture is reported", NO_FIRST_FRAME_MS) {
-            "no first frame from the new video decoder" in DiagnosticLog.text()
-        }
-        waitUntil("the home screen says the picture is stuck", UI_MS) { MonitorMode.videoOffForSession }
-        val log = DiagnosticLog.text()
+        waitUntil("the home screen says the picture is old", OLD_MS) { MonitorMode.pictureOld }
+        var log = DiagnosticLog.text()
+        assertTrue("the log says why: $log", "$PICTURE_OLD 15 s" in after("video decoder wanted again"))
         assertFalse("no frame came: $log", "first video frame on the screen" in after("video decoder wanted again"))
         assertEquals("the player never waited for the video: $log", waitsBefore, waits())
         assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+
+        relay().video = true
+        waitUntil("the notice goes with the video", UI_MS) { !MonitorMode.pictureOld }
+        log = DiagnosticLog.text()
+        assertTrue("the picture moves again: $log", "the picture on the screen moves again" in log)
+        assertEquals("the player never waited: $log", waitsBefore, waits())
         assertFalse(MonitorMode.alarm)
     }
 
@@ -728,8 +739,12 @@ class NotificationPictureE2eTest {
         /** Long enough for the video still buffered to be skipped in the background. */
         const val VIDEO_GONE_MS = 2_000L
 
-        /** The limit of GatedVideoRenderer for a first frame, and a slow runner. */
-        const val NO_FIRST_FRAME_MS = 45_000L
+        /** PictureRepair.OLD_AFTER (15 s) after the return, and a slow runner. */
+        const val OLD_MS = 30_000L
+
+        /** Longer than PictureRepair.OLD_AFTER (15 s), after which a picture on the screen is old. */
+        const val PAST_OLD_MS = 20_000L
+        const val PICTURE_OLD = "no new picture on the screen for"
         const val PICTURE_OFF = "picture in the notification off"
         const val OFF_FOR_NOW = "$PICTURE_OFF until the app goes to the background again"
         const val TO_BACKGROUND = "mode change, reconnecting to background stream"

@@ -56,6 +56,10 @@ import kotlin.concurrent.thread
  * reaches the wrap within seconds instead of minutes. The first packet of each channel is then
  * numbered 65536 - [packetsToWrap].
  *
+ * Without [video], or for the connections open at [cutVideoOfOpenConnections], it drops the video
+ * and passes the sound: a camera whose picture died while its sound lives. [videoKeyFramesOnly]
+ * plays a camera at a low frame rate. The video packets it passes are numbered without the gaps.
+ *
  * With [videoTimesFallBackAfterMs], the relay plays what Media3 1.11.1 makes of the video 13 h 15 min
  * 22 s into a connection (issue #150): that long after the first picture or sound of a connection,
  * from the next video frame on, it moves the RTP timestamps of the video back to 1 s after the
@@ -110,6 +114,31 @@ class TcpRelay(
     var video: Boolean = true
         set(value) {
             check(filtering) { "a relay without filtering cannot drop the video" }
+            field = value
+        }
+
+    /**
+     * Drops the video of the connections open now, for as long as they live; the connections
+     * opened after this get theirs: a camera whose picture died in one session and that sends it
+     * again in the next. Needs [filtering].
+     */
+    fun cutVideoOfOpenConnections() {
+        check(filtering) { "a relay without filtering cannot drop the video" }
+        videoCutUpTo = openedConnections.get()
+    }
+
+    @Volatile
+    private var videoCutUpTo = 0
+
+    /**
+     * Passes only the key frames of the video (H.264 IDR, with the parameter sets) and drops the
+     * frames between them: a camera at a low frame rate, one frame per key frame interval (2 s at
+     * the test camera). Needs [filtering].
+     */
+    @Volatile
+    var videoKeyFramesOnly: Boolean = false
+        set(value) {
+            check(filtering) { "a relay without filtering cannot drop frames" }
             field = value
         }
 
@@ -339,7 +368,7 @@ class TcpRelay(
 
     private fun open(client: Socket) {
         lastOpenedAtMs = SystemClock.elapsedRealtime()
-        openedConnections.incrementAndGet()
+        val number = openedConnections.incrementAndGet()
         sockets += client
         val upstream = Socket()
         sockets += upstream
@@ -356,14 +385,14 @@ class TcpRelay(
             return
         }
         pump(client, upstream)
-        if (filtering) pumpFiltered(upstream, client) else pump(upstream, client)
+        if (filtering) pumpFiltered(upstream, client, number) else pump(upstream, client)
     }
 
     /**
      * Passes the RTSP messages of the camera on, and its interleaved frames only while [media] is
      * on and [mediaDelayMs] since the connection was opened have passed; the others are dropped.
      */
-    private fun pumpFiltered(from: Socket, to: Socket) = start("relay-pump") {
+    private fun pumpFiltered(from: Socket, to: Socket, number: Int) = start("relay-pump") {
         val openedAt = System.currentTimeMillis()
         val delayMs = mediaDelayMs
         val lifetimeMs = mediaLifetimeMs
@@ -376,6 +405,9 @@ class TcpRelay(
         val wrapOffsets = if (wrapSoon) HashMap<Int, Int>() else null
         val toWrap = packetsToWrap
         var firstMediaAt = 0L
+        // Video packets dropped so far; the ones passed on are numbered without the gap, as a
+        // camera that sends fewer would number them.
+        var droppedVideo = 0
         try {
             val input = DataInputStream(BufferedInputStream(from.getInputStream()))
             val output = to.getOutputStream()
@@ -399,9 +431,17 @@ class TcpRelay(
                         withheldFrames.incrementAndGet()
                         continue
                     }
-                    if (rtp && !video && length >= RTP_HEADER && (packet[1].toInt() and 0x7F) >= DYNAMIC_PAYLOAD_TYPES) {
+                    val isVideo = rtp && length >= RTP_HEADER && (packet[1].toInt() and 0x7F) >= DYNAMIC_PAYLOAD_TYPES
+                    if (isVideo && (!video || number <= videoCutUpTo || (videoKeyFramesOnly && betweenKeyFrames(packet)))) {
                         withheldFrames.incrementAndGet()
+                        droppedVideo++
                         continue
+                    }
+                    if (isVideo && droppedVideo > 0) {
+                        val sequence = ((packet[2].toInt() and 0xFF) shl 8) or (packet[3].toInt() and 0xFF)
+                        val renumbered = (sequence - droppedVideo) and SEQUENCE_MASK
+                        packet[2] = (renumbered shr 8).toByte()
+                        packet[3] = renumbered.toByte()
                     }
                     // A camera that ends the connection a moment after its stream began.
                     val now = System.currentTimeMillis()
@@ -448,6 +488,21 @@ class TcpRelay(
             drop(from)
             drop(to)
         }
+    }
+
+    /**
+     * Whether an H.264 packet (RFC 6184) carries a frame that is no key frame: a slice of a non-IDR
+     * picture, alone or as a fragment. Parameter sets, IDR slices and aggregates pass.
+     */
+    private fun betweenKeyFrames(packet: ByteArray): Boolean {
+        var offset = RTP_HEADER + 4 * (packet[0].toInt() and 0x0F)
+        if ((packet[0].toInt() and RTP_EXTENSION) != 0 && packet.size >= offset + 4) {
+            offset += 4 + 4 * (((packet[offset + 2].toInt() and 0xFF) shl 8) or (packet[offset + 3].toInt() and 0xFF))
+        }
+        if (packet.size <= offset) return false
+        var type = packet[offset].toInt() and NAL_TYPE
+        if (type == NAL_FU_A && packet.size > offset + 1) type = packet[offset + 1].toInt() and NAL_TYPE
+        return type == NAL_NON_IDR_SLICE
     }
 
     private fun readTimestamp(packet: ByteArray): Long =
@@ -529,6 +584,10 @@ class TcpRelay(
         private const val SEQUENCES = 65_536
         private const val SEQUENCE_MASK = 0xFFFF
         private const val DYNAMIC_PAYLOAD_TYPES = 96
+        private const val RTP_EXTENSION = 0x10
+        private const val NAL_TYPE = 0x1F
+        private const val NAL_NON_IDR_SLICE = 1
+        private const val NAL_FU_A = 28
         private const val TIMESTAMP_MASK = 0xFFFF_FFFFL
         private const val VIDEO_TICKS_PER_SECOND = 90_000L
 

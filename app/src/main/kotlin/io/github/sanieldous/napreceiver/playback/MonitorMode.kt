@@ -161,6 +161,14 @@ object MonitorMode {
     var videoOffForSession: Boolean = false
 
     /**
+     * F5a: no new picture on the screen for [io.github.sanieldous.napreceiver.core.video.PictureRepair.OLD_AFTER]
+     * while the sound plays; the home screen says so over the picture, until a frame comes. Set by
+     * the video renderer, from the playback thread.
+     */
+    @Volatile
+    var pictureOld: Boolean = false
+
+    /**
      * F5a, issue #140: the guard of the RTP sequence numbers ahead of their wrap. On by default;
      * Settings, Diagnose, Erweitert can switch it off, should it ever do harm with a camera. Not
      * stored: on again with each start of the app. Read at each connect.

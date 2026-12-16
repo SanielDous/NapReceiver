@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import io.github.sanieldous.napreceiver.core.picture.PictureSchedule
+import io.github.sanieldous.napreceiver.core.video.PictureRepair
 import io.github.sanieldous.napreceiver.core.video.VideoStallAction
 import io.github.sanieldous.napreceiver.core.video.VideoStallWatch
 import java.nio.ByteBuffer
@@ -51,9 +52,13 @@ import java.util.concurrent.atomic.AtomicInteger
  * its first frame, and the frames after that one can be late as well. Media3 then drops the frames
  * it is late for and still shows one at least every 100 ms; a wait of the player would be a gap in
  * the sound instead. Only before the session first plays may the video hold the player, as Media3
- * has it, so that the picture starts with the sound. A decoder set up during playback that gives
- * no first frame for [NO_FIRST_FRAME_LIMIT_MS] on the screen goes off ([switchOff]), and the home
- * screen says the picture is stuck: the screen would otherwise show its last picture as if live.
+ * has it, so that the picture starts with the sound.
+ *
+ * As nothing stops with the video any more, the screen would show its last picture as if it were
+ * live, whatever made the video stop. So the age of the picture on the screen is watched
+ * ([watchPicture]): no frame for [PictureRepair.OLD_AFTER] while the screen shows it and the player
+ * plays, and [pictureOldChanged] tells the home screen, until a frame comes. [pictureStoodSinceMs]
+ * lets the service reconnect for a picture that stays old ([PictureRepair]).
  *
  * F5a, issues #140 and #116: on the screen and on the tap alike, a picture that stands still while
  * the player plays and video comes in is mended by a new decoder, which begins with the next key
@@ -73,6 +78,7 @@ internal class GatedVideoRenderer(
     private val log: (String) -> Unit = {},
     private val detailLog: (String) -> Unit = {},
     private val offChanged: (Boolean) -> Unit = {},
+    private val pictureOldChanged: (Boolean) -> Unit = {},
     private val hooks: TestHooks = TestHooks(),
 ) : MediaCodecVideoRenderer(builder) {
 
@@ -144,16 +150,20 @@ internal class GatedVideoRenderer(
     private var startedInSession = false
 
     /**
-     * Frames drawn when the running decoder was set up during playback, as long as it has drawn
-     * none since; -1 otherwise. See [noFirstFrameSinceMs].
+     * Since when (elapsedRealtime) the picture on the screen has not moved while it is shown and the
+     * player plays; 0 while that is not so. See [watchPicture]; read by the service from any thread.
      */
-    private var framesAtJoin = -1
+    @Volatile
+    var pictureStoodSinceMs: Long = 0L
+        private set
 
-    /**
-     * Since when (elapsedRealtime) the decoder of [framesAtJoin] has played on the screen without a
-     * first frame; the time the player waits or the screen has no output does not count.
-     */
-    private var noFirstFrameSinceMs = 0L
+    /** Frames drawn when the picture last moved, and the counts of video that came in by then. */
+    private var framesAtMove = -1
+    private var inputsAtMove = 0L
+    private var droppedAtMove = 0
+
+    /** The picture on the screen is old, and the home screen says so. */
+    private var pictureOld = false
 
     /** When the detailed log last said that the video was not ready; see [isReady]. */
     private var notReadyLoggedAtMs = -NOT_READY_LOG_INTERVAL_MS
@@ -281,7 +291,7 @@ internal class GatedVideoRenderer(
         // The session ended; the next one starts with a decoder of its own.
         restarting = false
         startedInSession = false
-        framesAtJoin = -1
+        notWatchingPicture()
         framesSeen = -1
         if (offForSession != null) {
             offForSession = null
@@ -319,21 +329,7 @@ internal class GatedVideoRenderer(
             }
             if (!apply(surface)) return false
         }
-        val init = super.shouldInitCodec(codecInfo)
-        // During playback (also while the player waits), not at the start of a session, where the
-        // player waits for the first frame anyway; on the screen only.
-        if (init && current == null && startedInSession) {
-            framesAtJoin = decoderCounters.renderedOutputBufferCount
-            noFirstFrameSinceMs = SystemClock.elapsedRealtime()
-        } else {
-            framesAtJoin = -1
-        }
-        return init
-    }
-
-    override fun onCodecReleased(name: String) {
-        framesAtJoin = -1
-        super.onCodecReleased(name)
+        return super.shouldInitCodec(codecInfo)
     }
 
     /** Runs on the playback thread. The decoder comes back by itself once it is wanted again. */
@@ -418,7 +414,7 @@ internal class GatedVideoRenderer(
         }
         val hasOutput = if (tap != null) onTap else appliedOutput != null
         val watching = state == Renderer.STATE_STARTED && codec != null && hasOutput && decodingWanted() && !tapBroken
-        watchFirstFrame(now, frames, watching)
+        watchPicture(now, frames)
         val inputs = (counters.queuedInputBufferCount + counters.skippedInputBufferCount).toLong()
         when (stallWatch.next(now, watching, frames.toLong(), inputs, isSourceReady())) {
             VideoStallAction.RESTART_DECODER -> restartDecoder(now)
@@ -447,25 +443,58 @@ internal class GatedVideoRenderer(
     }
 
     /**
-     * A decoder set up during playback that gives no first frame on the screen: no video comes in
-     * at all, which the stall watch does not count as a stall. After [NO_FIRST_FRAME_LIMIT_MS] of
-     * playing it goes off, which the home screen shows; Media3's placeholder (no screen output) is
-     * not watched, nothing stale is shown there.
+     * The age of the picture on the screen, whatever stopped it: no video comes in at all (which
+     * the stall watch rightly leaves alone, as a new decoder would get nothing either), video that
+     * gives no frame, or a new decoder without a key frame. Watched only while the screen shows the
+     * picture and the player plays: not on Media3's placeholder (no output of the screen), not with
+     * the decoder off by design (the background, sound alone) or for the session (which has a
+     * notice of its own), not on the picture surface (whose pictures carry their time), and not
+     * before the session first played.
      */
-    private fun watchFirstFrame(now: Long, frames: Int, watching: Boolean) {
-        if (framesAtJoin < 0) return
-        if (frames > framesAtJoin) {
-            framesAtJoin = -1
+    private fun watchPicture(now: Long, frames: Int) {
+        val shown = state == Renderer.STATE_STARTED && startedInSession && tap == null && appliedOutput != null &&
+            decodingWanted() && offForSession == null
+        if (!shown) {
+            notWatchingPicture()
             return
         }
-        if (!watching || tap != null) {
-            noFirstFrameSinceMs = now
+        val counters = decoderCounters
+        if (framesAtMove < 0 || frames != framesAtMove) {
+            if (pictureOld && framesAtMove >= 0) {
+                log("the picture on the screen moves again after ${(now - pictureStoodSinceMs) / MS_PER_S} s")
+                pictureOld = false
+                pictureOldChanged(false)
+            }
+            framesAtMove = frames
+            inputsAtMove = videoIn()
+            droppedAtMove = counters.droppedBufferCount
+            pictureStoodSinceMs = now
             return
         }
-        if (now - noFirstFrameSinceMs >= NO_FIRST_FRAME_LIMIT_MS) {
-            framesAtJoin = -1
-            val seconds = NO_FIRST_FRAME_LIMIT_MS / MS_PER_S
-            switchOff("no first frame from the new video decoder for $seconds s, the picture on the screen is old")
+        if (!pictureOld && now - pictureStoodSinceMs >= PictureRepair.OLD_AFTER.inWholeMilliseconds) {
+            pictureOld = true
+            pictureOldChanged(true)
+            val inputs = videoIn() - inputsAtMove
+            log(
+                "no new picture on the screen for ${PictureRepair.OLD_AFTER.inWholeSeconds} s while the sound plays " +
+                    "(${if (inputs > 0) "$inputs video buffers came in" else "no video came in"}, " +
+                    "${counters.droppedBufferCount - droppedAtMove} frames dropped late, " +
+                    "decoder ${if (codec != null) "running" else "not set up"}): the screen says the picture is not up to date",
+            )
+        }
+    }
+
+    /** Video buffers that reached the renderer so far: given to the decoder, skipped or dropped. */
+    private fun videoIn(): Long = decoderCounters.let {
+        it.queuedInputBufferCount.toLong() + it.skippedInputBufferCount + it.droppedInputBufferCount
+    }
+
+    private fun notWatchingPicture() {
+        framesAtMove = -1
+        pictureStoodSinceMs = 0L
+        if (pictureOld) {
+            pictureOld = false
+            pictureOldChanged(false)
         }
     }
 
@@ -549,9 +578,6 @@ internal class GatedVideoRenderer(
         private const val NO_SUCH_INPUT_BUFFER = 1_000
 
         private const val MS_PER_S = 1_000
-
-        /** See watchFirstFrame(); longer than the restarts of the stall watch take (6 and 16 s). */
-        const val NO_FIRST_FRAME_LIMIT_MS = 25_000L
 
         /** See noteNotReady(). */
         private const val NOT_READY_LOG_INTERVAL_MS = 5_000L
