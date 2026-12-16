@@ -5,10 +5,11 @@ name: Play scripts
 # that the bundle is built with. Not a required check, like the site and store checks.
 #
 # - play.py against fake answers of the Play Developer API (test_play.py): guards of the inputs,
-#   choice of key and credential, release notes, the diff of the store listing, and which
-#   requests write.
-# - verify-bundle.sh against a real, unsigned bundle of the play variant, signed here with a
-#   throw-away key and with the public debug key (test-verify-bundle.sh).
+#   choice of key and credential, release notes, text rules, the diff of the store listing, which
+#   requests write, the commit and review handling, and that untrusted text stays out of the log.
+# - verify-bundle.sh against real, unsigned bundles of the play variant: a good one, a debuggable
+#   one and one with another package name (test-bundle-variant.gradle), signed here with
+#   throw-away keys and with the public debug key (test-verify-bundle.sh).
 
 on:
   pull_request:
@@ -51,13 +52,21 @@ jobs:
         with:
           cache-read-only: true
       - name: Get bundletool
+        run: bash .github/play/get-bundletool.sh
+      # Without the NAPRECEIVER_KEY* variables the release bundles stay unsigned.
+      - name: Build unsigned bundles of the play variant
         run: |
-          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/bundletool.jar" \
-            "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
-          echo "$BUNDLETOOL_SHA256  $RUNNER_TEMP/bundletool.jar" | sha256sum --check --strict
-          echo "BUNDLETOOL_JAR=$RUNNER_TEMP/bundletool.jar" >> "$GITHUB_ENV"
-      # Without the NAPRECEIVER_KEY* variables the release bundle stays unsigned.
-      - name: Build an unsigned bundle of the play variant
-        run: ./gradlew :app:bundlePlayRelease -PappVersion=0.4.1 --console=plain
+          out=app/build/outputs/bundle/playRelease
+          mkdir -p "$RUNNER_TEMP/bundles"
+          ./gradlew :app:bundlePlayRelease -PappVersion=0.4.1 --console=plain
+          cp "$out"/*.aab "$RUNNER_TEMP/bundles/good.aab"
+          for variant in debuggable package; do
+            rm -rf "$out"
+            ./gradlew :app:bundlePlayRelease -PappVersion=0.4.1 -PverifyBundleVariant="$variant" \
+              --init-script .github/play/test-bundle-variant.gradle --console=plain
+            cp "$out"/*.aab "$RUNNER_TEMP/bundles/$variant.aab"
+          done
       - name: Test verify-bundle.sh
-        run: bash .github/play/test-verify-bundle.sh app/build/outputs/bundle/playRelease/*.aab
+        run: >-
+          bash .github/play/test-verify-bundle.sh "$RUNNER_TEMP/bundles/good.aab"
+          "$RUNNER_TEMP/bundles/debuggable.aab" "$RUNNER_TEMP/bundles/package.aab"

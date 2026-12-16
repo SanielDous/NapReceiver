@@ -96,9 +96,8 @@ keytool -genkeypair -v -keystore napreceiver-release.jks -storetype PKCS12 -alia
 `keytool` asks for a password. Use a long random one from a password manager. With PKCS12 the
 key has the same password as the keystore.
 
-Note the SHA-256 fingerprint of the certificate. It identifies the key, for example in a later
-check of the workflow (see [Not covered yet](#not-covered-yet)) or if the key is ever offered to
-Google Play as the upload key:
+Note the SHA-256 fingerprint of the certificate. It identifies the key; it is also the upload key
+for Google Play (spec R6, decided on 16 Dec 2026), whose workflow checks the fingerprint (step P1):
 
 ```powershell
 keytool -list -v -keystore napreceiver-release.jks -alias napreceiver | Select-String SHA256
@@ -106,10 +105,9 @@ keytool -list -v -keystore napreceiver-release.jks -alias napreceiver | Select-S
 
 ### 2. Back the key up
 
-Today the key signs only the gate build of the release job and the manual dry run; no APK signed
-with it is published. It matters more if it is later used for Google Play (see
-[Not covered yet](#not-covered-yet)): an upload key that is lost or leaked has to be reset
-through Google. If it leaks, someone else can sign builds that look like yours.
+The key signs the gate build of the release job, the manual dry run and, as the upload key, the
+bundles for Google Play ([Google Play](#google-play), step P0). An upload key that is lost or
+leaked has to be reset through Google. If it leaks, someone else can sign builds that look like yours.
 
 - Store `napreceiver-release.jks` and its password in your password manager (as an attachment),
   and keep a second copy offline, for example on a USB stick in a drawer.
@@ -231,7 +229,17 @@ stops before doing anything when a setting it needs is missing, naming that sett
 
 All three use the GitHub environment `release`, which admits only `main`, and run one at a time
 (Google Play allows one open edit per account). Reading opens an edit, a draft copy of the app,
-and deletes it again; nothing reaches Google Play until an edit is committed.
+and deletes it again; nothing reaches Google Play until an edit is committed. The script that
+talks to Google (`.github/play/play.py`) refuses every writing request unless the run is a real
+upload or a confirmed `apply`, and checks the typed confirmations once more itself. Text from
+Google Play, from the store files and from release notes goes only into the run summary, never
+into the log.
+
+**The bundle workflow in two jobs.** The job *build* holds the upload key, runs Gradle with the
+code of the tag, checks the bundle and hands it on as a run artifact; it never sees the Google
+credential. The job *upload* runs on a fresh runner with the scripts of `main`, without the key and
+without Gradle: it checks the bundle's SHA-256 and runs the bundle check again, then talks to
+Google Play. A last job deletes the artifact (if that fails, it expires after one day).
 
 **Safe defaults of the bundle workflow.**
 
@@ -240,32 +248,37 @@ and deletes it again; nothing reaches Google Play until an edit is committed.
   the summary. It uploads nothing and commits nothing.
 - **Draft release.** With release status `draft` (default) the release waits in the Play Console
   until you roll it out there. `completed` rolls out at once to the testers of the track (or to
-  everybody in production).
-- **Held back from review.** The edit is committed with `changesNotSentForReview` unless you
-  switch **send for review** on; the change then waits under Publishing overview until you send
-  it. If Google answers that this app does not accept that (it can happen while the app is not
-  published), the error says to run again with send for review on. (UNVERIFIED when exactly
-  Google refuses it.)
+  everybody in production). As long as the app has never been published, Google accepts only
+  drafts; the error then says so.
+- **Held back from review where Google allows it.** The edit is committed with
+  `changesNotSentForReview`, so that the change waits under Publishing overview until you send it.
+  For an app whose changes Google always sends for review automatically, Google refuses that
+  parameter ("changesNotSentForReview must not be set"). Then the workflow commits the same edit
+  once more without it, but only if you started it with **allow send for review**; otherwise it
+  commits nothing and deletes the edit. Which case applies to this app cannot be read through the
+  API beforehand (see step P11).
 - **Production** needs **confirm production** set to exactly `production <version>`, for example
   `production 0.4.1`.
 - **Only reviewed code.** The tag must be in the history of `main`. A commit SHA of `main` is
   accepted only in a dry run that keeps nothing; its version is the one the release logic would
   give it (`.github/release/next-version.sh`), so its version code belongs to a coming release and
-  must not leave the runner.
-- **The bundle is checked before anything leaves the runner** (`.github/play/verify-bundle.sh`):
-  package name `io.github.sanieldous.napreceiver`, versionName and versionCode from the tag
-  (spec R3), not debuggable, signed with exactly one certificate, not a debug certificate, and
-  that certificate's SHA-256 equals the variable `PLAY_UPLOAD_CERT_SHA256`.
+  must not leave the runner. The Gradle wrapper of the tag must be the one of `main`, which the
+  Gradle action validates.
+- **The bundle is checked before anything leaves the runner, and again before the upload**
+  (`.github/play/verify-bundle.sh`): package name `io.github.sanieldous.napreceiver`, versionName
+  and versionCode from the tag (spec R3), not debuggable, signed with exactly one certificate, no
+  unsigned entries, not a debug certificate, and that certificate's SHA-256 equals the variable
+  `PLAY_UPLOAD_CERT_SHA256`.
 - **The bundle is not kept**, like the APK of the release job (R4), except with **build only:
-  keep the bundle** (see step G4): then it is a run artifact for one day, and the workflow does not
-  contact Google Play at all.
+  keep the bundle** (see step P4): then it is a run artifact for one day, and the workflow does
+  not contact Google Play at all.
 
 **Release notes ("What's new")** come from
 `fastlane/metadata/android/<language>/changelogs/<versionCode>.txt` on `main` (for example
-`changelogs/401.txt` for 0.4.1), for every language that has such a file; at most 500 characters,
-which the store check of pull requests also checks. If no language has one, the GitHub release
-notes of the tag are used for `en-US`, as plain text, shortened to 500 characters. German users
-then see the English text. Without either, the release has no notes (a warning says so).
+`changelogs/401.txt` for 0.4.1), for every language that has such a file with text; at most 500
+characters, counted like the store check of pull requests. If no language has one, the GitHub
+release notes of the tag are used for `en-US`, as plain text, shortened to 500 characters. German
+users then see the English text. Without either, the release has no notes (a warning says so).
 
 ### Settings in the environment `release`
 
@@ -274,61 +287,76 @@ variables (a repository secret of the same name would be visible to every job).
 
 | Name | Kind | Needed for | Value |
 |---|---|---|---|
-| `PLAY_UPLOAD_CERT_SHA256` | Variable | bundle | SHA-256 fingerprint of the upload certificate, with or without colons (step G1) |
-| `PLAY_WIF_PROVIDER` | Variable | check, listing, bundle upload (preferred way) | `projects/<project number>/locations/global/workloadIdentityPools/github/providers/napreceiver` (step G7) |
-| `PLAY_SERVICE_ACCOUNT` | Variable | as above | `play-publisher@<project id>.iam.gserviceaccount.com` (step G6) |
-| `PLAY_SERVICE_ACCOUNT_JSON` | Secret | only instead of the two above | The JSON key of the service account (step G7, fallback) |
-| `PLAY_UPLOAD_KEYSTORE_BASE64`, `PLAY_UPLOAD_KEYSTORE_PASSWORD`, `PLAY_UPLOAD_KEY_ALIAS`, `PLAY_UPLOAD_KEY_PASSWORD` | Secrets | bundle, only with a separate upload key (option B) | Like the `RELEASE_*` secrets of step 3, for the upload key |
-| `RELEASE_KEYSTORE_BASE64` and the other three `RELEASE_*` | Secrets | bundle, when the release key is the upload key (option A) | Already set (step 3) |
+| `RELEASE_KEYSTORE_BASE64` and the other three `RELEASE_*` | Secrets | bundle | Already set (step 3). The release key is the upload key (R6, decided on 16 Dec 2026). |
+| `PLAY_UPLOAD_CERT_SHA256` | Variable | bundle | SHA-256 fingerprint of the upload certificate, with or without colons (step P1) |
+| `PLAY_WIF_PROVIDER` | Variable | check, listing, bundle upload | `projects/<project number>/locations/global/workloadIdentityPools/github/providers/napreceiver` (step P7) |
+| `PLAY_SERVICE_ACCOUNT` | Variable | as above | `play-publisher@<project id>.iam.gserviceaccount.com` (step P6) |
+| `PLAY_SERVICE_ACCOUNT_JSON` | Secret | only as a temporary fallback instead of the two above | The JSON key of the service account (step P7) |
+| `PLAY_UPLOAD_KEYSTORE_BASE64`, `PLAY_UPLOAD_KEYSTORE_PASSWORD`, `PLAY_UPLOAD_KEY_ALIAS`, `PLAY_UPLOAD_KEY_PASSWORD` | Secrets | not set; the documented alternative of a separate upload key (step P0) | Like the `RELEASE_*` secrets, for that key |
 
-The bundle workflow signs with the separate upload key when all four `PLAY_UPLOAD_*` secrets are
-set, otherwise with the release key. If only some of the four are set, it stops and names the
-missing ones instead of falling back. When both a Workload Identity provider and a JSON key are
-set, it uses Workload Identity Federation and says that the key can be deleted.
+The bundle workflow signs with the release key. If all four `PLAY_UPLOAD_*` secrets were set, it
+would sign with that key instead; if only some are set, it stops and names the missing ones
+instead of falling back. When both a Workload Identity provider and a JSON key are set, it uses
+Workload Identity Federation and says that the key should be deleted.
+
+### Owner settings on GitHub
+
+- **Environment `release`, deployment branches: only `main`.** Already so; keep it. It is what
+  keeps the signing key and the Play credential away from pull requests and other branches.
+- **Required reviewers on `release`: no.** They would make every run that uses the environment
+  wait for your approval, including the release job after every merge to `main`. The Play
+  workflows already run only when you start them, with dry run and draft as defaults and typed
+  confirmations for production and `apply`. If you want an approval click before every Play run,
+  the alternative is a separate environment `play` (only `main`, you as required reviewer) holding
+  the Play settings and a copy of the signing secrets, with `environment: play` in the Play
+  workflows and `assertion.environment == 'play'` in the WIF condition (P7). Not done.
+- **A tag ruleset** (Settings → Rules → Rulesets → New tag ruleset): target `refs/tags/v*`, rules
+  "Restrict updates" and "Restrict deletions" (not "Restrict creations", which semantic-release
+  needs), bypass for repository admins. A release tag then always names the same commit, which the
+  bundle of a version is built from. Deleting a half-made tag (see
+  [When a release fails half way](#when-a-release-fails-half-way)) then needs your admin bypass.
+- **Optional: require actions pinned to a full commit SHA** (Settings → Actions → General, if
+  offered). All workflows already pin by SHA.
+- **Delete the bundle artifact after the first manual upload** (P4).
 
 ### Set-up, in this order
 
-Each step says what success looks like and what cannot be undone. The Play Console's menu names
-were checked on Google's help pages on 16 December 2026; the console may word them differently.
+Each step says what success looks like and what cannot be undone. The steps are called P0 to P12,
+so that they do not collide with G1 to G6 of the spec. The Play Console's menu names were checked
+on Google's help pages on 16 December 2026; the console may word them differently.
 
-**G0. Decide the upload key (spec R6, your decision).** Google Play signs the app for users with
-its own app signing key; the bundle we upload is signed with an *upload key*. Two options:
+**P0. Upload key: the release key (spec R6, decided on 16 Dec 2026).** Google Play signs the app
+for users with its own app signing key, generated by Google; the bundle we upload is signed with
+an *upload key*. The release key of step 1 is the upload key: no new key and no new secret.
+Google recommends that the upload key and the app signing key differ, which holds, because the
+app signing key is Google's. The first upload (P5) registers the certificate it was signed with as
+the upload key (UNVERIFIED on Google's pages; it is how the reset page describes the upload key).
+It can be changed later only through an upload key reset on the Play app signing page ("Upload key
+certificate" → Request upload key reset; presumably under Test and release → App integrity,
+UNVERIFIED), which Google has to approve.
+*Documented alternative, not used:* a separate upload key, created like step 1 with its own alias
+and backed up like step 2, in the four `PLAY_UPLOAD_*` secrets. The workflow would then sign with
+it; switching later means an upload key reset.
 
-- **A: the release key of step 1 is also the upload key.** No new key and no new secret. The
-  bundle workflow uses the `RELEASE_*` secrets.
-- **B: a separate upload key.** Create it like step 1 with its own alias, for example
-  `napreceiver-upload` in `napreceiver-upload.jks`, back it up like step 2, and set the four
-  `PLAY_UPLOAD_*` secrets like step 3 (`gh secret set PLAY_UPLOAD_KEYSTORE_BASE64 --env release`
-  and so on). A leak of one key then does not touch the other.
-
-Google recommends that the upload key and the app signing key differ; both options meet that,
-because the app signing key is generated by Google. *Decide before step G4:* the first upload
-registers the certificate it was signed with as the upload key. That can be changed later only
-through an upload key reset on the Play app signing page of the Play Console ("Upload key
-certificate" → Request upload key reset; the page is presumably under Test and release → App
-integrity, UNVERIFIED), which Google has to approve. (That the first upload registers
-the key is UNVERIFIED on Google's pages; it is how the reset page describes the upload key.)
-
-**G1. Set the expected certificate.** The fingerprint of the chosen key:
+**P1. Set the expected certificate.** The fingerprint of the release key:
 
 ```powershell
 keytool -list -v -keystore napreceiver-release.jks -alias napreceiver | Select-String SHA256
 gh variable set PLAY_UPLOAD_CERT_SHA256 --env release --body "AB:CD:...:EF"
 ```
 
-(For option B, the upload keystore and its alias.) A fingerprint is not secret. *Success:*
-`gh variable list --env release` shows it.
+A fingerprint is not secret. *Success:* `gh variable list --env release` shows it.
 
-**G2. Paid app and price before any upload** (spec M7, [Play Console sheet](play-console.md),
+**P2. Paid app and price before any upload** (spec M7, [Play Console sheet](play-console.md),
 sections 1 and 7). *Irreversible:* an app that was once offered for free can never become paid.
-Set Paid and the price before step G4, also before an internal test.
+Set Paid and the price before step P5, also before an internal test.
 
-**G3. A release tag.** The bundle is built from a release tag, so that its version code is the one
+**P3. A release tag.** The bundle is built from a release tag, so that its version code is the one
 of a real release and is never used twice. Until now no release exists: set the base tag and the
 switch (steps 5 and 6 above). The next push to `main` then creates `v0.1.0` (version code 100).
 The GitHub release contains only the tag and the notes.
 
-**G4. Build the first bundle.** Google requires the first bundle of a new app to be uploaded by
+**P4. Build the first bundle.** Google requires the first bundle of a new app to be uploaded by
 hand in the Play Console; the API works only on an app that has one. Actions → **Play: upload the
 app bundle** → Run workflow, branch `main`: ref `v0.1.0`, tick **Build only: keep the bundle**.
 This needs only the signing secrets and `PLAY_UPLOAD_CERT_SHA256`, no Google credential.
@@ -338,7 +366,7 @@ This needs only the signing secrets and `PLAY_UPLOAD_CERT_SHA256`, no Google cre
 delete the artifact (the run page → Artifacts → the bin icon): the repository is public, so
 anybody logged in to GitHub could download it until then.
 
-**G5. Upload it by hand.** Play Console → the app → Test and release → Testing → Internal testing
+**P5. Upload it by hand.** Play Console → the app → Test and release → Testing → Internal testing
 → Create new release. Accept Play app signing with a key generated by Google (the default), upload
 the `.aab`, add release notes, and save; roll it out to internal testers if you like (internal
 testers get a paid app for free). *Irreversible:*
@@ -346,21 +374,21 @@ testers get a paid app for free). *Irreversible:*
 - the package name `io.github.sanieldous.napreceiver` is fixed for good;
 - version code 100 is used for good, even if the release is deleted (a version code can be used
   only once; Google's [versioning page](https://developer.android.com/studio/publish/versioning));
-- the upload key is registered (G0).
+- the upload key is registered (P0).
 
 *Success:* App bundle explorer lists version code 100, and Play app signing shows an upload key
 certificate whose SHA-256 is `PLAY_UPLOAD_CERT_SHA256`.
 
-**G6. Google Cloud project, APIs and service account.** In the [Google Cloud
+**P6. Google Cloud project, APIs and service account.** In the [Google Cloud
 console](https://console.cloud.google.com/), with the Google account of the developer account:
 
 1. Create a project, for example `napreceiver-play`. Note its project ID and project number.
-2. Enable the **Google Play Android Developer API** (`androidpublisher.googleapis.com`) and the
-   **IAM Service Account Credentials API** (`iamcredentials.googleapis.com`), and, for Workload
-   Identity Federation, the **Security Token Service API** (`sts.googleapis.com`). The token
-   comes from the IAM Service Account Credentials API in both ways of G7.
+2. Enable the **Google Play Android Developer API** (`androidpublisher.googleapis.com`), the
+   **IAM Service Account Credentials API** (`iamcredentials.googleapis.com`) and the **Security
+   Token Service API** (`sts.googleapis.com`). The token comes from the IAM Service Account
+   Credentials API in both ways of P7.
 3. Create a service account `play-publisher`, **with no roles in the project**. Its rights come
-   from the Play Console (G8).
+   from the Play Console (P8).
 
 With the `gcloud` CLI (Cloud Shell in the browser has it):
 
@@ -373,11 +401,12 @@ gcloud iam service-accounts create play-publisher --project "$PROJECT_ID" --disp
 *Success:* the service account `play-publisher@napreceiver-play.iam.gserviceaccount.com` is listed
 under IAM & Admin → Service accounts.
 
-**G7. Let GitHub Actions use the service account.** Preferred: **Workload Identity Federation**
-(WIF). GitHub gives each run a short-lived OIDC token; Google exchanges it for a one-hour access
-token of the service account. No long-lived key exists anywhere. The condition admits only this
-repository (by its numeric ID `1488315530`, which cannot be taken over by renaming), only jobs in
-the environment `release`, and only on `main`:
+**P7. Let GitHub Actions use the service account.** **Workload Identity Federation** (WIF):
+GitHub gives each run a short-lived OIDC token; Google exchanges it for a one-hour access token of
+the service account. No long-lived key exists anywhere. The condition admits only this repository
+and its owner (by their numeric IDs `1488315530` and `26697239`, which a renamed or re-created
+repository cannot take over), only jobs in the environment `release`, only on `main`, only runs
+started by hand, and only the Play workflows:
 
 ```bash
 PROJECT_ID=napreceiver-play
@@ -387,13 +416,24 @@ gcloud iam workload-identity-pools create github --project "$PROJECT_ID" --locat
 gcloud iam workload-identity-pools providers create-oidc napreceiver --project "$PROJECT_ID" \
   --location global --workload-identity-pool github \
   --issuer-uri "https://token.actions.githubusercontent.com" \
-  --attribute-mapping "google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.environment=assertion.environment,attribute.ref=assertion.ref" \
-  --attribute-condition "assertion.repository_id == '1488315530' && assertion.environment == 'release' && assertion.ref == 'refs/heads/main'"
+  --attribute-mapping "google.subject=assertion.sub,attribute.repository_id=assertion.repository_id" \
+  --attribute-condition "assertion.repository_id == '1488315530' && assertion.repository_owner_id == '26697239' && assertion.environment == 'release' && assertion.ref == 'refs/heads/main' && assertion.event_name == 'workflow_dispatch' && assertion.workflow_ref.startsWith('SanielDous/NapReceiver/.github/workflows/play-')"
 gcloud iam service-accounts add-iam-policy-binding "play-publisher@$PROJECT_ID.iam.gserviceaccount.com" \
   --project "$PROJECT_ID" --role roles/iam.workloadIdentityUser \
   --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository_id/1488315530"
 echo "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/napreceiver"
 ```
+
+Notes on the condition. The claims are those of GitHub's OIDC token
+([reference](https://docs.github.com/en/actions/reference/security/oidc)); a condition may use
+them directly as `assertion.<claim>` (Google's
+[WIF overview](https://docs.cloud.google.com/iam/docs/workload-identity-federation)). It uses
+`workflow_ref` (`SanielDous/NapReceiver/.github/workflows/play-check.yml@refs/heads/main`), the
+workflow that was started, rather than `job_workflow_ref`, which GitHub describes for reusable
+workflows. `startsWith` is a standard function of CEL, the language of conditions; that Google's
+condition accepts it is UNVERIFIED: if creating the provider fails on it, replace the last part
+with `assertion.workflow_ref in ['SanielDous/NapReceiver/.github/workflows/play-check.yml@refs/heads/main', ...]`
+naming the three files. A renamed Play workflow needs a changed condition.
 
 Then set the two variables (the last line printed the provider name):
 
@@ -407,8 +447,11 @@ action, README). Whether the Play Developer API accepts a token obtained this wa
 on a Google Play page: it is the service account's own token, so it should, and others report it
 working (UNVERIFIED until the first `play-check`).
 
-Fallback, only if WIF does not work: a **JSON key**. Service accounts → `play-publisher` → Keys →
-Add key → JSON. Then:
+*Temporary fallback, only if WIF does not work:* a **JSON key**. It loses everything the
+condition above gives: the key is valid until deleted, and whoever holds it can use it from
+anywhere, for any branch, workflow or machine; GitHub's environment rule is then the only fence.
+Use it only until WIF works, then delete it in the Cloud console and the secret here. Service
+accounts → `play-publisher` → Keys → Add key → JSON. Then:
 
 ```bash
 gcloud iam service-accounts add-iam-policy-binding "play-publisher@$PROJECT_ID.iam.gserviceaccount.com" \
@@ -420,50 +463,66 @@ gcloud iam service-accounts add-iam-policy-binding "play-publisher@$PROJECT_ID.i
 Get-Content play-publisher-key.json -Raw | gh secret set PLAY_SERVICE_ACCOUNT_JSON --env release
 ```
 
-Delete the downloaded file at once; keep no copy. The key does not expire by itself: if it ever
-leaks, delete it in the Cloud console. If WIF works later, delete the key there and the secret
-here.
+Delete the downloaded file at once; keep no copy.
 
-**G8. Invite the service account in the Play Console.** Play Console (the developer account, not
+**P8. Invite the service account in the Play Console.** Play Console (the developer account, not
 the app) → Users and permissions → Invite new users → the e-mail address of the service account.
-Leave the account permissions empty. Under App permissions add NapReceiver with only:
+Leave the account permissions empty. Under App permissions add NapReceiver with only what is
+needed now:
 
-| Permission (Play Console name) | For |
-|---|---|
-| View app information (read-only) | `play-check`, `play-listing` diff, every run |
-| Release apps to testing tracks | Uploads to `internal` and `alpha` |
-| Manage store presence | `play-listing` apply. Note: Google's description of this permission also covers pricing; the workflows never touch the price, and the API they use has no field for the price of a paid app. |
-| Release to production, exclude devices, and use Play App Signing | Only when production uploads from the pipeline are wanted; it can be added later |
+| Permission (Play Console name) | For | When |
+|---|---|---|
+| View app information (read-only) | `play-check`, `play-listing` diff, every run | Now |
+| Release apps to testing tracks | Uploads to `internal` and `alpha` | Now |
+| Release to production, exclude devices, and use Play App Signing | Production uploads from the pipeline | When the first production upload through the pipeline is wanted |
+| Manage store presence | `play-listing` apply | Only when you want to use `apply`. Google's description of this permission also covers pricing; the workflows never touch the price, and the API they use has no field for the price of a paid app. |
 
-Then Invite user. There is no Cloud console page to link any more ("You no longer need to link your
-developer account to a Google Cloud Project", Google's getting-started page). *Success:* the
-service account is listed under Users and permissions. A new service account sometimes needs time
-before the API accepts it; reports speak of up to a day (UNVERIFIED, Google does not say). Until
-then `play-check` answers HTTP 403 with a hint.
+Then Invite user. Whether "View app information" alone allows opening an edit to read
+(`edits.insert`) is UNVERIFIED: if `play-check` answers HTTP 403 although everything else is
+right, the read may need "Release apps to testing tracks" as well, which is granted anyway. There
+is no Cloud console page to link any more ("You no longer need to link your developer account to
+a Google Cloud Project", Google's getting-started page). *Success:* the service account is listed
+under Users and permissions. A new service account sometimes needs time before the API accepts
+it; reports speak of up to a day (UNVERIFIED, Google does not say). Until then `play-check`
+answers HTTP 403 with a hint.
 
-**G9. First `play-check`.** Actions → **Play: check the connection** → Run workflow, `main`.
+**P9. First `play-check`.** Actions → **Play: check the connection** → Run workflow, `main`.
 *Success:* the summary says the credential works and shows the track `internal` with release
-`0.1.0`, status as you left it in G5, version code 100. *Failures:* a missing setting is named
-before anything runs; HTTP 403 → G6 to G8 (or wait); HTTP 404 → the app has no bundle yet (G5).
+`0.1.0`, status as you left it in P5, version code 100. *Failures:* a missing setting is named
+before anything runs; HTTP 403 → P6 to P8 (or wait); HTTP 404 → the app has no bundle yet (P5).
 
-**G10. First `play-listing` diff.** Actions → **Play: store listing**, mode `diff`. It compares
-the texts under `fastlane/metadata/android/` (see the [Play Console sheet](play-console.md)). *Success:*
-a table per language and field (`same`, `changed`, `new`, `only in Google Play`) and a diff for
-each change; nothing is changed. Where you typed texts into the console by hand, decide which side
-is right: change the files in a pull request, or run mode `apply` with confirm `apply listing`
-to write the repository's texts. Apply never empties a field and never touches a language that
-has no folder in the repository; by default the change waits in the Play Console until you send
-it for review.
+**P10. First `play-listing` diff.** Actions → **Play: store listing**, mode `diff`. It compares
+the texts under `fastlane/metadata/android/` (see the [Play Console sheet](play-console.md)).
+*Success:* a table per language and field (`same`, `changed`, `new`, `only in Google Play`) and a
+diff for each change; nothing is changed. Where you typed texts into the console by hand, decide
+which side is right: change the files in a pull request, or (with "Manage store presence"
+granted) run mode `apply` with confirm `apply listing` to write the repository's texts. Apply
+never empties a field and never touches a language that has no folder in the repository.
 
-**G11. First upload through the API.** After the next release tag (for example `v0.1.1`): **Play:
+**P11. First upload through the API.** After the next release tag (for example `v0.1.1`): **Play:
 upload the app bundle** with ref `v0.1.1`, track `internal`, dry run on. Read the summary (version
-code, release notes, the track before). Then the same with dry run off. *Success:* the internal
-track shows a draft release `0.1.1`; roll it out in the Play Console. *Irreversible:* the version
-code is used from the moment of the upload.
+code, release notes, the track before). Then the same with dry run off. What to expect at the
+commit:
 
-**G12. Later: closed test and production.** Track `alpha` is the closed test of G1 (spec 12.3;
-testers of a paid app buy it). Production needs production access from Google after the closed
-test, the permission of the last row in G8, and confirm production `production <version>`.
+- Usually Google holds the change back: the run ends green with "held", and the release waits as
+  a draft; roll it out in the Play Console (and send the change for review there if it asks).
+- If the run ends with "Google Play sends the changes of this app for review automatically and
+  refuses to hold them back", nothing was committed. Run again with **allow send for review** on.
+  With release status `draft` that sends the edit for review, but the draft itself still reaches
+  nobody until you roll it out. Whether the bundle uploaded into the deleted edit has used up its
+  version code is UNVERIFIED: if the next run says the version code is already uploaded, the
+  version needs a new release (a `fix:` or `feat:` merge).
+- If it ends with "the commit may have gone through", look at the track in the Play Console before
+  running again; nothing is retried.
+
+*Success:* the internal track shows a draft release `0.1.1`. *Irreversible:* the version code is
+used from the moment of the upload.
+
+**P12. Later: production.** The account was created before 13 November 2023 (owner, 16 Dec 2026),
+so the closed test with 12 testers over 14 days for new personal accounts (spec 12.3, item G1)
+does not apply; the Play Console would show it if it did. The track plan is internal testing
+first, then production; no closed or open test is required. Production needs the permission of the
+third row in P8 and confirm production `production <version>`.
 
 ### Why our own script
 
@@ -473,8 +532,9 @@ answers in `test_play.py`), and get the token from Google's own `google-github-a
 pinned by commit. The alternatives were weighed (issue #33):
 
 - **fastlane supply** (MIT): reads the same `fastlane/metadata` layout, but brings Ruby and a
-  large tree of gems into the job that holds the upload key and the Play credential, and cannot be
-  pinned by commit the way actions are.
+  large tree of gems into the job that holds the Play credential, and cannot be pinned by commit
+  the way actions are. Its handling of the review parameter (retry with what Google's error
+  recommends) is the model for ours.
 - **Gradle Play Publisher** (MIT): a Gradle plugin, so it would sit in the app's build for both
   variants (it is not shipped in the app, but every build, also of `foss`, would resolve it), its
   support for the Android Gradle plugin 9 is unclear, and it runs inside the build that holds the
@@ -490,7 +550,11 @@ Sources, checked on 16 December 2026: [getting started](https://developers.googl
 [edits](https://developers.google.com/android-publisher/edits) (one open edit per user; the API
 works only on an app with a bundle uploaded through the Play Console),
 [commit](https://developers.google.com/android-publisher/api-ref/rest/v3/edits/commit)
-(`changesNotSentForReview`), [tracks](https://developers.google.com/android-publisher/tracks) and
+(`changesNotSentForReview`; the wording of Google's two refusals as handled in
+[fastlane supply](https://github.com/fastlane/fastlane/blob/master/supply/lib/supply/client.rb),
+`commit_current_edit!`, and its options `changes_not_sent_for_review`, default false, and
+`rescue_changes_not_sent_for_review`, default true, [docs](https://docs.fastlane.tools/actions/supply/)),
+[tracks](https://developers.google.com/android-publisher/tracks) and
 [edits.tracks](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.tracks)
 (release status draft, inProgress, halted, completed),
 [listings](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.listings) and
@@ -499,6 +563,7 @@ works only on an app with a bundle uploaded through the Play Console),
 [Play app signing](https://support.google.com/googleplay/android-developer/answer/9842756),
 [versioning](https://developer.android.com/studio/publish/versioning),
 [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines),
+[GitHub OIDC claims](https://docs.github.com/en/actions/reference/security/oidc),
 [google-github-actions/auth](https://github.com/google-github-actions/auth).
 
 ## When a release fails half way
@@ -541,15 +606,11 @@ half created and never reached anyone may be deleted as above.
   screenshots in Google Play but does not upload pictures yet; the repository has none (R5).
 - **Price in the Play Console (spec 12.5 M7, issue #137).** The `play` variant is a paid app for
   €5, with no billing code in the app. Create the app as paid and set up the payments profile and
-  the price before the first release in any track, including the closed test: an app once
-  offered for free can never become paid. Testers in closed and open tests have to buy a paid
-  app (only internal testing is free), so the 12 testers of the required closed test buy it and
-  can be refunded afterwards. The refund promise (on request up to one week after buying) is
-  handled in the Play Console's order management. These facts come from research of
+  the price before the first release in any track: an app once offered for free can never become
+  paid. Testers in closed and open tests have to buy a paid app (only internal testing is free);
+  this account needs no closed test (P12). The refund promise (on request up to one week after
+  buying) is handled in the Play Console's order management. These facts come from research of
   14 December 2026; check them before creating the app.
-- **Upload key for Play App Signing (open, for the owner).** Whether the release key from step 1
-  becomes the upload key (option A) or a separate upload key is created (option B) is not
-  decided; see step G0. The bundle workflow supports both.
 - **F-Droid (possible, not planned).** It is not a channel of the project and is not
   advertised. Because F-Droid builds apps itself from the tag, it stays possible later. A build
   recipe would have to pass the version (`-PappVersion=…`, from the tag name), because the
@@ -561,5 +622,5 @@ half created and never reached anyone may be deleted as above.
 - **Follow-ups for the workflow:**
   - Split the release job into a build-and-sign job with `contents: read` and a publish job
     without the key, so that no job holds the key and the right to push tags together.
-  - Check the SHA-256 fingerprint of the signing certificate against a repository variable,
-    instead of only refusing the debug key.
+  - Check the SHA-256 fingerprint of the signing certificate of the APK against
+    `PLAY_UPLOAD_CERT_SHA256`, as the bundle workflow does, instead of only refusing the debug key.

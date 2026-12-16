@@ -16,10 +16,15 @@ Run: python3 -I .github/play/play.py <command> [options]
 Only the standard library is used. The access token comes from the environment variable
 PLAY_ACCESS_TOKEN (google-github-actions/auth, see .github/play/auth) and is never printed.
 Everything that talks to Google goes through Client, so that the tests can replace the network
-with fake answers (.github/play/test_play.py).
+with fake answers (.github/play/test_play.py). Client is read-only unless the run is a real
+upload or a confirmed apply: then, and only then, it lets requests through that change anything.
 
 The Google Play Developer API works in edits: an edit is a draft copy of the app; changes in it
 reach Google Play only when the edit is committed. A command that only reads deletes its edit.
+
+Text from Google Play, from the repository and from release notes is not trusted: it goes only
+into the run summary ($GITHUB_STEP_SUMMARY), never into the log, where a line starting with "::"
+would be read as a workflow command.
 """
 
 import argparse
@@ -52,6 +57,13 @@ LISTING_FIELDS = (
 )
 IMAGE_TYPES = ("icon", "featureGraphic", "phoneScreenshots")
 LISTING_CONFIRMATION = "apply listing"
+BOM = b"\xef\xbb\xbf"
+
+# The two answers of Google to the commit parameter changesNotSentForReview. The wording is the
+# one fastlane supply relies on (supply/lib/supply/client.rb, commit_current_edit!).
+MUST_NOT_BE_SET = "changesNotSentForReview must not be set"
+PLEASE_SET = "Please set the query parameter changesNotSentForReview to true"
+DRAFT_APP = "Only releases with status draft may be created on draft app"
 
 TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -60,14 +72,15 @@ WIF_PROVIDER = re.compile(r"projects/[0-9]+/locations/global/workloadIdentityPoo
 SERVICE_ACCOUNT = re.compile(r"[a-z][a-z0-9-]*@[a-z][a-z0-9-]*\.iam\.gserviceaccount\.com")
 
 SIGNING_SETS = {
-    # A separate upload key (R6, option B). Takes precedence when all four are set.
+    # A separate upload key (R6, option B, the documented alternative). Takes precedence when all
+    # four are set.
     "upload": (
         "PLAY_UPLOAD_KEYSTORE_BASE64",
         "PLAY_UPLOAD_KEYSTORE_PASSWORD",
         "PLAY_UPLOAD_KEY_ALIAS",
         "PLAY_UPLOAD_KEY_PASSWORD",
     ),
-    # The release key of docs/releasing.md (R6, option A), the fallback.
+    # The release key of docs/releasing.md, which is the upload key (R6, option A, decided).
     "release": (
         "RELEASE_KEYSTORE_BASE64",
         "RELEASE_KEYSTORE_PASSWORD",
@@ -79,6 +92,48 @@ SIGNING_SETS = {
 
 class Refusal(Exception):
     """A request the workflow must not carry out. The message says why and what to do."""
+
+
+# ---------------------------------------------------------------------------------------------
+# Log output
+# ---------------------------------------------------------------------------------------------
+
+
+def escape_data(text):
+    """Escapes the message of a workflow command, as GitHub's toolkit does, so that it stays on
+    one line and cannot start a second command."""
+    return str(text).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def annotate(kind, message, title=None):
+    head = f"::{kind} title={escape_data(title).replace(':', '%3A').replace(',', '%2C')}::" if title else f"::{kind}::"
+    print(head + escape_data(message))
+
+
+# ---------------------------------------------------------------------------------------------
+# Store texts: the rules of .github/store/check_texts.py
+# ---------------------------------------------------------------------------------------------
+
+
+def store_text(path):
+    """The text as it is uploaded: the file's content, UTF-8 without a byte order mark, with line
+    breaks at its end removed and nothing else stripped."""
+    data = Path(path).read_bytes()
+    if data.startswith(BOM):
+        raise Refusal(f"{path} starts with a byte order mark; save it as UTF-8 without one.")
+    try:
+        return data.decode("utf-8").rstrip("\r\n")
+    except UnicodeDecodeError:
+        raise Refusal(f"{path} is not UTF-8.") from None
+
+
+def length(text):
+    """Characters as the store check counts them: UTF-16 code units (an emoji counts two)."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def blank(text):
+    return not (text or "").strip()
 
 
 # ---------------------------------------------------------------------------------------------
@@ -108,7 +163,8 @@ def git(*args):
 
 
 def resolve_ref(ref, run=git):
-    """Returns (kind, commit, version) for a release tag ("tag") or a commit of main ("commit").
+    """Returns (kind, commit, version, tag) for a release tag ("tag") or a commit of main
+    ("commit").
 
     Only code that is on main is ever built with a signing key: a tag must point to a commit in
     the history of HEAD, which is main in the Play workflows; so must a commit. The version of a
@@ -121,26 +177,26 @@ def resolve_ref(ref, run=git):
         code, commit = run("rev-parse", "--verify", "--quiet", f"refs/tags/{ref}^{{commit}}")
         if code != 0 or not commit:
             raise Refusal(f"The tag {ref} does not exist. Release tags come from the release workflow (docs/releasing.md).")
-        kind, version = "tag", ref[1:]
+        kind, version, tag = "tag", ref[1:], ref
     elif COMMIT.fullmatch(ref):
         code, commit = run("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
         if code != 0 or not commit:
             raise Refusal(f"The commit {ref} does not exist.")
-        kind, version = "commit", None
+        kind, version, tag = "commit", None, ""
     else:
-        raise Refusal(f"'{ref}' is neither a release tag like v0.4.1 nor a commit SHA.")
+        raise Refusal("The input ref is neither a release tag like v0.4.1 nor a commit SHA.")
     code, _ = run("merge-base", "--is-ancestor", commit, "HEAD")
     if code != 0:
         raise Refusal(f"{ref} is not in the history of main. Only reviewed code on main is signed and uploaded.")
-    return kind, commit, version
+    return kind, commit, version, tag
 
 
 def check_bundle_request(kind, track, status, dry_run, keep_bundle):
     """The guards of play-bundle.yml that do not depend on the version. Raises Refusal."""
     if track not in TRACKS:
-        raise Refusal(f"Unknown track '{track}'. Choose one of: {', '.join(TRACKS)}.")
+        raise Refusal(f"Unknown track. Choose one of: {', '.join(TRACKS)}.")
     if status not in STATUSES:
-        raise Refusal(f"Unknown release status '{status}'. Choose one of: {', '.join(STATUSES)}.")
+        raise Refusal(f"Unknown release status. Choose one of: {', '.join(STATUSES)}.")
     if kind != "tag" and keep_bundle:
         raise Refusal(
             "A bundle that leaves the runner must be built from a release tag. A bundle of another "
@@ -161,7 +217,7 @@ def check_production(track, version, confirm, dry_run, keep_bundle):
 
 def check_listing_request(mode, confirm):
     if mode not in ("diff", "apply"):
-        raise Refusal(f"Unknown mode '{mode}'. Choose diff or apply.")
+        raise Refusal("Unknown mode. Choose diff or apply.")
     if mode == "apply" and (confirm or "").strip() != LISTING_CONFIRMATION:
         raise Refusal(f"Mode apply needs the input confirm set to exactly '{LISTING_CONFIRMATION}'.")
 
@@ -237,8 +293,17 @@ def write_outputs(values):
     print(lines, end="")
 
 
+def auth_from_env():
+    auth = choose_auth(
+        os.environ.get("PLAY_WIF_PROVIDER"), os.environ.get("PLAY_SERVICE_ACCOUNT"), flag("HAS_PLAY_SERVICE_ACCOUNT_JSON")
+    )
+    if auth == "wif" and flag("HAS_PLAY_SERVICE_ACCOUNT_JSON"):
+        annotate("notice", "Workload Identity Federation is used; the secret PLAY_SERVICE_ACCOUNT_JSON is not needed and should be deleted.", "Unused key")
+    return auth
+
+
 def cmd_preflight_bundle(args, run=git):
-    kind, commit, version = resolve_ref(os.environ.get("INPUT_REF"), run)
+    kind, commit, version, tag = resolve_ref(os.environ.get("INPUT_REF"), run)
     track = os.environ.get("INPUT_TRACK", "")
     status = os.environ.get("INPUT_STATUS", "")
     dry_run = flag("INPUT_DRY_RUN")
@@ -250,34 +315,21 @@ def cmd_preflight_bundle(args, run=git):
     signing = choose_signing({name: flag(f"HAS_{name}") for names in SIGNING_SETS.values() for name in names})
     normalize_fingerprint(os.environ.get("PLAY_UPLOAD_CERT_SHA256"))
     # Building only and keeping the bundle needs no credential for Google Play.
-    auth = "" if keep_bundle else choose_auth(
-        os.environ.get("PLAY_WIF_PROVIDER"), os.environ.get("PLAY_SERVICE_ACCOUNT"), flag("HAS_PLAY_SERVICE_ACCOUNT_JSON")
-    )
-    if auth == "wif" and flag("HAS_PLAY_SERVICE_ACCOUNT_JSON"):
-        print("::notice title=Unused key::Workload Identity Federation is used; the secret PLAY_SERVICE_ACCOUNT_JSON is not needed and can be deleted.")
-    write_outputs({"kind": kind, "commit": commit, "version": version or "", "signing": signing, "auth": auth})
+    auth = "" if keep_bundle else auth_from_env()
+    write_outputs({"kind": kind, "commit": commit, "version": version or "", "tag": tag, "signing": signing, "auth": auth})
     return 0
 
 
 def cmd_preflight_api(args):
     if args.listing:
         check_listing_request(os.environ.get("INPUT_MODE", ""), os.environ.get("INPUT_CONFIRM"))
-    auth = choose_auth(
-        os.environ.get("PLAY_WIF_PROVIDER"), os.environ.get("PLAY_SERVICE_ACCOUNT"), flag("HAS_PLAY_SERVICE_ACCOUNT_JSON")
-    )
-    if auth == "wif" and flag("HAS_PLAY_SERVICE_ACCOUNT_JSON"):
-        print("::notice title=Unused key::Workload Identity Federation is used; the secret PLAY_SERVICE_ACCOUNT_JSON is not needed and can be deleted.")
-    write_outputs({"auth": auth})
+    write_outputs({"auth": auth_from_env()})
     return 0
 
 
 # ---------------------------------------------------------------------------------------------
 # Release notes ("What's new")
 # ---------------------------------------------------------------------------------------------
-
-
-def read_text(path):
-    return path.read_text(encoding="utf-8").replace("\r\n", "\n").rstrip("\n")
 
 
 def markdown_to_text(markdown):
@@ -303,22 +355,40 @@ def markdown_to_text(markdown):
     return "\n".join(lines).strip("\n")
 
 
+def cut(text, limit):
+    """The longest start of `text` that is at most `limit` UTF-16 code units long."""
+    out = []
+    used = 0
+    for char in text:
+        used += length(char)
+        if used > limit:
+            break
+        out.append(char)
+    return "".join(out)
+
+
 def shorten(text, limit=NOTES_LIMIT):
-    """Cuts a text to at most `limit` characters, at a line break if possible, ending with "…"."""
-    if len(text) <= limit:
+    """Cuts a text to at most `limit` characters (UTF-16 code units), ending with "…".
+
+    It cuts at a line break when what remains still holds an entry ("- ..."); otherwise, so that
+    it never leaves only a heading such as "Features:", it cuts inside the line.
+    """
+    if length(text) <= limit:
         return text
-    cut = text[: limit - 1]
-    if "\n" in cut:
-        cut = cut[: cut.rindex("\n")]
-    return cut.rstrip() + "…"
+    start = cut(text, limit - 1)
+    if "\n" in start:
+        at_line = start[: start.rindex("\n")].rstrip()
+        if any(line.startswith("- ") for line in at_line.split("\n")):
+            return at_line + "…"
+    return start.rstrip() + "…"
 
 
 def select_notes(metadata_root, code, github_notes=None):
     """Returns (notes, source): notes maps a language to its text.
 
     1. fastlane/metadata/android/<language>/changelogs/<versionCode>.txt for every language that
-       has one. A file over 500 characters is an error (check_texts.py of the store check says so
-       in the pull request already).
+       has one with text. A file over 500 characters is an error (the store check of pull
+       requests, check_texts.py, says so already).
     2. Otherwise the GitHub release notes of the tag, as plain text, for en-US, shortened to 500.
     3. Otherwise no notes.
     """
@@ -328,15 +398,15 @@ def select_notes(metadata_root, code, github_notes=None):
         for language in sorted(p for p in root.iterdir() if p.is_dir()):
             path = language / "changelogs" / f"{code}.txt"
             if path.is_file():
-                text = read_text(path)
-                if len(text) > NOTES_LIMIT:
-                    raise Refusal(f"{path} has {len(text)} characters; Google Play takes at most {NOTES_LIMIT}.")
-                if text:
+                text = store_text(path)
+                if length(text) > NOTES_LIMIT:
+                    raise Refusal(f"{path} has {length(text)} characters; Google Play takes at most {NOTES_LIMIT}.")
+                if not blank(text):
                     notes[language.name] = text
     if notes:
         return notes, "changelog files"
     text = markdown_to_text(github_notes or "")
-    if text:
+    if not blank(text):
         return {"en-US": shorten(text)}, "GitHub release notes"
     return {}, "none"
 
@@ -347,9 +417,9 @@ def cmd_notes(args):
     notes, source = select_notes(args.metadata, code, github_notes)
     Path(args.out).write_text(json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8")
     if notes:
-        print(f"Release notes from {source} for: {', '.join(notes)}")
+        print(f"Release notes from {source} for {len(notes)} language(s); the texts are in the run summary of the upload step.")
     else:
-        print(f"::warning title=No release notes::Neither changelogs/{code}.txt nor GitHub release notes; the release has no \"What's new\".")
+        annotate("warning", f"Neither changelogs/{code}.txt nor GitHub release notes; the release has no \"What's new\".", "No release notes")
     return 0
 
 
@@ -365,6 +435,10 @@ class ApiError(Exception):
         self.message = message
 
     def hint(self):
+        if DRAFT_APP in self.message:
+            return "The app is not published yet, so Google Play accepts only draft releases. Run again with release_status draft."
+        if PLEASE_SET in self.message:
+            return "Google does not send this app's changes for review automatically; they have to be sent in the Play Console. Nothing was committed."
         if self.status == 401:
             return "The access token was not accepted. Check the credential (docs/releasing.md, Google Play)."
         if self.status == 403:
@@ -378,18 +452,32 @@ class ApiError(Exception):
                 f"Google Play does not know the app {PACKAGE} for this account. The app must exist in the Play Console and "
                 "its first bundle must have been uploaded there by hand; the API works only on such an app."
             )
-        if "changesNotSentForReview" in self.message:
-            return "Run the workflow again with send_for_review switched on; this app does not accept changes held back from review."
         return ""
 
 
+class NetworkError(Exception):
+    """No answer from Google: the request may or may not have arrived."""
+
+
+def allowed_when_read_only(method, path):
+    """The requests a read-only run may make: reading, opening an edit, deleting an edit."""
+    if method == "GET":
+        return True
+    if method == "POST" and path == "edits":
+        return True
+    return method == "DELETE" and re.fullmatch(r"edits/[A-Za-z0-9_-]+", path) is not None
+
+
 class Client:
-    def __init__(self, token, package=PACKAGE, opener=None):
+    def __init__(self, token, package=PACKAGE, opener=None, read_only=True):
         self._token = token
         self._package = package
         self._open = opener or urllib.request.urlopen
+        self.read_only = read_only
 
     def call(self, method, path, query=None, body=None, data=None, content_type=None, upload=False, timeout=120):
+        if self.read_only and (upload or not allowed_when_read_only(method, path)):
+            raise Refusal(f"Refused a writing request in a read-only run: {method} {path.split('/')[-1]}. Nothing was changed.")
         url = f"{UPLOAD_API if upload else API}/{self._package}/{path}"
         if query:
             url += "?" + urllib.parse.urlencode(query)
@@ -408,13 +496,15 @@ class Client:
             try:
                 message = json.loads(raw)["error"]["message"]
             except (ValueError, KeyError, TypeError):
-                message = raw.decode("utf-8", "replace")[:500] or error.reason
+                message = raw.decode("utf-8", "replace")[:500] or str(error.reason)
             raise ApiError(error.code, message) from None
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as error:
+            raise NetworkError(f"{method} {path.split('/')[-1]}: {getattr(error, 'reason', error)}") from None
         return json.loads(raw) if raw else {}
 
 
 class Edit:
-    """An edit that is deleted on leaving unless it was committed."""
+    """An edit that is deleted on leaving unless it was committed (or may have been)."""
 
     def __init__(self, client):
         self.client = client
@@ -429,17 +519,48 @@ class Edit:
         if self.id and not self.committed:
             try:
                 self.client.call("DELETE", f"edits/{self.id}")
-            except ApiError as error:
-                print(f"::warning::Could not delete the edit: {error}")
+            except Exception as error:  # never hide the error that ended the block
+                annotate("warning", f"Could not delete the edit (it expires by itself): {error}")
         return False
 
     def call(self, method, path="", **kwargs):
         return self.client.call(method, f"edits/{self.id}/{path}".rstrip("/"), **kwargs)
 
-    def commit(self, send_for_review):
-        query = None if send_for_review else {"changesNotSentForReview": "true"}
-        self.client.call("POST", f"edits/{self.id}:commit", query=query)
+    def _commit(self, hold):
+        try:
+            self.client.call("POST", f"edits/{self.id}:commit", query={"changesNotSentForReview": "true"} if hold else None)
+        except NetworkError as error:
+            self.committed = True  # it may have gone through: neither delete nor retry
+            raise Refusal(
+                f"No answer to the commit ({error}). The commit may have gone through: check the Play Console "
+                "(Publishing overview, the track) before running again. Nothing is retried."
+            ) from None
         self.committed = True
+
+    def commit(self, allow_send_for_review):
+        """Commits with changesNotSentForReview, so that the changes wait in the Play Console.
+
+        Google refuses that parameter for apps whose changes are always sent for review
+        automatically ("... must not be set"). Then the same edit is committed once more without
+        it, but only if the run allows sending for review; otherwise nothing is committed and the
+        edit is deleted on leaving. Returns "held" or "sent for review".
+        """
+        try:
+            self._commit(hold=True)
+            return "held"
+        except ApiError as error:
+            if MUST_NOT_BE_SET not in error.message:
+                raise
+            if not allow_send_for_review:
+                raise Refusal(
+                    "Google Play sends the changes of this app for review automatically and refuses to hold them back "
+                    "(changesNotSentForReview must not be set). The run was not started with allow_send_for_review, so "
+                    "nothing was committed and the edit is deleted. Run again with allow_send_for_review on; see "
+                    "docs/releasing.md, step P11."
+                ) from None
+        annotate("notice", "Google Play does not hold changes of this app back; the same edit is committed once more and sent for review (allow_send_for_review is on).", "Sent for review")
+        self._commit(hold=False)
+        return "sent for review"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -448,24 +569,36 @@ class Edit:
 
 
 class Report:
-    """Collects Markdown for the run summary and prints it as it goes."""
+    """Collects Markdown for the run summary. In GitHub Actions it goes only into the summary,
+    never into the log, because it carries text from Google Play and from the repository; run
+    by hand, it is printed."""
 
     def __init__(self):
         self.parts = []
 
     def add(self, text=""):
-        print(text)
         self.parts.append(text)
+        if not os.environ.get("GITHUB_STEP_SUMMARY"):
+            print(text)
 
     def write(self):
         path = os.environ.get("GITHUB_STEP_SUMMARY")
-        if path:
+        if path and self.parts:
             with open(path, "a", encoding="utf-8") as out:
                 out.write("\n".join(self.parts) + "\n")
 
+    def text(self):
+        return "\n".join(self.parts)
+
 
 def cell(text):
-    return str(text).replace("|", "\\|").replace("\n", " ")
+    return str(text).replace("|", "\\|").replace("\n", " ").replace("`", "'")
+
+
+def fence(text):
+    """A code fence that the text cannot close."""
+    longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
+    return "`" * max(3, longest + 1)
 
 
 def describe_tracks(tracks):
@@ -497,8 +630,8 @@ def run_check(client, report):
     report.add()
     report.add("The credential works: the app could be read. Nothing was changed; the edit used for reading was deleted.")
     report.add()
-    report.add(f"- Default language: {details.get('defaultLanguage', 'unknown')}")
-    report.add(f"- Store listings: {', '.join(sorted(l.get('language', '?') for l in listings)) or 'none'}")
+    report.add(f"- Default language: {cell(details.get('defaultLanguage', 'unknown'))}")
+    report.add(f"- Store listings: {cell(', '.join(sorted(l.get('language', '?') for l in listings)) or 'none')}")
     codes = sorted(int(b.get("versionCode", 0)) for b in bundles)
     report.add(f"- Uploaded bundles (version codes): {', '.join(map(str, codes)) or 'none'}")
     report.add()
@@ -506,6 +639,7 @@ def run_check(client, report):
     report.add()
     for row in describe_tracks(tracks):
         report.add(row)
+    print(f"Google Play answered: {len(tracks)} track(s), {len(bundles)} bundle(s), {len(listings)} listing(s). Details in the run summary.")
     return 0
 
 
@@ -537,7 +671,8 @@ def check_against_play(code, track, tracks, bundles):
         raise Refusal(f"Version code {code} is already uploaded to Google Play. A version code can be used only once; release a new version.")
     names = {t.get("track") for t in tracks}
     if track not in names:
-        raise Refusal(f"Google Play has no track '{track}'. Tracks of this app: {', '.join(sorted(n for n in names if n)) or 'none'}.")
+        known = ", ".join(sorted(cell(n) for n in names if n)) or "none"
+        raise Refusal(f"Google Play has no track '{track}'. Tracks of this app: {known}.")
     live = [
         int(c)
         for t in tracks
@@ -550,8 +685,14 @@ def check_against_play(code, track, tracks, bundles):
         raise Refusal(f"Version code {code} is not higher than {max(live)}, which the track '{track}' already serves.")
 
 
-def run_upload(client, report, aab, version, track, status, notes, dry_run, send_for_review):
+def run_upload(client, report, aab, version, track, status, notes, dry_run, allow_send_for_review, confirm=""):
     code = version_code(version)
+    if track not in TRACKS or status not in STATUSES:
+        raise Refusal("Unknown track or release status.")
+    # The guard of the preflight once more, where the upload happens.
+    check_production(track, version, confirm, dry_run, False)
+    if not dry_run and client.read_only:
+        raise Refusal("A real upload needs a client that may write.")
     release = plan_release(version, status, notes)
     local_sha256 = sha256_of(aab)
     with Edit(client) as edit:
@@ -562,15 +703,19 @@ def run_upload(client, report, aab, version, track, status, notes, dry_run, send
         report.add()
         report.add(f"- Bundle: `{Path(aab).name}`, SHA-256 `{local_sha256}`")
         report.add(f"- Release status: **{status}**" + (" (the release waits in the Play Console until you roll it out)" if status == "draft" else ""))
-        report.add(f"- Sent for review on commit: {'yes' if send_for_review else 'no, the changes wait in the Play Console (Publishing overview)'}")
+        report.add(
+            "- Review: held back in the Play Console if Google allows it; "
+            + ("if not, sent for review (allow_send_for_review is on)" if allow_send_for_review else "if not, nothing is committed (allow_send_for_review is off)")
+        )
         report.add(f"- Release notes: {', '.join(sorted(notes)) or 'none'}")
         for language, text in sorted(notes.items()):
+            marks = fence(text)
             report.add()
-            report.add(f"<details><summary>What's new, {language} ({len(text)} characters)</summary>")
+            report.add(f"<details><summary>What's new, {cell(language)} ({length(text)} characters)</summary>")
             report.add()
-            report.add("```text")
+            report.add(marks + "text")
             report.add(text)
-            report.add("```")
+            report.add(marks)
             report.add("</details>")
         report.add()
         report.add("Track before:")
@@ -580,18 +725,20 @@ def run_upload(client, report, aab, version, track, status, notes, dry_run, send
         if dry_run:
             report.add()
             report.add("Dry run: nothing was uploaded; the edit was deleted.")
+            print(f"Dry run: {version} ({code}) could be uploaded to {track} as {status}. Nothing was uploaded; details in the run summary.")
             return 0
         with open(aab, "rb") as stream:
             data = stream.read()
         uploaded = edit.call("POST", "bundles", upload=True, query={"uploadType": "media"}, data=data, content_type="application/octet-stream", timeout=900)
         if int(uploaded.get("versionCode", -1)) != code:
-            raise Refusal(f"Google Play read version code {uploaded.get('versionCode')} from the bundle, expected {code}. Nothing was committed.")
+            raise Refusal(f"Google Play read another version code from the bundle than {code}. Nothing was committed.")
         if uploaded.get("sha256") and uploaded["sha256"].lower() != local_sha256:
             raise Refusal("Google Play received a bundle with another SHA-256 than the one built. Nothing was committed.")
         edit.call("PUT", f"tracks/{track}", body={"track": track, "releases": [release]})
-        edit.commit(send_for_review)
+        outcome = edit.commit(allow_send_for_review)
     report.add()
-    report.add(f"Committed: release {version} on track {track} with status {status}.")
+    report.add(f"Committed: release {version} on track {track} with status {status}, {outcome}.")
+    print(f"Committed: release {version} ({code}) on track {track} with status {status}, {outcome}.")
     return 0
 
 
@@ -611,7 +758,7 @@ def read_repo_listings(root):
         for field, name, _ in LISTING_FIELDS:
             path = language / name
             if path.is_file():
-                fields[field] = read_text(path)
+                fields[field] = store_text(path)
         if fields:
             listings[language.name] = fields
     return listings
@@ -622,20 +769,21 @@ def compare_listings(repo, play):
 
     state: "same", "changed", "new" (the language or field is not in Google Play yet),
     "only in Google Play" (the repository has no file; never touched), or "empty in the
-    repository" (a file without text; never written, so that nothing is blanked by mistake).
+    repository" (a file with no text, or only spaces; never written, so that nothing is blanked
+    by mistake).
     """
     entries = []
     for language in sorted(set(repo) | set(play)):
         mine = repo.get(language)
         theirs = play.get(language) or {}
         for field, _, _ in LISTING_FIELDS:
-            live = (theirs.get(field) or "").replace("\r\n", "\n").rstrip("\n")
+            live = (theirs.get(field) or "").replace("\r\n", "\n").rstrip("\r\n")
             if mine is None or field not in mine:
                 if live:
                     entries.append((language, field, "only in Google Play", None, live))
                 continue
             text = mine[field]
-            if not text:
+            if blank(text):
                 state = "empty in the repository"
             elif text == live:
                 state = "same"
@@ -654,8 +802,8 @@ def changes_to_apply(entries):
     for language, field, state, text, _ in entries:
         if state not in ("changed", "new"):
             continue
-        if len(text) > limits[field]:
-            raise Refusal(f"{language}/{field} has {len(text)} characters; Google Play takes at most {limits[field]}.")
+        if length(text) > limits[field]:
+            raise Refusal(f"{language}/{field} has {length(text)} characters; Google Play takes at most {limits[field]}. Nothing was written.")
         changes.setdefault(language, {})[field] = text
     return changes
 
@@ -663,56 +811,64 @@ def changes_to_apply(entries):
 def render_listing_diff(entries, images):
     lines = ["| Language | Field | State |", "|---|---|---|"]
     for language, field, state, _, _ in entries:
-        lines.append(f"| {language} | {field} | {state} |")
+        lines.append(f"| {cell(language)} | {field} | {state} |")
     for language, field, state, text, live in entries:
         if state not in ("changed", "new"):
             continue
-        diff = difflib.unified_diff(
-            live.split("\n") if live else [],
-            text.split("\n"),
-            fromfile=f"Google Play {language}/{field}",
-            tofile=f"repository {language}/{field}",
-            lineterm="",
+        diff = list(
+            difflib.unified_diff(
+                live.split("\n") if live else [],
+                text.split("\n"),
+                fromfile=f"Google Play {language}/{field}",
+                tofile=f"repository {language}/{field}",
+                lineterm="",
+            )
         )
-        lines += ["", f"#### {language} / {field}", "", "````diff", *diff, "````"]
+        marks = fence("\n".join(diff))
+        lines += ["", f"#### {cell(language)} / {field}", "", marks + "diff", *diff, marks]
     if images:
         lines += ["", "#### Pictures in Google Play (not compared yet; the repository has none)", "", "| Language | " + " | ".join(IMAGE_TYPES) + " |", "|---|" + "---|" * len(IMAGE_TYPES)]
         for language in sorted(images):
-            lines.append(f"| {language} | " + " | ".join(str(images[language].get(t, 0)) for t in IMAGE_TYPES) + " |")
+            lines.append(f"| {cell(language)} | " + " | ".join(str(images[language].get(t, 0)) for t in IMAGE_TYPES) + " |")
     return lines
 
 
-def run_listing(client, report, root, mode, send_for_review):
+def run_listing(client, report, root, mode, allow_send_for_review, confirm=""):
+    # The guard of the preflight once more, where the writing happens.
+    check_listing_request(mode, confirm)
+    if mode == "apply" and client.read_only:
+        raise Refusal("Mode apply needs a client that may write.")
     repo = read_repo_listings(root)
     if not repo:
         raise Refusal(f"No store texts in {root}. They come with the store listing in fastlane/metadata/android (spec R5).")
     with Edit(client) as edit:
         play = {l["language"]: l for l in edit.call("GET", "listings").get("listings", []) if l.get("language")}
         images = {}
-        for language in sorted(set(repo) | set(play)):
-            if language not in play:
+        for language in sorted(play):
+            if not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]+)*", language):
                 continue
             images[language] = {t: len(edit.call("GET", f"listings/{language}/{t}").get("images") or []) for t in IMAGE_TYPES}
         entries = compare_listings(repo, play)
-        changes = changes_to_apply(entries)
         report.add(f"## Store listing: repository against Google Play ({'apply' if mode == 'apply' else 'diff, nothing changed'})")
         report.add()
         for line in render_listing_diff(entries, images):
             report.add(line)
         report.add()
+        changes = changes_to_apply(entries)  # after the diff, so that it shows what is too long
+        differing = sum(len(f) for f in changes.values())
+        print(f"Compared {len(repo)} language(s) of the repository with Google Play: {differing} field(s) differ. Details in the run summary.")
         if not changes:
             report.add("The texts in the repository and in Google Play are the same. Nothing to apply.")
             return 0
         if mode != "apply":
-            report.add(f"{sum(len(f) for f in changes.values())} field(s) differ. Nothing was changed; run with mode apply to write them.")
+            report.add(f"{differing} field(s) differ. Nothing was changed; run with mode apply to write them.")
             return 0
         for language, fields in sorted(changes.items()):
-            if language in play:
-                edit.call("PATCH", f"listings/{language}", body={"language": language, **fields})
-            else:
-                edit.call("PUT", f"listings/{language}", body={"language": language, **fields})
-        edit.commit(send_for_review)
-    report.add(f"Written and committed: {', '.join(f'{l} ({len(f)} field(s))' for l, f in sorted(changes.items()))}.")
+            method = "PATCH" if language in play else "PUT"
+            edit.call(method, f"listings/{language}", body={"language": language, **fields})
+        outcome = edit.commit(allow_send_for_review)
+    report.add(f"Written and committed ({outcome}): {', '.join(f'{cell(l)} ({len(f)} field(s))' for l, f in sorted(changes.items()))}.")
+    print(f"Written and committed ({outcome}): {differing} field(s).")
     return 0
 
 
@@ -721,11 +877,11 @@ def run_listing(client, report, root, mode, send_for_review):
 # ---------------------------------------------------------------------------------------------
 
 
-def client_from_env():
+def client_from_env(read_only):
     token = os.environ.get("PLAY_ACCESS_TOKEN", "")
     if not token:
         raise Refusal("No access token (PLAY_ACCESS_TOKEN). The authentication step did not run or gave no token.")
-    return Client(token)
+    return Client(token, read_only=read_only)
 
 
 def main(argv):
@@ -747,11 +903,11 @@ def main(argv):
     upload.add_argument("--status", required=True, choices=STATUSES)
     upload.add_argument("--notes", required=True)
     upload.add_argument("--dry-run", choices=("true", "false"), required=True)
-    upload.add_argument("--send-for-review", choices=("true", "false"), required=True)
+    upload.add_argument("--allow-send-for-review", choices=("true", "false"), required=True)
     listing = sub.add_parser("listing")
     listing.add_argument("--mode", required=True, choices=("diff", "apply"))
     listing.add_argument("--metadata", default="fastlane/metadata/android")
-    listing.add_argument("--send-for-review", choices=("true", "false"), required=True)
+    listing.add_argument("--allow-send-for-review", choices=("true", "false"), required=True)
     args = parser.parse_args(argv[1:])
 
     report = Report()
@@ -762,23 +918,29 @@ def main(argv):
             return cmd_preflight_api(args)
         if args.command == "notes":
             return cmd_notes(args)
-        client = client_from_env()
         if args.command == "check":
-            return run_check(client, report)
+            return run_check(client_from_env(read_only=True), report)
         if args.command == "upload":
+            dry_run = args.dry_run == "true"
             notes_map = json.loads(Path(args.notes).read_text(encoding="utf-8"))
             return run_upload(
-                client, report, args.aab, args.version, args.track, args.status, notes_map,
-                args.dry_run == "true", args.send_for_review == "true",
+                client_from_env(read_only=dry_run), report, args.aab, args.version, args.track, args.status, notes_map,
+                dry_run, args.allow_send_for_review == "true", os.environ.get("INPUT_CONFIRM", ""),
             )
         if args.command == "listing":
-            return run_listing(client, report, args.metadata, args.mode, args.send_for_review == "true")
+            return run_listing(
+                client_from_env(read_only=args.mode != "apply"), report, args.metadata, args.mode,
+                args.allow_send_for_review == "true", os.environ.get("INPUT_CONFIRM", ""),
+            )
     except Refusal as refusal:
-        print(f"::error::{refusal}")
+        annotate("error", refusal)
         return 1
     except ApiError as error:
         hint = error.hint()
-        print(f"::error::Google Play answered {error}" + (f" {hint}" if hint else ""))
+        annotate("error", f"Google Play answered {error}" + (f" {hint}" if hint else ""))
+        return 1
+    except NetworkError as error:
+        annotate("error", f"No answer from Google Play: {error}. Nothing was committed by this run.")
         return 1
     finally:
         report.write()

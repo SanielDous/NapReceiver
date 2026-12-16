@@ -8,8 +8,12 @@ name: "Play: store listing"
 #   Play Console by hand are never overwritten in this mode.
 # - Mode apply writes the fields that differ, only with the input confirm set to "apply listing".
 #   It never blanks a field (an empty file is skipped) and never touches a language that has no
-#   folder in the repository. By default the change is held back from review
-#   (changesNotSentForReview): it waits in the Play Console until it is sent there.
+#   folder in the repository. The change is held back from review (changesNotSentForReview): it
+#   waits in the Play Console until it is sent there. Google refuses that for apps whose changes
+#   are always sent for review; then the edit is committed without it only if
+#   allow_send_for_review is on, otherwise nothing is committed.
+#
+# Text from Google Play and the repository goes only into the run summary, never into the log.
 #
 # Pictures are only counted so far; they follow when the repository has them (R5).
 #
@@ -29,8 +33,10 @@ on:
         description: For mode apply, type exactly "apply listing"
         type: string
         default: ''
-      send_for_review:
-        description: Send the changes for review at once (off, the default, leaves them waiting in the Play Console)
+      allow_send_for_review:
+        description: >-
+          If Google refuses to hold the change back from review, commit it anyway and send it for
+          review (off: then nothing is committed)
         type: boolean
         default: false
 
@@ -84,5 +90,6 @@ jobs:
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           MODE: ${{ inputs.mode }}
-          SEND_FOR_REVIEW: ${{ inputs.send_for_review }}
-        run: python3 -I .github/play/play.py listing --mode "$MODE" --send-for-review "$SEND_FOR_REVIEW"
+          INPUT_CONFIRM: ${{ inputs.confirm }}
+          ALLOW_SEND_FOR_REVIEW: ${{ inputs.allow_send_for_review }}
+        run: python3 -I .github/play/play.py listing --mode "$MODE" --allow-send-for-review "$ALLOW_SEND_FOR_REVIEW"

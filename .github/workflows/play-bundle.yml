@@ -4,24 +4,33 @@ name: "Play: upload the app bundle"
 # the play variant again from a release tag (the GitHub release holds no app file, R4), checks it,
 # and uploads it to a chosen track of Google Play.
 #
+# Two jobs, so that no job holds both the upload key and the Google Play credential:
+# - build: holds the upload key, runs Gradle, checks the bundle, and hands it on as a run artifact
+#   (one day). It has no id-token permission and never sees the Play credential.
+# - upload: a fresh runner without the key and without Gradle. It checks the SHA-256 of the
+#   bundle and runs the bundle check again, with the scripts of main, then talks to Google Play.
+# - cleanup: deletes the artifact at the end of the run, unless keep_bundle asked to keep it. If
+#   that fails, the artifact expires after one day.
+#
 # Safe by default:
 # - dry_run is on: everything is done (build, checks, reading Google Play, checking that the
 #   version code is free and the track exists, release notes) except the upload and the commit of
 #   the edit. The summary says what would happen.
 # - The release is a draft by default: it waits in the Play Console, where the owner rolls it out.
-#   The edit is committed with changesNotSentForReview unless send_for_review is on.
+#   The edit is committed with changesNotSentForReview. Google refuses that for apps whose changes
+#   are always sent for review; then the edit is committed without it only if
+#   allow_send_for_review is on, otherwise nothing is committed.
 # - Production needs the input confirm_production set to exactly "production <version>".
 # - keep_bundle builds and checks only, does not contact Google Play, and keeps the signed bundle
 #   as a run artifact for one day: for the first upload, which Google requires by hand in the
 #   Play Console. Anybody logged in to GitHub can download a run artifact of this public
-#   repository during that day; delete it once downloaded. Otherwise the bundle is not kept.
+#   repository during that day; delete it once downloaded.
 # - Only code on main is signed: a release tag in the history of main, or, only in a dry run that
-#   keeps nothing, a commit of main (its version comes from the release logic, so the build is
-#   the one the next release would get).
+#   keeps nothing, a commit of main (its version comes from the release logic).
 #
-# The upload key is the separate upload key (the four PLAY_UPLOAD_* secrets) if it is set, else the
-# release key (RELEASE_*); the decision of R6 is the owner's. The bundle must be signed with the
-# certificate whose SHA-256 is in the variable PLAY_UPLOAD_CERT_SHA256.
+# The upload key is the release key (RELEASE_*, R6 option A, decided on 16 Dec 2026); the four
+# PLAY_UPLOAD_* secrets, if all are set, take precedence (option B). The bundle must be signed with
+# the certificate whose SHA-256 is in the variable PLAY_UPLOAD_CERT_SHA256.
 #
 # Runs only by hand, on main, in the environment "release". Every secret and variable it needs is
 # checked before anything is built; a missing one is named. The actions are pinned by commit.
@@ -57,8 +66,10 @@ on:
         description: For an upload to production, type exactly "production <version>", such as "production 0.4.1"
         type: string
         default: ''
-      send_for_review:
-        description: Send the changes for review at once (off, the default, leaves them waiting in the Play Console)
+      allow_send_for_review:
+        description: >-
+          If Google refuses to hold the change back from review, commit it anyway and send it for
+          review (off: then nothing is committed)
         type: boolean
         default: false
 
@@ -71,24 +82,30 @@ permissions: {}
 env:
   BUNDLETOOL_VERSION: 1.18.3
   BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+  ARTIFACT: napreceiver-play-bundle
 
 jobs:
-  bundle:
-    name: App bundle (${{ inputs.keep_bundle && 'build only' || inputs.dry_run && 'dry run' || 'upload' }}, ${{ inputs.track }})
-    environment: release
+  build:
+    name: Build the bundle (${{ inputs.keep_bundle && 'build only' || inputs.dry_run && 'dry run' || 'upload' }}, ${{ inputs.track }})
+    environment: release # the signing secrets; only main may use it
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     permissions:
-      contents: read # also the GitHub release notes of the tag
-      id-token: write # Workload Identity Federation: the GitHub OIDC token, nothing else
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      kind: ${{ steps.pre.outputs.kind }}
+      tag: ${{ steps.pre.outputs.tag }}
+      auth: ${{ steps.pre.outputs.auth }}
+      artifact_id: ${{ steps.keep.outputs.artifact-id }}
     steps:
       - name: Only on main
         if: github.ref != 'refs/heads/main'
         run: |
           echo "::error::The Play workflows run only on main."
           exit 1
-      # main, with its tags: the scripts and the store texts come from here, the build from the
-      # chosen ref in a separate worktree.
+      # main, with its tags: the scripts come from here, the build from the chosen ref in a
+      # separate worktree.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -127,6 +144,17 @@ jobs:
           else
             git worktree add --detach "$RUNNER_TEMP/src" "$COMMIT"
           fi
+      # setup-gradle validates the wrapper of main (the workspace). The build runs the wrapper of
+      # the chosen ref, so it must be the same jar.
+      - name: Check the Gradle wrapper of the ref
+        run: |
+          main_jar=$(sha256sum gradle/wrapper/gradle-wrapper.jar | cut -d' ' -f1)
+          ref_jar=$(sha256sum "$RUNNER_TEMP/src/gradle/wrapper/gradle-wrapper.jar" | cut -d' ' -f1)
+          if [[ "$main_jar" != "$ref_jar" ]]; then
+            echo "::error::The Gradle wrapper jar of the chosen ref ($ref_jar) differs from main's ($main_jar), which setup-gradle validates. Check it against https://gradle.org/release-checksums/ before building this ref."
+            exit 1
+          fi
+          echo "Gradle wrapper jar of the ref is main's: $ref_jar"
 
       # A commit of main gets the version the release logic would give it (dry run only).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -147,7 +175,7 @@ jobs:
           COMMIT_VERSION: ${{ steps.next.outputs.version }}
         run: |
           version="${TAG_VERSION:-$COMMIT_VERSION}"
-          if [[ -z "$version" ]]; then
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::No release is due at this commit, so it has no version of its own. Choose a release tag."
             exit 1
           fi
@@ -162,11 +190,7 @@ jobs:
         with:
           cache-read-only: true
       - name: Get bundletool
-        run: |
-          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/bundletool.jar" \
-            "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
-          echo "$BUNDLETOOL_SHA256  $RUNNER_TEMP/bundletool.jar" | sha256sum --check --strict
-          echo "BUNDLETOOL_JAR=$RUNNER_TEMP/bundletool.jar" >> "$GITHUB_ENV"
+        run: bash .github/play/get-bundletool.sh
 
       - name: Prepare the upload key
         env:
@@ -194,7 +218,6 @@ jobs:
         run: rm -f "$RUNNER_TEMP/upload.jks"
 
       - name: Check the bundle
-        id: aab
         env:
           VERSION: ${{ steps.version.outputs.version }}
           EXPECTED: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
@@ -206,62 +229,116 @@ jobs:
             exit 1
           fi
           bash .github/play/verify-bundle.sh "${bundles[0]}" "$VERSION" "$EXPECTED"
-          mkdir -p build/play
-          target="build/play/NapReceiver-$VERSION-play.aab"
-          cp "${bundles[0]}" "$target"
-          (cd build/play && sha256sum "$(basename "$target")" | tee "$(basename "$target").sha256")
-          echo "file=$target" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/play"
+          target="NapReceiver-$VERSION-play.aab"
+          cp "${bundles[0]}" "$RUNNER_TEMP/play/$target"
+          (cd "$RUNNER_TEMP/play" && sha256sum "$target" | tee "$target.sha256")
+          rm -rf "$RUNNER_TEMP/src/app/build/outputs/bundle"
 
-      # Build only: for the first upload by hand. Nothing else happens in this mode.
-      - name: Keep the bundle for one day
-        if: inputs.keep_bundle
+      # Kept for one day with keep_bundle (the first upload by hand); otherwise only handed on to
+      # the upload job and deleted by the cleanup job at the end of the run.
+      - name: Hand on the bundle
+        id: keep
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: napreceiver-play-bundle
-          path: build/play/
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}/play/
           retention-days: 1
           if-no-files-found: error
+      - name: Remove the bundle from the runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/play"
+
+  upload:
+    name: ${{ inputs.dry_run && 'Show what the upload would do' || 'Upload to Google Play' }}
+    needs: build
+    if: ${{ !inputs.keep_bundle }}
+    environment: release # the Play credential; only main may use it
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read # also the GitHub release notes of the tag
+      id-token: write # Workload Identity Federation: the GitHub OIDC token, nothing else
+    steps:
+      # The scripts come from main, the commit this run was started on, never from the built ref.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}/play
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Get bundletool
+        run: bash .github/play/get-bundletool.sh
+      - name: Check the bundle again
+        id: aab
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          EXPECTED: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+        run: |
+          target="NapReceiver-$VERSION-play.aab"
+          (cd "$RUNNER_TEMP/play" && sha256sum --check --strict "$target.sha256")
+          bash .github/play/verify-bundle.sh "$RUNNER_TEMP/play/$target" "$VERSION" "$EXPECTED"
+          echo "file=$RUNNER_TEMP/play/$target" >> "$GITHUB_OUTPUT"
 
       - name: Pick the release notes
-        if: ${{ !inputs.keep_bundle }}
         env:
           GH_TOKEN: ${{ github.token }}
-          KIND: ${{ steps.pre.outputs.kind }}
-          REF: ${{ inputs.ref }}
-          VERSION: ${{ steps.version.outputs.version }}
+          KIND: ${{ needs.build.outputs.kind }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           : > "$RUNNER_TEMP/github-notes.md"
           if [[ "$KIND" == tag ]]; then
-            gh release view "$REF" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/github-notes.md" \
-              || echo "::notice::No GitHub release for $REF; only the changelog files count."
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/github-notes.md" \
+              || echo "::notice::No GitHub release for $TAG; only the changelog files count."
           fi
           python3 -I .github/play/play.py notes --version "$VERSION" \
             --github-notes "$RUNNER_TEMP/github-notes.md" --out "$RUNNER_TEMP/notes.json"
 
       - name: Get an access token
         id: auth
-        if: ${{ !inputs.keep_bundle }}
         uses: ./.github/play/auth
         with:
-          method: ${{ steps.pre.outputs.auth }}
+          method: ${{ needs.build.outputs.auth }}
           workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
           service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
-          credentials_json: ${{ steps.pre.outputs.auth == 'key' && secrets.PLAY_SERVICE_ACCOUNT_JSON || '' }}
+          credentials_json: ${{ needs.build.outputs.auth == 'key' && secrets.PLAY_SERVICE_ACCOUNT_JSON || '' }}
       - name: ${{ inputs.dry_run && 'Show what the upload would do' || 'Upload to Google Play' }}
-        if: ${{ !inputs.keep_bundle }}
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           AAB: ${{ steps.aab.outputs.file }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
           TRACK: ${{ inputs.track }}
           STATUS: ${{ inputs.release_status }}
           DRY_RUN: ${{ inputs.dry_run }}
-          SEND_FOR_REVIEW: ${{ inputs.send_for_review }}
+          ALLOW_SEND_FOR_REVIEW: ${{ inputs.allow_send_for_review }}
+          INPUT_CONFIRM: ${{ inputs.confirm_production }}
         run: >-
           python3 -I .github/play/play.py upload --aab "$AAB" --version "$VERSION" --track "$TRACK"
           --status "$STATUS" --notes "$RUNNER_TEMP/notes.json" --dry-run "$DRY_RUN"
-          --send-for-review "$SEND_FOR_REVIEW"
-
-      - name: Remove the bundle
+          --allow-send-for-review "$ALLOW_SEND_FOR_REVIEW"
+      - name: Remove the bundle from the runner
         if: always()
-        run: rm -rf build/play "$RUNNER_TEMP/src/app/build/outputs/bundle"
+        run: rm -rf "$RUNNER_TEMP/play"
+
+  cleanup:
+    name: Delete the bundle artifact
+    needs: [build, upload]
+    if: ${{ always() && !inputs.keep_bundle && needs.build.outputs.artifact_id != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # delete the artifact of this run
+    steps:
+      - name: Delete the artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        run: |
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+          echo "Deleted the artifact $ARTIFACT_ID."
