@@ -168,6 +168,15 @@ object MonitorMode {
     @Volatile
     var rtpWrapGuard: Boolean = true
 
+    /**
+     * F5b, issue #150: the renewal of a connection before Media3's video times fall back after
+     * 13 h 15 min 22 s. On by default; Settings, Diagnose, Erweitert can switch it off, should a
+     * camera take the renewal badly. Not stored: on again with each start of the app. Read at each
+     * tick.
+     */
+    @Volatile
+    var sessionRenewal: Boolean = true
+
     /** F26: minutes until an acknowledged alarm returns, as set for the running monitoring. */
     @Volatile
     var alarmRepeatMinutes: Int = SettingsSpec.alarmRepeatMinutes.default

@@ -142,6 +142,8 @@
     <string name="setting_diagnostic_log_text">Die App führt immer ein kurzes Log darüber, was passiert ist, zum Beispiel Verbindungen, Ausfälle und Alarme. Es liegt nur im Speicher des Handys und ist weg, sobald die App beendet wird. An: Das Log enthält zusätzlich jede Nachricht zwischen App und Kamera und jede Messung der Datenrate; diese Zeilen reichen höchstens etwa eine Stunde zurück. Gilt sofort. Das Log bleibt auf diesem Handy, bis du es selbst teilst oder speicherst; ein als Datei geteiltes Log liegt als Kopie im Cache der App bis zum nächsten Teilen, „Log leeren“ oder dem nächsten Start der App. Die App entfernt Passwörter und Benutzernamen, wo sie sie erkennt. Lies den Text, bevor du ihn weitergibst: Adressen und Hostnamen deiner Kamera und die Modelle von Handy und Kamera bleiben darin.</string>
     <string name="action_share_log">Neueste Zeilen als Text teilen</string>
     <string name="setting_rtp_wrap_guard_title">RTP-Schutz vor dem Überlauf der Paketnummern</string>
+    <string name="setting_session_renewal_title">Verbindung nach 12 Stunden erneuern</string>
+    <string name="setting_session_renewal_text">Lass sie an: Nach etwa 13 Stunden einer Verbindung könnten sonst Bild und Ton für einige Sekunden ausfallen. Schalte sie nur aus, wenn eine Kamera damit Probleme macht; das gilt sofort, und nach einem Neustart der App ist sie wieder an.</string>
     <string name="setting_rtp_wrap_guard_text">Lass ihn an. Schalte ihn nur aus, wenn eine Kamera damit Probleme macht; das gilt ab der nächsten Verbindung, und nach einem Neustart der App ist er wieder an.</string>
     <string name="setting_diagnostic_log_subject">NapReceiver-Log</string>
     <string name="setting_diagnostic_log_empty">Das Log ist noch leer.</string>

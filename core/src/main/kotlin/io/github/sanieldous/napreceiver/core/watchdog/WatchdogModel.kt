@@ -127,6 +127,15 @@ public sealed interface WatchdogEvent {
     public data object ModeSwitchStarted : WatchdogEvent
 
     /**
+     * F5b: the working connection is renewed on purpose, like a change of mode. An outage that
+     * already began unseen before it (no data or sound since then, not yet for the detection time)
+     * keeps its beginning: the renewal counts from the last sign of life, so that neither the
+     * outage nor its alarm comes later than without the renewal, and the outage says how long
+     * nothing came.
+     */
+    public data object RenewalStarted : WatchdogEvent
+
+    /**
      * A new attempt to connect begins, a fresh session of the player. What an earlier attempt
      * received says nothing about this one (D4). Changes no state and no clock.
      */
