@@ -226,6 +226,10 @@
     <string name="card_confirm_stop">Überwachung beenden? Zum Bestätigen den Haken antippen</string>
     <string name="notification_confirm_stop">Überwachung beenden? Tippe auf „Bestätigen“.</string>
     <string name="action_reset_zoom">Ganzes Bild</string>
+    <string name="action_full_screen">Vollbild</string>
+    <string name="action_leave_full_screen">Vollbild verlassen</string>
+    <string name="action_show_controls">Bedienelemente zeigen</string>
+    <string name="action_hide_controls">Bedienelemente ausblenden</string>
     <string name="action_start_anyway">Trotzdem starten</string>
     <string name="action_allow">Erlauben</string>
     <string name="action_raise_volume">Lauter stellen</string>
