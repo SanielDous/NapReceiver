@@ -1,0 +1,267 @@
+name: "Play: upload the app bundle"
+
+# Spec 12.7 R6, set-up in docs/releasing.md, section "Google Play". Builds the signed App Bundle of
+# the play variant again from a release tag (the GitHub release holds no app file, R4), checks it,
+# and uploads it to a chosen track of Google Play.
+#
+# Safe by default:
+# - dry_run is on: everything is done (build, checks, reading Google Play, checking that the
+#   version code is free and the track exists, release notes) except the upload and the commit of
+#   the edit. The summary says what would happen.
+# - The release is a draft by default: it waits in the Play Console, where the owner rolls it out.
+#   The edit is committed with changesNotSentForReview unless send_for_review is on.
+# - Production needs the input confirm_production set to exactly "production <version>".
+# - keep_bundle builds and checks only, does not contact Google Play, and keeps the signed bundle
+#   as a run artifact for one day: for the first upload, which Google requires by hand in the
+#   Play Console. Anybody logged in to GitHub can download a run artifact of this public
+#   repository during that day; delete it once downloaded. Otherwise the bundle is not kept.
+# - Only code on main is signed: a release tag in the history of main, or, only in a dry run that
+#   keeps nothing, a commit of main (its version comes from the release logic, so the build is
+#   the one the next release would get).
+#
+# The upload key is the separate upload key (the four PLAY_UPLOAD_* secrets) if it is set, else the
+# release key (RELEASE_*); the decision of R6 is the owner's. The bundle must be signed with the
+# certificate whose SHA-256 is in the variable PLAY_UPLOAD_CERT_SHA256.
+#
+# Runs only by hand, on main, in the environment "release". Every secret and variable it needs is
+# checked before anything is built; a missing one is named. The actions are pinned by commit.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Release tag to build, such as v0.4.1 (a commit SHA of main only with dry run)
+        type: string
+        required: true
+      track:
+        description: Track in Google Play (alpha is the closed test)
+        type: choice
+        options: [internal, alpha, production]
+        default: internal
+      release_status:
+        description: draft waits in the Play Console for you to roll it out; completed rolls out at once
+        type: choice
+        options: [draft, completed]
+        default: draft
+      dry_run:
+        description: Dry run, upload nothing (switch off to upload)
+        type: boolean
+        default: true
+      keep_bundle:
+        description: >-
+          Build only: do not contact Google Play, keep the signed bundle as a run artifact for 1 day
+          (for the first upload by hand; anybody logged in to GitHub can download it that day)
+        type: boolean
+        default: false
+      confirm_production:
+        description: For an upload to production, type exactly "production <version>", such as "production 0.4.1"
+        type: string
+        default: ''
+      send_for_review:
+        description: Send the changes for review at once (off, the default, leaves them waiting in the Play Console)
+        type: boolean
+        default: false
+
+concurrency:
+  group: play-console
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  BUNDLETOOL_VERSION: 1.18.3
+  BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+
+jobs:
+  bundle:
+    name: App bundle (${{ inputs.keep_bundle && 'build only' || inputs.dry_run && 'dry run' || 'upload' }}, ${{ inputs.track }})
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read # also the GitHub release notes of the tag
+      id-token: write # Workload Identity Federation: the GitHub OIDC token, nothing else
+    steps:
+      - name: Only on main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::The Play workflows run only on main."
+          exit 1
+      # main, with its tags: the scripts and the store texts come from here, the build from the
+      # chosen ref in a separate worktree.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the inputs, secrets and variables
+        id: pre
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_TRACK: ${{ inputs.track }}
+          INPUT_STATUS: ${{ inputs.release_status }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_KEEP_BUNDLE: ${{ inputs.keep_bundle }}
+          INPUT_CONFIRM: ${{ inputs.confirm_production }}
+          HAS_PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 != '' }}
+          HAS_PLAY_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD != '' }}
+          HAS_PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS != '' }}
+          HAS_PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD != '' }}
+          HAS_RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+          HAS_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD != '' }}
+          HAS_RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS != '' }}
+          HAS_RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD != '' }}
+          PLAY_UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+          PLAY_WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
+          PLAY_SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          HAS_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        run: python3 -I .github/play/play.py preflight-bundle
+
+      - name: Check out the chosen ref
+        env:
+          COMMIT: ${{ steps.pre.outputs.commit }}
+          KIND: ${{ steps.pre.outputs.kind }}
+        run: |
+          if [[ "$KIND" == commit ]]; then
+            git worktree add -b release-dry-run "$RUNNER_TEMP/src" "$COMMIT"
+          else
+            git worktree add --detach "$RUNNER_TEMP/src" "$COMMIT"
+          fi
+
+      # A commit of main gets the version the release logic would give it (dry run only).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.pre.outputs.kind == 'commit'
+        with:
+          node-version: 26
+      - name: Work out the version of the commit
+        id: next
+        if: steps.pre.outputs.kind == 'commit'
+        working-directory: ${{ runner.temp }}/src
+        run: |
+          npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
+          bash "$GITHUB_WORKSPACE/.github/release/next-version.sh"
+      - name: Decide the version
+        id: version
+        env:
+          TAG_VERSION: ${{ steps.pre.outputs.version }}
+          COMMIT_VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          version="${TAG_VERSION:-$COMMIT_VERSION}"
+          if [[ -z "$version" ]]; then
+            echo "::error::No release is due at this commit, so it has no version of its own. Choose a release tag."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version: $version"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - name: Get bundletool
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/bundletool.jar" \
+            "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
+          echo "$BUNDLETOOL_SHA256  $RUNNER_TEMP/bundletool.jar" | sha256sum --check --strict
+          echo "BUNDLETOOL_JAR=$RUNNER_TEMP/bundletool.jar" >> "$GITHUB_ENV"
+
+      - name: Prepare the upload key
+        env:
+          SIGNING: ${{ steps.pre.outputs.signing }}
+          KEYSTORE_BASE64: >-
+            ${{ steps.pre.outputs.signing == 'upload' && secrets.PLAY_UPLOAD_KEYSTORE_BASE64 || secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          echo "Signing with the $SIGNING key."
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/upload.jks"
+      - name: Build the bundle
+        working-directory: ${{ runner.temp }}/src
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NAPRECEIVER_COMMIT: ${{ steps.pre.outputs.commit }}
+          NAPRECEIVER_KEYSTORE_FILE: ${{ runner.temp }}/upload.jks
+          NAPRECEIVER_KEYSTORE_PASSWORD: >-
+            ${{ steps.pre.outputs.signing == 'upload' && secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD || secrets.RELEASE_KEYSTORE_PASSWORD }}
+          NAPRECEIVER_KEY_ALIAS: >-
+            ${{ steps.pre.outputs.signing == 'upload' && secrets.PLAY_UPLOAD_KEY_ALIAS || secrets.RELEASE_KEY_ALIAS }}
+          NAPRECEIVER_KEY_PASSWORD: >-
+            ${{ steps.pre.outputs.signing == 'upload' && secrets.PLAY_UPLOAD_KEY_PASSWORD || secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew :app:bundlePlayRelease -PappVersion="$VERSION" --console=plain
+      - name: Remove the upload key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks"
+
+      - name: Check the bundle
+        id: aab
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          EXPECTED: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+        run: |
+          shopt -s nullglob
+          bundles=("$RUNNER_TEMP"/src/app/build/outputs/bundle/playRelease/*.aab)
+          if (( ${#bundles[@]} != 1 )); then
+            echo "::error::Expected exactly one play release bundle, found ${#bundles[@]}"
+            exit 1
+          fi
+          bash .github/play/verify-bundle.sh "${bundles[0]}" "$VERSION" "$EXPECTED"
+          mkdir -p build/play
+          target="build/play/NapReceiver-$VERSION-play.aab"
+          cp "${bundles[0]}" "$target"
+          (cd build/play && sha256sum "$(basename "$target")" | tee "$(basename "$target").sha256")
+          echo "file=$target" >> "$GITHUB_OUTPUT"
+
+      # Build only: for the first upload by hand. Nothing else happens in this mode.
+      - name: Keep the bundle for one day
+        if: inputs.keep_bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: napreceiver-play-bundle
+          path: build/play/
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Pick the release notes
+        if: ${{ !inputs.keep_bundle }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ steps.pre.outputs.kind }}
+          REF: ${{ inputs.ref }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          : > "$RUNNER_TEMP/github-notes.md"
+          if [[ "$KIND" == tag ]]; then
+            gh release view "$REF" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/github-notes.md" \
+              || echo "::notice::No GitHub release for $REF; only the changelog files count."
+          fi
+          python3 -I .github/play/play.py notes --version "$VERSION" \
+            --github-notes "$RUNNER_TEMP/github-notes.md" --out "$RUNNER_TEMP/notes.json"
+
+      - name: Get an access token
+        id: auth
+        if: ${{ !inputs.keep_bundle }}
+        uses: ./.github/play/auth
+        with:
+          method: ${{ steps.pre.outputs.auth }}
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          credentials_json: ${{ steps.pre.outputs.auth == 'key' && secrets.PLAY_SERVICE_ACCOUNT_JSON || '' }}
+      - name: ${{ inputs.dry_run && 'Show what the upload would do' || 'Upload to Google Play' }}
+        if: ${{ !inputs.keep_bundle }}
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          AAB: ${{ steps.aab.outputs.file }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TRACK: ${{ inputs.track }}
+          STATUS: ${{ inputs.release_status }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SEND_FOR_REVIEW: ${{ inputs.send_for_review }}
+        run: >-
+          python3 -I .github/play/play.py upload --aab "$AAB" --version "$VERSION" --track "$TRACK"
+          --status "$STATUS" --notes "$RUNNER_TEMP/notes.json" --dry-run "$DRY_RUN"
+          --send-for-review "$SEND_FOR_REVIEW"
+
+      - name: Remove the bundle
+        if: always()
+        run: rm -rf build/play "$RUNNER_TEMP/src/app/build/outputs/bundle"

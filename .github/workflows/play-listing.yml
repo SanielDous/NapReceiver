@@ -1,0 +1,88 @@
+name: "Play: store listing"
+
+# Spec 12.7 R7, set-up in docs/releasing.md, section "Google Play". Compares the store texts in
+# fastlane/metadata/android/<language>/ (title, short and full description) with the live store
+# listing in Google Play and shows the differences in the run summary.
+#
+# - Mode diff (default) only reads: the edit it opens to read is deleted. Texts typed into the
+#   Play Console by hand are never overwritten in this mode.
+# - Mode apply writes the fields that differ, only with the input confirm set to "apply listing".
+#   It never blanks a field (an empty file is skipped) and never touches a language that has no
+#   folder in the repository. By default the change is held back from review
+#   (changesNotSentForReview): it waits in the Play Console until it is sent there.
+#
+# Pictures are only counted so far; they follow when the repository has them (R5).
+#
+# Runs only by hand, on main, in the environment "release". The read-only comparison after every
+# merge or on a schedule (R8) is not switched on: it would need the credential outside a manual
+# run (docs/releasing.md, "Not covered yet").
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: diff only shows the differences; apply writes them
+        type: choice
+        options: [diff, apply]
+        default: diff
+      confirm:
+        description: For mode apply, type exactly "apply listing"
+        type: string
+        default: ''
+      send_for_review:
+        description: Send the changes for review at once (off, the default, leaves them waiting in the Play Console)
+        type: boolean
+        default: false
+
+concurrency:
+  group: play-console
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  listing:
+    name: Store listing (${{ inputs.mode }})
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation: the GitHub OIDC token, nothing else
+    steps:
+      - name: Only on main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::The Play workflows run only on main."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the inputs and settings
+        id: pre
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_CONFIRM: ${{ inputs.confirm }}
+          PLAY_WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
+          PLAY_SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          HAS_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        run: python3 -I .github/play/play.py preflight-api --listing
+      - name: Check the lengths of the texts
+        run: |
+          if [[ -f .github/store/check_texts.py ]]; then
+            python3 -I .github/store/check_texts.py fastlane/metadata/android
+          fi
+      - name: Get an access token
+        id: auth
+        uses: ./.github/play/auth
+        with:
+          method: ${{ steps.pre.outputs.auth }}
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          credentials_json: ${{ steps.pre.outputs.auth == 'key' && secrets.PLAY_SERVICE_ACCOUNT_JSON || '' }}
+      - name: Compare (and in mode apply, write) the store listing
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          MODE: ${{ inputs.mode }}
+          SEND_FOR_REVIEW: ${{ inputs.send_for_review }}
+        run: python3 -I .github/play/play.py listing --mode "$MODE" --send-for-review "$SEND_FOR_REVIEW"
