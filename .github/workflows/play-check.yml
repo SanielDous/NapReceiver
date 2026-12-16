@@ -5,8 +5,9 @@ name: "Play: check the connection"
 # uploaded version codes, store listing languages). It opens an edit to read and deletes it; it
 # changes nothing. The first thing to run after setting up the access.
 #
-# Runs only by hand, on main, in the environment "release", whose deployment-branch policy admits
-# only main. No Play workflow runs on a schedule, on a push or on a pull request. Before anything
+# Runs only by hand, on main, in the environment "play", which holds only the Google Play settings
+# (not the signing key) and whose deployment-branch policy must admit only main (the owner creates
+# it before the first run; docs/releasing.md, step P7). No Play workflow runs on a schedule, on a push or on a pull request. Before anything
 # else it checks that a credential is configured and names what is missing.
 #
 # The actions are pinned by commit, because the job can hold a credential for Google Play.
@@ -25,7 +26,7 @@ permissions: {}
 jobs:
   check:
     name: Check the connection to Google Play
-    environment: release
+    environment: play # only the Google Play settings; created by the owner, only main
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

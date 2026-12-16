@@ -17,7 +17,8 @@ name: "Play: store listing"
 #
 # Pictures are only counted so far; they follow when the repository has them (R5).
 #
-# Runs only by hand, on main, in the environment "release". The read-only comparison after every
+# Runs only by hand, on main, in the environment "play", which holds only the Google Play settings
+# (not the signing key) and admits only main (docs/releasing.md, step P7). The read-only comparison after every
 # merge or on a schedule (R8) is not switched on: it would need the credential outside a manual
 # run (docs/releasing.md, "Not covered yet").
 
@@ -49,7 +50,7 @@ permissions: {}
 jobs:
   listing:
     name: Store listing (${{ inputs.mode }})
-    environment: release
+    environment: play # only the Google Play settings; created by the owner, only main
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

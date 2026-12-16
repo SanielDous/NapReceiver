@@ -230,19 +230,35 @@ stops before doing anything when a setting it needs is missing, naming that sett
 | **Play: store listing** (`play-listing.yml`) | Mode `diff` (default) compares title, short and full description of every language in `fastlane/metadata/android/` with the live listing and shows the differences in the run summary. Mode `apply` writes the fields that differ. | Only in mode `apply`, and only with **confirm** = `apply listing` |
 | **Play: upload the app bundle** (`play-bundle.yml`) | Builds the signed App Bundle of the `play` variant from a release tag, checks it, and uploads it to a track as a release with "What's new". | Only with **dry run** switched off |
 
-All three use the GitHub environment `release`, which admits only `main`, and run one at a time
-(Google Play allows one open edit per account). Reading opens an edit, a draft copy of the app,
+**Two environments.** The Google Play credential lives in its own GitHub environment `play`, the
+signing key stays in `release`; both admit only `main`. `play-check` and `play-listing` run in
+`play`. Of the bundle workflow, only the job that builds runs in `release`, and it is given no
+Google Play setting at all. The three workflows run one at a time (Google Play allows one open edit
+per account). Reading opens an edit, a draft copy of the app,
 and deletes it again; nothing reaches Google Play until an edit is committed. The script that
 talks to Google (`.github/play/play.py`) refuses every writing request unless the run is a real
 upload or a confirmed `apply`, and checks the typed confirmations once more itself. Text from
 Google Play, from the store files and from release notes goes only into the run summary, never
 into the log.
 
-**The bundle workflow in two jobs.** The job *build* holds the upload key, runs Gradle with the
-code of the tag, checks the bundle and hands it on as a run artifact; it never sees the Google
-credential. The job *upload* runs on a fresh runner with the scripts of `main`, without the key and
-without Gradle: it checks the bundle's SHA-256 and runs the bundle check again, then talks to
-Google Play. A last job deletes the artifact (if that fails, it expires after one day).
+**The bundle workflow in four jobs.**
+
+1. *settings* (environment `play`) checks the Google Play settings before anything is built.
+2. *build* (environment `release`) holds the upload key, runs Gradle with the code of the tag and
+   checks the bundle. It has no OIDC token and references no Google Play secret or variable, so the
+   Google credential (also the JSON-key fallback) is never delivered to the runner that runs
+   Gradle. It reports the bundle's SHA-256 to the next job; the bundle file itself leaves this
+   runner only for a real upload or with **build only: keep the bundle** (as a run artifact).
+3. *upload* (environment `play`) runs on a fresh runner with the scripts of `main`, without the key
+   and without Gradle. For a real upload it downloads the artifact by its id, checks that its
+   SHA-256 is the one the build reported and runs the bundle check again, then uploads. A dry run
+   only reads Google Play and never sees the bundle.
+4. *cleanup* deletes the artifact whenever the build job ran, by its id or, if that got lost, by
+   its name among the run's artifacts (if the delete fails, it expires after one day).
+
+The split protects the credential, not the bundle: a build that was tampered with (say, through a
+compromised Gradle plugin) still decides what this one upload contains. That is why the bundle is
+checked twice, and why every release stays a draft until you roll it out.
 
 **Safe defaults of the bundle workflow.**
 
@@ -263,18 +279,31 @@ Google Play. A last job deletes the artifact (if that fails, it expires after on
 - **Production** needs **confirm production** set to exactly `production <version>`, for example
   `production 0.4.1`.
 - **Only reviewed code.** The tag must be in the history of `main`. A commit SHA of `main` is
-  accepted only in a dry run that keeps nothing; its version is the one the release logic would
-  give it (`.github/release/next-version.sh`), so its version code belongs to a coming release and
-  must not leave the runner. The Gradle wrapper of the tag must be the one of `main`, which the
-  Gradle action validates.
+  accepted only in a dry run, whose bundle stays on the build runner; its version is the one the
+  release logic would give it (`.github/release/next-version.sh`), so its version code belongs to a
+  coming release. The Gradle wrapper of the tag must be the one of `main`: the same wrapper jar,
+  which the Gradle action validates, and the same `distributionUrl` and `distributionSha256Sum`,
+  the checksum of the Gradle distribution that `main` pins (from
+  [gradle.org](https://gradle.org/release-checksums/); Dependabot updates it with the version, see
+  `PropertiesReconciler` in dependabot-core). The whole `gradle-wrapper.properties` must be equal,
+  because Gradle uses the last of several lines for the same key. A tag made before a Gradle update
+  therefore cannot be built any more; release a new version instead. A green CI does not prove
+  that the pinned checksum is right: Gradle checks it only when it downloads the distribution,
+  and CI may use a cached one. The value for Gradle 9.9.4 was checked against Gradle's
+  `gradle-9.9.4-bin.zip.sha256` on services.gradle.org and the list on gradle.org.
 - **The bundle is checked before anything leaves the runner, and again before the upload**
   (`.github/play/verify-bundle.sh`): package name `io.github.sanieldous.napreceiver`, versionName
   and versionCode from the tag (spec R3), not debuggable, signed with exactly one certificate, no
-  unsigned entries, not a debug certificate, and that certificate's SHA-256 equals the variable
-  `PLAY_UPLOAD_CERT_SHA256`.
-- **The bundle is not kept**, like the APK of the release job (R4), except with **build only:
-  keep the bundle** (see step P4): then it is a run artifact for one day, and the workflow does
-  not contact Google Play at all.
+  unsigned entries, not a debug certificate, and that certificate's SHA-256 equals the repository
+  variable `PLAY_UPLOAD_CERT_SHA256`.
+- **Where the bundle goes.** In a dry run it never leaves the build runner. For a real upload it is
+  a run artifact from the build until the end of the run, when the cleanup job deletes it (one day
+  at most, if the delete fails). With **build only: keep the bundle** (step P4) it is kept for one
+  day and Google Play is not contacted at all. While an artifact exists, anybody logged in to
+  GitHub can download it, because the repository is public. What that gives them: a copy of the
+  paid app's binary, signed with the upload key. It can be turned into an installable app with
+  public tools, and the source code is public anyway; it gives no access to Google Play, no key and
+  no way to upload anything.
 
 **Release notes ("What's new")** come from
 `fastlane/metadata/android/<language>/changelogs/<versionCode>.txt` on `main` (for example
@@ -283,19 +312,21 @@ characters, counted like the store check of pull requests. If no language has on
 release notes of the tag are used for `en-US`, as plain text, shortened to 500 characters. German
 users then see the English text. Without either, the release has no notes (a warning says so).
 
-### Settings in the environment `release`
+### Settings: where each one lives
 
-All of them are set in Settings → Environments → `release`, not as repository secrets or
-variables (a repository secret of the same name would be visible to every job).
+| Name | Kind | Where | Needed for | Value |
+|---|---|---|---|---|
+| `RELEASE_KEYSTORE_BASE64` and the other three `RELEASE_*` | Secrets | environment `release` | bundle (build job) | Already set (step 3). The release key is the upload key (R6, decided on 16 Dec 2026). |
+| `PLAY_UPLOAD_KEYSTORE_BASE64`, `PLAY_UPLOAD_KEYSTORE_PASSWORD`, `PLAY_UPLOAD_KEY_ALIAS`, `PLAY_UPLOAD_KEY_PASSWORD` | Secrets | environment `release`; not set | the documented alternative of a separate upload key (step P0) | Like the `RELEASE_*` secrets, for that key |
+| `PLAY_UPLOAD_CERT_SHA256` | Variable | **repository** (Settings → Secrets and variables → Actions → Variables) | bundle (build and upload job) | SHA-256 fingerprint of the upload certificate, with or without colons (step P1) |
+| `PLAY_WIF_PROVIDER` | Variable | environment `play` | check, listing, bundle (settings and upload job) | `projects/<project number>/locations/global/workloadIdentityPools/github/providers/napreceiver` (step P7) |
+| `PLAY_SERVICE_ACCOUNT` | Variable | environment `play` | as above | `play-publisher@<project id>.iam.gserviceaccount.com` (step P6) |
+| `PLAY_SERVICE_ACCOUNT_JSON` | Secret | environment `play` | only as a temporary fallback instead of the two above | The JSON key of the service account (step P7) |
 
-| Name | Kind | Needed for | Value |
-|---|---|---|---|
-| `RELEASE_KEYSTORE_BASE64` and the other three `RELEASE_*` | Secrets | bundle | Already set (step 3). The release key is the upload key (R6, decided on 16 Dec 2026). |
-| `PLAY_UPLOAD_CERT_SHA256` | Variable | bundle | SHA-256 fingerprint of the upload certificate, with or without colons (step P1) |
-| `PLAY_WIF_PROVIDER` | Variable | check, listing, bundle upload | `projects/<project number>/locations/global/workloadIdentityPools/github/providers/napreceiver` (step P7) |
-| `PLAY_SERVICE_ACCOUNT` | Variable | as above | `play-publisher@<project id>.iam.gserviceaccount.com` (step P6) |
-| `PLAY_SERVICE_ACCOUNT_JSON` | Secret | only as a temporary fallback instead of the two above | The JSON key of the service account (step P7) |
-| `PLAY_UPLOAD_KEYSTORE_BASE64`, `PLAY_UPLOAD_KEYSTORE_PASSWORD`, `PLAY_UPLOAD_KEY_ALIAS`, `PLAY_UPLOAD_KEY_PASSWORD` | Secrets | not set; the documented alternative of a separate upload key (step P0) | Like the `RELEASE_*` secrets, for that key |
+`PLAY_UPLOAD_CERT_SHA256` is a repository variable because two jobs in different environments need
+it and a fingerprint is not secret; one copy cannot drift from another. Do not also set it in an
+environment: a variable of an environment takes precedence over the repository variable of the
+same name. Never put a Play setting into `release` or a signing secret into `play`.
 
 The bundle workflow signs with the release key. If all four `PLAY_UPLOAD_*` secrets were set, it
 would sign with that key instead; if only some are set, it stops and names the missing ones
@@ -304,15 +335,21 @@ Workload Identity Federation and says that the key should be deleted.
 
 ### Owner settings on GitHub
 
-- **Environment `release`, deployment branches: only `main`.** Already so; keep it. It is what
-  keeps the signing key and the Play credential away from pull requests and other branches.
+- **Environment `release`, deployment branches: only `main`.** Already so; keep it. It keeps the
+  signing key away from pull requests and other branches.
+- **Environment `play`, deployment branches: only `main`. Create it yourself before the first Play
+  run** (step P7). GitHub creates an environment that a workflow names but that does not exist
+  yet, on the first run, **without any branch rule**. The Play workflows then stop at once,
+  because such an environment holds no Play settings, but the empty environment stays
+  unrestricted until you add the rule.
 - **Required reviewers on `release`: no.** They would make every run that uses the environment
-  wait for your approval, including the release job after every merge to `main`. The Play
-  workflows already run only when you start them, with dry run and draft as defaults and typed
-  confirmations for production and `apply`. If you want an approval click before every Play run,
-  the alternative is a separate environment `play` (only `main`, you as required reviewer) holding
-  the Play settings and a copy of the signing secrets, with `environment: play` in the Play
-  workflows and `assertion.environment == 'play'` in the WIF condition (P7). Not done.
+  wait for your approval, including the release job after every merge to `main`.
+- **Required reviewers on `play`: optional.** You as required reviewer would make every Play run
+  (check, listing, and the settings and upload jobs of the bundle workflow) wait for your click in
+  the run page; the release job is not affected. The Play workflows already run only when you
+  start them, with dry run and draft as defaults and typed confirmations for production and
+  `apply`, so the click adds a second look rather than a new barrier. To switch it on: Settings →
+  Environments → `play` → Required reviewers → you (self-review is allowed by default).
 - **A tag ruleset** (Settings → Rules → Rulesets → New tag ruleset): target `refs/tags/v*`, rules
   "Restrict updates" and "Restrict deletions" (not "Restrict creations", which semantic-release
   needs), bypass for repository admins. A release tag then always names the same commit, which the
@@ -345,10 +382,12 @@ it; switching later means an upload key reset.
 
 ```powershell
 keytool -list -v -keystore napreceiver-release.jks -alias napreceiver | Select-String SHA256
-gh variable set PLAY_UPLOAD_CERT_SHA256 --env release --body "AB:CD:...:EF"
+gh variable set PLAY_UPLOAD_CERT_SHA256 --body "AB:CD:...:EF"
 ```
 
-A fingerprint is not secret. *Success:* `gh variable list --env release` shows it.
+A repository variable (no `--env`): the build job (environment `release`) and the upload job
+(environment `play`) both need it, and a fingerprint is not secret. *Success:* `gh variable list`
+shows it.
 
 **P2. Paid app and price before any upload** (spec M7, [Play Console sheet](play-console.md),
 sections 1 and 7). *Irreversible:* an app that was once offered for free can never become paid.
@@ -362,12 +401,14 @@ The GitHub release contains only the tag and the notes.
 **P4. Build the first bundle.** Google requires the first bundle of a new app to be uploaded by
 hand in the Play Console; the API works only on an app that has one. Actions → **Play: upload the
 app bundle** → Run workflow, branch `main`: ref `v0.1.0`, tick **Build only: keep the bundle**.
-This needs only the signing secrets and `PLAY_UPLOAD_CERT_SHA256`, no Google credential.
+This needs only the signing secrets and `PLAY_UPLOAD_CERT_SHA256`, no Google credential; the
+jobs in the environment `play` are skipped.
 *Success:* the run is green, its log says "Bundle checked: io.github.sanieldous.napreceiver 0.1.0
 (100), signed with the expected upload certificate", and the run has the artifact
 `napreceiver-play-bundle` with `NapReceiver-0.1.0-play.aab` and its checksum. Download it, then
 delete the artifact (the run page → Artifacts → the bin icon): the repository is public, so
-anybody logged in to GitHub could download it until then.
+anybody logged in to GitHub could download it until then (what that means: see "Where the bundle
+goes" above).
 
 **P5. Upload it by hand.** Play Console → the app → Test and release → Testing → Internal testing
 → Create new release. Accept Play app signing with a key generated by Google (the default), upload
@@ -404,12 +445,34 @@ gcloud iam service-accounts create play-publisher --project "$PROJECT_ID" --disp
 *Success:* the service account `play-publisher@napreceiver-play.iam.gserviceaccount.com` is listed
 under IAM & Admin → Service accounts.
 
-**P7. Let GitHub Actions use the service account.** **Workload Identity Federation** (WIF):
-GitHub gives each run a short-lived OIDC token; Google exchanges it for a one-hour access token of
-the service account. No long-lived key exists anywhere. The condition admits only this repository
-and its owner (by their numeric IDs `1488315530` and `26697239`, which a renamed or re-created
-repository cannot take over), only jobs in the environment `release`, only on `main`, only runs
-started by hand, and only the Play workflows:
+**P7. Create the environment `play`, then let GitHub Actions use the service account.**
+
+**First, before any Play workflow runs:** create the environment `play` and restrict it to `main`.
+If a Play workflow runs before that, GitHub creates `play` itself, without a branch rule (see
+[Owner settings on GitHub](#owner-settings-on-github)). In the browser: Settings → Environments →
+New environment `play` → Deployment branches and tags → Selected branches and tags → Add rule
+`main`. Or with `gh` (run it yourself; the workflows never change settings):
+
+```powershell
+gh api -X PUT repos/SanielDous/NapReceiver/environments/play -F "deployment_branch_policy[protected_branches]=false" -F "deployment_branch_policy[custom_branch_policies]=true"
+gh api -X POST repos/SanielDous/NapReceiver/environments/play/deployment-branch-policies -f name=main -f type=branch
+gh api repos/SanielDous/NapReceiver/environments/play --jq .deployment_branch_policy
+gh api repos/SanielDous/NapReceiver/environments/play/deployment-branch-policies --jq '.branch_policies[].name'
+```
+
+The commands work the same in Windows PowerShell 5.1 and in PowerShell 7 (no double quotes inside
+the `--jq` filters). *Success:* the last two lines print
+`{"custom_branch_policies":true,"protected_branches":false}` and `main`. All Play settings below go
+into `play`, none into `release`. Run the `PUT` only once: running it again later replaces the
+environment's protection rules with what it sends, which removes required reviewers you may have
+added in the meantime.
+
+Then **Workload Identity Federation** (WIF): GitHub gives each run a short-lived OIDC token; Google
+exchanges it for a one-hour access token of the service account. No long-lived key exists
+anywhere. The condition admits only this repository and its owner (by their numeric IDs
+`1488315530` and `26697239`, which a renamed or re-created repository cannot take over), only jobs
+in the environment `play`, only on `main`, only runs started by hand, and only the Play workflows.
+Every claim the condition uses is also mapped to an attribute:
 
 ```bash
 PROJECT_ID=napreceiver-play
@@ -419,8 +482,8 @@ gcloud iam workload-identity-pools create github --project "$PROJECT_ID" --locat
 gcloud iam workload-identity-pools providers create-oidc napreceiver --project "$PROJECT_ID" \
   --location global --workload-identity-pool github \
   --issuer-uri "https://token.actions.githubusercontent.com" \
-  --attribute-mapping "google.subject=assertion.sub,attribute.repository_id=assertion.repository_id" \
-  --attribute-condition "assertion.repository_id == '1488315530' && assertion.repository_owner_id == '26697239' && assertion.environment == 'release' && assertion.ref == 'refs/heads/main' && assertion.event_name == 'workflow_dispatch' && assertion.workflow_ref.startsWith('SanielDous/NapReceiver/.github/workflows/play-')"
+  --attribute-mapping "google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.repository_owner_id=assertion.repository_owner_id,attribute.environment=assertion.environment,attribute.ref=assertion.ref,attribute.event_name=assertion.event_name,attribute.workflow_ref=assertion.workflow_ref" \
+  --attribute-condition "assertion.repository_id == '1488315530' && assertion.repository_owner_id == '26697239' && assertion.environment == 'play' && assertion.ref == 'refs/heads/main' && assertion.event_name == 'workflow_dispatch' && assertion.workflow_ref.startsWith('SanielDous/NapReceiver/.github/workflows/play-')"
 gcloud iam service-accounts add-iam-policy-binding "play-publisher@$PROJECT_ID.iam.gserviceaccount.com" \
   --project "$PROJECT_ID" --role roles/iam.workloadIdentityUser \
   --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository_id/1488315530"
@@ -428,9 +491,11 @@ echo "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/pro
 ```
 
 Notes on the condition. The claims are those of GitHub's OIDC token
-([reference](https://docs.github.com/en/actions/reference/security/oidc)); a condition may use
-them directly as `assertion.<claim>` (Google's
-[WIF overview](https://docs.cloud.google.com/iam/docs/workload-identity-federation)). It uses
+([reference](https://docs.github.com/en/actions/reference/security/oidc)). Google's
+[WIF overview](https://docs.cloud.google.com/iam/docs/workload-identity-federation) describes
+conditions over the mapped attributes, so every claim the condition reads is mapped as
+`attribute.<claim>` above. If the provider refuses `assertion.<claim>` in the condition, write
+the same condition with `attribute.<claim>` instead. It uses
 `workflow_ref` (`SanielDous/NapReceiver/.github/workflows/play-check.yml@refs/heads/main`), the
 workflow that was started, rather than `job_workflow_ref`, which GitHub describes for reusable
 workflows. `startsWith` is a standard function of CEL, the language of conditions; that Google's
@@ -441,8 +506,8 @@ naming the three files. A renamed Play workflow needs a changed condition.
 Then set the two variables (the last line printed the provider name):
 
 ```powershell
-gh variable set PLAY_WIF_PROVIDER --env release --body "projects/123456789012/locations/global/workloadIdentityPools/github/providers/napreceiver"
-gh variable set PLAY_SERVICE_ACCOUNT --env release --body "play-publisher@napreceiver-play.iam.gserviceaccount.com"
+gh variable set PLAY_WIF_PROVIDER --env play --body "projects/123456789012/locations/global/workloadIdentityPools/github/providers/napreceiver"
+gh variable set PLAY_SERVICE_ACCOUNT --env play --body "play-publisher@napreceiver-play.iam.gserviceaccount.com"
 ```
 
 Pools, providers and IAM bindings can take up to five minutes to take effect (Google's auth
@@ -452,7 +517,8 @@ working (UNVERIFIED until the first `play-check`).
 
 *Temporary fallback, only if WIF does not work:* a **JSON key**. It loses everything the
 condition above gives: the key is valid until deleted, and whoever holds it can use it from
-anywhere, for any branch, workflow or machine; GitHub's environment rule is then the only fence.
+anywhere, for any branch, workflow or machine; the branch rule of the environment `play` is then
+the only fence. It is never given to the job that builds with the signing key.
 Use it only until WIF works, then delete it in the Cloud console and the secret here. Service
 accounts → `play-publisher` → Keys → Add key → JSON. Then:
 
@@ -463,7 +529,7 @@ gcloud iam service-accounts add-iam-policy-binding "play-publisher@$PROJECT_ID.i
 ```
 
 ```powershell
-Get-Content play-publisher-key.json -Raw | gh secret set PLAY_SERVICE_ACCOUNT_JSON --env release
+Get-Content play-publisher-key.json -Raw | gh secret set PLAY_SERVICE_ACCOUNT_JSON --env play
 ```
 
 Delete the downloaded file at once; keep no copy.
@@ -603,7 +669,7 @@ half created and never reached anyone may be deleted as above.
   read-only `play-listing` diff after every merge that touches `fastlane/` and once a day, which
   opens or updates an issue "Store listing differs" and closes it once both sides agree (issue
   #33). It needs the credential outside a manual run, so it waits for the owner's yes: with WIF
-  the provider condition would also have to admit those runs (for example a second environment
+  the provider condition would also have to admit those runs (for example a third environment
   with a read-only service account that has only "View app information").
 - **Pictures of the store listing.** `play-listing` counts icon, feature graphic and phone
   screenshots in Google Play but does not upload pictures yet; the repository has none (R5).

@@ -4,13 +4,20 @@ name: "Play: upload the app bundle"
 # the play variant again from a release tag (the GitHub release holds no app file, R4), checks it,
 # and uploads it to a chosen track of Google Play.
 #
-# Two jobs, so that no job holds both the upload key and the Google Play credential:
-# - build: holds the upload key, runs Gradle, checks the bundle, and hands it on as a run artifact
-#   (one day). It has no id-token permission and never sees the Play credential.
-# - upload: a fresh runner without the key and without Gradle. It checks the SHA-256 of the
-#   bundle and runs the bundle check again, with the scripts of main, then talks to Google Play.
+# Four jobs in two GitHub environments, so that no job holds both the upload key and the Google
+# Play credential, and the job that runs Gradle with the key is not even given the credential:
+# - settings (environment play): checks the Google Play settings before anything is built.
+# - build (environment release): holds the upload key, runs Gradle, checks the bundle. It has no
+#   id-token permission and references no Play secret or variable. It hands on the bundle's
+#   SHA-256 as a job output, and the bundle itself, as a run artifact for one day, only for a real
+#   upload or with keep_bundle; in a dry run the bundle never leaves its runner.
+# - upload (environment play): a fresh runner without the key and without Gradle, with the scripts
+#   of main. For a real upload it downloads the artifact by its id, checks the SHA-256 against the
+#   build job's and runs the bundle check again; a dry run only reads Google Play.
 # - cleanup: deletes the artifact at the end of the run, unless keep_bundle asked to keep it. If
 #   that fails, the artifact expires after one day.
+# The split protects the credential, not the bundle: a build that was tampered with still decides
+# what this one upload contains, which is why the bundle is checked twice before it goes out.
 #
 # Safe by default:
 # - dry_run is on: everything is done (build, checks, reading Google Play, checking that the
@@ -21,19 +28,20 @@ name: "Play: upload the app bundle"
 #   are always sent for review; then the edit is committed without it only if
 #   allow_send_for_review is on, otherwise nothing is committed.
 # - Production needs the input confirm_production set to exactly "production <version>".
-# - keep_bundle builds and checks only, does not contact Google Play, and keeps the signed bundle
-#   as a run artifact for one day: for the first upload, which Google requires by hand in the
-#   Play Console. Anybody logged in to GitHub can download a run artifact of this public
-#   repository during that day; delete it once downloaded.
-# - Only code on main is signed: a release tag in the history of main, or, only in a dry run that
-#   keeps nothing, a commit of main (its version comes from the release logic).
+# - keep_bundle builds and checks only, does not contact Google Play (the settings and upload jobs
+#   are skipped), and keeps the signed bundle as a run artifact for one day: for the first upload,
+#   which Google requires by hand in the Play Console. Anybody logged in to GitHub can download a
+#   run artifact of this public repository while it exists; delete it once downloaded.
+# - Only code on main is signed: a release tag in the history of main, or, only in a dry run, a
+#   commit of main (its version comes from the release logic).
 #
 # The upload key is the release key (RELEASE_*, R6 option A, decided on 16 Dec 2026); the four
 # PLAY_UPLOAD_* secrets, if all are set, take precedence (option B). The bundle must be signed with
-# the certificate whose SHA-256 is in the variable PLAY_UPLOAD_CERT_SHA256.
+# the certificate whose SHA-256 is in the repository variable PLAY_UPLOAD_CERT_SHA256 (not secret,
+# needed by both build and upload).
 #
-# Runs only by hand, on main, in the environment "release". Every secret and variable it needs is
-# checked before anything is built; a missing one is named. The actions are pinned by commit.
+# Runs only by hand, on main. Every setting it needs is checked before anything is built; a missing
+# one is named. The actions are pinned by commit.
 
 on:
   workflow_dispatch:
@@ -85,8 +93,38 @@ env:
   ARTIFACT: napreceiver-play-bundle
 
 jobs:
+  settings:
+    name: Check the Google Play settings
+    if: ${{ !inputs.keep_bundle }}
+    environment: play # only the Google Play settings; created by the owner, only main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      auth: ${{ steps.pre.outputs.auth }}
+    steps:
+      - name: Only on main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::The Play workflows run only on main."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the settings of the environment play
+        id: pre
+        env:
+          PLAY_WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
+          PLAY_SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          HAS_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        run: python3 -I .github/play/play.py preflight-api
+
   build:
     name: Build the bundle (${{ inputs.keep_bundle && 'build only' || inputs.dry_run && 'dry run' || 'upload' }}, ${{ inputs.track }})
+    needs: settings
+    # Runs after the settings were found in order, or without them when only building.
+    if: ${{ !cancelled() && (needs.settings.result == 'success' || (inputs.keep_bundle && needs.settings.result == 'skipped')) }}
     environment: release # the signing secrets; only main may use it
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -96,7 +134,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       kind: ${{ steps.pre.outputs.kind }}
       tag: ${{ steps.pre.outputs.tag }}
-      auth: ${{ steps.pre.outputs.auth }}
+      sha256: ${{ steps.check.outputs.sha256 }}
       artifact_id: ${{ steps.keep.outputs.artifact-id }}
     steps:
       - name: Only on main
@@ -111,7 +149,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check the inputs, secrets and variables
+      # No Google Play setting is read here: this job holds the signing key.
+      - name: Check the inputs and the signing settings
         id: pre
         env:
           INPUT_REF: ${{ inputs.ref }}
@@ -129,9 +168,6 @@ jobs:
           HAS_RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS != '' }}
           HAS_RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD != '' }}
           PLAY_UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
-          PLAY_WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
-          PLAY_SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
-          HAS_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
         run: python3 -I .github/play/play.py preflight-bundle
 
       - name: Check out the chosen ref
@@ -144,17 +180,29 @@ jobs:
           else
             git worktree add --detach "$RUNNER_TEMP/src" "$COMMIT"
           fi
-      # setup-gradle validates the wrapper of main (the workspace). The build runs the wrapper of
-      # the chosen ref, so it must be the same jar.
+      # setup-gradle validates the wrapper jar of main (the workspace). The build runs the wrapper
+      # of the chosen ref, so it must be the same jar and fetch the same Gradle distribution, whose
+      # checksum main pins (distributionSha256Sum).
       - name: Check the Gradle wrapper of the ref
         run: |
-          main_jar=$(sha256sum gradle/wrapper/gradle-wrapper.jar | cut -d' ' -f1)
-          ref_jar=$(sha256sum "$RUNNER_TEMP/src/gradle/wrapper/gradle-wrapper.jar" | cut -d' ' -f1)
+          wrapper=gradle/wrapper
+          main_jar=$(sha256sum "$wrapper/gradle-wrapper.jar" | cut -d' ' -f1)
+          ref_jar=$(sha256sum "$RUNNER_TEMP/src/$wrapper/gradle-wrapper.jar" | cut -d' ' -f1)
           if [[ "$main_jar" != "$ref_jar" ]]; then
-            echo "::error::The Gradle wrapper jar of the chosen ref ($ref_jar) differs from main's ($main_jar), which setup-gradle validates. Check it against https://gradle.org/release-checksums/ before building this ref."
+            echo "::error::The Gradle wrapper jar of the chosen ref ($ref_jar) differs from main's ($main_jar), which setup-gradle validates. Build a newer release instead."
             exit 1
           fi
-          echo "Gradle wrapper jar of the ref is main's: $ref_jar"
+          if ! grep -q '^distributionSha256Sum=' "$wrapper/gradle-wrapper.properties"; then
+            echo "::error::main's gradle-wrapper.properties has no distributionSha256Sum."
+            exit 1
+          fi
+          # The whole file, not single keys: Java reads the last of several lines for a key,
+          # also an indented one.
+          if ! cmp -s "$wrapper/gradle-wrapper.properties" "$RUNNER_TEMP/src/$wrapper/gradle-wrapper.properties"; then
+            echo "::error::The gradle-wrapper.properties of the chosen ref differs from main's (Gradle distribution and its checksum). Build a newer release instead."
+            exit 1
+          fi
+          echo "Gradle wrapper and distribution of the ref are main's: jar $ref_jar"
 
       # A commit of main gets the version the release logic would give it (dry run only).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -218,6 +266,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/upload.jks"
 
       - name: Check the bundle
+        id: check
         env:
           VERSION: ${{ steps.version.outputs.version }}
           EXPECTED: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
@@ -233,12 +282,14 @@ jobs:
           target="NapReceiver-$VERSION-play.aab"
           cp "${bundles[0]}" "$RUNNER_TEMP/play/$target"
           (cd "$RUNNER_TEMP/play" && sha256sum "$target" | tee "$target.sha256")
+          echo "sha256=$(cut -d' ' -f1 "$RUNNER_TEMP/play/$target.sha256")" >> "$GITHUB_OUTPUT"
           rm -rf "$RUNNER_TEMP/src/app/build/outputs/bundle"
 
-      # Kept for one day with keep_bundle (the first upload by hand); otherwise only handed on to
-      # the upload job and deleted by the cleanup job at the end of the run.
+      # Only a real upload and keep_bundle hand the signed bundle on; a dry run passes only its
+      # SHA-256. The artifact is deleted by the cleanup job, or kept for one day with keep_bundle.
       - name: Hand on the bundle
         id: keep
+        if: steps.pre.outputs.handover == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.ARTIFACT }}
@@ -251,9 +302,9 @@ jobs:
 
   upload:
     name: ${{ inputs.dry_run && 'Show what the upload would do' || 'Upload to Google Play' }}
-    needs: build
+    needs: [settings, build]
     if: ${{ !inputs.keep_bundle }}
-    environment: release # the Play credential; only main may use it
+    environment: play # the Google Play credential; no signing key
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -264,26 +315,63 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The outputs of the build job end up in file paths, commands and the download; check their
+      # form before any of that. An empty artifact id would download every artifact of the run.
+      - name: Check the outputs of the build job
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          KIND: ${{ needs.build.outputs.kind }}
+          TAG: ${{ needs.build.outputs.tag }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          fail() { echo "::error::The build job gave a malformed $1."; exit 1; }
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail version
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] || fail SHA-256
+          case "$KIND" in
+            tag) [[ "$TAG" == "v$VERSION" ]] || fail tag ;;
+            commit) [[ -z "$TAG" ]] || fail tag ;;
+            *) fail kind ;;
+          esac
+          if [[ "$DRY_RUN" != true ]]; then
+            [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]] || fail "artifact id"
+          fi
+          echo "Build outputs: $KIND $VERSION, SHA-256 $SHA256"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ !inputs.dry_run }}
         with:
-          name: ${{ env.ARTIFACT }}
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
           path: ${{ runner.temp }}/play
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: ${{ !inputs.dry_run }}
         with:
           distribution: temurin
           java-version: 21
       - name: Get bundletool
+        if: ${{ !inputs.dry_run }}
         run: bash .github/play/get-bundletool.sh
       - name: Check the bundle again
         id: aab
+        if: ${{ !inputs.dry_run }}
         env:
           VERSION: ${{ needs.build.outputs.version }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
           EXPECTED: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
         run: |
           target="NapReceiver-$VERSION-play.aab"
-          (cd "$RUNNER_TEMP/play" && sha256sum --check --strict "$target.sha256")
-          bash .github/play/verify-bundle.sh "$RUNNER_TEMP/play/$target" "$VERSION" "$EXPECTED"
-          echo "file=$RUNNER_TEMP/play/$target" >> "$GITHUB_OUTPUT"
+          file="$RUNNER_TEMP/play/$target"
+          if [[ ! -f "$file" ]]; then
+            echo "::error::The artifact holds no $target."
+            exit 1
+          fi
+          got=$(sha256sum "$file" | cut -d' ' -f1)
+          if [[ ! "$SHA256" =~ ^[0-9a-f]{64}$ || "$got" != "$SHA256" ]]; then
+            echo "::error::The downloaded bundle has the SHA-256 $got, not $SHA256 as checked by the build job."
+            exit 1
+          fi
+          bash .github/play/verify-bundle.sh "$file" "$VERSION" "$EXPECTED"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
 
       - name: Pick the release notes
         env:
@@ -304,14 +392,15 @@ jobs:
         id: auth
         uses: ./.github/play/auth
         with:
-          method: ${{ needs.build.outputs.auth }}
+          method: ${{ needs.settings.outputs.auth }}
           workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
           service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
-          credentials_json: ${{ needs.build.outputs.auth == 'key' && secrets.PLAY_SERVICE_ACCOUNT_JSON || '' }}
+          credentials_json: ${{ needs.settings.outputs.auth == 'key' && secrets.PLAY_SERVICE_ACCOUNT_JSON || '' }}
       - name: ${{ inputs.dry_run && 'Show what the upload would do' || 'Upload to Google Play' }}
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           AAB: ${{ steps.aab.outputs.file }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
           VERSION: ${{ needs.build.outputs.version }}
           TRACK: ${{ inputs.track }}
           STATUS: ${{ inputs.release_status }}
@@ -319,8 +408,8 @@ jobs:
           ALLOW_SEND_FOR_REVIEW: ${{ inputs.allow_send_for_review }}
           INPUT_CONFIRM: ${{ inputs.confirm_production }}
         run: >-
-          python3 -I .github/play/play.py upload --aab "$AAB" --version "$VERSION" --track "$TRACK"
-          --status "$STATUS" --notes "$RUNNER_TEMP/notes.json" --dry-run "$DRY_RUN"
+          python3 -I .github/play/play.py upload --aab "$AAB" --sha256 "$SHA256" --version "$VERSION"
+          --track "$TRACK" --status "$STATUS" --notes "$RUNNER_TEMP/notes.json" --dry-run "$DRY_RUN"
           --allow-send-for-review "$ALLOW_SEND_FOR_REVIEW"
       - name: Remove the bundle from the runner
         if: always()
@@ -329,7 +418,9 @@ jobs:
   cleanup:
     name: Delete the bundle artifact
     needs: [build, upload]
-    if: ${{ always() && !inputs.keep_bundle && needs.build.outputs.artifact_id != '' }}
+    # Whenever the build job ran (it may have created an artifact), also when it failed or a job
+    # output got lost: then the artifact is found by its fixed name among this run's artifacts.
+    if: ${{ always() && !inputs.keep_bundle && needs.build.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -340,5 +431,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
         run: |
-          gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
-          echo "Deleted the artifact $ARTIFACT_ID."
+          if [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+            echo "Deleted the artifact $ARTIFACT_ID."
+          elif [[ -n "$ARTIFACT_ID" ]]; then
+            echo "::warning::The artifact id from the build job is malformed; looking the artifact up by its name."
+          fi
+          # Anything of that name left in this run (also when the id was lost).
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT" --jq '.artifacts[].id')
+          for id in $ids; do
+            [[ "$id" =~ ^[0-9]+$ ]] || continue
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            echo "Deleted the artifact $id."
+          done
+          echo "No bundle artifact is left in this run."
