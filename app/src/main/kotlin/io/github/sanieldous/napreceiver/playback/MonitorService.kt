@@ -2442,6 +2442,22 @@ class MonitorService : MediaSessionService() {
                     val where = if (lastFrameTap?.owns(output) == true) "the picture surface" else "the screen"
                     DiagnosticLog.add(LOG_TAG, "first video frame on $where")
                 }
+
+                // Detailed log: which renderer holds the player when it waits (a wait is an audible gap).
+                override fun onRendererReadyChanged(
+                    eventTime: AnalyticsListener.EventTime,
+                    rendererIndex: Int,
+                    rendererTrackType: Int,
+                    isRendererReady: Boolean,
+                ) {
+                    if (!monitoring) return
+                    val renderer = when (rendererTrackType) {
+                        C.TRACK_TYPE_AUDIO -> "audio"
+                        C.TRACK_TYPE_VIDEO -> "video"
+                        else -> return
+                    }
+                    DiagnosticLog.add(LOG_TAG, "$renderer renderer ${if (isRendererReady) "ready" else "not ready"}", detail = true)
+                }
             },
         )
         player.addListener(
