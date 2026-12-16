@@ -31,9 +31,9 @@ import org.junit.runner.RunWith
  * connection 13 h 15 min 22 s into it, against the test camera of `e2e/start-camera.sh` behind a
  * [TcpRelay] that brings that moment within seconds ([TcpRelay.videoTimesFallBackAfterMs]).
  *
- * First without the renewal, to show what the relay provokes: on the screen Media3 drops every
- * frame from then on (the sound plays on, as the video never holds it once a session played); the
- * picture is told as old, and a new connection for the picture brings it back (F5a). Then the renewal as the app runs it,
+ * First without the renewal, to show what the relay provokes: every frame of the video comes late.
+ * The sound plays on, as the video never holds it once a session played, and Media3 still shows a
+ * late frame now and then. Then the renewal as the app runs it,
  * with its hours shortened to seconds: renewed before the limit, the picture never stops, the sound
  * is never gone for longer than a change of mode, and nothing counts as an outage. And never while
  * an alarm sounds: the renewal waits until it is acknowledged. That nobody hears or sees of a
@@ -87,17 +87,18 @@ class VideoAfterHoursE2eTest {
     }
 
     /**
-     * The positive control: without the renewal the video's times fall back, and Media3 drops every
-     * frame as hours late. Media3's video renderer keeps reading as not ready, but once a session
-     * played the video never holds the sound (run 49876480524; before, the player waited for the
-     * video and the sound stopped for about 7 s, until the reconnect). The stall watch does not step
-     * in, as no video waits for the decoder (run 49880816409). So the picture on the screen stands:
-     * after 15 s the home screen says no new picture comes, and a minute after the last frame the
-     * connection is renewed for the picture (F5a), which brings it back without an outage. That new
-     * connection's times fall back as well, 15 s after its start; the test ends before.
+     * The positive control: without the renewal the video's times fall back, and every frame comes
+     * seconds (on a phone hours) late. Media3's video renderer keeps reading as not ready, but once a
+     * session played the video never holds the sound (run 49876480524; before, the player waited
+     * for the video and the sound stopped for about 7 s, until the reconnect). As the player plays
+     * on, Media3 shows a late frame whenever more than 100 ms passed since the last one, so the
+     * camera's current pictures still reach the screen: run 49898122119 gave no old picture within
+     * 40 s. The test measures how often, window after window; the picture moves in each, it is not
+     * told as old, and nothing reconnects. The renewal is still needed (F5b): the buffered time
+     * of the stream stands still after the fall-back, so the first wait of the player would never end.
      */
     @Test
-    fun withoutTheRenewalTheOldPictureIsToldAndANewConnectionBringsItBack() {
+    fun withoutTheRenewalLateFramesStillReachTheScreenAndTheSoundPlaysOn() {
         MonitorService.sessionRenewalOffForTests = true
         relay().videoTimesFallBackAfterMs = FALL_BACK_MS
         startConnected()
@@ -111,28 +112,26 @@ class VideoAfterHoursE2eTest {
         }
         assertSoundFlowed(sound.longestMs)
         val logAtFallBack = DiagnosticLog.text()
-        val fellBackAt = SystemClock.elapsedRealtime()
-        sound.until("the picture is told as old", OLD_MS) { MonitorMode.pictureOld }
-        val oldGapMs = sound.longestMs
-        var log = DiagnosticLog.text()
-        val fallBack = "If not after a change of Media3, RtpReaderUtils.toSampleTimeUs may handle the fall-back now: " +
-            "check, and what F5b says about it. Log: $log"
-        assertTrue("Media3 read the video as not ready, its frames all late. $fallBack", VIDEO_NOT_READY in log.substring(logAtFallBack.length))
-        assertTrue("the log says why: $log", PICTURE_OLD in log.substring(logAtFallBack.length))
-        assertSoundFlowed(oldGapMs)
-        assertEquals("the player never waited for the video: $log", playerWaits(logAtFallBack), playerWaits(log))
-
-        sound.until("the connection is renewed for the picture", RECONNECT_MS) { RECONNECTED in DiagnosticLog.text() }
-        val renewedAfterMs = SystemClock.elapsedRealtime() - fellBackAt
-        waitUntil("the new connection shows the video", UI_MS) {
-            "first video frame on the screen" in DiagnosticLog.text().substringAfterLast(RECONNECTING, "")
+        val shown = mutableListOf<Long>()
+        repeat(LATE_WINDOWS) {
+            val from = MonitorService.shownVideoFrames
+            sound.watch(WINDOW_MS)
+            shown += MonitorService.shownVideoFrames - from
         }
-        log = DiagnosticLog.text()
-        note("without the renewal: told as old, renewed for the picture $renewedAfterMs ms after the fall-back; longest sound gap ${sound.longestMs} ms")
-        assertTrue("with sound, connected: $log", "$RECONNECTED first sound after" in log && "connected after" in log.substringAfterLast(RECONNECTED))
-        assertTrue("within a renewal's gap: ${sound.longestMs} ms", sound.longestMs < RENEWAL_GAP_MS)
-        assertFalse("no outage: $log", "-> INTERRUPTED" in log || "-> ALARM" in log || "player error" in log)
-        assertFalse("no renewal of F5b: $log", RENEWED in log || RENEWING in log)
+        val log = DiagnosticLog.text()
+        val after = log.substring(logAtFallBack.length)
+        note("without the renewal, after the fall-back: frames shown per $WINDOW_MS ms $shown; longest sound gap ${sound.longestMs} ms")
+        assertTrue(
+            "Media3 read the video as not ready, its frames all late. If not after a change of Media3, " +
+                "RtpReaderUtils.toSampleTimeUs may handle the fall-back now: check, and what F5b says about it. Log: $log",
+            VIDEO_NOT_READY in after,
+        )
+        assertTrue("late frames still reached the screen in every window: $shown, log: $log", shown.all { it > 0 })
+        assertFalse("so the picture was not told as old: $log", PICTURE_OLD in after || MonitorMode.pictureOld)
+        assertSoundFlowed(sound.longestMs)
+        assertEquals("the player never waited for the video: $log", playerWaits(logAtFallBack), playerWaits(log))
+        assertFalse("no outage: $log", "-> INTERRUPTED" in log || "player error" in log)
+        assertFalse("nothing reconnected: $log", RENEWED in log || RENEWING in log || RECONNECTING in log)
     }
 
     /**
@@ -236,17 +235,6 @@ class VideoAfterHoursE2eTest {
         var longestMs = 0L
             private set
 
-        /** Watches until [condition] holds, for at most [timeoutMs]. */
-        fun until(what: String, timeoutMs: Long, condition: () -> Boolean) {
-            val deadline = SystemClock.elapsedRealtime() + timeoutMs
-            while (!condition()) {
-                if (SystemClock.elapsedRealtime() > deadline) {
-                    throw AssertionError("Timed out after $timeoutMs ms waiting until $what: ${DiagnosticLog.text().takeLast(LOG_TAIL)}")
-                }
-                watch(POLL_MS)
-            }
-        }
-
         /** Watches for [ms]; returns the longest gap so far. */
         fun watch(ms: Long): Long {
             val end = SystemClock.elapsedRealtime() + ms
@@ -320,13 +308,9 @@ class VideoAfterHoursE2eTest {
         /** F5a: the lines of an old picture and of the new connection for it. */
         const val PICTURE_OLD = "no new picture on the screen for"
         const val RECONNECTING = "reconnecting for the picture"
-        const val RECONNECTED = "reconnected for the picture:"
 
-        /** PictureRepair.OLD_AFTER (15 s) and a slow runner. */
-        const val OLD_MS = 30_000L
-
-        /** PictureRepair.RECONNECT_AFTER (a minute after the last frame) and a slow runner. */
-        const val RECONNECT_MS = 75_000L
+        /** Windows after the fall-back: longer than PictureRepair.OLD_AFTER (15 s) together. */
+        const val LATE_WINDOWS = 5
 
         /** Due soon after the reconnect, while the alarm of the outage still sounds. */
         const val DUE_IN_ALARM_MS = 4_000L
