@@ -65,7 +65,9 @@ phones or cameras have been tried yet.
 
 ## Get it
 
-NapReceiver is not available yet. It is planned for Google Play.
+NapReceiver is not available yet. It is planned for Google Play, as a paid app
+for a one-time price of €5, with no trial and no in-app purchases. On request,
+the purchase is refunded up to one week after buying.
 
 The releases on GitHub contain the source code and the release notes, no app
 file. To work on the app, build it from source (see [Building](#building)).
@@ -205,12 +207,12 @@ so they can be installed next to a release build.
 The end-to-end tests run the app in an emulator against a test camera; see
 [e2e/README.md](e2e/README.md).
 
-Build variants (identical in version 1):
+Build variants (identical in function):
 
 | Variant | Meant for |
 |---|---|
 | `foss` | Building from source and development. Free dependencies only. |
-| `play` | Google Play (planned). Room for Google's billing library later. |
+| `play` | Google Play (planned). The price is set in the Play Console; the app contains no billing code. |
 
 ## Project layout
 

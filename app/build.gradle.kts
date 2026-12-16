@@ -85,7 +85,8 @@ android {
         }
     }
 
-    // Spec M9: both distribution variants exist from the start. They are identical in version 1.
+    // Spec M9: both distribution variants exist from the start. They are identical in function (M6):
+    // the price of the play variant is set in the Play Console, not in the code (M7).
     flavorDimensions += "distribution"
     productFlavors {
         create("foss") {
