@@ -297,8 +297,8 @@ class NotificationPictureE2eTest {
 
     /**
      * A decoder that is stuck for real: it keeps every frame it decoded and soon takes no more
-     * input. In the background the player does not wait for it, the sound plays on, and after
-     * 20 s without a frame the picture is off for the run.
+     * input. In the background the player does not wait for it, the sound plays on, new decoders
+     * are tried (F5a), and after 20 s without a frame the picture is off for the run.
      */
     @Test
     fun aStuckDecoderNeverHoldsTheSoundAndEndsThePicture() {
@@ -322,6 +322,11 @@ class NotificationPictureE2eTest {
                 MonitorService.videoWithholdsFramesForTests = false
             }
             val log = DiagnosticLog.text()
+            // F5a: new decoders were tried first, after 6 and 16 s.
+            assertTrue(
+                "the decoder was restarted before the picture went: $log",
+                "video decoder restarted" in log.substringBefore("off for this run"),
+            )
             assertEquals("the player did not wait for the stuck decoder: $log", waitsBefore, waits())
             assertFalse("no player error, no outage: $log", "player error" in log || "-> INTERRUPTED" in log)
             assertTrue("the sound went on", meter.totalBuffers != buffersBefore)

@@ -5,6 +5,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.Renderer
@@ -12,7 +13,10 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import io.github.sanieldous.napreceiver.core.picture.PictureSchedule
+import io.github.sanieldous.napreceiver.core.video.VideoStallAction
+import io.github.sanieldous.napreceiver.core.video.VideoStallWatch
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A video renderer whose decoder can be switched off while the video track stays selected.
@@ -41,6 +45,13 @@ import java.nio.ByteBuffer
  *   reconnect: the decoder is released and stays off, and [tapFailed] is told. So is a decoder
  *   that takes input but gives no frame for [PictureSchedule.DECODER_STALL_LIMIT] of playing
  *   (the time the player waits does not count).
+ *
+ * F5a, issues #140 and #116: on the screen and on the tap alike, a picture that stands still while
+ * the player plays and video comes in is mended by a new decoder, which begins with the next key
+ * frame ([VideoStallWatch]). Until the new decoder gives its first frame, the renderer counts as
+ * ready, as with the tap: a decoder that waits for a key frame never holds the sound. Nothing else
+ * is touched, neither the connection nor the player. Each restart and each return of the picture
+ * goes to [log], from the playback thread.
  * All of this runs on the playback thread, in the order the messages were sent.
  */
 @OptIn(UnstableApi::class)
@@ -48,6 +59,7 @@ internal class GatedVideoRenderer(
     builder: Builder,
     private val decodingWanted: () -> Boolean,
     private val tapFailed: (String) -> Unit = {},
+    private val log: (String) -> Unit = {},
     private val hooks: TestHooks = TestHooks(),
 ) : MediaCodecVideoRenderer(builder) {
 
@@ -108,22 +120,33 @@ internal class GatedVideoRenderer(
     var onTap: Boolean = false
         private set
 
-    // The stall watch of the decoder on the tap; see watchForStall().
-    private var watchedCodec: MediaCodecAdapter? = null
-    private var framesOut = 0
-    private var inputsIn = 0
-    private var progressAtMs = 0L
+    /** F5a: a picture that stands still; see watchVideo(). */
+    private val stallWatch = VideoStallWatch()
+
+    /** A restarted decoder has not given its first frame yet; the renderer counts as ready meanwhile. */
+    private var restarting = false
+
+    /** Frames drawn and key frames given to the decoder at the last frame, for the log of a restart. */
+    private var framesSeen = -1
+    private var keyFramesAtFrame = 0
+
+    /** Key frames the decoders were given, for the diagnostic log; read from any thread. */
+    val keyFrames = AtomicInteger()
+
+    /** Decoders restarted because the picture stood still, for the log and the picture; any thread. */
+    val restarts = AtomicInteger()
 
     override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
         if (tap == null) {
             failForTests()
             super.render(positionUs, elapsedRealtimeUs)
+            watchVideo()
             return
         }
         try {
             failForTests()
             super.render(positionUs, elapsedRealtimeUs)
-            watchForStall()
+            watchVideo()
         } catch (e: Exception) {
             // Nothing of the video may stop the sound: the decoder goes, the player plays on.
             val code = (e as? PlaybackException)?.let { " ${it.errorCodeName}" } ?: ""
@@ -146,6 +169,8 @@ internal class GatedVideoRenderer(
             hooks.holdPlayer() -> false
             // F11a: in the background the video never holds the player, so never the sound.
             tap != null -> true
+            // F5a: nor does a new decoder that waits for its key frame after a restart.
+            restarting -> true
             else -> !hooks.notReady() && super.isReady()
         }
         val answer = lastAnswer
@@ -181,6 +206,19 @@ internal class GatedVideoRenderer(
             isLastBuffer,
             format,
         )
+    }
+
+    override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
+        if (buffer.isKeyFrame) keyFrames.incrementAndGet()
+        super.onQueueInputBuffer(buffer)
+    }
+
+    override fun onDisabled() {
+        // The session ended; the next one starts with a decoder of its own.
+        restarting = false
+        framesSeen = -1
+        stallWatch.next(SystemClock.elapsedRealtime(), watching = false, frames = 0, inputs = 0, sourceReady = false)
+        super.onDisabled()
     }
 
     override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
@@ -219,6 +257,16 @@ internal class GatedVideoRenderer(
         when (messageType) {
             MSG_RELEASE_DECODER_IF_UNWANTED -> if (!decodingWanted() && codec != null) releaseCodec()
             MSG_SET_VIDEO_OUTPUT -> {
+                // F5a: for the log of a picture that stands still on the screen.
+                if (message !== playerOutput) {
+                    log(
+                        when {
+                            message == null -> "the screen took its surface back from the video"
+                            playerOutput == null -> "the screen gave the video a surface"
+                            else -> "the screen gave the video a new surface"
+                        },
+                    )
+                }
                 playerOutput = message
                 hasScreenOutput = message != null
                 // With a tap the screen is not visible; its surface comes back with the end of the tap.
@@ -240,7 +288,7 @@ internal class GatedVideoRenderer(
         tap = next
         tapBroken = false
         onTap = false
-        watchedCodec = null
+        restarting = false
         // No output that refers to the old tap's surface stays behind. The screen's output comes
         // back with the next decoder (shouldInitCodec), so its joining time starts with that decoder.
         if (next == null) apply(null)
@@ -268,32 +316,59 @@ internal class GatedVideoRenderer(
     }
 
     /**
-     * A decoder that takes the video in and gives no frame for [PictureSchedule.DECODER_STALL_LIMIT]
-     * would gather the video of the whole night in memory: it goes. A stream that sends no video
-     * gives it nothing to work on and is no stall, nor is the time the player waits or stands
-     * (the renderer is not started then).
+     * F5a: a picture that stands still while the player plays and video comes in gets a new
+     * decoder ([VideoStallWatch]). On the tap, a decoder that still gives no frame after
+     * [PictureSchedule.DECODER_STALL_LIMIT] would gather the video of the whole night in memory: it
+     * goes, and the picture with it. A stream that sends no video gives the decoder nothing to work
+     * on and is no stall, nor is the time the player waits or stands (the renderer is not started
+     * then).
      */
-    private fun watchForStall() {
-        val running = codec
+    private fun watchVideo() {
         val now = SystemClock.elapsedRealtime()
         val counters = decoderCounters
-        val out = counters.renderedOutputBufferCount + counters.skippedOutputBufferCount + counters.droppedBufferCount
-        val inputs = counters.queuedInputBufferCount + counters.skippedInputBufferCount
-        if (running == null || running !== watchedCodec || out != framesOut || state != Renderer.STATE_STARTED) {
-            watchedCodec = running
-            framesOut = out
-            inputsIn = inputs
-            progressAtMs = now
-            return
+        val frames = counters.renderedOutputBufferCount
+        if (frames != framesSeen) {
+            framesSeen = frames
+            keyFramesAtFrame = keyFrames.get()
         }
-        if (PictureSchedule.decoderStalled(now - progressAtMs, videoWaiting = inputs != inputsIn || isSourceReady())) {
+        val hasOutput = if (tap != null) onTap else appliedOutput != null
+        val watching = state == Renderer.STATE_STARTED && codec != null && hasOutput && decodingWanted() && !tapBroken
+        val inputs = (counters.queuedInputBufferCount + counters.skippedInputBufferCount).toLong()
+        when (stallWatch.next(now, watching, frames.toLong(), inputs, isSourceReady())) {
+            VideoStallAction.RESTART_DECODER -> restartDecoder(now)
+            VideoStallAction.RECOVERED -> {
+                restarting = false
+                log(
+                    "video moves again on ${where()}, ${stallWatch.recoveryMs} ms after " +
+                        "video decoder restart ${stallWatch.restartsBeforeRecovery}",
+                )
+            }
+            VideoStallAction.NONE -> Unit
+        }
+        if (tap != null && watching && PictureSchedule.decoderStalled(stallWatch.sinceLastFrameMs(now), videoWaiting = true)) {
             breakTap("no frame from the video decoder for ${PictureSchedule.DECODER_STALL_LIMIT.inWholeSeconds} s")
         }
     }
 
+    /** The decoder goes; the next render sets up a new one, which skips to the next key frame. */
+    private fun restartDecoder(now: Long) {
+        val stoodMs = stallWatch.sinceLastFrameMs(now)
+        val keyFramesSince = keyFrames.get() - keyFramesAtFrame
+        runCatching { releaseCodec() }
+        restarting = true
+        restarts.incrementAndGet()
+        log(
+            "video stood still on ${where()} for ${stoodMs / MS_PER_S} s while playing, with video coming in " +
+                "($keyFramesSince key frames since the last frame): video decoder restarted, " +
+                "from the next key frame (restart ${stallWatch.restarts}), the sound plays on",
+        )
+    }
+
+    private fun where(): String = if (tap != null) "the picture surface" else "the screen"
+
     private fun breakTap(reason: String) {
         runCatching { releaseCodec() }
-        watchedCodec = null
+        restarting = false
         if (!tapBroken) {
             tapBroken = true
             tapFailed(reason)
@@ -311,5 +386,7 @@ internal class GatedVideoRenderer(
          * it saw, and a huge one makes it allocate hundreds of megabytes.
          */
         private const val NO_SUCH_INPUT_BUFFER = 1_000
+
+        private const val MS_PER_S = 1_000
     }
 }
