@@ -6,8 +6,6 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Resources
 import android.graphics.Bitmap
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.LocaleList
@@ -63,7 +61,8 @@ import org.junit.runner.RunWith
  *
  * It must not share an emulator with other tests: it and `e2e/store/take-screenshots.sh` leave
  * the phone changed (system language, clock, snoozed notifications, dark mode, status bar demo
- * mode, heads-up notifications off), which the other tests do not expect.
+ * mode, heads-up notifications off, the tiles of the quick settings, mobile data off), which the
+ * other tests do not expect.
  */
 @RunWith(AndroidJUnit4::class)
 class StoreScreenshotsTest {
@@ -200,8 +199,6 @@ class StoreScreenshotsTest {
             // Wait for a picture taken at the fixed time, so that its time below the state is that.
             // (The camera sends a still: a newer picture can be the same bytes, its time not.)
             waitUntil("a picture at the fixed time: ${card.subtitle}", PICTURE_MS) { FIXED_TIME in card.subtitle }
-            // The tile "Internet" in the shade shows the network in use, not the demo mode: Wi-Fi.
-            waitUntil("the phone on Wi-Fi", WIFI_MS) { onWifi() }
             shell("cmd statusbar expand-notifications")
             SystemClock.sleep(SHADE_MS)
             shoot(4, "notification")
@@ -339,12 +336,6 @@ class StoreScreenshotsTest {
         settle(CALM_MS)
     }
 
-    private fun onWifi(): Boolean {
-        val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
-        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-    }
-
     private fun shell(command: String): String =
         instrumentation.uiAutomation.executeShellCommand(command).let { descriptor ->
             ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
@@ -423,7 +414,6 @@ class StoreScreenshotsTest {
         const val DAY_MS = 86_400_000L
         const val KEYBOARD_MS = 1_000L
         const val SHADE_MS = 2_000L
-        const val WIFI_MS = 60_000L
         const val PNG_QUALITY = 100
 
         val READY = DeviceState(
