@@ -8,8 +8,12 @@ name: Nightly
 # (UTC) and in a manual run that asks for it (e2e/nightly-plan.sh).
 on:
   schedule:
-    # 02:37 UTC, off the full hour, when the scheduled runs of others crowd GitHub less.
-    - cron: '37 2 * * *'
+    # 02:37 UTC, off the full hour, when the scheduled runs of others crowd GitHub less. Two
+    # entries, so that the plan knows the weekly night from the entry, not from the clock:
+    # scheduled runs have started up to 15 hours late. The second one is the weekly night, the
+    # one to Saturday; e2e/nightly-plan.sh names it again.
+    - cron: '37 2 * * 0-5'
+    - cron: '37 2 * * 6'
   workflow_dispatch:
     inputs:
       api37:
@@ -42,10 +46,13 @@ jobs:
           persist-credentials: false
       - name: Pick the Android versions
         id: plan
+        shell: bash
         env:
           API37: ${{ inputs.api37 }}
+          SCHEDULE: ${{ github.event.schedule }}
         run: |
-          bash e2e/nightly-plan.sh "$GITHUB_EVENT_NAME" "$(date -u +%u)" "${API37:-false}" | tee -a "$GITHUB_OUTPUT" > "$RUNNER_TEMP/plan.txt"
+          set -euo pipefail
+          bash e2e/nightly-plan.sh "$GITHUB_EVENT_NAME" "$SCHEDULE" "${API37:-false}" | tee -a "$GITHUB_OUTPUT" > "$RUNNER_TEMP/plan.txt"
           cat "$RUNNER_TEMP/plan.txt"
           sed -n 's/^reason=//p' "$RUNNER_TEMP/plan.txt" >> "$GITHUB_STEP_SUMMARY"
 

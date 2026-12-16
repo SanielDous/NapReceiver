@@ -25,7 +25,8 @@ Pushes without a release-relevant commit end after about half a minute and build
 debug build of every push to `main` stays in `ci.yml`. It is kept as the run artifact
 `napreceiver-foss-debug` for 14 days, for tests on devices; the newest green CI run on `main`
 always has it. A merge that changes only documentation, the site or the store texts does not
-build again: it hands on the APK of the run before, built from the same app code. It is signed with the shared debug
+build again: it hands on the APK of the run of the commit before it, with the same app code; if
+that run is missing or not green, it builds. It is signed with the shared debug
 key that is in the repository, so it is no release and not a way to get the app; the README
 does not point to it.
 
