@@ -582,6 +582,8 @@ The phone screenshots of the store listing (spec 12.7 R5a, issue #161) are taken
    `fastlane/metadata/android/<locale>/images/phoneScreenshots/`, it pushes them to the branch
    `store/screenshots` and opens a pull request "docs: refresh the store screenshots" (or updates
    the open one). Pictures that differ only by the noise of the video encoding count as the same.
+   This needs Settings → Actions → General → "Allow GitHub Actions to create and approve pull
+   requests"; without it the branch is pushed, and the pull request is opened from it by hand.
 3. A pull request opened by a workflow starts no checks (GitHub's rule against loops), so the
    required check "CI result" stays pending. Close and reopen the pull request: that starts the
    checks. Look at the pictures in it, then merge.
