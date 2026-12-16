@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -105,6 +106,7 @@ class ReturnSoonerE2eTest {
         waitUntil("connected again", RETURN_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         waitUntil("the summary of the outage", UI_MS) { "outage over:" in DiagnosticLog.text() }
         val log = DiagnosticLog.text()
+        Log.i(LOG_TAG, "looked at the camera $gapMs ms after it answered again")
         assertTrue("a knock found the camera: $log", "the camera answers again, attempt 3 now" in log)
         // Before, the third attempt came at the end of its wait of 4 s.
         assertTrue("the camera was looked at $gapMs ms after it answered again: $log", gapMs < SOONER_MS)
@@ -132,6 +134,7 @@ class ReturnSoonerE2eTest {
         SystemClock.sleep(REFUSING_MS)
         val connects = relay().acceptedAtMs.count { it >= cutAt }
         val log = DiagnosticLog.text()
+        Log.i(LOG_TAG, "$connects connections in ${REFUSING_MS / 1000} s")
         assertTrue("$connects connections in ${REFUSING_MS / 1000} s: $log", connects in 2..MAX_REFUSED_CONNECTS)
         assertFalse("no knock: $log", "the camera answers again" in log)
         assertTrue("the attempts are logged by kind: $log", "failed: ended by the camera" in log)
@@ -141,6 +144,8 @@ class ReturnSoonerE2eTest {
     /** N4: the lines about outages name no address and no credentials. */
     private fun assertNoAddresses(log: String) {
         val mine = log.lines().filter { line -> OWN_LINES.any { it in line } }
+        // For whoever reads the logcat of the run: what the outage lines look like.
+        mine.forEach { Log.i(LOG_TAG, it) }
         assertTrue("the lines about the outage are there: $log", mine.isNotEmpty())
         for (line in mine) {
             assertFalse(line, Regex("""\d+\.\d+\.\d+\.\d+""").containsMatchIn(line))
@@ -171,6 +176,7 @@ class ReturnSoonerE2eTest {
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
+        const val LOG_TAG = "ReturnSoonerE2eTest"
 
         /** T3: the shortest detection time, a grace period of 30 s and the usual longest wait. */
         val SETTINGS = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 30, maxReconnectDelaySeconds = 10)
