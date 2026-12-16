@@ -83,6 +83,11 @@
         sie unter ihrer Adresse nicht mehr antwortet und die App sie in deinem eigenen Netz neu
         sucht. Die Anmeldung geht nur an diese Kamera, und das Passwort wird als Digest gesendet,
         nicht im Klartext.</li>
+      <li><strong>Solange die Kamera während der Überwachung nicht antwortet,</strong> klopft die
+        App etwa jede Sekunde an der Adresse der Kamera an, um zu merken, wann sie zurück ist,
+        und fragt den Router deines eigenen WLANs, ob er antwortet. Dabei öffnet sie jedes Mal
+        eine Verbindung und schließt sie sofort wieder, ohne etwas zu senden; nichts geht über
+        deinen Router hinaus. Die Antworten landen nur im Diagnose-Log auf dem Handy.</li>
     </ul>
     <p>Sonst verbindet sich die App mit nichts: kein Server der Entwickler, keine Nutzungsanalyse,
       keine Absturzberichte, keine Werbung.</p>

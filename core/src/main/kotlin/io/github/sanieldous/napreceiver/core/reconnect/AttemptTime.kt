@@ -18,4 +18,14 @@ public object AttemptTime {
      */
     public fun longestMs(gracePeriodSeconds: Int): Long =
         (gracePeriodSeconds * 1_000L / 2).coerceIn(USUAL_MS, LONGEST_MS)
+
+    /**
+     * The time the attempt may run without sound before the next one is scheduled. The longer
+     * bound is for the wait for the first sound only: [described] the camera described the stream,
+     * and [soundArrived] no sound of this session came yet. A session that played and then went
+     * silent gets [USUAL_MS] from its last sound, however young it is; before, a camera that went
+     * silent a few seconds after a connect got its next attempt only [LONGEST_MS] after that connect.
+     */
+    public fun boundMs(described: Boolean, soundArrived: Boolean, gracePeriodSeconds: Int): Long =
+        if (described && !soundArrived) longestMs(gracePeriodSeconds) else USUAL_MS
 }

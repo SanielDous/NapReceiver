@@ -76,8 +76,15 @@ import io.github.sanieldous.napreceiver.core.picture.PictureAction
 import io.github.sanieldous.napreceiver.core.picture.PictureConditions
 import io.github.sanieldous.napreceiver.core.picture.PictureSchedule
 import io.github.sanieldous.napreceiver.core.reconnect.AttemptTime
+import io.github.sanieldous.napreceiver.core.reconnect.CameraRestarts
+import io.github.sanieldous.napreceiver.core.reconnect.FailureKind
+import io.github.sanieldous.napreceiver.core.reconnect.OutageLines
+import io.github.sanieldous.napreceiver.core.reconnect.OutageRecord
 import io.github.sanieldous.napreceiver.core.reconnect.ReconnectPolicy
+import io.github.sanieldous.napreceiver.core.reconnect.RestartVerdict
+import io.github.sanieldous.napreceiver.core.reconnect.ReturnProbe
 import io.github.sanieldous.napreceiver.core.reconnect.ScheduledAttempt
+import io.github.sanieldous.napreceiver.core.reconnect.SdpOrigin
 import io.github.sanieldous.napreceiver.core.resume.ResumeDecision
 import io.github.sanieldous.napreceiver.core.resume.ResumePolicy
 import io.github.sanieldous.napreceiver.core.session.SessionAccess
@@ -675,6 +682,7 @@ class MonitorService : MediaSessionService() {
         val described = sessionReady
         sessionReady = false
         DiagnosticLog.add(LOG_TAG, what + if (described) "" else " before it described its stream")
+        attemptFailed(FailureKind.ENDED_BY_CAMERA)
         // F18b: a background stream that ends before its first sound, or soon after it, gives way
         // to the main stream.
         if (backgroundStreamFailed(if (described) AttemptFailure.UNREADABLE else AttemptFailure.NO_ANSWER)) return
@@ -1499,6 +1507,22 @@ class MonitorService : MediaSessionService() {
         return way
     }
 
+    /**
+     * F16, N4a: the way for a knock at the camera, by the same rule and the same test hooks as
+     * [cameraRoute], but kept nowhere: the way of the session, its texts and its log stay those of
+     * the last attempt. Any thread.
+     */
+    private fun knockRoute(host: String?): CameraNetwork? {
+        val vpnSources = throughVpnOverMobileDataForTests
+        return when {
+            debuggable() && noHomeNetworkForTests -> null
+            debuggable() && throughVpnForTests -> ThroughVpnForTests
+            debuggable() && vpnSources != null -> getSystemService(ConnectivityManager::class.java).activeNetwork
+                ?.let { ThroughVpnOverMobileDataNetwork(it, vpnSources, hasNameServers = !vpnWithoutNameServerForTests) }
+            else -> cameraRoutes.routeFor(host, remember = false)
+        }
+    }
+
     private fun wayChanged(kind: WayKind) {
         if (wayOfAttempt == kind) return
         wayOfAttempt = kind
@@ -1574,6 +1598,7 @@ class MonitorService : MediaSessionService() {
         }
         if (after.state != before.state || after.cause != before.cause || after.resumeAlarm != before.resumeAlarm) {
             DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause ${causeLog(it)}" } ?: ""))
+            if (monitoring) outageChanged(before, after)
             if (after.state == WatchdogState.CONNECTED) {
                 if (wayOfAttempt == WayKind.THROUGH_VPN || wayOfAttempt == WayKind.THROUGH_VPN_OVER_MOBILE_DATA) connectedThroughVpn = true
                 attempt = 0
@@ -1997,6 +2022,230 @@ class MonitorService : MediaSessionService() {
         reconnectPending = true
         DiagnosticLog.add(LOG_WATCHDOG, "reconnect attempt $attempt in ${delayMs / 1000} s")
         handler.postDelayed(reconnect, delayMs)
+        startKnocking(delayMs)
+    }
+
+    // --- F16, issue #116: knocking during the wait, and what an outage looked like -------------
+
+    /** How the last attempt (or the session that played) failed; null once connected. */
+    private var lastFailure: FailureKind? = null
+
+    /** When the attempt that waits is due, for the knocks ([ReturnProbe]). */
+    private var reconnectAtMs = 0L
+
+    /** Counts the waits and the attempts, so that a knock of an earlier wait is ignored. */
+    private var knockRound = 0
+
+    /** A knock is under way; one at a time. */
+    private var knocking = false
+
+    /** The knocks block for up to a second each; they get a thread of their own. */
+    private val knocker = Executors.newSingleThreadExecutor()
+
+    /** The outage under way, for its summary line; null while connected. */
+    private var outage: OutageRecord? = null
+
+    /** The attempt that runs: its number, how it failed so far, and whether it belongs to an outage. */
+    private var runningAttempt = 0
+    private var attemptKind: FailureKind? = null
+    private var attemptInOutage = false
+
+    /** A knock was taken and starts the next attempt; that attempt's wait has no knocks ([ReturnProbe.knocks]). */
+    private var knockStarted = false
+    private var attemptFromKnock = false
+
+    /** A connection stood in this run; failures before that are of the first connection. */
+    private var connectedOnce = false
+
+    /** Which lines of the outage under way are written ([OutageLines]). */
+    private var outageLines = OutageLines()
+
+    private var restarts = CameraRestarts()
+
+    /** The origin of the description the camera gave last (SDP `o=`), and for which session. */
+    private var lastOrigin: SdpOrigin? = null
+    private var originSession = -1
+
+    private val outageSignals by lazy { OutageSignals(this) }
+
+    private fun resetOutageWatch() {
+        knockRound++
+        knocking = false
+        lastFailure = null
+        outage = null
+        attemptKind = null
+        attemptInOutage = false
+        knockStarted = false
+        attemptFromKnock = false
+        connectedOnce = false
+        outageLines = OutageLines()
+        restarts = CameraRestarts()
+        lastOrigin = null
+        originSession = -1
+        RtspOrigins.listener = { origin ->
+            handler.post {
+                if (monitoring) {
+                    lastOrigin = origin
+                    originSession = sessionId
+                }
+            }
+        }
+    }
+
+    /**
+     * F16, issue #116: an attempt failed, or the session that played. Logged with the Wi-Fi of now;
+     * during an outage counted for its summary, once per attempt. An attempt that ran out before its
+     * connect gave up learns the real kind a moment later, and that kind counts instead.
+     */
+    private fun attemptFailed(kind: FailureKind, rtspStatus: Int? = null) {
+        if (!monitoring) return
+        lastFailure = kind
+        val before = attemptKind
+        val amends = before == FailureKind.NO_DESCRIPTION && kind != FailureKind.NO_DESCRIPTION
+        if (before != null && !amends) return
+        attemptKind = kind
+        val words = if (kind == FailureKind.RTSP_STATUS && rtspStatus != null) "${kind.words} $rtspStatus" else kind.words
+        val wifi = outageSignals.wifi(cameraRoutes.homeOfWay)
+        if (!attemptInOutage) {
+            val what = if (connectedOnce) "the session failed" else "the first connection failed"
+            DiagnosticLog.add(LOG_WATCHDOG, "$what: $words, ${wifi.words()}")
+            return
+        }
+        val record = outage
+        if (amends) record?.amend(FailureKind.NO_DESCRIPTION, kind) else record?.attemptFailed(kind)
+        // An outage of hours: from the sixth attempt on, a line only when something changed. An
+        // attempt that ran out is mostly told its real kind a moment later; that line counts then.
+        val writes = if (kind == FailureKind.NO_DESCRIPTION) {
+            runningAttempt < OutageLines.FULL_LINES
+        } else {
+            outageLines.attempt(runningAttempt, kind, wifi.band())
+        }
+        if (writes) {
+            DiagnosticLog.add(LOG_WATCHDOG, "attempt $runningAttempt failed: $words, ${wifi.words()}")
+        }
+        if (kind == FailureKind.TIMEOUT || kind == FailureKind.NO_ROUTE) checkGateway(runningAttempt)
+    }
+
+    /**
+     * Issue #116: whether the router of the home network answers, so that the log can tell a Wi-Fi
+     * that hiccupped from a camera that is away. Only on the way bound to the home network (N4a),
+     * and only to the router on its link (N4). [number] is the attempt it follows, 0 for the
+     * beginning of the outage; it goes with the task, so that a late answer (the worker is shared
+     * with the search of F38) is written under the attempt it belongs to.
+     */
+    private fun checkGateway(number: Int) {
+        val home = cameraRoutes.homeOfWay ?: return
+        if (wayOfAttempt != WayKind.BOUND) return
+        val run = runId
+        val lines = outageLines
+        worker.execute {
+            val answer = outageSignals.gateway(home)
+            handler.post {
+                if (run != runId || !monitoring || !lines.router(number, answer)) return@post
+                val moment = if (number == 0) "at the beginning of the outage" else "after attempt $number"
+                DiagnosticLog.add(LOG_WATCHDOG, "router $moment: ${answer.words}")
+            }
+        }
+    }
+
+    /** The watchdog changed its state: an outage begins, reaches the alarm or ends. */
+    private fun outageChanged(before: WatchdogSnapshot, after: WatchdogSnapshot) {
+        val now = clock()
+        if (after.state == WatchdogState.INTERRUPTED && before.state != WatchdogState.INTERRUPTED && outage == null) {
+            outage = OutageRecord(after.outageSinceMs ?: now, now)
+            outageLines = OutageLines()
+            DiagnosticLog.add(
+                LOG_WATCHDOG,
+                "outage began ${(now - (after.outageSinceMs ?: now)) / 1000} s after the last data, " +
+                    outageSignals.wifi(cameraRoutes.homeOfWay).words(),
+            )
+            checkGateway(0)
+        }
+        if (after.state == WatchdogState.ALARM) outage?.alarmCame()
+        if (after.state == WatchdogState.CONNECTED) {
+            connectedOnce = true
+            attemptInOutage = false
+            lastFailure = null
+            val origin = lastOrigin.takeIf { originSession == sessionId }
+            val restart = if (activeUrl.isEmpty()) RestartVerdict.UNKNOWN else restarts.connected(activeUrl, origin)
+            val record = outage ?: return
+            outage = null
+            DiagnosticLog.add(LOG_WATCHDOG, record.summary(now, restart))
+        }
+    }
+
+    /** F16: knocks at the camera during the wait of [delayMs] that just began, where they may. */
+    private fun startKnocking(delayMs: Long) {
+        val round = ++knockRound
+        val now = clock()
+        reconnectAtMs = now + delayMs
+        val at = ReturnProbe.nextKnockAt(now, reconnectAtMs, outageForMs(now)) ?: return
+        handler.postDelayed({ knock(round) }, at - now)
+    }
+
+    /** How long the outage under way has been seen, 0 without one. */
+    private fun outageForMs(now: Long): Long = outage?.let { now - it.detectedAtMs } ?: 0L
+
+    /**
+     * One knock: a plain TCP connect to the RTSP port of the stream the attempt will go to, closed
+     * at once without a byte sent. Its way is decided by the rule of the attempts ([knockRoute],
+     * N4a) but kept nowhere; without a way, or on a way that checks a connection only after its
+     * connect (through a VPN app), there is no knock ([ReturnProbe.knocksOn]). The next knock is
+     * planned first, so that one whose kind of failure arrives late still knocks.
+     */
+    private fun knock(round: Int) {
+        if (round != knockRound || !reconnectPending || !monitoring) return
+        val now = clock()
+        ReturnProbe.nextKnockAt(now, reconnectAtMs, outageForMs(now))?.let { at -> handler.postDelayed({ knock(round) }, at - now) }
+        if (knocking || !ReturnProbe.knocks(lastFailure, isBroken(), pendingMove != null, attemptFromKnock)) return
+        val url = wantedStream().first
+        val host = PickedAddress.hostOf(url) ?: return
+        val port = PickedAddress.portOf(url)
+        knocking = true
+        knocker.execute {
+            val route = try {
+                knockRoute(host)
+            } catch (_: Exception) {
+                null
+            }
+            val vpn = route?.kind == WayKind.THROUGH_VPN || route?.kind == WayKind.THROUGH_VPN_OVER_MOBILE_DATA
+            if (route == null || !ReturnProbe.knocksOn(hasWay = true, checksAfterConnect = route.checksAfterConnect || vpn)) {
+                handler.post {
+                    knocking = false
+                    // No way, or one a knock must not go: no knock in this wait, nothing was sent.
+                    if (round == knockRound) knockRound++
+                }
+                return@execute
+            }
+            val error = try {
+                TimedSocketFactory(ReturnProbe.TIMEOUT_MS, network = { route }).createSocket(host, port).close()
+                null
+            } catch (e: Exception) {
+                e
+            }
+            handler.post {
+                knocking = false
+                // Sent, so counted, also when its wait ended while it ran.
+                outage?.knocked()
+                knocked(round, error)
+            }
+        }
+    }
+
+    private fun knocked(round: Int, error: Exception?) {
+        if (round != knockRound || !reconnectPending || !monitoring) return
+        if (error != null) {
+            // No way to the camera: nothing was sent, and no knock in this wait sends anything.
+            if (FailureKind.of(error) == FailureKind.NO_WAY) knockRound++
+            return
+        }
+        DiagnosticLog.add(LOG_WATCHDOG, "the camera answers again, attempt $attempt now instead of in ${(reconnectAtMs - clock() + 500) / 1000} s")
+        // The attempt that waited, with its number: the count and its waits go on as they were.
+        // Its own wait, should it fail, has no knocks.
+        knockStarted = true
+        handler.removeCallbacks(reconnect)
+        reconnect.run()
+        knockStarted = false
     }
 
     /**
@@ -2004,12 +2253,16 @@ class MonitorService : MediaSessionService() {
      * whose camera has described its stream (the session is set up, F19) gets longer, because a
      * camera may need several seconds from PLAY to its first sound: at the start, after a change
      * of mode and on a return alike (review item 3). See [AttemptTime.longestMs] for the bound.
+     * Only until the first sound of the session: one that played and went silent counts from its
+     * last sound, however young it is ([AttemptTime.boundMs]).
      */
     private fun reconnectIfStuck() {
         if (!monitoring || !isBroken() || reconnectPending || sessionId == fellBackFromSession) return
         val now = clock()
         if (now - maxOf(lastAttemptAtMs, lastAudioAtMs) < AttemptTime.USUAL_MS) return
-        if (sessionReady && now - lastAttemptAtMs < AttemptTime.longestMs(settings.gracePeriodSeconds)) return
+        val soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0
+        if (now - lastAttemptAtMs < AttemptTime.boundMs(sessionReady, soundArrived, settings.gracePeriodSeconds)) return
+        attemptFailed(if (sessionReady) FailureKind.NO_SOUND else FailureKind.NO_DESCRIPTION)
         // F18b: the attempt ran out without sound; on the background stream that may be the stream's fault.
         if (backgroundStreamFailed(if (sessionReady) AttemptFailure.NO_SOUND else AttemptFailure.NO_ANSWER)) return
         scheduleReconnect()
@@ -2217,6 +2470,8 @@ class MonitorService : MediaSessionService() {
                         pictureFailed("error of the video decoder in the background", threatensSound = true)
                     }
                     val reason = rejectReason(error)
+                    val status = refusedStatus(error)
+                    attemptFailed(FailureKind.of(error, status, loginRefused = reason != null), status ?: 401.takeIf { reason != null })
                     // F38: whatever refuses at a new address is not the camera. Back at once,
                     // and the refusal does not count against the camera itself.
                     val move = pendingMove
@@ -2848,6 +3103,7 @@ class MonitorService : MediaSessionService() {
         deviceId = device
         deviceIdAsked = false
         relocation = RelocationPolicy()
+        resetOutageWatch()
         mainUrl = url
         backgroundUrl = background
         audioOnlyInBackground = audioOnly
@@ -3175,6 +3431,13 @@ class MonitorService : MediaSessionService() {
         val item = currentItem ?: return
         handler.removeCallbacks(reconnect)
         reconnectPending = false
+        // F16: the knocks of the wait end with it; issue #116: this attempt counts for the outage.
+        knockRound++
+        runningAttempt = attempt
+        attemptKind = null
+        attemptInOutage = isBroken()
+        attemptFromKnock = knockStarted
+        RtspOrigins.install()
         lastAttemptAtMs = clock()
         lastSessionDataAtMs = 0
         sessionReady = false
@@ -3283,6 +3546,8 @@ class MonitorService : MediaSessionService() {
         handler.removeCallbacks(resetCard)
         alarmPlayer.stop()
         worker.shutdownNow()
+        knocker.shutdownNow()
+        RtspOrigins.listener = null
         session?.release()
         session = null
         player.release()

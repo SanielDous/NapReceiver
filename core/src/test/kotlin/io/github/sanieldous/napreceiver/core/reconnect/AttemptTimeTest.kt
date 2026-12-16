@@ -7,6 +7,15 @@ import kotlin.test.assertTrue
 class AttemptTimeTest {
 
     @Test
+    fun `the long bound only until the first sound of the session`() {
+        assertEquals(AttemptTime.longestMs(30), AttemptTime.boundMs(described = true, soundArrived = false, gracePeriodSeconds = 30))
+        // A session that played and went silent: the usual time from its last sound.
+        assertEquals(AttemptTime.USUAL_MS, AttemptTime.boundMs(described = true, soundArrived = true, gracePeriodSeconds = 30))
+        // Not described yet: no answer of the camera, the usual time.
+        assertEquals(AttemptTime.USUAL_MS, AttemptTime.boundMs(described = false, soundArrived = false, gracePeriodSeconds = 30))
+    }
+
+    @Test
     fun `an attempt waits half the grace period, from 5 to 15 seconds`() {
         assertEquals(5_000L, AttemptTime.longestMs(10))
         assertEquals(10_000L, AttemptTime.longestMs(20))
