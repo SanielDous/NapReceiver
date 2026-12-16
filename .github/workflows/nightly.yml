@@ -46,6 +46,7 @@ jobs:
           API37: ${{ inputs.api37 }}
         run: |
           bash e2e/nightly-plan.sh "$GITHUB_EVENT_NAME" "$(date -u +%u)" "${API37:-false}" | tee -a "$GITHUB_OUTPUT" > "$RUNNER_TEMP/plan.txt"
+          cat "$RUNNER_TEMP/plan.txt"
           sed -n 's/^reason=//p' "$RUNNER_TEMP/plan.txt" >> "$GITHUB_STEP_SUMMARY"
 
   tests:
