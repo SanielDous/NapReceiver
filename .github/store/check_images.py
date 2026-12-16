@@ -28,7 +28,9 @@ they are the same, 10 when changed, anything else when one cannot be read). See 
 threshold.
 
 Only the standard library: the PNG decoder below handles what the pipeline produces (8 bit per
-channel, grey, RGB, palette, grey with alpha and RGBA, not interlaced).
+channel, grey, RGB, palette, grey with alpha and RGBA, not interlaced). It decodes nothing larger
+than Play takes (3840 px a side) and inflates no more than such a picture holds, so a crafted file
+cannot make it use more memory than that.
 """
 
 import os
@@ -47,15 +49,26 @@ ICON_SIZE = (512, 512)
 MAX_ICON_BYTES = 1024 * 1024
 PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg"}
 
-# changed: a pixel counts as different when a channel differs by more than CHANGED_PIXEL_DELTA, and
-# the screenshot as changed when more than CHANGED_SHARE of its pixels do. PNG is lossless, so
-# what varies from run to run is only the camera picture: the same drawing, encoded in H.264 again
-# in every run and decoded on the emulator, moves by a few levels per channel. The level bar does
-# not move, because the test camera sends a steady tone (e2e/store/mediamtx.yml). A change worth a
-# new store picture (a word, a colour, a moved element) changes far more than 0.1 % of the pixels
-# (2,074 of 1080 x 1920); a word of 14 sp alone covers several thousand.
+# changed: a pixel counts as different when a channel differs by more than CHANGED_PIXEL_DELTA. The
+# screenshot is changed when at least CHANGED_PIXELS pixels do, or CHANGED_BLOCK_PIXELS of one
+# block of CHANGED_BLOCK x CHANGED_BLOCK px, or when the colours differ by more than CHANGED_MEAN
+# levels on average (a faint shift of every colour, which no single pixel shows). Other sizes are
+# always a change.
+#
+# PNG is lossless, so what could vary from run to run is the camera picture (the same drawing
+# encoded in H.264 again and decoded on the emulator) and the anti-aliasing of the emulator's
+# software renderer. Measured between two runs of the same code (49852079947 and 49853525159,
+# en-US, pictures 1, 3, 5 and 6; the camera picture included): no channel off by more than 2
+# levels, no pixel beyond the delta, a mean difference of at most 0.0002 levels. The level bar
+# does not move, because the test camera sends a steady tone (e2e/store/mediamtx.yml). What a
+# store picture must not miss is small: measured as pixels beyond the delta, the "30" in "Alarm
+# nach 30 s" covers 474, "lädt" 892, one digit of the clock 248, the camera symbol 1,412. So a
+# handful of pixels already counts, far above the noise and far below the smallest real change.
 CHANGED_PIXEL_DELTA = 24
-CHANGED_SHARE = 0.001
+CHANGED_PIXELS = 20
+CHANGED_BLOCK = 8
+CHANGED_BLOCK_PIXELS = 8
+CHANGED_MEAN = 0.5
 
 # same-render: the mean difference over all channels (premultiplied by alpha, so that the colour
 # under a transparent pixel does not count) at most RENDER_MEAN of 255, and at most RENDER_SHARE
@@ -67,6 +80,7 @@ RENDER_SHARE = 0.01
 EXIT_CHANGED = 10
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+MAX_DECODED_SIDE = MAX_SIDE
 CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
 
 
@@ -145,6 +159,8 @@ def decode_png(path):
     width, height, bit_depth, color_type, interlaced = _png_header(data)
     if bit_depth != 8 or interlaced:
         raise ValueError(f"{path}: only 8-bit PNGs without interlacing are decoded")
+    if not (0 < width <= MAX_DECODED_SIDE and 0 < height <= MAX_DECODED_SIDE):
+        raise ValueError(f"{path}: {width} x {height}; only pictures up to {MAX_DECODED_SIDE} px a side are decoded")
     palette, transparency, compressed = b"", b"", []
     for kind, body in _png_chunks(data):
         if kind == b"PLTE":
@@ -153,9 +169,14 @@ def decode_png(path):
             transparency = body
         elif kind == b"IDAT":
             compressed.append(body)
-    raw = zlib.decompress(b"".join(compressed))
     channels = CHANNELS[color_type]
     stride = width * channels
+    # The header says how many bytes the picture holds; no more are inflated.
+    expected = height * (1 + stride)
+    inflater = zlib.decompressobj()
+    raw = inflater.decompress(b"".join(compressed), expected)
+    if len(raw) != expected or inflater.unconsumed_tail or inflater.decompress(b"", 1):
+        raise ValueError(f"{path}: the picture data does not match its size")
     rows = _unfilter(raw, height, stride, channels)
     return width, height, _to_rgba(rows, width, color_type, palette, transparency)
 
@@ -239,8 +260,8 @@ def check_screenshots(folder):
         print(f"{path.as_posix()}: {picture.kind}, {picture.width} x {picture.height}, {picture.bits_per_pixel} bit")
         if picture.alpha:
             problems.append(f"{path}: has an alpha channel; Play takes screenshots without one")
-        if picture.kind == "PNG" and picture.bit_depth != 8:
-            problems.append(f"{path}: {picture.bit_depth} bits per channel; Play takes 24-bit PNG")
+        if picture.kind == "PNG" and (picture.bit_depth != 8 or picture.color_type != 2):
+            problems.append(f"{path}: a PNG of {picture.bits_per_pixel} bit; Play takes 24-bit PNG (RGB)")
         if picture.size_bytes > MAX_SCREENSHOT_BYTES:
             problems.append(f"{path}: {picture.size_bytes} bytes, at most {MAX_SCREENSHOT_BYTES}")
         if short < MIN_SIDE or long > MAX_SIDE:
@@ -347,6 +368,34 @@ def same_render(exported, rendered):
     return []
 
 
+def pixel_changes(first, second, width):
+    """(pixels off by more than CHANGED_PIXEL_DELTA, most of them in one block, mean colour difference).
+
+    Both are RGBA of the same size. Rows with the same bytes are skipped, which are nearly all of
+    them for two runs of the same app.
+    """
+    row = width * 4
+    height = len(first) // row
+    off, total, blocks = 0, 0, {}
+    for y in range(height):
+        a, b = first[y * row:(y + 1) * row], second[y * row:(y + 1) * row]
+        if a == b:
+            continue
+        for x in range(width):
+            i = 4 * x
+            worst = 0
+            for j in range(i, i + 3):
+                d = abs(a[j] - b[j])
+                total += d
+                if d > worst:
+                    worst = d
+            if worst > CHANGED_PIXEL_DELTA:
+                off += 1
+                key = (x // CHANGED_BLOCK, y // CHANGED_BLOCK)
+                blocks[key] = blocks.get(key, 0) + 1
+    return off, max(blocks.values(), default=0), total / (3 * width * height)
+
+
 def changed(old, new):
     """Whether two screenshots differ in what they show; see CHANGED_*."""
     w1, h1, a = decode_png(old)
@@ -357,9 +406,13 @@ def changed(old, new):
     if a == b:
         print(f"{new}: the same pixels")
         return False
-    _, share = differences(a, b, CHANGED_PIXEL_DELTA)
-    print(f"{new}: {share:.4%} of the pixels changed (threshold {CHANGED_SHARE:.2%})")
-    return share > CHANGED_SHARE
+    off, block, mean = pixel_changes(a, b, w1)
+    print(
+        f"{new}: {off} pixels off by more than {CHANGED_PIXEL_DELTA} levels (changed from {CHANGED_PIXELS}),"
+        f" at most {block} in one block of {CHANGED_BLOCK} x {CHANGED_BLOCK} px (from {CHANGED_BLOCK_PIXELS}),"
+        f" mean difference {mean:.4f} levels (changed above {CHANGED_MEAN})"
+    )
+    return off >= CHANGED_PIXELS or block >= CHANGED_BLOCK_PIXELS or mean > CHANGED_MEAN
 
 
 def report(problems):

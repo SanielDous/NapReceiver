@@ -106,6 +106,33 @@ class DecoderTest(unittest.TestCase):
         data = png(2, 1, 3, bytes([0, 1]), chunks=[(b"PLTE", palette), (b"tRNS", b"\x80")])
         self.assertEqual(self.decode(data)[2], bytes([10, 20, 30, 128, 40, 50, 60, 255]))
 
+    def test_a_header_larger_than_play_takes_is_refused_before_inflating(self):
+        data = png(4000, 1, 2, pixels=bytes(4000 * 3))
+        with self.assertRaisesRegex(ValueError, "up to 3840"):
+            self.decode(data)
+        with self.assertRaisesRegex(ValueError, "up to 3840"):
+            self.decode(png(1, 3841, 0, pixels=bytes(3841)))
+
+    def test_a_bomb_is_not_inflated_beyond_the_picture(self):
+        # 10 x 10 px in the header, 64 MB of zeros in the data: only the 310 bytes the header
+        # promises are inflated, then the rest is refused.
+        data = png(10, 10, 2, pixels=bytes(300))
+        start = data.index(b"IDAT") - 4
+        end = data.index(b"IEND") - 4
+        body = zlib.compress(bytes(64 * 1024 * 1024), 9)
+        idat = struct.pack(">I", len(body)) + b"IDAT" + body + struct.pack(">I", zlib.crc32(b"IDAT" + body))
+        with self.assertRaisesRegex(ValueError, "does not match its size"):
+            self.decode(data[:start] + idat + data[end:])
+
+    def test_too_little_data_is_refused(self):
+        data = png(10, 10, 2, pixels=bytes(300))
+        start = data.index(b"IDAT") - 4
+        end = data.index(b"IEND") - 4
+        body = zlib.compress(bytes(100))
+        idat = struct.pack(">I", len(body)) + b"IDAT" + body + struct.pack(">I", zlib.crc32(b"IDAT" + body))
+        with self.assertRaisesRegex(ValueError, "does not match its size"):
+            self.decode(data[:start] + idat + data[end:])
+
     def test_interlaced_and_16_bit_are_refused(self):
         with self.assertRaises(ValueError):
             self.decode(png(2, 2, 2, interlace=1))
@@ -147,13 +174,23 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.problems(), [])
 
     def test_alpha_fails(self):
+        # Each: an alpha channel, and not 24 bit.
         self.shots("de-DE", (1080, 1920), (1080, 1920), color_type=6)
-        self.assertEqual(len(self.problems()), 2)
+        self.assertEqual(len(self.problems()), 4)
 
     def test_palette_with_transparency_counts_as_alpha(self):
         self.shots("de-DE", (1080, 1920))
         self.put("de-DE/images/phoneScreenshots/2.png", png(1080, 1920, 3, pixels=bytes(1080 * 1920), chunks=[(b"PLTE", bytes(3)), (b"tRNS", b"\x00")]))
-        self.assertEqual(len(self.problems()), 1)
+        problems = self.problems()
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("alpha", problems[0])
+
+    def test_only_rgb_counts_as_24_bit(self):
+        self.shots("de-DE", (1080, 1920), (1080, 1920), color_type=0)
+        self.put("de-DE/images/phoneScreenshots/3.png", png(1080, 1920, 3, pixels=bytes(1080 * 1920), chunks=[(b"PLTE", bytes(3))]))
+        problems = self.problems()
+        self.assertEqual(len(problems), 3, problems)
+        self.assertTrue(all("24-bit PNG (RGB)" in problem for problem in problems))
 
     def test_other_ratios_fail(self):
         # 20:9 is within Play's 2.3, but not 9:16.
@@ -234,24 +271,65 @@ class CompareTest(unittest.TestCase):
         self.assertNotEqual(old.read_bytes(), new.read_bytes())
         self.assertEqual(self.run_main("changed", str(old), str(new)), 0)
 
-    def test_noise_below_the_threshold_is_the_same(self):
-        random.seed(3)
-        pixels = bytearray(random.randrange(40, 200) for _ in range(100 * 100 * 3))
-        old = self.write("old.png", png(100, 100, 2, bytes(pixels)))
-        noisy = bytearray(p + random.randrange(-8, 9) for p in pixels)
-        # Ten pixels of ten thousand are off by much: 0.1 %, not more.
-        for i in range(10):
-            noisy[i * 3] = 255
-        new = self.write("new.png", png(100, 100, 2, bytes(noisy)))
-        self.assertEqual(self.run_main("changed", str(old), str(new)), 0)
+    def screenshot(self, name, pixels):
+        return self.write(name, png(1080, 1920, 2, bytes(pixels)))
 
-    def test_a_changed_area_is_changed(self):
-        pixels = bytearray(100 * 100 * 3)
-        old = self.write("old.png", png(100, 100, 2, bytes(pixels)))
-        for i in range(11):
-            pixels[i * 3 + 1] = 200
-        new = self.write("new.png", png(100, 100, 2, bytes(pixels)))
-        self.assertEqual(self.run_main("changed", str(old), str(new)), check_images.EXIT_CHANGED)
+    def background(self):
+        return bytearray(bytes([30, 32, 40]) * (1080 * 1920))
+
+    def paint(self, pixels, left, top, width, height, colour):
+        for y in range(top, top + height):
+            for x in range(left, left + width):
+                pixels[(y * 1080 + x) * 3:(y * 1080 + x) * 3 + 3] = colour
+
+    def test_identical_pixels_are_the_same(self):
+        pixels = self.background()
+        self.assertEqual(self.run_main("changed", str(self.screenshot("old.png", pixels)), str(self.screenshot("new.png", pixels))), 0)
+
+    def test_encoder_like_noise_is_the_same(self):
+        # Measured between two runs: at most 2 levels in a few hundred pixels. Here up to 2 in
+        # every pixel of the camera picture (1080 x 608 px of the home screen; a mean of about
+        # 0.4 levels over the screen), and five single pixels far apart off by much.
+        random.seed(3)
+        pixels = self.background()
+        self.paint(pixels, 0, 100, 1080, 608, bytes([120, 90, 60]))
+        old = self.screenshot("old.png", pixels)
+        for i in range(100 * 1080 * 3, 708 * 1080 * 3):
+            pixels[i] += random.randrange(-2, 3)
+        for n in range(5):
+            self.paint(pixels, 100 + 200 * n, 1000 + 150 * n, 1, 1, b"\xff\xff\xff")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertFalse(check_images.changed(old, self.screenshot("new.png", pixels)))
+        self.assertIn("5 pixels off", output.getvalue())
+
+    def test_a_changed_digit_is_changed(self):
+        # One digit of the clock: about 250 pixels.
+        pixels = self.background()
+        old = self.screenshot("old.png", pixels)
+        self.paint(pixels, 500, 30, 10, 25, b"\xee\xee\xee")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertTrue(check_images.changed(old, self.screenshot("new.png", pixels)))
+        self.assertIn("250 pixels off", output.getvalue())
+
+    def test_a_few_pixels_together_are_changed(self):
+        # A dot of 3 x 3 px: fewer than CHANGED_PIXELS, but in one block.
+        pixels = self.background()
+        old = self.screenshot("old.png", pixels)
+        self.paint(pixels, 600, 900, 3, 3, b"\xee\xee\xee")
+        self.assertEqual(self.run_main("changed", str(old), str(self.screenshot("new.png", pixels))), check_images.EXIT_CHANGED)
+
+    def test_a_uniform_shift_is_changed(self):
+        # 20 levels lighter everywhere: no pixel beyond the delta, but the mean.
+        pixels = bytearray(bytes([30, 32, 40]) * (200 * 200))
+        old = self.write("old.png", png(200, 200, 2, bytes(pixels)))
+        new = self.write("new.png", png(200, 200, 2, bytes(p + 20 for p in pixels)))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertTrue(check_images.changed(old, new))
+        self.assertIn("0 pixels off", output.getvalue())
+        self.assertIn("mean difference 20.0000", output.getvalue())
 
     def test_another_size_is_changed(self):
         old = self.write("old.png", png(10, 20, 2))

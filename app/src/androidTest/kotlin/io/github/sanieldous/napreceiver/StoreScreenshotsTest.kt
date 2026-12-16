@@ -58,6 +58,10 @@ import org.junit.runner.RunWith
  * here is drawn by the test: the app shows what it shows with that camera. The camera that is set
  * up in the picture of the setup has a documentation address (RFC 5737); the camera that streams
  * is reached through a [TcpRelay], whose address is never on screen.
+ *
+ * It must not share an emulator with other tests: it and `e2e/store/take-screenshots.sh` leave
+ * the phone changed (system language, clock, snoozed notifications, dark mode, status bar demo
+ * mode, heads-up notifications off), which the other tests do not expect.
  */
 @RunWith(AndroidJUnit4::class)
 class StoreScreenshotsTest {

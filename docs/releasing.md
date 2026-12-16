@@ -646,13 +646,15 @@ The phone screenshots of the store listing (spec 12.7 R5a, issue #161) are taken
 2. The run keeps the pictures as the artifacts `store-screenshots-de-DE` and
    `store-screenshots-en-US`. If their pixels differ from those in
    `fastlane/metadata/android/<locale>/images/phoneScreenshots/`, it pushes them to the branch
-   `store/screenshots` and opens a pull request "docs: refresh the store screenshots" (or updates
-   the open one). Pictures that differ only by the noise of the video encoding count as the same.
-   This needs Settings → Actions → General → "Allow GitHub Actions to create and approve pull
-   requests"; without it the branch is pushed, and the pull request is opened from it by hand.
-3. A pull request opened by a workflow starts no checks (GitHub's rule against loops), so the
-   required check "CI result" stays pending. Close and reopen the pull request: that starts the
-   checks. Look at the pictures in it, then merge.
+   `store/screenshots`, started anew from `main`. Pictures that differ only by the noise of the
+   video encoding count as the same. The summary of the run (and a notice on it) lists the changed
+   pictures and links the comparison with `main`.
+3. Open the pull request yourself from that link (title "docs: refresh the store screenshots").
+   The workflow opens none: a pull request opened by a workflow would start no checks, and it
+   needs no right on pull requests this way. Look at the pictures in it, then merge.
+   The branch `store/screenshots` belongs to the workflow: the next run that changes a picture
+   overwrites it, so do not commit to it. A run whose pictures equal those already on the branch
+   does not push, and an open pull request keeps its checks.
 4. Upload them in the Play Console (Main store listing → Phone screenshots), in the order of their
    numbers, until `play-listing` uploads pictures (see [Not covered yet](#not-covered-yet)).
 

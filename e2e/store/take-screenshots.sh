@@ -16,7 +16,11 @@ demo() {
 }
 
 # The emulator changes its language (-change-locale) after the boot and then restarts the
-# framework, while the script already runs. Wait until the framework is up again in that language.
+# framework, while the script already runs. Wait until the framework is up again in that language:
+# booted, the language set, and the system services answering. The broadcast goes to nobody (no app
+# listens for PING); "am broadcast" only succeeds once the activity manager is up again, which the
+# boot property alone does not show during the restart. "pm path android" does the same for the
+# package manager, which Gradle needs to install the app.
 sleep 20
 ready=false
 for _ in $(seq 1 90); do
