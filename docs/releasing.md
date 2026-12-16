@@ -245,6 +245,14 @@ half created and never reached anyone may be deleted as above.
   yet, and it will not be attached to the GitHub release either. It comes with the Play
   workflows, which also decide how the bundle of a release gets to Play (for example built
   again from the tag).
+- **Price in the Play Console (spec 12.5 M7, issue #137).** The `play` variant is a paid app for
+  €5, with no billing code in the app. Create the app as paid and set up the payments profile and
+  the price before the first release in any track, including the closed test: an app once
+  offered for free can never become paid. Testers in closed and open tests have to buy a paid
+  app (only internal testing is free), so the 12 testers of the required closed test buy it and
+  can be refunded afterwards. The refund promise (on request up to one week after buying) is
+  handled in the Play Console's order management. These facts come from research of
+  14 December 2026; check them before creating the app.
 - **Upload key for Play App Signing (open, for the owner).** Google Play signs the app for the
   users with its own app signing key; we sign the bundle we upload with an upload key. Whether
   the release key from step 1 becomes that upload key, or a separate upload key is created, is

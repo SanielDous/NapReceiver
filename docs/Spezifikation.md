@@ -21,7 +21,7 @@ Der dritte Punkt ist der Grund, die App selbst zu bauen. Er hat bei allen Abwäg
 - Keine Schrei- oder Bewegungserkennung, weder in der App noch vorerst außerhalb. Ein dafür angedachter eigener Dienst, etwa mit Home Assistant, ist verschoben.
 - Kein Gegensprechen, keine Aufnahme, keine Kamerasteuerung. Dafür bleibt die App des Kameraherstellers.
 - Kein Zugriff von außerhalb des Heimnetzes, keine Cloud, kein Konto.
-- Keine Werbung und keine Bezahllogik in Version 1 (M4). Veröffentlicht wird sie aber, und zwar nur über Google Play (E8, Abschnitt 12.3).
+- Keine Werbung und keine Bezahllogik in der App (M4). Veröffentlicht wird sie aber, und zwar nur über Google Play, als Kauf-App für einmalig 5 € (M7, E8, Abschnitt 12.3).
 - Keine gleichzeitige Wiedergabe mehrerer Kameras. Das Datenmodell und die Einstellungen kennen aber von Anfang an mehrere Kameras.
 
 ## 3. Rahmenbedingungen
@@ -303,7 +303,7 @@ Weitere Befunde:
 2. **Watchdog:** Zustände, Wiederverbindung, Alarm. Abnahmetests 1 bis 5 und 8.
 3. **Oberfläche:** Videoansicht mit Zoom, Einstellungen, Benachrichtigung mit Pegel, Kamerasuche (5.8).
 4. **Härtung:** Nachttests auf beiden Referenzgeräten, Akkumessung, restliche Abnahmetests.
-5. **Später:** Bezahlmodell in der Play-Variante (12.5), Pause-Funktion (E10), Herzschlag an Home Assistant, mehrere Kameras, RTP über UDP (E23).
+5. **Später:** Pause-Funktion (E10), Herzschlag an Home Assistant, mehrere Kameras, RTP über UDP (E23).
 
 ## 11. Entscheidungen
 
@@ -317,12 +317,12 @@ Alle bisherigen Fragen sind entschieden. Wo eine Entscheidung eine Vorliebe des 
 | E4 | Herzschlag an Home Assistant in Version 1 | Nein, die Schnittstelle wird vorgesehen |
 | E5 | Stream im Vordergrund | Haupt-URL (`stream1`), umschaltbar |
 | E6 | Lautstärke-Alarm in der App | Nicht in Version 1. Die Vibration bei Geräusch (F33a) bleibt, weil sie zur Grundfunktion eines Babyphones gehört. Mit der Wahl „Immer“ meldet sie jedes Geräusch; einen Alarmton bei Lautstärke gibt es weiterhin nicht. |
-| E17 | Einnahmemodell | Version 1: kostenlos, keine Werbung, keine Bezahllogik, Spendenlink höchstens in der README. Später in der Play-Variante: 7 Tage testen, dann einmaliger Kauf in der App (12.5) |
+| E17 | Einnahmemodell | Kauf-App bei Google Play: einmalig 5 € zum Start, bezahlt vor dem Download. Keine Testzeit, kein Kauf in der App, keine Werbung, keine Bezahllogik in der App, Spendenlink höchstens in der README. Dazu eine eigene Rückgabe-Regel: auf Anfrage Erstattung bis zu einer Woche nach dem Kauf (Entscheidung vom 15.12.2026, Issue #137, 12.5 M7). Zuvor: Version 1 kostenlos, später 7 Tage testen, dann einmaliger Kauf in der App |
 | E18 | Zusatzerlaubnis in der Lizenz | Ja, von Anfang an (M10) |
 | E20 | Name der App | NapReceiver. Der Anzeigename im Store kann später verfeinert werden. |
 | E21 | Paketname | `io.github.sanieldous.napreceiver` |
 | E22 | Projektseite | Über GitHub Pages, auch für Datenschutzerklärung und bei Bedarf Impressum (12.6) |
-| E19 | Schutz der Testzeit gegen Neuinstallation | Weiche Hürde über Block Store reicht. Betrifft erst Version 2 oder später (12.5) |
+| E19 | Schutz der Testzeit gegen Neuinstallation | Entfällt, weil es keine Testzeit gibt (Issue #137, 12.5 M8). Zuvor: weiche Hürde über Block Store |
 | E16 | Erkennungsdienst für Schreien und Bewegung | Verschoben, wird vorerst nicht angegangen |
 | E7 | Lizenz | GPLv3 (siehe 12.1) |
 | E8 | Vertriebswege | Nur Google Play. GitHub-Releases enthalten keine App-Datei; F-Droid bleibt möglich, wird aber nicht beworben (Entscheidung vom 12.12.2026, 12.3). Zuvor: zuerst GitHub-Releases und F-Droid, Play Store danach |
@@ -343,7 +343,7 @@ Die App soll so gebaut sein, dass fremde Nutzer mit anderen Kameras und Handys s
 
 - **O1** Der Quelltext liegt öffentlich in einem Git-Repository, mit README, Lizenz, Beitragsleitfaden und Änderungsprotokoll.
 - **O2** Lizenz: GPLv3 („GPL-3.0-or-later"). Media3 (Apache-2.0) und libVLC (LGPL) dürfen in ein GPLv3-Projekt eingebunden werden.
-- **O2a** Es bleibt bei GPLv3, eine spätere Umlizenzierung ist nicht geplant. Ob für fremde Beiträge trotzdem eine Zustimmungserklärung oder eine Ausnahme in der Lizenz nötig ist, hängt am Einnahmemodell (12.5) und ist dort als offene Entscheidung geführt.
+- **O2a** Es bleibt bei GPLv3, eine spätere Umlizenzierung ist nicht geplant. Ob für fremde Beiträge trotzdem eine Zustimmungserklärung oder eine Ausnahme in der Lizenz nötig ist, hing am Einnahmemodell und ist in 12.5 (M10) entschieden.
 - **O3** Nur freie Abhängigkeiten. Keine Google-Play-Dienste, kein Firebase, keine Analyse- oder Werbebibliotheken. Das ist Voraussetzung für F-Droid und passt zu N4.
 - **O4** Das Repository liegt auf GitHub. Der Build ist reproduzierbar und läuft vollständig in GitHub Actions (Tests, Lint, signierter Release-Build).
 - **O5** Keine Zugangsdaten, Adressen oder Kameranamen aus dem eigenen Haushalt im Repository oder in Beispielen.
@@ -362,7 +362,7 @@ Die App soll so gebaut sein, dass fremde Nutzer mit anderen Kameras und Handys s
 
 ### 12.3 Vertrieb
 
-**Entscheidung vom 12.12.2026:** Die fertige App gibt es nur über Google Play, in der Variante `play` mit 7 Tagen Testzeit. Ein GitHub-Release besteht nur aus dem Tag, dem Quelltext und den Release-Notes und enthält keine App-Datei. Eine kostenlose Fassung wird nirgends beworben. Wer möchte, baut die App aus dem Quelltext. Das ersetzt die frühere Reihenfolge „zuerst GitHub-Releases und F-Droid, danach Play Store“.
+**Entscheidung vom 12.12.2026:** Die fertige App gibt es nur über Google Play, in der Variante `play`, als Kauf-App ohne Testzeit (M7, Entscheidung vom 15.12.2026, Issue #137; zuvor mit 7 Tagen Testzeit). Ein GitHub-Release besteht nur aus dem Tag, dem Quelltext und den Release-Notes und enthält keine App-Datei. Eine kostenlose Fassung wird nirgends beworben. Wer möchte, baut die App aus dem Quelltext. Das ersetzt die frühere Reihenfolge „zuerst GitHub-Releases und F-Droid, danach Play Store“.
 
 | Weg | Stand und Folgen |
 |---|---|
@@ -373,24 +373,24 @@ Die App soll so gebaut sein, dass fremde Nutzer mit anderen Kameras und Handys s
 
 Die Debug-Builds der CI (Artefakt `napreceiver-foss-debug`) dienen nur Tests auf Geräten. Sie sind mit dem öffentlichen Debug-Schlüssel signiert und kein Vertriebsweg; README und Projektseite verweisen nicht auf sie.
 
-Offen: Das Einnahmemodell in 12.5 (M4 „Version 1 überall kostenlos“, M7, E17) ist mit dieser Entscheidung noch nicht angepasst. Ob schon die erste Version im Play Store die Testzeit und den Kauf hat, entscheidet der Projektinhaber.
+Das Einnahmemodell ist seit dem 15.12.2026 dazu passend entschieden (Issue #137): Schon die erste Version im Play Store ist eine Kauf-App für einmalig 5 €, ohne Testzeit und ohne Kauf in der App (12.5, M4 und M7, E17).
 
 **Besonderheiten bei Google Play**
 
-- **G1 Geschlossener Test:** Private Entwicklerkonten, die nach dem 13.11.2023 angelegt wurden, müssen vor der Veröffentlichung einen geschlossenen Test mit mindestens 12 Testern über 14 Tage am Stück durchführen. Ein älteres Konto ist davon ausgenommen. Zu prüfen: ob das vorhandene Konto noch besteht (Google schließt inaktive Konten) und ob die Identitätsprüfung abgeschlossen ist.
+- **G1 Geschlossener Test:** Private Entwicklerkonten, die nach dem 13.11.2023 angelegt wurden, müssen vor der Veröffentlichung einen geschlossenen Test mit mindestens 12 Testern über 14 Tage am Stück durchführen. Ein älteres Konto ist davon ausgenommen. Bei der Kauf-App müssen die Tester die App kaufen (12.5, „Beim Anlegen der App in der Play Console“). Zu prüfen: ob das vorhandene Konto noch besteht (Google schließt inaktive Konten) und ob die Identitätsprüfung abgeschlossen ist.
 - **G2 Foreground-Service:** Der Typ `mediaPlayback` muss in der Play Console erklärt und begründet werden.
 - **G3 Vollbild-Alarm:** Ab Android 14 entzieht der Play Store die Berechtigung für Vollbild-Benachrichtigungen bei Apps ohne Anruf- oder Weckerfunktion. Ob ein Babyphone-Alarm als Weckerfunktion gilt, ist offen. Folge für das Design: Der Alarmton und die Vibration kommen aus dem Service und hängen nicht von der Vollbild-Benachrichtigung ab. Die App prüft mit `canUseFullScreenIntent()`, ob sie erlaubt ist, und zeigt sonst eine Benachrichtigung mit höchster Priorität. F24 gilt entsprechend. Fehlt die Erlaubnis, sagt das die Prüfung vor dem Start (nicht blockierend) und der Schritt „Benachrichtigungen“ der Einrichtung: „Der Alarmbildschirm darf sich nicht öffnen. Android erlaubt dieser App keine Vollbild-Benachrichtigungen. Der Alarm ertönt trotzdem, auf dem Sperrbildschirm erscheint aber nur eine Benachrichtigung.“, mit „Einstellung öffnen“ in die Einstellung von Android für diese App. Sind Benachrichtigungen ganz aus, nennt die Prüfung nur das.
 - **G4 Akkuoptimierung:** Die direkte Abfrage per `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` ist im Play Store nur für bestimmte Anwendungsfälle erlaubt (noch zu prüfen). Rückfall: Die App führt den Nutzer in die Systemeinstellung, ohne die Berechtigung zu verwenden. Stand: Die App fordert die Berechtigung nicht an und öffnet in F29 und in der Einrichtung (O8) die Liste der Akkuoptimierung von Android.
 - **G5 Zugriff auf das lokale Netzwerk:** Bestätigt, siehe N5a. Betrifft schon die Referenzgeräte mit Android 17.
-- **G6 Datenschutz:** Datenschutzerklärung und Angaben zur Datensicherheit: Die App erhebt und überträgt keine Daten außerhalb des lokalen Netzwerks.
+- **G6 Datenschutz:** Datenschutzerklärung und Angaben zur Datensicherheit: Die App erhebt und überträgt keine Daten außerhalb des lokalen Netzwerks. Kauf und Erstattung wickelt Google Play außerhalb der App ab (M7); die App enthält dafür keinen Code.
 
 ### 12.5 Einnahmen und Schutz vor Nachahmern
 
 **Projektziel**
 
-- Später soll die App im Store etwas Geld einbringen können, etwa mit Werbung und einer werbefreien Bezahlversion.
-- In Ordnung ist, wenn jemand den Quelltext nimmt, die Werbung entfernt und die App für sich werbefrei nutzt.
-- Nicht in Ordnung ist, wenn jemand die App ohne Werbung oder mit eigener Werbung selbst in den Store stellt.
+- Die App soll im Store etwas Geld einbringen, als Kauf-App ohne Werbung (M7).
+- In Ordnung ist, wenn jemand den Quelltext nimmt und sich die App für den eigenen Gebrauch selbst baut, ohne zu bezahlen.
+- Nicht in Ordnung ist, wenn jemand die App unter eigenem Namen selbst in den Store stellt, kostenlos, mit Werbung oder zu eigenem Preis.
 
 **Was die GPLv3 dazu sagt**
 
@@ -403,31 +403,24 @@ Offen: Das Einnahmemodell in 12.5 (M4 „Version 1 überall kostenlos“, M7, E1
 - **M2 Store-Regeln:** Der Play Store untersagt Apps, die eine andere App nachahmen oder kopieren. Mit eigenem Namen und Symbol lässt sich eine Kopie dort melden.
 - **M3 Vorsprung:** Das Original hat die Bewertungen, die Updates und den Paketnamen. Erfahrungsgemäß setzen sich Kopien quelloffener Apps selten durch.
 
-**Einnahmemodell (entschieden: Version 1 kostenlos, später Kauf in der App)**
+**Einnahmemodell (entschieden am 15.12.2026, Issue #137: Kauf-App mit eigener Rückgabe-Regel)**
 
-- **M4 Version 1:** Die App ist überall kostenlos und enthält keine Werbung, keine Bezahllogik und keinen Spendenlink.
+- **M4 Keine Bezahllogik in der App:** Die App enthält keine Werbung, keinen Kauf in der App, keine Prüfung von Kauf oder Lizenz und keinen Spendenlink. Bezahlt wird nur der Download bei Google Play (M7). Ersetzt die frühere Fassung „Version 1 ist überall kostenlos“.
 - **M5 Spenden:** Ein Spendenlink steht höchstens in der README des Repositorys, nicht in der App. Damit gibt es keinen Konflikt mit der Zahlungsrichtlinie von Google Play, die Spendenlinks in Apps nur für anerkannte gemeinnützige Organisationen zulässt.
-- **M6 Varianten:** In Version 1 sind die Varianten `foss` und `play` inhaltlich gleich und enthalten keine proprietären Bibliotheken. N4 und O3 sind vollständig erfüllt.
-- **M7 Späteres Bezahlmodell (nicht in Version 1):** Geplant ist ein Kauf innerhalb der App in der Play-Variante: 7 Tage kostenlos testen, danach einmalig rund 5 €. Eine kostenlose App darf im Play Store nachträglich Käufe in der App anbieten. Der andere Weg, eine zweite kostenpflichtige App, wird nicht verfolgt.
-- **M8 Regeln für das spätere Bezahlmodell:**
-  - Die Bezahlbibliothek von Google ist proprietär und kommt nur in die Play-Variante. Die Variante `foss` bleibt frei von proprietären Bestandteilen und ohne Bezahlschranke. Sie wird nicht vertrieben und nicht beworben (12.3, Entscheidung vom 12.12.2026). Dass sich jemand die App selbst ohne Bezahlschranke baut, ist ausdrücklich in Ordnung.
-  - Die Bezahlschranke greift nie während einer laufenden Überwachung. Läuft die Testzeit ab, während die App überwacht, läuft die Überwachung bis zum Beenden weiter. Der Hinweis erscheint vor dem nächsten Start.
-  - Die App kündigt das Ende der Testzeit rechtzeitig an, nicht erst im Moment, in dem jemand sie braucht.
-  - **Testzeit übersteht eine Neuinstallation.** Google Play liefert kein Datum der ersten Installation, und kostenlose Testzeiträume bietet das Bezahlsystem nur für Abonnements, nicht für Einmalkäufe. Die App merkt sich den Beginn der Testzeit deshalb selbst an einer Stelle, die eine Deinstallation überdauert: im Block Store der Google-Play-Dienste. Ein eigener Server und ein Konto sind dafür nicht nötig.
-  - **Schutz gegen Zurückstellen der Uhr:** Die App speichert den zuletzt gesehenen Zeitpunkt mit und lässt die Testzeit nie rückwärts laufen.
-  - **Block Store ist eine weiche Hürde, kein sicherer Schutz** (Recherche vom 08.12.2026):
-    - Laut Dokumentation überdauern die Daten Deinstallation und Neuinstallation nur, wenn der Nutzer die Android-Sicherung eingeschaltet hat (Einstellungen → Google → Sicherung). Ist sie aus, löschen die Play-Dienste die Daten bei der Deinstallation.
-    - Die Play-Dienste können die Daten auch bei anderen Nutzeraktionen löschen, etwa beim Löschen des App-Speichers.
-    - Das Verhalten lässt sich im Emulator nicht prüfen, nur auf echten Geräten mit einer über den Store verteilten App.
-  - **Richtlinien:** Es wurde keine Regel gefunden, die diese Nutzung verbietet, und keine, die sie ausdrücklich erlaubt. Die Dokumentation beschreibt Block Store als Speicher für Anmelde-Token und enthält keine Nutzungsbedingungen. Die Richtlinie zu Nutzerdaten verbietet das Verknüpfen dauerhafter Gerätekennungen mit personenbezogenen Daten. Ein bloßer Zeitstempel ohne Kennung fällt nach eigener Lesart nicht darunter. Eine Bestätigung von Google gibt es dafür nicht.
-  - **Vorgaben für die Umsetzung:** Gespeichert wird nur der Zeitstempel des Testbeginns, keine Geräte- oder Nutzerkennung. Die Daten bleiben lokal (keine Cloud-Sicherung über Block Store). Die Datenschutzerklärung nennt die Speicherung.
-  - **Risiko:** Block Store ist für neue Anmelde-Integrationen bereits abgelöst (Nachfolger: Restore Credentials, dessen Daten bei Deinstallation gelöscht werden). Google kann das Verhalten ändern. Die Testzeit-Logik darf deshalb nie davon abhängen, dass der Speicher verfügbar ist: Fehlt er, beginnt eine neue Testzeit.
-  - **Hingenommene Lücken:** ausgeschaltete Android-Sicherung, Zurücksetzen des Geräts, neues Gerät. Wer die Testzeit umgehen will, schafft es. Ziel ist nur, die einfache Neuinstallation bei den meisten Nutzern abzufangen. Ein wirklich sicherer Schutz bräuchte einen eigenen Server und widerspräche dem Grundsatz der App.
-  - **Vor der Einführung erneut prüfen:** ob das Bezahlsystem inzwischen Testzeiträume für Einmalkäufe bietet. Das wäre die saubere Lösung, weil Google dann die Berechtigung am Konto des Nutzers prüft.
-  - Block Store gehört zu den proprietären Play-Diensten und kommt wie die Bezahlbibliothek nur in die Play-Variante.
-  - Wer die App vor Einführung des Bezahlmodells installiert hat, behält sie voraussichtlich kostenlos. Die Entscheidung fällt bei der Einführung.
-- **M9 Vorbereitung in Version 1:** Die beiden Build-Varianten (`foss` und `play`) werden von Anfang an angelegt. Die Frage „Darf die Überwachung starten?" läuft über eine einzige Schnittstelle, die in Version 1 immer Ja antwortet. So lässt sich das Bezahlmodell später einbauen, ohne Watchdog und Service anzufassen.
-- **M10 Lizenz und fremde Beiträge (entschieden):** Die Lizenzdatei enthält von Anfang an eine Zusatzerlaubnis nach Abschnitt 7 der GPLv3, die das Verbinden mit der Bezahlbibliothek von Google Play gestattet. Damit dürfen fremde Beiträge später in der Play-Variante mit ausgeliefert werden, ohne dass jeder Beitragende einzeln zustimmen muss. Eine Zustimmungserklärung (CLA) ist dann nicht nötig. Der genaue Wortlaut wird vor der ersten Annahme eines fremden Beitrags geprüft.
+- **M6 Varianten:** Die Varianten `foss` und `play` sind in ihrer Funktion gleich und enthalten keine proprietären Bibliotheken. N4 und O3 sind vollständig erfüllt. Der Preis hängt nicht am Code, sondern am Angebot in der Play Console.
+- **M7 Preismodell: Kauf-App:** Die Play-Variante wird bei Google Play als kostenpflichtige App angeboten: einmalig 5 € zum Start, bezahlt vor dem Download. Keine Testzeit, kein Kauf in der App, kein Abo. Der Preis wird in der Play Console gesetzt und lässt sich dort jederzeit ändern; die App enthält keinen Bezahlcode, keine Bezahlbibliothek, keinen Block Store und keine Prüfung, ob sie gekauft wurde.
+  - **Eigene Rückgabe-Regel:** Auf Anfrage erstattet der Entwickler den Kauf bis zu einer Woche nach dem Kauf. Erstattet wird in der Play Console, wo Entwickler nach eigener Regel erstatten können. Die Regel steht auf der Projektseite (W1) und gehört in den Store-Eintrag. Angefragt wird über die Kontaktadresse des Entwicklers im Play-Store-Eintrag; die Projektseite nennt keine private Adresse. Ob es dafür einen eigenen Weg geben soll (etwa eine eigene Adresse nur für das Projekt), entscheidet der Projektinhaber.
+  - Was Google selbst erstattet (laut Recherche vom 14.12.2026 bis 2 Stunden nach dem Kauf von selbst, in der EU 48 Stunden auf Antrag), regelt Google. Die Projektseite verspricht dazu nichts.
+  - Die Kameraliste und die Anleitung auf der Projektseite (W1a, W1b) helfen, vor dem Kauf zu prüfen, ob die eigene Kamera passt.
+  - **Gründe (Issue #137):** Die Entscheidung geht nur in eine Richtung: Eine Kauf-App lässt sich später kostenlos machen, eine App, die einmal kostenlos angeboten wurde, aber nie mehr kostenpflichtig; dafür bräuchte es einen neuen Paketnamen, und Bewertungen und Installationen blieben beim alten (M3). Der Satz „die App stellt keine Verbindung ins Internet her“ bleibt wahr, weil keine Bezahlbibliothek mitkommt (sie bringt eine Komponente mit, die Nutzungsdaten an Google schickt). Und es gibt keinen Code für eine Sperre in der Nähe der Überwachung, der nachts einen Start verhindern könnte.
+  - **Beim Anlegen der App in der Play Console** (laut Recherche vom 14.12.2026, vor dem Anlegen prüfen):
+    - Die App als kostenpflichtig anlegen und Zahlungsprofil und Preis vor dem ersten Release in irgendeiner Spur setzen. Ob schon ein kostenloser Test die App auf „kostenlos“ festlegt, ist nicht bestätigt; von kostenlos zurück zu kostenpflichtig geht es nicht.
+    - Im geschlossenen und im offenen Test müssen Tester eine Kauf-App kaufen, nur im internen Test ist sie kostenlos. Der Pflichttest neuer persönlicher Konten (G1: 12 Tester über 14 Tage) bedeutet also 12 Käufe, die danach erstattet werden können.
+    - Wer im Store Geld verdient, dessen volle Anschrift zeigt Google bei einem persönlichen Konto an; als Trader nach EU-Recht ab dem 01.03.2027 auch eine Telefonnummer (siehe „Zu klären vor der Veröffentlichung“ in 12.6).
+    - Bei einer Erstattung wird die Kauf-App beim Käufer entfernt.
+- **M8 Testzeit und Bezahlschranke: entfällt** (Entscheidung vom 15.12.2026, Issue #137). Die Kauf-App hat keine Testzeit und keine Sperre, deshalb gibt es auch keinen Block Store, keinen Schutz gegen Zurückstellen der Uhr und keine Bezahlbibliothek. Die frühere Fassung steht in Issue #137 und in der Geschichte dieser Datei. Käme je wieder eine Sperre, gilt weiter: Sie greift nie während einer laufenden Überwachung (M9).
+- **M9 Schnittstelle „Darf die Überwachung starten?“ (vorhanden, bleibt):** Die beiden Build-Varianten (`foss` und `play`) gibt es von Anfang an. Die Frage läuft über eine einzige Schnittstelle (`MonitoringGate` im Modul `core`), die immer Ja antwortet (`AlwaysAllowedGate`). Mit der Kauf-App wird sie nicht gebraucht. Sie bleibt als die Stelle, an der ein späterer Wechsel des Preismodells (etwa zu kostenlos mit Kauf in der App) ansetzen würde, ohne Watchdog und Service anzufassen. Eine Schranke dort darf nur einen neuen Start verhindern, nie eine laufende Überwachung beenden. Für einen solchen Wechsel müsste die App frühere Käufer erkennen; einen von Google vorgesehenen Weg dafür gibt es laut Recherche nicht (nicht bestätigt, Issue #137).
+- **M10 Lizenz und fremde Beiträge (entschieden):** Die Lizenzdatei enthält von Anfang an eine Zusatzerlaubnis nach Abschnitt 7 der GPLv3, die das Verbinden mit der Bezahlbibliothek von Google Play gestattet. Die Kauf-App braucht sie nicht; sie bleibt, weil sie nicht schadet und einen späteren Wechsel des Preismodells offenhält (M9). Damit dürfen fremde Beiträge dann in der Play-Variante mit ausgeliefert werden, ohne dass jeder Beitragende einzeln zustimmen muss. Eine Zustimmungserklärung (CLA) ist dann nicht nötig. Der genaue Wortlaut wird vor der ersten Annahme eines fremden Beitrags geprüft.
 
 Die Punkte dieses Abschnitts sind keine Rechtsberatung und sollten vor einer Veröffentlichung mit Einnahmen geprüft werden. Spenden sind Einnahmen und können steuerlich relevant sein.
 
@@ -445,12 +438,12 @@ Die Punkte dieses Abschnitts sind keine Rechtsberatung und sollten vor einer Ver
 
 **Projektseite**
 
-- **W1 Zweck:** Die Seite stellt die App vor, nennt die Bezugsquelle und enthält eine Anleitung zur Einrichtung einer Kamera. **Entscheidung vom 12.12.2026:** Die Seite nennt nur die Play-Variante mit ihrem geplanten Preis (M7: 7 Tage testen, danach einmalig rund 5 €), solange es sie nicht gibt als „geplant“ und „noch nicht erhältlich“. Sie wirbt nicht mit einer kostenlosen Fassung, nennt weder F-Droid noch GitHub-Releases oder APK-Downloads; GitHub steht nur in der Fußzeile als „Quelltext“ (und in der Datenschutzerklärung als Kontakt und Hoster). Die Startseite hat einen Abschnitt „Im Alltag“ (Bedienung nachts, Akku, Vibration bei Geräusch, anschwellender Alarmton, Grenzen wie zwei Handys an einer Tapo und eine Kamera zur Zeit) und einen eigenen Abschnitt „Was die App nicht kann“; sie nennt dort nur, was diese Spezifikation belegt.
+- **W1 Zweck:** Die Seite stellt die App vor, nennt die Bezugsquelle und enthält eine Anleitung zur Einrichtung einer Kamera. **Entscheidung vom 12.12.2026:** Die Seite nennt nur die Play-Variante mit ihrem geplanten Preis (M7: einmalig 5 € bei Google Play, keine Testzeit; zuvor 7 Tage testen, danach einmalig rund 5 €) und der Rückgabe-Regel (auf Anfrage Erstattung bis zu einer Woche nach dem Kauf, angefragt über die Kontaktadresse des Entwicklers im Play-Store-Eintrag), solange es sie nicht gibt als „geplant“ und „noch nicht erhältlich“. Sie wirbt nicht mit einer kostenlosen Fassung, nennt weder F-Droid noch GitHub-Releases oder APK-Downloads; GitHub steht nur in der Fußzeile als „Quelltext“ (und in der Datenschutzerklärung als Kontakt und Hoster). Die Startseite hat einen Abschnitt „Im Alltag“ (Bedienung nachts, Akku, Vibration bei Geräusch, anschwellender Alarmton, Grenzen wie zwei Handys an einer Tapo und eine Kamera zur Zeit) und einen eigenen Abschnitt „Was die App nicht kann“; sie nennt dort nur, was diese Spezifikation belegt.
 - **W1a Anleitung und Kameraliste (Issue #31):** Die Anleitung zur Einrichtung ist herstellerneutral: Kamera mit der Hersteller-App einrichten und aktualisieren, lokalen Stream mit eigenem, sicherem Passwort einschalten, Kamera in der App suchen und Überwachung starten, optional den Internetzugang der Kamera im Router sperren. Auf der Projektseite (Entscheidung vom 12.12.2026) sind es sechs Schritte: einrichten und aktualisieren, lokaler Stream, feste Adresse, Kamera in der App, Kamera am Kinderbett aufstellen, Alarm testen. Die Internetsperre ist ein optionaler Abschnitt nach den Schritten; die Warnung vor Portfreigaben steht schon in Schritt 2. Ein Abschnitt „Wenn es nicht klappt“ auf jeder Sprachfassung fasst die Hilfe aus `docs/camera-setup.md` für Eltern zusammen. Die Kurzfassung steht in README und Store-Beschreibung, die ausführliche auf der Projektseite. Eine Kameraliste trennt getestete Modelle von solchen, die nach Dokumentation funktionieren sollten, und nennt verbreitete Modelle ohne lokalen Stream. Erste Fassungen: `docs/camera-setup.md` und `docs/cameras.md`.
 - **W1b Anleitung „Video-Babyphone selbst zusammenstellen" (Issue #31):** Eine eigene Seite zeigt ein vollständiges Beispiel aus Kamera und App: was man braucht, was es ungefähr kostet, Einrichtung in Schritten. Vorgestellt wird das getestete Setup mit der Tapo C110. Die Seite nennt ehrlich, was dazugehört (WLAN, ein Android-Handy als Empfänger) und was die App nicht ist (kein Medizinprodukt, kein Ersatz für Aufsicht). Preise stehen als ungefähre Angabe mit Datum, nicht als festes Versprechen. Die App steht mit dem geplanten Preis der Play-Variante in der Tabelle (W1). Stand Dezember 2026: Kamera rund 25 € (günstigster Preis 24,90 €, ohne Nennung eines Händlers), zusammen mit der App rund 30 €. Die Adressen tragen die Wörter, nach denen Eltern suchen: `build-your-own-baby-monitor.html` und `de/babyphone-selbst-zusammenstellen.html`.
 - **W1c Partnerlink (gewünscht, vor der Einführung zu prüfen):** Der Link zur Kamera darf ein Partnerlink sein. Bedingungen: als Werbung gekennzeichnet, mit dem vom Partnerprogramm verlangten Hinweis; ein einfacher Textlink ohne Bilder, Skripte oder Widgets des Händlers (W4); nur auf der Projektseite, nicht in der App und nicht im Store-Eintrag. Ein Partnerlink macht die Seite geschäftsmäßig und damit voraussichtlich impressumspflichtig (siehe unten). Die Regeln des Partnerprogramms zu Preisangaben und zur Freischaltung der Seite sind vor der Einführung zu lesen.
 - **W1d Auffindbarkeit:** Die Seite soll über Suchmaschinen gefunden werden. Dafür: aussagekräftige Titel und Beschreibungen je Seite, `sitemap.xml`, keine Sperre in `robots.txt`, Sprachfassungen mit `hreflang` verknüpft, Links aus README und Store-Eintrag. Die Anmeldung bei der Google Search Console erfolgt über eine Prüfdatei im Repository und ist kein Tracker auf der Seite. Voraussetzung ist, dass die Seite öffentlich erreichbar ist.
-- **W2 Pflichtseiten:** Die Datenschutzerklärung liegt dort und wird aus dem Store verlinkt. Falls ein Impressum nötig ist, liegt es ebenfalls dort. Stand: Die Datenschutzerklärung liegt als `privacy.html` und `de/datenschutz.html` vor, verlinkt aus der Fußzeile jeder Seite und in der Sitemap. Sie nennt als Kontakt die öffentlichen Issues des Projekts; Name und Anschrift des Verantwortlichen fehlen noch und müssen vor dem Store-Eintrag ergänzt werden. Den Teil zur Play-Variante (Kauf über Google Play, Zeitstempel der Testzeit im Block Store, M8) kennzeichnet sie als geplant. Ein Impressum liegt nur als Entwurf mit Platzhaltern unter `docs/site-drafts/`, außerhalb der veröffentlichten Seite; dort steht auch, wie es veröffentlicht wird.
+- **W2 Pflichtseiten:** Die Datenschutzerklärung liegt dort und wird aus dem Store verlinkt. Falls ein Impressum nötig ist, liegt es ebenfalls dort. Stand: Die Datenschutzerklärung liegt als `privacy.html` und `de/datenschutz.html` vor, verlinkt aus der Fußzeile jeder Seite und in der Sitemap. Sie nennt als Kontakt die öffentlichen Issues des Projekts; Name und Anschrift des Verantwortlichen fehlen noch und müssen vor dem Store-Eintrag ergänzt werden. Den Teil zur Play-Variante (Kauf und Erstattung über Google Play außerhalb der App, M7) kennzeichnet sie als geplant; den früheren Teil zur Testzeit im Block Store gibt es seit Issue #137 nicht mehr. Ein Impressum liegt nur als Entwurf mit Platzhaltern unter `docs/site-drafts/`, außerhalb der veröffentlichten Seite; dort steht auch, wie es veröffentlicht wird.
 - **W3 Technik:** Statische Seite aus dem Repository (Ordner `docs` oder eigener Zweig), gebaut und veröffentlicht durch die Pipeline. Englisch und Deutsch.
 - **W4 Passend zum Versprechen der App:** keine Tracker, keine Analyse, keine extern geladenen Schriften oder Skripte.
 - **W5 Zeitpunkt:** Eine einfache Fassung entsteht mit der ersten öffentlichen Version (Meilenstein 5). Vorher reicht die README.
@@ -458,7 +451,7 @@ Die Punkte dieses Abschnitts sind keine Rechtsberatung und sollten vor einer Ver
 
 **Zu klären vor der Veröffentlichung**
 
-- Ob ein Impressum nötig ist. Ein Impressum enthält in der Regel eine ladungsfähige Postanschrift, die dann öffentlich im Netz steht. Das ist bei der Entscheidung für Play Store und Bezahlmodell zu bedenken. Ein Partnerlink auf der Projektseite (W1c) löst die Frage voraussichtlich schon vor dem Bezahlmodell aus.
+- Ob ein Impressum nötig ist. Ein Impressum enthält in der Regel eine ladungsfähige Postanschrift, die dann öffentlich im Netz steht. Mit der Kauf-App (M7) verdient die App von der ersten Version an Geld; die Frage ist deshalb vor dem ersten Release im Play Store zu klären, ebenso wie die Anzeige der Anschrift durch Google (M7, „Beim Anlegen der App in der Play Console“). Ein Partnerlink auf der Projektseite (W1c) löst die Frage ebenfalls aus.
 - Ob der Name NapReceiver im Play Store und auf F-Droid frei ist. Eine kurze Websuche fand keinen Treffer, die Stores selbst wurden nicht durchsucht.
 
 ### 12.7 Releases und Store-Eintrag aus der Pipeline
@@ -712,9 +705,10 @@ Daraus folgen direkt F16 bis F26 (Wiederverbindung und Alarm), F30 (Pegelanzeige
 
 - Testpflicht für neue private Konten: https://support.google.com/googleplay/android-developer/answer/14151465
 - Zahlungsrichtlinie (Spenden): https://support.google.com/googleplay/android-developer/answer/9858738
-- Einmalkäufe im Play-Bezahlsystem: https://developer.android.com/google/play/billing/one-time-products
-- Block Store: https://developer.android.com/identity/block-store
-- Block Store löscht bei ausgeschalteter Sicherung (Praxisbericht): https://github.com/duckduckgo/Android/pull/10157
+- Erstattungen durch Entwickler und Google: https://support.google.com/googleplay/android-developer/answer/2741495
+- Tester müssen im geschlossenen und offenen Test eine Kauf-App kaufen: https://support.google.com/googleplay/android-developer/answer/9845334
+- Anzeige der Anschrift bei Einnahmen: https://support.google.com/googleplay/android-developer/answer/13628312
+- Trader-Status in der EU: https://support.google.com/googleplay/android-developer/answer/17594752
 - Technische Qualitätsanforderungen von Play: https://support.google.com/googleplay/android-developer/answer/17492799
 - Richtlinie zu Nutzerdaten: https://support.google.com/googleplay/android-developer/answer/10144311
 - Kostenlos und kostenpflichtig, Umstellung: https://support.google.com/googleplay/android-developer/answer/6334373

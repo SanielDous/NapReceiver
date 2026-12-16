@@ -1,8 +1,9 @@
 package io.github.sanieldous.napreceiver.core.gate
 
 /**
- * M9: the single place that answers "may monitoring start?". Version 1 always says yes. A later
- * paid model in the `play` variant plugs in here without touching watchdog or service.
+ * M9: the single place that answers "may monitoring start?". It always says yes: the `play` variant
+ * is sold as a paid app and has no trial or lock (M7, issue #137). A later change of the price
+ * model would plug in here without touching watchdog or service.
  *
  * A gate is only consulted before a start. It must never end monitoring that is already running.
  */
