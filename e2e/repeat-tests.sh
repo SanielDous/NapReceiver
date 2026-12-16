@@ -18,6 +18,7 @@ results=app/build/outputs/androidTest-results
 reports=app/build/reports/androidTests
 status=0
 mkdir -p "$out"
+bash "$(dirname "$0")/quiet-emulator.sh"
 for k in $(seq 1 "$runs"); do
   echo "::group::Run $k of $runs"
   rm -rf "$results" "$reports"

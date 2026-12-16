@@ -494,7 +494,7 @@ Ziel: Jede Änderung wird automatisch gegen eine künstliche Kamera geprüft, mi
 
 | Baustein | Aufgabe |
 |---|---|
-| Android-Emulator | Führt die echte App aus, hardwarebeschleunigt (KVM) auf einem Linux-Runner von GitHub Actions |
+| Android-Emulator | Führt die echte App aus, hardwarebeschleunigt (KVM) auf einem Linux-Runner von GitHub Actions. Vor den Tests schaltet `e2e/quiet-emulator.sh` die Google-App und Settings Intelligence des Images ab: Sie ließen die Einstellungen ab und zu rund 4 s lang nach WLANs suchen, und währenddessen stockte das virtuelle WLAN so, dass der spärliche AAC-Ton 5 bis 6 s lang ausblieb. |
 | RTSP-Server (MediaMTX) | Spielt die Kamera, im Docker-Container auf dem Runner (`e2e/start-camera.sh`, Image über Tag und Digest festgelegt). Mit Benutzername und Passwort, wie eine echte Kamera. Pfade: `cam` mit Bild und Ton, `aac` nur mit Ton im Format AAC, `empty` ohne Stream, der wie eine Kamera auf einen falschen Pfad mit 404 antwortet. |
 | ffmpeg | Erzeugt im selben Container den künstlichen Stream: Testbild mit laufendem Zähler (H.264) und ein Sinuston von 1000 Hz (G.711 A-law, für `aac` AAC) |
 | Störschicht (`TcpRelay`) | Ein Relay im Prozess der App, zwischen App und Server auf einem Port des Telefons. Es simuliert Netzfehler: Abbruch und Verweigern neuer Verbindungen, Hänger ohne Abbruch, eine Kamera, die die Anmeldung beantwortet, aber keine Medien sendet, nur RTCP und einen verzögerten ersten Ton. Verzögerung, Drossel und das gezielte Verwerfen nur der Tonspur kann es noch nicht (Szenarien 8 und 11, Issue #30). Dazu `SilentPort` (eine Adresse, die nie antwortet) und `LoopbackChatter` (Datenverkehr ohne Stream). |

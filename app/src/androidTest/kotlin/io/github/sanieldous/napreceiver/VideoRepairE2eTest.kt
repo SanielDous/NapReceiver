@@ -257,8 +257,8 @@ class VideoRepairE2eTest {
         DiagnosticLog.verbose = true
     }
 
-    /** Waits of the player once it played: each is an audible gap. */
-    private fun waits(): Int = Regex("playback state 2").findAll(DiagnosticLog.text()).count()
+    /** Waits of the player once it played: each is an audible gap. See [playerWaits]. */
+    private fun waits(): Int = playerWaits(DiagnosticLog.text())
 
     /** T6: waits against the clock of the device, with a generous limit for slow runners. */
     private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {

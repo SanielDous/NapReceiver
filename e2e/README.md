@@ -21,6 +21,11 @@ only when all three shards passed.
 Pull requests and the nightly run share the steps before the emulator starts (Java, Gradle, the
 build and the test camera) in the composite action `.github/actions/e2e-prepare`.
 
+Once the emulator runs, `quiet-emulator.sh` switches off the Google app and Settings Intelligence
+of the emulator image. Now and then they made Settings search for Wi-Fi networks for about 4 s;
+the virtual Wi-Fi then stalled the camera's stream, and the sparse AAC sound got nothing for 5 to
+6 s, an outage in tests that expect none.
+
 ## Nightly run
 
 `.github/workflows/nightly.yml` runs every night on `main`, and can be started by hand there. It

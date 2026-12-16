@@ -492,8 +492,12 @@ class NotificationPictureE2eTest {
         }
     }
 
-    /** The player's returns to buffering in the detailed log. */
-    private fun waits(): Int = Regex("playback state 2").findAll(DiagnosticLog.text()).count()
+    /**
+     * The player's returns to buffering in the detailed log: the lines of the change of state only.
+     * The line of the data rate every few seconds names the state as well ("receiving 473 kbit/s,
+     * playback state 2"); counted too, it made a wait of its own (run 49714567030).
+     */
+    private fun waits(): Int = playerWaits(DiagnosticLog.text())
 
     private fun holdTheDecoder(ms: Long) {
         MonitorService.videoNotReadyForTests = true

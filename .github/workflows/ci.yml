@@ -101,7 +101,8 @@ jobs:
       # Decision in issue #7: pull requests run one Android version. T4a: the version stands here;
       # the nightly run (nightly.yml) adds the next one.
       # The Wi-Fi is switched on first: a test that switches it off (WifiLossE2eTest) and was
-      # killed on the way leaves it off on a reused emulator.
+      # killed on the way leaves it off on a reused emulator. quiet-emulator.sh keeps the image's
+      # own apps from making the Wi-Fi search for networks while the tests stream.
       # --offline: everything was downloaded while preparing. A dependency that only the test run
       # asks for fails here at once and plainly, instead of as a download from Maven Central by
       # three shards at the same time, which Maven Central answers with 429 Too Many Requests.
@@ -114,6 +115,7 @@ jobs:
           disable-animations: true
           script: |
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
+            bash e2e/quiet-emulator.sh
             ./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain "$SHARD_ARGS"
       # T5: keep what is needed to understand a failure, and name the failed tests in the log and
       # in the summary of the run.

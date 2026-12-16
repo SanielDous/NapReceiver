@@ -384,8 +384,9 @@ class RestartNoticeTest {
         compose.onNodeWithTag("camera_discard_keep").performClick()
         waitUntilGone("camera_discard")
 
-        compose.onNodeWithTag("camera_delete").performScrollTo().performClick()
-        waitForTag("camera_delete_confirm")
+        // "Keep editing" gives the name field its focus back, and the keyboard slides in again: a
+        // tap meanwhile can miss the button (run 49696862363), so it is tapped again if needed.
+        compose.tapAfterTyping("camera_delete") { compose.hasCameraTag("camera_delete_confirm") }
         compose.onNodeWithTag("camera_delete_confirm").performClick()
         waitForTag("home_title")
         waitUntil("the other camera is in use", 10_000) { CameraStore(context).selected()?.settings?.name == OTHER_NAME }
