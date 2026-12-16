@@ -1,0 +1,49 @@
+NapReceiver turns your Android phone into the parent unit of a baby monitor. You add a Wi-Fi camera with a local stream (RTSP) that carries sound. The app needs no cloud and no account.
+
+HOW IT WORKS
+- App open: picture and sound.
+- App closed or screen locked: sound only, continuously in the background.
+- Connection lost: the app reconnects by itself. If the camera stays away longer than the waiting time (30 seconds by default, adjustable from 10 to 120 seconds), the phone sounds an alarm. It plays as an alarm, so "Do not disturb" does not silence it as long as alarms are allowed there.
+
+WHAT YOU NEED
+- A phone with Android 13 or newer.
+- A camera on mains power with a local RTSP stream that carries sound. Sound: G.711, AAC or Opus. Video: H.264; H.265 also plays but is less tested.
+- Phone and camera in the same Wi-Fi network.
+
+Tested with the app: TP-Link Tapo C110. Should work, not tried yet: other Tapo cameras on mains power (such as the C100, C200, C210 and C220) and Reolink cameras on mains power such as the E1 Pro. Cloud-only cameras (Ring, Blink, Arlo, Google Nest), battery cameras and the usual dedicated baby monitors do not work. Check the camera list and the set-up guide before you buy: https://sanieldous.github.io/NapReceiver/
+
+WHAT IT OFFERS
+- A guided first start: safety note, permissions, camera, connection test, battery optimisation and a test alarm.
+- A search for cameras in your Wi-Fi, and a connection test that shows whether picture and sound arrive.
+- Zoom and a full-screen picture while the app is open.
+- Sound level, mute and stop, also from the notification.
+- Checks before each start, for example a low media volume or sound going to a Bluetooth device.
+- A battery warning while the phone is not charging.
+- A vibration on a noise while you cannot hear the monitor, for example during a call.
+- An optional reminder after a restart of the phone.
+- Dark by default and made to be used with one hand at night. English and German.
+
+WHAT IT DOES NOT DO
+- No detection of crying or movement. You hear the room.
+- No recording, no talk-back, no camera control.
+- No access from outside your home network.
+- One camera at a time.
+
+PRIVACY
+- The app makes no connection to the internet. It has no server of its own and contains no analytics, crash reporting or advertising.
+- It connects only to the camera address you enter and, when you tap the camera search, asks the devices in your Wi-Fi whether they are a camera.
+- The camera's user name and password are stored encrypted on the phone.
+- The diagnostic log stays on the phone until you share or save it yourself.
+
+IMPORTANT
+- NapReceiver is not a medical device and does not replace supervision.
+- The alarm reports a lost connection to the camera. It says nothing about your child.
+- Picture and sound travel through your home network unencrypted (RTSP). Anyone on your Wi-Fi could watch and listen: protect it with a good password, give the camera a strong password of its own and never make the camera reachable from the internet.
+- A muted microphone or the privacy mode of a camera sounds like a quiet room.
+- Android may stop any app without warning. If Android ends the app, or the phone restarts or switches off, there is no alarm.
+- Test the alarm once after the set-up: pull the camera's plug and wait until it sounds.
+
+PRICE
+A one-time purchase on Google Play. No trial, nothing to buy inside the app, no subscription, no ads. If the app does not work for you, ask for a refund within one week of buying it, through the developer contact in this listing and with the order number from Google's receipt, and the developer refunds the purchase.
+
+NapReceiver is open source under the GNU GPL v3 or later.

@@ -5,6 +5,8 @@
 | [Spezifikation.md](Spezifikation.md) | The specification of the app, in German. It is the authoritative description: code and documentation follow it, and it is updated when behaviour changes. |
 | [camera-setup.md](camera-setup.md) | How to prepare a camera so that it works and stays private. |
 | [cameras.md](cameras.md) | Tested cameras, cameras that should work, and cameras that do not. |
+| [play-console.md](play-console.md) | What to enter when the app is created in the Google Play Console, field by field, with sources and the decisions left to the owner. The store texts are in [`../fastlane/metadata/android/`](../fastlane/metadata/android/). |
+| [releasing.md](releasing.md) | How releases are made and the one-time set-up of the release key. |
 | [design/app-icon.svg](design/app-icon.svg) | The app icon as a vector file. The app's own copy is in `app/src/main/res`. |
 | [site-drafts/](site-drafts/README.md) | Unpublished drafts for the project site (legal notice with placeholders) and how to publish them. |
 

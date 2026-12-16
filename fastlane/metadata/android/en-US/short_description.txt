@@ -1,0 +1,1 @@
+Baby monitor for your own RTSP camera: sound in the background, alarm on dropout
