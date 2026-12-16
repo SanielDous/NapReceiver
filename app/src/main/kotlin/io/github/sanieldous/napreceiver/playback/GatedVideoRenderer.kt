@@ -36,7 +36,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *   key frame, as after the background (F10c). No output is switched under a running decoder.
  *   The screen's output is given back the same way, when the next decoder is set up: Media3 then
  *   grants that decoder its joining time for the first frame, instead of a joining time that ran
- *   out unused while the decoder was off.
+ *   out unused while the decoder was off. That time ends with the first frame; see [framesAtJoin]
+ *   for the frames after it, and for a decoder set up on an output that did not change.
  * - The renderer counts as ready at all times. Media3 lets the player play only while every
  *   renderer is ready; a video decoder that waits for a key frame, a surface or the hardware would
  *   stop the sound with it. The clock is the audio's, so the video only drops frames it is late
@@ -132,9 +133,20 @@ internal class GatedVideoRenderer(
     private var restarting = false
 
     /**
+     * Frames drawn when the running decoder was set up during playback (the app back in front, the
+     * picture surface given back), as long as it has drawn none since; -1 otherwise. Such a decoder
+     * starts with the next key frame and no lead on the sound. Media3 grants it a joining time only
+     * when the output changed, and only until its first frame; the frames after that one can still
+     * be late. Until the first frame and for [RECOVERY_GRACE_MS] after it the renderer counts as
+     * ready, as after a restart: the return to the app must not make the sound wait (F10c, F11a).
+     */
+    private var framesAtJoin = -1
+
+    /**
      * Until this time (elapsedRealtime) after a picture moves again, the renderer still counts as
      * ready: the first frames of a mended decoder can be late, and Media3 then drops to the next key
      * frame and flushes the decoder, which would make the player wait (seen in the emulator test).
+     * The same after the first frame of a decoder set up during playback ([framesAtJoin]).
      */
     private var readyUntilMs = 0L
 
@@ -197,7 +209,7 @@ internal class GatedVideoRenderer(
             tap != null -> true
             // F5a: nor does a new decoder that waits for its key frame after a restart, nor the
             // video while its decoder is off for the session.
-            restarting || offForSession != null || SystemClock.elapsedRealtime() < readyUntilMs -> true
+            restarting || framesAtJoin >= 0 || offForSession != null || SystemClock.elapsedRealtime() < readyUntilMs -> true
             else -> !hooks.notReady() && super.isReady()
         }
         val answer = lastAnswer
@@ -243,6 +255,7 @@ internal class GatedVideoRenderer(
     override fun onDisabled() {
         // The session ended; the next one starts with a decoder of its own.
         restarting = false
+        framesAtJoin = -1
         readyUntilMs = 0
         framesSeen = -1
         if (offForSession != null) {
@@ -281,7 +294,17 @@ internal class GatedVideoRenderer(
             }
             if (!apply(surface)) return false
         }
-        return super.shouldInitCodec(codecInfo)
+        val init = super.shouldInitCodec(codecInfo)
+        // During playback, not at the start of a session, where the player waits for the first frame anyway.
+        if (init && current == null && state == Renderer.STATE_STARTED) {
+            framesAtJoin = decoderCounters.renderedOutputBufferCount
+        }
+        return init
+    }
+
+    override fun onCodecReleased(name: String) {
+        framesAtJoin = -1
+        super.onCodecReleased(name)
     }
 
     /** Runs on the playback thread. The decoder comes back by itself once it is wanted again. */
@@ -363,6 +386,11 @@ internal class GatedVideoRenderer(
         if (frames != framesSeen) {
             framesSeen = frames
             keyFramesAtFrame = keyFrames.get()
+        }
+        if (framesAtJoin in 0 until frames) {
+            // The first frame of a decoder set up during playback; the next ones may still be late.
+            framesAtJoin = -1
+            readyUntilMs = now + RECOVERY_GRACE_MS
         }
         val hasOutput = if (tap != null) onTap else appliedOutput != null
         val watching = state == Renderer.STATE_STARTED && codec != null && hasOutput && decodingWanted() && !tapBroken
@@ -475,7 +503,7 @@ internal class GatedVideoRenderer(
 
         private const val MS_PER_S = 1_000
 
-        /** See readyUntilMs: room for the late frames after a picture moves again. */
+        /** See readyUntilMs: room for the late frames after a picture moves again, or after a decoder joined (framesAtJoin). */
         private const val RECOVERY_GRACE_MS = 5_000L
     }
 }

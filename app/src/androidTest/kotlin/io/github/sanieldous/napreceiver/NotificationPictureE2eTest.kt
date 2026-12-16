@@ -437,7 +437,8 @@ class NotificationPictureE2eTest {
      * F10c, as set by default: with the setting off, the decoder of an app that is only stopped
      * goes off in the background, while the screen keeps its surface. Back in front a new decoder
      * starts on the same output, which Media3 grants no joining time; it waits for the next key
-     * frame (every 2 s with the test camera). The sound must not wait with it.
+     * frame (every 2 s with the test camera). The sound must not wait with it; before the fix the
+     * player waited 1.1 s here (run 49837090994).
      */
     @Test
     fun withTheSettingOffTheReturnOfAStoppedAppDoesNotWaitForTheVideo() {
@@ -449,6 +450,8 @@ class NotificationPictureE2eTest {
         waitUntil("the video decoder stops in the background", BACKGROUND_SEEN_MS) {
             "video decoder switched off" in DiagnosticLog.text()
         }
+        // A while away, so that the return is one of its own.
+        SystemClock.sleep(CHECK_SETTLE_MS)
         val waitsBefore = waits()
 
         checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
