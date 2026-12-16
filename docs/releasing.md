@@ -635,6 +635,36 @@ works only on an app with a bundle uploaded through the Play Console),
 [GitHub OIDC claims](https://docs.github.com/en/actions/reference/security/oidc),
 [google-github-actions/auth](https://github.com/google-github-actions/auth).
 
+## Store screenshots
+
+The phone screenshots of the store listing (spec 12.7 R5a, issue #161) are taken by the workflow
+**Store screenshots** (`.github/workflows/store-screenshots.yml`), never by hand.
+
+1. Actions → Store screenshots → Run workflow, on `main`. It takes about 20 minutes: for German
+   and English an emulator of 1080 × 1920 px each, started in that language, with the test camera
+   sending the drawn scene of `e2e/store/`.
+2. The run keeps the pictures as the artifacts `store-screenshots-de-DE` and
+   `store-screenshots-en-US`. If their pixels differ from those in
+   `fastlane/metadata/android/<locale>/images/phoneScreenshots/`, it pushes them to the branch
+   `store/screenshots`, started anew from `main`. Pictures that differ only by the noise of the
+   video encoding count as the same. The summary of the run (and a notice on it) lists the changed
+   pictures and links the comparison with `main`.
+3. Open the pull request yourself from that link (title "docs: refresh the store screenshots").
+   The workflow opens none: a pull request opened by a workflow would start no checks, and it
+   needs no right on pull requests this way. Look at the pictures in it, then merge.
+   The branch `store/screenshots` belongs to the workflow: the next run that changes a picture
+   overwrites it, so do not commit to it. A run whose pictures equal those already on the branch
+   does not push, and an open pull request keeps its checks.
+   Known: picture 4 (the notification shade) can come out changed without a change in the app,
+   because System UI draws the tiles above the shade and its "no notifications" text in one of two
+   brightnesses from run to run. If that is the only change, do not merge it.
+4. Upload them in the Play Console (Main store listing → Phone screenshots), in the order of their
+   numbers, until `play-listing` uploads pictures (see [Not covered yet](#not-covered-yet)).
+
+Run it after a change to a screen that the pictures show, and before a release that changes how
+the app looks. To use another camera scene, replace `e2e/store/scene.png` (1280 × 720) and its
+source `scene.svg`, and run the workflow; nothing else changes.
+
 ## When a release fails half way
 
 The signed build and its checks run before anything is published. If they fail, there is no tag
@@ -672,7 +702,14 @@ half created and never reached anyone may be deleted as above.
   the provider condition would also have to admit those runs (for example a third environment
   with a read-only service account that has only "View app information").
 - **Pictures of the store listing.** `play-listing` counts icon, feature graphic and phone
-  screenshots in Google Play but does not upload pictures yet; the repository has none (R5).
+  screenshots in Google Play but does not upload pictures yet (R5, R7). The phone screenshots
+  come from the workflow `store-screenshots.yml` (see [Store screenshots](#store-screenshots));
+  until the upload exists, upload them by hand in the Play Console. What the upload would need in
+  `.github/play/play.py`: per language, `edits.images.deleteall` and then `edits.images.upload`
+  for the image type `phoneScreenshots` with the files in their order (`1.png` first), the same
+  for `icon` and `featureGraphic`, all inside the one edit that `apply` commits; a comparison of
+  what Play has (`edits.images.list` gives a SHA-256 of each image) with the files, so that the
+  default diff shows which pictures differ and `apply` uploads nothing that is already there.
 - **Price in the Play Console (spec 12.5 M7, issue #137).** The `play` variant is a paid app for
   €5, with no billing code in the app. Create the app as paid and set up the payments profile and
   the price before the first release in any track: an app once offered for free can never become
