@@ -12,6 +12,7 @@ import android.os.LocaleList
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import android.view.WindowInsets
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -119,7 +120,8 @@ class StoreScreenshotsTest {
      * The six pictures, in the order of the store: the home screen while monitoring, the alarm
      * when the camera is gone, the full screen in landscape, the notification with its picture,
      * the settings and the setup of a camera. Taken in another order, so that one monitoring run
-     * serves them all: the setup first, before any camera exists, and the alarm last.
+     * serves them all: the setup first, before any camera exists, the settings before the start
+     * (while monitoring runs they say that changes apply at the next start), and the alarm last.
      */
     @Test
     fun theStorePictures() {
@@ -142,8 +144,17 @@ class StoreScreenshotsTest {
         storeCamera()
         SettingsStore(context).save(AppSettings(notificationPicture = true))
 
-        // 1: the home screen while monitoring: picture, state and level.
+        // 5: the list of the settings.
         open()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForTag("settings_back")
+        waitUntilCount("screen_area", 1)
+        settle(CALM_MS)
+        shoot(5, "settings")
+        compose.onNodeWithTag("settings_back").performClick()
+
+        // 1: the home screen while monitoring: picture, state and level.
         waitForTag("home_start")
         compose.onNodeWithTag("home_start").performClick()
         waitUntil("monitoring is connected", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
@@ -158,21 +169,13 @@ class StoreScreenshotsTest {
         waitForTag("home_fullscreen_state_line")
         turn(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) { width, height -> width > height }
         waitForTag("home_fullscreen_state_line")
-        settle(CONTROLS_GONE_MS)
+        compose.waitUntil(CONTROLS_GONE_MS) { count("home_fullscreen_controls") == 0 }
+        settle(CALM_MS)
         shoot(3, "fullscreen-landscape")
         turn(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) { width, height -> width < height }
         checkNotNull(scenario).onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitUntilGone("home_fullscreen_state_line")
         checkNotNull(scenario).onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-
-        // 5: the list of the settings.
-        waitForTag("home_settings")
-        compose.onNodeWithTag("home_settings").performClick()
-        waitForTag("settings_back")
-        waitUntilCount("screen_area", 1)
-        settle(CALM_MS)
-        shoot(5, "settings")
-        compose.onNodeWithTag("settings_back").performClick()
         waitForTag("home_state")
 
         // 4: the app closed, the notification shade with the media card and its picture.
@@ -180,6 +183,7 @@ class StoreScreenshotsTest {
             checkNotNull(scenario).moveToState(Lifecycle.State.DESTROYED)
             scenario = null
             waitUntil("a picture on the media card", PICTURE_MS) { card.artwork != null }
+            snoozeOtherNotifications()
             fixClock()
             // Wait for a picture taken at the fixed time, so that its time below the state is that.
             val before = card.artwork
@@ -243,13 +247,32 @@ class StoreScreenshotsTest {
         scenario = null
     }
 
-    /** The keyboard goes, if a field brought it: a store picture shows the page, not the keyboard. */
+    /**
+     * The keyboard goes, and the field that brought it loses the focus (no blinking cursor): a
+     * store picture shows the page, not the keyboard.
+     */
     private fun hideKeyboard() {
         settle(KEYBOARD_MS)
-        val shown = shell("dumpsys input_method").contains("mInputShown=true")
-        if (shown) {
-            shell("input keyevent KEYCODE_ESCAPE")
-            settle(KEYBOARD_MS)
+        checkNotNull(scenario).onActivity { activity ->
+            activity.currentFocus?.clearFocus()
+            activity.window.insetsController?.hide(WindowInsets.Type.ime())
+        }
+        waitUntil("the keyboard is gone", UI_WAIT_MS) {
+            var shown = true
+            checkNotNull(scenario).onActivity { shown = it.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
+            !shown
+        }
+        settle(KEYBOARD_MS)
+    }
+
+    /**
+     * What the emulator itself shows in the notification shade (a keyboard set up, the serial
+     * console) is snoozed for a day: a phone in use has none of that. The app's own stay.
+     */
+    private fun snoozeOtherNotifications() {
+        val keys = shell("cmd notification list").lines().map { it.trim() }.filter { it.isNotEmpty() && "|${context.packageName}|" !in it }
+        for (key in keys) {
+            Log.i(LOG_TAG, "snooze $key: ${shell("cmd notification snooze --for $DAY_MS $key").trim()}")
         }
     }
 
@@ -264,8 +287,13 @@ class StoreScreenshotsTest {
         Log.i(LOG_TAG, "clock set: $answer")
     }
 
-    /** Saves the whole screen, as Android composes it, without an alpha channel (Play wants none). */
+    /**
+     * Saves the whole screen, as Android composes it, without an alpha channel (Play wants none).
+     * The clock is set first, so that a time Android or the app writes is that of the status bar.
+     */
     private fun shoot(number: Int, name: String) {
+        fixClock()
+        if (scenario != null) settle(POLL_MS)
         compose.waitForIdle()
         val dir = checkNotNull(arguments.getString("additionalTestOutputDir")) { "the runner names no folder for extra output" }
         val screen = checkNotNull(instrumentation.uiAutomation.takeScreenshot()) { "no screenshot of $name" }
@@ -360,7 +388,8 @@ class StoreScreenshotsTest {
         const val CALM_MS = 3_000L
 
         /** The controls of the full screen hide a few seconds after the last touch. */
-        const val CONTROLS_GONE_MS = 8_000L
+        const val CONTROLS_GONE_MS = 15_000L
+        const val DAY_MS = 86_400_000L
         const val KEYBOARD_MS = 1_000L
         const val SHADE_MS = 2_000L
         const val PNG_QUALITY = 100

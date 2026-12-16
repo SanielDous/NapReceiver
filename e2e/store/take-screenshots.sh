@@ -3,9 +3,9 @@
 # .github/workflows/store-screenshots.yml inside the emulator step, with the test camera of
 # e2e/store/mediamtx.yml running. Usage: take-screenshots.sh <language tag> <output folder>
 #
-# Sets a clean status bar (Android's demo mode: 07:30, full battery, full Wi-Fi, no mobile data,
-# no notification icons), runs StoreScreenshotsTest in that language and copies its pictures to
-# <output folder>/<n>.png.
+# Sets a clean status bar (Android's demo mode: 07:30, battery full and charging as the app says,
+# full Wi-Fi, no mobile data, no notification icons), runs StoreScreenshotsTest in that language and
+# copies its pictures to <output folder>/<n>.png.
 set -euo pipefail
 
 locale=$1
@@ -37,10 +37,17 @@ fi
 sleep 15
 adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
 
+# The phone as the app prefers it: dark, like the app's default theme (also the status bar icons
+# follow the phone's mode). No heads-up notifications, which would cover the alarm in the app (the
+# alarm stands in the app itself). The hint of Android about leaving the full screen was seen.
+adb shell cmd uimode night yes
+adb shell settings put global heads_up_notifications_enabled 0
+adb shell settings put secure immersive_mode_confirmations confirmed
+
 adb shell settings put global sysui_demo_allowed 1
 demo enter
 demo clock -e hhmm 0730
-demo battery -e level 100 -e plugged false -e powersave false
+demo battery -e level 100 -e plugged true -e powersave false
 demo network -e wifi show -e level 4 -e fully true
 demo network -e mobile hide
 demo network -e airplane hide
