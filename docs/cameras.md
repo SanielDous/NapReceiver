@@ -66,3 +66,5 @@ camera.
 
 If you have tried a camera, please open an issue with the model, the hardware version, the
 firmware and what worked. Do not include addresses, user names or passwords.
+
+<!-- Trial for #156, do not merge. -->
