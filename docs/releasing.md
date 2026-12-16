@@ -655,6 +655,9 @@ The phone screenshots of the store listing (spec 12.7 R5a, issue #161) are taken
    The branch `store/screenshots` belongs to the workflow: the next run that changes a picture
    overwrites it, so do not commit to it. A run whose pictures equal those already on the branch
    does not push, and an open pull request keeps its checks.
+   Known: picture 4 (the notification shade) can come out changed without a change in the app,
+   because System UI draws the tiles above the shade and its "no notifications" text in one of two
+   brightnesses from run to run. If that is the only change, do not merge it.
 4. Upload them in the Play Console (Main store listing → Phone screenshots), in the order of their
    numbers, until `play-listing` uploads pictures (see [Not covered yet](#not-covered-yet)).
 
