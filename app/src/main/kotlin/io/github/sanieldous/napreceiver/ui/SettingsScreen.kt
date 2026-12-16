@@ -1370,6 +1370,22 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
                 },
             )
         }
+        // F5b, issue #150: the kill switch of the renewal after 12 hours, read by the service at each
+        // tick. Not a stored setting: it is on again with each start of the app.
+        SettingsItem.SESSION_RENEWAL -> Padded {
+            var on by remember { mutableStateOf(MonitorMode.sessionRenewal) }
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_session_renewal_title,
+                description = R.string.setting_session_renewal_text,
+                checked = on,
+                default = true,
+                onChange = {
+                    on = it
+                    MonitorMode.sessionRenewal = it
+                },
+            )
+        }
         // S7: settings and cameras as a file, without passwords.
         SettingsItem.EXPORT -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Padded { Text(stringResource(R.string.settings_file_hint), style = MaterialTheme.typography.bodyMedium) }
@@ -1668,6 +1684,7 @@ val SettingsItem.title: Int
         SettingsItem.SHARE_LOG -> R.string.action_share_log
         SettingsItem.DIAGNOSTIC_LOG -> R.string.setting_diagnostic_log_title
         SettingsItem.RTP_WRAP_GUARD -> R.string.setting_rtp_wrap_guard_title
+        SettingsItem.SESSION_RENEWAL -> R.string.setting_session_renewal_title
         SettingsItem.EXPORT -> R.string.action_save_settings_file
         SettingsItem.IMPORT -> R.string.action_read_settings_file
         SettingsItem.RESET_ALL -> R.string.action_reset_all
@@ -1716,6 +1733,7 @@ val SettingsItem.texts: List<Int>
         SettingsItem.SHARE_LOG -> listOf(R.string.settings_share_log_text)
         SettingsItem.DIAGNOSTIC_LOG -> listOf(R.string.setting_diagnostic_log_text)
         SettingsItem.RTP_WRAP_GUARD -> listOf(R.string.setting_rtp_wrap_guard_text)
+        SettingsItem.SESSION_RENEWAL -> listOf(R.string.setting_session_renewal_text)
         SettingsItem.EXPORT -> listOf(R.string.settings_file_title, R.string.settings_file_hint)
         SettingsItem.IMPORT -> listOf(R.string.settings_file_title, R.string.settings_file_hint)
         SettingsItem.RESET_ALL -> listOf(R.string.settings_reset_text)

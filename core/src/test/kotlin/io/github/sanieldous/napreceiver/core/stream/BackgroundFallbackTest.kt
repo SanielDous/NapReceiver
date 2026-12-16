@@ -64,6 +64,25 @@ class BackgroundFallbackTest {
     }
 
     @Test
+    fun `a renewal of a stream that played never falls back, whatever ends it and however early`() {
+        AttemptFailure.entries.forEach { failure ->
+            listOf(false, true).forEach { sound ->
+                val fallback = BackgroundFallback()
+                val step = fallback.attemptFailed(
+                    FailedAttempt(background, failure, soundArrived = sound, soundFor = if (sound) 1.seconds else Duration.ZERO, renewal = true),
+                    mainUrl = main,
+                    backgroundUrl = background,
+                    connected = false,
+                )
+                assertEquals(FallbackStep.NONE, step, "$failure, sound $sound")
+                assertFalse(fallback.active)
+                // The same failure of a session that was no renewal falls back as before.
+                if (failure == AttemptFailure.UNREADABLE && !sound) assertTrue(failed(BackgroundFallback(), failure))
+            }
+        }
+    }
+
+    @Test
     fun `failures that would hit the main stream alike do not fall back`() {
         listOf(AttemptFailure.NO_WAY, AttemptFailure.LOGIN_REFUSED, AttemptFailure.CAMERA_REFUSED, AttemptFailure.NO_ANSWER).forEach { failure ->
             val fallback = BackgroundFallback()

@@ -30,6 +30,7 @@ import androidx.annotation.OptIn
 import androidx.annotation.VisibleForTesting
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -100,6 +101,9 @@ import io.github.sanieldous.napreceiver.core.stream.FailedAttempt
 import io.github.sanieldous.napreceiver.core.stream.FallbackStep
 import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.NoWay
+import io.github.sanieldous.napreceiver.core.stream.RenewalStep
+import io.github.sanieldous.napreceiver.core.stream.RtpInfoEffect
+import io.github.sanieldous.napreceiver.core.stream.SessionRenewal
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
 import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
@@ -610,6 +614,161 @@ class MonitorService : MediaSessionService() {
         DiagnosticLog.add(LOG_TAG, "mode change to the $direction stream: $sound, $end after ${now - switchStartedAtMs} ms")
     }
 
+    // --- F5b, issue #150: renewing a connection before Media3's video times fall back to 0 -----
+
+    /** F5b: when the connection under way should be renewed; null with the renewal off (tests). */
+    private var renewal: SessionRenewal? = SessionRenewal()
+
+    /** F5b: a renewal is under way since then, until the watchdog leaves CONNECTING; null otherwise. */
+    private var renewingSinceMs: Long? = null
+
+    /** F5b: the session a renewal began; whatever ends it is no failure of the background stream. */
+    private var renewalSessionId = -1
+
+    /** F5b: the sound of the session arrives also in silence (G.711), as the watchdog was told. */
+    private var continuousSound = true
+
+    /** F5b: as in the log, to note a change of the switch under Settings, Diagnose, Erweitert. */
+    private var sessionRenewalInLog = true
+
+    /** F5b: the loudest measured sound of the last tick, null if none could be measured. */
+    private var tickLoudestDbfs: Double? = null
+
+    /**
+     * F5b: once a tick. A connection that runs close to the limit of the video's timestamps in
+     * Media3 (13 h 15 min 22 s) is renewed the way a change of mode reconnects, in a quiet moment
+     * from 12 h on and in any case at 13 h. Never during an alarm, its sound or the test alarm,
+     * never out of anything but a working connection, never while a change, a reconnect or a
+     * move to a new address is under way. Settings, Diagnose, Erweitert can turn it off, should a
+     * camera take a new connection badly; a change shows in the log.
+     */
+    private fun renewIfDue() {
+        val plan = renewal ?: return
+        val on = MonitorMode.sessionRenewal
+        if (on != sessionRenewalInLog) {
+            sessionRenewalInLog = on
+            DiagnosticLog.add(LOG_TAG, "renewal of the connection after 12 hours ${if (on) "on" else "off"} from now on")
+        }
+        if (!on) return
+        val snapshot = watchdog.snapshot
+        val allowed = monitoring && snapshot.state == WatchdogState.CONNECTED && !snapshot.alarmSounding &&
+            !MonitorMode.alarm && !MonitorMode.alarmSounding && !testAlarm && sessionAlive && !reconnectPending &&
+            pendingMove == null && switchingToForeground == null && renewingSinceMs == null
+        // Data and sound arrived in this tick: a session that stalls for a moment is not replaced by
+        // one that would have less than the detection time for its sound.
+        val flowing = SessionRenewal.flowing(
+            data = clock() - lastSessionDataAtMs < TICK_MS,
+            sound = clock() - lastAudioAtMs < TICK_MS,
+            continuousSound = continuousSound,
+        )
+        val step = plan.next(clock(), allowed, tickLoudestDbfs, flowing)
+        if (step == RenewalStep.NONE) return
+        val age = plan.ageMs(clock()) / 60_000
+        val limit = (plan.limitMs + 500) / 1_000
+        val moment = when (step) {
+            RenewalStep.QUIET -> "in a quiet moment"
+            RenewalStep.DUE -> "at its latest time, quiet or not"
+            else -> "past the limit, held up until now; the picture may have stood still since"
+        }
+        DiagnosticLog.add(
+            LOG_TAG,
+            "renewing the connection after ${age / 60} h ${age % 60} min, $moment: Media3 counts the times of its " +
+                "samples from the start of a connection, and they fall back to 0 after " +
+                "${limit / 3600} h ${limit / 60 % 60} min ${limit % 60} s; reconnecting to " + streamName(),
+        )
+        renewingSinceMs = clock()
+        // Like a change of mode (F22c): no outage, but the sound must be back in time; an outage
+        // that had begun unseen before keeps its beginning.
+        feed(WatchdogEvent.RenewalStarted)
+        // The session connect() begins, also should it fail at once.
+        renewalSessionId = sessionId + 1
+        connect()
+    }
+
+    /**
+     * F5b, O11: a renewal is no change the user needs to hear of. Within the detection time it is
+     * shown as the working connection it renews, with what the user hears and the silence hint, so
+     * that TalkBack says nothing and a muted monitor stays amber. If it ends as an outage, that is
+     * shown and said as any outage.
+     */
+    private fun shown(snapshot: WatchdogSnapshot): WatchdogSnapshot =
+        if (renewingSinceMs != null && snapshot.state == WatchdogState.CONNECTING) {
+            snapshot.copy(state = WatchdogState.CONNECTED)
+        } else {
+            snapshot
+        }
+
+    /** F5b: the renewal under way is over, with sound or as an outage; one line, like a change of mode. */
+    private fun renewalEnded(snapshot: WatchdogSnapshot) {
+        val since = renewingSinceMs ?: return
+        renewingSinceMs = null
+        val firstSound = levelMeter.firstBufferAtMs.takeIf { levelMeter.session == sessionId && it > 0 }
+        val sound = firstSound?.let { "first sound after ${it - since} ms" } ?: "no sound"
+        val end = if (snapshot.state == WatchdogState.CONNECTED) "connected" else "ended as an outage"
+        DiagnosticLog.add(LOG_TAG, "connection renewed: $sound, $end after ${clock() - since} ms")
+    }
+
+    /**
+     * F5b: the camera's answer to PLAY announced an `rtptime` for [channel] other than the
+     * timestamp of its first packet. Media3's readers of sound may count from the announced value,
+     * modulo 2^32 ([SessionRenewal.rtpInfo]): a value behind the first packet brings the renewal
+     * earlier, one ahead of it is only logged. The values themselves stand in the summary.
+     */
+    private fun rtpInfoDiffers(session: Int, channel: Int, clockHz: Int?, rtpTime: Long, firstTimestamp: Long) {
+        if (session != sessionId) return
+        val plan = renewal ?: return
+        when (plan.rtpInfo(clockHz, rtpTime, firstTimestamp)) {
+            RtpInfoEffect.NONE -> Unit
+            RtpInfoEffect.EARLIER -> DiagnosticLog.add(
+                LOG_TAG,
+                "RTP channel $channel: a count of the sound from the announced rtptime falls back after " +
+                    "${duration(plan.limitMs)}; the connection is renewed before that",
+            )
+            RtpInfoEffect.AHEAD -> {
+                val after = SessionRenewal.wrapAfterMs(checkNotNull(clockHz), SessionRenewal.startTicks(rtpTime, firstTimestamp))
+                DiagnosticLog.add(
+                    LOG_TAG,
+                    "RTP channel $channel: the announced rtptime lies ahead of the first packet; a count of the sound " +
+                        "from it falls back ${duration(after)} after the start; no renewal for that",
+                )
+            }
+        }
+    }
+
+    /**
+     * F5b: once per connection, what `RTP-Info` announced against the first packets, so that the
+     * log of a real camera says whether the question of the `rtptime` matters there. No addresses.
+     */
+    private fun rtpInfoSummary(session: Int, entries: Int, matched: Int, laterTicks: Map<Int, Long>) {
+        if (session != sessionId) return
+        val channels = laterTicks.entries.joinToString("") { (channel, ticks) ->
+            "; channel $channel: " + when {
+                ticks == 0L -> "equal"
+                ticks > 0 -> "first packet $ticks ticks later"
+                else -> "first packet ${-ticks} ticks earlier"
+            }
+        }
+        DiagnosticLog.add(LOG_TAG, "RTP-Info: $entries entries, $matched matched$channels")
+    }
+
+    /** "1 h 2 min 3 s", or milliseconds below a second. */
+    private fun duration(ms: Long): String {
+        if (ms < 1_000) return "$ms ms"
+        val s = ms / 1_000
+        return "${s / 3600} h ${s / 60 % 60} min ${s % 60} s"
+    }
+
+    /** F5b: the RTP clocks of the tracks the session plays: 90 kHz for video, the sample rate for sound. */
+    private fun rtpClocks(tracks: Tracks): List<Int?> = tracks.groups
+        .filter { it.isSelected && (it.type == C.TRACK_TYPE_VIDEO || it.type == C.TRACK_TYPE_AUDIO) }
+        .map { group ->
+            if (group.type == C.TRACK_TYPE_VIDEO) {
+                SessionRenewal.VIDEO_CLOCK_HZ
+            } else {
+                group.getTrackFormat(0).sampleRate.takeIf { it != Format.NO_VALUE }
+            }
+        }
+
     /**
      * Keeps the processor awake for as long as monitoring is on. The player holds its own lock
      * only while it plays. During an outage it stands still, the phone fell asleep with the
@@ -644,6 +803,7 @@ class MonitorService : MediaSessionService() {
             updateSilenceHint()
             checkBattery()
             reconnectIfStuck()
+            renewIfDue()
             writeHeartbeat()
             if (monitoring) handler.postDelayed(this, TICK_MS)
         }
@@ -720,8 +880,10 @@ class MonitorService : MediaSessionService() {
      */
     private fun updateSilenceHint() {
         if (!monitoring) return
-        val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
+        // F5b: the hint stays through a renewal, as the connection does for the user.
+        val connected = shown(watchdog.snapshot).state == WatchdogState.CONNECTED
         val loudest = levelMeter.takeLoudestDbfs()
+        tickLoudestDbfs = loudest.takeIf { levelMeter.measurable }
         reportNoise(loudest)
         updateNotificationLevel(loudest)
         if (!monitoring) return
@@ -1006,7 +1168,9 @@ class MonitorService : MediaSessionService() {
         videoFramesInPeriod += if (total >= lastVideoFrames) total - lastVideoFrames else total
         lastVideoFrames = total
         val shown = counters.renderedOutputBufferCount
-        shownFramesInPeriod += if (shown >= lastShownFrames) shown - lastShownFrames else shown
+        val newlyShown = if (shown >= lastShownFrames) shown - lastShownFrames else shown
+        shownFramesInPeriod += newlyShown
+        shownVideoFrames += newlyShown
         lastShownFrames = shown
     }
 
@@ -1796,7 +1960,7 @@ class MonitorService : MediaSessionService() {
         // F41: while the alarm of an interruption sounds, every surface keeps its reason.
         val interruption = snapshot.resumeAlarm && snapshot.alarmSounding
         // The text of the state is written in showState(), with what the user hears.
-        MonitorMode.state = snapshot.state
+        MonitorMode.state = shown(snapshot).state
         MonitorMode.alarm = snapshot.state == WatchdogState.ALARM || interruption
         MonitorMode.resuming = snapshot.state == WatchdogState.INTERRUPTED && snapshot.cause == OutageCause.MONITORING_INTERRUPTED
         MonitorMode.starting = starting(snapshot)
@@ -1804,13 +1968,15 @@ class MonitorService : MediaSessionService() {
         if (pictureOn && pictureTaker.busy && !pictureConditions(snapshot).allowed) pictureTaker.abort()
         // Issue #93: the text of a change of mode lasts as long as the change.
         if (snapshot.state != WatchdogState.CONNECTING) switchingToForeground?.let { foreground -> switchEnded(foreground, snapshot) }
+        // F5b: and so does the text of a renewal.
+        if (snapshot.state != WatchdogState.CONNECTING) renewalEnded(snapshot)
         MonitorMode.causeText = if (interruption) {
             getString(R.string.resume_alarm_cause)
         } else {
             snapshot.cause?.let(::causeText).orEmpty()
         }
         // A hint that is still set belongs to the state before this one.
-        if (snapshot.state != WatchdogState.CONNECTED) {
+        if (shown(snapshot).state != WatchdogState.CONNECTED) {
             MonitorMode.silenceText = ""
             MonitorMode.quietMinutes = 0
             silenceShort = ""
@@ -1862,9 +2028,11 @@ class MonitorService : MediaSessionService() {
 
     /**
      * Writes the state into the media card and into the notification. Both have the same title,
-     * the short state, and the same details below it (section 8.1, "Medienkarte"; F11).
+     * the short state, and the same details below it (section 8.1, "Medienkarte"; F11). A renewal
+     * shows as the working connection, see [shown].
      */
-    private fun showState(snapshot: WatchdogSnapshot) {
+    private fun showState(state: WatchdogSnapshot) {
+        val snapshot = shown(state)
         // F11, F33: what the user hears. While the monitor is not heard, the line below the state
         // also says what still tells of a noise (F33a), if anything.
         val volumeZero = monitoring && mediaVolumeZero()
@@ -2554,6 +2722,8 @@ class MonitorService : MediaSessionService() {
                     DiagnosticLog.add(LOG_TAG, "tracks: $summary")
                     // F19: the camera described its stream; see sessionReady.
                     if (!tracks.groups.isEmpty()) sessionReady = true
+                    // F5b: the fastest clock decides when the session is renewed.
+                    renewal?.tracks(rtpClocks(tracks))
                     if (!monitoring || tracks.groups.isEmpty()) return
                     val audio = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
                     val move = pendingMove
@@ -2569,6 +2739,7 @@ class MonitorService : MediaSessionService() {
                         // G.711 sends during silence too, so missing audio alone is an outage (F19).
                         val mime = audio.getTrackFormat(0).sampleMimeType
                         val continuous = mime == MimeTypes.AUDIO_ALAW || mime == MimeTypes.AUDIO_MLAW
+                        continuousSound = continuous
                         feed(WatchdogEvent.AudioFormatDetected(continuous))
                     }
                 }
@@ -3086,6 +3257,13 @@ class MonitorService : MediaSessionService() {
         // F33: a call that is already going on counts from the start.
         val audioManager = getSystemService(AudioManager::class.java)
         noiseAlert = NoiseAlert()
+        // F5b: tests shorten the times; debug builds only.
+        renewal = when {
+            debuggable() && sessionRenewalOffForTests -> null
+            // The emulator tests shorten the hours to seconds, and so the minimum age to nothing.
+            debuggable() -> sessionRenewalForTests?.let { timing -> SessionRenewal({ timing }, minimumAgeMs = 0) } ?: SessionRenewal()
+            else -> SessionRenewal()
+        }
         inCall = callNow()
         audioManager.addOnModeChangedListener({ handler.post(it) }, modeListener)
         modeListenerRegistered = true
@@ -3161,7 +3339,8 @@ class MonitorService : MediaSessionService() {
             LOG_TAG,
             "start monitoring, own background stream=${background.isNotBlank()}, " +
                 "audio only in background=$audioOnly, " +
-                "RTP wrap guard=${MonitorMode.rtpWrapGuard.also { rtpWrapGuardInLog = it }}, battery $batteryAtStart %, " +
+                "RTP wrap guard=${MonitorMode.rtpWrapGuard.also { rtpWrapGuardInLog = it }}, " +
+                "renewal=${MonitorMode.sessionRenewal.also { sessionRenewalInLog = it }}, battery $batteryAtStart %, " +
                 "detection ${settings.detectionTimeSeconds} s, grace ${settings.gracePeriodSeconds} s, " +
                 "repeat ${settings.alarmRepeatMinutes} min, longest wait ${settings.maxReconnectDelaySeconds} s, " +
                 // Issue #142: which build wrote the log; nothing about the phone.
@@ -3270,6 +3449,8 @@ class MonitorService : MediaSessionService() {
         MonitorMode.resuming = false
         MonitorMode.starting = false
         switchingToForeground = null
+        renewingSinceMs = null
+        renewal?.sessionEnded()
         pendingResumeNotice = false
         backNotice = null
         MonitorMode.causeText = ""
@@ -3303,11 +3484,15 @@ class MonitorService : MediaSessionService() {
         val (target, audioOnly) = wantedStream()
         if (target == activeUrl && audioOnly == activeAudioOnly) return
         val first = activeUrl.isEmpty()
-        if (!first && watchdog.snapshot.state == WatchdogState.CONNECTING && switchingToForeground != null) {
+        val changing = switchingToForeground != null || renewingSinceMs != null
+        if (!first && watchdog.snapshot.state == WatchdogState.CONNECTING && changing) {
             // Review of PR 110, item 6: a change of mode while the previous one still waits for its
             // sound replaces it at once: one gap, not two. The watchdog keeps the clock of the first
             // change, so a quick back and forth never gets more than the detection time in all.
+            // F5b: a renewal under way is replaced the same way; the new session renews as well.
             useStream(target, audioOnly)
+            renewingSinceMs?.let { switchStartedAtMs = it }
+            renewingSinceMs = null
             switchingToForeground = foreground
             DiagnosticLog.add(LOG_TAG, "mode change replaces the one under way, reconnecting to " + streamName())
             publishState(watchdog.snapshot)
@@ -3368,6 +3553,8 @@ class MonitorService : MediaSessionService() {
             dataUntilEnd = lastSessionDataAtMs > 0 && clock() - lastSessionDataAtMs < settings.detectionTimeSeconds * 1000L,
             // A read error or no answer after the way to the camera went is the network's.
             wayStood = wayLostAtMs < lastAttemptAtMs,
+            // F5b: a renewal of a stream that played for hours says nothing against the stream.
+            renewal = sessionId == renewalSessionId,
         )
         val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
         val step = fallback.attemptFailed(attempt, mainUrl, backgroundUrl, connected)
@@ -3458,6 +3645,8 @@ class MonitorService : MediaSessionService() {
         lastSessionDataAtMs = 0
         sessionReady = false
         sessionAlive = true
+        // F5b: Media3 counts the times of the samples from the first packet of this session.
+        renewal?.sessionStarted(lastAttemptAtMs)
         // F19: the new session counts on its own. The old connection is closed on the playback
         // thread after this, and whatever it still receives stays with the old count.
         val id = ++sessionId
@@ -3476,6 +3665,17 @@ class MonitorService : MediaSessionService() {
         rtspSources.setSocketFactory(
             TimedSocketFactory(
                 guardRtp = guardRtp,
+                onRtpInfo = { channel, clockHz, rtpTime, firstTimestamp ->
+                    handler.post { rtpInfoDiffers(id, channel, clockHz, rtpTime, firstTimestamp) }
+                },
+                onRtpInfoSummary = { entries, matched, laterTicks ->
+                    handler.post { rtpInfoSummary(id, entries, matched, laterTicks) }
+                },
+                onRtpInfoFailed = { e ->
+                    handler.post {
+                        DiagnosticLog.add(LOG_TAG, "RTP-Info could not be read on this connection, nothing compared: ${e.javaClass.simpleName}")
+                    }
+                },
                 onRenumbered = { channel, from, to, firstPacket ->
                     DiagnosticLog.add(
                         LOG_TAG,
@@ -3864,6 +4064,21 @@ class MonitorService : MediaSessionService() {
             override fun bind(socket: DatagramSocket) = Unit
             override val kind: WayKind get() = WayKind.THROUGH_VPN
         }
+
+        /** F5b: tests renew the connection after seconds instead of hours. Debug builds only; read at the start. */
+        @Volatile
+        @VisibleForTesting
+        var sessionRenewalForTests: SessionRenewal.Timing? = null
+
+        /** F5b: tests switch the renewal off, to show what happens at the limit without it. Debug builds only; read at the start. */
+        @Volatile
+        @VisibleForTesting
+        var sessionRenewalOffForTests: Boolean = false
+
+        /** F5b: the frames of the video shown on the screen or the picture surface since the process began, for tests. */
+        @Volatile
+        @VisibleForTesting
+        var shownVideoFrames: Long = 0
 
         /** F14: tests may let the change to the background stream follow sooner. Debug builds only. */
         @Volatile
