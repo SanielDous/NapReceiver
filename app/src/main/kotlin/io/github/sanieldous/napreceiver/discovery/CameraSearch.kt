@@ -1,7 +1,9 @@
 package io.github.sanieldous.napreceiver.discovery
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.net.wifi.WifiManager
+import androidx.annotation.VisibleForTesting
 import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
 import io.github.sanieldous.napreceiver.core.discovery.FoundCameras
 import io.github.sanieldous.napreceiver.core.discovery.OnvifDevice
@@ -48,8 +50,15 @@ data class SearchState(
 class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
 
     private val context = context.applicationContext
+    private val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
-    fun search(): Flow<SearchState> = channelFlow {
+    fun search(): Flow<SearchState> {
+        // Only a debug build listens to the tests; a release always searches the network.
+        if (debuggable) resultsForTests?.let { return it }
+        return searchNetwork()
+    }
+
+    private fun searchNetwork(): Flow<SearchState> = channelFlow {
         if (!homeNetwork.localNetworkAllowed()) {
             send(SearchState(finished = true, problem = SearchProblem.PERMISSION_MISSING))
             return@channelFlow
@@ -207,15 +216,23 @@ class CameraSearch(context: Context, private val homeNetwork: HomeNetwork) {
         }
     }.getOrDefault(false)
 
-    private companion object {
-        const val SEARCH_MS = 10_000L
-        const val RECEIVE_SLICE_MS = 250
-        const val PROBE_REPEATS = 2
-        const val PROBE_GAP_MS = 1_000L
+    companion object {
+        /**
+         * Issue #161: what the search reports instead of searching, for the store screenshots,
+         * whose emulator would find the test camera under an address of its own; null searches.
+         */
+        @Volatile
+        @VisibleForTesting
+        var resultsForTests: Flow<SearchState>? = null
+
+        private const val SEARCH_MS = 10_000L
+        private const val RECEIVE_SLICE_MS = 250
+        private const val PROBE_REPEATS = 2
+        private const val PROBE_GAP_MS = 1_000L
         // Fewer than the threads for blocking work, so that saving and loading are not held up.
-        const val PARALLEL_PROBES = 48
-        const val CONNECT_MS = 400
-        const val ANSWER_MS = 1_000
-        const val MAX_STATUS_LINE = 64
+        private const val PARALLEL_PROBES = 48
+        private const val CONNECT_MS = 400
+        private const val ANSWER_MS = 1_000
+        private const val MAX_STATUS_LINE = 64
     }
 }
