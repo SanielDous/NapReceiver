@@ -2,8 +2,11 @@ package io.github.sanieldous.napreceiver
 
 import io.github.sanieldous.napreceiver.core.view.StateWords
 import android.Manifest
+import android.app.Instrumentation
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
@@ -38,6 +41,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -45,6 +49,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
@@ -67,6 +72,7 @@ import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.ui.AppScreen
 import io.github.sanieldous.napreceiver.ui.ThemeChoice
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -286,6 +292,81 @@ class SettingsPicturesTest {
         compose.onNodeWithTag("home_settings").performClick()
         waitForList()
         save("settings-list-font2-320")
+    }
+
+    /**
+     * G6: the end of the list with the privacy policy, the legal notice and the version, in German
+     * and in English, and the address shown as text on a phone without a browser.
+     */
+    @Test
+    fun theLegalPagesAtTheEndOfTheList() {
+        app()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForList()
+        compose.onNodeWithTag("settings_version").performScrollTo()
+        compose.waitForIdle()
+        save("settings-list-legal-de")
+
+        // Android answers as on a phone without an app for web pages.
+        val noBrowser = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult =
+                throw ActivityNotFoundException("no browser in this test")
+        }
+        instrumentation.addMonitor(noBrowser)
+        try {
+            compose.onNodeWithTag("settings_privacy_policy").performScrollTo().performClick()
+            waitForTag("settings_privacy_policy_note")
+        } finally {
+            instrumentation.removeMonitor(noBrowser)
+        }
+        compose.onNodeWithTag("settings_privacy_policy_note").performScrollTo()
+        compose.waitForIdle()
+        save("settings-legal-no-browser-de")
+        scenario?.close()
+
+        app(locale = Locale.ENGLISH)
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForList()
+        compose.onNodeWithTag("settings_version").performScrollTo()
+        compose.waitForIdle()
+        save("settings-list-legal-en")
+    }
+
+    /**
+     * G6: the German rows of the privacy policy and the legal notice at twice the font size on a
+     * phone 320 dp wide. "Datenschutzerklärung" may break, but nothing of it is cut off.
+     */
+    @Test
+    fun theLegalPagesWithALargeFontOnANarrowPhone() {
+        app(widthDp = SMALL_WIDTH_DP, heightDp = SMALL_HEIGHT_DP, fontScale = 2f)
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForList()
+        compose.onNodeWithTag("settings_legal_notice").performScrollTo()
+        compose.onNodeWithTag("settings_privacy_policy").performScrollTo()
+        compose.waitForIdle()
+        save("settings-legal-font2-320-de")
+
+        val screen = compose.onNodeWithTag(SCREEN_TAG).fetchSemanticsNode().boundsInRoot
+        val german = resources(Locale.GERMAN)
+        for (title in listOf(R.string.action_privacy_policy, R.string.action_legal_notice).map { german.getString(it) }) {
+            val node = compose.onAllNodesWithText(title, useUnmergedTree = true).onFirst()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            val last = layout.lineCount - 1
+            // Every letter is laid out, no line reaches past the text's width, and the last line
+            // lies within its height: it may break, but nothing of it is cut off.
+            assertEquals("$title: every letter laid out", title.length, layout.getLineEnd(last))
+            for (line in 0..last) {
+                assertTrue("$title: line $line within the width", layout.getLineRight(line) <= layout.size.width + 1f)
+            }
+            assertTrue("$title: all ${layout.lineCount} lines within the height", layout.getLineBottom(last) <= layout.size.height + 1f)
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            assertTrue("$title within the screen: $bounds", bounds.right <= screen.right + 1f)
+        }
     }
 
     /** During an alarm the symbol of the settings on the home screen is locked. */
