@@ -492,7 +492,8 @@ class TcpRelay(
 
     /**
      * Whether an H.264 packet (RFC 6184) carries a frame that is no key frame: a slice of a non-IDR
-     * picture, alone or as a fragment. Parameter sets, IDR slices and aggregates pass.
+     * picture, alone, as a fragment, or in an aggregate (STAP-A, which the test camera uses for the
+     * small slices of `-tune zerolatency`). Parameter sets and IDR slices pass.
      */
     private fun betweenKeyFrames(packet: ByteArray): Boolean {
         var offset = RTP_HEADER + 4 * (packet[0].toInt() and 0x0F)
@@ -501,6 +502,15 @@ class TcpRelay(
         }
         if (packet.size <= offset) return false
         var type = packet[offset].toInt() and NAL_TYPE
+        if (type == NAL_STAP_A) {
+            var unit = offset + 1
+            while (unit + 2 < packet.size) {
+                val size = ((packet[unit].toInt() and 0xFF) shl 8) or (packet[unit + 1].toInt() and 0xFF)
+                if ((packet[unit + 2].toInt() and NAL_TYPE) == NAL_NON_IDR_SLICE) return true
+                unit += 2 + size
+            }
+            return false
+        }
         if (type == NAL_FU_A && packet.size > offset + 1) type = packet[offset + 1].toInt() and NAL_TYPE
         return type == NAL_NON_IDR_SLICE
     }
@@ -588,6 +598,7 @@ class TcpRelay(
         private const val NAL_TYPE = 0x1F
         private const val NAL_NON_IDR_SLICE = 1
         private const val NAL_FU_A = 28
+        private const val NAL_STAP_A = 24
         private const val TIMESTAMP_MASK = 0xFFFF_FFFFL
         private const val VIDEO_TICKS_PER_SECOND = 90_000L
 

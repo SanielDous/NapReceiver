@@ -373,6 +373,8 @@ class VideoRepairE2eTest {
         }
         val log = DiagnosticLog.text()
         Log.i(TAG, "key frames only: frames shown per $FEW_FRAMES_WINDOW_MS ms $shown")
+        // 15 frames a second would be 120 in a window; key frames only are about 4.
+        assertTrue("the relay thinned the video to its key frames: $shown", shown.all { it <= THINNED_MAX })
         assertTrue("the picture moved in every window: $shown, log: $log", shown.all { it > 0 })
         assertFalse("never told as old: $log", PICTURE_OLD in log || MonitorMode.pictureOld)
         assertEquals("the player did not wait: $log", waitsBefore, waits())
@@ -506,6 +508,9 @@ class VideoRepairE2eTest {
         /** Twice the time after which a picture is told as old. */
         const val FEW_FRAMES_WINDOWS = 4
         const val FEW_FRAMES_WINDOW_MS = 8_000L
+
+        /** Frames in a window with key frames only: about 4 at one every 2 s, with room. */
+        const val THINNED_MAX = 12L
 
         /**
          * Far above the time between two buffers of sound (the test camera sends about six a
