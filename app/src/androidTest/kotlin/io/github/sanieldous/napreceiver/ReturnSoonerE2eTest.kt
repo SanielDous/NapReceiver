@@ -90,6 +90,9 @@ class ReturnSoonerE2eTest {
     @Test
     fun aCameraThatAnswersAgainDuringAWaitIsConnectedAtOnce() {
         startConnected()
+        // A session younger than the bound of one attempt (15 s with this grace period) counts as
+        // still under way when it stalls, and its first attempt would come only at that bound.
+        SystemClock.sleep(LONGEST_ATTEMPT_MS)
         DiagnosticLog.clear()
         relay().hang()
         assertTrue("the kernel drops connects to a full queue", relay().silence())
@@ -183,6 +186,9 @@ class ReturnSoonerE2eTest {
 
         /** Detection, two attempts of 5 s and their waits: some 18 s, with room for a slow runner. */
         const val SILENT_MS = 45_000L
+
+        /** AttemptTime.longestMs for the grace period of 30 s. */
+        const val LONGEST_ATTEMPT_MS = 15_000L
 
         /** The wait before the third attempt. */
         const val OLD_WAIT_MS = 4_000L
