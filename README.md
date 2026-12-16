@@ -47,7 +47,7 @@ network for cameras. The details are under
 
 **Missing** before a first release, among others: hints for phone makers that
 stop background apps, picture-in-picture, a test alarm outside the guided setup,
-and long tests through whole nights. A debug screen from the prototype is still reachable in the app.
+and long tests through whole nights.
 
 **Tried on:** one Pixel 10 with Android 17 and a TP-Link Tapo C110 camera, and
 in the automated tests on an Android 16 emulator with a test camera. No other
@@ -137,10 +137,12 @@ What the app does not do:
   another phone, save the settings to a file; it holds addresses and user names
   but no passwords.
 - The diagnostic log is kept in memory on the phone. It leaves the phone only
-  when you share it from the settings or copy it from the debug screen. The app
-  removes credentials from it where it recognises them, but addresses in your
-  home network and the models of phone and camera stay in. Read it before you
-  pass it on.
+  when you share or save it from the settings, as a file or as a shortened
+  text. A log shared as a file stays as a copy in the app's cache until the
+  next share, until you clear the log or until the app starts again. The app
+  removes credentials from it where it recognises them, but the addresses and
+  host names of your camera and the models of phone and camera stay in. Read
+  it before you pass it on.
 
 ## Important safety notice
 

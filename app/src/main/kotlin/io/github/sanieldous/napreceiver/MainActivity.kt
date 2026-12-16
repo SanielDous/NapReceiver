@@ -31,6 +31,7 @@ import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.CrashNote
+import io.github.sanieldous.napreceiver.data.LogExport
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
@@ -47,8 +48,6 @@ class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller by mutableStateOf<MediaController?>(null)
 
-    /** Whether the user wants to see video while the app is visible. */
-    private var videoWanted = true
     private var visible = false
 
     /** M9: the one place that decides whether monitoring may start. */
@@ -86,6 +85,9 @@ class MainActivity : ComponentActivity() {
         // F43: a crash leaves one line behind, also one of the screens while monitoring runs.
         CrashNote.install(this)
         CrashNote.untold(this)?.let { DiagnosticLog.add("App", "app ended after an error before this start: $it") }
+        // N4, issue #142: a log file shared in an earlier run of the app does not stay in its cache.
+        val appContext = applicationContext
+        Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
         // Issue #93: the channels with their descriptions, so that the check before a start finds
         // the one of the alarm, and an install from before gets the alarm apart from the notices.
         NotificationChannels.ensure(this)
@@ -104,10 +106,6 @@ class MainActivity : ComponentActivity() {
                 onStartRequestTaken = { startRequested = false },
                 onStart = ::startMonitoring,
                 onStop = { startService(MonitorService.stopIntent(this)) },
-                onVideoWanted = { wanted ->
-                    videoWanted = wanted
-                    applyVideoSelection()
-                },
             )
         }
         connectController()
@@ -267,9 +265,9 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /** The picture is wanted while the app is visible and the user has not switched it off. */
+    /** The picture is wanted while the app is visible. */
     private fun applyVideoSelection() {
-        MonitorMode.set(visible && videoWanted)
+        MonitorMode.set(visible)
     }
 
 

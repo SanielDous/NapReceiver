@@ -59,6 +59,7 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.sanieldous.napreceiver.AlarmActivity
+import io.github.sanieldous.napreceiver.BuildConfig
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
@@ -114,6 +115,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogSnapshot
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.CrashNote
+import io.github.sanieldous.napreceiver.data.LogExport
 import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.BatteryReader
@@ -133,7 +135,6 @@ import java.util.Date
 import java.util.concurrent.Executors
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -745,7 +746,7 @@ class MonitorService : MediaSessionService() {
 
     // --- F38: finding the camera again after its address has changed ---------------------------
 
-    /** The stored camera this run belongs to, empty for a start without one (debug screen, tests). */
+    /** The stored camera this run belongs to, empty for a start without one (tests). */
     private var cameraId = ""
 
     /** The id the camera gave in the search; it survives a change of address. Empty if unknown. */
@@ -952,7 +953,7 @@ class MonitorService : MediaSessionService() {
      * [pushTap] false: a change of stream follows, which hands the surface over (connect).
      */
     private fun updateVideoDecoding(pushTap: Boolean = true) {
-        val wanted = MonitorMode.foreground || !MonitorMode.skipVideoDecodeInBackground || pictureKeepsDecoder()
+        val wanted = MonitorMode.foreground || pictureKeepsDecoder()
         updateFrameTap()
         // The decoder goes before the surface changes, and comes back only after: none is set up
         // in between on an output that is about to change.
@@ -2077,6 +2078,9 @@ class MonitorService : MediaSessionService() {
         // F43: a crash leaves one line behind for the service that Android starts again.
         CrashNote.install(this)
         DiagnosticLog.captureMedia3()
+        // N4, issue #142: also when Android starts the service without the app: no old shared log stays.
+        val appContext = applicationContext
+        Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
         alarmPlayer = AlarmPlayer(this)
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "napreceiver:monitor")
@@ -2860,7 +2864,7 @@ class MonitorService : MediaSessionService() {
             restartsAtLastMinute = it.restarts.get()
         }
         silenceHint = SilenceHint(
-            after = if (MonitorMode.shortSilenceHint) SHORT_SILENCE_HINT else settings.silenceHintAfter,
+            after = settings.silenceHintAfter,
         )
         silenceMinutesShown = 0
         MonitorMode.silenceText = ""
@@ -2871,10 +2875,12 @@ class MonitorService : MediaSessionService() {
             LOG_TAG,
             "start monitoring, own background stream=${background.isNotBlank()}, " +
                 "audio only in background=$audioOnly, " +
-                "skip video decoding in background=${MonitorMode.skipVideoDecodeInBackground}, " +
-                "RTP wrap guard=${MonitorMode.rtpWrapGuard}, battery $batteryAtStart %, " +
+                "RTP wrap guard=${MonitorMode.rtpWrapGuard.also { rtpWrapGuardInLog = it }}, battery $batteryAtStart %, " +
                 "detection ${settings.detectionTimeSeconds} s, grace ${settings.gracePeriodSeconds} s, " +
-                "repeat ${settings.alarmRepeatMinutes} min, longest wait ${settings.maxReconnectDelaySeconds} s",
+                "repeat ${settings.alarmRepeatMinutes} min, longest wait ${settings.maxReconnectDelaySeconds} s, " +
+                // Issue #142: which build wrote the log; nothing about the phone.
+                "app ${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR}, ${BuildConfig.VERSION_CODE}, commit ${BuildConfig.GIT_COMMIT})",
+            start = true,
         )
         startPictures()
         updateVideoDecoding()
@@ -3147,6 +3153,9 @@ class MonitorService : MediaSessionService() {
      * at zero, and resuming at the old position makes the player wait that long for the picture.
      * Stopping first closes the old connection before the new one opens (F15).
      */
+    /** Issue #140: the state of the RTP wrap guard the log last told, at the start or at a connect. */
+    private var rtpWrapGuardInLog = true
+
     private fun connect() {
         val item = currentItem ?: return
         handler.removeCallbacks(reconnect)
@@ -3163,11 +3172,16 @@ class MonitorService : MediaSessionService() {
         // N4a: only the way CameraRoutes allows; without one the attempt fails at once. If Android
         // refused to tell about home networks before, it is asked again now.
         followHomeNetworks()
+        // Issue #140: Media3 would lose the packet after sequence number 65535. Settings, Diagnose,
+        // Erweitert can turn the guard off, should it ever do harm; a change shows here.
+        val guardRtp = MonitorMode.rtpWrapGuard
+        if (guardRtp != rtpWrapGuardInLog) {
+            rtpWrapGuardInLog = guardRtp
+            DiagnosticLog.add(LOG_TAG, "RTP wrap guard ${if (guardRtp) "on" else "off"} from this connection on")
+        }
         rtspSources.setSocketFactory(
             TimedSocketFactory(
-                // Issue #140: Media3 would lose the packet after sequence number 65535.
-                // Issue #140: the switch on the debug screen turns it off, should it ever do harm.
-                guardRtp = MonitorMode.rtpWrapGuard,
+                guardRtp = guardRtp,
                 onRenumbered = { channel, from, to ->
                     DiagnosticLog.add(
                         LOG_TAG,
@@ -3475,7 +3489,6 @@ class MonitorService : MediaSessionService() {
         private const val LOG_TAG = "Monitor"
         private const val LOG_WATCHDOG = "Watchdog"
         private const val MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY = 50
-        private val SHORT_SILENCE_HINT = 2.minutes
         private const val TICK_MS = 1_000L
         /**
          * Media3 ends a track of an RTSP session when no RTP packet of it came for this long

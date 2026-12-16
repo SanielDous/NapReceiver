@@ -864,7 +864,7 @@ private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Uni
 
 /**
  * F30: shows at a glance that sound arrives, as a thick bar on the card. Issue #93: in words a
- * parent understands at night, without a number in dBFS; the debug screen keeps the number.
+ * parent understands at night, without a number in dBFS; the minute lines of the log keep the number.
  * TalkBack reads its name and, when asked, how loud it is in three steps; it does not follow every
  * change of the level, and the bar is no live region. In a [compact] window the words stand beside
  * the bar.

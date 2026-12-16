@@ -153,15 +153,9 @@ object MonitorMode {
     }
 
     /**
-     * F10c: the video decoder is released while the app is not visible. The prototype can switch
-     * this off to compare the battery use.
-     */
-    @Volatile
-    var skipVideoDecodeInBackground: Boolean = true
-
-    /**
      * F5a, issue #140: the guard of the RTP sequence numbers ahead of their wrap. On by default;
-     * the debug screen can switch it off, should it ever do harm with a camera. Read at each connect.
+     * Settings, Diagnose, Erweitert can switch it off, should it ever do harm with a camera. Not
+     * stored: on again with each start of the app. Read at each connect.
      */
     @Volatile
     var rtpWrapGuard: Boolean = true
@@ -228,10 +222,6 @@ object MonitorMode {
      */
     @Volatile
     var battery: BatteryNow? = null
-
-    /** Prototype only: the silence hint comes after two minutes instead of the setting. */
-    @Volatile
-    var shortSilenceHint: Boolean = false
 
     fun set(foreground: Boolean) {
         if (this.foreground == foreground) return

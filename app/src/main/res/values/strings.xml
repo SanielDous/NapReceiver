@@ -10,36 +10,16 @@
     <string name="field_url">Stream address (RTSP)</string>
     <string name="field_user">User name</string>
     <string name="field_password">Password</string>
-    <string name="video_switch">Foreground mode (main stream)</string>
 
-    <string name="status_line">Status: %1$s</string>
-    <string name="receive_rate">Receiving: %1$d kbit/s</string>
-    <string name="state_off">Off</string>
-    <string name="state_connecting">Connecting…</string>
-    <string name="state_connected">Connected</string>
-    <string name="state_paused">Paused</string>
-    <string name="state_ended">Stream ended</string>
-    <string name="state_error">Error</string>
-
-    <string name="prototype_notice">Prototype. Reconnect and alarm are new and hardly tested. Please do not rely on them yet. NapReceiver is not a medical device and does not replace supervision.</string>
-
-    <string name="diagnostic_title">Diagnostic log (credentials removed)</string>
-    <string name="action_copy_log">Copy log</string>
     <string name="action_clear_log">Clear log</string>
     <string name="field_background_url">Background stream address (optional)</string>
-    <string name="skip_video_decode_switch">Do not decode video in the background (normal; off only for comparison)</string>
-    <string name="rtp_wrap_guard_switch">Renumber RTP packets ahead of their wrap (normal; off only if it causes trouble, takes effect at the next connection)</string>
     <string name="silence_hint">Quiet at the camera for %1$d min. Is its microphone on?</string>
     <string name="silence_hint_short">quiet for %1$d min</string>
     <!-- F18b: the background stream failed; the main stream runs in its place until monitoring ends. -->
     <string name="notification_stream_fallback">background stream not answering, main stream in use</string>
     <string name="home_stream_fallback">The background stream does not answer. Until monitoring ends, the main stream runs in the background as well, which costs more battery and data. Check the streams on the camera page.</string>
     <string name="camera_background_stream_failed">During this monitoring the background stream did not answer, so the main stream runs in its place. Check the streams, or choose none for the background.</string>
-    <string name="short_silence_hint_switch">Silence hint after 2 minutes (test, applies from the next start)</string>
-    <string name="verbose_log_switch">Verbose log (RTSP messages, every rate sample)</string>
-    <string name="audio_level">Sound level: %1$d dBFS</string>
     <string name="channel_alarm">Alarm</string>
-    <string name="watchdog_line">Watchdog: %1$s</string>
     <string name="watchdog_connecting">Connecting…</string>
     <string name="watchdog_connecting_cause">Connecting…\n%1$s</string>
     <string name="watchdog_switching_foreground">Switching to the foreground stream…</string>
@@ -80,10 +60,7 @@
     <string name="card_alarm">Alarm</string>
     <string name="default_camera_name">Camera</string>
     <string name="action_camera">Camera</string>
-    <string name="action_debug">Debug</string>
     <string name="home_settings_locked">Opens once the alarm is acknowledged</string>
-    <string name="settings_debug_text">State of the player, data rate and sound level in dBFS, for tests of the connection.</string>
-    <string name="action_open_debug">Open debug screen</string>
     <string name="action_setup_camera">Set up camera</string>
     <string name="action_mute">Mute</string>
     <string name="action_unmute">Unmute</string>
@@ -165,8 +142,10 @@
     <string name="setting_ramp_seconds_title">Full volume after</string>
     <string name="setting_ramp_warning">Longer than the default: the alarm takes longer to reach its full volume.</string>
     <string name="setting_diagnostic_log_title">Detailed diagnostic log</string>
-    <string name="setting_diagnostic_log_text">The app always keeps a short log of what happened, such as connections, outages and alarms. It lives only in the memory of the phone and is gone when the app ends. On: the log also holds every message between the app and the camera and every measurement of the data rate; these extra lines reach back about an hour at most. Applies at once. The log stays on this phone until you share it yourself. The app removes passwords and user names where it recognises them. Read the text before you pass it on: addresses in your home network and the models of your phone and camera stay in it.</string>
-    <string name="action_share_log">Share log</string>
+    <string name="setting_diagnostic_log_text">The app always keeps a short log of what happened, such as connections, outages and alarms. It lives only in the memory of the phone and is gone when the app ends. On: the log also holds every message between the app and the camera and every measurement of the data rate; these extra lines reach back about an hour at most. Applies at once. The log stays on this phone until you share or save it yourself; a log shared as a file stays as a copy in the app\'s cache until the next share, “Clear log” or the next start of the app. The app removes passwords and user names where it recognises them. Read the text before you pass it on: the addresses and host names of your camera and the models of your phone and camera stay in it.</string>
+    <string name="action_share_log">Share newest lines as text</string>
+    <string name="setting_rtp_wrap_guard_title">RTP protection against the wrap of the packet numbers</string>
+    <string name="setting_rtp_wrap_guard_text">Leave it on. Switch it off only if a camera misbehaves with it; it applies from the next connection and is on again after the app restarts.</string>
     <string name="setting_diagnostic_log_subject">NapReceiver log</string>
     <string name="setting_diagnostic_log_empty">The log is still empty.</string>
     <string name="setting_diagnostic_log_not_shared">The log could not be shared.</string>
@@ -450,11 +429,10 @@
     <string name="settings_summary_restart">Reminder after a restart</string>
     <string name="settings_summary_short_log">Short log</string>
     <string name="settings_summary_detailed_log">Detailed log</string>
-    <string name="settings_summary_debug">Debug screen</string>
     <string name="settings_summary_wifi_only">Wi-Fi, cable or hotspot only</string>
     <string name="settings_summary_vpn_mobile">Also through a VPN app over mobile data</string>
     <string name="settings_summary_file">Save or load without passwords, reset all</string>
-    <string name="settings_share_log_text">Passes the log as text to an app you choose.</string>
+    <string name="settings_share_log_text">Only the newest lines, short enough to paste into a message or an issue. Says how many lines were left out.</string>
     <string name="settings_summary_alarm_volume_off">Alarm volume: off</string>
     <string name="settings_summary_media_volume_off">Media volume: off</string>
     <string name="settings_summary_bluetooth_off">Bluetooth: off</string>
@@ -669,4 +647,23 @@
     <string name="camera_check_stream_no_answer_text">The camera answers, but not at the address of this stream. Choose another stream or check again.</string>
     <string name="camera_streams_proven">passed the last check</string>
     <string name="camera_streams_skipped">skipped in the last check: %1$s</string>
+    <!-- Issue #142: the log in the settings. -->
+    <string name="log_title">Log</string>
+    <plurals name="log_line_count">
+        <item quantity="one">%1$d line, the newest at the bottom</item>
+        <item quantity="other">%1$d lines, the newest at the bottom</item>
+    </plurals>
+    <string name="action_show_log">Show log</string>
+    <string name="action_share_log_file">Share log as file</string>
+    <string name="action_save_log_file">Save log as file</string>
+    <string name="settings_log_hint">The log stays on this phone until you share or save it. The app removes passwords and user names where it recognises them. The addresses and host names of your camera and the models of your phone and camera stay in it, so read it before you pass it on.</string>
+    <string name="settings_log_share_text">The whole log as a text file, for an email, a messenger or a bug report. It holds addresses and names of your camera: read it before you pass it on.</string>
+    <string name="settings_log_save_text">The whole log as a text file, in a place you choose, such as Downloads. It holds addresses and names of your camera: read it before you pass it on.</string>
+    <string name="settings_log_clear_text">For example before a new test. Monitoring goes on.</string>
+    <string name="settings_log_clear_title">Clear the log?</string>
+    <string name="settings_log_clear_confirm_text">The lines so far are deleted. The log starts again with a line that says it was cleared; while monitoring runs, its start line with the settings follows. Monitoring goes on.</string>
+    <string name="settings_log_cleared">The log was cleared.</string>
+    <string name="settings_log_saved">The log was saved.</string>
+    <string name="settings_log_not_saved">The log could not be saved.</string>
+    <string name="settings_summary_log">Show, share and clear the log</string>
 </resources>
