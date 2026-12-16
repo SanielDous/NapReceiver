@@ -10,6 +10,8 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -42,6 +44,12 @@ import kotlin.concurrent.thread
  *
  * With [mediaLifetimeMs], the relay ends every connection that long after the first picture or
  * sound it passed on: a camera that serves a stream for a moment and then ends the connection.
+ *
+ * [silence] plays a camera that is not there at all (issue #116): new connects get no answer, as
+ * at an address that swallows the packets, and the connections it has pass nothing on, as in a
+ * hang. The relay stops taking connections and fills the queue of its port with connections of its
+ * own, until the kernel drops every further connect without a word (as [SilentPort]); [pass] takes
+ * them out again, and the port answers at once.
  *
  * With [wrapSoon], the relay renumbers the RTP packets of each channel so that their sequence
  * numbers wrap from 65535 to 0 after [WRAP_AFTER_PACKETS] packets (issue #140): a camera that
@@ -112,6 +120,12 @@ class TcpRelay(
         private set
 
     /**
+     * When each connect of the app was taken, in [SystemClock.elapsedRealtime]: also those [cut]
+     * ends at once, never the relay's own of [silence].
+     */
+    val acceptedAtMs = CopyOnWriteArrayList<Long>()
+
+    /**
      * Drops the RTP packets (picture and sound, the even interleaved channels) and passes RTCP on:
      * a camera whose connection still trickles, but that sends no sound. Needs [filtering].
      */
@@ -135,12 +149,23 @@ class TcpRelay(
 
     private val filtering = filtering || !media || mediaDelayMs > 0
 
-    private enum class Mode { PASS, CUT, HANG }
+    private enum class Mode { PASS, CUT, HANG, SILENT }
 
     // Not getLoopbackAddress(): on Android that is ::1, and the address of the app is 127.0.0.1.
-    private val server = ServerSocket(0, BACKLOG, InetAddress.getByName(LOOPBACK))
+    // Taking connections looks at the mode between short waits, so that a silence stops it.
+    private val server = ServerSocket(0, BACKLOG, InetAddress.getByName(LOOPBACK)).apply { soTimeout = ACCEPT_POLL_MS }
     private val sockets = CopyOnWriteArraySet<Socket>()
     private val threads = CopyOnWriteArraySet<Thread>()
+
+    /** The relay's own connections that fill the queue of its port during a [silence]. */
+    private val fillers = CopyOnWriteArraySet<Socket>()
+
+    /** Their ports, by which the relay knows them when it takes them out of the queue. */
+    private val fillerPorts = CopyOnWriteArraySet<Int>()
+
+    /** The thread that takes connections is not taking any; see [silence]. */
+    @Volatile
+    private var acceptIdle = false
 
     @Volatile
     private var mode = Mode.PASS
@@ -169,9 +194,36 @@ class TcpRelay(
 
     fun hang() = switchTo(Mode.HANG)
 
+    /**
+     * From now on a connect gets no answer, and the connections there are pass nothing on, until
+     * [pass]. Returns once a connect of its own got no answer; false if the kernel never dropped
+     * one, and then a test that needs the silence cannot run.
+     */
+    fun silence(): Boolean {
+        switchTo(Mode.SILENT)
+        val deadline = SystemClock.elapsedRealtime() + CLOSE_TIMEOUT_MS
+        while (!acceptIdle && SystemClock.elapsedRealtime() < deadline) Thread.sleep(HANG_POLL_MS)
+        return (1..MAX_FILLERS).any {
+            val socket = Socket()
+            try {
+                socket.connect(InetSocketAddress(LOOPBACK, port), FILL_PROBE_MS)
+                fillerPorts += socket.localPort
+                fillers += socket
+                false
+            } catch (_: SocketTimeoutException) {
+                socket.close()
+                true
+            } catch (_: IOException) {
+                socket.close()
+                false
+            }
+        }
+    }
+
     override fun close() {
         closed = true
         runCatching { server.close() }
+        dropFillers()
         dropAll()
         val deadline = System.currentTimeMillis() + CLOSE_TIMEOUT_MS
         threads.forEach { it.join(maxOf(1, deadline - System.currentTimeMillis())) }
@@ -194,15 +246,43 @@ class TcpRelay(
     private fun switchTo(next: Mode) {
         val before = mode
         mode = next
-        if (next == Mode.CUT || before == Mode.HANG) dropAll()
+        // What a hang or a silence held is stale; the relay's own connections leave the queue.
+        // A hang that goes silent keeps holding them: a camera that stalled and then went away.
+        val stillHeld = before == Mode.HANG && next == Mode.SILENT
+        if (next == Mode.CUT || ((before == Mode.HANG || before == Mode.SILENT) && !stillHeld)) dropAll()
+        if (before == Mode.SILENT && next != Mode.SILENT) dropFillers()
+    }
+
+    /** The relay's own connections end; their other ends in the queue are taken and closed by [accept]. */
+    private fun dropFillers() {
+        fillers.forEach { runCatching { it.close() } }
+        fillers.clear()
     }
 
     private fun accept() {
         while (!closed) {
+            if (mode == Mode.SILENT) {
+                acceptIdle = true
+                Thread.sleep(HANG_POLL_MS)
+                continue
+            }
+            acceptIdle = false
             val client = try {
                 server.accept()
+            } catch (_: SocketTimeoutException) {
+                continue
             } catch (_: IOException) {
                 return
+            }
+            if (fillerPorts.remove(client.port)) {
+                runCatching { client.close() }
+                continue
+            }
+            acceptedAtMs += SystemClock.elapsedRealtime()
+            // Taken while a silence began: as if it had not come through.
+            if (mode == Mode.SILENT) {
+                runCatching { client.close() }
+                continue
             }
             if (mode == Mode.CUT) {
                 runCatching { client.close() }
@@ -288,7 +368,7 @@ class TcpRelay(
                     answers.incrementAndGet()
                     rtspMessage(first, input)
                 }
-                while (mode == Mode.HANG && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
+                while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
                 if (from.isClosed || to.isClosed) break
                 output.write(message)
                 output.flush()
@@ -336,7 +416,7 @@ class TcpRelay(
                 val read = input.read(buffer)
                 if (read < 0) break
                 // A hang holds what came in, and the connection stays open.
-                while (mode == Mode.HANG && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
+                while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
                 if (from.isClosed || to.isClosed) break
                 output.write(buffer, 0, read)
             }
@@ -349,6 +429,9 @@ class TcpRelay(
             drop(to)
         }
     }
+
+    /** A hang or a silence: the connections there are pass nothing on. */
+    private fun holding(): Boolean = mode == Mode.HANG || mode == Mode.SILENT
 
     private fun dropAll() = sockets.forEach(::drop)
 
@@ -376,5 +459,8 @@ class TcpRelay(
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val HANG_POLL_MS = 20L
         private const val CLOSE_TIMEOUT_MS = 10_000L
+        private const val ACCEPT_POLL_MS = 50
+        private const val FILL_PROBE_MS = 1_000
+        private const val MAX_FILLERS = BACKLOG + 20
     }
 }

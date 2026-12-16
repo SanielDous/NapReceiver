@@ -81,6 +81,11 @@
         answering at its address and the app looks for it again in your own network. The
         sign-in goes only to that camera, and the password is sent as a digest, not as plain
         text.</li>
+      <li><strong>While the camera does not answer during monitoring,</strong> the app knocks at
+        the camera's address about once a second to notice when it is back, and it asks the
+        router of your own Wi-Fi whether it answers. Each time it opens a connection and closes
+        it at once, without sending anything; nothing goes past your router. The answers only
+        go into the diagnostic log on the phone.</li>
     </ul>
     <p>Apart from that the app connects to nothing: no server of the developers, no analytics, no
       crash reporting, no advertising.</p>
