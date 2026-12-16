@@ -9,8 +9,17 @@
 set -euo pipefail
 
 package=io.github.sanieldous.napreceiver
+# The lists are balanced by the median run time of the classes in the JUnit XML of five green
+# pull request runs (December 2026, issue #156): about 12 minutes of tests per shard, shard 3 a
+# little less, because new classes land there.
+#   shard 1: 331 + 157 + 106 + 47 + 32 + 27 + 16 + 7 + 0 s       = about 723 s
+#   shard 2: 147 + 98 + 89 + 89 + 52 + 26 + 11 + 208 s           = about 720 s
+#   shard 3: all others (MonitoringE2eTest 257 s and 18 smaller) = about 621 s
 shard1=(
   OutageE2eTest
+  NotificationPictureE2eTest
+  CameraFlowUiTest
+  ReturnSoonerE2eTest
   MediaCardTest
   ServiceNoticesE2eTest
   AlarmFromServiceE2eTest
@@ -21,8 +30,11 @@ shard1=(
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
 # never have to.
 shard2=(
+  BackgroundFallbackE2eTest
+  CameraSetupUiTest
   RestartNoticeTest
   SettingsUiTest
+  NavigationUiTest
   AlarmLeavesScreensTest
   HomeScreenUiTest
   ResumeAfterDeathTest
