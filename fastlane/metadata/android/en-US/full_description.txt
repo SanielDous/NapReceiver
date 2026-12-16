@@ -1,0 +1,28 @@
+Hear your child's room while you cook, relax or sleep yourself. NapReceiver turns your Android phone into the parent unit of a baby monitor, together with a Wi-Fi camera of your own. Picture and sound stay in your home Wi-Fi: they go from the camera straight to your phone, not through a cloud.*
+
+- Private: no cloud, no account, no ads, no tracking. Your pictures stay at home.*
+- Sound keeps playing with the screen off and while you use other apps.
+- An alarm when the connection to the camera is lost. After a waiting time you choose (30 seconds by default), a lost connection becomes an alarm instead of silence.
+- Picture and sound while the app is open, with zoom and full screen.
+- Made for the night: dark by default, usable with one hand, mute and stop also from the notification.
+- One-time purchase: no subscription, nothing to buy inside the app.
+
+* NapReceiver itself never connects to the internet. Whether your camera does is decided in your router: block the camera's internet access there, and picture and sound do not leave your home. The guide shows how: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+
+What you need:
+- A phone with Android 13 or newer.
+- A Wi-Fi camera on mains power that offers a local stream (RTSP) with sound in your home network. Tested with the app: TP-Link Tapo C110. Should work, not tried yet: other Tapo cameras on mains power (such as the C100, C200, C210 and C220) and Reolink cameras on mains power such as the E1 Pro. Cloud-only cameras (Ring, Blink, Arlo, Google Nest), battery cameras and ready-made baby monitors do not work. Camera list: https://sanieldous.github.io/NapReceiver/
+- Phone and camera in the same Wi-Fi network.
+
+The app does not detect crying or movement, does not record, has no talk-back and does not work from outside your home network. It plays one camera at a time.
+
+Important:
+- NapReceiver is not a medical device and does not replace supervision.
+- The alarm reports a lost connection to the camera. It says nothing about your child.
+- Picture and sound travel through your home network unencrypted (RTSP). Protect your Wi-Fi with a good password and give the camera a strong password of its own.
+- A muted microphone or the privacy mode of a camera sounds like a quiet room.
+- If Android ends the app, or the phone restarts or switches off, there is no alarm.
+- Test the alarm once after the set-up: pull the camera's plug and wait until it sounds.
+
+Price:
+A one-time purchase on Google Play, with no trial. If the app does not work for you, ask for a refund within one week of buying it, through the developer contact in this listing and with the order number from Google's receipt, and the developer refunds the purchase.
