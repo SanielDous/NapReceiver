@@ -114,6 +114,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogSnapshot
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.CrashNote
+import io.github.sanieldous.napreceiver.data.LogExport
 import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.BatteryReader
@@ -2010,6 +2011,9 @@ class MonitorService : MediaSessionService() {
         // F43: a crash leaves one line behind for the service that Android starts again.
         CrashNote.install(this)
         DiagnosticLog.captureMedia3()
+        // N4, issue #142: also when Android starts the service without the app: no old shared log stays.
+        val appContext = applicationContext
+        Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
         alarmPlayer = AlarmPlayer(this)
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "napreceiver:monitor")

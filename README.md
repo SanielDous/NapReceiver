@@ -138,9 +138,11 @@ What the app does not do:
   but no passwords.
 - The diagnostic log is kept in memory on the phone. It leaves the phone only
   when you share or save it from the settings, as a file or as a shortened
-  text. The app removes credentials from it where it recognises them, but
-  addresses in your home network and the models of phone and camera stay in.
-  Read it before you pass it on.
+  text. A log shared as a file stays as a copy in the app's cache until the
+  next share, until you clear the log or until the app starts again. The app
+  removes credentials from it where it recognises them, but the addresses and
+  host names of your camera and the models of phone and camera stay in. Read
+  it before you pass it on.
 
 ## Important safety notice
 

@@ -45,7 +45,7 @@ class LogExcerptTest {
             LogLine("detail 2", detail = true),
             LogLine("event 3"),
         )
-        val room = LogExcerpt.cutNote(lines.size).length + 1
+        val room = LogExcerpt.cutNote(lines.size.toLong()).length + 1
         val withoutOldDetail = "event 1\nevent 2\ndetail 2\nevent 3"
         assertEquals("${LogExcerpt.cutNote(1)}\n$withoutOldDetail", LogExcerpt.newest(lines, maxChars = room + withoutOldDetail.length))
         // Details go before the oldest event does.
@@ -69,7 +69,19 @@ class LogExcerptTest {
         assertEquals(lines.last().text, kept.last())
         assertTrue("start monitoring, first" !in text)
         val leftOut = lines.size - (kept.size - 1)
-        assertEquals(LogExcerpt.cutNote(leftOut), kept[0])
+        assertEquals(LogExcerpt.cutNote(leftOut.toLong()), kept[0])
+    }
+
+    /** Issue #142: lines the log itself let go count in the same note, also when the text needs no cut. */
+    @Test
+    fun `lines the log let go are counted with those left out for sharing`() {
+        val lines = listOf(LogLine("start monitoring", start = true), LogLine("minute 1"), LogLine("minute 2"))
+        assertEquals("${LogExcerpt.cutNote(7)}\nstart monitoring\nminute 1\nminute 2", LogExcerpt.newest(lines, leftOutBefore = 7))
+        val room = LogExcerpt.cutNote(10).length + 1
+        assertEquals(
+            "${LogExcerpt.cutNote(8)}\nstart monitoring\nminute 2",
+            LogExcerpt.newest(lines, maxChars = room + "start monitoring\nminute 2".length, leftOutBefore = 7),
+        )
     }
 
     @Test
@@ -83,7 +95,7 @@ class LogExcerptTest {
         assertTrue(shared.length <= LogExcerpt.MAX_SHARED_CHARS)
         val head = shared.lines()
         assertTrue(head[0].startsWith("[The app removed "), head[0])
-        assertEquals(LogExcerpt.cutNote(10_000 - (head.size - 2)), head[1])
+        assertEquals(LogExcerpt.cutNote(10_000L - (head.size - 2)), head[1])
         assertEquals("line 10000 <removed>", head.last())
     }
 

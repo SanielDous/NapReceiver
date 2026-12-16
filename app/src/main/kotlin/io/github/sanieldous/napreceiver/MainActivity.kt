@@ -31,6 +31,7 @@ import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.CrashNote
+import io.github.sanieldous.napreceiver.data.LogExport
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
@@ -84,6 +85,9 @@ class MainActivity : ComponentActivity() {
         // F43: a crash leaves one line behind, also one of the screens while monitoring runs.
         CrashNote.install(this)
         CrashNote.untold(this)?.let { DiagnosticLog.add("App", "app ended after an error before this start: $it") }
+        // N4, issue #142: a log file shared in an earlier run of the app does not stay in its cache.
+        val appContext = applicationContext
+        Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
         // Issue #93: the channels with their descriptions, so that the check before a start finds
         // the one of the alarm, and an install from before gets the alarm apart from the notices.
         NotificationChannels.ensure(this)

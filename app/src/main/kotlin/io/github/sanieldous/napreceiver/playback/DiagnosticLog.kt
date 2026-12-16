@@ -121,10 +121,15 @@ object DiagnosticLog {
      * N4: what leaves the phone when the user shares or copies the log: redacted once more with all
      * credentials known by now, then limited in length, and the notes in front are written last.
      */
-    fun sharedText(): String = LogExcerpt.shared(
-        // The lines were cut when they were written; cutting again could split a secret known by now.
-        lines().map { it.copy(text = LogRedaction.redact(it.text, secrets, maxLineChars = SHARED_LINE_CHARS)) },
-    )
+    fun sharedText(): String {
+        val (leftOut, kept) = synchronized(events) { leftOut() to entries(withNote = false) }
+        return LogExcerpt.shared(
+            // The lines were cut when they were written; cutting again could split a secret known by now.
+            kept.map { it.line.copy(text = LogRedaction.redact(it.line.text, secrets, maxLineChars = SHARED_LINE_CHARS)) },
+            // One note for the lines the log let go and those left out to share: the first count stays.
+            leftOutBefore = leftOut,
+        )
+    }
 
     /** Issue #142: the whole log as a file, redacted once more like [sharedText], but without a limit. */
     fun fileText(head: LogFile.Head): String = LogFile.text(head, lines(), secrets)
@@ -167,15 +172,24 @@ object DiagnosticLog {
      * Both rings in the order they were written. Once lines were let go, a line in front says how
      * many, and the newest start of a monitoring follows it if its ring let it go as well.
      */
-    private fun entries(): List<Entry> = synchronized(events) {
+    private fun entries(withNote: Boolean = true): List<Entry> = synchronized(events) {
         val kept = (events + details).sortedBy { it.number }
-        val start = lastStart?.takeIf { pinned -> events.none { it === pinned } }
+        val start = pinnedStart()
+        val leftOut = leftOut()
         buildList {
-            if (dropped > 0) add(Entry(DROPPED_NUMBER, LogLine("[$dropped older lines no longer fit into the log and were left out.]")))
+            if (withNote && leftOut > 0) add(Entry(DROPPED_NUMBER, LogLine("[$leftOut older lines no longer fit into the log and were left out.]")))
             if (start != null) add(start)
             addAll(kept)
         }
     }
+
+    /** The newest start of a monitoring once its ring let it go; never a line that is still in a ring. */
+    private fun pinnedStart(): Entry? = lastStart?.takeIf { pinned ->
+        events.none { it.number == pinned.number } && details.none { it.number == pinned.number }
+    }
+
+    /** The lines the rings let go and that are not shown again: the start that stays is not counted. */
+    private fun leftOut(): Long = dropped - if (pinnedStart() != null) 1 else 0
 
     /** Routes everything Media3 logs into this log instead of logcat. */
     @OptIn(UnstableApi::class)

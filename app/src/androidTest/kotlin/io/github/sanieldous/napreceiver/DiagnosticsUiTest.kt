@@ -82,9 +82,11 @@ class DiagnosticsUiTest {
         assertFalse("an old line is not laid out", has(hasText("log view check 0", substring = true)))
         assertTrue("fewer lines laid out than there are", count("log_line") < LINES)
 
-        // A new line shows while the end is in view.
-        DiagnosticLog.add("Test", "a line that came later")
-        compose.waitUntil(UI_WAIT_MS) { has(hasText("a line that came later", substring = true)) }
+        // New lines show while the end is in view, also a burst of them between two looks at the log.
+        for (burst in 1..2) {
+            repeat(BURST) { DiagnosticLog.add("Test", "burst $burst line $it") }
+            compose.waitUntil(UI_WAIT_MS) { has(hasText("burst $burst line ${BURST - 1}", substring = true)) }
+        }
 
         compose.onNodeWithTag("log_back").performClick()
         compose.openSetting("settings_log_clear").performClick()
@@ -188,8 +190,51 @@ class DiagnosticsUiTest {
 
         val shared = DiagnosticLog.sharedText().lines()
         assertTrue(shared[0], "older lines were left out" in shared[0])
+        // The note of the shared text counts the lines the log let go as well.
+        val inLog = checkNotNull(Regex("""^\[(\d+) older""").find(lines[0])).groupValues[1].toLong()
+        val inShared = checkNotNull(Regex("""^\[(\d+) older""").find(shared[0])).groupValues[1].toLong()
+        assertTrue("$inShared >= $inLog", inShared >= inLog)
         assertTrue(shared[1], shared[1].endsWith("Monitor: start monitoring, second test run"))
         assertTrue(shared.last().contains("minute ${RING_OVERFLOW - 1} "))
+    }
+
+    /** Issue #142: cleared while monitoring runs, the log goes on with the marker, then the start line of that run as it was. */
+    @Test
+    fun clearingWhileMonitoringRunsKeepsItsStartLineAfterTheMarker() {
+        DiagnosticLog.add("Monitor", "start monitoring, the run that goes on", start = true)
+        val original = DiagnosticLog.text().lines().last { "start monitoring, the run that goes on" in it }
+        repeat(10) { DiagnosticLog.add("Test", "before the clear $it") }
+
+        DiagnosticLog.clearByUser(monitoring = true)
+        val lines = DiagnosticLog.text().lines()
+        assertTrue(lines[0], lines[0].endsWith("Log: ${DiagnosticLog.CLEARED_LINE}"))
+        assertEquals("the start line with its text and time", original, lines[1])
+        assertFalse("before the clear" in DiagnosticLog.text())
+
+        // Without a running monitoring only the marker stays.
+        DiagnosticLog.clearByUser(monitoring = false)
+        val after = DiagnosticLog.text()
+        assertTrue(after, after.lines()[0].endsWith("Log: ${DiagnosticLog.CLEARED_LINE}"))
+        assertFalse(after, "start monitoring" in after)
+    }
+
+    /** N4: a second share replaces the file of the first; clearing the log deletes the one left. */
+    @Test
+    fun theSharedFileIsReplacedByTheNextShareAndGoesWithTheLog() {
+        DiagnosticLog.add("Test", "a line to share")
+        val first = LogExport.writeForSharing(context)
+        // The name holds the second: the next file has another one.
+        Thread.sleep(NEXT_SECOND_MS)
+        val second = LogExport.writeForSharing(context)
+        val dir = File(context.cacheDir, "logs")
+        assertEquals(listOf(second.lastPathSegment), dir.listFiles()?.map { it.name })
+        assertFalse(first.lastPathSegment == second.lastPathSegment)
+
+        compose.openSetting("settings_log_clear").performClick()
+        waitForTag("settings_log_clear_confirm")
+        compose.onNodeWithTag("settings_log_clear_confirm").performClick()
+        waitForTag("settings_log_clear_note")
+        compose.waitUntil(UI_WAIT_MS) { dir.listFiles().isNullOrEmpty() }
     }
 
     private fun checkFile(text: String, shared: String, mark: String) {
@@ -257,6 +302,8 @@ class DiagnosticsUiTest {
         /** 1500 lines of about 130 characters: well over the 100 000 characters of the shared text. */
         const val LINES = 1_500
         const val LONG = 100
+        const val BURST = 5
+        const val NEXT_SECOND_MS = 1_100L
 
         /** More events than the log keeps (3000). */
         const val RING_OVERFLOW = 3_200

@@ -77,6 +77,15 @@ import kotlinx.coroutines.withContext
 
 enum class Screen { HOME, CAMERA, SETTINGS, LOG, SETUP }
 
+/**
+ * Kept by name: a screen an older version saved and this one no longer has (the debug screen,
+ * issue #142) opens the home screen instead of failing.
+ */
+private val ScreenSaver: Saver<Screen, String> = Saver(
+    save = { it.name },
+    restore = { name -> Screen.entries.firstOrNull { it.name == name } ?: Screen.HOME },
+)
+
 /** The camera as it was read from the store. `loaded` is false until the first read is done. */
 private data class StoredCamera(
     val loaded: Boolean = false,
@@ -105,7 +114,7 @@ fun AppScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
+    var screen by rememberSaveable(stateSaver = ScreenSaver) { mutableStateOf(Screen.HOME) }
     var stored by remember { mutableStateOf(StoredCamera()) }
     // S7: what the last saving or reading of a settings file did.
     var fileNote by rememberSaveable { mutableStateOf<FileNote?>(null) }
@@ -124,7 +133,7 @@ fun AppScreen(
     val setupFinishedAtStart = remember { setupMarker.finished }
     var setupStepName by rememberSaveable { mutableStateOf(FirstStart.first.name) }
     var setupFromSettings by rememberSaveable { mutableStateOf(false) }
-    var cameraReturn by rememberSaveable { mutableStateOf(Screen.HOME) }
+    var cameraReturn by rememberSaveable(stateSaver = ScreenSaver) { mutableStateOf(Screen.HOME) }
     // 14.3, issue #93: a start from the reminder after a restart waits until the camera screen is
     // left. It lasts for this visit of the screen only; nothing of it is stored.
     var startWaitsForCamera by remember { mutableStateOf(false) }

@@ -17,8 +17,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -39,23 +40,24 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun LogScreen(onBack: () -> Unit) {
-    val lines by produceState(initialValue = DiagnosticLog.shown()) {
+    var lines by remember { mutableStateOf(DiagnosticLog.shown()) }
+    val state = rememberLazyListState()
+    LaunchedEffect(Unit) {
         var seen = DiagnosticLog.version
         while (true) {
             delay(REFRESH_MS)
             val version = DiagnosticLog.version
-            if (version != seen) {
-                seen = version
-                value = withContext(Dispatchers.Default) { DiagnosticLog.shown() }
-            }
+            if (version == seen) continue
+            seen = version
+            // Read before the new lines are shown: with the list drawn from the bottom up, the end
+            // of the log is where the list begins, and a burst of lines must not leave it behind.
+            val atEnd = !state.canScrollBackward
+            lines = withContext(Dispatchers.Default) { DiagnosticLog.shown() }
+            if (atEnd) state.scrollToItem(0)
         }
     }
     // Newest first, drawn from the bottom up: the end of the log is where the list begins.
     val newestFirst = remember(lines) { lines.asReversed() }
-    val state = rememberLazyListState()
-    LaunchedEffect(newestFirst.firstOrNull()?.number) {
-        if (state.firstVisibleItemIndex <= 1) state.scrollToItem(0)
-    }
 
     Scaffold(
         modifier = Modifier

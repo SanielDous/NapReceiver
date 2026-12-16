@@ -113,6 +113,7 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -163,6 +164,7 @@ fun SettingsScreen(
     // Issue #142: what the last action on the log did, under the row it was started from.
     var logNote by remember { mutableStateOf<LogNote?>(null) }
     var confirmClearLog by rememberSaveable { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     val logSubject = stringResource(R.string.setting_diagnostic_log_subject)
     // The file picker of Android, for a place such as "Downloads"; no permission for storage.
     val logSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -198,17 +200,24 @@ fun SettingsScreen(
         onOpenLog = { go(onOpenLog) },
         logNote = logNote,
         onShareLogFile = {
-            go {
+            // A second tap while the share sheet opens would replace the file the first one hands over.
+            if (!sharing) go {
+                sharing = true
                 logNote = null
                 scope.launch {
-                    val uri = withContext(Dispatchers.IO) {
-                        runCatching { LogExport.writeForSharing(context) }
-                            .onFailure { DiagnosticLog.add("Log", "log file not written: ${it.javaClass.simpleName}") }
-                            .getOrNull()
+                    try {
+                        val uri = withContext(Dispatchers.IO) {
+                            runCatching { LogExport.writeForSharing(context) }
+                                .onFailure { DiagnosticLog.add("Log", "log file not written: ${it.javaClass.simpleName}") }
+                                .getOrNull()
+                        }
+                        val shown = uri != null &&
+                            runCatching { context.startActivity(LogExport.shareIntent(context, uri, logSubject)) }.isSuccess
+                        if (!shown) logNote = LogNote(SettingsItem.LOG_SHARE, R.string.setting_diagnostic_log_not_shared)
+                        delay(SHARE_GUARD_MS)
+                    } finally {
+                        sharing = false
                     }
-                    val shown = uri != null &&
-                        runCatching { context.startActivity(LogExport.shareIntent(context, uri, logSubject)) }.isSuccess
-                    if (!shown) logNote = LogNote(SettingsItem.LOG_SHARE, R.string.setting_diagnostic_log_not_shared)
                 }
             }
         },
@@ -1613,6 +1622,9 @@ private const val LIT_MS = 1_500
 private const val LIT_MARGIN_DP = 24
 
 private const val EXPORT_FILE_NAME = "napreceiver-settings.txt"
+
+/** Issue #142: how long after the share sheet was asked for a new tap on "Share log as file" waits. */
+private const val SHARE_GUARD_MS = 1_500L
 
 /** S7: what the last saving or reading of a settings file did. */
 enum class FileNote(val failed: Boolean = false) {

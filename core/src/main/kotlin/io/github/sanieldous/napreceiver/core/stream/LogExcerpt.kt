@@ -23,17 +23,20 @@ public object LogExcerpt {
     /** In front of a single line that had to be cut within itself. */
     public const val CUT_NOTE: String = "[Older lines were left out to keep the text short enough to share.]"
 
-    /** In front of the text when whole lines were left out. */
-    public fun cutNote(count: Int): String =
-        "[$count older lines were left out to keep the text short enough to share; the log as a file holds them all.]"
+    /**
+     * In front of the text when whole lines were left out: by the log itself, which keeps a limited
+     * number, and to keep the text short enough to share. One count for both (issue #142).
+     */
+    public fun cutNote(count: Long): String =
+        "[$count older lines were left out; the log as a file holds every line still on the phone.]"
 
     /**
      * The text to share: the newest lines as in [newest], and in front a line that says how many
      * places were removed, so that a log full of `<removed>` explains itself. [lines] must already
-     * be redacted.
+     * be redacted. [leftOutBefore] lines were already let go by the log itself; the note counts them too.
      */
-    public fun shared(lines: List<LogLine>, maxChars: Int = MAX_SHARED_CHARS): String {
-        val excerpt = newest(lines, maxChars - removedNote(Int.MAX_VALUE).length - 1)
+    public fun shared(lines: List<LogLine>, maxChars: Int = MAX_SHARED_CHARS, leftOutBefore: Long = 0): String {
+        val excerpt = newest(lines, maxChars - removedNote(Int.MAX_VALUE).length - 1, leftOutBefore)
         var removed = 0
         var at = excerpt.indexOf(LogRedaction.REMOVED)
         while (at >= 0) {
@@ -46,11 +49,11 @@ public object LogExcerpt {
     public fun removedNote(count: Int): String =
         "[The app removed $count places that looked like credentials; each shows as ${LogRedaction.REMOVED}.]"
 
-    public fun newest(lines: List<LogLine>, maxChars: Int = MAX_SHARED_CHARS): String {
+    public fun newest(lines: List<LogLine>, maxChars: Int = MAX_SHARED_CHARS, leftOutBefore: Long = 0): String {
         var length = lines.sumOf { it.text.length + 1 } - 1
-        if (length <= maxChars) return lines.joinToString("\n") { it.text }
+        if (length <= maxChars && leftOutBefore == 0L) return lines.joinToString("\n") { it.text }
         // The note needs its room as well; its number has at most as many digits as this one.
-        val room = maxChars - cutNote(lines.size).length - 1
+        val room = maxChars - cutNote(leftOutBefore + lines.size).length - 1
         val start = lines.lastOrNull { it.start }
         val left = BooleanArray(lines.size)
         var leftOut = 0
@@ -69,7 +72,7 @@ public object LogExcerpt {
         val kept = lines.filterIndexed { index, _ -> !left[index] }.joinToString("\n") { it.text }
         // A single line longer than the room: its end is better than nothing.
         if (length > room) return newest(kept, maxChars, cut = true)
-        return cutNote(leftOut) + "\n" + kept
+        return cutNote(leftOutBefore + leftOut) + "\n" + kept
     }
 
     public fun newest(text: String, maxChars: Int = MAX_SHARED_CHARS): String = newest(text, maxChars, cut = false)

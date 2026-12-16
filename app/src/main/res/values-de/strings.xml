@@ -139,7 +139,7 @@
     <string name="setting_ramp_seconds_title">Volle Lautstärke nach</string>
     <string name="setting_ramp_warning">Länger als der Standard: Der Alarm braucht länger bis zur vollen Lautstärke.</string>
     <string name="setting_diagnostic_log_title">Ausführliches Diagnose-Log</string>
-    <string name="setting_diagnostic_log_text">Die App führt immer ein kurzes Log darüber, was passiert ist, zum Beispiel Verbindungen, Ausfälle und Alarme. Es liegt nur im Speicher des Handys und ist weg, sobald die App beendet wird. An: Das Log enthält zusätzlich jede Nachricht zwischen App und Kamera und jede Messung der Datenrate; diese Zeilen reichen höchstens etwa eine Stunde zurück. Gilt sofort. Das Log bleibt auf diesem Handy, bis du es selbst teilst oder speicherst. Die App entfernt Passwörter und Benutzernamen, wo sie sie erkennt. Lies den Text, bevor du ihn weitergibst: Adressen in deinem Heimnetz und die Modelle von Handy und Kamera bleiben darin.</string>
+    <string name="setting_diagnostic_log_text">Die App führt immer ein kurzes Log darüber, was passiert ist, zum Beispiel Verbindungen, Ausfälle und Alarme. Es liegt nur im Speicher des Handys und ist weg, sobald die App beendet wird. An: Das Log enthält zusätzlich jede Nachricht zwischen App und Kamera und jede Messung der Datenrate; diese Zeilen reichen höchstens etwa eine Stunde zurück. Gilt sofort. Das Log bleibt auf diesem Handy, bis du es selbst teilst oder speicherst; ein als Datei geteiltes Log liegt als Kopie im Cache der App bis zum nächsten Teilen, „Log leeren“ oder dem nächsten Start der App. Die App entfernt Passwörter und Benutzernamen, wo sie sie erkennt. Lies den Text, bevor du ihn weitergibst: Adressen und Hostnamen deiner Kamera und die Modelle von Handy und Kamera bleiben darin.</string>
     <string name="action_share_log">Neueste Zeilen als Text teilen</string>
     <string name="setting_diagnostic_log_subject">NapReceiver-Log</string>
     <string name="setting_diagnostic_log_empty">Das Log ist noch leer.</string>
@@ -650,12 +650,12 @@
     <string name="action_show_log">Log ansehen</string>
     <string name="action_share_log_file">Log als Datei teilen</string>
     <string name="action_save_log_file">Log als Datei speichern</string>
-    <string name="settings_log_hint">Das Log bleibt auf diesem Handy, bis du es teilst oder speicherst. Die App entfernt Passwörter und Benutzernamen, wo sie sie erkennt. Adressen in deinem Heimnetz und die Modelle von Handy und Kamera bleiben darin; lies es deshalb, bevor du es weitergibst.</string>
-    <string name="settings_log_share_text">Das ganze Log als Textdatei, für eine E-Mail, einen Messenger oder einen Fehlerbericht.</string>
-    <string name="settings_log_save_text">Das ganze Log als Textdatei, an einem Ort deiner Wahl, etwa in „Downloads“.</string>
+    <string name="settings_log_hint">Das Log bleibt auf diesem Handy, bis du es teilst oder speicherst. Die App entfernt Passwörter und Benutzernamen, wo sie sie erkennt. Adressen und Hostnamen deiner Kamera und die Modelle von Handy und Kamera bleiben darin; lies es deshalb, bevor du es weitergibst.</string>
+    <string name="settings_log_share_text">Das ganze Log als Textdatei, für eine E-Mail, einen Messenger oder einen Fehlerbericht. Enthält Adressen und Namen deiner Kamera – vor dem Weitergeben lesen.</string>
+    <string name="settings_log_save_text">Das ganze Log als Textdatei, an einem Ort deiner Wahl, etwa in „Downloads“. Enthält Adressen und Namen deiner Kamera – vor dem Weitergeben lesen.</string>
     <string name="settings_log_clear_text">Zum Beispiel vor einem neuen Test. Die Überwachung läuft weiter.</string>
     <string name="settings_log_clear_title">Log leeren?</string>
-    <string name="settings_log_clear_confirm_text">Alle Zeilen werden gelöscht. Die Überwachung läuft weiter und schreibt ihre nächsten Zeilen wie gewohnt.</string>
+    <string name="settings_log_clear_confirm_text">Die bisherigen Zeilen werden gelöscht. Das Log beginnt neu mit einer Zeile, die das sagt; läuft eine Überwachung, folgt ihre Startzeile mit den Einstellungen. Die Überwachung läuft weiter.</string>
     <string name="settings_log_cleared">Das Log wurde geleert.</string>
     <string name="settings_log_saved">Das Log wurde gespeichert.</string>
     <string name="settings_log_not_saved">Das Log konnte nicht gespeichert werden.</string>
