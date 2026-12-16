@@ -251,14 +251,35 @@ class FullScreenE2eTest {
         runCatching { compose.waitUntil(ms) { false } }
     }
 
-    /** T6: waits against the clock of the device, with a generous limit for slow runners. */
+    /**
+     * T6: waits against the clock of the device, with a generous limit for slow runners. Between
+     * the looks the screens keep working: the rule drives the frames of Compose only while it waits
+     * itself, and without them the picture would never get the controller and its surface.
+     */
     private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             if (condition()) return
-            SystemClock.sleep(POLL_MS)
+            settle(POLL_MS)
         }
-        throw AssertionError("Timed out after $timeoutMs ms waiting until $what. State ${MonitorMode.state}. Log: ${DiagnosticLog.text()}")
+        throw AssertionError(
+            "Timed out after $timeoutMs ms waiting until $what. State ${MonitorMode.state}. View: ${describeView()}. Log: ${DiagnosticLog.text()}",
+        )
+    }
+
+    /** What the picture's view looks like now, for a failure message. */
+    private fun describeView(): String {
+        var text = "none"
+        runCatching {
+            scenario.onActivity { activity ->
+                text = views(activity.window.decorView).filterIsInstance<PlayerView>().joinToString { view ->
+                    val texture = views(view).filterIsInstance<TextureView>().firstOrNull()
+                    "player ${view.player != null}, shown ${view.isShown}, ${view.width}x${view.height}, " +
+                        "texture ${texture?.isAvailable} ${texture?.width}x${texture?.height}"
+                }
+            }
+        }
+        return text
     }
 
     /** Saves what the screen shows, with the picture of the test camera, next to the results (see HomeLayoutUiTest). */
