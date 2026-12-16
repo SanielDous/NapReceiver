@@ -9,7 +9,9 @@ name: CI
 # sorts the changed paths (.github/ci/changes.sh, an allow-list: what it does not know runs
 # everything); the other jobs are skipped by their if, never by a paths filter of the workflow, so
 # that every required check still reports. A skipped job counts as passed. Should the sorting
-# fail, every job runs and the check "End-to-end tests" fails (.github/ci/gate.sh).
+# fail, every job runs and the checks "End-to-end tests" and "CI result" fail (.github/ci/gate.sh).
+# "CI result" sums up every job of a pull request in one check. On main, a merge that changed only
+# such paths builds nothing: it hands on the APK of the last green build (see the job "app").
 on:
   push:
     branches: [main]
@@ -29,32 +31,60 @@ env:
 
 jobs:
   # The merge commit that pull requests are built from has main as its first parent, so its diff
-  # to that parent is exactly what the pull request changes on the current main. Renames come as
-  # their old and their new path.
+  # to that parent is exactly what the pull request changes on the current main. On main, the
+  # squash commit of a merge is compared with its parent. Renames come as their old and their new
+  # path.
   changes:
     name: Changed files
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       unit: ${{ steps.sort.outputs.unit }}
       build: ${{ steps.sort.outputs.build }}
       e2e: ${{ steps.sort.outputs.e2e }}
-      scripts: ${{ steps.sort.outputs.scripts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
+      # The rules that decide are those of the base, main before this change: a pull request that
+      # changes the rules cannot use them to skip its own tests. A change to the pipeline itself
+      # (the CI scripts, the shared e2e action, ci.yml) runs everything, whatever the rules say.
+      # The CI scripts job checks the changed rules in their own pull request.
       - name: Sort the changed files
         id: sort
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          git rev-parse --verify --quiet HEAD^2 > /dev/null || {
-            echo "::error::HEAD is not the merge commit of the pull request; cannot tell what changed."
-            exit 1
-          }
-          git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
-          bash .github/ci/changes.sh < "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT" > "$RUNNER_TEMP/jobs.txt"
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            git rev-parse --verify --quiet HEAD^2 > /dev/null || {
+              echo "::error::HEAD is not the merge commit of the pull request; cannot tell what changed."
+              exit 1
+            }
+            git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          elif [[ "$BEFORE" == "$(git rev-parse HEAD^1 2> /dev/null)" ]]; then
+            git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          else
+            # More than one commit pushed at once, or no parent: no list, so everything runs.
+            echo "The push is not one commit on top of the previous main; everything runs."
+            : > "$RUNNER_TEMP/changed.txt"
+          fi
+          everything=$'unit=true\nbuild=true\ne2e=true'
+          if grep -qE '^\.github/(ci/|actions/|workflows/ci\.yml$)' "$RUNNER_TEMP/changed.txt"; then
+            echo "The pipeline itself changed; everything runs."
+            jobs=$everything
+          elif git show HEAD^1:.github/ci/changes.sh > "$RUNNER_TEMP/changes.sh" 2> /dev/null; then
+            jobs=$(bash "$RUNNER_TEMP/changes.sh" < "$RUNNER_TEMP/changed.txt")
+          else
+            echo "The base has no rules yet; everything runs."
+            jobs=$everything
+          fi
+          for job in unit build e2e; do
+            grep -qxE "$job=(true|false)" <<< "$jobs" || { echo "::error::No answer for $job: $jobs"; exit 1; }
+          done
+          echo "$jobs" | tee -a "$GITHUB_OUTPUT" > "$RUNNER_TEMP/jobs.txt"
           {
             echo "### Jobs this pull request needs"
             echo '```'
@@ -69,14 +99,12 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/jobs.txt"
 
-  # The self-tests of the scripts the pipeline relies on: the sorting and the gate above, and the
-  # summary of the end-to-end results.
+  # The self-tests of the scripts the pipeline relies on: the sorting and the gates, the plan of
+  # the nightly run and the summary of the end-to-end results. On every pull request, not decided
+  # by the sorting it checks; both gates require it to pass.
   scripts:
     name: CI scripts
-    needs: changes
-    if: >-
-      ${{ !cancelled() && github.event_name == 'pull_request' &&
-      (needs.changes.result != 'success' || needs.changes.outputs.scripts == 'true') }}
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -88,7 +116,7 @@ jobs:
       - name: Check the summary of the test results
         run: python3 -I e2e/test_junit_summary.py
       - name: Check the shell scripts
-        run: shellcheck .github/ci/*.sh
+        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh
 
   fast:
     name: Unit tests
@@ -115,23 +143,40 @@ jobs:
           name: test-reports
           path: '**/build/reports/tests/'
 
+  # On main the job always runs, so that the newest green run of main always holds the debug APK
+  # (the owner takes it from there). A merge that changed nothing the build reads (the same
+  # allow-list) does not build: it downloads the APK of the newest green run of main and uploads it
+  # again, which takes seconds. That APK was built from an earlier commit with the same app code;
+  # the commit it names in its log is that earlier one. If no APK can be found, it builds.
   app:
     name: Build and lint app
     needs: changes
-    # On main always; "changes" is skipped there.
     if: >-
       ${{ !cancelled() && (github.event_name != 'pull_request' ||
       needs.changes.result != 'success' || needs.changes.outputs.build == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # to download the APK of an earlier run
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Take the APK of the last build
+        id: carry
+        if: github.event_name != 'pull_request' && needs.changes.outputs.build == 'false'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/ci/carry-apk.sh app/build/outputs/apk/foss/debug
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.carry.outcome != 'success'
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        if: steps.carry.outcome != 'success'
       - name: Assemble both variants
+        if: steps.carry.outcome != 'success'
         run: ./gradlew :app:assembleFossDebug :app:assemblePlayDebug --console=plain
       - name: Lint
         if: github.event_name == 'pull_request'
@@ -140,7 +185,7 @@ jobs:
       # also the Unified Test Platform that only the test run itself would download
       # (.github/actions/e2e-prepare/resolve-test-platform.gradle).
       - name: Build the tests for the cache
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.carry.outcome != 'success'
         run: >-
           ./gradlew :core:testClasses :app:assembleFossDebugAndroidTest :app:resolveTestPlatform
           --init-script .github/actions/e2e-prepare/resolve-test-platform.gradle --console=plain
@@ -236,10 +281,45 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           SCRIPTS: ${{ needs.scripts.result }}
-          SCRIPTS_NEEDED: ${{ needs.changes.outputs.scripts }}
+          SCRIPTS_NEEDED: true
           SHARDS: ${{ needs.e2e-shard.result }}
           SHARDS_NEEDED: ${{ needs.changes.outputs.e2e }}
         run: >-
           bash .github/ci/gate.sh "$CHANGES"
           "CI scripts" "$SCRIPTS" "$SCRIPTS_NEEDED"
           "End-to-end shards" "$SHARDS" "$SHARDS_NEEDED"
+
+  # One check over every job of a pull request (issue #156), meant to become the only required
+  # check of this workflow in the ruleset of main, next to "Conventional title". Same rules as
+  # above: a job passes when it succeeded or was skipped because the changes cannot affect it. It
+  # runs whatever happened before it; when the run is cancelled, its jobs report "cancelled", which
+  # fails it, and a cancelled "CI result" itself does not count as passed.
+  result:
+    name: CI result
+    if: always() && github.event_name == 'pull_request'
+    needs: [changes, scripts, fast, app, e2e-shard, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          SCRIPTS: ${{ needs.scripts.result }}
+          SCRIPTS_NEEDED: true
+          UNIT: ${{ needs.fast.result }}
+          UNIT_NEEDED: ${{ needs.changes.outputs.unit }}
+          BUILD: ${{ needs.app.result }}
+          BUILD_NEEDED: ${{ needs.changes.outputs.build }}
+          SHARDS: ${{ needs.e2e-shard.result }}
+          SHARDS_NEEDED: ${{ needs.changes.outputs.e2e }}
+          GATE: ${{ needs.e2e.result }}
+        run: >-
+          bash .github/ci/gate.sh "$CHANGES"
+          "CI scripts" "$SCRIPTS" "$SCRIPTS_NEEDED"
+          "Unit tests" "$UNIT" "$UNIT_NEEDED"
+          "Build and lint app" "$BUILD" "$BUILD_NEEDED"
+          "End-to-end shards" "$SHARDS" "$SHARDS_NEEDED"
+          "End-to-end tests" "$GATE" true

@@ -6,7 +6,7 @@ set -uo pipefail
 here=$(dirname "$0")
 failures=0
 
-# expect_jobs "<case>" "<unit> <build> <e2e> <scripts>" <path>...
+# expect_jobs "<case>" "<unit> <build> <e2e>" <path>...
 # The paths are what git diff --name-only --no-renames prints for the pull request.
 expect_jobs() {
   local name=$1 want=$2
@@ -16,56 +16,68 @@ expect_jobs() {
   if [[ "$got" == "$want" ]]; then
     echo "ok    $name"
   else
-    echo "FAIL  $name: unit build e2e scripts = '$got', expected '$want'"
+    echo "FAIL  $name: unit build e2e = '$got', expected '$want'"
     failures=$((failures + 1))
   fi
 }
 
-#           case                                     unit  build e2e   scripts
-expect_jobs "docs only"                              "false false false false" docs/Spezifikation.md docs/design/app-icon.svg
-expect_jobs "Markdown at the top and in e2e"         "false false false false" README.md CHANGELOG.md e2e/README.md
-expect_jobs "licence"                                "false false false false" LICENSE LICENSE-EXCEPTION.md
-expect_jobs "site only"                              "false false false false" site/index.html site/de/impressum.html
-expect_jobs "store texts only"                       "false false false false" fastlane/metadata/android/en-US/title.txt
-expect_jobs "site workflow"                          "false false false false" .github/workflows/site.yml .github/site/htmlvalidate.json
-expect_jobs "store workflow and its script"          "false false false false" .github/workflows/store.yml .github/store/check_texts.py
-expect_jobs "release set-up"                         "false false false false" .github/workflows/release.yml .github/release/verify-apk.sh .releaserc.json
-expect_jobs "nightly workflow"                       "false false false false" .github/workflows/nightly.yml
-expect_jobs "title check, templates, dependabot"     "false false false false" .github/workflows/pr-title.yml .github/ISSUE_TEMPLATE/1-bug.yml .github/pull_request_template.md .github/dependabot.yml
-expect_jobs "app code"                               "false true true true"    app/src/main/kotlin/io/github/sanieldous/napreceiver/MainActivity.kt
-expect_jobs "app resources"                          "false true true true"    app/src/main/res/values/strings.xml
-expect_jobs "emulator test"                          "false true true true"    app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/OutageE2eTest.kt
-expect_jobs "core code"                              "true true true true"     core/src/main/kotlin/io/github/sanieldous/napreceiver/core/Watchdog.kt
-expect_jobs "core unit test only"                    "true false false true"   core/src/test/kotlin/io/github/sanieldous/napreceiver/core/WatchdogTest.kt
-expect_jobs "e2e script"                             "false false true true"   e2e/shard-args.sh
-expect_jobs "e2e summary script"                     "false false true true"   e2e/junit-summary.py
-expect_jobs "mixed docs and app"                     "false true true true"    docs/Spezifikation.md app/src/main/res/values/strings.xml site/index.html
-expect_jobs "mixed docs and core unit test"          "true false false true"   README.md core/src/test/kotlin/X.kt
-expect_jobs "root Gradle file"                       "true true true true"     build.gradle.kts
-expect_jobs "settings and properties"                "true true true true"     settings.gradle.kts gradle.properties
-expect_jobs "version catalogue"                      "true true true true"     gradle/libs.versions.toml
-expect_jobs "Gradle wrapper"                         "true true true true"     gradle/wrapper/gradle-wrapper.properties gradlew
-expect_jobs "app Gradle file"                        "false true true true"    app/build.gradle.kts
-expect_jobs "core Gradle file"                       "true true true true"     core/build.gradle.kts
-expect_jobs "Markdown inside a module"               "false true true true"    app/src/main/assets/notes.md
-expect_jobs "Markdown in the Gradle folder"          "true true true true"     gradle/notes.md
-expect_jobs "ci workflow"                            "true true true true"     .github/workflows/ci.yml
-expect_jobs "classification itself"                 "true true true true"     .github/ci/changes.sh
-expect_jobs "gate script"                            "true true true true"     .github/ci/gate.sh
-expect_jobs "shared e2e action"                      "true true true true"     .github/actions/e2e-prepare/action.yml
-expect_jobs "unknown workflow"                       "true true true true"     .github/workflows/new.yml
-expect_jobs "unknown top-level path"                 "true true true true"     tools/generate.sh
-expect_jobs "unknown top-level file"                 "true true true true"     .editorconfig
-expect_jobs "gitattributes"                          "true true true true"     .gitattributes
-expect_jobs "renamed from docs to app"               "false true true true"    docs/notes.txt app/src/main/assets/notes.txt
-expect_jobs "renamed from app to docs"               "false true true true"    app/src/main/assets/notes.txt docs/notes.txt
-expect_jobs "deleted app file"                       "false true true true"    app/src/main/kotlin/io/github/sanieldous/napreceiver/Old.kt
-expect_jobs "deleted docs file"                      "false false false false" docs/old.md
-expect_jobs "no paths at all"                        "true true true true"
-expect_jobs "path with spaces"                       "true true true true"     "some folder/file name.txt"
-expect_jobs "lookalike of docs"                      "true true true true"     docsx/file.txt
-expect_jobs "lookalike of site workflow"             "true true true true"     .github/workflows/site.yml.bak
-expect_jobs "Windows line ending"                    "false false false false" $'docs/README.md\r'
+#           case                                     unit  build e2e
+expect_jobs "docs only"                              "false false false" docs/Spezifikation.md docs/design/app-icon.svg
+expect_jobs "Markdown at the top and in e2e"         "false false false" README.md CHANGELOG.md e2e/README.md
+expect_jobs "licence"                                "false false false" LICENSE LICENSE-EXCEPTION.md
+expect_jobs "site only"                              "false false false" site/index.html site/de/impressum.html
+expect_jobs "store texts only"                       "false false false" fastlane/metadata/android/en-US/title.txt
+expect_jobs "site workflow"                          "false false false" .github/workflows/site.yml .github/site/htmlvalidate.json
+expect_jobs "store workflow and its script"          "false false false" .github/workflows/store.yml .github/store/check_texts.py
+expect_jobs "release set-up"                         "false false false" .github/workflows/release.yml .github/release/verify-apk.sh .releaserc.json
+expect_jobs "nightly workflow"                       "false false false" .github/workflows/nightly.yml
+expect_jobs "title check, templates, dependabot"     "false false false" .github/workflows/pr-title.yml .github/ISSUE_TEMPLATE/1-bug.yml .github/pull_request_template.md .github/dependabot.yml
+expect_jobs "app code"                               "false true true"    app/src/main/kotlin/io/github/sanieldous/napreceiver/MainActivity.kt
+expect_jobs "app resources"                          "false true true"    app/src/main/res/values/strings.xml
+expect_jobs "emulator test"                          "false true true"    app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/OutageE2eTest.kt
+expect_jobs "core code"                              "true true true"     core/src/main/kotlin/io/github/sanieldous/napreceiver/core/Watchdog.kt
+expect_jobs "core unit test only"                    "true false false"   core/src/test/kotlin/io/github/sanieldous/napreceiver/core/WatchdogTest.kt
+expect_jobs "e2e script"                             "false false true"   e2e/shard-args.sh
+expect_jobs "e2e summary script"                     "false false true"   e2e/junit-summary.py
+expect_jobs "mixed docs and app"                     "false true true"    docs/Spezifikation.md app/src/main/res/values/strings.xml site/index.html
+expect_jobs "mixed docs and core unit test"          "true false false"   README.md core/src/test/kotlin/X.kt
+expect_jobs "root Gradle file"                       "true true true"     build.gradle.kts
+expect_jobs "settings and properties"                "true true true"     settings.gradle.kts gradle.properties
+expect_jobs "version catalogue"                      "true true true"     gradle/libs.versions.toml
+expect_jobs "Gradle wrapper"                         "true true true"     gradle/wrapper/gradle-wrapper.properties gradlew
+expect_jobs "app Gradle file"                        "false true true"    app/build.gradle.kts
+expect_jobs "core Gradle file"                       "true true true"     core/build.gradle.kts
+expect_jobs "Markdown inside a module"               "false true true"    app/src/main/assets/notes.md
+expect_jobs "Markdown in the Gradle folder"          "true true true"     gradle/notes.md
+expect_jobs "ci workflow"                            "true true true"     .github/workflows/ci.yml
+expect_jobs "classification itself"                 "true true true"     .github/ci/changes.sh
+expect_jobs "gate script"                            "true true true"     .github/ci/gate.sh
+expect_jobs "shared e2e action"                      "true true true"     .github/actions/e2e-prepare/action.yml
+expect_jobs "unknown workflow"                       "true true true"     .github/workflows/new.yml
+expect_jobs "unknown top-level path"                 "true true true"     tools/generate.sh
+expect_jobs "unknown top-level file"                 "true true true"     .editorconfig
+expect_jobs "gitattributes"                          "true true true"     .gitattributes
+expect_jobs "renamed from docs to app"               "false true true"    docs/notes.txt app/src/main/assets/notes.txt
+expect_jobs "renamed from app to docs"               "false true true"    app/src/main/assets/notes.txt docs/notes.txt
+expect_jobs "deleted app file"                       "false true true"    app/src/main/kotlin/io/github/sanieldous/napreceiver/Old.kt
+expect_jobs "deleted docs file"                      "false false false" docs/old.md
+expect_jobs "no paths at all"                        "true true true"
+expect_jobs "path with spaces"                       "true true true"     "some folder/file name.txt"
+expect_jobs "lookalike of docs"                      "true true true"     docsx/file.txt
+expect_jobs "lookalike of site workflow"             "true true true"     .github/workflows/site.yml.bak
+expect_jobs "Windows line ending"                    "false false false" $'docs/README.md\r'
+expect_jobs "blank line after a docs path"           "false false false" docs/README.md ""
+expect_jobs "git-quoted path"                        "true true true"     '"docs/\303\234.md"'
+expect_jobs "Markdown in the CI scripts folder"      "true true true"     .github/ci/notes.md
+expect_jobs "Markdown in an unknown module"          "true true true"     newmodule/src/main/assets/x.md
+expect_jobs "README of buildSrc"                     "true true true"     buildSrc/README.md
+expect_jobs "Markdown deeper in e2e"                 "false false true"     e2e/notes/x.md
+expect_jobs "Markdown deeper in .github"             "true true true"     .github/x/notes.md
+expect_jobs "folder named like the licence"          "true true true"     LICENSE-x/build.gradle.kts
+expect_jobs "file named like the licence"            "true true true"     LICENSE.kts
+expect_jobs "core test fixtures"                     "true true true"     core/src/testFixtures/X.kt
+expect_jobs "bare docs file"                         "true true true"     docs
+expect_jobs "Docs with a capital"                    "true true true"     Docs/a.md
 
 # expect_gate "<case>" pass|fail <changes result> [<name> <result> <needed>]...
 expect_gate() {
@@ -94,6 +106,59 @@ expect_gate "sorting cancelled"             fail cancelled S skipped "" E skippe
 expect_gate "sorting skipped"               fail skipped S skipped "" E skipped ""
 expect_gate "needed is empty"               fail success S skipped "" E skipped ""
 expect_gate "incomplete arguments"          fail success S success
+
+# "CI result": the same script over every job (ci.yml passes them in this order).
+result() { # <changes> <scripts> <needed> <unit> <needed> <build> <needed> <shards> <needed> <gate>
+  expect_gate "$1" "$2" "$3" S "$4" "$5" U "$6" "$7" B "$8" "$9" E "${10}" "${11}" G "${12}" true
+}
+#      case                                         want changes   scripts   need  unit      need  build     need  shards    need  gate
+result "CI result: everything ran and passed"       pass success   success   true  success   true  success   true  success   true  success
+result "CI result: docs only"                       pass success   success   true  skipped   false skipped   false skipped   false success
+result "CI result: core unit test only"             pass success   success   true  success   true  skipped   false skipped   false success
+result "CI result: app only"                        pass success   success   true  skipped   false success   true  success   true  success
+result "CI result: unit tests failed"               fail success   success   true  failure   true  success   true  success   true  failure
+result "CI result: build failed"                    fail success   success   true  success   true  failure   true  success   true  success
+result "CI result: build cancelled"                 fail success   success   true  success   true  cancelled true  success   true  success
+result "CI result: a shard failed"                  fail success   success   true  success   true  success   true  failure   true  failure
+result "CI result: run cancelled"                   fail success   cancelled true  cancelled true  cancelled true  cancelled true  failure
+result "CI result: run cancelled while sorting"     fail cancelled skipped   ""    skipped   ""    skipped   ""    skipped   ""    failure
+result "CI result: unit skipped although needed"    fail success   success   true  skipped   true  success   true  success   true  success
+result "CI result: sorting failed, all ran"         fail failure   success   ""    success   ""    success   ""    success   ""    failure
+result "CI result: gate failed alone"               fail success   success   true  success   true  success   true  success   true  failure
+result "CI result: gate skipped"                    fail success   success   true  success   true  success   true  success   true  skipped
+result "CI result: scripts skipped"                 fail success   skipped   true  skipped   false skipped   false skipped   false success
+result "CI result: build skipped though needed"     fail success   success   true  success   true  skipped   true  success   true  success
+result "CI result: unit cancelled, rest skipped"    fail success   success   true  cancelled true  skipped   false skipped   false success
+result "CI result: gate cancelled"                  fail success   success   true  skipped   false skipped   false skipped   false cancelled
+
+# expect_night "<case>" "<apis>" <event> <weekday> <api37>  (e2e/nightly-plan.sh)
+expect_night() {
+  local name=$1 want=$2 out got
+  shift 2
+  out=$(bash "$here/../../e2e/nightly-plan.sh" "$@")
+  got=$(sed -n 's/^apis=//p' <<< "$out")
+  if [[ "$got" == "$want" ]] && grep -q '^matrix={' <<< "$out" && grep -q '^reason=.' <<< "$out"; then
+    echo "ok    night: $name"
+  else
+    echo "FAIL  night: $name: '$got', expected '$want'"
+    failures=$((failures + 1))
+  fi
+}
+
+expect_night "Monday night"                     "36"      schedule 1 false
+expect_night "Friday night"                     "36"      schedule 5 false
+expect_night "night to Saturday"                "36 37.0" schedule 6 false
+expect_night "Sunday night"                     "36"      schedule 7 false
+expect_night "by hand without 37.0"             "36"      workflow_dispatch 6 false
+expect_night "by hand with 37.0"                "36 37.0" workflow_dispatch 3 true
+expect_night "trial in a pull request"          "36"      pull_request 6 ""
+night_matrix=$(bash "$here/../../e2e/nightly-plan.sh" schedule 6 false | sed -n 's/^matrix=//p')
+if python3 -c 'import json,sys; m=json.loads(sys.argv[1]); assert m["api"]==["36","37.0"] and m["shard"]==[1,2,3] and m["include"]==[{"api":"37.0","optional":True}]' "$night_matrix"; then
+  echo "ok    night: matrix of the weekly night"
+else
+  echo "FAIL  night: matrix of the weekly night: $night_matrix"
+  failures=$((failures + 1))
+fi
 
 if ((failures > 0)); then
   echo "$failures case(s) failed."

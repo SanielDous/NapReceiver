@@ -31,8 +31,10 @@ the virtual Wi-Fi then stalled the camera's stream, and the sparse AAC sound got
 ## Nightly run
 
 `.github/workflows/nightly.yml` runs every night on `main`, and can be started by hand there. It
-runs the whole suite on API 36, the version of the pull requests, and on API 37.0, the
-`targetSdk`, each in the same three shards. Each shard runs its tests three times in a row on one
+runs the whole suite on API 36, the version of the pull requests, every night, also when `main` did
+not change: repeated nights are how flaky tests show. API 37.0, the `targetSdk`, runs in the night
+to Saturday (UTC) only, or in a manual run with the input `api37` (`nightly-plan.sh`). Each
+version runs in the same three shards. Each shard runs its tests three times in a row on one
 emulator (`repeat-tests.sh`); the results of run k land in `rep-k`, kept as the artifact
 `nightly-results-<api>-shard-<n>`. `junit-summary.py --repeats` lists the tests that failed in
 every run apart from the flaky ones that failed in some runs only, per shard and for the whole

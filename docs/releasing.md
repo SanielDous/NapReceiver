@@ -23,7 +23,9 @@ Pull requests are squash-merged, so their titles become the commits on `main`
 
 Pushes without a release-relevant commit end after about half a minute and build nothing. The
 debug build of every push to `main` stays in `ci.yml`. It is kept as the run artifact
-`napreceiver-foss-debug` for 14 days, for tests on devices. It is signed with the shared debug
+`napreceiver-foss-debug` for 14 days, for tests on devices; the newest green CI run on `main`
+always has it. A merge that changes only documentation, the site or the store texts does not
+build again: it hands on the APK of the run before, built from the same app code. It is signed with the shared debug
 key that is in the repository, so it is no release and not a way to get the app; the README
 does not point to it.
 

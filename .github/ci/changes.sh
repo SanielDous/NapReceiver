@@ -6,7 +6,6 @@
 #   unit=true|false     Unit tests (:core:test)
 #   build=true|false    Build and lint app
 #   e2e=true|false      the end-to-end shards
-#   scripts=true|false  CI scripts (the self-tests of these scripts)
 #
 # The rules are an allow-list: a job is skipped only when every path is known not to affect it.
 # Any other path, a new top-level folder, a Gradle file, this script or ci.yml, runs everything.
@@ -16,16 +15,22 @@ set -euo pipefail
 # Paths that affect no build and no test of ci.yml: documentation, the project site and the store
 # listing (each with its own workflow), and the files of the other workflows.
 outside_the_build() {
-  case "$1" in
+  local path=$1
+  case "$path" in
     docs/* | site/* | fastlane/*) return 0 ;;
-    # Markdown inside a module or the Gradle folder could end up in the app; it runs everything.
-    app/* | core/* | gradle/*) return 1 ;;
-    *.md) return 0 ;;
-    LICENSE | LICENSE.* | LICENSE-*) return 0 ;;
     .github/ISSUE_TEMPLATE/* | .github/dependabot.yml) return 0 ;;
     .github/site/* | .github/store/* | .github/release/* | .releaserc.json) return 0 ;;
     .github/workflows/site.yml | .github/workflows/store.yml | .github/workflows/pr-title.yml) return 0 ;;
     .github/workflows/release.yml | .github/workflows/nightly.yml) return 0 ;;
+    LICENSE) return 0 ;;
+  esac
+  # Markdown only where it is known to be text for people: at the top, and directly in e2e/ and
+  # .github/. In a module, or in a folder this list does not know, it could end up in the app.
+  # (In a case pattern, * also matches a slash, hence the check for one.)
+  local dir=${path%/*} name=${path##*/}
+  [[ "$path" != */* ]] && dir=.
+  case "$dir" in
+    . | e2e | .github) [[ "$name" == *.md ]] && return 0 ;;
   esac
   return 1
 }
@@ -55,7 +60,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   [[ -n "$line" ]] && paths+=("$line")
 done
 
-for job in unit build e2e scripts; do
+for job in unit build e2e; do
   result=false
   if ((${#paths[@]} == 0)); then
     result=true
