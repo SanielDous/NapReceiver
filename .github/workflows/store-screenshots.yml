@@ -21,6 +21,8 @@ on:
   pull_request: # temporary, for the trial run of this pull request
     paths:
       - .github/workflows/store-screenshots.yml
+      - e2e/store/**
+      - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/StoreScreenshotsTest.kt
 
 concurrency:
   group: store-screenshots-${{ github.ref }}
