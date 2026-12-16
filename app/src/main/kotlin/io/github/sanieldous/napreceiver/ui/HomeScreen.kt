@@ -68,6 +68,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,19 +76,28 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -115,6 +125,7 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -190,8 +201,12 @@ fun HomeScreen(
     // alarm and the end of monitoring end it in the first frame that knows of them, and it stays
     // ended afterwards: the home screen with "acknowledge alarm" stands there.
     var fullScreenAsked by rememberSaveable { mutableStateOf(false) }
-    val fullScreen = fullScreenAsked && ui.running && !ui.alarmSounding && !ui.testAlarmSounding
-    LaunchedEffect(fullScreen) { if (!fullScreen) fullScreenAsked = false }
+    val fullScreenAllowed = ui.running && !ui.alarmSounding && !ui.testAlarmSounding
+    val fullScreen = fullScreenAsked && fullScreenAllowed
+    // A request that is not allowed is dropped, not kept for later: a tap on the button in the very
+    // frame an alarm arrives must not open the full screen after "acknowledge alarm" by itself.
+    LaunchedEffect(fullScreen, fullScreenAsked) { if (fullScreenAsked && !fullScreen) fullScreenAsked = false }
+    val askFullScreen by rememberUpdatedState<() -> Unit>({ if (fullScreenAllowed) fullScreenAsked = true })
     // Back leaves the full screen, not the app. A gesture that has begun keeps its handler to its
     // end, also when an alarm ends the full screen meanwhile: Android would otherwise take the end
     // of the gesture and send the app to the background during the alarm (see AppScreen).
@@ -206,30 +221,45 @@ fun HomeScreen(
         }
     }
     SystemBarsHidden(fullScreen)
-    // Mute, stop and the way out of the full screen: a tap shows them, and they go again after
-    // 5 seconds without a touch. Never with TalkBack's touch exploration, and not while an outage,
-    // connecting or a sound the user does not hear is shown: then they stay.
-    val controlsStay = touchExplorationOn() || stateTone(ui) != StateTone.CALM
+    // Mute, stop and the way out of the full screen: a tap, a key or the click of an accessibility
+    // service shows them, and they go again after 5 seconds without a touch, or after the time
+    // the user chose for actions in the settings of Android if that is longer. Never while any
+    // accessibility service is on (TalkBack, Switch Access, Voice Access …), and not while a
+    // warning or an alarm is shown: then they stay.
+    val controlsStay = accessibilityOn() || stateTone(ui) != StateTone.CALM
+    val controlsShownMs = recommendedTimeoutMs(CONTROLS_SHOWN_MS, fullScreen)
     var controlsShown by remember { mutableStateOf(true) }
     var controlsTouched by remember { mutableIntStateOf(0) }
     // They come with the full screen, and with what makes them stay.
     LaunchedEffect(fullScreen, controlsStay) { controlsShown = true }
     LaunchedEffect(fullScreen, controlsShown, controlsTouched, controlsStay) {
         if (fullScreen && controlsShown && !controlsStay) {
-            delay(CONTROLS_SHOWN_MS)
+            delay(controlsShownMs)
             controlsShown = false
         }
     }
-    val toggleControls by rememberUpdatedState<() -> Unit>(
+    val showControls by rememberUpdatedState<() -> Unit>(
         {
-            if (controlsShown && !controlsStay) {
-                controlsShown = false
-            } else {
-                controlsShown = true
-                controlsTouched++
-            }
+            controlsShown = true
+            controlsTouched++
         },
     )
+    val toggleControls by rememberUpdatedState<() -> Unit>(
+        { if (controlsShown && !controlsStay) controlsShown = false else showControls() },
+    )
+    // Keys: the full screen holds the focus while its controls are hidden, so that any key (a
+    // keyboard, a D-pad, a switch sending keys) reaches it and brings them back.
+    val fullScreenFocus = remember { FocusRequester() }
+    LaunchedEffect(fullScreen, controlsShown) {
+        if (fullScreen && !controlsShown) runCatching { fullScreenFocus.requestFocus() }
+    }
+    LaunchedEffect(fullScreen) {
+        if (fullScreen) runCatching { fullScreenFocus.requestFocus() }
+    }
+    // The button "whole picture" keeps clear of the state line where the line covers the picture.
+    var stateLineBottom by remember { mutableFloatStateOf(0f) }
+    var pictureTop by remember { mutableFloatStateOf(0f) }
+    val zoomResetTop = if (fullScreen) with(LocalDensity.current) { (stateLineBottom - pictureTop).coerceAtLeast(0f).toDp() } else 0.dp
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Issue #114: two columns from 600 dp on, as Android's window size classes have it
         // ("medium" and wider), and in landscape where each column still has room. A phone
@@ -280,7 +310,22 @@ fun HomeScreen(
                     // controls as well. The picture and the buttons take their own taps first.
                     .pointerInput(fullScreen) {
                         if (fullScreen) detectTapGestures { toggleControls() }
-                    },
+                    }
+                    .then(
+                        if (fullScreen) {
+                            Modifier
+                                .focusRequester(fullScreenFocus)
+                                .onPreviewKeyEvent {
+                                    // Seen, not taken: the key still moves the focus or presses a button.
+                                    if (it.type == KeyEventType.KeyDown) showControls()
+                                    false
+                                }
+                                .focusTarget()
+                                .testTag("home_fullscreen_keys")
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 // A phone in landscape, split screen: less room around the parts, so that the state,
                 // the chips and the buttons fit beside the picture.
@@ -303,8 +348,13 @@ fun HomeScreen(
                             ui = ui,
                             keepScreenOn = ui.running && keepScreenOn,
                             fullScreen = fullScreen,
-                            onFullScreen = { fullScreenAsked = true },
+                            onFullScreen = { askFullScreen() },
                             onTap = if (fullScreen) ({ toggleControls() }) else null,
+                            tapLabel = stringResource(
+                                if (controlsShown || controlsStay) R.string.action_hide_controls else R.string.action_show_controls,
+                            ),
+                            zoomResetTop = zoomResetTop,
+                            modifier = Modifier.onGloballyPositioned { pictureTop = it.boundsInRoot().top },
                         )
                     },
                     rest = {
@@ -344,6 +394,7 @@ fun HomeScreen(
                             ui = ui,
                             controlsShown = controlsShown || controlsStay,
                             onTouched = { controlsTouched++ },
+                            onStateLineBottom = { stateLineBottom = it },
                             onLeave = { fullScreenAsked = false },
                         ) {
                             MainButtons(
@@ -1180,17 +1231,27 @@ private fun Picture(
     fullScreen: Boolean,
     onFullScreen: () -> Unit,
     onTap: (() -> Unit)?,
+    tapLabel: String,
+    zoomResetTop: Dp,
+    modifier: Modifier = Modifier,
 ) {
     val surface = if (fullScreen) Color.Black else MaterialTheme.colorScheme.surfaceContainerLow
     Box(
         propagateMinConstraints = true,
-        modifier = Modifier
+        modifier = modifier
             .clip(if (fullScreen) RectangleShape else RoundedCornerShape(CARD_RADIUS_DP.dp))
             .background(surface)
             .testTag("home_picture"),
     ) {
         // The layout gives the picture its size, also in the full screen and in landscape.
-        VideoView(controller, keepScreenOn = keepScreenOn, capHeight = false, onTap = onTap)
+        VideoView(
+            controller,
+            keepScreenOn = keepScreenOn,
+            capHeight = false,
+            onTap = onTap,
+            tapLabel = tapLabel,
+            zoomResetTop = zoomResetTop,
+        )
         val placeholder = when {
             !ui.running -> R.string.home_no_picture_off to R.drawable.ic_videocam
             // F5a: the decoder gave up; the last picture would stand there as if all was well.
@@ -1269,12 +1330,27 @@ private fun FullScreenOverlay(
     ui: MonitorUi,
     controlsShown: Boolean,
     onTouched: () -> Unit,
+    onStateLineBottom: (Float) -> Unit,
     onLeave: () -> Unit,
     buttons: @Composable () -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
-        FullScreenStateLine(ui, Modifier.align(Alignment.TopCenter))
+        FullScreenStateLine(
+            ui,
+            Modifier
+                .align(Alignment.TopCenter)
+                .onGloballyPositioned { onStateLineBottom(it.boundsInRoot().bottom) },
+        )
         if (controlsShown) {
+            // A double tap's time after they appear, the buttons take no tap: the second tap of a
+            // double tap that brought them must not mute or stop (as in the setup, SWAP_GUARD_MS).
+            // Accessibility services click through semantics and are not held up.
+            var settled by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                val start = withFrameMillis { it }
+                while (withFrameMillis { it } - start < SWAP_GUARD_MS) Unit
+                settled = true
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -1308,6 +1384,15 @@ private fun FullScreenOverlay(
                         tag = "home_fullscreen_exit",
                     )
                     Spacer(Modifier.width(PICTURE_BUTTON_MARGIN_DP.dp))
+                }
+                if (!settled) {
+                    // Above the buttons, it takes the touch from them; it has no semantics.
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .pointerInput(Unit) { detectTapGestures { } }
+                            .testTag("home_fullscreen_guard"),
+                    )
                 }
             }
         }
@@ -1397,22 +1482,39 @@ private tailrec fun Context.activity(): Activity? = when (this) {
     else -> null
 }
 
-/** Issue #141: whether TalkBack's touch exploration is on. Tests set it in [TouchExploration]. */
+/**
+ * Issue #141: whether any accessibility service is on (TalkBack, Switch Access, Voice Access …).
+ * Conservative on purpose: Android does not say which of them needs the controls to stay, so
+ * all count. Tests set it in [Accessibility].
+ */
 @Composable
-private fun touchExplorationOn(): Boolean {
+private fun accessibilityOn(): Boolean {
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
-    var on by remember(manager) { mutableStateOf(manager?.isTouchExplorationEnabled == true) }
+    var on by remember(manager) { mutableStateOf(manager?.isEnabled == true) }
     DisposableEffect(manager) {
-        val listener = AccessibilityManager.TouchExplorationStateChangeListener { on = it }
-        manager?.addTouchExplorationStateChangeListener(listener)
-        onDispose { manager?.removeTouchExplorationStateChangeListener(listener) }
+        val listener = AccessibilityManager.AccessibilityStateChangeListener { on = it }
+        manager?.addAccessibilityStateChangeListener(listener)
+        onDispose { manager?.removeAccessibilityStateChangeListener(listener) }
     }
-    return TouchExploration.forTests ?: on
+    return Accessibility.forTests ?: on
 }
 
-/** Issue #141: for tests, whether touch exploration counts as on; null follows the phone. */
-internal object TouchExploration {
+/** Issue #141: [ms], or the longer time the user chose for actions in the accessibility settings of Android. */
+@Composable
+private fun recommendedTimeoutMs(ms: Long, key: Any): Long {
+    val context = LocalContext.current
+    return remember(context, key) {
+        val manager = context.getSystemService(AccessibilityManager::class.java)
+        val flags = AccessibilityManager.FLAG_CONTENT_CONTROLS or
+            AccessibilityManager.FLAG_CONTENT_ICONS or
+            AccessibilityManager.FLAG_CONTENT_TEXT
+        maxOf(ms, manager?.getRecommendedTimeoutMillis(ms.toInt(), flags)?.toLong() ?: ms)
+    }
+}
+
+/** Issue #141: for tests, whether an accessibility service counts as on; null follows the phone. */
+internal object Accessibility {
     var forTests: Boolean? by mutableStateOf(null)
 }
 

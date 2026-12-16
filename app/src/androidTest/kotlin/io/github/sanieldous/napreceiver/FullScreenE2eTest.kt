@@ -29,7 +29,7 @@ import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
-import io.github.sanieldous.napreceiver.ui.TouchExploration
+import io.github.sanieldous.napreceiver.ui.Accessibility
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -72,7 +72,7 @@ class FullScreenE2eTest {
         SetupMarker(context).finished = true
         // The controls of the full screen stay, as with TalkBack: their timing is tested on its own
         // (HomeLayoutUiTest), and the waits here are long.
-        TouchExploration.forTests = true
+        Accessibility.forTests = true
         MonitorMode.notice = ""
         // The app must be on screen, otherwise Android does not let it start the service.
         scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -80,7 +80,7 @@ class FullScreenE2eTest {
 
     @After
     fun tearDown() {
-        TouchExploration.forTests = null
+        Accessibility.forTests = null
         try {
             instrumentation.runOnMainSync {
                 MonitorMode.alarmSounding = false

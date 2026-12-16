@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -118,6 +119,8 @@ internal fun VideoView(
     modifier: Modifier = Modifier,
     capHeight: Boolean = true,
     onTap: (() -> Unit)? = null,
+    tapLabel: String? = null,
+    zoomResetTop: Dp = 0.dp,
 ) {
     var zoom by remember { mutableStateOf(Zoom()) }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -189,6 +192,20 @@ internal fun VideoView(
                         onTap = if (onTap != null) { _: Offset -> tap?.invoke() } else null,
                     )
                 }
+                // Issue #141: the single tap as a click for accessibility services (Switch Access,
+                // Voice Access), with what it does as its label.
+                .then(
+                    if (onTap != null) {
+                        Modifier.semantics {
+                            onClick(label = tapLabel) {
+                                tap?.invoke()
+                                true
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
                 .testTag("video"),
         )
         if (zoom.isZoomed) {
@@ -196,7 +213,9 @@ internal fun VideoView(
                 onClick = { zoom = Zoom() },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(8.dp)
+                    // Issue #141: below whatever covers the top of the picture (the state line of
+                    // the full screen in landscape).
+                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp, top = 8.dp + zoomResetTop)
                     .testTag("video_zoom_reset"),
             ) {
                 Text(stringResource(R.string.action_reset_zoom))

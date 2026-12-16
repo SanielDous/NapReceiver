@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.util.Log
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.OnBackPressedDispatcher
@@ -70,6 +71,7 @@ import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.device.BatteryNow
+import io.github.sanieldous.napreceiver.ui.Accessibility
 import io.github.sanieldous.napreceiver.ui.HomeChipWarning
 import io.github.sanieldous.napreceiver.ui.HomeScreen
 import io.github.sanieldous.napreceiver.ui.HomeStateTone
@@ -78,7 +80,6 @@ import io.github.sanieldous.napreceiver.ui.MonitorUi
 import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.StateTone
-import io.github.sanieldous.napreceiver.ui.TouchExploration
 import java.io.File
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -620,12 +621,14 @@ class HomeLayoutUiTest {
 
     /**
      * Issue #141: the controls of the full screen go after 5 seconds without a touch; the state line
-     * stays. A single tap on the picture or beside it brings them back. With TalkBack's touch
-     * exploration nothing goes, and during an outage they stay, with the state line in amber.
+     * stays. A single tap on the picture or beside it brings them back. With an accessibility
+     * service on nothing goes, and during an outage they stay, with the state line in amber.
      */
     @Test
     fun theControlsGoAfterFiveSecondsButStayWithTalkBackAndDuringAnOutage() {
         var ui by mutableStateOf(connected)
+        // The test's own UiAutomation can count as an accessibility service: here none is on.
+        Accessibility.forTests = false
         screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { ui }
         compose.onNodeWithTag("home_fullscreen").performClick()
         compose.mainClock.autoAdvance = false
@@ -652,13 +655,13 @@ class HomeLayoutUiTest {
             compose.mainClock.advanceTimeBy(CONTROLS_MS + SECOND_MS)
             assertGone("home_fullscreen_controls")
 
-            // TalkBack: they come and stay.
-            TouchExploration.forTests = true
+            // An accessibility service (TalkBack, Switch Access …): they come and stay.
+            Accessibility.forTests = true
             compose.mainClock.advanceTimeByFrame()
             compose.onNodeWithTag("home_fullscreen_controls").assertExists()
             compose.mainClock.advanceTimeBy(3 * CONTROLS_MS)
             compose.onNodeWithTag("home_fullscreen_controls").assertExists()
-            TouchExploration.forTests = null
+            Accessibility.forTests = false
 
             // An outage: the controls stay, the state line says it in amber.
             InstrumentationRegistry.getInstrumentation().runOnMainSync { ui = interrupted }
@@ -668,19 +671,142 @@ class HomeLayoutUiTest {
             compose.onNodeWithTag("home_fullscreen_state_line").assert(SemanticsMatcher.expectValue(HomeStateTone, StateTone.WARNING))
             compose.onNode(hasText(context.getString(R.string.home_no_picture_lost))).assertExists()
         } finally {
-            TouchExploration.forTests = null
+            Accessibility.forTests = null
             compose.mainClock.autoAdvance = true
         }
         save("fullscreen-interrupted")
     }
 
-    /** Runs [block] with TalkBack's touch exploration counted as on: the controls of the full screen stay. */
+    /**
+     * Issue #141, review of PR 149: without a touch the controls come back with the click of an
+     * accessibility service on the picture, named "show controls", and with any key.
+     */
+    @Test
+    fun theControlsComeBackWithAKeyAndWithTheClickOfAService() {
+        Accessibility.forTests = false
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected }
+        compose.onNodeWithTag("home_fullscreen").performClick()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.mainClock.advanceTimeBy(CONTROLS_MS + SECOND_MS)
+            assertGone("home_fullscreen_controls")
+            val show = context.getString(R.string.action_show_controls)
+            val hide = context.getString(R.string.action_hide_controls)
+            compose.onNodeWithTag("video").assert(clickLabel(show))
+            compose.onNodeWithTag("video").performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("home_fullscreen_controls").assertExists()
+            compose.onNodeWithTag("video").assert(clickLabel(hide))
+
+            compose.mainClock.advanceTimeBy(CONTROLS_MS + SECOND_MS)
+            assertGone("home_fullscreen_controls")
+            // A key, as a keyboard, a D-pad or a switch sends it, to the window as Android does.
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val view = checkNotNull(hostView)
+                view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+                view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN))
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("home_fullscreen_controls").assertExists()
+        } finally {
+            Accessibility.forTests = null
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    /**
+     * Issue #141, review of PR 149: with the controls hidden, a double tap beside the picture shows
+     * them with its first tap; its second tap lands on mute and must not mute.
+     */
+    @Test
+    fun theSecondTapOfADoubleTapThatBringsTheControlsMutesNothing() {
+        Accessibility.forTests = false
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected }
+        compose.onNodeWithTag("home_fullscreen").performClick()
+        compose.mainClock.autoAdvance = false
+        try {
+            // Where mute stands while the controls are shown.
+            compose.mainClock.advanceTimeBy(DOUBLE_TAP_WAIT_MS)
+            val mute = bounds("home_mute").center
+            compose.mainClock.advanceTimeBy(CONTROLS_MS + SECOND_MS)
+            assertGone("home_fullscreen_controls")
+            compose.onRoot().performTouchInput { click(mute) }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("home_fullscreen_controls").assertExists()
+            compose.onRoot().performTouchInput { click(mute) }
+            compose.mainClock.advanceTimeByFrame()
+            compose.runOnUiThread { assertEquals("not muted", 1f, checkNotNull(player).volume) }
+            // Once they have stood a double tap's time, mute takes its tap.
+            compose.mainClock.advanceTimeBy(DOUBLE_TAP_WAIT_MS)
+            compose.onRoot().performTouchInput { click(mute) }
+            compose.mainClock.advanceTimeByFrame()
+            compose.runOnUiThread { assertEquals("muted", 0f, checkNotNull(player).volume) }
+        } finally {
+            Accessibility.forTests = null
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    /**
+     * Issue #141, review of PR 149: a tap on "full screen" in the very frame an alarm arrives opens
+     * no full screen, neither during the alarm nor after "acknowledge alarm" by itself.
+     */
+    @Test
+    fun aTapForTheFullScreenInTheFrameOfAnAlarmIsDropped() {
+        var ui by mutableStateOf(connected)
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { ui }
+        withControlsStaying {
+            // The click of the button as it stood before the alarm, in the frame the alarm comes.
+            val click = checkNotNull(compose.onNodeWithTag("home_fullscreen").fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ui = alarm
+                click()
+            }
+            compose.onNodeWithTag("home_acknowledge").assertExists()
+            assertGone("home_fullscreen_state_line")
+            compose.runOnIdle { ui = connected }
+            compose.onNodeWithTag("home_state_tone").assertExists()
+            assertGone("home_fullscreen_state_line")
+        }
+    }
+
+    /**
+     * Issue #141, review of PR 149: zoomed in the full screen in landscape, "whole picture" stands
+     * below the state line, not under it.
+     */
+    @Test
+    fun inTheFullScreenTheWholePictureButtonStandsBelowTheStateLine() {
+        var ui by mutableStateOf(connected)
+        screen(Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP)) { ui }
+        withControlsStaying {
+            compose.onNodeWithTag("home_fullscreen").performClick()
+            compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
+            compose.onNodeWithTag("video_zoom_reset").assertIsDisplayed()
+            assertTrue(
+                "whole picture below the state line",
+                bounds("video_zoom_reset").top >= bounds("home_fullscreen_state_line").bottom,
+            )
+            save("fullscreen-landscape-zoomed")
+            // Still there with a warning, when the line is amber.
+            compose.runOnIdle { ui = interrupted }
+            assertTrue(
+                "whole picture below the amber line",
+                bounds("video_zoom_reset").top >= bounds("home_fullscreen_state_line").bottom,
+            )
+            save("fullscreen-landscape-zoomed-interrupted")
+        }
+    }
+
+    private fun clickLabel(label: String) =
+        SemanticsMatcher("click is named $label") { it.config.getOrNull(SemanticsActions.OnClick)?.label == label }
+
+    /** Runs [block] with an accessibility service counted as on: the controls of the full screen stay. */
     private fun withControlsStaying(block: () -> Unit) {
-        TouchExploration.forTests = true
+        Accessibility.forTests = true
         try {
             block()
         } finally {
-            TouchExploration.forTests = null
+            Accessibility.forTests = null
         }
     }
 
@@ -1027,16 +1153,18 @@ class HomeLayoutUiTest {
     /** Android's back of the screen under test, and its view, as the screen sees them. */
     private var backDispatcher: OnBackPressedDispatcher? = null
     private var hostView: View? = null
+    private var player: Player? = null
 
     @Composable
     private fun home(ui: MonitorUi) {
         backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
         hostView = LocalView.current
         val base = LocalContext.current
-        val player: Player = remember { ExoPlayer.Builder(base).build() }
-        DisposableEffect(player) { onDispose { player.release() } }
+        val exo: Player = remember { ExoPlayer.Builder(base).build() }
+        DisposableEffect(exo) { onDispose { exo.release() } }
+        player = exo
         HomeScreen(
-            controller = player,
+            controller = exo,
             camera = camera,
             cameraLoaded = true,
             credentialsLost = false,
