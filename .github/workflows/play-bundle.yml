@@ -192,13 +192,14 @@ jobs:
             echo "::error::The Gradle wrapper jar of the chosen ref ($ref_jar) differs from main's ($main_jar), which setup-gradle validates. Build a newer release instead."
             exit 1
           fi
-          distribution() { grep -E '^(distributionUrl|distributionSha256Sum)=' "$1/$wrapper/gradle-wrapper.properties" | sort; }
           if ! grep -q '^distributionSha256Sum=' "$wrapper/gradle-wrapper.properties"; then
             echo "::error::main's gradle-wrapper.properties has no distributionSha256Sum."
             exit 1
           fi
-          if [[ "$(distribution .)" != "$(distribution "$RUNNER_TEMP/src")" ]]; then
-            echo "::error::The Gradle distribution of the chosen ref (distributionUrl, distributionSha256Sum) differs from main's. Build a newer release instead."
+          # The whole file, not single keys: Java reads the last of several lines for a key,
+          # also an indented one.
+          if ! cmp -s "$wrapper/gradle-wrapper.properties" "$RUNNER_TEMP/src/$wrapper/gradle-wrapper.properties"; then
+            echo "::error::The gradle-wrapper.properties of the chosen ref differs from main's (Gradle distribution and its checksum). Build a newer release instead."
             exit 1
           fi
           echo "Gradle wrapper and distribution of the ref are main's: jar $ref_jar"
@@ -314,6 +315,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The outputs of the build job end up in file paths, commands and the download; check their
+      # form before any of that. An empty artifact id would download every artifact of the run.
+      - name: Check the outputs of the build job
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          KIND: ${{ needs.build.outputs.kind }}
+          TAG: ${{ needs.build.outputs.tag }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          fail() { echo "::error::The build job gave a malformed $1."; exit 1; }
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail version
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]] || fail SHA-256
+          case "$KIND" in
+            tag) [[ "$TAG" == "v$VERSION" ]] || fail tag ;;
+            commit) [[ -z "$TAG" ]] || fail tag ;;
+            *) fail kind ;;
+          esac
+          if [[ "$DRY_RUN" != true ]]; then
+            [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]] || fail "artifact id"
+          fi
+          echo "Build outputs: $KIND $VERSION, SHA-256 $SHA256"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ !inputs.dry_run }}
         with:
@@ -394,7 +418,9 @@ jobs:
   cleanup:
     name: Delete the bundle artifact
     needs: [build, upload]
-    if: ${{ always() && !inputs.keep_bundle && needs.build.outputs.artifact_id != '' }}
+    # Whenever the build job ran (it may have created an artifact), also when it failed or a job
+    # output got lost: then the artifact is found by its fixed name among this run's artifacts.
+    if: ${{ always() && !inputs.keep_bundle && needs.build.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -405,9 +431,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
         run: |
-          if [[ ! "$ARTIFACT_ID" =~ ^[0-9]+$ ]]; then
-            echo "::error::The artifact id is not a number; the artifact expires after one day."
-            exit 1
+          if [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+            echo "Deleted the artifact $ARTIFACT_ID."
+          elif [[ -n "$ARTIFACT_ID" ]]; then
+            echo "::warning::The artifact id from the build job is malformed; looking the artifact up by its name."
           fi
-          gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
-          echo "Deleted the artifact $ARTIFACT_ID."
+          # Anything of that name left in this run (also when the id was lost).
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT" --jq '.artifacts[].id')
+          for id in $ids; do
+            [[ "$id" =~ ^[0-9]+$ ]] || continue
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            echo "Deleted the artifact $id."
+          done
+          echo "No bundle artifact is left in this run."

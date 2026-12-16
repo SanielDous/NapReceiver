@@ -775,6 +775,60 @@ class WorkflowSeparationTest(unittest.TestCase):
                 for word in self.SIGNING:
                     self.assertNotIn(word, body, (name, job, word))
 
+    # The only jobs that may ask GitHub for an OIDC token: the three that talk to Google Play, and
+    # the deployment of the project site to GitHub Pages, which needs it.
+    OIDC_JOBS = {
+        ("play-bundle.yml", "upload"),
+        ("play-check.yml", "check"),
+        ("play-listing.yml", "listing"),
+        ("site.yml", "deploy"),
+    }
+    PLAY_WORKFLOWS = {"play-bundle.yml", "play-check.yml", "play-listing.yml"}
+
+    def all_workflows(self):
+        return sorted(path.name for path in self.WORKFLOWS.glob("*.yml"))
+
+    def test_only_the_authenticating_jobs_get_an_oidc_token(self):
+        found = set()
+        for name in self.all_workflows():
+            text = (self.WORKFLOWS / name).read_text(encoding="utf-8")
+            # Not for the whole workflow: only per job (comments do not count).
+            top = "\n".join(line for line in text.split("\njobs:\n", 1)[0].splitlines() if not line.lstrip().startswith("#"))
+            self.assertNotIn("id-token", top, name)
+            for job, body in self.jobs(name).items():
+                if re.search(r"^\s+id-token:", body, flags=re.M):
+                    found.add((name, job))
+        self.assertEqual(found, self.OIDC_JOBS)
+
+    def test_no_other_workflow_touches_play_or_passes_all_secrets(self):
+        for name in self.all_workflows():
+            text = (self.WORKFLOWS / name).read_text(encoding="utf-8")
+            for word in ("secrets: inherit", "toJSON(secrets", "toJson(secrets", "tojson(secrets"):
+                self.assertNotIn(word, text, (name, word))
+            if name in self.PLAY_WORKFLOWS:
+                continue
+            for word in ("environment: play", "PLAY_WIF_PROVIDER", "PLAY_SERVICE_ACCOUNT", ".github/play/auth"):
+                self.assertNotIn(word, text, (name, word))
+
+    def test_the_order_of_the_bundle_jobs(self):
+        jobs = self.jobs("play-bundle.yml")
+        self.assertIn("needs: settings\n", jobs["build"])
+        self.assertIn(
+            "if: ${{ !cancelled() && (needs.settings.result == 'success' || (inputs.keep_bundle && needs.settings.result == 'skipped')) }}",
+            jobs["build"],
+        )
+        self.assertIn("needs: [settings, build]\n", jobs["upload"])
+        self.assertIn("if: ${{ !inputs.keep_bundle }}\n", jobs["upload"])
+        self.assertIn("needs: [build, upload]\n", jobs["cleanup"])
+        self.assertIn("if: ${{ always() && !inputs.keep_bundle && needs.build.result != 'skipped' }}\n", jobs["cleanup"])
+        self.assertIn("if: ${{ !inputs.keep_bundle }}\n", jobs["settings"])
+
+    def test_the_build_outputs_are_checked_before_the_download(self):
+        upload = self.jobs("play-bundle.yml")["upload"]
+        check = upload.index("Check the outputs of the build job")
+        self.assertLess(check, upload.index("actions/download-artifact"))
+        self.assertIn('[[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]', upload[check:])
+
 
 class MainTest(unittest.TestCase):
     def test_no_token_fails_closed(self):

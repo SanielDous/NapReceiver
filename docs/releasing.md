@@ -250,7 +250,8 @@ into the log.
    and without Gradle. For a real upload it downloads the artifact by its id, checks that its
    SHA-256 is the one the build reported and runs the bundle check again, then uploads. A dry run
    only reads Google Play and never sees the bundle.
-4. *cleanup* deletes the artifact (if that fails, it expires after one day).
+4. *cleanup* deletes the artifact whenever the build job ran, by its id or, if that got lost, by
+   its name among the run's artifacts (if the delete fails, it expires after one day).
 
 The split protects the credential, not the bundle: a build that was tampered with (say, through a
 compromised Gradle plugin) still decides what this one upload contains. That is why the bundle is
@@ -281,8 +282,12 @@ checked twice, and why every release stays a draft until you roll it out.
   which the Gradle action validates, and the same `distributionUrl` and `distributionSha256Sum`,
   the checksum of the Gradle distribution that `main` pins (from
   [gradle.org](https://gradle.org/release-checksums/); Dependabot updates it with the version, see
-  `PropertiesReconciler` in dependabot-core). A tag made before a Gradle update therefore cannot be
-  built any more; release a new version instead.
+  `PropertiesReconciler` in dependabot-core). The whole `gradle-wrapper.properties` must be equal,
+  because Gradle uses the last of several lines for the same key. A tag made before a Gradle update
+  therefore cannot be built any more; release a new version instead. A green CI does not prove
+  that the pinned checksum is right: Gradle checks it only when it downloads the distribution,
+  and CI may use a cached one. The value for Gradle 9.9.4 was checked against Gradle's
+  `gradle-9.9.4-bin.zip.sha256` on services.gradle.org and the list on gradle.org.
 - **The bundle is checked before anything leaves the runner, and again before the upload**
   (`.github/play/verify-bundle.sh`): package name `io.github.sanieldous.napreceiver`, versionName
   and versionCode from the tag (spec R3), not debuggable, signed with exactly one certificate, no
@@ -449,11 +454,15 @@ New environment `play` → Deployment branches and tags → Selected branches an
 gh api -X PUT repos/SanielDous/NapReceiver/environments/play -F "deployment_branch_policy[protected_branches]=false" -F "deployment_branch_policy[custom_branch_policies]=true"
 gh api -X POST repos/SanielDous/NapReceiver/environments/play/deployment-branch-policies -f name=main -f type=branch
 gh api repos/SanielDous/NapReceiver/environments/play --jq .deployment_branch_policy
-gh api repos/SanielDous/NapReceiver/environments/play/deployment-branch-policies --jq '.branch_policies[] | .name + " " + .type'
+gh api repos/SanielDous/NapReceiver/environments/play/deployment-branch-policies --jq '.branch_policies[].name'
 ```
 
-*Success:* the last two lines print `{"custom_branch_policies":true,"protected_branches":false}`
-and `main branch`. All Play settings below go into `play`, none into `release`.
+The commands work the same in Windows PowerShell 5.1 and in PowerShell 7 (no double quotes inside
+the `--jq` filters). *Success:* the last two lines print
+`{"custom_branch_policies":true,"protected_branches":false}` and `main`. All Play settings below go
+into `play`, none into `release`. Run the `PUT` only once: running it again later replaces the
+environment's protection rules with what it sends, which removes required reviewers you may have
+added in the meantime.
 
 Then **Workload Identity Federation** (WIF): GitHub gives each run a short-lived OIDC token; Google
 exchanges it for a one-hour access token of the service account. No long-lived key exists

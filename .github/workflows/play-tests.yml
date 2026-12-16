@@ -15,8 +15,9 @@ on:
   pull_request:
     paths:
       - .github/play/**
-      - .github/workflows/play-*.yml
+      - .github/workflows/*.yml # test_play.py checks every workflow for Play settings and OIDC
       - app/build.gradle.kts
+      - gradle/wrapper/**
 
 concurrency:
   group: play-tests-${{ github.ref }}
