@@ -14,10 +14,13 @@ with the following additional permission:
 > and of any other covered work used in it, but is not required to include
 > the source code of the named libraries.
 
-This permission exists so that the `play` build variant can ship with Google's
+This permission exists so that the `play` build variant could ship with Google's
 proprietary billing components, including contributions from third parties,
-without a contributor licence agreement. The `foss` build variant never
-contains proprietary components.
+without a contributor licence agreement. It is not used at the moment: the
+`play` variant is sold as a paid app on Google Play and, like the `foss`
+variant, contains no proprietary components. It stays so that a later change of
+the price model remains possible. The `foss` build variant never contains
+proprietary components.
 
 You may remove this additional permission from your own copies as described in
 section 7 of the GPL.
