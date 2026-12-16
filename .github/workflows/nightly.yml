@@ -9,8 +9,6 @@ on:
     # 02:37 UTC, off the full hour, when the scheduled runs of others crowd GitHub less.
     - cron: '37 2 * * *'
   workflow_dispatch:
-  # Trial run on the pull request that changes this workflow; removed before the merge.
-  pull_request:
 
 concurrency:
   group: nightly-${{ github.ref }}
