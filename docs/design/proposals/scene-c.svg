@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+<!-- NapReceiver store scene, proposal C: the room of proposal A as an infrared camera shows it at night. Original artwork for issue 161. -->
+<defs>
+<radialGradient id="ir" cx="720" cy="400" r="780" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#E6FFE8" stop-opacity="0.2"/><stop offset="0.45" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.82"/></radialGradient>
+<radialGradient id="glare" cx="372" cy="176" r="26" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#FFF" stop-opacity="0.9"/><stop offset="0.35" stop-color="#E6FFE8" stop-opacity="0.5"/><stop offset="1" stop-color="#E6FFE8" stop-opacity="0"/></radialGradient>
+<filter id="grain" x="0" y="0" width="100%" height="100%">
+<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n"/>
+<feColorMatrix in="n" type="matrix" values="0 0 0 0 0.5  0 0 0 0 0.55  0 0 0 0 0.5  0 0 0 0.9 -0.35"/>
+</filter>
+<filter id="soft" x="0" y="0" width="100%" height="100%"><feGaussianBlur stdDeviation="1.1" edgeMode="duplicate"/></filter>
+</defs>
+<rect width="1280" height="720" fill="#3B483D"/>
+<g filter="url(#soft)">
+<polygon points="0,0 520,0 520,380 66.7,720 0,720" fill="#4C5C4E"/>
+<polygon points="520,0 1280,0 1280,538.4 520,380" fill="#58695B"/>
+<polygon points="520,380 1280,538.4 1280,720 66.7,720" fill="#3B483D"/>
+<path d="M520,0V380M66.7,720L520,380L1280,538.4" fill="none" stroke="#2C362E" stroke-width="4"/>
+<g id="window">
+<polygon points="150,128 420,100 420,296 150,458" fill="#819585"/>
+<polygon points="166,142 404,117 404,284 166,428" fill="#121813"/>
+<g fill="#9FB3A2"><circle cx="208" cy="190" r="1.5"/><circle cx="350" cy="262" r="1.5"/></g>
+<path d="M285,122V365M166,290L404,204" stroke="#819585" stroke-width="10"/>
+<polygon points="140,452 430,286 436,298 146,470" fill="#8A9E8C"/>
+</g>
+<ellipse cx="730" cy="640" rx="300" ry="66" transform="rotate(6 730 640)" fill="#475649"/>
+<g id="table">
+<polygon points="332.4,481.9 428.4,409.9 428.4,521.9 332.4,593.9" fill="#5E7061"/>
+<polygon points="256.0,466.0 352.0,394.0 428.4,409.9 332.4,481.9" fill="#7C907E"/>
+<path d="M343.9,515.9L416.9,461.1" stroke="#8A9E8C" stroke-width="4" stroke-linecap="round"/>
+</g>
+<path d="M318.2,440.9A24,28 0 0,1 366.2,440.9Z" fill="#E6F2E7"/><rect x="327.2" y="438.9" width="30" height="7" rx="3" fill="#A9BDAB"/>
+<g id="cot" stroke-linecap="round">
+<path d="M675.9,207.5L675.9,312.5M704.5,213.4L704.5,318.4M733.1,219.4L733.1,324.4M761.8,225.3L761.8,330.3M790.4,231.3L790.4,336.3M819.0,237.3L819.0,342.3M847.6,243.2L847.6,348.2M876.2,249.2L876.2,354.2M904.8,255.2L904.8,360.2M933.5,261.1L933.5,366.1M962.1,267.1L962.1,372.1M990.7,273.0L990.7,378.0" stroke="#7F9381" stroke-width="7" fill="none"/>
+<path d="M647.3,201.5L1019.3,279.0" stroke="#7F9381" stroke-width="12"/>
+<path d="M1019.3,279.0L1019.3,484.0" stroke="#7F9381" stroke-width="12"/>
+<polygon points="647.3,306.5 1019.3,384.0 847.3,513.0 475.3,435.5" fill="#93A795" stroke="#93A795" stroke-width="10" stroke-linejoin="round"/>
+<ellipse cx="617.1" cy="382.6" rx="40" ry="56" transform="rotate(-40 617.1 382.6)" fill="#DCEADD"/>
+<polygon points="773.8,332.9 1011.9,382.4 839.9,511.4 601.8,461.9" fill="#C3D5C5" stroke="#C3D5C5" stroke-width="16" stroke-linejoin="round"/>
+<polygon points="773.8,332.9 792.8,336.9 620.8,465.9 601.8,461.9" fill="#DCEADD" stroke="#DCEADD" stroke-width="14" stroke-linejoin="round"/>
+<ellipse cx="764.0" cy="413.2" rx="88" ry="54" transform="rotate(12 764.0 413.2)" fill="#CFE0D1"/>
+<path d="M622.7,219.9L622.7,372.9M598.2,238.4L598.2,391.4M573.6,256.8L573.6,409.8M549.0,275.2L549.0,428.2M524.4,293.6L524.4,446.6M499.9,312.1L499.9,465.1" stroke="#A9BDAB" stroke-width="8" fill="none"/>
+<path d="M501.9,336.0L501.9,489.0M528.4,341.6L528.4,494.6M555.0,347.1L555.0,500.1M581.6,352.6L581.6,505.6M608.2,358.2L608.2,511.2M634.7,363.7L634.7,516.7M661.3,369.2L661.3,522.2M687.9,374.8L687.9,527.8M714.4,380.3L714.4,533.3M741.0,385.9L741.0,538.9M767.6,391.4L767.6,544.4M794.2,396.9L794.2,549.9M820.7,402.5L820.7,555.5" stroke="#C9DBCB" stroke-width="8" fill="none"/>
+<path d="M475.3,330.5L847.3,408.0M475.3,483.5L847.3,561.0M647.3,201.5L475.3,330.5M647.3,354.5L475.3,483.5" stroke="#D7E7D8" stroke-width="13"/>
+<path d="M647.3,195.5L647.3,406.5" stroke="#D7E7D8" stroke-width="13"/>
+<path d="M475.3,324.5L475.3,535.5" stroke="#D7E7D8" stroke-width="13"/>
+<path d="M847.3,402.0L847.3,613.0" stroke="#D7E7D8" stroke-width="13"/>
+</g>
+<g id="mobile" stroke-linecap="round">
+<path d="M647.3,201.5L647.3,150Q647.3,128 747.3,128" fill="none" stroke="#D7E7D8" stroke-width="7"/>
+<path d="M663.3,158Q747.3,132 831.3,158M747.3,128V145" fill="none" stroke="#B9CCBB" stroke-width="4"/>
+<path d="M663.3,158V204" stroke="#B9CCBB" stroke-width="2.5"/>
+<path transform="translate(663.3 224)" d="M0,-22L6,-7L22,-7L9,3L14,19L0,9L-14,19L-9,3L-22,-7L-6,-7Z" fill="#E3F0E4" stroke="#E3F0E4" stroke-width="3" stroke-linejoin="round"/>
+<path d="M747.3,145V221" stroke="#B9CCBB" stroke-width="2.5"/>
+<path transform="translate(747.3 245)" d="M8,-22A22,22 0 1,0 18,14A17,17 0 1,1 8,-22Z" fill="#E3F0E4"/>
+<path d="M831.3,158V212" stroke="#B9CCBB" stroke-width="2.5"/>
+<path transform="translate(831.3 234)" d="M-24,10A11,11 0 0,1 -16,-8A14,14 0 0,1 10,-12A12,12 0 0,1 24,10Z" fill="#CFE0D0"/>
+</g>
+<g id="toy" fill="#9DB2A0"><ellipse cx="330" cy="630" rx="32" ry="29"/><circle cx="330" cy="590" r="23"/><circle cx="313" cy="571" r="8.5"/><circle cx="347" cy="571" r="8.5"/><ellipse cx="306" cy="653" rx="12" ry="8.5"/><ellipse cx="354" cy="653" rx="12" ry="8.5"/></g>
+<circle cx="372" cy="176" r="26" fill="url(#glare)"/>
+</g>
+<rect width="1280" height="720" fill="url(#ir)"/>
+<rect width="1280" height="720" filter="url(#grain)" opacity="0.35"/>
+<g font-family="'DejaVu Sans Mono', Consolas, 'Roboto Mono', 'Courier New', monospace" font-size="30" font-weight="bold">
+<text x="28" y="50" fill="none" stroke="#000" stroke-width="5" stroke-linejoin="round" opacity="0.6">2026-12-16 21:04:37</text>
+<text x="28" y="50" fill="#F2F2F2">2026-12-16 21:04:37</text>
+</g>
+</svg>
