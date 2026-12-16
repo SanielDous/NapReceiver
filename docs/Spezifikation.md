@@ -375,7 +375,7 @@ Die App soll so gebaut sein, dass fremde Nutzer mit anderen Kameras und Handys s
 
 | Weg | Stand und Folgen |
 |---|---|
-| Google Play | Einziger Vertriebsweg. Entwicklerkonto, Datenschutzerklärung, Erklärungen zu Foreground-Service und Berechtigungen, siehe unten. Die Play-Workflows (R6 bis R8) gibt es noch nicht. |
+| Google Play | Einziger Vertriebsweg. Entwicklerkonto, Datenschutzerklärung, Erklärungen zu Foreground-Service und Berechtigungen, siehe unten. Die Play-Workflows (R6, R7) gibt es noch nicht; von R8 gibt es die Prüfung der Textlängen. |
 | GitHub-Releases | Tag, Quelltext und Release-Notes, keine APK und keine Prüfsumme. Der Release-Workflow baut die signierte APK nur als Prüfung vor dem Tag (R4). |
 | Selbst bauen | Aus dem Quelltext, Variante `foss` oder `play`. Für Mitwirkende in README und `CONTRIBUTING.md` beschrieben, kein beworbener Weg. |
 | F-Droid | Nicht geplant und nicht beworben. Bleibt möglich, weil F-Droid selbst aus dem Quelltext baut und die Variante `foss` nur freie Abhängigkeiten hat (O3). |
