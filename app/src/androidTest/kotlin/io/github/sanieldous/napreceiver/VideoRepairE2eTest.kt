@@ -131,7 +131,6 @@ class VideoRepairE2eTest {
         val sound = "RtpPcmReader: Received RTP packet with unexpected sequence number. " +
             "Expected: ${RtpWrapGuard.GUARD_START}; received: ${RtpWrapGuard.RESTART_AT}."
         assertNothingLost(joined = TcpRelay.firstNumber(toWrap), soundAtTheJump = sound)
-        assertTrue("the reader of the sound noted the jump: ${DiagnosticLog.text()}", sound in DiagnosticLog.text())
     }
 
     /**
@@ -153,11 +152,18 @@ class VideoRepairE2eTest {
         Regex("RTP channel (\\d+) $RENUMBERED \\d+ to \\d+ $how").findAll(DiagnosticLog.text()).map { it.groupValues[1] }.toSet().size
 
     /**
-     * Watches past the point where the camera's numbers wrap, for the sound too (about six packets
-     * a second): no packet is missed, the picture never stands still, the player never waits and
-     * the sound flows. Of Media3's readers only these may speak of a sequence number: the reader of
-     * the picture once at the first number [joined], if the connection began within a frame, and
-     * the reader of the sound [soundAtTheJump].
+     * Watches for [PAST_WRAP_MS] after the renumbering: no packet is missed, the picture never
+     * stands still, the player never waits and the sound flows. Of Media3's readers only these may
+     * speak of a sequence number: the reader of the picture once at the first number [joined], if
+     * the connection began within a frame, and the reader of the sound exactly once with
+     * [soundAtTheJump], if given: once for the one renumbering of its channel.
+     *
+     * Where the camera's numbers wrap from 65535 to 0 within that time: in the test that begins near
+     * the wrap, 40 packets in, for the sound too (about six packets a second). The test that begins
+     * below the guard's start does not reach the camera's wrap (4096 packets after the jump); that
+     * the guard carries every packet across it is shown by the core tests (RtpWrapGuardTest,
+     * "across many wraps" and "at a renumbering the video reader finds every frame whole"), and that
+     * the relay brings it by [withoutTheGuardMedia3LosesThePacketAfterTheWrap].
      */
     private fun assertNothingLost(joined: Int, soundAtTheJump: String?) {
         val waitsBefore = waits()
@@ -169,6 +175,11 @@ class VideoRepairE2eTest {
         val unexplained = lines.filter { line -> join !in line && (soundAtTheJump == null || soundAtTheJump !in line) }
         assertTrue("no packet missed: $unexplained in $log", unexplained.isEmpty() && LOST_PACKET !in log)
         assertTrue("the join is dropped once at most: $log", lines.count { join in it } <= 1)
+        if (soundAtTheJump != null) {
+            val jumps = Regex("RTP channel (\\d+) $RENUMBERED").findAll(log).map { it.groupValues[1] }.toList()
+            assertEquals("each channel was renumbered once: $log", jumps.distinct(), jumps)
+            assertEquals("the reader of the sound noted its one jump once: $log", 1, lines.count { soundAtTheJump in it })
+        }
         assertFalse("the picture never stood still: $log", STOOD_STILL in log)
         assertEquals("the player did not wait: $log", waitsBefore, waits())
         assertSoundFlowed(gapMs)

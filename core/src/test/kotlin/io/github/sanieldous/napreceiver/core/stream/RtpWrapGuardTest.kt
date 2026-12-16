@@ -40,6 +40,8 @@ class RtpWrapGuardTest {
         (0 until count).map { i -> ((first + i) and 0xFFFF) to (90_000L + (i / packetsPerFrame) * 6_000L) }
 
     // --- Media3 1.11.1, as it reads the packets of one channel --------------------------------------
+    // The models of Media3 below are derived from androidx.media3 1.11.1, Copyright The Android Open
+    // Source Project, Apache License 2.0.
 
     /**
      * Media3's RtpPacketReorderingQueue of 1.11.1, line by line, with the wrap error of
@@ -234,6 +236,8 @@ class RtpWrapGuardTest {
     }
 
     // --- Media3's readers, at a renumbering and at the start of a connection -------------------------
+    // The models of Media3 below are derived from androidx.media3 1.11.1, Copyright The Android Open
+    // Source Project, Apache License 2.0.
 
     /** A packet of H.264 video as a camera sends it: one NAL unit, or a fragment of one (FU-A). */
     private enum class Kind { SINGLE, FU_START, FU_MIDDLE, FU_END }
