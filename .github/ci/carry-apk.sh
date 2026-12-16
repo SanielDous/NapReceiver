@@ -9,8 +9,11 @@ set -euo pipefail
 
 folder=$1
 mkdir -p "$folder"
-runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --event push \
-  --status success --limit 20 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
+# Filtered here, not with --status and --event: with those, the newest runs were missing from the
+# answer of GitHub (tried on 16.12.2026).
+runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --limit 30 \
+  --json databaseId,headSha,event,conclusion \
+  --jq '.[] | select(.event == "push" and .conclusion == "success") | "\(.databaseId) \(.headSha)"')
 
 while read -r run sha; do
   [[ -n "$run" ]] || continue
