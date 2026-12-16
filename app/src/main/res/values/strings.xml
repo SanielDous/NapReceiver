@@ -474,6 +474,7 @@
     <string name="home_no_picture_off">No picture while monitoring is off</string>
     <string name="home_no_picture_yet">No picture yet</string>
     <string name="home_no_picture_lost">No picture from the camera</string>
+    <string name="home_picture_stuck">The picture is stuck. It starts again when you next open the app or with the next connection. The sound plays on.</string>
     <string name="home_chip_battery_charging">%1$s, charging</string>
     <string name="home_chip_battery_not_charging">%1$s, not charging</string>
     <string name="start_problem_alarm_volume_fixed_title">The alarm volume cannot be raised</string>

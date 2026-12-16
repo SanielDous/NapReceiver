@@ -153,6 +153,14 @@ object MonitorMode {
     }
 
     /**
+     * F5a: the video decoder gave up on the screen and is off until the next connection, or until
+     * the app comes to the front again; the home screen says so over the picture. Set by the video
+     * renderer, from the playback thread.
+     */
+    @Volatile
+    var videoOffForSession: Boolean = false
+
+    /**
      * F5a, issue #140: the guard of the RTP sequence numbers ahead of their wrap. On by default;
      * Settings, Diagnose, Erweitert can switch it off, should it ever do harm with a camera. Not
      * stored: on again with each start of the app. Read at each connect.

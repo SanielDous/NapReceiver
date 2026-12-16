@@ -64,6 +64,7 @@ internal class GatedVideoRenderer(
     private val decodingWanted: () -> Boolean,
     private val tapFailed: (String) -> Unit = {},
     private val log: (String) -> Unit = {},
+    private val offChanged: (Boolean) -> Unit = {},
     private val hooks: TestHooks = TestHooks(),
 ) : MediaCodecVideoRenderer(builder) {
 
@@ -236,7 +237,10 @@ internal class GatedVideoRenderer(
         // The session ended; the next one starts with a decoder of its own.
         restarting = false
         framesSeen = -1
-        offForSession = null
+        if (offForSession != null) {
+            offForSession = null
+            offChanged(false)
+        }
         stallWatch.endSession()
         super.onDisabled()
     }
@@ -296,6 +300,7 @@ internal class GatedVideoRenderer(
                 }
             }
             MSG_SET_FRAME_TAP -> setTap(message as FrameTap?)
+            MSG_RETRY_IF_OFF -> retryOnScreen()
             else -> super.handleMessage(messageType, message)
         }
     }
@@ -365,7 +370,10 @@ internal class GatedVideoRenderer(
             }
             VideoStallAction.GIVE_UP -> {
                 val reason = stallWatch.gaveUpBecause ?: "restarts did not help"
-                if (tap != null) breakTap("no frame from the video decoder: $reason") else switchOff(reason)
+                if (tap != null) breakTap("no frame from the video decoder: $reason")
+                // Off for the session on the tap as well: a new tap of the same session gets no
+                // decoder that the watch would no longer look after.
+                switchOff(reason)
             }
             VideoStallAction.NONE -> Unit
         }
@@ -401,13 +409,35 @@ internal class GatedVideoRenderer(
 
     private fun where(): String = if (tap != null) "the picture surface" else "the screen"
 
-    /** F5a: on the screen, the decoder goes and stays off until the session ends; the sound plays on. */
+    /**
+     * F5a: the decoder goes and stays off until the session ends, or until the app comes to the
+     * front again ([retryOnScreen]); the sound plays on.
+     */
     private fun switchOff(reason: String) {
         runCatching { releaseCodec() }
         restarting = false
+        stallWatch.giveUp(reason)
         if (offForSession != null) return
         offForSession = reason
+        offChanged(true)
         log("video decoder off until the next connection: $reason; the sound plays on")
+    }
+
+    /**
+     * F5a: the app came to the front while the decoder is off for the session. One more decoder is
+     * tried, as a restart that counts toward the session's limit; it begins with the next key frame.
+     */
+    private fun retryOnScreen() {
+        if (offForSession == null || tap != null) return
+        if (!stallWatch.retry(SystemClock.elapsedRealtime())) {
+            log("video decoder stays off: no restart left in this session")
+            return
+        }
+        offForSession = null
+        offChanged(false)
+        restarting = true
+        restarts.incrementAndGet()
+        log("the app is in front again: video decoder tried once more (restart ${stallWatch.sessionRestarts} of the session)")
     }
 
     private fun breakTap(reason: String) {
@@ -424,6 +454,9 @@ internal class GatedVideoRenderer(
 
         /** F11a: the payload is the [FrameTap] for the background, or null to end it. */
         const val MSG_SET_FRAME_TAP = MSG_CUSTOM_BASE + 2
+
+        /** F5a: the app came to the front; a decoder off for the session gets one more try. */
+        const val MSG_RETRY_IF_OFF = MSG_CUSTOM_BASE + 3
 
         /**
          * Far above the few input buffers a decoder has, and small: MediaCodec keeps a bit per index

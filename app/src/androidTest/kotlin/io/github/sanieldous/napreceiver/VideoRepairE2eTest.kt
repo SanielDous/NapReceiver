@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -167,7 +168,8 @@ class VideoRepairE2eTest {
     /**
      * A new decoder that cannot be set up after a restart, as a real one may refuse: its error
      * never reaches the player. The decoder stays off until the next connection, the player never
-     * waits, the sound flows without a gap, and nothing reconnects.
+     * waits, the sound flows without a gap, nothing reconnects, and the home screen says that the
+     * picture is stuck. Back in front, one more decoder is tried, and the picture moves again.
      */
     @Test
     fun aNewDecoderThatFailsAfterARestartNeverReachesThePlayer() {
@@ -192,6 +194,7 @@ class VideoRepairE2eTest {
             )
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
             assertFalse(MonitorMode.alarm)
+            assertTrue("the home screen says the picture is stuck", MonitorMode.videoOffForSession)
         } finally {
             MonitorService.newVideoDecoderFailsForTests = false
             MonitorService.videoWithholdsFramesForTests = false
@@ -199,6 +202,21 @@ class VideoRepairE2eTest {
         // Off for the session: no further restart, although no frame comes.
         SystemClock.sleep(SETTLE_MS)
         assertFalse(DiagnosticLog.text(), "(restart 2)" in DiagnosticLog.text())
+
+        // Away and back in front, quicker than the change to the background stream.
+        val waitsBeforeReturn = waits()
+        checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+        waitUntil("the app is in the background", UI_MS) { !MonitorMode.foreground }
+        checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
+        waitUntil("one more decoder is tried", UI_MS) { RETRIED in DiagnosticLog.text() }
+        waitUntil("the picture moves again", UI_MS) {
+            "video moves again on the screen" in DiagnosticLog.text().substringAfter(RETRIED)
+        }
+        val log = DiagnosticLog.text()
+        assertFalse("the hint goes", MonitorMode.videoOffForSession)
+        assertEquals("the player did not wait at the return: $log", waitsBeforeReturn, waits())
+        assertFalse("no player error, no outage: $log", "player error" in log || "-> INTERRUPTED" in log)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
     }
 
     /**
@@ -267,6 +285,7 @@ class VideoRepairE2eTest {
         const val RENUMBERED = "renumbered from"
         const val STOOD_STILL = "video stood still"
         const val DECODER_OFF = "video decoder off until the next connection"
+        const val RETRIED = "the app is in front again: video decoder tried once more"
 
         /**
          * Far above the time between two buffers of sound (the test camera sends about six a

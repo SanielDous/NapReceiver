@@ -1263,7 +1263,16 @@ class MonitorService : MediaSessionService() {
      * (rearmPictures), up to PictureSchedule.MAX_FAILED_REARMS times without a picture.
      */
     private fun pictureFailed(reason: String, threatensSound: Boolean = false) {
-        if (!pictureOn || pictureSchedule.failed) return
+        if (!pictureOn) return
+        if (pictureSchedule.failed) {
+            // Off already for a harmless failure; one that touched the sound keeps it off for the run.
+            if (threatensSound && !pictureSchedule.offForRun) {
+                pictureSchedule.fail(threatensSound = true)
+                pictureOffReason = "${LocalTime.now().format(MINUTE_LINE_TIME)} ($reason) for this run"
+                DiagnosticLog.add(LOG_TAG, "picture in the notification off for this run: $reason")
+            }
+            return
+        }
         pictureTaker.abort()
         pictureSchedule.fail(threatensSound)
         picture = null
@@ -2141,6 +2150,7 @@ class MonitorService : MediaSessionService() {
                     tapFailed = { reason -> handler.post { if (monitoring) pictureFailed(reason) } },
                     // F5a: from the playback thread; the log takes lines from any thread.
                     log = { line -> DiagnosticLog.add(LOG_TAG, line) },
+                    offChanged = { off -> MonitorMode.videoOffForSession = off },
                     hooks = if (debuggable()) {
                         GatedVideoRenderer.TestHooks(
                             failDecoder = { failVideoDecoderForTests.also { if (it) failVideoDecoderForTests = false } },
@@ -2321,6 +2331,10 @@ class MonitorService : MediaSessionService() {
                     updateVideoDecoding(pushTap = false)
                     applyMode()
                     pushFrameTap()
+                    // F5a: a video decoder that gave up in this session gets one more try, after the tap went.
+                    videoRenderer?.let {
+                        player.createMessage(it).setType(GatedVideoRenderer.MSG_RETRY_IF_OFF).send()
+                    }
                 } else {
                     val delayMs = (if (debuggable()) backgroundDelayForTestsMs else null) ?: BACKGROUND_DELAY_MS
                     handler.postDelayed(delayedMode, delayMs)
@@ -2988,6 +3002,7 @@ class MonitorService : MediaSessionService() {
         backNotice = null
         MonitorMode.causeText = ""
         MonitorMode.silenceText = ""
+        MonitorMode.videoOffForSession = false
         MonitorMode.quietMinutes = 0
         silenceShort = ""
         streamShort = ""

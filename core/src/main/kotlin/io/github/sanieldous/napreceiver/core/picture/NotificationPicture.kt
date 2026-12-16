@@ -149,10 +149,14 @@ public class PictureSchedule(
 
     /**
      * Taking a picture failed. [threatensSound]: the failure held up or stopped the sound, and the
-     * picture stays off for the run; otherwise it may come back with [rearm].
+     * picture stays off for the run; otherwise it may come back with [rearm]. Such a failure counts
+     * also while the picture is already off for a harmless one: it then stays off for the run.
      */
     public fun fail(threatensSound: Boolean = true) {
-        if (failed) return
+        if (failed) {
+            if (threatensSound) offForRun = true
+            return
+        }
         failed = true
         takenAtMs = null
         if (rearmedWithoutPicture) {

@@ -169,6 +169,19 @@ class NotificationPictureTest {
     }
 
     @Test
+    fun `a failure that touched the sound after a harmless one keeps the picture off for the run`() {
+        val schedule = PictureSchedule()
+        schedule.fail(threatensSound = false)
+        assertFalse(schedule.offForRun)
+        schedule.fail(threatensSound = true)
+        assertTrue(schedule.offForRun)
+        assertFalse(schedule.rearm())
+        // A harmless one after it changes nothing.
+        schedule.fail(threatensSound = false)
+        assertTrue(schedule.offForRun)
+    }
+
+    @Test
     fun `after three times back without a picture it stays off for the run`() {
         val schedule = PictureSchedule()
         schedule.fail(threatensSound = false)

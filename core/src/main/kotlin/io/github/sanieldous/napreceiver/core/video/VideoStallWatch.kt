@@ -141,6 +141,31 @@ public class VideoStallWatch(
         return minOf(wait, longestWait)
     }
 
+    /**
+     * The renderer gave up for a reason of its own, such as an error of a new decoder: from now on
+     * as after [VideoStallAction.GIVE_UP]. A reason given before stays.
+     */
+    public fun giveUp(reason: String) {
+        if (gaveUpBecause == null) gaveUpBecause = reason
+        reset()
+    }
+
+    /**
+     * After giving up, one more try with a new decoder at [nowMs], as when the app comes to the
+     * front again. It counts as a restart of the session; true if it may be made, false if the watch
+     * has not given up or the session has no restart left. The watch goes on as after a first
+     * restart: a frame is [VideoStallAction.RECOVERED], none for [retryAfter] the next restart.
+     */
+    public fun retry(nowMs: Long): Boolean {
+        if (gaveUpBecause == null || sessionRestarts >= maxRestartsPerSession) return false
+        gaveUpBecause = null
+        reset()
+        sessionRestarts++
+        restarts = 1
+        lastRestartAtMs = nowMs
+        return true
+    }
+
     /** The session ended: the next one starts with no restarts and does not inherit giving up. */
     public fun endSession() {
         reset()

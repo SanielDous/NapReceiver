@@ -171,4 +171,50 @@ class VideoStallWatchTest {
         assertEquals("10 restarts in this session", watch.gaveUpBecause)
         assertEquals(10, watch.sessionRestarts)
     }
+
+    @Test
+    fun `after giving up one more try is allowed, and it counts toward the session`() {
+        val watch = VideoStallWatch()
+        watch.run(0, 200_000, frames = { minOf(it, 10_000) / 66 })
+        assertEquals(4, watch.sessionRestarts)
+        assertEquals(true, watch.retry(200_000))
+        assertEquals(null, watch.gaveUpBecause)
+        assertEquals(5, watch.sessionRestarts)
+        assertEquals(1, watch.restarts)
+        // Watching again as after a first restart: the next one after 10 s without a frame.
+        assertEquals(listOf(210_010L to VideoStallAction.RESTART_DECODER), watch.run(200_010, 215_000, frames = { 151 }))
+        // Not twice without giving up in between.
+        assertEquals(false, watch.retry(215_000))
+    }
+
+    @Test
+    fun `a frame after the retry is the recovery`() {
+        val watch = VideoStallWatch()
+        watch.giveUp("error of the new decoder")
+        assertEquals(true, watch.retry(1_000))
+        assertEquals(VideoStallAction.NONE, watch.next(1_010, true, 10, 100, true))
+        assertEquals(VideoStallAction.RECOVERED, watch.next(1_500, true, 11, 101, true))
+        assertEquals(1, watch.restartsBeforeRecovery)
+        assertEquals(500, watch.recoveryMs)
+    }
+
+    @Test
+    fun `a renderer that gives up for its own reason stops the watch until a retry or a new session`() {
+        val watch = VideoStallWatch()
+        watch.giveUp("error of the new decoder")
+        assertEquals("error of the new decoder", watch.gaveUpBecause)
+        assertEquals(emptyList(), watch.run(0, 60_000, frames = { 151 }))
+        watch.giveUp("another")
+        assertEquals("error of the new decoder", watch.gaveUpBecause)
+        watch.endSession()
+        assertEquals(null, watch.gaveUpBecause)
+    }
+
+    @Test
+    fun `no retry once the session has used all its restarts`() {
+        val watch = VideoStallWatch(maxRestartsPerSession = 2)
+        watch.run(0, 100_000, frames = { minOf(it, 10_000) / 66 })
+        assertEquals("2 restarts in this session", watch.gaveUpBecause)
+        assertEquals(false, watch.retry(100_000))
+    }
 }
