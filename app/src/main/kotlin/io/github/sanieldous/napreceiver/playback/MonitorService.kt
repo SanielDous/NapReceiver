@@ -2571,6 +2571,7 @@ class MonitorService : MediaSessionService() {
                     tapFailed = { reason -> handler.post { if (monitoring) pictureFailed(reason) } },
                     // F5a: from the playback thread; the log takes lines from any thread.
                     log = { line -> DiagnosticLog.add(LOG_TAG, line) },
+                    detailLog = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) },
                     offChanged = { off -> MonitorMode.videoOffForSession = off },
                     hooks = if (debuggable()) {
                         GatedVideoRenderer.TestHooks(
@@ -2625,6 +2626,21 @@ class MonitorService : MediaSessionService() {
                         else -> return
                     }
                     DiagnosticLog.add(LOG_TAG, "$renderer renderer ${if (isRendererReady) "ready" else "not ready"}", detail = true)
+                }
+
+                // Detailed log: the sound output ran dry, a gap of its own or the cause of a wait.
+                override fun onAudioUnderrun(
+                    eventTime: AnalyticsListener.EventTime,
+                    bufferSize: Int,
+                    bufferSizeMs: Long,
+                    elapsedSinceLastFeedMs: Long,
+                ) {
+                    if (!monitoring) return
+                    DiagnosticLog.add(
+                        LOG_TAG,
+                        "sound output ran dry (buffer $bufferSizeMs ms, last fed $elapsedSinceLastFeedMs ms before)",
+                        detail = true,
+                    )
                 }
             },
         )
@@ -2710,6 +2726,8 @@ class MonitorService : MediaSessionService() {
                     // one that goes on while the data comes in, ends the picture at once.
                     if (rebuffer && monitoring && pictureOn) checkPictureWait()
                     DiagnosticLog.add(LOG_TAG, "playback state $playbackState", detail = routine)
+                    // Detailed log: what the player had at hand when it began to wait.
+                    if (rebuffer) DiagnosticLog.add(LOG_TAG, "at the wait: ${player.totalBufferedDuration} ms buffered", detail = true)
                     // Review item 6: a live stream that ended has no session any more. Treated
                     // like an error, at once, instead of waiting for the watchdog.
                     if (playbackState == Player.STATE_ENDED) sessionEnded(sessionId, "the stream ended")

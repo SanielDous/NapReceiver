@@ -102,6 +102,18 @@ class TcpRelay(
         }
 
     /**
+     * Whether the video of the camera reaches the app; without it the sound goes on alone, a camera
+     * whose picture died. The video is the track with a dynamic payload type, see the class. Needs
+     * [filtering].
+     */
+    @Volatile
+    var video: Boolean = true
+        set(value) {
+            check(filtering) { "a relay without filtering cannot drop the video" }
+            field = value
+        }
+
+    /**
      * How long a connection lives after the first picture or sound it passed on; then the relay
      * ends it, as a camera that ends its stream a moment after it began (F18b). A connection takes
      * the value it finds when it opens; [NEVER] for no end. Needs [filtering].
@@ -384,6 +396,10 @@ class TcpRelay(
                         }
                     }
                     if (!media || (rtp && rtcpOnly) || delayMs >= NEVER) {
+                        withheldFrames.incrementAndGet()
+                        continue
+                    }
+                    if (rtp && !video && length >= RTP_HEADER && (packet[1].toInt() and 0x7F) >= DYNAMIC_PAYLOAD_TYPES) {
                         withheldFrames.incrementAndGet()
                         continue
                     }

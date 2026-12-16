@@ -34,10 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *   comes back after the tap. The surface is only ever set while there is no decoder:
  *   a running one is released at the change and a new one starts on the new output with the next
  *   key frame, as after the background (F10c). No output is switched under a running decoder.
- *   The screen's output is given back the same way, when the next decoder is set up: Media3 then
- *   grants that decoder its joining time for the first frame, instead of a joining time that ran
- *   out unused while the decoder was off. That time ends with the first frame; see [framesAtJoin]
- *   for the frames after it, and for a decoder set up on an output that did not change.
+ *   The screen's output is given back the same way, when the next decoder is set up.
  * - The renderer counts as ready at all times. Media3 lets the player play only while every
  *   renderer is ready; a video decoder that waits for a key frame, a surface or the hardware would
  *   stop the sound with it. The clock is the audio's, so the video only drops frames it is late
@@ -47,12 +44,21 @@ import java.util.concurrent.atomic.AtomicInteger
  *   that takes input but gives no frame for [PictureSchedule.DECODER_STALL_LIMIT] of playing
  *   (the time the player waits does not count).
  *
+ * Sound first, also on the screen: once the player of a session has played ([startedInSession]),
+ * the renderer counts as ready whatever the video does. A decoder set up during playback (the app
+ * back in front, a restart, the screen's output given back) starts with the next key frame and with
+ * no lead on the sound; Media3 grants it a joining time only when the output changed, and only until
+ * its first frame, and the frames after that one can be late as well. Media3 then drops the frames
+ * it is late for and still shows one at least every 100 ms; a wait of the player would be a gap in
+ * the sound instead. Only before the session first plays may the video hold the player, as Media3
+ * has it, so that the picture starts with the sound. A decoder set up during playback that gives
+ * no first frame for [NO_FIRST_FRAME_LIMIT_MS] on the screen goes off ([switchOff]), and the home
+ * screen says the picture is stuck: the screen would otherwise show its last picture as if live.
+ *
  * F5a, issues #140 and #116: on the screen and on the tap alike, a picture that stands still while
  * the player plays and video comes in is mended by a new decoder, which begins with the next key
- * frame ([VideoStallWatch]). Until the new decoder gives its first frame, the renderer counts as
- * ready, as with the tap: a decoder that waits for a key frame never holds the sound. Nothing else
- * is touched, neither the connection nor the player. Each restart and each return of the picture
- * goes to [log], from the playback thread. An error of the new decoder, before its first frame,
+ * frame ([VideoStallWatch]). Nothing else is touched, neither the connection nor the player. Each
+ * restart and each return of the picture goes to [log], from the playback thread. An error of the new decoder, before its first frame,
  * never reaches the player either: the decoder goes and stays off until the session ends
  * ([offForSession]), as it does when the restarts do not help or too many were needed
  * ([VideoStallAction.GIVE_UP]). Without a decoder the renderer counts as ready and skips the video,
@@ -65,14 +71,16 @@ internal class GatedVideoRenderer(
     private val decodingWanted: () -> Boolean,
     private val tapFailed: (String) -> Unit = {},
     private val log: (String) -> Unit = {},
+    private val detailLog: (String) -> Unit = {},
     private val offChanged: (Boolean) -> Unit = {},
     private val hooks: TestHooks = TestHooks(),
 ) : MediaCodecVideoRenderer(builder) {
 
     /**
      * Debug builds only, set by the service. [failDecoder] is asked once per render with a decoder
-     * running, and true makes MediaCodec itself fail. [notReady] true reports the renderer not
-     * ready, as one that waits for a frame would; with a tap the renderer is ready all the same.
+     * running, and true makes MediaCodec itself fail. [notReady] true makes Media3's renderer read
+     * as not ready, as one that waits for a frame would; once the session played, or with a tap,
+     * the renderer is ready all the same, and the detailed log says so.
      * [withholdFrames] true keeps every decoded frame in the decoder, a decoder that is stuck: it
      * soon takes no input either. [holdPlayer] true makes the renderer not ready even with a tap,
      * as if that guarantee were broken, so that the second line of defence can be tested.
@@ -129,26 +137,26 @@ internal class GatedVideoRenderer(
     /** F5a: a picture that stands still; see watchVideo(). */
     private val stallWatch = VideoStallWatch()
 
-    /** A restarted decoder has not given its first frame yet; the renderer counts as ready meanwhile. */
+    /** A restarted decoder has not given its first frame yet; an error of it never reaches the player. */
     private var restarting = false
 
+    /** The player of this session has played: from then on the video never holds it (sound first). */
+    private var startedInSession = false
+
     /**
-     * Frames drawn when the running decoder was set up during playback (the app back in front, the
-     * picture surface given back), as long as it has drawn none since; -1 otherwise. Such a decoder
-     * starts with the next key frame and no lead on the sound. Media3 grants it a joining time only
-     * when the output changed, and only until its first frame; the frames after that one can still
-     * be late. Until the first frame and for [RECOVERY_GRACE_MS] after it the renderer counts as
-     * ready, as after a restart: the return to the app must not make the sound wait (F10c, F11a).
+     * Frames drawn when the running decoder was set up during playback, as long as it has drawn
+     * none since; -1 otherwise. See [noFirstFrameSinceMs].
      */
     private var framesAtJoin = -1
 
     /**
-     * Until this time (elapsedRealtime) after a picture moves again, the renderer still counts as
-     * ready: the first frames of a mended decoder can be late, and Media3 then drops to the next key
-     * frame and flushes the decoder, which would make the player wait (seen in the emulator test).
-     * The same after the first frame of a decoder set up during playback ([framesAtJoin]).
+     * Since when (elapsedRealtime) the decoder of [framesAtJoin] has played on the screen without a
+     * first frame; the time the player waits or the screen has no output does not count.
      */
-    private var readyUntilMs = 0L
+    private var noFirstFrameSinceMs = 0L
+
+    /** When the detailed log last said that the video was not ready; see [isReady]. */
+    private var notReadyLoggedAtMs = -NOT_READY_LOG_INTERVAL_MS
 
     /** Frames drawn and key frames given to the decoder at the last frame, for the log of a restart. */
     private var framesSeen = -1
@@ -207,14 +215,31 @@ internal class GatedVideoRenderer(
             hooks.holdPlayer() -> false
             // F11a: in the background the video never holds the player, so never the sound.
             tap != null -> true
-            // F5a: nor does a new decoder that waits for its key frame after a restart, nor the
-            // video while its decoder is off for the session.
-            restarting || framesAtJoin >= 0 || offForSession != null || SystemClock.elapsedRealtime() < readyUntilMs -> true
+            // Sound first: once the session played, the video never holds the sound either. That
+            // covers a new decoder after a restart (F5a) or after the return to the app (F10c), and
+            // the video while its decoder is off for the session.
+            startedInSession || restarting || offForSession != null -> {
+                if (hooks.notReady() || !super.isReady()) noteNotReady()
+                true
+            }
             else -> !hooks.notReady() && super.isReady()
         }
         val answer = lastAnswer
         if (answer.ready != ready || answer.tap !== tap) lastAnswer = ReadyAnswer(tap, ready)
         return ready
+    }
+
+    /** Detailed log, at most once every few seconds: Media3's renderer would have held the player. */
+    private fun noteNotReady() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - notReadyLoggedAtMs < NOT_READY_LOG_INTERVAL_MS) return
+        notReadyLoggedAtMs = now
+        detailLog("video not ready (${if (codec == null) "no decoder" else "no frame at hand"}), the sound plays on")
+    }
+
+    override fun onStarted() {
+        startedInSession = true
+        super.onStarted()
     }
 
     override fun processOutputBuffer(
@@ -255,8 +280,8 @@ internal class GatedVideoRenderer(
     override fun onDisabled() {
         // The session ended; the next one starts with a decoder of its own.
         restarting = false
+        startedInSession = false
         framesAtJoin = -1
-        readyUntilMs = 0
         framesSeen = -1
         if (offForSession != null) {
             offForSession = null
@@ -295,9 +320,13 @@ internal class GatedVideoRenderer(
             if (!apply(surface)) return false
         }
         val init = super.shouldInitCodec(codecInfo)
-        // During playback, not at the start of a session, where the player waits for the first frame anyway.
-        if (init && current == null && state == Renderer.STATE_STARTED) {
+        // During playback (also while the player waits), not at the start of a session, where the
+        // player waits for the first frame anyway; on the screen only.
+        if (init && current == null && startedInSession) {
             framesAtJoin = decoderCounters.renderedOutputBufferCount
+            noFirstFrameSinceMs = SystemClock.elapsedRealtime()
+        } else {
+            framesAtJoin = -1
         }
         return init
     }
@@ -387,19 +416,14 @@ internal class GatedVideoRenderer(
             framesSeen = frames
             keyFramesAtFrame = keyFrames.get()
         }
-        if (framesAtJoin in 0 until frames) {
-            // The first frame of a decoder set up during playback; the next ones may still be late.
-            framesAtJoin = -1
-            readyUntilMs = now + RECOVERY_GRACE_MS
-        }
         val hasOutput = if (tap != null) onTap else appliedOutput != null
         val watching = state == Renderer.STATE_STARTED && codec != null && hasOutput && decodingWanted() && !tapBroken
+        watchFirstFrame(now, frames, watching)
         val inputs = (counters.queuedInputBufferCount + counters.skippedInputBufferCount).toLong()
         when (stallWatch.next(now, watching, frames.toLong(), inputs, isSourceReady())) {
             VideoStallAction.RESTART_DECODER -> restartDecoder(now)
             VideoStallAction.RECOVERED -> {
                 restarting = false
-                readyUntilMs = now + RECOVERY_GRACE_MS
                 log(
                     "video moves again on ${where()}, ${stallWatch.recoveryMs} ms after " +
                         "video decoder restart ${stallWatch.restartsBeforeRecovery}",
@@ -419,6 +443,29 @@ internal class GatedVideoRenderer(
         if (restarting && stallWatch.restarts == 0) restarting = false
         if (tap != null && watching && PictureSchedule.decoderStalled(stallWatch.sinceLastFrameMs(now), videoWaiting = true)) {
             breakTap("no frame from the video decoder for ${PictureSchedule.DECODER_STALL_LIMIT.inWholeSeconds} s")
+        }
+    }
+
+    /**
+     * A decoder set up during playback that gives no first frame on the screen: no video comes in
+     * at all, which the stall watch does not count as a stall. After [NO_FIRST_FRAME_LIMIT_MS] of
+     * playing it goes off, which the home screen shows; Media3's placeholder (no screen output) is
+     * not watched, nothing stale is shown there.
+     */
+    private fun watchFirstFrame(now: Long, frames: Int, watching: Boolean) {
+        if (framesAtJoin < 0) return
+        if (frames > framesAtJoin) {
+            framesAtJoin = -1
+            return
+        }
+        if (!watching || tap != null) {
+            noFirstFrameSinceMs = now
+            return
+        }
+        if (now - noFirstFrameSinceMs >= NO_FIRST_FRAME_LIMIT_MS) {
+            framesAtJoin = -1
+            val seconds = NO_FIRST_FRAME_LIMIT_MS / MS_PER_S
+            switchOff("no first frame from the new video decoder for $seconds s, the picture on the screen is old")
         }
     }
 
@@ -503,7 +550,10 @@ internal class GatedVideoRenderer(
 
         private const val MS_PER_S = 1_000
 
-        /** See readyUntilMs: room for the late frames after a picture moves again, or after a decoder joined (framesAtJoin). */
-        private const val RECOVERY_GRACE_MS = 5_000L
+        /** See watchFirstFrame(); longer than the restarts of the stall watch take (6 and 16 s). */
+        const val NO_FIRST_FRAME_LIMIT_MS = 25_000L
+
+        /** See noteNotReady(). */
+        private const val NOT_READY_LOG_INTERVAL_MS = 5_000L
     }
 }
