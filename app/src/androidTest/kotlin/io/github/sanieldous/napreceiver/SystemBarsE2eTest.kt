@@ -170,6 +170,7 @@ class SystemBarsE2eTest {
             waitForTag("home_settings")
             Cleanup.stopMonitoring(context)
             close()
+            Cleanup.waitUntilServiceIsGone(context)
         }
     }
 
