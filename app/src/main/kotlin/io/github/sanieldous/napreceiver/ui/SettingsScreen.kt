@@ -1,7 +1,6 @@
 package io.github.sanieldous.napreceiver.ui
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
@@ -862,7 +861,12 @@ private fun ActionRow(
             Spacer(Modifier.width(16.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+            // Long German words such as "Datenschutzerklärung" break at a syllable with a large font, not anywhere.
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium.copy(hyphens = Hyphens.Auto),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+            )
             text?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
             }
@@ -1426,15 +1430,16 @@ private fun BrowserRow(item: SettingsItem, rows: Rows, url: Int, icon: Int) {
             tag = item.tag,
             onClick = {
                 if (!rows.leaving) {
-                    val view = Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)
-                    // No <queries> needed: startActivity does not depend on package visibility.
-                    noBrowser = try {
-                        context.startActivity(view)
-                        false
-                    } catch (_: ActivityNotFoundException) {
-                        DiagnosticLog.add("Settings", "no app opens web pages: ${item.name.lowercase()} not shown")
-                        true
-                    }
+                    // In a task of its own, so that the browser does not stand in the task of the app.
+                    val view = Intent(Intent.ACTION_VIEW, Uri.parse(address))
+                        .addCategory(Intent.CATEGORY_BROWSABLE)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // No <queries> needed: startActivity does not depend on package visibility. No
+                    // browser, or one Android does not let us start: the address is shown instead,
+                    // and nothing that goes wrong here ends the app or the monitoring with it.
+                    noBrowser = runCatching { context.startActivity(view) }
+                        .onFailure { DiagnosticLog.add("Settings", "${item.name.lowercase()} not shown in a browser: ${it.javaClass.simpleName}") }
+                        .isFailure
                 }
             },
             icon = icon,

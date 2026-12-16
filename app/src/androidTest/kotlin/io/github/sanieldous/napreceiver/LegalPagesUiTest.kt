@@ -55,7 +55,7 @@ class LegalPagesUiTest {
     fun theLegalPagesGoToTheBrowserInEnglish() {
         compose.setContent { InLanguage("en") }
         checkRows(
-            Words(privacy = "Privacy policy", legal = "Legal notice", opens = "Opens in the browser", action = "open in the browser"),
+            Words(privacy = "Privacy policy", legal = "Legal notice", opens = "Opens in the browser", action = "Open page in the browser"),
             privacyUrl = "$SITE/privacy.html",
             legalUrl = "$SITE/legal-notice.html",
         )
@@ -65,7 +65,7 @@ class LegalPagesUiTest {
     fun theLegalPagesGoToTheBrowserInGerman() {
         compose.setContent { InLanguage("de") }
         checkRows(
-            Words(privacy = "Datenschutzerklärung", legal = "Impressum", opens = "Öffnet im Browser", action = "im Browser öffnen"),
+            Words(privacy = "Datenschutzerklärung", legal = "Impressum", opens = "Öffnet im Browser", action = "Seite im Browser öffnen"),
             privacyUrl = "$SITE/de/datenschutz.html",
             legalUrl = "$SITE/de/impressum.html",
         )
@@ -77,7 +77,7 @@ class LegalPagesUiTest {
         compose.setContent { InLanguage("en") }
         val note = "settings_privacy_policy_note"
         assertTrue(compose.onAllNodesWithTag(note).fetchSemanticsNodes().isEmpty())
-        val started = startedBy(noBrowser = true) {
+        val started = startedBy(failure = { ActivityNotFoundException("No Activity found to handle $it") }) {
             compose.onNodeWithTag("settings_privacy_policy").performScrollTo().performClick()
             compose.waitForIdle()
         }
@@ -85,23 +85,43 @@ class LegalPagesUiTest {
         compose.onNodeWithTag(note)
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("No browser found on this phone. The address: $SITE/privacy.html")
+            .assertTextEquals("No browser could be opened on this phone. The address: $SITE/privacy.html")
         compose.onNodeWithTag(note).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
         // The other row is untouched.
         assertTrue(compose.onAllNodesWithTag("settings_legal_notice_note").fetchSemanticsNodes().isEmpty())
     }
 
-    /** The same in German. */
+    /**
+     * The same in German, with a browser Android does not let the app start (a handler that is not
+     * exported, a policy of the device): the app goes on, and the address is shown the same way.
+     */
     @Test
-    fun withoutABrowserTheAddressIsShownAsTextInGerman() {
+    fun aBrowserThatMayNotBeStartedShowsTheAddressInGerman() {
         compose.setContent { InLanguage("de") }
-        startedBy(noBrowser = true) {
+        val started = startedBy(failure = { SecurityException("Permission Denial: starting $it") }) {
             compose.onNodeWithTag("settings_legal_notice").performScrollTo().performClick()
             compose.waitForIdle()
         }
+        assertEquals("the browser was asked once", 1, started.size)
         compose.onNodeWithTag("settings_legal_notice_note")
             .performScrollTo()
-            .assertTextEquals("Kein Browser auf diesem Handy gefunden. Die Adresse: $SITE/de/impressum.html")
+            .assertTextEquals("Auf diesem Handy ließ sich kein Browser öffnen. Die Adresse: $SITE/de/impressum.html")
+        // Still working: the other row opens its page.
+        val next = startedBy { compose.onNodeWithTag("settings_privacy_policy").performScrollTo().performClick() }
+        assertEquals("$SITE/de/datenschutz.html", next.single().dataString)
+    }
+
+    /** Without an app for web pages, in German. */
+    @Test
+    fun withoutABrowserTheAddressIsShownAsTextInGerman() {
+        compose.setContent { InLanguage("de") }
+        startedBy(failure = { ActivityNotFoundException("No Activity found to handle $it") }) {
+            compose.onNodeWithTag("settings_privacy_policy").performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+        compose.onNodeWithTag("settings_privacy_policy_note")
+            .performScrollTo()
+            .assertTextEquals("Auf diesem Handy ließ sich kein Browser öffnen. Die Adresse: $SITE/de/datenschutz.html")
     }
 
     /** The search of the settings finds both rows by the words they show, and leads back to the list. */
@@ -170,20 +190,21 @@ class LegalPagesUiTest {
             assertEquals(Intent.ACTION_VIEW, view.action)
             assertEquals(url, view.dataString)
             assertTrue("a page for a browser", view.hasCategory(Intent.CATEGORY_BROWSABLE))
+            assertTrue("the browser in a task of its own", (view.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
             assertTrue("no note without a reason", compose.onAllNodesWithTag(tag + "_note").fetchSemanticsNodes().isEmpty())
         }
     }
 
     /**
-     * The activities [block] starts, caught before they open. With [noBrowser], Android answers as on
-     * a phone without an app for web pages.
+     * The activities [block] starts, caught before they open. With [failure], Android answers with
+     * that exception, as on a phone without an app for web pages or with one the app may not start.
      */
-    private fun startedBy(noBrowser: Boolean = false, block: () -> Unit): List<Intent> {
+    private fun startedBy(failure: ((Intent) -> RuntimeException)? = null, block: () -> Unit): List<Intent> {
         val started = CopyOnWriteArrayList<Intent>()
         val catcher = object : Instrumentation.ActivityMonitor() {
             override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult {
                 started.add(Intent(intent))
-                if (noBrowser) throw ActivityNotFoundException("No Activity found to handle $intent")
+                failure?.let { throw it(intent) }
                 return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
             }
         }
