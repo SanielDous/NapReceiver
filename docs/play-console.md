@@ -30,7 +30,7 @@ These must be true before the app can be submitted for review. Several are not t
 | Public address | With a paid app Google shows the full address of a personal account (M7, 12.6 "Zu klären vor der Veröffentlichung"). | OWNER |
 | Impressum on the project site | Decided on 16 Dec 2026 (spec 12.6, W2): the site has a legal notice, `site/legal-notice.html` and `site/de/impressum.html`. | FIXED (W2) |
 | Privacy policy names who is responsible | The privacy policies point to the legal notice for the person responsible (W2). | FIXED (W2) |
-| Privacy policy is public | The URL below must load without login. Today the repository is private and publishing the site is switched off (W6, variable `PAGES_ENABLED`). | OWNER |
+| Privacy policy is public | Yes: the repository is public and the site is published (W6). `https://sanieldous.github.io/NapReceiver/privacy.html` loads without login. | FIXED (W2, W6) |
 | Privacy policy linked inside the app | Google's User Data policy asks for "a privacy policy link or text within the app itself", also for apps that access no personal data. **The app has no such link today.** It needs a small change (for example a line in the settings that opens the policy URL in the browser); that is a code change and is not part of this sheet. | Follow-up |
 | Refund contact route | M7 and the site say refunds are asked for "through the developer contact in the Google Play listing". That is the public e-mail address below. Whether it should be an address used only for the project is open (M7, issue #137). | OWNER |
 | An App Bundle of the `play` variant, signed with the upload key | No workflow builds one yet (R4, R6). The first upload needs one, built by hand or by a first version of the R6 workflow. | OWNER |
@@ -293,7 +293,7 @@ Sources of graphics in the repository: [`design/app-icon.svg`](design/app-icon.s
 | Tags | Up to five, chosen from Google's list in the console. Look for tags about baby monitoring, parenting, security cameras and video players; which tags the list offers is UNVERIFIED. | PROPOSED |
 | E-mail address | Required and **shown publicly**. It is also the route for refund requests (M7). | OWNER |
 | Phone number | Optional for a non-trader; required and shown for a trader (see [0.1](#01-trader-or-non-trader)). | OWNER |
-| Website | `https://sanieldous.github.io/NapReceiver/` (12.6), once it is published. | PROPOSED |
+| Website | `https://sanieldous.github.io/NapReceiver/` (12.6), the published project site. | PROPOSED |
 | External marketing | Leave on (default). | PROPOSED |
 
 ## 6. Countries and regions
@@ -331,7 +331,7 @@ report's settings allow switching it off if it is no use.
 
 ## 10. Submit
 
-1. All of section 0 is true, in particular the public privacy policy with the link inside the app.
+1. All of section 0 is true, in particular the link to the privacy policy inside the app.
 2. App content complete (section 3), store listing and settings complete (sections 4 and 5).
 3. Price set (section 7) before the first upload to any track.
 4. Upload to internal testing, then the closed test (section 8), then apply for production.
