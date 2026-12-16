@@ -132,4 +132,43 @@ class VideoStallWatchTest {
         watch.run(0, 17_000, frames = { minOf(it, 10_000) / 66 })
         assertEquals(VideoStallAction.RECOVERED, watch.next(17_010, true, 3, 300, true))
     }
+
+    @Test
+    fun `after four restarts in a row without a frame the watch gives up for the session`() {
+        val watch = VideoStallWatch()
+        val actions = watch.run(0, 600_000, frames = { minOf(it, 10_000) / 66 })
+        assertEquals(
+            listOf(
+                15_970L to VideoStallAction.RESTART_DECODER,
+                25_970L to VideoStallAction.RESTART_DECODER,
+                45_970L to VideoStallAction.RESTART_DECODER,
+                85_970L to VideoStallAction.RESTART_DECODER,
+                165_970L to VideoStallAction.GIVE_UP,
+            ),
+            actions,
+        )
+        assertEquals("4 restarts in a row brought no frame", watch.gaveUpBecause)
+        // Not even a pause of the watching brings it back within the session.
+        assertEquals(emptyList(), watch.run(600_010, 610_000, watching = false, frames = { 151 }))
+        assertEquals(emptyList(), watch.run(610_010, 900_000, frames = { 151 }))
+        // A new session starts afresh.
+        watch.endSession()
+        assertEquals(null, watch.gaveUpBecause)
+        assertEquals(0, watch.sessionRestarts)
+        assertEquals(listOf(906_010L to VideoStallAction.RESTART_DECODER), watch.run(900_010, 910_000, frames = { 151 }))
+    }
+
+    @Test
+    fun `a picture that keeps freezing and coming back gives up after ten restarts in the session`() {
+        val watch = VideoStallWatch()
+        // Each minute: frames for 30 s, then none for 30 s; each freeze needs one restart, which helps.
+        val frozen = { t: Long -> (t % 60_000) >= 30_000 }
+        var frames = 0L
+        val actions = watch.run(0, 900_000, frames = { t -> if (frozen(t)) frames else ++frames })
+        val restarts = actions.filter { it.second == VideoStallAction.RESTART_DECODER }
+        assertEquals(10, restarts.size)
+        assertEquals(VideoStallAction.GIVE_UP, actions.last().second)
+        assertEquals("10 restarts in this session", watch.gaveUpBecause)
+        assertEquals(10, watch.sessionRestarts)
+    }
 }

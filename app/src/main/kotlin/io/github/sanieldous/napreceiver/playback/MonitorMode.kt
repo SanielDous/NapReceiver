@@ -159,6 +159,13 @@ object MonitorMode {
     @Volatile
     var skipVideoDecodeInBackground: Boolean = true
 
+    /**
+     * F5a, issue #140: the guard of the RTP sequence numbers ahead of their wrap. On by default;
+     * the debug screen can switch it off, should it ever do harm with a camera. Read at each connect.
+     */
+    @Volatile
+    var rtpWrapGuard: Boolean = true
+
     /** F26: minutes until an acknowledged alarm returns, as set for the running monitoring. */
     @Volatile
     var alarmRepeatMinutes: Int = SettingsSpec.alarmRepeatMinutes.default

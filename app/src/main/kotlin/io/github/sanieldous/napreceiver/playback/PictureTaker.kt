@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * decoder or the player.
  *
  * Main thread only; the tap's results come by a post. Whatever goes wrong reaches [onFailure]
- * once; the caller switches the picture off for the run.
+ * once; the caller switches the picture off (for the run, or until the next background).
  *
  * [decoderRestarts] counts the video decoders the renderer restarted for a picture that stood
  * still (F5a); like a new session, a new decoder gives frames only from its first key frame on.

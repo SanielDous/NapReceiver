@@ -73,8 +73,9 @@ class VideoRepairE2eTest {
             } finally {
                 scenario?.close()
                 Cleanup.clearStores(context)
-                MonitorService.rtpWrapGuardOffForTests = false
+                MonitorMode.rtpWrapGuard = true
                 MonitorService.videoWithholdsFramesForTests = false
+                MonitorService.newVideoDecoderFailsForTests = false
                 DiagnosticLog.verbose = false
                 MonitorMode.notice = ""
             }
@@ -82,13 +83,24 @@ class VideoRepairE2eTest {
         Cleanup.waitUntilServiceIsGone(context)
     }
 
-    /** The positive control: the relay brings the wrap, and Media3 alone loses a packet there. */
+    /**
+     * The positive control: the relay brings the wrap, and Media3 alone loses a packet there. With
+     * the switch of the debug screen off, as in a release build, the guard is off.
+     */
     @Test
     fun withoutTheGuardMedia3LosesThePacketAfterTheWrap() {
-        MonitorService.rtpWrapGuardOffForTests = true
+        MonitorMode.rtpWrapGuard = false
         relay().wrapSoon = true
         startConnected()
-        waitUntil("Media3 misses the packet numbered 0", WRAP_MS) { LOST_PACKET in DiagnosticLog.text() }
+        assertTrue(DiagnosticLog.text(), "RTP wrap guard=false" in DiagnosticLog.text())
+        waitUntil(
+            "Media3 misses the packet numbered 0. If this no longer happens after a change of Media3, " +
+                "its fix of the wrap (androidx/media#3621: the shift in RtpPacketReorderingQueue, and " +
+                "`% 65535` in RtpH265Reader) may be released: check that, and that RtspMessageChannel " +
+                "still reads the connection as InterleavedRtpGuard does, then remove the guard " +
+                "(gradle/libs.versions.toml, next to media3)",
+            WRAP_MS,
+        ) { LOST_PACKET in DiagnosticLog.text() }
         assertFalse("nothing was renumbered: ${DiagnosticLog.text()}", RENUMBERED in DiagnosticLog.text())
     }
 
@@ -104,16 +116,15 @@ class VideoRepairE2eTest {
         waitUntil("picture and sound are renumbered", WRAP_MS) {
             Regex("RTP channel (\\d+) $RENUMBERED").findAll(DiagnosticLog.text()).map { it.groupValues[1] }.toSet().size >= 2
         }
-        val meter = checkNotNull(MonitorMode.levelMeter)
-        val buffersBefore = meter.totalBuffers
+        assertTrue(DiagnosticLog.text(), "RTP wrap guard=true" in DiagnosticLog.text())
         val waitsBefore = waits()
         // Past the point where the camera's numbers wrap, for the sound too (about six packets a second).
-        SystemClock.sleep(PAST_WRAP_MS)
+        val gapMs = longestSoundGapMs(PAST_WRAP_MS)
         val log = DiagnosticLog.text()
         assertFalse("no packet missed: $log", LOST_PACKET in log || "Dropping packet" in log)
         assertFalse("the picture never stood still: $log", STOOD_STILL in log)
         assertEquals("the player did not wait: $log", waitsBefore, waits())
-        assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
+        assertSoundFlowed(gapMs)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         assertFalse(MonitorMode.alarm)
     }
@@ -128,18 +139,16 @@ class VideoRepairE2eTest {
         startConnected()
         waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
-        val meter = checkNotNull(MonitorMode.levelMeter)
         val waitsBefore = waits()
-        val buffersBefore = meter.totalBuffers
 
         MonitorService.videoWithholdsFramesForTests = true
         try {
             waitUntil("the decoder is restarted", RESTART_MS) { "$STOOD_STILL on the screen" in DiagnosticLog.text() }
             assertTrue(DiagnosticLog.text(), "video decoder restarted, from the next key frame (restart 1)" in DiagnosticLog.text())
             // The new decoder is stuck as well; the sound must not notice.
-            SystemClock.sleep(STUCK_WATCH_MS)
+            val gapMs = longestSoundGapMs(STUCK_WATCH_MS)
             assertEquals("the player did not wait for the video: ${DiagnosticLog.text()}", waitsBefore, waits())
-            assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
+            assertSoundFlowed(gapMs)
         } finally {
             MonitorService.videoWithholdsFramesForTests = false
         }
@@ -153,6 +162,71 @@ class VideoRepairE2eTest {
         )
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         assertFalse(MonitorMode.alarm)
+    }
+
+    /**
+     * A new decoder that cannot be set up after a restart, as a real one may refuse: its error
+     * never reaches the player. The decoder stays off until the next connection, the player never
+     * waits, the sound flows without a gap, and nothing reconnects.
+     */
+    @Test
+    fun aNewDecoderThatFailsAfterARestartNeverReachesThePlayer() {
+        startConnected()
+        waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        val waitsBefore = waits()
+
+        MonitorService.newVideoDecoderFailsForTests = true
+        MonitorService.videoWithholdsFramesForTests = true
+        try {
+            waitUntil("the decoder is restarted", RESTART_MS) { "$STOOD_STILL on the screen" in DiagnosticLog.text() }
+            waitUntil("the new decoder fails and the video goes off", UI_MS) { DECODER_OFF in DiagnosticLog.text() }
+            val gapMs = longestSoundGapMs(STUCK_WATCH_MS)
+            val log = DiagnosticLog.text()
+            assertTrue(log, "error of the video decoder after restart 1" in log.substringAfter(DECODER_OFF, ""))
+            assertEquals("the player did not wait: $log", waitsBefore, waits())
+            assertSoundFlowed(gapMs)
+            assertFalse(
+                "no player error, no outage: $log",
+                "player error" in log || "-> INTERRUPTED" in log || "-> CONNECTING" in log.substringAfter(STOOD_STILL),
+            )
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+            assertFalse(MonitorMode.alarm)
+        } finally {
+            MonitorService.newVideoDecoderFailsForTests = false
+            MonitorService.videoWithholdsFramesForTests = false
+        }
+        // Off for the session: no further restart, although no frame comes.
+        SystemClock.sleep(SETTLE_MS)
+        assertFalse(DiagnosticLog.text(), "(restart 2)" in DiagnosticLog.text())
+    }
+
+    /**
+     * The longest time within [ms] in which the level meter got no new buffer of sound. The
+     * player feeds the sink every few milliseconds while it plays; a wait of the player, or a
+     * playback thread held up, shows as a gap.
+     */
+    private fun longestSoundGapMs(ms: Long): Long {
+        val meter = checkNotNull(MonitorMode.levelMeter)
+        val end = SystemClock.elapsedRealtime() + ms
+        var buffers = meter.totalBuffers
+        var lastGrowthAt = SystemClock.elapsedRealtime()
+        var longest = 0L
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            val current = meter.totalBuffers
+            if (current != buffers) {
+                buffers = current
+                lastGrowthAt = now
+            }
+            longest = maxOf(longest, now - lastGrowthAt)
+            if (now >= end) return longest
+            SystemClock.sleep(SOUND_POLL_MS)
+        }
+    }
+
+    private fun assertSoundFlowed(gapMs: Long) {
+        assertTrue("the sound flowed without a gap; the longest was $gapMs ms", gapMs < SOUND_GAP_MS)
     }
 
     private fun relay(): TcpRelay = checkNotNull(relay)
@@ -192,6 +266,15 @@ class VideoRepairE2eTest {
         const val LOST_PACKET = "Expected: 0; received: 1"
         const val RENUMBERED = "renumbered from"
         const val STOOD_STILL = "video stood still"
+        const val DECODER_OFF = "video decoder off until the next connection"
+
+        /**
+         * Far above the time between two buffers of sound (the test camera sends about six a
+         * second). A shorter hold-up that is a wait of the player is caught by the count of waits;
+         * this catches one that is not, such as a playback thread held up by a decoder.
+         */
+        const val SOUND_GAP_MS = 1_500L
+        const val SOUND_POLL_MS = 20L
 
         /** 40 packets of sound at about six a second, and a slow runner. */
         const val WRAP_MS = 40_000L

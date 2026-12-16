@@ -51,7 +51,11 @@ import java.util.concurrent.atomic.AtomicInteger
  * frame ([VideoStallWatch]). Until the new decoder gives its first frame, the renderer counts as
  * ready, as with the tap: a decoder that waits for a key frame never holds the sound. Nothing else
  * is touched, neither the connection nor the player. Each restart and each return of the picture
- * goes to [log], from the playback thread.
+ * goes to [log], from the playback thread. An error of the new decoder, before its first frame,
+ * never reaches the player either: the decoder goes and stays off until the session ends
+ * ([offForSession]), as it does when the restarts do not help or too many were needed
+ * ([VideoStallAction.GIVE_UP]). Without a decoder the renderer counts as ready and skips the video,
+ * so the sound plays on.
  * All of this runs on the playback thread, in the order the messages were sent.
  */
 @OptIn(UnstableApi::class)
@@ -130,6 +134,14 @@ internal class GatedVideoRenderer(
     private var framesSeen = -1
     private var keyFramesAtFrame = 0
 
+    /**
+     * F5a: why the video decoder is off until the session ends, null while it is not; read from any
+     * thread, for the minute line.
+     */
+    @Volatile
+    var offForSession: String? = null
+        private set
+
     /** Key frames the decoders were given, for the diagnostic log; read from any thread. */
     val keyFrames = AtomicInteger()
 
@@ -137,7 +149,9 @@ internal class GatedVideoRenderer(
     val restarts = AtomicInteger()
 
     override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
-        if (tap == null) {
+        // On the screen an error of the decoder is the player's, as without this renderer; but not
+        // one of a decoder set up after a restart, before its first frame (F5a).
+        if (tap == null && !restarting) {
             failForTests()
             super.render(positionUs, elapsedRealtimeUs)
             watchVideo()
@@ -150,7 +164,11 @@ internal class GatedVideoRenderer(
         } catch (e: Exception) {
             // Nothing of the video may stop the sound: the decoder goes, the player plays on.
             val code = (e as? PlaybackException)?.let { " ${it.errorCodeName}" } ?: ""
-            breakTap("error of the video decoder in the background: ${e.javaClass.simpleName}$code")
+            if (tap != null) {
+                breakTap("error of the video decoder in the background: ${e.javaClass.simpleName}$code")
+            } else {
+                switchOff("error of the video decoder after restart ${stallWatch.restarts}: ${e.javaClass.simpleName}$code")
+            }
         }
     }
 
@@ -169,8 +187,9 @@ internal class GatedVideoRenderer(
             hooks.holdPlayer() -> false
             // F11a: in the background the video never holds the player, so never the sound.
             tap != null -> true
-            // F5a: nor does a new decoder that waits for its key frame after a restart.
-            restarting -> true
+            // F5a: nor does a new decoder that waits for its key frame after a restart, nor the
+            // video while its decoder is off for the session.
+            restarting || offForSession != null -> true
             else -> !hooks.notReady() && super.isReady()
         }
         val answer = lastAnswer
@@ -217,7 +236,8 @@ internal class GatedVideoRenderer(
         // The session ended; the next one starts with a decoder of its own.
         restarting = false
         framesSeen = -1
-        stallWatch.next(SystemClock.elapsedRealtime(), watching = false, frames = 0, inputs = 0, sourceReady = false)
+        offForSession = null
+        stallWatch.endSession()
         super.onDisabled()
     }
 
@@ -234,7 +254,7 @@ internal class GatedVideoRenderer(
      * changes while a tap is there, and the moment the screen's output comes back after one.
      */
     override fun shouldInitCodec(codecInfo: MediaCodecInfo): Boolean {
-        if (!decodingWanted()) return false
+        if (!decodingWanted() || offForSession != null) return false
         val current = tap
         if (current == null) {
             apply(playerOutput)
@@ -343,14 +363,29 @@ internal class GatedVideoRenderer(
                         "video decoder restart ${stallWatch.restartsBeforeRecovery}",
                 )
             }
+            VideoStallAction.GIVE_UP -> {
+                val reason = stallWatch.gaveUpBecause ?: "restarts did not help"
+                if (tap != null) breakTap("no frame from the video decoder: $reason") else switchOff(reason)
+            }
             VideoStallAction.NONE -> Unit
         }
+        // The watch started anew (the player waits or stands, the screen has no surface): a new
+        // decoder no longer counts as one that waits for its first frame.
+        if (restarting && stallWatch.restarts == 0) restarting = false
         if (tap != null && watching && PictureSchedule.decoderStalled(stallWatch.sinceLastFrameMs(now), videoWaiting = true)) {
             breakTap("no frame from the video decoder for ${PictureSchedule.DECODER_STALL_LIMIT.inWholeSeconds} s")
         }
     }
 
-    /** The decoder goes; the next render sets up a new one, which skips to the next key frame. */
+    /**
+     * The decoder goes; the next render sets up a new one, which skips to the next key frame.
+     *
+     * MediaCodec.release() runs here on the playback thread, synchronously, and neither Android nor
+     * Media3 puts a time limit on it: a decoder whose hardware hangs would hold the player with it.
+     * What bounds this is the number of releases: [VideoStallWatch] gives up after
+     * [VideoStallWatch.MAX_RESTARTS_IN_A_ROW] restarts without a frame, and after
+     * [VideoStallWatch.MAX_RESTARTS_PER_SESSION] in a session.
+     */
     private fun restartDecoder(now: Long) {
         val stoodMs = stallWatch.sinceLastFrameMs(now)
         val keyFramesSince = keyFrames.get() - keyFramesAtFrame
@@ -365,6 +400,15 @@ internal class GatedVideoRenderer(
     }
 
     private fun where(): String = if (tap != null) "the picture surface" else "the screen"
+
+    /** F5a: on the screen, the decoder goes and stays off until the session ends; the sound plays on. */
+    private fun switchOff(reason: String) {
+        runCatching { releaseCodec() }
+        restarting = false
+        if (offForSession != null) return
+        offForSession = reason
+        log("video decoder off until the next connection: $reason; the sound plays on")
+    }
 
     private fun breakTap(reason: String) {
         runCatching { releaseCodec() }

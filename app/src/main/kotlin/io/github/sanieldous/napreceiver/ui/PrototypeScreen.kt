@@ -362,6 +362,17 @@ private fun DiagnosticSection(detailedLog: Boolean, onDetailedLog: (Boolean) -> 
         )
         Text(stringResource(R.string.skip_video_decode_switch), modifier = Modifier.padding(start = 12.dp))
     }
+    var wrapGuard by remember { mutableStateOf(MonitorMode.rtpWrapGuard) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Switch(
+            checked = wrapGuard,
+            onCheckedChange = {
+                wrapGuard = it
+                MonitorMode.rtpWrapGuard = it
+            },
+        )
+        Text(stringResource(R.string.rtp_wrap_guard_switch), modifier = Modifier.padding(start = 12.dp))
+    }
     Text(
         text = log.lines().takeLast(60).joinToString("\n"),
         style = MaterialTheme.typography.bodySmall,

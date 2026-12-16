@@ -26,6 +26,7 @@
     <string name="action_clear_log">Log leeren</string>
     <string name="field_background_url">Stream-Adresse für den Hintergrund (optional)</string>
     <string name="skip_video_decode_switch">Video im Hintergrund nicht dekodieren (Normalfall; aus nur zum Vergleich)</string>
+    <string name="rtp_wrap_guard_switch">RTP-Pakete vor ihrem Überlauf neu nummerieren (Normalfall; aus nur bei Problemen, wirkt ab der nächsten Verbindung)</string>
     <string name="silence_hint">Seit %1$d min ist es bei der Kamera still. Ist ihr Mikrofon an?</string>
     <string name="silence_hint_short">seit %1$d min still</string>
     <string name="notification_stream_fallback">Hintergrund-Stream antwortet nicht, Haupt-Stream läuft</string>

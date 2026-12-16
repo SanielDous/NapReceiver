@@ -13,6 +13,13 @@ public enum class VideoStallAction {
 
     /** A frame came again after one or more restarts; [VideoStallWatch.restartsBeforeRecovery] says how many. */
     RECOVERED,
+
+    /**
+     * Restarts did not help, or too many were needed in this session ([VideoStallWatch.gaveUpBecause]):
+     * the decoder goes and stays off until the session ends. No further action comes before
+     * [VideoStallWatch.endSession].
+     */
+    GIVE_UP,
 }
 
 /**
@@ -28,9 +35,14 @@ public enum class VideoStallAction {
  *
  * Without a frame for [firstRestartAfter], the decoder is restarted; a new decoder begins with the
  * next key frame. If that brings no frame either, the next restart follows after [retryAfter], and
- * each one after that waits twice as long as the one before, up to [longestWait]. There is no
- * other remedy and no end to it: a reconnect would interrupt the sound, and the video is never
- * worth that. The clock and the count start anew whenever the renderer is not [watching].
+ * each one after that waits twice as long as the one before, up to [longestWait]. A reconnect
+ * would interrupt the sound, and the video is never worth that; so after [maxRestartsInARow]
+ * restarts without a frame, or once a session needed [maxRestartsPerSession] restarts in all, the
+ * watch gives up ([VideoStallAction.GIVE_UP]) and the video decoder stays off for the rest of the
+ * session. That also bounds how often a decoder is released on the playback thread, which Android
+ * does synchronously and without a time limit. The clock and the count in a row start anew
+ * whenever the renderer is not [watching]; the count of the session and the end of giving up only
+ * with [endSession].
  *
  * [sinceLastFrameMs] is the time since the last frame, which restarts do not reset; the picture
  * surface gives up on it after [io.github.sanieldous.napreceiver.core.picture.PictureSchedule.DECODER_STALL_LIMIT].
@@ -39,11 +51,21 @@ public class VideoStallWatch(
     private val firstRestartAfter: Duration = FIRST_RESTART_AFTER,
     private val retryAfter: Duration = RETRY_AFTER,
     private val longestWait: Duration = LONGEST_WAIT,
+    private val maxRestartsInARow: Int = MAX_RESTARTS_IN_A_ROW,
+    private val maxRestartsPerSession: Int = MAX_RESTARTS_PER_SESSION,
 ) {
     private var lastFrameAtMs: Long? = null
     private var lastRestartAtMs: Long? = null
     private var lastFrames: Long? = null
     private var inputsAtMark = 0L
+
+    /** Restarts in this session, until [endSession]. */
+    public var sessionRestarts: Int = 0
+        private set
+
+    /** Why the watch gave up in this session, or null while it has not. */
+    public var gaveUpBecause: String? = null
+        private set
 
     /** Restarts since the last frame. */
     public var restarts: Int = 0
@@ -61,7 +83,7 @@ public class VideoStallWatch(
     public fun sinceLastFrameMs(nowMs: Long): Long = lastFrameAtMs?.let { nowMs - it } ?: 0
 
     public fun next(nowMs: Long, watching: Boolean, frames: Long, inputs: Long, sourceReady: Boolean): VideoStallAction {
-        if (!watching) {
+        if (!watching || gaveUpBecause != null) {
             reset()
             return VideoStallAction.NONE
         }
@@ -92,7 +114,17 @@ public class VideoStallWatch(
         }
         val since = maxOf(lastFrameAtMs ?: nowMs, lastRestartAtMs ?: Long.MIN_VALUE)
         if (nowMs - since < waitBefore(restarts).inWholeMilliseconds) return VideoStallAction.NONE
+        val giveUp = when {
+            restarts >= maxRestartsInARow -> "$restarts restarts in a row brought no frame"
+            sessionRestarts >= maxRestartsPerSession -> "$sessionRestarts restarts in this session"
+            else -> null
+        }
+        if (giveUp != null) {
+            gaveUpBecause = giveUp
+            return VideoStallAction.GIVE_UP
+        }
         restarts++
+        sessionRestarts++
         lastRestartAtMs = nowMs
         inputsAtMark = inputs
         return VideoStallAction.RESTART_DECODER
@@ -107,6 +139,13 @@ public class VideoStallWatch(
             if (wait >= longestWait) return longestWait
         }
         return minOf(wait, longestWait)
+    }
+
+    /** The session ended: the next one starts with no restarts and does not inherit giving up. */
+    public fun endSession() {
+        reset()
+        sessionRestarts = 0
+        gaveUpBecause = null
     }
 
     private fun reset() {
@@ -128,5 +167,14 @@ public class VideoStallWatch(
         public val RETRY_AFTER: Duration = 10.seconds
 
         public val LONGEST_WAIT: Duration = 5.minutes
+
+        /** After 6, 16, 36 and 76 s without a frame; the watch gives up at 156 s. */
+        public const val MAX_RESTARTS_IN_A_ROW: Int = 4
+
+        /**
+         * A picture that keeps freezing and coming back costs a release of a decoder each time; a
+         * session that needs this many has something else wrong.
+         */
+        public const val MAX_RESTARTS_PER_SESSION: Int = 10
     }
 }

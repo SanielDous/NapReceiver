@@ -142,6 +142,61 @@ class NotificationPictureTest {
     }
 
     @Test
+    fun `a failure that spares the sound lets the picture come back in the next background`() {
+        val schedule = PictureSchedule()
+        schedule.attempted(0)
+        schedule.taken(0)
+        schedule.fail(threatensSound = false)
+        assertTrue(schedule.failed)
+        assertFalse(schedule.offForRun)
+        assertFalse(schedule.due(10.minutes.inWholeMilliseconds, allowed))
+        assertTrue(schedule.rearm())
+        assertFalse(schedule.failed)
+        assertEquals(1, schedule.rearms)
+        // At once, not a minute after the last attempt of the night.
+        assertTrue(schedule.due(10.minutes.inWholeMilliseconds, allowed))
+        // Coming back while on is nothing.
+        assertFalse(schedule.rearm())
+    }
+
+    @Test
+    fun `a failure that touched the sound keeps the picture off for the run`() {
+        val schedule = PictureSchedule()
+        schedule.fail(threatensSound = true)
+        assertTrue(schedule.offForRun)
+        assertFalse(schedule.rearm())
+        assertTrue(schedule.failed)
+    }
+
+    @Test
+    fun `after three times back without a picture it stays off for the run`() {
+        val schedule = PictureSchedule()
+        schedule.fail(threatensSound = false)
+        repeat(PictureSchedule.MAX_FAILED_REARMS) { time ->
+            assertTrue(schedule.rearm(), "time $time")
+            schedule.fail(threatensSound = false)
+        }
+        assertEquals(3, schedule.failedRearms)
+        assertTrue(schedule.offForRun)
+        assertFalse(schedule.rearm())
+    }
+
+    @Test
+    fun `a comeback that brought a picture does not count against the picture`() {
+        val schedule = PictureSchedule()
+        schedule.fail(threatensSound = false)
+        repeat(10) { time ->
+            assertTrue(schedule.rearm(), "time $time")
+            schedule.attempted(time * 1_000L)
+            schedule.taken(time * 1_000L)
+            schedule.fail(threatensSound = false)
+        }
+        assertEquals(0, schedule.failedRearms)
+        assertFalse(schedule.offForRun)
+        assertEquals(10, schedule.rearms)
+    }
+
+    @Test
     fun `a shorter interval for tests also shortens the least gap`() {
         val schedule = PictureSchedule(interval = 2.seconds)
         schedule.attempted(0)

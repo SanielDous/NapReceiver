@@ -462,9 +462,9 @@ class TimedSocketFactoryTest {
                 server.accept().use { camera ->
                     camera.getOutputStream().apply { write(nearTheWrap); flush() }
                     val read = ByteArray(nearTheWrap.size).also(DataInputStream(socket.getInputStream())::readFully)
-                    assertEquals(65_100, sequenceAt(read, 6))
-                    assertEquals(RtpWrapGuard.RESTART_AT, sequenceAt(read, 30))
-                    assertEquals(listOf("0 65101 ${RtpWrapGuard.RESTART_AT}"), jumps)
+                    assertEquals(RtpWrapGuard.RESTART_AT, sequenceAt(read, 6))
+                    assertEquals(RtpWrapGuard.RESTART_AT + 1, sequenceAt(read, 30))
+                    assertEquals(listOf("0 65100 ${RtpWrapGuard.RESTART_AT}"), jumps)
                     assertEquals(nearTheWrap.size.toLong(), session.bytesReceived)
                 }
             }

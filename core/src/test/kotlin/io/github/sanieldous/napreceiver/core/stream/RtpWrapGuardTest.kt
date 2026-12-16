@@ -175,25 +175,39 @@ class RtpWrapGuardTest {
     }
 
     @Test
-    fun `each channel is renumbered on its own, and the first packet never`() {
-        val jumps = mutableListOf<Int>()
-        val guard = RtpWrapGuard { channel, _, _ -> jumps += channel }
+    fun `each channel is renumbered on its own, the first packet near the wrap at once`() {
+        val jumps = mutableListOf<Pair<Int, Int>>()
+        val guard = RtpWrapGuard { channel, from, _ -> jumps += channel to from }
         val first = rtp(65_000, 1)
         guard.rewrite(0, first, 0, first.size)
-        assertEquals(65_000, sequenceOf(first))
+        assertEquals(RtpWrapGuard.RESTART_AT, sequenceOf(first))
         val audio = rtp(10, 1, payloadType = 8)
         guard.rewrite(2, audio, 0, audio.size)
+        assertEquals(10, sequenceOf(audio))
         val second = rtp(65_001, 2)
         guard.rewrite(0, second, 0, second.size)
-        assertEquals(RtpWrapGuard.RESTART_AT, sequenceOf(second))
-        val third = rtp(65_002, 2)
-        guard.rewrite(0, third, 0, third.size)
-        assertEquals(RtpWrapGuard.RESTART_AT + 1, sequenceOf(third))
+        assertEquals(RtpWrapGuard.RESTART_AT + 1, sequenceOf(second))
         // Across the camera's own wrap the new numbers simply go on.
         val afterWrap = rtp(0, 3)
         guard.rewrite(0, afterWrap, 0, afterWrap.size)
-        assertEquals(RtpWrapGuard.RESTART_AT + 535, sequenceOf(afterWrap))
-        assertEquals(listOf(0), jumps)
+        assertEquals(RtpWrapGuard.RESTART_AT + 536, sequenceOf(afterWrap))
+        assertEquals(listOf(0 to 65_000), jumps)
+    }
+
+    @Test
+    fun `a first packet below the guard stays as it is`() {
+        val guard = RtpWrapGuard { _, _, _ -> error("no jump") }
+        val first = rtp(RtpWrapGuard.GUARD_START - 1, 1)
+        guard.rewrite(0, first, 0, first.size)
+        assertEquals(RtpWrapGuard.GUARD_START - 1, sequenceOf(first))
+    }
+
+    @Test
+    fun `a session whose first frame spans the wrap loses nothing with the guard`() {
+        // The first frame is numbered 65534, 65535, 0, 1, 2.
+        val packets = cameraVideo(first = 65_534, count = 1_000, packetsPerFrame = 5)
+        assertEquals(setOf(2), packets.indices.toSet() - throughMedia3(packets, guard = null).toSet())
+        assertEquals(packets.indices.toList(), throughMedia3(packets, RtpWrapGuard()))
     }
 
     @Test
@@ -323,9 +337,9 @@ class RtpWrapGuardTest {
         val cut = whole.copyOf(whole.size - 10)
         val read = readAll(InterleavedRtpGuard(ByteArrayInputStream(cut), RtpWrapGuard()), 64)
         assertEquals(cut.size, read.size)
-        assertEquals(65_100, sequenceOf(read, 4))
+        assertEquals(RtpWrapGuard.RESTART_AT, sequenceOf(read, 4))
         // The second header is there in full, so it is renumbered; its payload is cut.
-        assertEquals(RtpWrapGuard.RESTART_AT, sequenceOf(read, 4 + 32 + 4))
+        assertEquals(RtpWrapGuard.RESTART_AT + 1, sequenceOf(read, 4 + 32 + 4))
         assertEquals(-1, InterleavedRtpGuard(ByteArrayInputStream(ByteArray(0)), RtpWrapGuard()).read())
     }
 }

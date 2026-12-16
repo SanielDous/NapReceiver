@@ -28,6 +28,7 @@
     <string name="action_clear_log">Clear log</string>
     <string name="field_background_url">Background stream address (optional)</string>
     <string name="skip_video_decode_switch">Do not decode video in the background (normal; off only for comparison)</string>
+    <string name="rtp_wrap_guard_switch">Renumber RTP packets ahead of their wrap (normal; off only if it causes trouble, takes effect at the next connection)</string>
     <string name="silence_hint">Quiet at the camera for %1$d min. Is its microphone on?</string>
     <string name="silence_hint_short">quiet for %1$d min</string>
     <!-- F18b: the background stream failed; the main stream runs in its place until monitoring ends. -->

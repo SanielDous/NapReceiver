@@ -21,7 +21,9 @@ import java.io.InputStream
  * before) is renumbered to [RESTART_AT], and the channel goes on from there. Media3 takes a jump of
  * that size as a new start of the stream and loses nothing; its readers check the numbers only
  * within one frame, which never spans the jump (a reader of sound notes the jump with a warning and
- * keeps the packet). A channel whose packets all share one timestamp is never renumbered.
+ * keeps the packet). The first packet of a channel at or above [GUARD_START] is renumbered as
+ * well, wherever in its frame it stands, so that a first frame cannot span the wrap either. Apart
+ * from that, a channel whose packets all share one timestamp is never renumbered.
  *
  * RTCP is left as it is. One instance belongs to one connection; [rewrite] is called on the
  * thread that reads it. [onRenumbered] hears of each jump.
@@ -54,8 +56,11 @@ public class RtpWrapGuard(
             (data[offset + 7].toLong() and 0xFF)
         val state = channels.getOrPut(channel, ::Channel)
         var out = (sequence + state.offset) and SEQUENCE_MASK
-        val newFrame = state.lastTimestamp != NO_TIMESTAMP && timestamp != state.lastTimestamp
-        if (newFrame && out >= GUARD_START) {
+        // The first packet of a channel may stand anywhere: Media3 has no number for it yet. So a
+        // session whose first frame would span the wrap begins at RESTART_AT instead.
+        val first = state.lastTimestamp == NO_TIMESTAMP
+        val newFrame = !first && timestamp != state.lastTimestamp
+        if ((first || newFrame) && out >= GUARD_START) {
             state.offset = (RESTART_AT - sequence) and SEQUENCE_MASK
             onRenumbered(channel, out, RESTART_AT)
             out = RESTART_AT
