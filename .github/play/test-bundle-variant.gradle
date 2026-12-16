@@ -1,0 +1,19 @@
+// Only for the self-test of verify-bundle.sh (play-tests.yml): builds a release bundle that is wrong
+// in exactly one way, chosen with -PverifyBundleVariant=debuggable or -PverifyBundleVariant=package.
+// Used as an init script; it never takes part in a real build.
+def variant = startParameter.projectProperties['verifyBundleVariant']
+
+allprojects {
+    pluginManager.withPlugin('com.android.application') {
+        extensions.getByName('androidComponents').finalizeDsl { android ->
+            def release = android.buildTypes.getByName('release')
+            if (variant == 'debuggable') {
+                release.debuggable = true
+            } else if (variant == 'package') {
+                release.applicationIdSuffix = '.other'
+            } else {
+                throw new GradleException("Unknown verifyBundleVariant '$variant'")
+            }
+        }
+    }
+}

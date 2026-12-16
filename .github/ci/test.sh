@@ -30,6 +30,8 @@ expect_jobs "store texts only"                       "false false false" fastlan
 expect_jobs "site workflow"                          "false false false" .github/workflows/site.yml .github/site/htmlvalidate.json
 expect_jobs "store workflow and its script"          "false false false" .github/workflows/store.yml .github/store/check_texts.py
 expect_jobs "release set-up"                         "false false false" .github/workflows/release.yml .github/release/verify-apk.sh .releaserc.json
+expect_jobs "Play workflows and their scripts"        "false false false" .github/workflows/play-bundle.yml .github/play/play.py .github/play/test-bundle-variant.gradle
+expect_jobs "lookalike of the Play workflows"        "true true true"     .github/workflows/player.yml
 expect_jobs "nightly workflow"                       "false false false" .github/workflows/nightly.yml
 expect_jobs "title check, templates, dependabot"     "false false false" .github/workflows/pr-title.yml .github/ISSUE_TEMPLATE/1-bug.yml .github/pull_request_template.md .github/dependabot.yml
 expect_jobs "app code"                               "false true true"    app/src/main/kotlin/io/github/sanieldous/napreceiver/MainActivity.kt

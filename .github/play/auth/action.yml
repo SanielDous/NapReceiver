@@ -1,0 +1,66 @@
+name: Google Play access token
+description: >-
+  A short-lived OAuth access token for the Google Play Developer API, for the Play workflows
+  (docs/releasing.md, Google Play). Preferred: Workload Identity Federation with the GitHub OIDC
+  token, so that no long-lived key lies in GitHub. Fallback: the JSON key of the service account.
+  The token is masked in the log by google-github-actions/auth and is written to no file.
+
+inputs:
+  method:
+    description: wif or key, as play.py preflight decided
+    required: true
+  workload_identity_provider:
+    description: The variable PLAY_WIF_PROVIDER (method wif)
+    required: false
+    default: ''
+  service_account:
+    description: The variable PLAY_SERVICE_ACCOUNT (method wif)
+    required: false
+    default: ''
+  credentials_json:
+    description: The secret PLAY_SERVICE_ACCOUNT_JSON (method key)
+    required: false
+    default: ''
+
+outputs:
+  access_token:
+    description: The access token, valid for one hour
+    value: ${{ steps.wif.outputs.access_token || steps.key.outputs.access_token }}
+
+runs:
+  using: composite
+  steps:
+    # Google's own action, pinned by commit. No credentials file in the workspace and no
+    # environment variables for later steps: only the token, scoped to the Play Developer API.
+    - name: Get a token through Workload Identity Federation
+      id: wif
+      if: inputs.method == 'wif'
+      uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      with:
+        workload_identity_provider: ${{ inputs.workload_identity_provider }}
+        service_account: ${{ inputs.service_account }}
+        token_format: access_token
+        access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+        access_token_lifetime: 3600s
+        create_credentials_file: false
+        export_environment_variables: false
+    - name: Get a token with the service account key
+      id: key
+      if: inputs.method == 'key'
+      uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+      with:
+        credentials_json: ${{ inputs.credentials_json }}
+        token_format: access_token
+        access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+        access_token_lifetime: 3600s
+        create_credentials_file: false
+        export_environment_variables: false
+    - name: Check the token
+      shell: bash
+      env:
+        HAS_TOKEN: ${{ (steps.wif.outputs.access_token || steps.key.outputs.access_token) != '' }}
+      run: |
+        if [[ "$HAS_TOKEN" != true ]]; then
+          echo "::error::No access token for Google Play. Check the credential (docs/releasing.md, Google Play)."
+          exit 1
+        fi
