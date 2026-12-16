@@ -3,9 +3,11 @@
 
 Run: python3 -I .github/play/play.py <command> [options]
 
-  preflight-bundle  checks the inputs, secrets and variables of play-bundle.yml before anything
-                    is built, and resolves the chosen ref to a commit and a version
-  preflight-api     the same for play-check.yml and play-listing.yml
+  preflight-bundle  checks the inputs and the signing settings of play-bundle.yml (environment
+                    release) before anything is built, and resolves the chosen ref to a commit
+                    and a version; it knows nothing of the Google Play credential
+  preflight-api     checks the Google Play settings (environment play) for play-check.yml,
+                    play-listing.yml and play-bundle.yml
   notes             picks the release notes ("What's new") for a version code
   check             read-only: prints the tracks, releases, bundles and listings of the app
   upload            uploads a bundle into an edit and assigns it to a track (or, in a dry run,
@@ -249,8 +251,8 @@ def normalize_fingerprint(text):
     value = re.sub(r"[\s:]", "", text or "").upper()
     if not re.fullmatch(r"[0-9A-F]{64}", value):
         raise Refusal(
-            "The variable PLAY_UPLOAD_CERT_SHA256 is missing or is not a SHA-256 fingerprint "
-            "(64 hexadecimal digits, colons allowed). See docs/releasing.md."
+            "The repository variable PLAY_UPLOAD_CERT_SHA256 is missing or is not a SHA-256 fingerprint "
+            "(64 hexadecimal digits, colons allowed). See docs/releasing.md, step P1."
         )
     return value
 
@@ -261,9 +263,9 @@ def choose_auth(provider, service_account, has_key):
     service_account = (service_account or "").strip()
     if provider or service_account:
         if not provider:
-            raise Refusal("PLAY_SERVICE_ACCOUNT is set but PLAY_WIF_PROVIDER is not. Set both variables in the environment release.")
+            raise Refusal("PLAY_SERVICE_ACCOUNT is set but PLAY_WIF_PROVIDER is not. Set both variables in the environment play.")
         if not service_account:
-            raise Refusal("PLAY_WIF_PROVIDER is set but PLAY_SERVICE_ACCOUNT is not. Set both variables in the environment release.")
+            raise Refusal("PLAY_WIF_PROVIDER is set but PLAY_SERVICE_ACCOUNT is not. Set both variables in the environment play.")
         if not WIF_PROVIDER.fullmatch(provider):
             raise Refusal(
                 "PLAY_WIF_PROVIDER must be the full provider name, "
@@ -276,7 +278,8 @@ def choose_auth(provider, service_account, has_key):
         return "key"
     raise Refusal(
         "No credential for Google Play. Set the variables PLAY_WIF_PROVIDER and PLAY_SERVICE_ACCOUNT "
-        "(preferred), or the secret PLAY_SERVICE_ACCOUNT_JSON, in the environment release. See docs/releasing.md."
+        "(preferred), or the secret PLAY_SERVICE_ACCOUNT_JSON, in the environment play, which you create "
+        "yourself and restrict to the branch main before the first run. See docs/releasing.md, step P7."
     )
 
 
@@ -314,9 +317,10 @@ def cmd_preflight_bundle(args, run=git):
         check_production(track, version, os.environ.get("INPUT_CONFIRM"), dry_run, keep_bundle)
     signing = choose_signing({name: flag(f"HAS_{name}") for names in SIGNING_SETS.values() for name in names})
     normalize_fingerprint(os.environ.get("PLAY_UPLOAD_CERT_SHA256"))
-    # Building only and keeping the bundle needs no credential for Google Play.
-    auth = "" if keep_bundle else auth_from_env()
-    write_outputs({"kind": kind, "commit": commit, "version": version or "", "tag": tag, "signing": signing, "auth": auth})
+    # The signed bundle leaves the build runner (as a run artifact) only for a real upload or with
+    # keep_bundle; a dry run hands on only its SHA-256.
+    handover = "true" if keep_bundle or not dry_run else "false"
+    write_outputs({"kind": kind, "commit": commit, "version": version or "", "tag": tag, "signing": signing, "handover": handover})
     return 0
 
 
@@ -685,7 +689,9 @@ def check_against_play(code, track, tracks, bundles):
         raise Refusal(f"Version code {code} is not higher than {max(live)}, which the track '{track}' already serves.")
 
 
-def run_upload(client, report, aab, version, track, status, notes, dry_run, allow_send_for_review, confirm=""):
+def run_upload(client, report, aab, version, track, status, notes, dry_run, allow_send_for_review, confirm="", sha256=""):
+    """sha256 is the SHA-256 of the bundle that the build job checked. In a dry run the bundle
+    stays on the build runner and aab is empty; a real upload needs the file, with that SHA-256."""
     code = version_code(version)
     if track not in TRACKS or status not in STATUSES:
         raise Refusal("Unknown track or release status.")
@@ -694,14 +700,24 @@ def run_upload(client, report, aab, version, track, status, notes, dry_run, allo
     if not dry_run and client.read_only:
         raise Refusal("A real upload needs a client that may write.")
     release = plan_release(version, status, notes)
-    local_sha256 = sha256_of(aab)
+    local_sha256 = (sha256 or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", local_sha256):
+        raise Refusal("The SHA-256 of the bundle from the build job is missing or malformed.")
+    if aab:
+        if sha256_of(aab) != local_sha256:
+            raise Refusal("The bundle handed over has another SHA-256 than the one the build job checked. Nothing was uploaded.")
+    elif not dry_run:
+        raise Refusal("A real upload needs the bundle file.")
     with Edit(client) as edit:
         tracks = edit.call("GET", "tracks").get("tracks", [])
         bundles = edit.call("GET", "bundles").get("bundles", [])
         check_against_play(code, track, tracks, bundles)
         report.add(f"## {'Dry run: would upload' if dry_run else 'Upload'} {version} (version code {code}) to {track}")
         report.add()
-        report.add(f"- Bundle: `{Path(aab).name}`, SHA-256 `{local_sha256}`")
+        report.add(
+            f"- Bundle: SHA-256 `{local_sha256}`"
+            + (", checked on the build runner, which it did not leave (dry run)" if dry_run else ", checked on the build runner and again here")
+        )
         report.add(f"- Release status: **{status}**" + (" (the release waits in the Play Console until you roll it out)" if status == "draft" else ""))
         report.add(
             "- Review: held back in the Play Console if Google allows it; "
@@ -897,7 +913,8 @@ def main(argv):
     notes.add_argument("--out", required=True)
     sub.add_parser("check")
     upload = sub.add_parser("upload")
-    upload.add_argument("--aab", required=True)
+    upload.add_argument("--aab", default="")
+    upload.add_argument("--sha256", required=True)
     upload.add_argument("--version", required=True)
     upload.add_argument("--track", required=True, choices=TRACKS)
     upload.add_argument("--status", required=True, choices=STATUSES)
@@ -925,7 +942,7 @@ def main(argv):
             notes_map = json.loads(Path(args.notes).read_text(encoding="utf-8"))
             return run_upload(
                 client_from_env(read_only=dry_run), report, args.aab, args.version, args.track, args.status, notes_map,
-                dry_run, args.allow_send_for_review == "true", os.environ.get("INPUT_CONFIRM", ""),
+                dry_run, args.allow_send_for_review == "true", os.environ.get("INPUT_CONFIRM", ""), args.sha256,
             )
         if args.command == "listing":
             return run_listing(
