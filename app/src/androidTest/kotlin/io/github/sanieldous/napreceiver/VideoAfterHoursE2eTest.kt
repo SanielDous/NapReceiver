@@ -31,10 +31,11 @@ import org.junit.runner.RunWith
  * connection 13 h 15 min 22 s into it, against the test camera of `e2e/start-camera.sh` behind a
  * [TcpRelay] that brings that moment within seconds ([TcpRelay.videoTimesFallBackAfterMs]).
  *
- * First without the renewal, to show what the relay provokes: the picture stops while the sound
- * plays on. Then the renewal as the app runs it, with its hours shortened to seconds: renewed
- * before the limit, the picture never stops; held up past it, the picture comes back with the
- * renewal. The sound is never gone for longer than a change of mode and nothing counts as an outage.
+ * First without the renewal, to show what the relay provokes: on the screen the player waits for
+ * the video, the sound stops and the watchdog sees an outage. Then the renewal as the app runs it,
+ * with its hours shortened to seconds: renewed before the limit, the picture never stops, the sound
+ * is never gone for longer than a change of mode, and nothing counts as an outage. And never while
+ * an alarm sounds: the renewal waits until it is acknowledged.
  */
 @RunWith(AndroidJUnit4::class)
 class VideoAfterHoursE2eTest {
@@ -84,35 +85,36 @@ class VideoAfterHoursE2eTest {
     }
 
     /**
-     * The positive control: without the renewal the video's times fall back, the picture stops
-     * moving and stays so, while the sound plays on without a gap and the connection stands.
+     * The positive control: without the renewal the video's times fall back, Media3 drops the late
+     * frames, the video renderer is no longer ready and the player waits for it, on the screen as
+     * the app shows it. So the sound stops, the watchdog sees an outage after the detection time,
+     * and only the app's reconnect brings sound and picture back. Not only the picture is at stake.
      */
     @Test
-    fun withoutTheRenewalThePictureStopsWhenTheVideoTimesFallBack() {
+    fun withoutTheRenewalThePlayerWaitsForTheVideoAndTheSoundStops() {
         MonitorService.sessionRenewalOffForTests = true
         relay().videoTimesFallBackAfterMs = FALL_BACK_MS
         startConnected()
         waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
-        val before = framesShownIn(MEASURE_MS)
-        assertEquals("the times have not fallen back yet", 0, relay().videoTimesFellBack.get())
-        waitUntil("the video's times fall back", FALL_BACK_MS + UI_MS) { relay().videoTimesFellBack.get() > 0 }
-        val shownAtFallBack = MonitorService.shownVideoFrames
-        val gapMs = SoundWatch().watch(STOPPED_WATCH_MS)
-        val after = MonitorService.shownVideoFrames - shownAtFallBack
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        val sound = SoundWatch()
+        val deadline = SystemClock.elapsedRealtime() + FALL_BACK_MS + UI_MS
+        while (relay().videoTimesFellBack.get() == 0) {
+            if (SystemClock.elapsedRealtime() > deadline) throw AssertionError("the times never fell back: ${DiagnosticLog.text()}")
+            sound.watch(POLL_MS)
+        }
+        assertSoundFlowed(sound.longestMs)
+        val logAtFallBack = DiagnosticLog.text()
+        val gapMs = sound.watch(STOPPED_WATCH_MS)
         val log = DiagnosticLog.text()
-        note("without the renewal: $before frames shown in $MEASURE_MS ms before, $after in $STOPPED_WATCH_MS ms after; longest sound gap $gapMs ms")
-        assertTrue("frames were shown before: $before", before > 0)
-        assertTrue(
-            "the picture stopped: $before frames in $MEASURE_MS ms before, $after in $STOPPED_WATCH_MS ms after. " +
-                "If it no longer stops after a change of Media3, RtpReaderUtils.toSampleTimeUs may count past " +
-                "32 bits now: check, and the renewal of F5b may go. Log: $log",
-            after * MEASURE_MS * STOPPED_SHARE < before * STOPPED_WATCH_MS,
-        )
-        assertSoundFlowed(gapMs)
+        note("without the renewal: longest sound gap $gapMs ms after the fall-back")
+        val stopped = "the sound stopped, the player waited for the video: longest gap $gapMs ms. If the sound " +
+            "plays on after a change of Media3, RtpReaderUtils.toSampleTimeUs or the video renderer may " +
+            "handle the fall-back now: check, and what F5b says about it. Log: $log"
+        assertTrue(stopped, gapMs >= SOUND_GAP_MS)
+        assertTrue(stopped, playerWaits(log) > playerWaits(logAtFallBack))
+        assertTrue("so the watchdog saw an outage: $log", "-> INTERRUPTED" !in logAtFallBack && "-> INTERRUPTED" in log)
         assertFalse("nothing was renewed: $log", RENEWED in log || RENEWING in log)
-        assertFalse("no outage: $log", "-> INTERRUPTED" in log)
-        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
-        assertFalse(MonitorMode.alarm)
     }
 
     /**
@@ -151,45 +153,36 @@ class VideoAfterHoursE2eTest {
     }
 
     /**
-     * Held up past the limit (on a phone by an alarm), the picture stands still from the fall-back
-     * on; the renewal comes as soon as it may and brings it back, the sound never stops for longer
-     * than a change.
+     * Never during an alarm: after an outage the alarm sounds on while the connection is back
+     * (with "silence the alarm on reconnect" off). The renewal is due, but waits until the alarm is
+     * acknowledged, and comes then.
      */
     @Test
-    fun aRenewalPastTheLimitBringsThePictureBack() {
-        // Only past the limit, as if an alarm had held it up until then.
-        MonitorService.sessionRenewalForTests = SessionRenewal.Timing(quietFromMs = LATER_MS, dueFromMs = LATER_MS, limitMs = LATE_LIMIT_MS)
-        relay().videoTimesFallBackAfterMs = FALL_BACK_MS
+    fun theRenewalWaitsUntilTheAlarmIsAcknowledged() {
+        SettingsStore(context).save(QUICK.copy(gracePeriodSeconds = 10, silenceAlarmOnReconnect = false))
+        MonitorService.sessionRenewalForTests = SessionRenewal.Timing(quietFromMs = DUE_IN_ALARM_MS, dueFromMs = DUE_IN_ALARM_MS, limitMs = LIMIT_IN_ALARM_MS)
         startConnected()
-        waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
-        waitUntil("the video's times fall back", FALL_BACK_MS + UI_MS) { relay().videoTimesFellBack.get() > 0 }
-        val atFallBack = MonitorService.shownVideoFrames
-        val sound = SoundWatch()
-        val deadline = SystemClock.elapsedRealtime() + LATE_LIMIT_MS + UI_MS
-        while (RENEWED !in DiagnosticLog.text()) {
-            if (SystemClock.elapsedRealtime() > deadline) throw AssertionError("not renewed: ${DiagnosticLog.text()}")
-            sound.watch(POLL_MS)
+        relay().cut()
+        waitUntil("the alarm sounds", ALARM_MS) { MonitorMode.alarmSounding }
+        relay().pass()
+        waitUntil("connected again, the alarm sounds on", ALARM_MS) {
+            MonitorMode.state == WatchdogState.CONNECTED && MonitorMode.alarmSounding
         }
-        val stoodStill = MonitorService.shownVideoFrames - atFallBack
-        val afterRenewal = MonitorService.shownVideoFrames
-        sound.watch(MEASURE_MS)
-        val gapMs = sound.longestMs
-        val back = MonitorService.shownVideoFrames - afterRenewal
-        val log = DiagnosticLog.text()
-        note("renewed past the limit: $stoodStill frames shown between fall-back and renewal, $back in $MEASURE_MS ms after; longest sound gap $gapMs ms")
-        assertTrue("renewed past the limit: $log", "past the limit, held up until now" in log)
-        assertTrue("the picture is back after the renewal: $back frames, log: $log", back > 0)
-        assertFalse("no outage, no alarm: $log", "-> INTERRUPTED" in log || "-> ALARM" in log || "player error" in log)
-        assertTrue("the sound was back within the detection time: $gapMs ms", gapMs < DETECTION_MS)
+        // Long past the time the renewal is due.
+        SystemClock.sleep(DUE_IN_ALARM_MS + UI_MS)
+        val during = DiagnosticLog.text()
+        assertTrue("the alarm still sounds", MonitorMode.alarmSounding)
+        assertFalse("no renewal while the alarm sounds: $during", RENEWING in during)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
-        assertFalse(MonitorMode.alarm)
-    }
 
-    /** The frames shown on the screen within [ms]; the service counts them once a second. */
-    private fun framesShownIn(ms: Long): Long {
-        val from = MonitorService.shownVideoFrames
-        SystemClock.sleep(ms)
-        return MonitorService.shownVideoFrames - from
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("the alarm is acknowledged", UI_MS) { !MonitorMode.alarmSounding }
+        waitUntil("renewed after the alarm", UI_MS) { RENEWED in DiagnosticLog.text() }
+        val log = DiagnosticLog.text()
+        assertTrue("at its latest time: $log", "at its latest time, quiet or not" in log)
+        assertTrue("with sound: $log", "connection renewed: first sound after" in log)
+        assertEquals("no outage after the one of the test: $log", 1, Regex("-> INTERRUPTED").findAll(log).count())
+        waitUntil("connected", UI_MS) { MonitorMode.state == WatchdogState.CONNECTED }
     }
 
     /**
@@ -272,17 +265,15 @@ class VideoAfterHoursE2eTest {
         const val RENEW_MS = 9_000L
         const val LIMIT_MS = 30_000L
 
-        /** Past the fall-back: renewed 25 s after the connect, as if held up until then. */
-        const val LATE_LIMIT_MS = 25_000L
-        const val LATER_MS = 60_000L
-
-        const val MEASURE_MS = 5_000L
-
-        /** Longer than the first restart of the decoder (6 s), so that one would show. */
+        /** Longer than the detection time and a reconnect, so that the outage shows. */
         const val STOPPED_WATCH_MS = 10_000L
 
-        /** "Stopped": fewer than a quarter of the frames per time than before. */
-        const val STOPPED_SHARE = 4
+        /** Due soon after the reconnect, while the alarm of the outage still sounds. */
+        const val DUE_IN_ALARM_MS = 4_000L
+        const val LIMIT_IN_ALARM_MS = 120_000L
+
+        /** Detection time, grace period of 10 s and a slow runner. */
+        const val ALARM_MS = 30_000L
 
         /**
          * At least two renewals 9 s apart, from the first frame on, in windows longer than a

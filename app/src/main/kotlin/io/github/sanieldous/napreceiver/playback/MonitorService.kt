@@ -640,7 +640,7 @@ class MonitorService : MediaSessionService() {
         val step = plan.next(clock(), allowed, tickLoudestDbfs)
         if (step == RenewalStep.NONE) return
         val age = plan.ageMs(clock()) / 60_000
-        val limit = plan.limitMs / 1_000
+        val limit = (plan.limitMs + 500) / 1_000
         val moment = when (step) {
             RenewalStep.QUIET -> "in a quiet moment"
             RenewalStep.DUE -> "at its latest time, quiet or not"
