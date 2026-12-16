@@ -55,11 +55,13 @@
         crash it writes one line with the kind of error and the place in the app's code, never
         the error message. These files hold no addresses and no credentials.</li>
       <li><strong>The diagnostic log:</strong> a list of recent events, kept only in the memory
-        of the phone and lost when the app ends. It contains addresses in your home network and
-        the models of phone and camera. The app removes user names and passwords from it wherever
+        of the phone and lost when the app ends. It contains the addresses and host names of your
+        camera and the models of phone and camera. The app removes user names and passwords from it wherever
         it recognises them; that is not a guarantee, so read the log before you pass it on. It
-        leaves the phone only when you share it from the settings or copy it from the debug
-        screen.</li>
+        leaves the phone only when you share or save it from the settings. To share it as a
+        file, the app writes a copy into its own cache, readable only by the app you pick; the
+        copy stays in the cache until the next share, until you clear the log or until the app
+        starts again.</li>
       <li><strong>Picture and sound</strong> of the camera are played, never recorded and never
         stored.</li>
     </ul>
