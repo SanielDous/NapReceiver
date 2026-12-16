@@ -9,6 +9,8 @@ on:
     # 02:37 UTC, off the full hour, when the scheduled runs of others crowd GitHub less.
     - cron: '37 2 * * *'
   workflow_dispatch:
+  # TRIAL, to be removed: VideoRepairE2eTest repeated on the pull request.
+  pull_request:
 
 concurrency:
   group: nightly-${{ github.ref }}
@@ -19,7 +21,7 @@ permissions:
 
 env:
   # How often each job runs its tests in a row on one emulator.
-  RUNS: 3
+  RUNS: 10
 
 jobs:
   tests:
@@ -37,7 +39,7 @@ jobs:
       matrix:
         # T4a: the Android versions of the nightly. 36 is the one of the pull requests (ci.yml),
         # 37.0 the targetSdk; the system image is called android-37.0, so the value is a string.
-        api: ['36', '37.0']
+        api: ['36']
         shard: [1, 2, 3]
         include:
           # On the API 37.0 image the emulator's H.264 decoder fails: SELinux keeps the codec
@@ -49,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the test classes of this shard
-        run: echo "SHARD_ARGS=$(bash e2e/shard-args.sh ${{ matrix.shard }})" >> "$GITHUB_ENV"
+        run: echo "SHARD_ARGS=-Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.VideoRepairE2eTest#theGuardRenumbersAheadOfTheWrapAndNothingIsLost,io.github.sanieldous.napreceiver.VideoRepairE2eTest#aConnectionThatBeginsNearTheWrapIsRenumberedFromItsFirstPacket,io.github.sanieldous.napreceiver.VideoRepairE2eTest#withoutTheGuardMedia3LosesThePacketAfterTheWrap" >> "$GITHUB_ENV"
       - name: Prepare the tests
         uses: ./.github/actions/e2e-prepare
       # --offline as in ci.yml: the preparation downloaded everything the test runs need.
