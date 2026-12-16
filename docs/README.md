@@ -6,7 +6,6 @@
 | [camera-setup.md](camera-setup.md) | How to prepare a camera so that it works and stays private. |
 | [cameras.md](cameras.md) | Tested cameras, cameras that should work, and cameras that do not. |
 | [design/app-icon.svg](design/app-icon.svg) | The app icon as a vector file. The app's own copy is in `app/src/main/res`. |
-| [site-drafts/](site-drafts/README.md) | Unpublished drafts for the project site (legal notice with placeholders) and how to publish them. |
 
 ## Reading the specification
 
