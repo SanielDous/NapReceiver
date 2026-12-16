@@ -332,6 +332,15 @@
     <string name="action_start_test_alarm">Probealarm starten</string>
     <string name="action_show_setup">Einrichtung erneut zeigen</string>
     <string name="action_safety_note">Hinweis zur Sicherheit</string>
+    <string name="action_privacy_policy">Datenschutzerklärung</string>
+    <string name="action_legal_notice">Impressum</string>
+    <string name="settings_opens_in_browser">Öffnet im Browser</string>
+    <string name="settings_open_in_browser">Seite im Browser öffnen</string>
+    <string name="settings_no_browser">Auf diesem Handy ließ sich kein Browser öffnen. Die Adresse: %1$s</string>
+    <string name="settings_version">Version %1$s (%2$s, %3$d, Commit %4$s)</string>
+    <!-- G6: die deutschen Seiten der Projektseite. Die App lädt sie nie selbst (N4). -->
+    <string name="url_privacy_policy">https://sanieldous.github.io/NapReceiver/de/datenschutz.html</string>
+    <string name="url_legal_notice">https://sanieldous.github.io/NapReceiver/de/impressum.html</string>
     <string name="setup_safety_title">Bitte zuerst lesen</string>
     <string name="setup_safety_medical">NapReceiver ist kein Medizinprodukt.</string>
     <string name="setup_safety_supervision">Die App hilft beim Zuhören, ersetzt aber keine Aufsicht.</string>

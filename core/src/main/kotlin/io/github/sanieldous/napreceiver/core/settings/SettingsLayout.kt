@@ -74,6 +74,9 @@ public enum class SettingsItem(
 
     SHOW_SETUP(null),
     SAFETY_NOTE(null),
+    // G6: the pages of the project site, handed to the browser; the app itself never goes online (N4).
+    PRIVACY_POLICY(null),
+    LEGAL_NOTICE(null),
     ;
 
     public companion object {

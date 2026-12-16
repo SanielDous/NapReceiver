@@ -34,6 +34,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -75,6 +76,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -92,10 +94,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
+import io.github.sanieldous.napreceiver.BuildConfig
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
@@ -548,10 +552,20 @@ private fun ListPage(
                 CategoryRow(category, summary(category, rows.settings), onClick = { onOpen(category) })
             }
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-            // O8, O13: the guided first start and the safety note stay within reach.
+            // O8, O13: the guided first start and the safety note stay within reach; G6: so do the
+            // privacy policy and the legal notice.
             for (item in SettingsItem.entries.filter { it.category == null }) {
                 Lit(item, nav, nav.listScroll, leaving) { ItemContent(item, rows) }
             }
+            // N4: the same version as the start line of the log, to name when asking for help.
+            Text(
+                stringResource(R.string.settings_version, BuildConfig.VERSION_NAME, BuildConfig.FLAVOR, BuildConfig.VERSION_CODE, BuildConfig.GIT_COMMIT),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag("settings_version"),
+            )
         }
     }
 }
@@ -814,16 +828,28 @@ private fun CategoryRow(category: SettingsCategory, summary: String, onClick: ()
     }
 }
 
-/** A row that does something when tapped: a title, a line under it, and an optional symbol. */
+/**
+ * A row that does something when tapped: a title, a line under it, and an optional symbol. A row
+ * that leaves the app shows [trailing] at its end and tells TalkBack where it goes in [onClickLabel].
+ */
 @Composable
-private fun ActionRow(title: String, text: String?, tag: String, onClick: () -> Unit, enabled: Boolean = true, icon: Int? = null) {
+private fun ActionRow(
+    title: String,
+    text: String?,
+    tag: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    icon: Int? = null,
+    trailing: Int? = null,
+    onClickLabel: String? = null,
+) {
     val alpha = if (enabled) 1f else DISABLED_ALPHA
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, onClickLabel = onClickLabel, role = Role.Button.takeIf { onClickLabel != null }, onClick = onClick)
             .testTag(tag)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
@@ -837,10 +863,28 @@ private fun ActionRow(title: String, text: String?, tag: String, onClick: () -> 
             Spacer(Modifier.width(16.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+            // Long German words such as "Datenschutzerklärung" break at a syllable with a large font,
+            // not anywhere: by the rules of the language shown, also where the phone has another one.
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    hyphens = Hyphens.Auto,
+                    localeList = LocaleList(LocalConfiguration.current.locales.toLanguageTags()),
+                ),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+            )
             text?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
             }
+        }
+        trailing?.let {
+            Spacer(Modifier.width(16.dp))
+            Icon(
+                painterResource(it),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -1386,6 +1430,58 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
             onClick = rows.onSafetyNote,
             icon = R.drawable.ic_shield,
         )
+        SettingsItem.PRIVACY_POLICY -> BrowserRow(item, rows, R.string.url_privacy_policy, R.drawable.ic_lock)
+        SettingsItem.LEGAL_NOTICE -> BrowserRow(item, rows, R.string.url_legal_notice, R.drawable.ic_info)
+    }
+}
+
+/**
+ * G6: a page of the project site, in the language of the app. The app never loads it itself (N4):
+ * the address goes to the browser of the phone, and the row says so. Without an app for web pages
+ * the address stands under the row as text, to be typed or copied elsewhere.
+ */
+@Composable
+private fun BrowserRow(item: SettingsItem, rows: Rows, url: Int, icon: Int) {
+    val context = LocalContext.current
+    val address = stringResource(url)
+    var noBrowser by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ActionRow(
+            title = stringResource(item.title),
+            text = stringResource(R.string.settings_opens_in_browser),
+            tag = item.tag,
+            onClick = {
+                if (!rows.leaving) {
+                    // In a task of its own, so that the browser does not stand in the task of the app.
+                    val view = Intent(Intent.ACTION_VIEW, Uri.parse(address))
+                        .addCategory(Intent.CATEGORY_BROWSABLE)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // No <queries> needed: startActivity does not depend on package visibility. No
+                    // browser, or one Android does not let us start: the address is shown instead,
+                    // and nothing that goes wrong here ends the app or the monitoring with it.
+                    noBrowser = runCatching { context.startActivity(view) }
+                        .onFailure { DiagnosticLog.add("Settings", "${item.name.lowercase()} not shown in a browser: ${it.javaClass.simpleName}") }
+                        .isFailure
+                }
+            },
+            icon = icon,
+            trailing = R.drawable.ic_open_in_new,
+            onClickLabel = stringResource(R.string.settings_open_in_browser),
+        )
+        if (noBrowser) {
+            Padded {
+                SelectionContainer {
+                    Text(
+                        stringResource(R.string.settings_no_browser, address),
+                        style = MaterialTheme.typography.bodySmall,
+                        // Nothing opened and this is the only answer; TalkBack reads it.
+                        modifier = Modifier
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .testTag(item.tag + "_note"),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1594,6 +1690,8 @@ val SettingsItem.title: Int
         SettingsItem.RESET_ALL -> R.string.action_reset_all
         SettingsItem.SHOW_SETUP -> R.string.action_show_setup
         SettingsItem.SAFETY_NOTE -> R.string.action_safety_note
+        SettingsItem.PRIVACY_POLICY -> R.string.action_privacy_policy
+        SettingsItem.LEGAL_NOTICE -> R.string.action_legal_notice
     }
 
 /** The other texts a row shows under its title. */
@@ -1641,6 +1739,7 @@ val SettingsItem.texts: List<Int>
         SettingsItem.RESET_ALL -> listOf(R.string.settings_reset_text)
         SettingsItem.SHOW_SETUP -> listOf(R.string.settings_setup_title, R.string.settings_setup_text)
         SettingsItem.SAFETY_NOTE -> emptyList()
+        SettingsItem.PRIVACY_POLICY, SettingsItem.LEGAL_NOTICE -> listOf(R.string.settings_opens_in_browser)
     }
 
 /** The test tag of a row; the parts of a row begin with it (for example `settings_ramp_seconds`). */

@@ -958,6 +958,9 @@ class ScreensUiTest {
             "settings_reset_all",
             "settings_show_setup",
             "settings_safety_note",
+            // G6: added after the categories, on the list itself.
+            "settings_privacy_policy",
+            "settings_legal_notice",
         )
         val READY = DeviceState(
             mediaVolumePercent = 80,
