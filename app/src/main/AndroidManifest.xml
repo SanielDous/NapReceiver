@@ -65,6 +65,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- N4, issue #142: the log file the user shares, readable only by the app they pick. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.logs"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/log_paths" />
+        </provider>
+
         <!-- Issue #98: only Android calls it, after an update of the app. It resumes monitoring that was running. -->
         <receiver
             android:name=".UpdateReceiver"

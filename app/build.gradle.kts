@@ -19,6 +19,22 @@ val appVersionCode: Int = run {
     major * 10000 + minor * 100 + patch
 }
 
+// Issue #142: the commit the app was built from, named in the log when monitoring starts. The
+// pipeline builds a pull request from a merge commit that is on no branch, so it passes the head of
+// the pull request in NAPRECEIVER_COMMIT. Otherwise git tells, with "-dirty" for changed files; a
+// build outside a git checkout says "unknown".
+fun git(vararg args: String): String = runCatching {
+    providers.exec {
+        commandLine("git", *args)
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrDefault("")
+
+val gitCommit: String = providers.environmentVariable("NAPRECEIVER_COMMIT").orNull?.trim()?.takeIf { it.isNotEmpty() }?.take(12)
+    ?: git("rev-parse", "--short=12", "HEAD").takeIf { it.isNotEmpty() }
+        ?.let { commit -> if (git("status", "--porcelain", "--untracked-files=no").isNotEmpty()) "$commit-dirty" else commit }
+    ?: "unknown"
+
 // Release signing only from the secrets of the release workflow; the keystore never lies in the
 // repository. Without them a release build stays unsigned. It never falls back to the debug key.
 val releaseKeystoreFile: String? =
@@ -42,6 +58,7 @@ android {
         versionCode = appVersionCode
         versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
     }
 
     signingConfigs {
@@ -94,6 +111,8 @@ android {
 
     buildFeatures {
         compose = true
+        // Issue #142: version and variant in the head of the log file.
+        buildConfig = true
     }
 
     // F-Droid: no encrypted dependency metadata blob in the APK.
