@@ -102,6 +102,7 @@ import io.github.sanieldous.napreceiver.core.stream.FallbackStep
 import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.NoWay
 import io.github.sanieldous.napreceiver.core.stream.RenewalStep
+import io.github.sanieldous.napreceiver.core.stream.RtpInfoEffect
 import io.github.sanieldous.napreceiver.core.stream.SessionRenewal
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
 import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
@@ -624,6 +625,9 @@ class MonitorService : MediaSessionService() {
     /** F5b: the session a renewal began; whatever ends it is no failure of the background stream. */
     private var renewalSessionId = -1
 
+    /** F5b: the sound of the session arrives also in silence (G.711), as the watchdog was told. */
+    private var continuousSound = true
+
     /** F5b: as in the log, to note a change of the switch under Settings, Diagnose, Erweitert. */
     private var sessionRenewalInLog = true
 
@@ -652,7 +656,11 @@ class MonitorService : MediaSessionService() {
             pendingMove == null && switchingToForeground == null && renewingSinceMs == null
         // Data and sound arrived in this tick: a session that stalls for a moment is not replaced by
         // one that would have less than the detection time for its sound.
-        val flowing = clock() - lastSessionDataAtMs < TICK_MS && clock() - lastAudioAtMs < TICK_MS
+        val flowing = SessionRenewal.flowing(
+            data = clock() - lastSessionDataAtMs < TICK_MS,
+            sound = clock() - lastAudioAtMs < TICK_MS,
+            continuousSound = continuousSound,
+        )
         val step = plan.next(clock(), allowed, tickLoudestDbfs, flowing)
         if (step == RenewalStep.NONE) return
         val age = plan.ageMs(clock()) / 60_000
@@ -702,31 +710,52 @@ class MonitorService : MediaSessionService() {
 
     /**
      * F5b: the camera's answer to PLAY announced an `rtptime` for [channel] other than the
-     * timestamp of its first packet. Media3's readers of sound count from the announced value when
-     * the answer came first, so their count starts that far from 0, modulo 2^32, and wraps that much
-     * earlier: the renewal then comes earlier ([SessionRenewal.rtpInfo]). Once per session and
-     * channel.
+     * timestamp of its first packet. Media3's readers of sound may count from the announced value,
+     * modulo 2^32 ([SessionRenewal.rtpInfo]): a value behind the first packet brings the renewal
+     * earlier, one ahead of it is only logged. The values themselves stand in the summary.
      */
     private fun rtpInfoDiffers(session: Int, channel: Int, clockHz: Int?, rtpTime: Long, firstTimestamp: Long) {
         if (session != sessionId) return
-        val ticks = SessionRenewal.startTicks(rtpTime, firstTimestamp)
-        val time = clockHz?.let { " (${ticks * 1_000 / it} ms at $it Hz)" } ?: " (clock not known)"
-        DiagnosticLog.add(
-            LOG_TAG,
-            "RTP channel $channel: the camera announced rtptime $rtpTime, its first packet has $firstTimestamp; " +
-                "a count from the announced value starts at $ticks ticks$time",
-        )
         val plan = renewal ?: return
-        val before = plan.limitMs
-        plan.rtpInfo(clockHz, rtpTime, firstTimestamp)
-        if (plan.limitMs < before) {
-            val limit = plan.limitMs / 1_000
-            DiagnosticLog.add(
+        when (plan.rtpInfo(clockHz, rtpTime, firstTimestamp)) {
+            RtpInfoEffect.NONE -> Unit
+            RtpInfoEffect.EARLIER -> DiagnosticLog.add(
                 LOG_TAG,
-                "so the times of the sound fall back after ${limit / 3600} h ${limit / 60 % 60} min ${limit % 60} s; " +
-                    "the connection is renewed before that",
+                "RTP channel $channel: a count of the sound from the announced rtptime falls back after " +
+                    "${duration(plan.limitMs)}; the connection is renewed before that",
             )
+            RtpInfoEffect.AHEAD -> {
+                val after = SessionRenewal.wrapAfterMs(checkNotNull(clockHz), SessionRenewal.startTicks(rtpTime, firstTimestamp))
+                DiagnosticLog.add(
+                    LOG_TAG,
+                    "RTP channel $channel: the announced rtptime lies ahead of the first packet; a count of the sound " +
+                        "from it falls back ${duration(after)} after the start; no renewal for that",
+                )
+            }
         }
+    }
+
+    /**
+     * F5b: once per connection, what `RTP-Info` announced against the first packets, so that the
+     * log of a real camera says whether the question of the `rtptime` matters there. No addresses.
+     */
+    private fun rtpInfoSummary(session: Int, entries: Int, matched: Int, laterTicks: Map<Int, Long>) {
+        if (session != sessionId) return
+        val channels = laterTicks.entries.joinToString("") { (channel, ticks) ->
+            "; channel $channel: " + when {
+                ticks == 0L -> "equal"
+                ticks > 0 -> "first packet $ticks ticks later"
+                else -> "first packet ${-ticks} ticks earlier"
+            }
+        }
+        DiagnosticLog.add(LOG_TAG, "RTP-Info: $entries entries, $matched matched$channels")
+    }
+
+    /** "1 h 2 min 3 s", or milliseconds below a second. */
+    private fun duration(ms: Long): String {
+        if (ms < 1_000) return "$ms ms"
+        val s = ms / 1_000
+        return "${s / 3600} h ${s / 60 % 60} min ${s % 60} s"
     }
 
     /** F5b: the RTP clocks of the tracks the session plays: 90 kHz for video, the sample rate for sound. */
@@ -2694,6 +2723,7 @@ class MonitorService : MediaSessionService() {
                         // G.711 sends during silence too, so missing audio alone is an outage (F19).
                         val mime = audio.getTrackFormat(0).sampleMimeType
                         val continuous = mime == MimeTypes.AUDIO_ALAW || mime == MimeTypes.AUDIO_MLAW
+                        continuousSound = continuous
                         feed(WatchdogEvent.AudioFormatDetected(continuous))
                     }
                 }
@@ -3621,6 +3651,9 @@ class MonitorService : MediaSessionService() {
                 guardRtp = guardRtp,
                 onRtpInfo = { channel, clockHz, rtpTime, firstTimestamp ->
                     handler.post { rtpInfoDiffers(id, channel, clockHz, rtpTime, firstTimestamp) }
+                },
+                onRtpInfoSummary = { entries, matched, laterTicks ->
+                    handler.post { rtpInfoSummary(id, entries, matched, laterTicks) }
                 },
                 onRtpInfoFailed = { e ->
                     handler.post {

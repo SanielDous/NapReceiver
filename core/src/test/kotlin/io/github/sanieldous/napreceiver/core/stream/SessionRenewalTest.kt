@@ -2,6 +2,7 @@ package io.github.sanieldous.napreceiver.core.stream
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -178,25 +179,41 @@ class SessionRenewalTest {
     }
 
     @Test
-    fun `rtp-info brings the limit of the sound earlier by where its count starts, modulo 2^32 as media3 masks it`() {
+    fun `an rtptime behind the first packet brings the limit of the sound earlier, never below 2^31 ticks`() {
+        val renewal = SessionRenewal()
+        renewal.sessionStarted(0)
+        renewal.tracks(listOf(90_000, 48_000))
+        val video = SessionRenewal.limitMs(90_000)
+        assertEquals(video, renewal.limitMs)
+        // rtptime 10 h behind the first packet at 48 kHz: the count starts at 10 h and wraps after 14 h 51 min.
+        val behind = 10L * 3_600 * 48_000
+        assertEquals(RtpInfoEffect.NONE, renewal.rtpInfo(48_000, rtpTime = 1_000, firstTimestamp = 1_000 + behind))
+        assertEquals(video, renewal.limitMs)
+        // 12 h behind, across the wrap of the timestamps: the count wraps after 12 h 51 min.
+        val further = 12L * 3_600 * 48_000
+        assertEquals(RtpInfoEffect.EARLIER, renewal.rtpInfo(48_000, rtpTime = (1L shl 32) - 100, firstTimestamp = further - 100))
+        assertEquals(((1L shl 32) - further) * 1_000 / 48_000, renewal.limitMs)
+        // Just below 2^31 ticks behind: the lowest limit there can be, 12.4 h at 48 kHz.
+        renewal.rtpInfo(48_000, rtpTime = 0, firstTimestamp = (1L shl 31) - 1)
+        assertEquals(((1L shl 32) - (1L shl 31) + 1) * 1_000 / 48_000, renewal.limitMs)
+    }
+
+    @Test
+    fun `an rtptime ahead of the first packet changes nothing, as a renewal cannot help with it`() {
         val renewal = SessionRenewal()
         renewal.sessionStarted(0)
         renewal.tracks(listOf(90_000, 8_000))
         val video = SessionRenewal.limitMs(90_000)
+        // 100 ms ahead at 8 kHz: the count starts at 2^32 - 800 and wraps 100 ms after the start.
+        assertEquals(RtpInfoEffect.AHEAD, renewal.rtpInfo(8_000, rtpTime = 1_800, firstTimestamp = 1_000))
+        assertEquals(100, SessionRenewal.wrapAfterMs(8_000, SessionRenewal.startTicks(1_800, 1_000)))
         assertEquals(video, renewal.limitMs)
-        // rtptime 140 h behind the first packet: the count starts at 140 h and wraps after 9 h 7 min 50 s.
-        val behind = 140L * 3_600 * 8_000
-        renewal.rtpInfo(8_000, rtpTime = 1_000, firstTimestamp = 1_000 + behind)
-        assertEquals(((1L shl 32) - behind) * 1_000 / 8_000, renewal.limitMs)
-        // rtptime 2 min ahead of the first packet: masked, the count starts just below 2^32 and
-        // wraps after 2 min. Across the wrap of the timestamps themselves alike.
-        val ahead = 2L * 60 * 8_000
-        renewal.rtpInfo(8_000, rtpTime = 0xFFFF_FFF0L, firstTimestamp = 0xFFFF_FFF0L - ahead)
-        assertEquals(2 * minute, renewal.limitMs)
-        renewal.sessionStarted(1_000)
-        renewal.tracks(listOf(90_000, 8_000))
-        renewal.rtpInfo(8_000, rtpTime = 100, firstTimestamp = (1L shl 32) - ahead + 100)
-        assertEquals(2 * minute, renewal.limitMs)
+        // 2^31 ticks and more count as ahead, across the wrap of the timestamps alike.
+        assertEquals(RtpInfoEffect.AHEAD, renewal.rtpInfo(8_000, rtpTime = 0, firstTimestamp = 1L shl 31))
+        assertEquals(RtpInfoEffect.AHEAD, renewal.rtpInfo(8_000, rtpTime = 100, firstTimestamp = (1L shl 32) - 700))
+        assertEquals(video, renewal.limitMs)
+        // No renewal in 12 h of ticks.
+        assertEquals(null, renewal.firstStep(0, 12 * hour))
     }
 
     @Test
@@ -204,12 +221,12 @@ class SessionRenewalTest {
         val renewal = SessionRenewal()
         renewal.sessionStarted(0)
         val video = SessionRenewal.limitMs(90_000)
-        renewal.rtpInfo(90_000, rtpTime = 100, firstTimestamp = 50)
-        renewal.rtpInfo(null, rtpTime = 100, firstTimestamp = 50)
-        renewal.rtpInfo(8_000, rtpTime = 7, firstTimestamp = 7)
+        assertEquals(RtpInfoEffect.NONE, renewal.rtpInfo(90_000, rtpTime = 100, firstTimestamp = 50))
+        assertEquals(RtpInfoEffect.NONE, renewal.rtpInfo(null, rtpTime = 100, firstTimestamp = 50))
+        assertEquals(RtpInfoEffect.NONE, renewal.rtpInfo(8_000, rtpTime = 7, firstTimestamp = 7))
         assertEquals(video, renewal.limitMs)
         // The test camera: rtptime about 0.2 s behind; the video's limit comes first.
-        renewal.rtpInfo(8_000, rtpTime = 3_558_902_768, firstTimestamp = 3_558_904_430)
+        assertEquals(RtpInfoEffect.NONE, renewal.rtpInfo(8_000, rtpTime = 3_558_902_768, firstTimestamp = 3_558_904_430))
         assertEquals(video, renewal.limitMs)
         assertEquals(1_662, SessionRenewal.startTicks(3_558_902_768, 3_558_904_430))
     }
@@ -218,11 +235,20 @@ class SessionRenewalTest {
     fun `never younger than 10 min, whatever the clocks say`() {
         val renewal = SessionRenewal()
         renewal.sessionStarted(0)
-        // An absurd clock and a count that wraps after a second.
+        // An absurd clock that would wrap after 2 s.
         renewal.tracks(listOf(Int.MAX_VALUE))
-        renewal.rtpInfo(8_000, rtpTime = 4_000, firstTimestamp = 0)
-        assertTrue(renewal.limitMs < second)
+        assertTrue(renewal.limitMs < 3 * second)
         assertEquals(10 * minute to RenewalStep.LATE, renewal.firstStep(0, hour))
+    }
+
+    @Test
+    fun `a session flows with data and, where the sound is continuous, with sound`() {
+        assertTrue(SessionRenewal.flowing(data = true, sound = true, continuousSound = true))
+        assertFalse(SessionRenewal.flowing(data = true, sound = false, continuousSound = true))
+        // AAC or Opus in silence: data alone.
+        assertTrue(SessionRenewal.flowing(data = true, sound = false, continuousSound = false))
+        assertFalse(SessionRenewal.flowing(data = false, sound = true, continuousSound = false))
+        assertFalse(SessionRenewal.flowing(data = false, sound = true, continuousSound = true))
     }
 
     @Test

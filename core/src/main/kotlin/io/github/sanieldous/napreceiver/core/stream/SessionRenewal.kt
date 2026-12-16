@@ -5,6 +5,18 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
+/** What `RTP-Info` did to the limit of a session; see [SessionRenewal.rtpInfo]. */
+public enum class RtpInfoEffect {
+    /** Nothing: the same value, the video, an unknown clock, or a limit that comes earlier anyway. */
+    NONE,
+
+    /** The announced value lies behind the first packet: the limit of the sound came earlier. */
+    EARLIER,
+
+    /** The announced value lies ahead of the first packet: its count wraps soon after the start; no renewal for that. */
+    AHEAD,
+}
+
 /** What the service does on a tick; see [SessionRenewal.next]. */
 public enum class RenewalStep {
     NONE,
@@ -84,17 +96,30 @@ public class SessionRenewal(
     /**
      * `RTP-Info` announced [rtpTime] for a track with a clock of [clockHz] whose first packet has
      * [firstTimestamp]. Media3's readers of sound (`RtpPcmReader`, `RtpAacReader` and the others
-     * that take the base in `onReceivingFirstPacket`) count from the announced value when it comes
-     * before the first packet, masked to 32 bits (`RtpReaderUtils.toSampleTimeUs`). So their
-     * distance starts at [startTicks] of the two, and wraps that much earlier: a value 1 s behind
-     * the first packet brings the wrap 1 s earlier, one 1 s ahead of it brings it to 1 s after the
-     * start. The readers of H.264 and H.265 count from their first packet, so a clock of 90 kHz is
-     * left as it is. Unknown clocks are left as well.
+     * that take the base in `onReceivingFirstPacket`) may count from the announced value: only if
+     * the answer to PLAY wins the race against the first packet, and only if Media3 could read the
+     * header. The distance is masked to 32 bits (`RtpReaderUtils.toSampleTimeUs`), so their count
+     * starts at [startTicks] of the two.
+     *
+     * A value behind the first packet (a count that starts below 2^31) brings the wrap that much
+     * earlier: the limit of this clock is lowered, never below 2^31 ticks (74.5 h at 8 kHz, 12.4 h
+     * at 48 kHz) ([RtpInfoEffect.EARLIER]). A value ahead of it (2^31 and above) makes the count
+     * wrap soon after the start, and run on from there for a whole 2^32 ticks: a renewal cannot
+     * help with that, so nothing changes ([RtpInfoEffect.AHEAD]). The readers of H.264 and H.265
+     * count from their first packet, so a clock of 90 kHz is left as it is; so are unknown clocks.
      */
-    public fun rtpInfo(clockHz: Int?, rtpTime: Long, firstTimestamp: Long) {
-        if (clockHz == null || clockHz <= 0 || clockHz == VIDEO_CLOCK_HZ || startedAtMs == null) return
+    public fun rtpInfo(clockHz: Int?, rtpTime: Long, firstTimestamp: Long): RtpInfoEffect {
+        if (clockHz == null || clockHz <= 0 || clockHz == VIDEO_CLOCK_HZ || startedAtMs == null) return RtpInfoEffect.NONE
         val ticks = startTicks(rtpTime, firstTimestamp)
-        if (ticks > 0) countStarts[clockHz] = maxOf(countStarts[clockHz] ?: 0, ticks)
+        return when {
+            ticks == 0L -> RtpInfoEffect.NONE
+            ticks >= HALF_RANGE -> RtpInfoEffect.AHEAD
+            else -> {
+                val before = limitMs
+                countStarts[clockHz] = maxOf(countStarts[clockHz] ?: 0, ticks)
+                if (limitMs < before) RtpInfoEffect.EARLIER else RtpInfoEffect.NONE
+            }
+        }
     }
 
     /** No session any more, for example monitoring stopped. */
@@ -166,6 +191,18 @@ public class SessionRenewal(
          * distance between them modulo 2^32, as Media3 masks it.
          */
         public fun startTicks(rtpTime: Long, firstTimestamp: Long): Long = (firstTimestamp - rtpTime) and 0xFFFF_FFFFL
+
+        /**
+         * Whether a session flows in this tick, for [next]: data arrived, and with [continuousSound]
+         * (G.711, which sends in silence too) decoded sound as well. Without it (AAC, Opus may send
+         * nothing in silence) data alone, as the watchdog judges it.
+         */
+        public fun flowing(data: Boolean, sound: Boolean, continuousSound: Boolean): Boolean = data && (sound || !continuousSound)
+
+        /** How long after the start a count that starts at [ticks] of a clock of [clockHz] wraps. */
+        public fun wrapAfterMs(clockHz: Int, ticks: Long): Long = ((1L shl 32) - ticks) * 1_000 / clockHz
+
+        private const val HALF_RANGE = 1L shl 31
 
         /** After how long the distance of a clock of [clockHz] to the first timestamp wraps: 2^32 ticks. */
         public fun limitMs(clockHz: Int): Long = (1L shl 32) * 1_000 / clockHz

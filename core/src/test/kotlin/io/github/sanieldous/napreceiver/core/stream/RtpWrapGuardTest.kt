@@ -480,6 +480,58 @@ class RtpWrapGuardTest {
     }
 
     @Test
+    fun `the clock is that of the media section, also when video and sound share a payload type`() {
+        val noted = mutableListOf<Noted>()
+        val guard = noting(noted)
+        guard.sdp("v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:trackID=0\r\n" +
+            "m=audio 0 RTP/AVP 96\r\na=rtpmap:96 MPEG4-GENERIC/16000/1\r\na=control:trackID=1\r\n")
+        guard.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=0;seq=10;rtptime=1000,url=rtsp://192.0.2.10/cam/trackID=1;seq=20;rtptime=2000")
+        guard.rewrite(0, rtp(10, 1_500), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(20, 2_100), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(listOf(Noted(0, 90_000, 1_000, 1_500), Noted(2, 16_000, 2_000, 2_100)), noted)
+    }
+
+    private data class Summary(val entries: Int, val matched: Int, val laterTicks: Map<Int, Long>)
+
+    private fun summarizing(summaries: MutableList<Summary>) = RtpWrapGuard(
+        onRtpInfoSummary = { entries, matched, later -> summaries += Summary(entries, matched, later) },
+    )
+
+    @Test
+    fun `once per connection a summary of rtp-info, when every entry of a track was compared`() {
+        val summaries = mutableListOf<Summary>()
+        val guard = summarizing(summaries)
+        guard.sdp(description)
+        guard.rewrite(0, rtp(100, 5_000), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=0;seq=100;rtptime=5000,url=rtsp://192.0.2.10/cam/trackID=1;seq=200;rtptime=1000")
+        assertEquals(emptyList(), summaries)
+        guard.rewrite(2, rtp(200, 200, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(201, 360, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(listOf(Summary(2, 2, mapOf(0 to 0L, 2 to -800L))), summaries)
+    }
+
+    @Test
+    fun `a summary also when nothing matched, and at the latest some packets after rtp-info`() {
+        val none = mutableListOf<Summary>()
+        summarizing(none).apply {
+            sdp(description)
+            rtpInfo("url=rtsp://192.0.2.10/other;seq=1;rtptime=2")
+        }
+        assertEquals(listOf(Summary(1, 0, emptyMap())), none)
+        val late = mutableListOf<Summary>()
+        val guard = summarizing(late)
+        guard.sdp(description)
+        guard.rtpInfo("url=rtsp://192.0.2.10/cam/trackID=0;seq=100;rtptime=5000,url=rtsp://192.0.2.10/cam/trackID=1;seq=200;rtptime=1000")
+        guard.rewrite(0, rtp(100, 5_100), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        // The sound's first packet has another number: its entry is never compared.
+        repeat(RtpWrapGuard.SUMMARY_PACKETS - 2) { guard.rewrite(2, rtp(300 + it, 77L + it, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES) }
+        assertEquals(emptyList(), late)
+        guard.rewrite(2, rtp(999, 999, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        guard.rewrite(2, rtp(1_000, 1_000, payloadType = 8), 0, RtpWrapGuard.RTP_HEADER_BYTES)
+        assertEquals(listOf(Summary(2, 2, mapOf(0 to 100L))), late)
+    }
+
+    @Test
     fun `a failure to read rtp-info is told once, the stream passes and nothing more is compared`() {
         val noted = mutableListOf<Noted>()
         val failed = mutableListOf<Throwable>()
