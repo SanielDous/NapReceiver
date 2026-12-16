@@ -182,8 +182,6 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         if: steps.carry.outcome != 'success'
-        with:
-          cache-read-only: false # PROOF ONLY, to be removed
       - name: Assemble both variants
         if: steps.carry.outcome != 'success'
         run: ./gradlew :app:assembleFossDebug :app:assemblePlayDebug --console=plain
