@@ -12,6 +12,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -279,7 +280,6 @@ class PreflightTest(unittest.TestCase):
         base.update(
             INPUT_REF=" v0.4.1", INPUT_TRACK="internal", INPUT_STATUS="draft", INPUT_DRY_RUN="true",
             INPUT_KEEP_BUNDLE="false", INPUT_CONFIRM="", PLAY_UPLOAD_CERT_SHA256="AB" * 32,
-            PLAY_WIF_PROVIDER="", PLAY_SERVICE_ACCOUNT="", HAS_PLAY_SERVICE_ACCOUNT_JSON="true",
         )
         base.update(extra)
         return base
@@ -297,17 +297,26 @@ class PreflightTest(unittest.TestCase):
     def test_outputs_with_the_normalised_tag(self):
         self.assertEqual(
             self.run_preflight(self.env()),
-            {"kind": "tag", "commit": "a" * 40, "version": "0.4.1", "tag": "v0.4.1", "signing": "release", "auth": "key"},
+            {"kind": "tag", "commit": "a" * 40, "version": "0.4.1", "tag": "v0.4.1", "signing": "release", "handover": "false"},
         )
 
-    def test_build_only_needs_no_credential(self):
-        out = self.run_preflight(self.env(INPUT_KEEP_BUNDLE="true", HAS_PLAY_SERVICE_ACCOUNT_JSON="false"))
-        self.assertEqual(out["auth"], "")
+    def test_the_bundle_leaves_the_runner_only_for_an_upload_or_when_kept(self):
+        self.assertEqual(self.run_preflight(self.env())["handover"], "false")
+        self.assertEqual(self.run_preflight(self.env(INPUT_DRY_RUN="false"))["handover"], "true")
+        self.assertEqual(self.run_preflight(self.env(INPUT_KEEP_BUNDLE="true"))["handover"], "true")
+
+    def test_the_build_preflight_ignores_the_play_credential(self):
+        # The job that holds the signing key must not need, or read, any Google Play setting.
+        out = self.run_preflight(self.env(PLAY_WIF_PROVIDER="x", HAS_PLAY_SERVICE_ACCOUNT_JSON="true"))
+        self.assertNotIn("auth", out)
+        source = Path(play.__file__).read_text(encoding="utf-8")
+        body = source.split("def cmd_preflight_bundle", 1)[1].split("\ndef ", 1)[0]
+        self.assertNotIn("auth", body)
+        self.assertNotIn("PLAY_SERVICE_ACCOUNT", body)
 
     def test_fails_closed(self):
         cases = {
             "fingerprint": self.env(PLAY_UPLOAD_CERT_SHA256=""),
-            "credential": self.env(HAS_PLAY_SERVICE_ACCOUNT_JSON="false"),
             "signing": self.env(HAS_RELEASE_KEY_PASSWORD="false"),
             "production": self.env(INPUT_TRACK="production", INPUT_DRY_RUN="false"),
             "unknown tag": self.env(INPUT_REF="v9.9.9"),
@@ -473,10 +482,33 @@ class UploadTest(unittest.TestCase):
 
     def upload(self, fake, dry_run, status="draft", track="internal", allow=False, notes=None, confirm=""):
         self.report = play.Report()
+        # A dry run gets no file: the bundle stays on the build runner.
         return quietly(
-            play.run_upload, client(fake, read_only=dry_run), self.report, str(self.aab), "0.4.1", track, status,
-            notes if notes is not None else {"en-US": "Fixed the alarm."}, dry_run, allow, confirm,
+            play.run_upload, client(fake, read_only=dry_run), self.report, "" if dry_run else str(self.aab), "0.4.1", track, status,
+            notes if notes is not None else {"en-US": "Fixed the alarm."}, dry_run, allow, confirm, self.sha256(),
         )
+
+    def sha256(self):
+        return hashlib.sha256(self.aab.read_bytes()).hexdigest()
+
+    def test_the_sha256_of_the_build_job_is_checked(self):
+        fake = FakePlay()
+        with self.assertRaises(play.Refusal) as caught:
+            quietly(
+                play.run_upload, client(fake, read_only=False), play.Report(), str(self.aab), "0.4.1", "internal", "draft",
+                {}, False, False, "", "0" * 64,
+            )
+        self.assertIn("another SHA-256", str(caught.exception))
+        self.assertEqual(fake.writes(), [])
+
+    def test_a_missing_sha256_or_file_is_refused(self):
+        with self.assertRaises(play.Refusal):
+            quietly(play.run_upload, client(FakePlay()), play.Report(), "", "0.4.1", "internal", "draft", {}, True, False, "", "")
+        with self.assertRaises(play.Refusal):
+            quietly(
+                play.run_upload, client(FakePlay(), read_only=False), play.Report(), "", "0.4.1", "internal", "draft",
+                {}, False, False, "", self.sha256(),
+            )
 
     def test_dry_run_uploads_nothing(self):
         fake = FakePlay()
@@ -488,7 +520,7 @@ class UploadTest(unittest.TestCase):
 
     def test_real_upload_needs_a_writing_client(self):
         with self.assertRaises(play.Refusal):
-            quietly(play.run_upload, client(FakePlay()), play.Report(), str(self.aab), "0.4.1", "internal", "draft", {}, False, False)
+            quietly(play.run_upload, client(FakePlay()), play.Report(), str(self.aab), "0.4.1", "internal", "draft", {}, False, False, "", self.sha256())
 
     def test_production_confirmation_is_checked_again(self):
         fake = FakePlay()
@@ -679,14 +711,12 @@ class LogSafetyTest(unittest.TestCase):
             write(root / "en-US" / "changelogs" / "401.txt", "::warning::from a changelog\n")
             summary = Path(tmp) / "summary.md"
             fake = FakePlay(listings={"en-US": {"fullDescription": "::add-mask::x\n::stop-commands::y"}}, tracks=[{"track": "internal", "releases": [{"name": "::error::name", "status": "draft", "versionCodes": ["1"]}]}])
-            aab = Path(tmp) / "app.aab"
-            aab.write_bytes(b"x")
             with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary), "PLAY_ACCESS_TOKEN": "test-token"}, clear=True), mock.patch.object(play.urllib.request, "urlopen", fake):
                 _, out_listing = quietly(play.main, ["play.py", "listing", "--mode", "diff", "--metadata", str(root), "--allow-send-for-review", "false"])
                 _, out_check = quietly(play.main, ["play.py", "check"])
                 notes = Path(tmp) / "notes.json"
                 _, out_notes = quietly(play.main, ["play.py", "notes", "--version", "0.4.1", "--metadata", str(root), "--out", str(notes)])
-                _, out_upload = quietly(play.main, ["play.py", "upload", "--aab", str(aab), "--version", "0.4.1", "--track", "internal", "--status", "draft", "--notes", str(notes), "--dry-run", "true", "--allow-send-for-review", "false"])
+                _, out_upload = quietly(play.main, ["play.py", "upload", "--sha256", "ab" * 32, "--version", "0.4.1", "--track", "internal", "--status", "draft", "--notes", str(notes), "--dry-run", "true", "--allow-send-for-review", "false"])
             for out in (out_listing, out_check, out_notes, out_upload):
                 for line in out.splitlines():
                     self.assertFalse(line.lstrip().startswith(("::error::from", "::warning::from", "##[", "::add-mask", "::stop-commands", "::error::name")), line)
@@ -701,6 +731,49 @@ class LogSafetyTest(unittest.TestCase):
     def test_fence_is_longer_than_any_backticks_inside(self):
         self.assertEqual(play.fence("a ```` b"), "`````")
         self.assertEqual(play.fence("plain"), "```")
+
+
+class WorkflowSeparationTest(unittest.TestCase):
+    """The signing key (environment release) and the Google Play credential (environment play)
+    never meet in one job. Read from the workflow files as text, job by job."""
+
+    WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
+
+    def jobs(self, name):
+        text = (self.WORKFLOWS / name).read_text(encoding="utf-8")
+        body = text.split("\njobs:\n", 1)[1]
+        pieces = re.split(r"^  ([a-z][a-z0-9_-]*):\n", body, flags=re.M)
+        jobs = dict(zip(pieces[1::2], pieces[2::2]))
+        self.assertTrue(jobs)
+        return jobs
+
+    PLAY_SETTINGS = ("PLAY_WIF_PROVIDER", "PLAY_SERVICE_ACCOUNT", "id-token", ".github/play/auth")
+    SIGNING = ("RELEASE_", "KEYSTORE", "gradlew", "NAPRECEIVER_KEY")
+
+    def test_the_bundle_jobs_keep_key_and_credential_apart(self):
+        jobs = self.jobs("play-bundle.yml")
+        self.assertEqual(set(jobs), {"settings", "build", "upload", "cleanup"})
+        self.assertIn("environment: release", jobs["build"])
+        for word in self.PLAY_SETTINGS:
+            self.assertNotIn(word, jobs["build"], word)
+        for job in ("settings", "upload"):
+            self.assertIn("environment: play", jobs[job])
+            for word in self.SIGNING:
+                self.assertNotIn(word, jobs[job], (job, word))
+        self.assertNotIn("environment:", jobs["cleanup"])
+
+    def test_a_dry_run_hands_on_no_bundle(self):
+        jobs = self.jobs("play-bundle.yml")
+        self.assertIn("if: steps.pre.outputs.handover == 'true'", jobs["build"])
+        self.assertIn("artifact-ids: ${{ needs.build.outputs.artifact_id }}", jobs["upload"])
+        self.assertIn('=~ ^[0-9]+$', jobs["cleanup"])
+
+    def test_check_and_listing_run_in_play(self):
+        for name in ("play-check.yml", "play-listing.yml"):
+            for job, body in self.jobs(name).items():
+                self.assertIn("environment: play", body, (name, job))
+                for word in self.SIGNING:
+                    self.assertNotIn(word, body, (name, job, word))
 
 
 class MainTest(unittest.TestCase):
