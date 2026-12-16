@@ -644,7 +644,7 @@ Diese Punkte bleiben Handtests auf echten Geräten (Abschnitt 9):
 | Verstärkung | 0 dB | 0 bis +20 dB |
 | Ton anderer Apps (Musik, Videos) | Babyphone läuft mit | Babyphone läuft mit, anderer Ton wird leiser, Babyphone pausiert |
 | Warnung bei niedrigem Akku | 15 % | Aus, 5 bis 30 %. Dieselbe Grenze gilt für die Prüfung vor dem Start und gibt dem Akku-Chip der Startseite ohne Ladegerät das Aussehen einer Warnung (F8). |
-| Design | Dunkel | Dunkel, wie System. Beide im Farbschema „Nachtindigo und Bernstein“ (F8), nie in den Farben des Hintergrundbilds. Der Alarmbildschirm bleibt immer dunkel. |
+| Design | Dunkel | Dunkel, wie System. Beide im Farbschema „Nachtindigo und Bernstein“ (F8), nie in den Farben des Hintergrundbilds. Der Alarmbildschirm bleibt immer dunkel. Die Symbole von Status- und Navigationsleiste folgen dem Design der App, nicht dem des Handys: hell auf der dunklen App, dunkel auf der hellen, auf jedem Bildschirm, ab dem ersten Bild, nach dem Drehen, nach dem Vollbild und wenn das Handy sein Design wechselt (Issue #171). |
 
 ### 14.3 Erweiterte Einstellungen
 

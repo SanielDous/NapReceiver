@@ -1,7 +1,9 @@
 package io.github.sanieldous.napreceiver.ui
 
 import android.app.Activity
+import android.content.res.Configuration
 import android.view.WindowInsetsController
+import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -22,7 +24,24 @@ import io.github.sanieldous.napreceiver.core.theme.SchemeColors
 /** Section 14.2, "Design": set from the settings as soon as they are read. */
 object ThemeChoice {
     var followSystem by mutableStateOf(false)
+
+    /** Whether the app is dark now: always, or with "follow the phone" while [phoneIsDark]. */
+    fun appIsDark(phoneIsDark: Boolean): Boolean = !followSystem || phoneIsDark
 }
+
+/**
+ * Issue #171: the style of the status and the navigation bar for `enableEdgeToEdge`, transparent
+ * as before, with the symbols in the look of the app ([ThemeChoice]), not in that of the phone.
+ * The style is asked again at every change of the configuration (a turn, the phone's dark mode),
+ * which the activity handles itself: Android's own style would set the phone's look then, and
+ * [NapTheme] does not set it back unless it is composed again.
+ */
+fun appBarStyle(): SystemBarStyle =
+    SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { resources ->
+        ThemeChoice.appIsDark(
+            resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
+        )
+    }
 
 /**
  * Issue #114: the colour of a warning, which is not an alarm: an outage, a camera the user does
@@ -67,10 +86,11 @@ object NapTheme {
 @Composable
 fun NapTheme(content: @Composable () -> Unit) {
     // One choice for every screen, so that no screen sets the status bar against another.
-    val dark = !ThemeChoice.followSystem || isSystemInDarkTheme()
+    val dark = ThemeChoice.appIsDark(isSystemInDarkTheme())
     val view = LocalView.current
     if (!view.isInEditMode) {
-        // The symbols of the status bar must stay readable on a light background.
+        // The symbols of the status bar must stay readable on a light background. This follows a
+        // change of the choice; a change of the configuration is followed by appBarStyle.
         SideEffect {
             val appearance = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             (view.context as? Activity)?.window?.insetsController?.setSystemBarsAppearance(if (dark) 0 else appearance, appearance)
