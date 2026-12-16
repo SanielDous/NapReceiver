@@ -192,8 +192,8 @@ class StoreScreenshotsTest {
             snoozeOtherNotifications()
             fixClock()
             // Wait for a picture taken at the fixed time, so that its time below the state is that.
-            val before = card.artwork
-            waitUntil("a picture at the fixed time", PICTURE_MS) { card.artwork.let { it != null && !it.contentEquals(before) } }
+            // (The camera sends a still: a newer picture can be the same bytes, its time not.)
+            waitUntil("a picture at the fixed time: ${card.subtitle}", PICTURE_MS) { FIXED_TIME in card.subtitle }
             shell("cmd statusbar expand-notifications")
             SystemClock.sleep(SHADE_MS)
             shoot(4, "notification")
@@ -374,6 +374,9 @@ class StoreScreenshotsTest {
 
         /** 16 June 2026, 07:30:00, as MMDDhhmmCCYY.ss for toybox date; the status bar says 07:30 as well. */
         const val FIXED_DATE = "061607302026.00"
+
+        /** How the picture's time reads in both languages ("07:30", "7:30"). */
+        const val FIXED_TIME = "7:30"
 
         /** What the service writes once the picture is on the screen (MonitorService). */
         const val FIRST_FRAME_ON_SCREEN = "first video frame on the screen"
