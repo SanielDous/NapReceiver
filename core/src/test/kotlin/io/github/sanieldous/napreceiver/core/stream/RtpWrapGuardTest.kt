@@ -139,7 +139,7 @@ class RtpWrapGuardTest {
     fun `with the guard media3 hands on every packet, in order, across many wraps`() {
         val jumps = mutableListOf<Pair<Int, Int>>()
         val packets = cameraVideo(first = 65_000, count = 140_000)
-        val delivered = throughMedia3(packets, RtpWrapGuard { _, from, to -> jumps += from to to })
+        val delivered = throughMedia3(packets, RtpWrapGuard { _, from, to, _ -> jumps += from to to })
         assertEquals(packets.indices.toList(), delivered)
         assertTrue(jumps.isNotEmpty())
         assertTrue(jumps.all { (from, to) -> from >= RtpWrapGuard.GUARD_START && to == RtpWrapGuard.RESTART_AT })
@@ -148,7 +148,8 @@ class RtpWrapGuardTest {
     @Test
     fun `the guard renumbers only where a frame begins, so that no frame spans the jump`() {
         val guard = RtpWrapGuard()
-        val packets = cameraVideo(first = 61_000, count = 2_000, packetsPerFrame = 5)
+        // 61440 is the third packet of a frame.
+        val packets = cameraVideo(first = 61_002, count = 2_000, packetsPerFrame = 5)
         var previous: Pair<Int, Long>? = null
         packets.forEach { (sequence, timestamp) ->
             val packet = rtp(sequence, timestamp)
@@ -165,7 +166,7 @@ class RtpWrapGuardTest {
 
     @Test
     fun `numbers far from the wrap stay as the camera sent them`() {
-        val guard = RtpWrapGuard { _, _, _ -> error("no jump") }
+        val guard = RtpWrapGuard { _, _, _, _ -> error("no jump") }
         cameraVideo(first = 100, count = 50_000).forEach { (sequence, timestamp) ->
             val packet = rtp(sequence, timestamp)
             val before = packet.copyOf()
@@ -177,7 +178,7 @@ class RtpWrapGuardTest {
     @Test
     fun `each channel is renumbered on its own, the first packet near the wrap at once`() {
         val jumps = mutableListOf<Pair<Int, Int>>()
-        val guard = RtpWrapGuard { channel, from, _ -> jumps += channel to from }
+        val guard = RtpWrapGuard { channel, from, _, _ -> jumps += channel to from }
         val first = rtp(65_000, 1)
         guard.rewrite(0, first, 0, first.size)
         assertEquals(RtpWrapGuard.RESTART_AT, sequenceOf(first))
@@ -196,7 +197,7 @@ class RtpWrapGuardTest {
 
     @Test
     fun `a first packet below the guard stays as it is`() {
-        val guard = RtpWrapGuard { _, _, _ -> error("no jump") }
+        val guard = RtpWrapGuard { _, _, _, _ -> error("no jump") }
         val first = rtp(RtpWrapGuard.GUARD_START - 1, 1)
         guard.rewrite(0, first, 0, first.size)
         assertEquals(RtpWrapGuard.GUARD_START - 1, sequenceOf(first))
@@ -212,7 +213,7 @@ class RtpWrapGuardTest {
 
     @Test
     fun `rtcp, other versions and short packets are left alone`() {
-        val guard = RtpWrapGuard { _, _, _ -> error("no jump") }
+        val guard = RtpWrapGuard { _, _, _, _ -> error("no jump") }
         for (type in 200..204) {
             val report = rtp(65_000, 1).also { it[1] = type.toByte() }
             val next = rtp(65_001, 2).also { it[1] = type.toByte() }
@@ -230,6 +231,184 @@ class RtpWrapGuardTest {
         val short = ByteArray(8)
         guard.rewrite(0, short, 0, short.size)
         assertContentEquals(ByteArray(8), short)
+    }
+
+    // --- Media3's readers, at a renumbering and at the start of a connection -------------------------
+
+    /** A packet of H.264 video as a camera sends it: one NAL unit, or a fragment of one (FU-A). */
+    private enum class Kind { SINGLE, FU_START, FU_MIDDLE, FU_END }
+
+    private class Video(val sequence: Int, val timestamp: Long, val kind: Kind) {
+        val marker = kind == Kind.SINGLE || kind == Kind.FU_END
+    }
+
+    /**
+     * A camera's H.264 video from [first] on, across the wrap: frames of 1 to 7 packets (a frame of
+     * one packet is a single NAL unit, a longer one a fragmented one), [count] packets in all.
+     * Without [skip], the first packet begins a frame; with it, the camera joins that many packets
+     * into the first frame, as a connection does that begins while a frame is sent.
+     */
+    private fun cameraFrames(first: Int, count: Int, skip: Int = 0): List<Video> {
+        val packets = mutableListOf<Video>()
+        var frame = 0
+        while (packets.size < count + skip) {
+            val size = if (frame == 0 && skip > 0) skip + 3 else 1 + (frame * 5) % 7
+            val timestamp = 90_000L + frame * 3_000L
+            for (i in 0 until size) {
+                val kind = when {
+                    size == 1 -> Kind.SINGLE
+                    i == 0 -> Kind.FU_START
+                    i == size - 1 -> Kind.FU_END
+                    else -> Kind.FU_MIDDLE
+                }
+                packets += Video((first - skip + packets.size) and 0xFFFF, timestamp, kind)
+            }
+            frame++
+        }
+        return packets.drop(skip).take(count)
+    }
+
+    /**
+     * Media3's RtpH264Reader of 1.11.1 as far as the sequence numbers go (`consume` and
+     * `processFragmentationUnitPacket`): a new timestamp begins a new frame; within a fragmented
+     * NAL unit each packet must follow the one before, else the rest of the frame is dropped. A
+     * reader without a number yet takes C.INDEX_UNSET (-1) as the one before, so it expects 0.
+     */
+    private class H264Reader {
+        val warnings = mutableListOf<String>()
+        var frames = 0
+        private var previousSequence = -1
+        private var previousTimestamp = -1L
+        private var corrupted = false
+        private var inFragment = false
+
+        fun consume(sequence: Int, timestamp: Long, kind: Kind, marker: Boolean) {
+            if (previousTimestamp != -1L && timestamp != previousTimestamp) newFrame()
+            if (!corrupted) {
+                if (inFragment && kind == Kind.SINGLE) corrupted = true
+                when (kind) {
+                    Kind.SINGLE -> Unit
+                    Kind.FU_START -> {
+                        if (inFragment) corrupted = true
+                        inFragment = true
+                    }
+                    Kind.FU_MIDDLE, Kind.FU_END -> {
+                        val expected = Media3Reader.next(previousSequence)
+                        if (sequence != expected) {
+                            corrupted = true
+                            warnings += "Expected: $expected; received: $sequence. Dropping packet."
+                        } else if (kind == Kind.FU_END) {
+                            inFragment = false
+                        }
+                    }
+                }
+            }
+            if (marker) {
+                if (!corrupted) frames++
+                newFrame()
+            }
+            previousTimestamp = timestamp
+            previousSequence = sequence
+        }
+
+        private fun newFrame() {
+            corrupted = false
+            inFragment = false
+        }
+    }
+
+    /** Media3's RtpPcmReader of 1.11.1 (`consume`): warns at a number that does not follow, keeps every packet. */
+    private class PcmReader {
+        val warnings = mutableListOf<String>()
+        var kept = 0
+        private var previousSequence = -1
+
+        fun consume(sequence: Int) {
+            if (previousSequence != -1) {
+                val expected = Media3Reader.next(previousSequence)
+                if (sequence != expected) warnings += "Expected: $expected; received: $sequence."
+            }
+            kept++
+            previousSequence = sequence
+        }
+    }
+
+    /** [packets] through [guard] (if any), Media3's queue and its H.264 reader. */
+    private fun h264Reads(packets: List<Video>, guard: RtpWrapGuard?): H264Reader {
+        val queue = Media3Reader()
+        val bySeen = HashMap<Int, ArrayDeque<Video>>()
+        packets.forEachIndexed { index, video ->
+            val packet = rtp(video.sequence, video.timestamp, marker = video.marker)
+            guard?.rewrite(0, packet, 0, packet.size)
+            val seen = sequenceOf(packet)
+            bySeen.getOrPut(seen) { ArrayDeque() }.addLast(video)
+            queue.read(seen, arrivalMs = index * 10L)
+        }
+        return H264Reader().apply {
+            queue.delivered.forEach { seen ->
+                val video = bySeen.getValue(seen).removeFirst()
+                consume(seen, video.timestamp, video.kind, video.marker)
+            }
+        }
+    }
+
+    @Test
+    fun `at a renumbering the video reader finds every frame whole`() {
+        val jumps = mutableListOf<Int>()
+        // Across the guard's start and the camera's own wrap.
+        val packets = cameraFrames(first = 61_001, count = 6_000)
+        // The guard's start falls within a frame; the jump has to wait for the next one.
+        assertTrue(packets.first { it.sequence == RtpWrapGuard.GUARD_START }.kind in setOf(Kind.FU_MIDDLE, Kind.FU_END))
+        val reader = h264Reads(packets, RtpWrapGuard { _, from, _, first -> if (!first) jumps += from })
+        assertEquals(1, jumps.size)
+        assertEquals(emptyList(), reader.warnings)
+        assertEquals(packets.count { it.marker }, reader.frames)
+        // Without the guard, the frame with the packet after 65535 is lost.
+        assertEquals(packets.count { it.marker } - 1, h264Reads(packets, guard = null).frames)
+    }
+
+    @Test
+    fun `a connection that begins within a frame loses only the rest of that frame, with and without the guard`() {
+        // The night of 16.12.2026: the relay of the test began the numbers at 65496, the camera
+        // within a fragmented frame. Media3 dropped its rest, which says "Expected: 0".
+        val packets = cameraFrames(first = 65_496, count = 2_000, skip = 2)
+        assertEquals(Kind.FU_MIDDLE, packets.first().kind)
+        val guarded = h264Reads(packets, RtpWrapGuard())
+        assertEquals(listOf("Expected: 0; received: ${RtpWrapGuard.RESTART_AT}. Dropping packet."), guarded.warnings)
+        assertEquals(packets.count { it.marker } - 1, guarded.frames)
+        // Without the guard the same frame goes, and at the wrap one more.
+        val unguarded = h264Reads(packets, guard = null)
+        assertEquals("Expected: 0; received: 65496. Dropping packet.", unguarded.warnings.first())
+        assertEquals(packets.count { it.marker } - 2, unguarded.frames)
+        // Below the guard's start the first packet keeps its number, and only the joined frame goes.
+        val below = cameraFrames(first = 1_000, count = 500, skip = 2)
+        assertEquals(listOf("Expected: 0; received: 1000. Dropping packet."), h264Reads(below, RtpWrapGuard()).warnings)
+    }
+
+    @Test
+    fun `a sound reader warns once at the jump and keeps every packet`() {
+        // Sound as G.711 comes as one packet per timestamp, so the jump comes at exactly 61440.
+        val guard = RtpWrapGuard()
+        val queue = Media3Reader()
+        for (i in 0 until 6_000) {
+            val packet = rtp((61_000 + i) and 0xFFFF, 8_000L + i * 160L, payloadType = 8, marker = true)
+            guard.rewrite(2, packet, 0, packet.size)
+            queue.read(sequenceOf(packet), arrivalMs = i * 20L)
+        }
+        val reader = PcmReader().apply { queue.delivered.forEach(::consume) }
+        assertEquals(6_000, reader.kept)
+        // As on a real phone; the packet is kept, nothing is lost.
+        assertEquals(listOf("Expected: 61440; received: ${RtpWrapGuard.RESTART_AT}."), reader.warnings)
+    }
+
+    @Test
+    fun `media3 takes the jump from anywhere in the guarded range as a new start and keeps every packet`() {
+        for (from in RtpWrapGuard.GUARD_START..65_535) {
+            val reader = Media3Reader()
+            val numbers = listOf(from - 2, from - 1, from, RtpWrapGuard.RESTART_AT, RtpWrapGuard.RESTART_AT + 1)
+            numbers.forEachIndexed { index, number -> reader.read(number, arrivalMs = index * 10L) }
+            assertEquals(numbers, reader.delivered, "from $from")
+        }
     }
 
     // --- the stream of the connection ----------------------------------------------------------------
