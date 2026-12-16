@@ -173,12 +173,13 @@ public data class WifiLink(val rssiDbm: Int?, val linkMbps: Int?, val frequencyM
 
 /**
  * Whether the router of the home network answered a TCP connect: a connection taken or refused
- * are both an answer, so the Wi-Fi itself carries packets; no answer in time points at the Wi-Fi
- * rather than the camera.
+ * are both an answer, so the Wi-Fi itself carries packets. No answer says only that: a router may
+ * drop connects to its DNS port, so it is no proof that the Wi-Fi is down.
  */
 public enum class GatewayAnswer(public val words: String) {
     ANSWERS("answers"),
-    SILENT("does not answer"),
+    /** Some routers drop connects to a closed port; so this says no more than that. */
+    SILENT("no answer at its DNS port"),
     UNKNOWN("unknown"),
     ;
 

@@ -125,6 +125,11 @@ What the app talks to:
   if its address is in your own network, and the password is sent as a digest,
   not as plain text. If the camera stops answering at its address, the app looks
   for it again in your own network (spec F38).
+- **The camera and your router, while the camera does not answer.** During an
+  outage the app knocks at the camera's RTSP port about once a second to notice
+  when it is back (spec F16), and asks the router of your own Wi-Fi whether it
+  answers, for the diagnostic log. Each time it opens a TCP connection and closes
+  it at once, sending nothing; nothing goes past the router.
 
 What the app does not do:
 

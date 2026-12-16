@@ -90,12 +90,16 @@ class ReturnSoonerE2eTest {
     @Test
     fun aCameraThatAnswersAgainDuringAWaitIsConnectedAtOnce() {
         startConnected()
-        // A session younger than the bound of one attempt (15 s with this grace period) counts as
-        // still under way when it stalls, and its first attempt would come only at that bound.
-        SystemClock.sleep(LONGEST_ATTEMPT_MS)
         DiagnosticLog.clear()
+        val stallAt = SystemClock.elapsedRealtime()
         relay().hang()
         assertTrue("the kernel drops connects to a full queue", relay().silence())
+        // F16: a session that played and went silent right after its connect gets its first attempt
+        // 5 s after its last sound, not only when the bound for a first sound (15 s) is over.
+        waitUntil("the first attempt is scheduled", LONGEST_ATTEMPT_MS + SLOW_MARGIN_MS) { "reconnect attempt 1 in 1 s" in DiagnosticLog.text() }
+        val firstAttemptAfterMs = SystemClock.elapsedRealtime() - stallAt
+        Log.i(LOG_TAG, "first attempt scheduled $firstAttemptAfterMs ms after the stall")
+        assertTrue("first attempt scheduled $firstAttemptAfterMs ms after the stall", firstAttemptAfterMs < PROMPT_FIRST_ATTEMPT_MS)
         waitUntil("two attempts got no answer", SILENT_MS) {
             val log = DiagnosticLog.text()
             "attempt 2 failed: timeout" in log && "reconnect attempt 3 in 4 s" in log
@@ -189,6 +193,12 @@ class ReturnSoonerE2eTest {
 
         /** AttemptTime.longestMs for the grace period of 30 s. */
         const val LONGEST_ATTEMPT_MS = 15_000L
+
+        /**
+         * 5 s from the last sound, a tick of the watchdog and a slow runner; before, the first attempt
+         * after a stall this soon after the connect came some 11 s or more after it.
+         */
+        const val PROMPT_FIRST_ATTEMPT_MS = 9_000L
 
         /** The wait before the third attempt. */
         const val OLD_WAIT_MS = 4_000L

@@ -145,14 +145,20 @@ class CameraRoutes(context: Context, private val vpnOverMobileData: () -> Boolea
      * The way to the camera at [host] for one attempt. Null if there is none (no Wi-Fi, no cable,
      * no hotspot with the camera in it, and no VPN the settings allow); throws a
      * [VpnBlocksHomeNetworkException] if a VPN blocks the way into the home network.
+     *
+     * [remember] false decides the way by the same rule without keeping it as the way of the
+     * session ([overHotspot], [vpnOfWay], [homeOfWay]) and without a line in the log: for the
+     * knocks at the camera during the wait before an attempt (F16), which are no session.
      */
-    fun routeFor(host: String?): CameraNetwork? {
+    fun routeFor(host: String?, remember: Boolean = true): CameraNetwork? {
         val decision = decide(host)
         val route = decision.route
-        tell(route, decision.vpnAllowed)
-        overHotspot = route is CameraRoute.Hotspot
-        vpnOfWay = (decision.default?.network).takeIf { route == CameraRoute.ThroughVpnOverMobileData }
-        homeOfWay = decision.home.takeIf { route == CameraRoute.Home }
+        if (remember) {
+            tell(route, decision.vpnAllowed)
+            overHotspot = route is CameraRoute.Hotspot
+            vpnOfWay = (decision.default?.network).takeIf { route == CameraRoute.ThroughVpnOverMobileData }
+            homeOfWay = decision.home.takeIf { route == CameraRoute.Home }
+        }
         return when (route) {
             CameraRoute.Home -> BoundNetwork(checkNotNull(decision.home))
             // Decided now: the addresses of the home network and of the VPN the connection may leave from.
