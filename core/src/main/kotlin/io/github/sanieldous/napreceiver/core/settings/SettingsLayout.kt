@@ -65,6 +65,8 @@ public enum class SettingsItem(
     DIAGNOSTIC_LOG(SettingsCategory.DIAGNOSTICS, setOf("diagnosticLog"), advanced = true),
     // F5a, issue #140: the kill switch of the RTP wrap guard. Not stored; on with each start of the app.
     RTP_WRAP_GUARD(SettingsCategory.DIAGNOSTICS, advanced = true),
+    // F5b, issue #150: the kill switch of the renewal after 12 hours. Not stored; on with each start of the app.
+    SESSION_RENEWAL(SettingsCategory.DIAGNOSTICS, advanced = true),
 
     EXPORT(SettingsCategory.FILE),
     IMPORT(SettingsCategory.FILE),
@@ -72,6 +74,9 @@ public enum class SettingsItem(
 
     SHOW_SETUP(null),
     SAFETY_NOTE(null),
+    // G6: the pages of the project site, handed to the browser; the app itself never goes online (N4).
+    PRIVACY_POLICY(null),
+    LEGAL_NOTICE(null),
     ;
 
     public companion object {

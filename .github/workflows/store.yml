@@ -1,0 +1,64 @@
+name: Store listing
+
+# Spec 12.7 R8: every pull request that touches the store listing in fastlane/metadata is checked,
+# without uploading anything: the lengths of the texts (.github/store/check_texts.py) and the
+# pictures against Play's rules (.github/store/check_images.py), with the app icon of the site,
+# which must be the render of its SVG source, as the camera scene of the store screenshots must be
+# (issue #161). Like the site check, this check is not required: it runs only on pull requests
+# that change these files.
+#
+# The renderer (librsvg2-bin of the runner's Ubuntu) is not pinned. Should a new version draw the
+# sources differently beyond the tolerance of same-render (edges may differ, shapes and colours
+# not), this check fails on the next pull request that touches them: export the PNGs again from
+# their SVGs, or loosen RENDER_* in check_images.py if only the anti-aliasing moved.
+
+on:
+  pull_request:
+    paths:
+      - fastlane/**
+      - site/icon-512.png
+      - site/icon.svg
+      - docs/design/app-icon.svg
+      - e2e/store/scene.svg
+      - e2e/store/scene.png
+      - .github/store/**
+      - .github/workflows/store.yml
+
+concurrency:
+  group: store-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  check:
+    name: Check the store listing
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the checkers
+        run: |
+          python3 -I .github/store/test_check_texts.py
+          python3 -I .github/store/test_check_images.py
+      - name: Check the lengths of the texts
+        run: python3 -I .github/store/check_texts.py fastlane/metadata/android
+      - name: Check the pictures and the icon
+        run: python3 -I .github/store/check_images.py check fastlane/metadata/android --icon site/icon-512.png
+      # The icon of the store and the camera scene of the screenshots are exported from their
+      # sources by hand; each must still be that render. site/icon.svg is a copy of
+      # docs/design/app-icon.svg.
+      - name: Check that the icon and the scene are the renders of their sources
+        run: |
+          cmp site/icon.svg docs/design/app-icon.svg
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends librsvg2-bin > /dev/null
+          rsvg-convert --version
+          rsvg-convert --width 512 --height 512 docs/design/app-icon.svg --output "$RUNNER_TEMP/icon-render.png"
+          python3 -I .github/store/check_images.py same-render site/icon-512.png "$RUNNER_TEMP/icon-render.png"
+          rsvg-convert --width 1280 --height 720 e2e/store/scene.svg --output "$RUNNER_TEMP/scene-render.png"
+          python3 -I .github/store/check_images.py same-render e2e/store/scene.png "$RUNNER_TEMP/scene-render.png"

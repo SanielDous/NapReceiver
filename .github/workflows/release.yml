@@ -87,17 +87,6 @@ jobs:
           HAS_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD != '' }}
         run: bash .github/release/check-secrets.sh
 
-      # Without a release tag semantic-release would start at 1.0.0. For the dry run a local tag
-      # stands in for the base tag of docs/releasing.md; it is never pushed.
-      - name: Check the base tag
-        id: base
-        run: |
-          last="$(bash .github/release/last-tag.sh)"
-          if [[ -z "$last" ]]; then
-            git tag v0.0.0 "$(git rev-list --max-parents=0 HEAD | tail -n 1)"
-            echo "::notice title=No release tag yet::The dry run uses a local v0.0.0 on the first commit. A real release needs the base tag from docs/releasing.md."
-          fi
-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -106,23 +95,11 @@ jobs:
       - name: Install semantic-release
         run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
 
-      # A dry run still checks that it may push. It pushes to a local copy of the repository
-      # instead, without the GitHub plugin, which would need write access.
+      # Shared with play-bundle.yml. Without a release tag it puts a local v0.0.0 on the first
+      # commit, which is never pushed.
       - name: Work out the next version
         id: next
-        run: |
-          git clone --quiet --bare . "$RUNNER_TEMP/origin.git"
-          jq '.plugins |= map(select((if type == "array" then .[0] else . end) != "@semantic-release/github"))' \
-            .releaserc.json > "$RUNNER_TEMP/releaserc.json"
-          cp "$RUNNER_TEMP/releaserc.json" .releaserc.json
-          env -u GITHUB_ACTIONS .github/release/node_modules/.bin/semantic-release \
-            --dry-run --no-ci --branches release-dry-run --repository-url "file://$RUNNER_TEMP/origin.git"
-          git checkout -- .releaserc.json
-          if [[ -f build/next-release-version ]]; then
-            echo "version=$(cat build/next-release-version)" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice title=No release due::No feat, fix, perf or breaking change since the last release tag."
-          fi
+        run: bash .github/release/next-version.sh
 
       # The build of the release variant with the computed version. Signed only in a manual run on
       # main with the secrets present, so that the owner can test the key without a release, and
@@ -282,8 +259,9 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/release.jks" build/release app/build/outputs/apk/foss/release
 
-      # PLAY STORE (issue #33, spec R4 and R6), not built yet: the App Bundle of the play variant
-      # comes with the Play workflows. It is not attached to the GitHub release either (spec 12.3).
+      # PLAY STORE (issue #33, spec R4 and R6): no App Bundle here. play-bundle.yml builds the
+      # bundle of the play variant again from the release tag, by hand only. It is not attached to
+      # the GitHub release either (spec 12.3).
 
       # Tags the commit, pushes the tag and creates the GitHub release with the release notes; no
       # file is attached (.releaserc.json has no assets). It stops before the tag if the version is

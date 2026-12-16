@@ -16,7 +16,9 @@ camera. `shard-args.sh` names the classes of shards 1 and 2; shard 3 runs all ot
 test class lands there. Each shard keeps its results as the artifact `e2e-results-1` to
 `e2e-results-3` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
 run lists the failed tests, written by `junit-summary.py`. The check `End-to-end tests` passes
-only when all three shards passed.
+only when all three shards passed, or when they were skipped because the pull request changes
+nothing they test (only documentation, the site or the store texts, for example; the rules are in
+`.github/ci/changes.sh`, their cases in `.github/ci/test.sh`).
 
 Pull requests and the nightly run share the steps before the emulator starts (Java, Gradle, the
 build and the test camera) in the composite action `.github/actions/e2e-prepare`.
@@ -26,11 +28,22 @@ of the emulator image. Now and then they made Settings search for Wi-Fi networks
 the virtual Wi-Fi then stalled the camera's stream, and the sparse AAC sound got nothing for 5 to
 6 s, an outage in tests that expect none.
 
+## Store screenshots
+
+`store/` holds the camera of the store screenshots (issue #161, spec 12.7 R5a): `mediamtx.yml`
+sends the drawing `scene.png` (source `scene.svg`) in a loop with a soft steady tone, at the same
+address as the test camera (`start-camera.sh store/mediamtx.yml cam`). `take-screenshots.sh`
+sets Android's demo mode and runs `StoreScreenshotsTest`, which is skipped in every other run;
+`take-changed.sh` keeps only the pictures whose pixels changed. The workflow is
+`.github/workflows/store-screenshots.yml`; how to run it is in `docs/releasing.md`.
+
 ## Nightly run
 
 `.github/workflows/nightly.yml` runs every night on `main`, and can be started by hand there. It
-runs the whole suite on API 36, the version of the pull requests, and on API 37.0, the
-`targetSdk`, each in the same three shards. Each shard runs its tests three times in a row on one
+runs the whole suite on API 36, the version of the pull requests, every night, also when `main` did
+not change: repeated nights are how flaky tests show. API 37.0, the `targetSdk`, runs in the night
+to Saturday (UTC) only, or in a manual run with the input `api37` (`nightly-plan.sh`). Each
+version runs in the same three shards. Each shard runs its tests three times in a row on one
 emulator (`repeat-tests.sh`); the results of run k land in `rep-k`, kept as the artifact
 `nightly-results-<api>-shard-<n>`. `junit-summary.py --repeats` lists the tests that failed in
 every run apart from the flaky ones that failed in some runs only, per shard and for the whole

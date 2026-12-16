@@ -5,12 +5,14 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.stream.RtpWrapGuard
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
@@ -31,7 +33,8 @@ import org.junit.runner.RunWith
  *
  * The relay makes the RTP sequence numbers wrap within seconds. Without the app's guard, Media3
  * loses the packet after 65535 (shown first, so that the relay is known to provoke it); with it,
- * the numbers are renumbered ahead of the wrap and nothing is lost. A decoder that gives no frame
+ * the numbers are renumbered ahead of the wrap, within the stream or from a connection's first
+ * packet, and nothing is lost. A decoder that gives no frame
  * on the screen gets a new one after 6 s, the player never waits for it, and the picture moves
  * again once frames come.
  */
@@ -106,29 +109,91 @@ class VideoRepairE2eTest {
     }
 
     /**
-     * With the guard, as the app runs, each channel is renumbered once ahead of the wrap: no
-     * packet is missed, the sound plays on without a wait, and the picture does not stand still.
+     * With the guard, as the app runs, each channel is renumbered once ahead of the wrap, within
+     * the stream: no packet is missed, the sound plays on without a wait, and the picture does not
+     * stand still. The relay begins the numbers 40 packets below the guard's start.
+     *
+     * At the jump the reader of the sound (G.711) warns and keeps the packet, as on a real phone;
+     * the reader of the picture says nothing, as the jump comes where a frame begins. A connection
+     * may begin within a frame of the picture; Media3 drops the rest of that frame, with "Expected:
+     * 0" and the first number (night of 16.12.2026, see [readerLines]).
      */
     @Test
     fun theGuardRenumbersAheadOfTheWrapAndNothingIsLost() {
+        val toWrap = SEQUENCES - RtpWrapGuard.GUARD_START + TcpRelay.WRAP_AFTER_PACKETS
+        relay().packetsToWrap = toWrap
         relay().wrapSoon = true
         startConnected()
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
-        waitUntil("picture and sound are renumbered", WRAP_MS) {
-            Regex("RTP channel (\\d+) $RENUMBERED").findAll(DiagnosticLog.text()).map { it.groupValues[1] }.toSet().size >= 2
-        }
+        waitUntil("picture and sound are renumbered", WRAP_MS) { renumberedChannels(AHEAD_OF_THE_WRAP) >= 2 }
         assertTrue(DiagnosticLog.text(), "RTP wrap guard=true" in DiagnosticLog.text())
+        assertFalse(DiagnosticLog.text(), AT_FIRST_PACKET in DiagnosticLog.text())
+        val sound = "RtpPcmReader: Received RTP packet with unexpected sequence number. " +
+            "Expected: ${RtpWrapGuard.GUARD_START}; received: ${RtpWrapGuard.RESTART_AT}."
+        assertNothingLost(joined = TcpRelay.firstNumber(toWrap), soundAtTheJump = sound)
+    }
+
+    /**
+     * A connection that begins near the wrap is renumbered from its first packet on, where Media3
+     * has no number yet: the first frame cannot span the wrap, and nothing is lost after it.
+     */
+    @Test
+    fun aConnectionThatBeginsNearTheWrapIsRenumberedFromItsFirstPacket() {
+        relay().wrapSoon = true
+        startConnected()
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        waitUntil("picture and sound are renumbered", WRAP_MS) { renumberedChannels(AT_FIRST_PACKET) >= 2 }
+        assertFalse(DiagnosticLog.text(), AHEAD_OF_THE_WRAP in DiagnosticLog.text())
+        assertNothingLost(joined = RtpWrapGuard.RESTART_AT, soundAtTheJump = null)
+    }
+
+    /** How many channels have a line of the guard that ends in [how]. */
+    private fun renumberedChannels(how: String): Int =
+        Regex("RTP channel (\\d+) $RENUMBERED \\d+ to \\d+ $how").findAll(DiagnosticLog.text()).map { it.groupValues[1] }.toSet().size
+
+    /**
+     * Watches for [PAST_WRAP_MS] after the renumbering: no packet is missed, the picture never
+     * stands still, the player never waits and the sound flows. Of Media3's readers only these may
+     * speak of a sequence number: the reader of the picture once at the first number [joined], if
+     * the connection began within a frame, and the reader of the sound exactly once with
+     * [soundAtTheJump], if given: once for the one renumbering of its channel.
+     *
+     * Where the camera's numbers wrap from 65535 to 0 within that time: in the test that begins near
+     * the wrap, 40 packets in, for the sound too (about six packets a second). The test that begins
+     * below the guard's start does not reach the camera's wrap (4096 packets after the jump); that
+     * the guard carries every packet across it is shown by the core tests (RtpWrapGuardTest,
+     * "across many wraps" and "at a renumbering the video reader finds every frame whole"), and that
+     * the relay brings it by [withoutTheGuardMedia3LosesThePacketAfterTheWrap].
+     */
+    private fun assertNothingLost(joined: Int, soundAtTheJump: String?) {
         val waitsBefore = waits()
-        // Past the point where the camera's numbers wrap, for the sound too (about six packets a second).
         val gapMs = longestSoundGapMs(PAST_WRAP_MS)
         val log = DiagnosticLog.text()
-        assertFalse("no packet missed: $log", LOST_PACKET in log || "Dropping packet" in log)
+        val lines = readerLines(log)
+        Log.i(TAG, "Media3's readers on the sequence numbers: ${lines.ifEmpty { listOf("nothing") }.joinToString(" | ")}")
+        val join = "RtpH264Reader: Received RTP packet with unexpected sequence number. Expected: 0; received: $joined. Dropping packet."
+        val unexplained = lines.filter { line -> join !in line && (soundAtTheJump == null || soundAtTheJump !in line) }
+        assertTrue("no packet missed: $unexplained in $log", unexplained.isEmpty() && LOST_PACKET !in log)
+        assertTrue("the join is dropped once at most: $log", lines.count { join in it } <= 1)
+        if (soundAtTheJump != null) {
+            val jumps = Regex("RTP channel (\\d+) $RENUMBERED").findAll(log).map { it.groupValues[1] }.toList()
+            assertEquals("each channel was renumbered once: $log", jumps.distinct(), jumps)
+            assertEquals("the reader of the sound noted its one jump once: $log", 1, lines.count { soundAtTheJump in it })
+        }
         assertFalse("the picture never stood still: $log", STOOD_STILL in log)
         assertEquals("the player did not wait: $log", waitsBefore, waits())
         assertSoundFlowed(gapMs)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         assertFalse(MonitorMode.alarm)
     }
+
+    /**
+     * What Media3's readers said about sequence numbers. "Expected: 0" with a reader of the picture
+     * and the first number of its channel is a connection that began within a frame: Media3 has no
+     * number before it, and takes -1 + 1 as the one it expects (RtpH264Reader of 1.11.1).
+     */
+    private fun readerLines(log: String): List<String> =
+        log.lines().filter { "unexpected sequence number" in it || "Dropping packet" in it }
 
     /**
      * A decoder that keeps its frames on the screen, as one stuck after a lost key frame: after
@@ -280,9 +345,14 @@ class VideoRepairE2eTest {
         /** A short detection time, so that a wait of the player would be seen. */
         val QUICK = AppSettings(detectionTimeSeconds = 3, maxReconnectDelaySeconds = 5)
 
+        const val TAG = "VideoRepairE2eTest"
+        const val SEQUENCES = 65_536
+
         /** What Media3 logs when the packet after 65535 is gone. */
-        const val LOST_PACKET = "Expected: 0; received: 1"
+        const val LOST_PACKET = "Expected: 0; received: 1."
         const val RENUMBERED = "renumbered from"
+        const val AHEAD_OF_THE_WRAP = "ahead of the wrap"
+        const val AT_FIRST_PACKET = "at its first packet"
         const val STOOD_STILL = "video stood still"
         const val DECODER_OFF = "video decoder off until the next connection"
         const val RETRIED = "the app is in front again: video decoder tried once more"

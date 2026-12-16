@@ -52,8 +52,18 @@ import kotlin.concurrent.thread
  * them out again, and the port answers at once.
  *
  * With [wrapSoon], the relay renumbers the RTP packets of each channel so that their sequence
- * numbers wrap from 65535 to 0 after [WRAP_AFTER_PACKETS] packets (issue #140): a camera that
- * reaches the wrap within seconds instead of minutes.
+ * numbers wrap from 65535 to 0 after [packetsToWrap] packets (issue #140): a camera that
+ * reaches the wrap within seconds instead of minutes. The first packet of each channel is then
+ * numbered 65536 - [packetsToWrap].
+ *
+ * With [videoTimesFallBackAfterMs], the relay plays what Media3 1.11.1 makes of the video 13 h 15 min
+ * 22 s into a connection (issue #150): that long after the first picture or sound of a connection,
+ * from the next video frame on, it moves the RTP timestamps of the video back to 1 s after the
+ * first one of the connection. Media3 counts the time of a sample from the first timestamp, so the
+ * times of the video fall back to the start of the connection while the sound runs on, as they do
+ * when the 32-bit distance wraps; only the frames are seconds late instead of hours, both far beyond
+ * what the video renderer drops. The video is the track with a dynamic payload type: at the test
+ * camera's `/cam`, H.264 beside G.711 (payload type 8).
  */
 class TcpRelay(
     private val upstreamHost: String,
@@ -146,6 +156,29 @@ class TcpRelay(
             check(filtering) { "a relay without filtering cannot renumber" }
             field = value
         }
+
+    /** With [wrapSoon], the packets of a channel up to the wrap of their numbers; taken as [wrapSoon] is. */
+    @Volatile
+    var packetsToWrap: Int = WRAP_AFTER_PACKETS
+
+    /**
+     * How long after the first picture or sound of a connection the times of its video fall back to
+     * its start; see the class. A connection takes the value it finds when it opens; [NEVER] for no
+     * fall-back. Needs [filtering].
+     */
+    @Volatile
+    var videoTimesFallBackAfterMs: Long = NEVER
+        set(value) {
+            check(filtering) { "a relay without filtering cannot move timestamps" }
+            field = value
+        }
+
+    /** The connections whose video times fell back, and when the last one did, in [SystemClock.elapsedRealtime]. */
+    val videoTimesFellBack = AtomicInteger()
+
+    @Volatile
+    var videoTimesFellBackAtMs: Long = 0
+        private set
 
     private val filtering = filtering || !media || mediaDelayMs > 0
 
@@ -322,8 +355,14 @@ class TcpRelay(
         val openedAt = System.currentTimeMillis()
         val delayMs = mediaDelayMs
         val lifetimeMs = mediaLifetimeMs
+        val fallBackAfterMs = videoTimesFallBackAfterMs
+        // The video's first timestamp and the one of its last packet, and what is taken off once its times fell back.
+        var videoFirstTimestamp = -1L
+        var videoLastTimestamp = -1L
+        var videoTimestampShift = -1L
         // Per channel: what is added to the camera's sequence numbers, modulo 2^16.
         val wrapOffsets = if (wrapSoon) HashMap<Int, Int>() else null
+        val toWrap = packetsToWrap
         var firstMediaAt = 0L
         try {
             val input = DataInputStream(BufferedInputStream(from.getInputStream()))
@@ -358,10 +397,22 @@ class TcpRelay(
                     }
                     if (rtp && wrapOffsets != null && length >= RTP_HEADER && (packet[0].toInt() and 0xC0) == RTP_VERSION_2) {
                         val sequence = ((packet[2].toInt() and 0xFF) shl 8) or (packet[3].toInt() and 0xFF)
-                        val offset = wrapOffsets.getOrPut(channel) { (SEQUENCES - WRAP_AFTER_PACKETS - sequence) and SEQUENCE_MASK }
+                        val offset = wrapOffsets.getOrPut(channel) { (SEQUENCES - toWrap - sequence) and SEQUENCE_MASK }
                         val renumbered = (sequence + offset) and SEQUENCE_MASK
                         packet[2] = (renumbered shr 8).toByte()
                         packet[3] = renumbered.toByte()
+                    }
+                    if (rtp && fallBackAfterMs < NEVER && length >= RTP_HEADER && (packet[1].toInt() and 0x7F) >= DYNAMIC_PAYLOAD_TYPES) {
+                        val timestamp = readTimestamp(packet)
+                        if (videoFirstTimestamp < 0) videoFirstTimestamp = timestamp
+                        // At the first packet of a frame once the time is up, never inside a frame.
+                        if (videoTimestampShift < 0 && now - firstMediaAt >= fallBackAfterMs && timestamp != videoLastTimestamp) {
+                            videoTimestampShift = (timestamp - videoFirstTimestamp - VIDEO_TICKS_PER_SECOND) and TIMESTAMP_MASK
+                            videoTimesFellBackAtMs = SystemClock.elapsedRealtime()
+                            videoTimesFellBack.incrementAndGet()
+                        }
+                        videoLastTimestamp = timestamp
+                        if (videoTimestampShift >= 0) writeTimestamp(packet, (timestamp - videoTimestampShift) and TIMESTAMP_MASK)
                     }
                     byteArrayOf(first.toByte(), channel.toByte(), (length shr 8).toByte(), length.toByte()) + packet
                 } else {
@@ -381,6 +432,13 @@ class TcpRelay(
             drop(from)
             drop(to)
         }
+    }
+
+    private fun readTimestamp(packet: ByteArray): Long =
+        (4..7).fold(0L) { value, index -> (value shl 8) or (packet[index].toLong() and 0xFF) }
+
+    private fun writeTimestamp(packet: ByteArray, timestamp: Long) {
+        for (index in 4..7) packet[index] = (timestamp shr (8 * (7 - index))).toByte()
     }
 
     /** One RTSP message that began with [first]: header lines up to the empty one, then the body. */
@@ -444,13 +502,19 @@ class TcpRelay(
         /** A [mediaDelayMs] for connections that never get picture or sound. */
         const val NEVER = Long.MAX_VALUE / 2
 
-        /** With [wrapSoon], the packets of a channel up to the wrap of their numbers. */
+        /** The [packetsToWrap] unless a test sets others. */
         const val WRAP_AFTER_PACKETS = 40
+
+        /** The number of a channel's first packet with [wrapSoon] and [packetsToWrap] packets up to the wrap. */
+        fun firstNumber(packetsToWrap: Int): Int = SEQUENCES - packetsToWrap
 
         private const val RTP_HEADER = 12
         private const val RTP_VERSION_2 = 0x80
         private const val SEQUENCES = 65_536
         private const val SEQUENCE_MASK = 0xFFFF
+        private const val DYNAMIC_PAYLOAD_TYPES = 96
+        private const val TIMESTAMP_MASK = 0xFFFF_FFFFL
+        private const val VIDEO_TICKS_PER_SECOND = 90_000L
 
         private const val LOOPBACK = "127.0.0.1"
         private const val INTERLEAVED = '$'.code

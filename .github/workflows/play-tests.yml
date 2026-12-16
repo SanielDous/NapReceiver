@@ -1,0 +1,73 @@
+name: Play scripts
+
+# Spec 12.7 R6 to R8: the tests of the Play workflows, without any secret and without Google Play.
+# Runs on pull requests that change the Play workflows or their scripts, or the app's Gradle file
+# that the bundle is built with. Not a required check, like the site and store checks.
+#
+# - play.py against fake answers of the Play Developer API (test_play.py): guards of the inputs,
+#   choice of key and credential, release notes, text rules, the diff of the store listing, which
+#   requests write, the commit and review handling, and that untrusted text stays out of the log.
+# - verify-bundle.sh against real, unsigned bundles of the play variant: a good one, a debuggable
+#   one and one with another package name (test-bundle-variant.gradle), signed here with
+#   throw-away keys and with the public debug key (test-verify-bundle.sh).
+
+on:
+  pull_request:
+    paths:
+      - .github/play/**
+      - .github/workflows/*.yml # test_play.py checks every workflow for Play settings and OIDC
+      - app/build.gradle.kts
+      - gradle/wrapper/**
+
+concurrency:
+  group: play-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  BUNDLETOOL_VERSION: 1.18.3
+  BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+
+jobs:
+  scripts:
+    name: Check the Play scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test play.py
+        run: python3 -I .github/play/test_play.py
+      - name: Check the shell scripts
+        run: shellcheck .github/play/*.sh .github/release/next-version.sh
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+      - name: Get bundletool
+        run: bash .github/play/get-bundletool.sh
+      # Without the NAPRECEIVER_KEY* variables the release bundles stay unsigned.
+      - name: Build unsigned bundles of the play variant
+        run: |
+          out=app/build/outputs/bundle/playRelease
+          mkdir -p "$RUNNER_TEMP/bundles"
+          ./gradlew :app:bundlePlayRelease -PappVersion=0.4.1 --console=plain
+          cp "$out"/*.aab "$RUNNER_TEMP/bundles/good.aab"
+          for variant in debuggable package; do
+            rm -rf "$out"
+            ./gradlew :app:bundlePlayRelease -PappVersion=0.4.1 -PverifyBundleVariant="$variant" \
+              --init-script .github/play/test-bundle-variant.gradle --console=plain
+            cp "$out"/*.aab "$RUNNER_TEMP/bundles/$variant.aab"
+          done
+      - name: Test verify-bundle.sh
+        run: >-
+          bash .github/play/test-verify-bundle.sh "$RUNNER_TEMP/bundles/good.aab"
+          "$RUNNER_TEMP/bundles/debuggable.aab" "$RUNNER_TEMP/bundles/package.aab"

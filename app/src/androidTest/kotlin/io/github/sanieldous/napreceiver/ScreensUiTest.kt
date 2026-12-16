@@ -947,6 +947,7 @@ class ScreensUiTest {
             "settings_vpn_mobile",
             "settings_diagnostic_log",
             "settings_rtp_wrap_guard",
+            "settings_session_renewal",
             "settings_log_view",
             "settings_log_share",
             "settings_log_save",
@@ -957,6 +958,9 @@ class ScreensUiTest {
             "settings_reset_all",
             "settings_show_setup",
             "settings_safety_note",
+            // G6: added after the categories, on the list itself.
+            "settings_privacy_policy",
+            "settings_legal_notice",
         )
         val READY = DeviceState(
             mediaVolumePercent = 80,

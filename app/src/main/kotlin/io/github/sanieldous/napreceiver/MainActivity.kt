@@ -41,6 +41,7 @@ import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import io.github.sanieldous.napreceiver.playback.RestartNotice
 import io.github.sanieldous.napreceiver.ui.AppScreen
+import io.github.sanieldous.napreceiver.ui.appBarStyle
 
 /** The single activity (spec section 4, decision 1). It shows the picture; the service plays. */
 class MainActivity : ComponentActivity() {
@@ -79,8 +80,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Issue #114, edge to edge: every screen is drawn behind the system bars and keeps clear of
         // them, of a cutout and of the keyboard itself (window insets). The symbols of the bars
-        // follow the theme of the app (NapTheme).
-        enableEdgeToEdge()
+        // follow the theme of the app (NapTheme), also after a turn or a change of the phone's
+        // dark mode (issue #171), from the first frame on.
+        enableEdgeToEdge(statusBarStyle = appBarStyle(), navigationBarStyle = appBarStyle())
         super.onCreate(savedInstanceState)
         // F43: a crash leaves one line behind, also one of the screens while monitoring runs.
         CrashNote.install(this)

@@ -201,6 +201,14 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     answeredAtMs = null
                     transition(WatchdogState.CONNECTING, nowMs)
                 }
+            WatchdogEvent.RenewalStarted ->
+                if (snapshot.state == WatchdogState.CONNECTED) {
+                    // The same signs of life the working connection was judged by.
+                    val lastHealthy = if (continuousAudio) minOf(lastDataAtMs, lastAudioAtMs) else lastDataAtMs
+                    connectingSinceMs = minOf(nowMs, lastHealthy)
+                    answeredAtMs = null
+                    transition(WatchdogState.CONNECTING, nowMs)
+                }
             WatchdogEvent.AlarmAcknowledged -> {
                 if (snapshot.alarmSounding) {
                     effects += WatchdogEffect.StopAlarmSound
