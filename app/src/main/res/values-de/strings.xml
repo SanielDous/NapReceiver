@@ -21,6 +21,7 @@
     <string name="watchdog_connecting_cause">Verbindet …\n%1$s</string>
     <string name="watchdog_switching_foreground">Wechsel zum Vordergrund-Stream …</string>
     <string name="watchdog_switching_background">Wechsel zum Hintergrund-Stream …</string>
+    <string name="watchdog_renewing">Verbindung wird erneuert …</string>
     <string name="watchdog_connected">Verbunden, Ton kommt an</string>
     <string name="watchdog_connected_muted">Verbunden, stumm</string>
     <string name="watchdog_connected_call_paused">Verbunden, Anruf: Ton pausiert</string>

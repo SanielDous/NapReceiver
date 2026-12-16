@@ -24,6 +24,7 @@
     <string name="watchdog_connecting_cause">Connecting…\n%1$s</string>
     <string name="watchdog_switching_foreground">Switching to the foreground stream…</string>
     <string name="watchdog_switching_background">Switching to the background stream…</string>
+    <string name="watchdog_renewing">Renewing the connection…</string>
     <string name="watchdog_connected">Connected, receiving sound</string>
     <string name="watchdog_connected_muted">Connected, muted</string>
     <string name="watchdog_connected_call_paused">Connected, call: sound paused</string>
