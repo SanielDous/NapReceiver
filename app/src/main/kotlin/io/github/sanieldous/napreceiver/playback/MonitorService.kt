@@ -2154,7 +2154,8 @@ class MonitorService : MediaSessionService() {
             }
             handler.post {
                 knocking = false
-                if (round == knockRound) outage?.knocked()
+                // Sent, so counted, also when its wait ended while it ran.
+                outage?.knocked()
                 knocked(round, error)
             }
         }
