@@ -2,8 +2,11 @@ package io.github.sanieldous.napreceiver
 
 import io.github.sanieldous.napreceiver.core.view.StateWords
 import android.Manifest
+import android.app.Instrumentation
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
@@ -286,6 +289,46 @@ class SettingsPicturesTest {
         compose.onNodeWithTag("home_settings").performClick()
         waitForList()
         save("settings-list-font2-320")
+    }
+
+    /**
+     * G6: the end of the list with the privacy policy, the legal notice and the version, in German
+     * and in English, and the address shown as text on a phone without a browser.
+     */
+    @Test
+    fun theLegalPagesAtTheEndOfTheList() {
+        app()
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForList()
+        compose.onNodeWithTag("settings_version").performScrollTo()
+        compose.waitForIdle()
+        save("settings-list-legal-de")
+
+        // Android answers as on a phone without an app for web pages.
+        val noBrowser = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult =
+                throw ActivityNotFoundException("no browser in this test")
+        }
+        instrumentation.addMonitor(noBrowser)
+        try {
+            compose.onNodeWithTag("settings_privacy_policy").performScrollTo().performClick()
+            waitForTag("settings_privacy_policy_note")
+        } finally {
+            instrumentation.removeMonitor(noBrowser)
+        }
+        compose.onNodeWithTag("settings_privacy_policy_note").performScrollTo()
+        compose.waitForIdle()
+        save("settings-legal-no-browser-de")
+        scenario?.close()
+
+        app(locale = Locale.ENGLISH)
+        waitForTag("home_settings")
+        compose.onNodeWithTag("home_settings").performClick()
+        waitForList()
+        compose.onNodeWithTag("settings_version").performScrollTo()
+        compose.waitForIdle()
+        save("settings-list-legal-en")
     }
 
     /** During an alarm the symbol of the settings on the home screen is locked. */
