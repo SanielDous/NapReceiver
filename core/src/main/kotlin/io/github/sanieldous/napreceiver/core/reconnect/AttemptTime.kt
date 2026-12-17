@@ -22,10 +22,29 @@ public object AttemptTime {
     /**
      * The time the attempt may run without sound before the next one is scheduled. The longer
      * bound is for the wait for the first sound only: [described] the camera described the stream,
-     * and [soundArrived] no sound of this session came yet. A session that played and then went
-     * silent gets [USUAL_MS] from its last sound, however young it is; before, a camera that went
-     * silent a few seconds after a connect got its next attempt only [LONGEST_MS] after that connect.
+     * and [soundPlayed] no sound of this session came yet while the player played it. A session
+     * that played and then went silent gets [USUAL_MS] from its last sound, however young it is;
+     * before, a camera that went silent a few seconds after a connect got its next attempt only
+     * [LONGEST_MS] after that connect.
+     *
+     * Issue #179, review of PR 181: sound that the player only buffers, because it waits for the
+     * first key frame of the video, is no sound played. Such a session gets the longer bound as
+     * well, counted from the start of the attempt; before, it was replaced 5 s after its sound
+     * ended, and the next session waited for a key frame again.
      */
-    public fun boundMs(described: Boolean, soundArrived: Boolean, gracePeriodSeconds: Int): Long =
-        if (described && !soundArrived) longestMs(gracePeriodSeconds) else USUAL_MS
+    public fun boundMs(described: Boolean, soundPlayed: Boolean, gracePeriodSeconds: Int): Long =
+        if (described && !soundPlayed) longestMs(gracePeriodSeconds) else USUAL_MS
+
+    /**
+     * Issue #179: the session has sound but the player has not begun to play it, and it is still
+     * within the longer bound of [boundMs] since the attempt began ([sinceAttemptMs]). A scheduled
+     * attempt does not replace it ([ScheduledAttempt.runs]).
+     */
+    public fun waitsToPlay(
+        described: Boolean,
+        soundArrived: Boolean,
+        played: Boolean,
+        sinceAttemptMs: Long,
+        gracePeriodSeconds: Int,
+    ): Boolean = described && soundArrived && !played && sinceAttemptMs < longestMs(gracePeriodSeconds)
 }

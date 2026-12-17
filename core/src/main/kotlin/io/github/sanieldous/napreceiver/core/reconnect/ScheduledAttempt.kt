@@ -21,8 +21,9 @@ public object ScheduledAttempt {
      * ended. [connected]: the watchdog says connected. [sinceLastSoundMs]: how long ago sound was
      * last counted, at a tick of the watchdog. That sound may belong to an earlier session: the
      * time is not reset when a new session begins, so shortly after a session ended with sound
-     * it is still recent.
+     * it is still recent. [waitsToPlay]: the session has sound and waits for the player to begin,
+     * within its bound ([AttemptTime.waitsToPlay], issue #179); it is left alone too.
      */
-    public fun runs(sessionAlive: Boolean, connected: Boolean, sinceLastSoundMs: Long): Boolean =
-        !sessionAlive || (!connected && sinceLastSoundMs >= RECOVERING_MS)
+    public fun runs(sessionAlive: Boolean, connected: Boolean, sinceLastSoundMs: Long, waitsToPlay: Boolean = false): Boolean =
+        !sessionAlive || (!connected && sinceLastSoundMs >= RECOVERING_MS && !waitsToPlay)
 }

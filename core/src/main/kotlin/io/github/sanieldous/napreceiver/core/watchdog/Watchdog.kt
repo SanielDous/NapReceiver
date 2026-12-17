@@ -69,8 +69,11 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
      */
     private var playedInAttempt = false
 
-    /** Issue #179: decoded sound of the current attempt arrived, played or not. A failure forgets it. */
-    private var soundInAttempt = false
+    /** Issue #179: when decoded sound of the current attempt first arrived, played or not; a failure forgets it. */
+    private var soundInAttemptAtMs: Long? = null
+
+    /** Issue #179: the cause that "playback does not start" replaced, given back when the player begins. */
+    private var causeBeforeNotPlaying: OutageCause? = null
 
     private val detectionMs = config.detectionTime.inWholeMilliseconds
     private val graceMs = config.gracePeriod.inWholeMilliseconds
@@ -175,37 +178,27 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     // only after the attempt timed out, the failed start says so too.
                     dataBeforeFirstConnection = true
                     if (snapshot.cause == OutageCause.CONNECT_TIMEOUT) {
-                        snapshot = snapshot.copy(cause = silentCause())
+                        snapshot = snapshot.copy(cause = silentCause(nowMs))
                     }
                 }
             }
             WatchdogEvent.AudioDecoded -> {
                 lastDataAtMs = nowMs
                 lastAudioAtMs = nowMs
-                soundInAttempt = true
-                // A start that already failed for the detection time: the sound arrives, but the
-                // player does not play it (issue #179), which is said in place of "no sound".
-                val cause = snapshot.cause
-                if (!everConnected && !playedInAttempt && (cause == OutageCause.CONNECT_TIMEOUT || cause == OutageCause.NO_AUDIO)) {
-                    snapshot = snapshot.copy(cause = OutageCause.PLAYBACK_NOT_STARTED)
-                }
+                if (soundInAttemptAtMs == null) soundInAttemptAtMs = nowMs
                 healthy(nowMs, effects, sound = true)
             }
             WatchdogEvent.PlaybackStarted -> {
                 playedInAttempt = true
-                when (snapshot.state) {
-                    // The sound that came while the player buffered is heard from now on.
-                    WatchdogState.CONNECTING -> if (soundInAttempt) connected(nowMs, nowMs, effects)
-                    WatchdogState.INTERRUPTED, WatchdogState.ALARM -> {
-                        // A return that sound began and that stayed healthy for long enough
-                        // completes now; its signals are not stretched by the beginning.
-                        val since = recoverySinceMs
-                        if (since != null && isRecovering(nowMs) && nowMs - since >= stabilisationMs) {
-                            connected(nowMs, since, effects)
-                        }
-                    }
-                    WatchdogState.CONNECTED, WatchdogState.OFF -> Unit
+                // What it said is no longer true: the cause it replaced, as before issue #179.
+                if (snapshot.cause == OutageCause.PLAYBACK_NOT_STARTED) {
+                    snapshot = snapshot.copy(cause = causeBeforeNotPlaying ?: OutageCause.NO_AUDIO)
                 }
+                causeBeforeNotPlaying = null
+                // The sound that came while the player buffered is heard from now on. A return is
+                // not completed here but by its next sound (review of PR 181): a return whose
+                // sound lapses meanwhile ends as it would have without the beginning.
+                if (snapshot.state == WatchdogState.CONNECTING && soundInAttemptAtMs != null) connected(nowMs, nowMs, effects)
             }
             is WatchdogEvent.AudioFormatDetected -> {
                 if (event.continuous && !continuousAudio) lastAudioAtMs = nowMs
@@ -271,7 +264,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     // F22a, F22c: a camera that answered but never sent sound is told as such, at
                     // the start and in the new session of a change of mode alike.
                     val answered = if (everConnected) answeredAtMs != null else dataBeforeFirstConnection
-                    broken(if (answered) silentCause() else OutageCause.CONNECT_TIMEOUT, nowMs)
+                    broken(if (answered) silentCause(nowMs) else OutageCause.CONNECT_TIMEOUT, nowMs)
                 }
             WatchdogState.CONNECTED ->
                 if (nowMs - lastDataAtMs >= detectionMs) {
@@ -280,8 +273,9 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     broken(OutageCause.NO_AUDIO, nowMs)
                 }
             WatchdogState.INTERRUPTED -> {
+                tellNotPlayingAtStart(nowMs)
                 tellSilentCamera(nowMs)
-                if (nowMs - interruptedSinceMs >= graceMs && !isRecovering(nowMs)) {
+                if (nowMs - interruptedSinceMs >= graceMs && !holdsAlarm(nowMs)) {
                     if (everConnected) {
                         transition(WatchdogState.ALARM, nowMs)
                         // F41: the gap alone was too short for the alarm; this one is about now.
@@ -321,8 +315,9 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         if (isRecovering(nowMs)) return
         if (nowMs - answered < detectionMs || nowMs - lastAudioAtMs < detectionMs) return
         val cause = snapshot.cause
-        val silent = silentCause()
+        val silent = silentCause(nowMs)
         if (cause == silent || cause == OutageCause.NO_AUDIO_TRACK) return
+        causeBeforeNotPlaying = null
         toldSilent = true
         snapshot = snapshot.copy(cause = silent)
     }
@@ -331,13 +326,42 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
      * What a camera that answers without sound is told as: "no sound", or, if its sound arrived in
      * this attempt but the player never began to play it, that (issue #179).
      */
-    private fun silentCause(): OutageCause =
-        if (soundInAttempt && !playedInAttempt) OutageCause.PLAYBACK_NOT_STARTED else OutageCause.NO_AUDIO
+    private fun silentCause(nowMs: Long): OutageCause {
+        val sound = soundInAttemptAtMs
+        return if (sound != null && !playedInAttempt && nowMs - sound >= maxHealthyGapMs) {
+            OutageCause.PLAYBACK_NOT_STARTED
+        } else {
+            OutageCause.NO_AUDIO
+        }
+    }
+
+    /**
+     * Issue #179: a start that already failed for the detection time ("no connection", "no sound"),
+     * whose sound has arrived for the longest healthy gap without the player playing it, says so.
+     * The player that begins gives the cause back ([WatchdogEvent.PlaybackStarted]).
+     */
+    private fun tellNotPlayingAtStart(nowMs: Long) {
+        val cause = snapshot.cause
+        if (everConnected || (cause != OutageCause.CONNECT_TIMEOUT && cause != OutageCause.NO_AUDIO)) return
+        if (silentCause(nowMs) != OutageCause.PLAYBACK_NOT_STARTED) return
+        causeBeforeNotPlaying = cause
+        snapshot = snapshot.copy(cause = OutageCause.PLAYBACK_NOT_STARTED)
+    }
+
+    /**
+     * Whether a return under way holds up the alarm (F22b). One that stayed healthy for the
+     * stabilisation time and waits only for the player to begin holds it no longer (issue #179):
+     * brief sound of attempts that never play could keep it going without end.
+     */
+    private fun holdsAlarm(nowMs: Long): Boolean {
+        val since = recoverySinceMs ?: return false
+        return isRecovering(nowMs) && (playedInAttempt || nowMs - since < stabilisationMs)
+    }
 
     /** A new attempt, change of mode or renewal: nothing of it was heard or played yet (issue #179). */
     private fun newAttempt() {
         playedInAttempt = false
-        soundInAttempt = false
+        soundInAttemptAtMs = null
     }
 
     private val OutageCause?.isSilent: Boolean
@@ -360,7 +384,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     private fun failed(cause: OutageCause, nowMs: Long) {
         answeredAtMs = null
         // The sound of the attempt is over with it (issue #179); whether it played, see playedInAttempt.
-        soundInAttempt = false
+        soundInAttemptAtMs = null
         if (toldSilent) {
             toldSilent = false
             if (snapshot.cause.isSilent &&
@@ -414,6 +438,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     private fun connected(nowMs: Long, backSinceMs: Long, effects: MutableList<WatchdogEffect>) {
         val previous = snapshot
         recoverySinceMs = null
+        causeBeforeNotPlaying = null
         everConnected = true
         if (previous.state == WatchdogState.ALARM) {
             // F41: a stream that is back does not undo the time nobody listened. The alarm of the

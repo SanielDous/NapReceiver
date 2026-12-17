@@ -177,7 +177,7 @@ class VideoAfterHoursE2eTest {
         val firstSound = renewals.map { it.groupValues[1].toLong() }
         assertTrue("the sound was back within 3 s: $firstSound ms", firstSound.all { it < DETECTION_MS })
         val plays = SessionTimes.playsAfter(log, "renewal")
-        assertTrue("each renewal played in time: $plays ms", plays.isNotEmpty() && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
+        assertTrue("early warning: a renewal took longer than ${SessionTimes.PLAYS_WITHIN_MS} ms to play, close to the detection time, after which it is an outage: $plays ms", plays.isNotEmpty() && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
         assertTrue("no stall of the sound after it was back: longest gap $gapMs ms", gapMs < RENEWAL_GAP_MS)
         assertFalse(MonitorMode.alarm)
     }
@@ -219,7 +219,7 @@ class VideoAfterHoursE2eTest {
         assertFalse("no outage from the renewal on: $log", "-> INTERRUPTED" in log.substringAfter(RENEWING))
         waitUntil("connected after the renewal", UI_MS) { connectedAfterRenewal() }
         val plays = SessionTimes.playsAfter(DiagnosticLog.text(), "renewal")
-        assertTrue("the renewal played in time: $plays ms", plays.isNotEmpty() && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
+        assertTrue("early warning: the renewal took longer than ${SessionTimes.PLAYS_WITHIN_MS} ms to play, close to the detection time: $plays ms", plays.isNotEmpty() && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
     }
 
     /**

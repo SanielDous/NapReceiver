@@ -118,6 +118,18 @@ class TcpRelay(
         }
 
     /**
+     * How long after it was opened a connection drops its video: a camera whose first key frame
+     * comes late, while its sound flows from the start (issue #179). A connection takes the value
+     * it finds when it opens. Needs [filtering].
+     */
+    @Volatile
+    var videoDelayMs: Long = 0
+        set(value) {
+            check(filtering) { "a relay without filtering cannot hold back the video" }
+            field = value
+        }
+
+    /**
      * Passes only the key frames of the video (H.264 IDR, with the parameter sets) and drops the
      * frames between them: a camera at a low frame rate, one frame per key frame interval (2 s at
      * the test camera). Needs [filtering].
@@ -384,6 +396,7 @@ class TcpRelay(
         val delayMs = mediaDelayMs
         val lifetimeMs = mediaLifetimeMs
         val fallBackAfterMs = videoTimesFallBackAfterMs
+        val videoLateMs = videoDelayMs
         // The video's first timestamp and the one of its last packet, and what is taken off once its times fell back.
         var videoFirstTimestamp = -1L
         var videoLastTimestamp = -1L
@@ -419,7 +432,8 @@ class TcpRelay(
                         continue
                     }
                     val isVideo = rtp && length >= RTP_HEADER && (packet[1].toInt() and 0x7F) >= DYNAMIC_PAYLOAD_TYPES
-                    if (isVideo && (!video || (videoKeyFramesOnly && betweenKeyFrames(packet)))) {
+                    val videoHeld = videoLateMs > 0 && System.currentTimeMillis() - openedAt < videoLateMs
+                    if (isVideo && (!video || videoHeld || (videoKeyFramesOnly && betweenKeyFrames(packet)))) {
                         withheldFrames.incrementAndGet()
                         droppedVideo++
                         continue

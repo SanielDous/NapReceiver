@@ -561,6 +561,9 @@ class MonitorService : MediaSessionService() {
     /** Issue #179: the session of [sessionId] began to play; see [sessionPlays]. */
     private var sessionPlayed = false
 
+    /** Issue #179: why the session of [sessionId] began, for the log; see [sessionPlays]. */
+    private var sessionKind = "start"
+
     /** Issue #179: when the renderers of the session were first ready, and its first frame shown; 0 if not. */
     private var audioReadyAtMs = 0L
     private var videoReadyAtMs = 0L
@@ -576,16 +579,9 @@ class MonitorService : MediaSessionService() {
         val from = lastAttemptAtMs
         fun after(at: Long) = if (at > 0) "${at - from} ms" else "not yet"
         val sound = levelMeter.firstBufferAtMs.takeIf { levelMeter.session == sessionId } ?: 0
-        val kind = when {
-            renewingSinceMs != null -> "renewal"
-            switchingToForeground == true -> "mode change to the foreground stream"
-            switchingToForeground == false -> "mode change to the background stream"
-            !watchdog.snapshot.connectedOnce -> "start"
-            else -> "reconnect"
-        }
         DiagnosticLog.add(
             LOG_TAG,
-            "$kind plays: first sound after ${after(sound)}, plays after ${after(clock())}; ready: audio after " +
+            "$sessionKind plays: first sound after ${after(sound)}, plays after ${after(clock())}; ready: audio after " +
                 "${after(audioReadyAtMs)}, video after ${after(videoReadyAtMs)}; first video frame after ${after(firstFrameAtMs)}",
         )
     }
@@ -1125,7 +1121,15 @@ class MonitorService : MediaSessionService() {
         // sound (F16). This also covers the attempt to the main stream after a fallback that was
         // told to the watchdog (F18b): it follows a session that ended.
         val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
-        if (!ScheduledAttempt.runs(sessionAlive, connected, clock() - lastAudioAtMs)) return@Runnable
+        // Issue #179: nor is one whose sound waits for the player to begin, within its bound.
+        val waitsToPlay = AttemptTime.waitsToPlay(
+            described = sessionReady,
+            soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0,
+            played = sessionPlayed,
+            sinceAttemptMs = clock() - lastAttemptAtMs,
+            gracePeriodSeconds = settings.gracePeriodSeconds,
+        )
+        if (!ScheduledAttempt.runs(sessionAlive, connected, clock() - lastAudioAtMs, waitsToPlay)) return@Runnable
         lookForMovedCamera()
         reconnectsTotal++
         followMode()
@@ -2468,14 +2472,15 @@ class MonitorService : MediaSessionService() {
      * camera may need several seconds from PLAY to its first sound: at the start, after a change
      * of mode and on a return alike (review item 3). See [AttemptTime.longestMs] for the bound.
      * Only until the first sound of the session: one that played and went silent counts from its
-     * last sound, however young it is ([AttemptTime.boundMs]).
+     * last sound, however young it is ([AttemptTime.boundMs]). Issue #179: sound the player only
+     * buffers, while it waits for the first key frame, does not end that wait.
      */
     private fun reconnectIfStuck() {
         if (!monitoring || !isBroken() || reconnectPending || sessionId == fellBackFromSession) return
         val now = clock()
         if (now - maxOf(lastAttemptAtMs, lastAudioAtMs) < AttemptTime.USUAL_MS) return
         val soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0
-        if (now - lastAttemptAtMs < AttemptTime.boundMs(sessionReady, soundArrived, settings.gracePeriodSeconds)) return
+        if (now - lastAttemptAtMs < AttemptTime.boundMs(sessionReady, soundArrived && sessionPlayed, settings.gracePeriodSeconds)) return
         attemptFailed(if (sessionReady) FailureKind.NO_SOUND else FailureKind.NO_DESCRIPTION)
         // F18b: the attempt ran out without sound; on the background stream that may be the stream's fault.
         if (backgroundStreamFailed(if (sessionReady) AttemptFailure.NO_SOUND else AttemptFailure.NO_ANSWER)) return
@@ -3771,6 +3776,15 @@ class MonitorService : MediaSessionService() {
         )
         tickSessionBytes = 0
         sessionPlayed = false
+        // Set before connect() by a renewal or a change of mode; a session keeps its kind also
+        // when the change ends as an outage before it plays.
+        sessionKind = when {
+            renewingSinceMs != null -> "renewal"
+            switchingToForeground == true -> "mode change to the foreground stream"
+            switchingToForeground == false -> "mode change to the background stream"
+            !watchdog.snapshot.connectedOnce -> "start"
+            else -> "reconnect"
+        }
         audioReadyAtMs = 0
         videoReadyAtMs = 0
         firstFrameAtMs = 0

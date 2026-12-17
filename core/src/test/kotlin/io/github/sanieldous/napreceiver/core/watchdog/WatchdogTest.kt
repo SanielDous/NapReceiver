@@ -1433,13 +1433,30 @@ class WatchdogTest {
     }
 
     @Test
-    fun `issue 179 sound that comes after a failed start without playing is told as such`() {
+    fun `issue 179 sound after a failed start is told as not playing after 2 s, and no longer once it plays`() {
         val h = Harness(playsAtOnce = false)
         h.startWith(continuous = true)
         h.silence(5)
         assertEquals(OutageCause.CONNECT_TIMEOUT, h.watchdog.snapshot.cause)
         h.sound(1)
-        assertEquals(OutageCause.PLAYBACK_NOT_STARTED, h.watchdog.snapshot.cause)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause, "the camera answered; its sound is new")
+        h.sound(1)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause, "1 s without playing")
+        h.sound(1)
+        assertEquals(OutageCause.PLAYBACK_NOT_STARTED, h.watchdog.snapshot.cause, "2 s without playing")
+        h.send(PlaybackStarted)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause, "given back once it plays")
+        // A camera that answered only after the attempt timed out gets its cause back as well.
+        val g = Harness(playsAtOnce = false)
+        g.startWith(continuous = true)
+        g.silence(5)
+        g.nowMs += 1000
+        g.send(AudioDecoded)
+        g.send(Tick)
+        g.silence(2)
+        assertEquals(OutageCause.PLAYBACK_NOT_STARTED, g.watchdog.snapshot.cause)
+        g.send(PlaybackStarted)
+        assertEquals(OutageCause.CONNECT_TIMEOUT, g.watchdog.snapshot.cause)
     }
 
     @Test
@@ -1650,7 +1667,7 @@ class WatchdogTest {
     }
 
     @Test
-    fun `issue 179 a return completes when the player begins, its sound buffered long enough before`() {
+    fun `issue 179 a return healthy long enough completes with the first sound once the player plays`() {
         val h = Harness(playsAtOnce = false)
         h.connectPlaying(continuous = true)
         h.silence(5)
@@ -1659,8 +1676,52 @@ class WatchdogTest {
         assertEquals(WatchdogState.INTERRUPTED, h.state, "not played yet")
         h.nowMs += 500
         h.send(PlaybackStarted)
+        assertEquals(WatchdogState.INTERRUPTED, h.state, "the beginning alone completes nothing")
+        h.send(AudioDecoded)
         assertEquals(WatchdogState.CONNECTED, h.state)
         assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `issue 179 a return whose sound lapses as the player begins gives no later alarm than before`() {
+        // Review of PR 181, L2: healthy for the stabilisation time on buffered sound, the player
+        // begins, and then nothing comes. Before, the return was connected with its sound.
+        fun alarmAt(playsAtOnce: Boolean): Long {
+            val h = Harness(playsAtOnce = playsAtOnce)
+            h.connectPlaying(continuous = true)
+            h.silence(5 + 20)
+            h.send(AttemptStarted)
+            h.sound(3)
+            h.nowMs += 1900
+            h.send(PlaybackStarted)
+            while (h.state != WatchdogState.ALARM) {
+                h.nowMs += 100
+                h.send(Tick)
+            }
+            return h.nowMs
+        }
+        assertTrue(alarmAt(playsAtOnce = false) <= alarmAt(playsAtOnce = true))
+    }
+
+    @Test
+    fun `issue 179 brief sound of repeated attempts at the end of the grace period cannot hold the alarm`() {
+        // Each attempt brings a moment of sound, buffered, never played: no return can complete,
+        // so after the stabilisation time it no longer holds the alarm up.
+        for (continuous in formats) {
+            val h = Harness(playsAtOnce = false)
+            h.connectPlaying(continuous)
+            val graceEnd = h.nowMs + 35_000
+            h.silence(5 + 28)
+            var alarmAt: Long? = null
+            repeat(10) {
+                h.send(AttemptStarted)
+                h.sound(1)
+                if (alarmAt == null && h.state == WatchdogState.ALARM) alarmAt = h.nowMs
+            }
+            val at = checkNotNull(alarmAt) { "format $continuous: no alarm" }
+            assertTrue(at <= graceEnd + 3_000, "format $continuous: alarm ${at - graceEnd} ms after the grace period")
+            assertEquals(1, h.effects.count { it is StartAlarm }, "format $continuous")
+        }
     }
 
     @Test
@@ -1715,6 +1776,8 @@ class WatchdogTest {
         h.sound(10)
         assertEquals(WatchdogState.INTERRUPTED, h.state)
         h.send(PlaybackStarted)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.sound(1)
         assertEquals(WatchdogState.CONNECTED, h.state)
         assertTrue(h.effects.isEmpty())
     }

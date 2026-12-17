@@ -104,7 +104,7 @@ class RenewalUnnoticedE2eTest {
         Log.i(LOG_TAG, "muted through $renewals renewals: on the screen $heard, from the service $words, states $states")
         assertTrue("renewed at least twice: $log", renewals >= 2)
         val plays = SessionTimes.playsAfter(log, "renewal")
-        assertTrue("each renewal played in time: $plays ms, log: $log", plays.isNotEmpty() && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
+        assertTrue("early warning: a renewal took longer than ${SessionTimes.PLAYS_WITHIN_MS} ms to play, close to the detection time, after which it is an outage: $plays ms, log: $log", plays.isNotEmpty() && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
         assertFalse("no outage: $log", "-> INTERRUPTED" in log)
         assertEquals("the service kept the words through every renewal: $log", setOf(muted), words)
         assertEquals("the headline kept its words through every renewal: $log", setOf(muted), heard)
