@@ -4,9 +4,9 @@ package io.github.sanieldous.napreceiver
  * Issue #179: the service logs, once per session, how long after its beginning the player began
  * to play ("renewal plays: first sound after 650 ms, plays after 1400 ms; ..."). "Connected" waits
  * for that, so a change of mode or a renewal must get there within the detection time. Before a
- * session's first play the player waits for the video's first frame (renderer ready): in run
- * 50162939644 the sessions began to play 0.8 to 2.9 s after their beginning, a renewal after at
- * most 2.4 s and a change of mode after at most 2.5 s.
+ * session's first play the player waits for the video's first frame (renderer ready): in runs
+ * 50162939644 and 50167331851 a start began to play 0.8 to 2.9 s after its beginning, a renewal
+ * after at most 2.7 s and a change of mode after at most 2.6 s.
  */
 internal object SessionTimes {
 
