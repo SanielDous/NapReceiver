@@ -301,7 +301,8 @@ class StoreScreenshotsTest {
     private fun shoot(number: Int, name: String, statusBar: Boolean = true) {
         fixClock()
         for (attempt in 1..STATUS_BAR_TRIES) {
-            refreshStatusBar()
+            // Not under the open shade (picture 4): there the redraw once left its lower half light.
+            if (statusBar) refreshStatusBar()
             if (scenario != null) settle(POLL_MS)
             compose.waitForIdle()
             val opaque = save("store/$number-$name.png")
