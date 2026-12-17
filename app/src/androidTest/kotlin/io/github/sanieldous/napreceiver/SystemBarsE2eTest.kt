@@ -51,7 +51,8 @@ class SystemBarsE2eTest {
     private val cameraUrl: String =
         InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
     private var scenario: ActivityScenario<MainActivity>? = null
-    private var nightBefore = ""
+    /** The word the phone had for its dark mode ("yes", "no", "auto", "custom"), set back afterwards. */
+    private var nightBefore: String? = null
 
     /** The tests open the activity themselves, after they have prepared what it finds. */
     @get:Rule
@@ -69,7 +70,7 @@ class SystemBarsE2eTest {
         // The controls of the full screen stay: the test looks at the bars, not at them.
         Accessibility.forTests = true
         MonitorMode.notice = ""
-        nightBefore = shell("cmd uimode night")
+        nightBefore = Regex("Night mode: (\\w+)").find(shell("cmd uimode night"))?.groupValues?.get(1)
     }
 
     @After
@@ -78,7 +79,7 @@ class SystemBarsE2eTest {
             close()
             Cleanup.stopMonitoring(context)
         } finally {
-            shell("cmd uimode night ${if ("yes" in nightBefore) "yes" else "no"}")
+            nightBefore?.let { shell("cmd uimode night $it") }
             Accessibility.forTests = null
             Cleanup.clearStores(context)
             SetupMarker(context).finished = true

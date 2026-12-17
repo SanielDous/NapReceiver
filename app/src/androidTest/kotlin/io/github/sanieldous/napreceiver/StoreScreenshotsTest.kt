@@ -13,14 +13,12 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import android.view.WindowInsets
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -324,18 +322,15 @@ class StoreScreenshotsTest {
     }
 
     /**
-     * The controls of the full screen go by themselves a few seconds after the last touch. In some
-     * runs (de-DE, 2 of 4) they stayed, with the monitoring calm; then one tap on the picture hides
-     * them, as it does for a user, and the log of the run says so.
+     * The controls of the full screen go by themselves 5 seconds after the last touch, with nobody
+     * touching anything here either. The rule drives the app's effects with its test clock, which
+     * moves on by itself only frame by frame while Compose has work; on the calm full screen it
+     * hardly does, and the 5 seconds outlasted 15 seconds of real time in some runs (issue #172).
+     * So the test lets the time pass on that clock; on a phone it is Android's clock.
      */
     private fun hideFullScreenControls() {
-        val gone = runCatching {
-            compose.waitUntil(CONTROLS_GONE_MS) { count("home_fullscreen_controls") == 0 }
-        }.isSuccess
-        if (gone) return
-        Log.w(LOG_TAG, "the controls of the full screen did not go by themselves; hidden with a tap")
-        compose.onNodeWithTag("home_fullscreen_keys").performTouchInput { click() }
-        waitUntil("the controls of the full screen have gone after a tap", UI_WAIT_MS) { count("home_fullscreen_controls") == 0 }
+        compose.mainClock.advanceTimeBy(CONTROLS_MS)
+        waitUntil("the controls of the full screen have gone by themselves", UI_WAIT_MS) { count("home_fullscreen_controls") == 0 }
     }
 
     /** Turns the activity and waits until its window has turned. */
@@ -425,8 +420,8 @@ class StoreScreenshotsTest {
         /** Long enough for transitions, the level bar and a new frame of the picture. */
         const val CALM_MS = 3_000L
 
-        /** The controls of the full screen hide a few seconds after the last touch. */
-        const val CONTROLS_GONE_MS = 15_000L
+        /** The controls of the full screen go 5 seconds after the last touch; a little more. */
+        const val CONTROLS_MS = 6_000L
         const val DAY_MS = 86_400_000L
         const val KEYBOARD_MS = 1_000L
         const val SHADE_MS = 2_000L
