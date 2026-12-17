@@ -20,31 +20,46 @@ screen() {
   adb exec-out uiautomator dump /dev/tty 2> /dev/null || true
 }
 
+# The texts System UI shows, for the log when a check below fails.
+system_ui_texts() {
+  grep -o 'text="[^"]*"[^>]*package="com.android.systemui"' <<< "$1" | grep -o '^text="[^"]*"' | sort -u | tr '\n' ' ' || true
+}
+
 # On the tablet, System UI did not answer for a while after the framework restarted in another
 # language (run 49976226313, de-DE): Android asked whether to close it, over the app in every
 # picture, and the demo mode below never reached it. Wait for it: tap "Wait" of such a question
-# (found by its id, in any language) until System UI draws its clock and nobody asks.
+# (found by its id, in any language) until the screen shows System UI twice in a row and nobody
+# asks.
 wait_for_system_ui() {
-  local dump bounds
-  for _ in $(seq 1 30); do
+  local dump bounds calm=0
+  for _ in $(seq 1 45); do
     dump=$(screen)
     bounds=$(grep -o 'resource-id="android:id/aerr_wait"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' <<< "$dump" | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' || true)
     if [[ -n $bounds ]]; then
       echo "Android asks whether to close an app that does not answer; waiting for it."
       read -r x1 y1 x2 y2 <<< "$(tr -c '0-9' ' ' <<< "$bounds")"
       adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
-    elif grep -q 'resource-id="com.android.systemui:id/clock"' <<< "$dump"; then
-      return 0
+      calm=0
+    elif grep -q 'package="com.android.systemui"' <<< "$dump"; then
+      calm=$((calm + 1))
+      ((calm < 2)) || return 0
+    else
+      calm=0
     fi
     sleep 2
   done
+  echo "System UI shows: $(system_ui_texts "$dump")"
   echo "::error::System UI did not come up without a question whether to close it."
   exit 1
 }
 
 # Whether the status bar shows the clock of the demo mode (07:30, or 7:30 in English).
 demo_clock() {
-  screen | grep -q 'text="0\?7:30" resource-id="com.android.systemui:id/clock"'
+  local dump
+  dump=$(screen)
+  grep -Eq 'text="0?7:30"[^>]*package="com.android.systemui"' <<< "$dump" && return 0
+  echo "No demo clock yet; System UI shows: $(system_ui_texts "$dump")"
+  return 1
 }
 
 # The emulator changes its language (-change-locale) after the boot and then restarts the
