@@ -17,7 +17,6 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -228,86 +227,6 @@ class StoreScreenshotsTest {
         waitForTag("home_acknowledge")
         settle(SYSTEM_UI_MS)
         shoot(2, "alarm")
-    }
-
-    // TEMPORARY (issue #161): more screens of the tablet for the review, not for the store. Saved
-    // under tour/, which the workflow does not copy. Removed before merging.
-    @Test
-    fun tabletTour() {
-        assumeTrue(context.resources.configuration.smallestScreenWidthDp >= LARGE_SCREEN_DP)
-        runCatching {
-            open()
-            waitForTag("home_setup_camera")
-            settle(CALM_MS)
-            tour("01-home-without-camera")
-            compose.onNodeWithTag("home_setup_camera").performClick()
-            waitForTag("camera_search_result_${FOUND_CAMERA.host}")
-            compose.onNodeWithTag("camera_search_result_${FOUND_CAMERA.host}").performClick()
-            compose.onNodeWithTag("camera_find_next").inReach().performClick()
-            settle(CALM_MS)
-            tour("02-camera-sign-in")
-            close()
-            open()
-            waitForTag("home_setup_camera")
-            compose.onNodeWithTag("home_setup_camera").performClick()
-            waitForTag("camera_find_radar")
-            compose.onNodeWithTag("camera_by_hand").inReach().performClick()
-            settle(CALM_MS)
-            tour("03-camera-by-hand")
-            close()
-        }.onFailure { Log.w(LOG_TAG, "tour, camera", it) }
-        runCatching {
-            storeCamera()
-            open()
-            waitForTag("home_camera")
-            compose.onNodeWithTag("home_camera").performClick()
-            settle(CALM_MS)
-            tour("04-camera-screen")
-            close()
-        }.onFailure { Log.w(LOG_TAG, "tour, camera screen", it) }
-        runCatching {
-            open()
-            compose.openSetting("settings_ramp_seconds")
-            settle(CALM_MS)
-            tour("05-settings-alarm")
-            compose.openSetting("settings_log_view")
-            settle(CALM_MS)
-            tour("06-settings-diagnostics")
-            compose.onNodeWithTag("settings_log_view").performScrollTo().performClick()
-            waitForTag("log_screen")
-            settle(CALM_MS)
-            tour("07-log")
-            close()
-        }.onFailure { Log.w(LOG_TAG, "tour, settings", it) }
-        runCatching {
-            SetupMarker(context).finished = false
-            open()
-            waitForTag("setup_page")
-            settle(CALM_MS)
-            tour("08-first-start")
-            close()
-            SetupMarker(context).finished = true
-        }.onFailure { Log.w(LOG_TAG, "tour, setup", it) }
-        runCatching {
-            shell("settings put system accelerometer_rotation 0")
-            shell("settings put system user_rotation 1")
-            open()
-            waitForTag("home_start")
-            settle(CALM_MS)
-            tour("09-home-portrait")
-            compose.onNodeWithTag("home_settings").performClick()
-            waitForTag("settings_back")
-            settle(CALM_MS)
-            tour("10-settings-portrait")
-            close()
-        }.onFailure { Log.w(LOG_TAG, "tour, portrait", it) }
-        shell("settings put system user_rotation 0")
-        shell("settings put system accelerometer_rotation 1")
-    }
-
-    private fun tour(name: String) {
-        compose.waitForIdle()
-        save("tour/$name.png")
     }
 
     /**

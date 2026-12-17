@@ -19,7 +19,6 @@ name: Store screenshots
 
 on:
   workflow_dispatch:
-  pull_request: # TEMPORARY, issue #161: remove before merging
 
 concurrency:
   group: store-screenshots-${{ github.ref }}
