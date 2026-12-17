@@ -368,7 +368,7 @@ class HomeLayoutUiTest {
         assertNoScroll("tablet")
         save("split-tablet")
 
-        // Issue #161: a window 600 dp wide or more but wider than high, at the least width for two columns.
+        // Issue #161: a window wider than high, at the least width for two columns (560 dp).
         show(Look(TWO_COLUMNS_MIN_WIDTH_DP, SPLIT_LOW_HEIGHT_DP, insets = WindowInsets(bottom = STATUS_BAR_DP.dp)))
         assertTrue("560 x 300: two columns", bounds("video").right <= bounds("home_state_tone").left)
     }

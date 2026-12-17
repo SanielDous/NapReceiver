@@ -32,8 +32,8 @@ public object WindowShape {
 
     /**
      * The level bar of the full screen takes this share of the shorter side of the screen, at least
-     * [FULL_LEVEL_MIN_DP] and at most [FULL_LEVEL_MAX_DP]. A phone, whose shorter side is below
-     * 480 dp, keeps the smallest bar.
+     * [FULL_LEVEL_MIN_DP] and at most [FULL_LEVEL_MAX_DP], but only on a large window: every other
+     * window (every phone, also a big one at the smallest display size) keeps [FULL_LEVEL_MIN_DP].
      */
     public const val FULL_LEVEL_SHARE: Float = 0.2f
     public const val FULL_LEVEL_MIN_DP: Int = 96
@@ -50,7 +50,14 @@ public object WindowShape {
     public fun homeTwoColumns(widthDp: Float, heightDp: Float): Boolean =
         widthDp > heightDp && widthDp >= TWO_COLUMNS_MIN_WIDTH_DP
 
-    /** How wide the level bar of the full screen is on a screen of [widthDp] by [heightDp]. */
-    public fun fullScreenLevelDp(widthDp: Float, heightDp: Float): Float =
-        (min(widthDp, heightDp) * FULL_LEVEL_SHARE).coerceIn(FULL_LEVEL_MIN_DP.toFloat(), FULL_LEVEL_MAX_DP.toFloat())
+    /**
+     * How wide the level bar of the full screen is on a screen of [widthDp] by [heightDp], in a
+     * window of the smallest width [smallestWidthDp].
+     */
+    public fun fullScreenLevelDp(widthDp: Float, heightDp: Float, smallestWidthDp: Int): Float =
+        if (!isLarge(smallestWidthDp)) {
+            FULL_LEVEL_MIN_DP.toFloat()
+        } else {
+            (min(widthDp, heightDp) * FULL_LEVEL_SHARE).coerceIn(FULL_LEVEL_MIN_DP.toFloat(), FULL_LEVEL_MAX_DP.toFloat())
+        }
 }

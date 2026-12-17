@@ -47,14 +47,17 @@ class WindowShapeTest {
     @Test
     fun `the level bar of the full screen keeps its size on a phone and grows on a tablet`() {
         // Phones, upright and in landscape: the 96 dp the bar always had.
-        assertEquals(96f, WindowShape.fullScreenLevelDp(411f, 891f))
-        assertEquals(96f, WindowShape.fullScreenLevelDp(731f, 411f))
-        assertEquals(96f, WindowShape.fullScreenLevelDp(915f, 412f))
-        assertEquals(96f, WindowShape.fullScreenLevelDp(932f, 480f))
+        assertEquals(96f, WindowShape.fullScreenLevelDp(411f, 891f, 411))
+        assertEquals(96f, WindowShape.fullScreenLevelDp(731f, 411f, 411))
+        assertEquals(96f, WindowShape.fullScreenLevelDp(915f, 412f, 412))
+        assertEquals(96f, WindowShape.fullScreenLevelDp(932f, 480f, 480))
+        // A big phone at the smallest display size: its shorter side is up to about 530 dp, still 96.
+        assertEquals(96f, WindowShape.fullScreenLevelDp(485f, 1050f, 485))
+        assertEquals(96f, WindowShape.fullScreenLevelDp(1150f, 530f, 530))
         // Tablets: a fifth of the shorter side.
-        assertEquals(144f, WindowShape.fullScreenLevelDp(1280f, 720f))
-        assertEquals(160f, WindowShape.fullScreenLevelDp(800f, 1280f))
+        assertEquals(144f, WindowShape.fullScreenLevelDp(1280f, 720f, 720))
+        assertEquals(160f, WindowShape.fullScreenLevelDp(800f, 1280f, 800))
         // Never more than 200 dp.
-        assertEquals(200f, WindowShape.fullScreenLevelDp(1920f, 1200f))
+        assertEquals(200f, WindowShape.fullScreenLevelDp(1920f, 1200f, 1200))
     }
 }

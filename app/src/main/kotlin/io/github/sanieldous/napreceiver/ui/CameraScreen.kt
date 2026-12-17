@@ -812,7 +812,10 @@ internal fun PageColumn(
             }
             if (pin) {
                 // Always there while pinned, so that the room of the page does not change when it shows.
-                HorizontalDivider(color = if (scroll.canScrollForward) MaterialTheme.colorScheme.outlineVariant else Color.Transparent)
+                HorizontalDivider(
+                    modifier = Modifier.formColumn().testTag("camera_pinned_divider"),
+                    color = if (scroll.canScrollForward) MaterialTheme.colorScheme.outlineVariant else Color.Transparent,
+                )
                 Column(
                     modifier = Modifier
                         .formColumn()

@@ -89,6 +89,8 @@ class LargeWindowUiTest {
             // The buttons and the list share the edges of one column.
             assertEquals("${size.name}: next and by hand start alike", column[2].left, column[3].left, 2f)
             assertEquals("${size.name}: next and by hand end alike", column[2].right, column[3].right, 2f)
+            // The line above the pinned buttons spans the same column, not the whole window.
+            assertInColumn("${size.name}: the line above the buttons", bounds("camera_pinned_divider"), FORM_COLUMN_DP)
             save("camera-find-${size.name}")
         }
         use(PHONE_LANDSCAPE)
@@ -127,7 +129,8 @@ class LargeWindowUiTest {
                 onBack = { },
             )
         }
-        for (size in listOf(TABLET_LANDSCAPE, TABLET_UPRIGHT)) {
+        // A small tablet in landscape as well: wide enough for buttons beside the text on a phone.
+        for (size in listOf(TABLET_LANDSCAPE, TABLET_UPRIGHT, SMALL_TABLET_LANDSCAPE)) {
             use(size)
             val title = bounds("setup_title")
             for (tag in listOf("setup_step_count", "setup_title", "setup_open_camera", "setup_skip")) {
@@ -267,6 +270,7 @@ class LargeWindowUiTest {
         val TABLET_LANDSCAPE = Window("tablet-landscape", 1280, 720)
         val TABLET_UPRIGHT = Window("tablet-upright", 720, 1280)
         val PHONE_LANDSCAPE = Window("phone-landscape", 915, 412)
+        val SMALL_TABLET_LANDSCAPE = Window("small-tablet-landscape", 960, 600)
         val LARGE_UPRIGHT = Window("large-upright", 1000, 1500)
 
         const val FORM_COLUMN_DP = 600

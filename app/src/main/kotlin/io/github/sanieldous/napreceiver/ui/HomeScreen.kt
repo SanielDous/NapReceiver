@@ -98,6 +98,7 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -273,7 +274,11 @@ fun HomeScreen(
         val windowWidth = maxWidth - sides
         val wide = WindowShape.homeTwoColumns(windowWidth.value, maxHeight.value)
         // Issue #161: the level bar of the full screen grows with the screen; a phone keeps 96 dp.
-        val fullLevelWidth = WindowShape.fullScreenLevelDp(maxWidth.value, maxHeight.value).dp
+        val fullLevelWidth = WindowShape.fullScreenLevelDp(
+            maxWidth.value,
+            maxHeight.value,
+            LocalConfiguration.current.smallestScreenWidthDp,
+        ).dp
         val arrangement = when {
             fullScreen -> HomeArrangement.FULL
             wide && maxHeight < LOW_WINDOW_DP.dp -> HomeArrangement.LOW
