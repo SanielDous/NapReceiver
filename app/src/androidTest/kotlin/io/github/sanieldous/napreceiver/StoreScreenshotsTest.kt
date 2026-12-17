@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.LocaleList
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -57,8 +58,9 @@ import org.junit.runner.RunWith
  * Each picture is the whole screen as Android shows it (status bar in demo mode, set by the
  * workflow), saved as `store/<n>-<name>.png` with the other extra output of the run. The workflow
  * puts them under `fastlane/metadata/android/<language>/images/phoneScreenshots/<n>.png`. Nothing
- * here is drawn by the test: the app shows what it shows with that camera. The search for cameras
- * in the setup reports one camera with a documentation address (RFC 5737) instead of searching
+ * here is drawn by the test: the app shows what it shows with that camera, apart from three states
+ * the test fixes (spec R5a): the device checks, no accessibility service, and the search for
+ * cameras in the setup, which reports one camera with a documentation address (RFC 5737) instead of searching
  * the emulator's network ([CameraSearch.resultsForTests]); the camera that streams is reached
  * through a [TcpRelay], whose address is never on screen.
  *
@@ -122,9 +124,10 @@ class StoreScreenshotsTest {
         } finally {
             try {
                 relay?.close()
-            } finally {
                 scenario?.close()
                 Cleanup.clearStores(context)
+            } finally {
+                // The hooks go back whatever failed above, so that no later test inherits them.
                 DeviceChecks.fixedForTests = null
                 Accessibility.forTests = null
                 CameraSearch.resultsForTests = null
@@ -146,6 +149,10 @@ class StoreScreenshotsTest {
     @Test
     fun theStorePictures() {
         // 6: the setup of a camera, at its page "find": the search runs and has found one camera.
+        // The arcs and the spinner of the search move while animations are on; with them off (as
+        // the workflow starts the emulator) they stand still, so the picture is the same each run.
+        val animations = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        check(animations == 0f) { "animations are on (animator duration scale $animations); the search would be caught half way" }
         open()
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
