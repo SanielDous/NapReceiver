@@ -50,14 +50,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Issue #161: the phone screenshots of the store listing, taken of the real app against the test
- * camera of `e2e/store/` (a drawn nursery and a soft steady tone), in one language per run. Run by
- * `.github/workflows/store-screenshots.yml` only, with the instrumentation arguments
+ * Issue #161: the phone and tablet screenshots of the store listing, taken of the real app against
+ * the test camera of `e2e/store/` (a drawn nursery and a soft steady tone), in one language per
+ * run. Run by `.github/workflows/store-screenshots.yml` only, with the instrumentation arguments
  * `storeScreenshots=true` and `storeLocale=de-DE|en-US`; in the normal test runs it is skipped.
  *
  * Each picture is the whole screen as Android shows it (status bar in demo mode, set by the
  * workflow), saved as `store/<n>-<name>.png` with the other extra output of the run. The workflow
- * puts them under `fastlane/metadata/android/<language>/images/phoneScreenshots/<n>.png`. Nothing
+ * puts them under `fastlane/metadata/android/<language>/images/phoneScreenshots/<n>.png`, those of
+ * the tablet (in landscape, where picture 3 is not turned) under `tenInchScreenshots`. Nothing
  * here is drawn by the test: the app shows what it shows with that camera, apart from three states
  * the test fixes (spec R5a): the device checks, no accessibility service, and the search for
  * cameras in the setup, which reports one camera with a documentation address (RFC 5737) instead of searching
@@ -328,8 +329,13 @@ class StoreScreenshotsTest {
         waitUntil("the controls of the full screen have gone by themselves", UI_WAIT_MS) { count("home_fullscreen_controls") == 0 }
     }
 
-    /** Turns the activity and waits until its window has turned. */
+    /**
+     * Turns the activity and waits until its window has turned. Not on a tablet: Android 16
+     * ignores the orientation an app asks for on a large screen (smallest width from 600 dp) when
+     * it targets API 36 or later, as this one does, so the tablet stays as it stands, in landscape.
+     */
     private fun turn(orientation: Int, turned: (Int, Int) -> Boolean) {
+        if (context.resources.configuration.smallestScreenWidthDp >= LARGE_SCREEN_DP) return
         checkNotNull(scenario).onActivity { it.requestedOrientation = orientation }
         waitUntil("the screen has turned", TURN_MS) {
             var done = false
@@ -411,6 +417,9 @@ class StoreScreenshotsTest {
         /** The default detection time and grace period (5 s and 30 s), and room for a slow runner. */
         const val ALARM_MS = 90_000L
         const val TURN_MS = 10_000L
+
+        /** From this smallest width on, Android counts a screen as large (a tablet). */
+        const val LARGE_SCREEN_DP = 600
         const val UI_WAIT_MS = 10_000L
         const val POLL_MS = 100L
 
