@@ -134,7 +134,7 @@ class VideoStallWatchTest {
     }
 
     @Test
-    fun `after four restarts in a row without a frame the watch gives up for the session`() {
+    fun `after four restarts in a row without a frame the decoder rests until a try`() {
         val watch = VideoStallWatch()
         val actions = watch.run(0, 600_000, frames = { minOf(it, 10_000) / 66 })
         assertEquals(
@@ -147,14 +147,16 @@ class VideoStallWatchTest {
             ),
             actions,
         )
-        assertEquals("4 restarts in a row brought no frame", watch.gaveUpBecause)
-        // Not even a pause of the watching brings it back within the session.
+        assertEquals("4 restarts in a row brought no frame", watch.offBecause)
+        // Not even a pause of the watching brings it back: only a try does.
         assertEquals(emptyList(), watch.run(600_010, 610_000, watching = false, frames = { 151 }))
         assertEquals(emptyList(), watch.run(610_010, 900_000, frames = { 151 }))
+        assertEquals(true, watch.retryDue(900_000))
         // A new session starts afresh.
         watch.endSession()
-        assertEquals(null, watch.gaveUpBecause)
+        assertEquals(null, watch.offBecause)
         assertEquals(0, watch.sessionRestarts)
+        assertEquals(false, watch.retryDue(900_000))
         assertEquals(listOf(906_010L to VideoStallAction.RESTART_DECODER), watch.run(900_010, 910_000, frames = { 151 }))
     }
 
@@ -168,53 +170,166 @@ class VideoStallWatchTest {
         val restarts = actions.filter { it.second == VideoStallAction.RESTART_DECODER }
         assertEquals(10, restarts.size)
         assertEquals(VideoStallAction.GIVE_UP, actions.last().second)
-        assertEquals("10 restarts in this session", watch.gaveUpBecause)
+        assertEquals("10 restarts in this session", watch.offBecause)
         assertEquals(10, watch.sessionRestarts)
+        // From now on each rest is the longest.
+        assertEquals(30.seconds, watch.restBefore(0))
     }
 
     @Test
-    fun `after giving up one more try is allowed, and it counts toward the session`() {
+    fun `a decoder that failed rests 3 s, then twice as long after each failed try, up to 30 s`() {
+        val watch = VideoStallWatch()
+        assertEquals(3.seconds, watch.restBefore(0))
+        assertEquals(6.seconds, watch.restBefore(1))
+        assertEquals(12.seconds, watch.restBefore(2))
+        assertEquals(24.seconds, watch.restBefore(3))
+        assertEquals(30.seconds, watch.restBefore(4))
+        assertEquals(30.seconds, watch.restBefore(40))
+    }
+
+    /** Tries the decoder whenever one is due, from [fromMs] to [toMs]; it fails at once each time. The times of the tries. */
+    private fun VideoStallWatch.failEveryTry(fromMs: Long, toMs: Long): List<Long> {
+        val tries = mutableListOf<Long>()
+        var now = fromMs
+        while (now <= toMs) {
+            if (retryDue(now)) {
+                assertEquals(true, retry(now))
+                tries += now
+                // The new decoder fails on its first render.
+                failed(now + 10, "error of the video decoder")
+            }
+            now += 10
+        }
+        return tries
+    }
+
+    @Test
+    fun `a decoder that fails at every try is tried after 3, 9, 21, 45, 75 and 105 s, then less often`() {
+        val watch = VideoStallWatch()
+        watch.failed(0, "error of the video decoder")
+        assertEquals("error of the video decoder", watch.offBecause)
+        assertEquals(3_000, watch.nextTryInMs(0))
+        val tries = watch.failEveryTry(10, 1_200_000)
+        assertEquals(listOf(3_000L, 9_010L, 21_020L, 45_030L, 75_040L, 105_050L, 135_060L), tries.take(7))
+        // Then every 30 s, up to 20 tries, then every 5 minutes.
+        val gaps = tries.zipWithNext { a, b -> b - a }
+        assertEquals(true, gaps.subList(4, 19).all { it == 30_010L }, "$gaps")
+        assertEquals(true, gaps.drop(19).all { it == 300_010L }, "$gaps")
+        assertEquals(22, tries.size)
+        // Back in front: at once, and the count starts anew.
+        watch.tryAtOnce()
+        assertEquals(true, watch.retryDue(1_200_000))
+        watch.retry(1_200_000)
+        watch.failed(1_200_010, "error")
+        assertEquals(30_000, watch.nextTryInMs(1_200_010))
+        assertEquals(1, watch.triesInFront)
+    }
+
+    @Test
+    fun `a decoder that fails all night is tried a few times an hour`() {
+        val watch = VideoStallWatch()
+        watch.failed(0, "error")
+        val tries = watch.failEveryTry(10, 8 * 3_600_000L)
+        assertEquals(true, tries.size < 120, "${tries.size} tries")
+    }
+
+    @Test
+    fun `no try is due before its time, and the app in front makes it due at once`() {
+        val watch = VideoStallWatch()
+        assertEquals(false, watch.retryDue(0))
+        assertEquals(false, watch.retry(0))
+        watch.failed(1_000, "error")
+        assertEquals(false, watch.retryDue(3_999))
+        assertEquals(true, watch.retryDue(4_000))
+        watch.failed(2_000, "another")
+        assertEquals("error", watch.offBecause)
+        assertEquals(2_000, watch.nextTryInMs(2_000))
+        watch.tryAtOnce()
+        assertEquals(true, watch.retryDue(2_000))
+        assertEquals(0, watch.nextTryInMs(2_000))
+    }
+
+    @Test
+    fun `a frame after a try is the recovery, and the next failure rests 3 s again`() {
+        val watch = VideoStallWatch()
+        watch.failed(0, "error")
+        watch.failEveryTry(10, 10_000)
+        assertEquals(2, watch.tries)
+        assertEquals(true, watch.retry(21_000))
+        assertEquals(true, watch.trying)
+        assertEquals(VideoStallAction.NONE, watch.next(21_010, true, 10, 100, true))
+        assertEquals(VideoStallAction.RECOVERED, watch.next(22_500, true, 11, 101, true))
+        assertEquals(3, watch.restartsBeforeRecovery)
+        assertEquals(1_500, watch.recoveryMs)
+        assertEquals(0, watch.tries)
+        assertEquals(false, watch.trying)
+        watch.failed(30_000, "error")
+        assertEquals(3_000, watch.nextTryInMs(30_000))
+    }
+
+    @Test
+    fun `a frame does not reset the count of tries in front, only the return to the front and the session end do`() {
+        val watch = VideoStallWatch()
+        watch.failed(0, "error")
+        watch.failEveryTry(10, 10_000)
+        assertEquals(2, watch.triesInFront)
+        assertEquals(true, watch.retry(21_000))
+        assertEquals(VideoStallAction.NONE, watch.next(21_010, true, 10, 100, true))
+        assertEquals(VideoStallAction.RECOVERED, watch.next(22_500, true, 11, 101, true))
+        // The picture came back: the tries since the last frame start anew, those in front do not.
+        assertEquals(0, watch.tries)
+        assertEquals(3, watch.triesInFront)
+        watch.tryAtOnce()
+        assertEquals(0, watch.triesInFront)
+        watch.failed(30_000, "error")
+        watch.retry(33_000)
+        assertEquals(1, watch.triesInFront)
+        watch.endSession()
+        assertEquals(0, watch.triesInFront)
+    }
+
+    @Test
+    fun `a tried decoder that gives no frame for 10 s while video comes in rests again`() {
         val watch = VideoStallWatch()
         watch.run(0, 200_000, frames = { minOf(it, 10_000) / 66 })
         assertEquals(4, watch.sessionRestarts)
         assertEquals(true, watch.retry(200_000))
-        assertEquals(null, watch.gaveUpBecause)
+        assertEquals(null, watch.offBecause)
         assertEquals(5, watch.sessionRestarts)
-        assertEquals(1, watch.restarts)
-        // Watching again as after a first restart: the next one after 10 s without a frame.
-        assertEquals(listOf(210_010L to VideoStallAction.RESTART_DECODER), watch.run(200_010, 215_000, frames = { 151 }))
-        // Not twice without giving up in between.
-        assertEquals(false, watch.retry(215_000))
+        assertEquals(1, watch.tries)
+        // No restart for a try: it rests again after 10 s, and the next try follows 6 s later.
+        assertEquals(listOf(210_010L to VideoStallAction.GIVE_UP), watch.run(200_010, 215_000, frames = { 151 }))
+        assertEquals("the decoder tried again gave no frame in 10 s", watch.offBecause)
+        assertEquals(6_000, watch.nextTryInMs(210_010))
+        // The next tried decoder gets 20 s for its first frame, a camera with rare key frames room.
+        watch.retry(216_010)
+        assertEquals(listOf(236_020L to VideoStallAction.GIVE_UP), watch.run(216_020, 240_000, frames = { 151 }))
+        assertEquals("the decoder tried again gave no frame in 20 s", watch.offBecause)
+        // Without video for it, a tried decoder only waits.
+        watch.retry(250_000)
+        assertEquals(emptyList(), watch.run(250_010, 330_000, frames = { 151 }, inputs = { 300 }, sourceReady = false))
     }
 
     @Test
-    fun `a frame after the retry is the recovery`() {
+    fun `a failure while the watch looks after a picture that stands still ends the restarts`() {
         val watch = VideoStallWatch()
-        watch.giveUp("error of the new decoder")
-        assertEquals(true, watch.retry(1_000))
-        assertEquals(VideoStallAction.NONE, watch.next(1_010, true, 10, 100, true))
-        assertEquals(VideoStallAction.RECOVERED, watch.next(1_500, true, 11, 101, true))
-        assertEquals(1, watch.restartsBeforeRecovery)
-        assertEquals(500, watch.recoveryMs)
+        assertEquals(listOf(15_970L to VideoStallAction.RESTART_DECODER), watch.run(0, 20_000, frames = { minOf(it, 10_000) / 66 }))
+        watch.failed(20_000, "error of the video decoder")
+        assertEquals(emptyList(), watch.run(20_010, 22_990, frames = { 151 }))
+        assertEquals(true, watch.retryDue(23_000))
     }
 
     @Test
-    fun `a renderer that gives up for its own reason stops the watch until a retry or a new session`() {
+    fun `a decoder that resumes for the picture surface is watched as any, not as a try`() {
         val watch = VideoStallWatch()
-        watch.giveUp("error of the new decoder")
-        assertEquals("error of the new decoder", watch.gaveUpBecause)
-        assertEquals(emptyList(), watch.run(0, 60_000, frames = { 151 }))
-        watch.giveUp("another")
-        assertEquals("error of the new decoder", watch.gaveUpBecause)
-        watch.endSession()
-        assertEquals(null, watch.gaveUpBecause)
-    }
-
-    @Test
-    fun `no retry once the session has used all its restarts`() {
-        val watch = VideoStallWatch(maxRestartsPerSession = 2)
-        watch.run(0, 100_000, frames = { minOf(it, 10_000) / 66 })
-        assertEquals("2 restarts in this session", watch.gaveUpBecause)
-        assertEquals(false, watch.retry(100_000))
+        watch.failed(0, "error")
+        watch.resume()
+        assertEquals(null, watch.offBecause)
+        assertEquals(false, watch.trying)
+        assertEquals(0, watch.tries)
+        assertEquals(
+            listOf(16_000L to VideoStallAction.RESTART_DECODER),
+            watch.run(10_000, 20_000, frames = { 151 }),
+        )
     }
 }

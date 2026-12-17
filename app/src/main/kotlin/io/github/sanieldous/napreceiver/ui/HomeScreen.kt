@@ -1267,9 +1267,9 @@ private fun Picture(
         )
         val placeholder = when {
             !ui.running -> R.string.home_no_picture_off to R.drawable.ic_videocam
-            // F5a: the decoder gave up; the last picture would stand there as if all was well.
-            ui.state == WatchdogState.CONNECTED && ui.videoOff -> R.string.home_picture_stuck to R.drawable.ic_videocam
-            // F5a: no new frame for a while; an old picture must not pass for a live one.
+            // F5a: no new frame for a while; an old picture must not pass for a live one. Issue #180:
+            // the decoder failed and the app keeps trying, or the camera sends no new picture.
+            ui.state == WatchdogState.CONNECTED && ui.pictureOld && ui.videoOff -> R.string.home_picture_stuck to R.drawable.ic_videocam
             ui.state == WatchdogState.CONNECTED && ui.pictureOld -> R.string.home_picture_old to R.drawable.ic_videocam
             ui.state == WatchdogState.CONNECTED -> null
             stateSymbol(ui).let { it == StateSymbol.INTERRUPTED || it == StateSymbol.ALARM } ->

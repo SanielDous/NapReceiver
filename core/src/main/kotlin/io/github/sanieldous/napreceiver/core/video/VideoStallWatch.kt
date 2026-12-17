@@ -11,38 +11,52 @@ public enum class VideoStallAction {
     /** The picture stood still too long: the decoder goes, and a new one starts with the next key frame. */
     RESTART_DECODER,
 
-    /** A frame came again after one or more restarts; [VideoStallWatch.restartsBeforeRecovery] says how many. */
+    /**
+     * A frame came again after one or more restarts or tries; [VideoStallWatch.restartsBeforeRecovery]
+     * says how many.
+     */
     RECOVERED,
 
     /**
-     * Restarts did not help, or too many were needed in this session ([VideoStallWatch.gaveUpBecause]):
-     * the decoder goes and stays off until the session ends. No further action comes before
+     * Restarts did not help, too many were needed in this session, or a decoder tried after a
+     * rest gave no frame ([VideoStallWatch.offBecause]): the decoder goes and rests, as after
+     * [VideoStallWatch.failed]. No further action comes before [VideoStallWatch.retry] or
      * [VideoStallWatch.endSession].
      */
     GIVE_UP,
 }
 
 /**
- * F5a, issues #140 and #116: notices a picture that stands still while the stream plays, so that
- * the video renderer can mend it without touching the sound.
+ * F5a, issues #140, #116 and #180: one schedule for everything that brings the picture back
+ * without touching the sound, so that the video renderer can mend it.
  *
- * The renderer asks on each of its renders. It is [watching] while the player plays (so the sound
- * runs), the decoder is wanted and the frames have somewhere to go (the screen or the picture
- * surface). [frames] are the frames it has drawn so far; any change, also back to fewer with a new
- * session, is a frame. Video waits for the decoder if it took some in since the last frame
- * ([inputs], the buffers it took so far) or the player holds some for it ([sourceReady]): a stream
- * that sends no video for a while gives it nothing to draw, and that is no stall.
+ * **A picture that stands still.** The renderer asks on each of its renders. It is [watching]
+ * while the player plays (so the sound runs), the decoder is wanted and the frames have somewhere
+ * to go (the screen or the picture surface). [frames] are the frames it has drawn so far; any
+ * change, also back to fewer with a new session, is a frame. Video waits for the decoder if it
+ * took some in since the last frame ([inputs], the buffers it took so far) or the player holds
+ * some for it ([sourceReady]): a stream that sends no video for a while gives it nothing to draw,
+ * and that is no stall. Without a frame for [firstRestartAfter], the decoder is restarted; a new
+ * decoder begins with the next key frame. If that brings no frame either, the next restart follows
+ * after [retryAfter], and each one after that waits twice as long as the one before, up to
+ * [longestWait]. After [maxRestartsInARow] restarts without a frame, or once a session needed
+ * [maxRestartsPerSession] restarts in all, the watch gives up ([VideoStallAction.GIVE_UP]). The
+ * clock and the count in a row start anew whenever the renderer is not [watching].
  *
- * Without a frame for [firstRestartAfter], the decoder is restarted; a new decoder begins with the
- * next key frame. If that brings no frame either, the next restart follows after [retryAfter], and
- * each one after that waits twice as long as the one before, up to [longestWait]. A reconnect
- * would interrupt the sound, and the video is never worth that; so after [maxRestartsInARow]
- * restarts without a frame, or once a session needed [maxRestartsPerSession] restarts in all, the
- * watch gives up ([VideoStallAction.GIVE_UP]) and the video decoder stays off for the rest of the
- * session. That also bounds how often a decoder is released on the playback thread, which Android
- * does synchronously and without a time limit. The clock and the count in a row start anew
- * whenever the renderer is not [watching]; the count of the session and the end of giving up only
- * with [endSession].
+ * **A decoder that rests.** A decoder that failed ([failed]: an error of MediaCodec, at its set-up
+ * or later) or that the watch gave up on rests: none runs. A reconnect would interrupt the sound,
+ * and the video is never worth that; so the renderer tries a new decoder instead, once [retryDue]
+ * says so, and only while the screen shows the picture (the app in front; the renderer decides).
+ * The first try comes [firstTryAfter] after the decoder went, each further one waits twice as
+ * long as the one before, up to [longestRest]: 3, 6, 12, 24, then every 30 s. Once the session
+ * has used [maxRestartsPerSession] restarts and tries, every rest is [longestRest] long; after
+ * [maxTriesInFront] tries since the app last came to the front ([tryAtOnce]), every rest is
+ * [longRest] long, so that a decoder that fails all night is released a few times an hour, not a
+ * hundred. A tried decoder that gives no frame while video comes in rests again
+ * ([VideoStallAction.GIVE_UP]); it waits [retryAfter] for its first frame, each further try twice
+ * as long as the one before (10, 20, 40 s, up to [longestWait]), so that a camera with rare key
+ * frames is not locked out. One that fails rests again as well. The first frame ends it all: the
+ * next rest begins at [firstTryAfter] again.
  *
  * [sinceLastFrameMs] is the time since the last frame, which restarts do not reset; the picture
  * surface gives up on it after [io.github.sanieldous.napreceiver.core.picture.PictureSchedule.DECODER_STALL_LIMIT].
@@ -53,29 +67,51 @@ public class VideoStallWatch(
     private val longestWait: Duration = LONGEST_WAIT,
     private val maxRestartsInARow: Int = MAX_RESTARTS_IN_A_ROW,
     private val maxRestartsPerSession: Int = MAX_RESTARTS_PER_SESSION,
+    private val firstTryAfter: Duration = FIRST_TRY_AFTER,
+    private val longestRest: Duration = LONGEST_REST,
+    private val maxTriesInFront: Int = MAX_TRIES_IN_FRONT,
+    private val longRest: Duration = LONG_REST,
 ) {
+    /** Tries since the session began or the app last came to the front ([tryAtOnce]). */
+    public var triesInFront: Int = 0
+        private set
+
     private var lastFrameAtMs: Long? = null
     private var lastRestartAtMs: Long? = null
     private var lastFrames: Long? = null
     private var inputsAtMark = 0L
 
-    /** Restarts in this session, until [endSession]. */
+    /** When the decoder rests, when the next try is due; see [retryDue]. */
+    private var tryAtMs = 0L
+
+    /** When the running decoder was tried, while it has given no frame; null otherwise. */
+    private var triedAtMs: Long? = null
+
+    /** Restarts and tries in this session, until [endSession]. */
     public var sessionRestarts: Int = 0
         private set
 
-    /** Why the watch gave up in this session, or null while it has not. */
-    public var gaveUpBecause: String? = null
+    /** Why the decoder rests, or null while it runs or may run. */
+    public var offBecause: String? = null
         private set
 
     /** Restarts since the last frame. */
     public var restarts: Int = 0
         private set
 
-    /** The restarts it took, when [next] last said [VideoStallAction.RECOVERED]. */
+    /** Decoders tried after a rest since the last frame. */
+    public var tries: Int = 0
+        private set
+
+    /** The running decoder is a try that has given no frame yet. */
+    public val trying: Boolean
+        get() = triedAtMs != null
+
+    /** The restarts or tries it took, when [next] last said [VideoStallAction.RECOVERED]. */
     public var restartsBeforeRecovery: Int = 0
         private set
 
-    /** The time from the last restart to the frame, when [next] last said [VideoStallAction.RECOVERED]. */
+    /** The time from the last restart or try to the frame, when [next] last said [VideoStallAction.RECOVERED]. */
     public var recoveryMs: Long = 0
         private set
 
@@ -83,7 +119,7 @@ public class VideoStallWatch(
     public fun sinceLastFrameMs(nowMs: Long): Long = lastFrameAtMs?.let { nowMs - it } ?: 0
 
     public fun next(nowMs: Long, watching: Boolean, frames: Long, inputs: Long, sourceReady: Boolean): VideoStallAction {
-        if (!watching || gaveUpBecause != null) {
+        if (!watching || offBecause != null) {
             reset()
             return VideoStallAction.NONE
         }
@@ -94,18 +130,7 @@ public class VideoStallWatch(
             inputsAtMark = inputs
             return VideoStallAction.NONE
         }
-        if (frames != previous) {
-            lastFrameAtMs = nowMs
-            inputsAtMark = inputs
-            val restarted = restarts
-            val restartAt = lastRestartAtMs
-            restarts = 0
-            lastRestartAtMs = null
-            if (restarted == 0 || restartAt == null) return VideoStallAction.NONE
-            restartsBeforeRecovery = restarted
-            recoveryMs = nowMs - restartAt
-            return VideoStallAction.RECOVERED
-        }
+        if (frames != previous) return frame(nowMs, inputs)
         if (inputs == inputsAtMark && !sourceReady) {
             // Nothing to draw, so nothing stands still; the clock starts when video comes again.
             lastFrameAtMs = nowMs
@@ -113,14 +138,16 @@ public class VideoStallWatch(
             return VideoStallAction.NONE
         }
         val since = maxOf(lastFrameAtMs ?: nowMs, lastRestartAtMs ?: Long.MIN_VALUE)
-        if (nowMs - since < waitBefore(restarts).inWholeMilliseconds) return VideoStallAction.NONE
+        val wait = if (trying) tryWait(tries) else waitBefore(restarts)
+        if (nowMs - since < wait.inWholeMilliseconds) return VideoStallAction.NONE
         val giveUp = when {
+            trying -> "the decoder tried again gave no frame in ${wait.inWholeSeconds} s"
             restarts >= maxRestartsInARow -> "$restarts restarts in a row brought no frame"
             sessionRestarts >= maxRestartsPerSession -> "$sessionRestarts restarts in this session"
             else -> null
         }
         if (giveUp != null) {
-            gaveUpBecause = giveUp
+            rest(nowMs, giveUp)
             return VideoStallAction.GIVE_UP
         }
         restarts++
@@ -128,6 +155,24 @@ public class VideoStallWatch(
         lastRestartAtMs = nowMs
         inputsAtMark = inputs
         return VideoStallAction.RESTART_DECODER
+    }
+
+    private fun frame(nowMs: Long, inputs: Long): VideoStallAction {
+        lastFrameAtMs = nowMs
+        inputsAtMark = inputs
+        val restarted = restarts
+        val restartAt = lastRestartAtMs
+        val tried = tries
+        val triedAt = triedAtMs
+        restarts = 0
+        lastRestartAtMs = null
+        tries = 0
+        triedAtMs = null
+        val since = restartAt ?: triedAt
+        if (since == null || restarted + tried == 0) return VideoStallAction.NONE
+        restartsBeforeRecovery = restarted + tried
+        recoveryMs = nowMs - since
+        return VideoStallAction.RECOVERED
     }
 
     /** How long the watch waits for a frame after [done] restarts before the next one. */
@@ -141,36 +186,91 @@ public class VideoStallWatch(
         return minOf(wait, longestWait)
     }
 
+    /** How long a decoder tried as try number [made] waits for its first frame: 10, 20, 40 s, up to [longestWait]. */
+    public fun tryWait(made: Int): Duration = waitBefore(maxOf(made, 1))
+
     /**
-     * The renderer gave up for a reason of its own, such as an error of a new decoder: from now on
-     * as after [VideoStallAction.GIVE_UP]. A reason given before stays.
+     * How long the decoder rests before the next try, with [made] tries made since the last frame:
+     * 3, 6, 12, 24, then 30 s; [longestRest] once the session has used all its restarts; [longRest]
+     * after [maxTriesInFront] tries since the app came to the front.
      */
-    public fun giveUp(reason: String) {
-        if (gaveUpBecause == null) gaveUpBecause = reason
+    public fun restBefore(made: Int): Duration {
+        if (triesInFront >= maxTriesInFront) return longRest
+        if (sessionRestarts >= maxRestartsPerSession) return longestRest
+        var rest = firstTryAfter
+        repeat(made) {
+            rest *= 2
+            if (rest >= longestRest) return longestRest
+        }
+        return minOf(rest, longestRest)
+    }
+
+    /**
+     * The decoder failed at [nowMs] for [reason], such as an error of MediaCodec: it rests, and the
+     * next try is due after [restBefore]. A decoder that rests already keeps its time.
+     */
+    public fun failed(nowMs: Long, reason: String) {
+        if (offBecause != null) return
+        rest(nowMs, reason)
+    }
+
+    private fun rest(nowMs: Long, reason: String) {
+        offBecause = reason
+        triedAtMs = null
+        tryAtMs = nowMs + restBefore(tries).inWholeMilliseconds
+        reset()
+    }
+
+    /** Milliseconds until the next try is due, while the decoder rests; 0 otherwise. */
+    public fun nextTryInMs(nowMs: Long): Long = if (offBecause == null || tryAtMs <= nowMs) 0 else tryAtMs - nowMs
+
+    /** Whether the decoder rests and its next try is due. */
+    public fun retryDue(nowMs: Long): Boolean = offBecause != null && nowMs >= tryAtMs
+
+    /**
+     * The app came to the front: a decoder that rests is tried at once, not after the rest of its
+     * time, and the count toward [longRest] starts anew.
+     */
+    public fun tryAtOnce() {
+        triesInFront = 0
+        if (offBecause != null) tryAtMs = Long.MIN_VALUE
+    }
+
+    /**
+     * A decoder may run again at once, for another output (the picture surface of the
+     * notification), with the restarts of a picture that stands still as for any decoder: no try.
+     */
+    public fun resume() {
+        if (offBecause == null) return
+        offBecause = null
+        triedAtMs = null
         reset()
     }
 
     /**
-     * After giving up, one more try with a new decoder at [nowMs], as when the app comes to the
-     * front again. It counts as a restart of the session; true if it may be made, false if the watch
-     * has not given up or the session has no restart left. The watch goes on as after a first
-     * restart: a frame is [VideoStallAction.RECOVERED], none for [retryAfter] the next restart.
+     * A new decoder is tried at [nowMs], where it rested; false if it did not. It counts as a
+     * restart of the session. A frame is [VideoStallAction.RECOVERED]; none for [retryAfter] while
+     * video comes in, and it rests again.
      */
     public fun retry(nowMs: Long): Boolean {
-        if (gaveUpBecause == null || sessionRestarts >= maxRestartsPerSession) return false
-        gaveUpBecause = null
+        if (offBecause == null) return false
+        offBecause = null
         reset()
+        tries++
+        triesInFront++
         sessionRestarts++
-        restarts = 1
-        lastRestartAtMs = nowMs
+        triedAtMs = nowMs
         return true
     }
 
-    /** The session ended: the next one starts with no restarts and does not inherit giving up. */
+    /** The session ended: the next one starts with no restarts, no tries and no rest. */
     public fun endSession() {
         reset()
         sessionRestarts = 0
-        gaveUpBecause = null
+        offBecause = null
+        tries = 0
+        triesInFront = 0
+        triedAtMs = null
     }
 
     private fun reset() {
@@ -198,8 +298,24 @@ public class VideoStallWatch(
 
         /**
          * A picture that keeps freezing and coming back costs a release of a decoder each time; a
-         * session that needs this many has something else wrong.
+         * session that needs this many has something else wrong, and from then on each rest is
+         * [LONGEST_REST] long.
          */
         public const val MAX_RESTARTS_PER_SESSION: Int = 10
+
+        /**
+         * A decoder that failed is tried again after this rest: a hardware decoder that another app
+         * took is often free again within seconds, and a parent who looks sees the picture soon.
+         */
+        public val FIRST_TRY_AFTER: Duration = 3.seconds
+
+        /** The tries back off to one every 30 s, which costs next to nothing. */
+        public val LONGEST_REST: Duration = 30.seconds
+
+        /** About ten minutes of tries (3, 9, 21, 45, 75 s, then every 30 s) with the app in front. */
+        public const val MAX_TRIES_IN_FRONT: Int = 20
+
+        /** After that a try every 5 minutes, until the app comes to the front again. */
+        public val LONG_REST: Duration = 5.minutes
     }
 }
