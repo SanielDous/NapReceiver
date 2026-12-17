@@ -268,6 +268,27 @@ class VideoStallWatchTest {
     }
 
     @Test
+    fun `a frame does not reset the count of tries in front, only the return to the front and the session end do`() {
+        val watch = VideoStallWatch()
+        watch.failed(0, "error")
+        watch.failEveryTry(10, 10_000)
+        assertEquals(2, watch.triesInFront)
+        assertEquals(true, watch.retry(21_000))
+        assertEquals(VideoStallAction.NONE, watch.next(21_010, true, 10, 100, true))
+        assertEquals(VideoStallAction.RECOVERED, watch.next(22_500, true, 11, 101, true))
+        // The picture came back: the tries since the last frame start anew, those in front do not.
+        assertEquals(0, watch.tries)
+        assertEquals(3, watch.triesInFront)
+        watch.tryAtOnce()
+        assertEquals(0, watch.triesInFront)
+        watch.failed(30_000, "error")
+        watch.retry(33_000)
+        assertEquals(1, watch.triesInFront)
+        watch.endSession()
+        assertEquals(0, watch.triesInFront)
+    }
+
+    @Test
     fun `a tried decoder that gives no frame for 10 s while video comes in rests again`() {
         val watch = VideoStallWatch()
         watch.run(0, 200_000, frames = { minOf(it, 10_000) / 66 })

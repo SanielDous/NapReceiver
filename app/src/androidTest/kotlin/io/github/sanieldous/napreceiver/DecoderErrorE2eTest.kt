@@ -166,6 +166,7 @@ class DecoderErrorE2eTest {
         // The usual time, on this emulator now: a start with a decoder that works.
         val usualMs = timeToPlay()
         Cleanup.stopMonitoring(context)
+        Cleanup.waitUntilServiceIsGone(context)
         DiagnosticLog.clear()
         MonitorService.newVideoDecoderFailsForTests = true
         val playingAfterMs = timeToPlay()
@@ -475,8 +476,12 @@ class DecoderErrorE2eTest {
         /** At the return a decoder that rests is tried within this, not after the rest of its 6 s. */
         const val AT_ONCE_MS = 2_000L
 
-        /** A start with a failing decoder is no slower than one with a working decoder, give or take. */
-        const val USUAL_SLACK_MS = 300L
+        /**
+         * A start with a failing decoder is no slower than one with a working decoder, give or take:
+         * two cold starts differ by the sound buffer and where the key frames fall. A start that
+         * waited for the first try (3 s) would still show.
+         */
+        const val USUAL_SLACK_MS = 1_000L
         const val START_MS = 30_000L
 
         /** The set-up of a decoder made slow by the tests; far beyond the sound Media3 keeps in its output. */

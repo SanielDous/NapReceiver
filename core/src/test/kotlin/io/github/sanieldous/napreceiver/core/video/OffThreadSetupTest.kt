@@ -120,11 +120,11 @@ class OffThreadSetupTest {
         val gate = CountDownLatch(1)
         assertFailsWith<OffThreadSetup.StillSettingUp> { setup.take("k", gated("a", gate)) }
         // The worker is still busy: the release waits behind the set-up and is not done in time.
-        assertFalse(setup.release("old", waitMs = 50))
+        assertSame(OffThreadSetup.Released.StillRunning, setup.release("old", waitMs = 50))
         gate.countDown()
         drain()
         assertEquals(listOf("created a", "released old"), events)
-        assertTrue(setup.release("a", waitMs = LONG_S * 1_000))
+        assertSame(OffThreadSetup.Released.Done, setup.release("a", waitMs = LONG_S * 1_000))
         assertEquals(listOf("created a", "released old", "released a"), events)
     }
 
@@ -137,7 +137,8 @@ class OffThreadSetupTest {
             worker = worker,
         )
         val started = System.nanoTime()
-        assertFalse(hanging.release("a", waitMs = 50))
+        assertSame(OffThreadSetup.Released.StillRunning, hanging.release("a", waitMs = 50))
+        assertTrue(hanging.releasing())
         assertTrue((System.nanoTime() - started) / 1_000_000 < LONG_S * 1_000)
         assertFailsWith<OffThreadSetup.StillSettingUp> { hanging.take("k") { events += "created b"; "b" } }
         assertTrue(hanging.busy())
@@ -145,6 +146,71 @@ class OffThreadSetupTest {
         drain()
         assertEquals(listOf("released a", "created b"), events)
         assertSame("b", hanging.take("k") { "never" })
+    }
+
+    @Test
+    fun `a set-up asked for while a release runs is queued and does not wait`() {
+        val gate = CountDownLatch(1)
+        val slow = OffThreadSetup<String, String>(
+            releaseItem = { gate.await(LONG_S, TimeUnit.SECONDS); events += "released $it" },
+            // Far longer than the test may take: a take that waited would show.
+            quickWaitMs = LONG_S * 1_000,
+            clock = { now },
+            worker = worker,
+        )
+        assertSame(OffThreadSetup.Released.StillRunning, slow.release("a", waitMs = 10))
+        now = 6_000
+        assertEquals(6_000L, slow.releasingForMs())
+        val started = System.nanoTime()
+        assertFailsWith<OffThreadSetup.StillSettingUp> { slow.take("k") { events += "created b"; "b" } }
+        assertTrue((System.nanoTime() - started) / 1_000_000 < LONG_S * 1_000 / 2)
+        assertTrue(slow.busy())
+        gate.countDown()
+        drain()
+        assertFalse(slow.releasing())
+        assertEquals(null, slow.releasingForMs())
+        assertEquals("b", slow.take("k") { error("not set up twice") })
+        assertTrue(slow.lastWasLate)
+        assertEquals(listOf("released a", "created b"), events)
+    }
+
+    @Test
+    fun `a release that throws is told apart from one that takes long`() {
+        val failing = OffThreadSetup<String, String>(
+            releaseItem = { throw IllegalStateException("codec gone") },
+            worker = worker,
+        )
+        val result = failing.release("a", waitMs = LONG_S * 1_000)
+        assertTrue(result is OffThreadSetup.Released.Failed)
+        assertEquals("codec gone", result.error.message)
+    }
+
+    @Test
+    fun `an interrupted wait for a release keeps the flag and lets the release go on`() {
+        val gate = CountDownLatch(1)
+        val slow = OffThreadSetup<String, String>(
+            releaseItem = { gate.await(LONG_S, TimeUnit.SECONDS); events += "released $it" },
+            worker = worker,
+        )
+        Thread.currentThread().interrupt()
+        try {
+            assertSame(OffThreadSetup.Released.Interrupted, slow.release("a", waitMs = LONG_S * 1_000))
+            assertTrue(Thread.interrupted())
+        } finally {
+            Thread.interrupted()
+        }
+        gate.countDown()
+        drain()
+        assertEquals(listOf("released a"), events)
+    }
+
+    @Test
+    fun `an item is released once, however often it is asked`() {
+        val release = setup.releaseOnce("a")
+        assertSame(OffThreadSetup.Released.Done, release(LONG_S * 1_000))
+        assertSame(OffThreadSetup.Released.AlreadyReleased, release(LONG_S * 1_000))
+        drain()
+        assertEquals(listOf("released a"), events)
     }
 
     @Test

@@ -179,6 +179,9 @@ internal class GatedVideoRenderer(
     private var lastLoggedOff: String? = null
     private var offsNotLogged = 0
 
+    /** Whether the rests of [VideoStallWatch.LONG_REST] were told, since the app came to the front. */
+    private var toldLongRest = false
+
     /**
      * Since when (elapsedRealtime) the picture on the screen has not moved while it is shown and the
      * player plays; 0 while that is not so. See [watchPicture].
@@ -269,14 +272,17 @@ internal class GatedVideoRenderer(
      * old. The sound plays on meanwhile; a hung set-up holds only the worker of [codecSetup].
      */
     private fun watchSetup() {
-        val runningMs = codecSetup?.busyForMs()
+        val releaseMs = codecSetup?.releasingForMs()
+        val runningMs = releaseMs ?: codecSetup?.busyForMs()
         if (runningMs == null) {
             setupHangs = false
             return
         }
         if (setupHangs || runningMs < SETUP_HANGS_MS) return
         setupHangs = true
-        log("the set-up of a video decoder runs for more than ${SETUP_HANGS_MS / MS_PER_S} s; the sound plays on")
+        // A set-up queued behind a release that hangs waits for it: the release is the one to name.
+        val what = if (releaseMs != null) "release" else "set-up"
+        log("the $what of a video decoder runs for more than ${SETUP_HANGS_MS / MS_PER_S} s; the sound plays on")
         failing()
     }
 
@@ -389,6 +395,7 @@ internal class GatedVideoRenderer(
         quiet = false
         lastLoggedOff = null
         offsNotLogged = 0
+        toldLongRest = false
         mendedInSession = false
         notWatchingPicture()
         framesSeen = -1
@@ -478,6 +485,7 @@ internal class GatedVideoRenderer(
             MSG_RETRY_IF_OFF -> if (tap == null) {
                 stallWatch.tryAtOnce()
                 quiet = false
+                toldLongRest = false
             }
             // Issue #180: whatever Media3 does with a message, a decoder's error stays here.
             else -> try {
@@ -688,10 +696,22 @@ internal class GatedVideoRenderer(
             log("$line; from now on such lines only when the cause changes and every $QUIET_EVERY tries (try ${stallWatch.tries})")
             return
         }
-        if (reason != lastLoggedOff || ++offsNotLogged >= QUIET_EVERY) {
-            log("$line (try ${stallWatch.tries} since the last frame; $offsNotLogged like it not logged)")
+        // The rest grew to [VideoStallWatch.LONG_REST]: told once, whatever the count.
+        val longRestBegins = restMs > VideoStallWatch.LONGEST_REST.inWholeMilliseconds && !toldLongRest
+        if (longRestBegins) toldLongRest = true
+        // Every [QUIET_EVERY]th line is logged: the [QUIET_EVERY] - 1 before it were not.
+        if (reason != lastLoggedOff || longRestBegins || offsNotLogged + 1 >= QUIET_EVERY) {
+            val longer = if (longRestBegins) {
+                "; after ${stallWatch.triesInFront} tries since the app came to the front, " +
+                    "the rests are now ${VideoStallWatch.LONG_REST.inWholeMinutes} min"
+            } else {
+                ""
+            }
+            log("$line (try ${stallWatch.tries} since the last frame; $offsNotLogged like it not logged)$longer")
             lastLoggedOff = reason
             offsNotLogged = 0
+        } else {
+            offsNotLogged++
         }
     }
 

@@ -67,11 +67,14 @@ internal class OffThreadCodecFactory(
         worker = OffThreadSetup.newWorker("NapReceiver video decoder"),
     )
 
-    /** Whether a set-up or a release runs on the worker before it; no new decoder is asked for meanwhile. */
+    /** Whether a set-up runs on the worker (perhaps behind a release); no new decoder is asked for meanwhile. */
     fun busy(): Boolean = setup.busy()
 
     /** How long the set-up under way has run; null while none runs. */
     fun busyForMs(): Long? = setup.busyForMs()
+
+    /** How long the release under way has run; null while none runs. */
+    fun releasingForMs(): Long? = setup.releasingForMs()
 
     override fun createAdapter(configuration: MediaCodecAdapter.Configuration): MediaCodecAdapter {
         val key = Key(configuration.codecInfo.name, configuration.format, configuration.surface)
@@ -85,13 +88,20 @@ internal class OffThreadCodecFactory(
     /** No decoder is wanted for now: one set up or under way goes, on the worker, once it is there. */
     fun cancel() = setup.cancel()
 
-    private fun releaseOnWorker(adapter: MediaCodecAdapter) {
+    private fun releaseOnWorker(release: (Long) -> OffThreadSetup.Released) {
         val startedAt = SystemClock.elapsedRealtime()
-        if (!setup.release(adapter, RELEASE_WAIT_MS)) {
-            log("the release of a video decoder took longer than $RELEASE_WAIT_MS ms; it goes on beside the sound")
-        } else {
-            val tookMs = SystemClock.elapsedRealtime() - startedAt
-            if (tookMs >= SLOW_RELEASE_LOG_MS) detailLog("video decoder released off the playback thread in $tookMs ms")
+        when (val result = release(RELEASE_WAIT_MS)) {
+            OffThreadSetup.Released.Done -> {
+                val tookMs = SystemClock.elapsedRealtime() - startedAt
+                if (tookMs >= SLOW_RELEASE_LOG_MS) detailLog("video decoder released off the playback thread in $tookMs ms")
+            }
+            is OffThreadSetup.Released.Failed ->
+                log("the release of a video decoder failed (${result.error.javaClass.simpleName}); the sound plays on")
+            OffThreadSetup.Released.StillRunning ->
+                log("the release of a video decoder took longer than $RELEASE_WAIT_MS ms; it goes on beside the sound")
+            OffThreadSetup.Released.Interrupted ->
+                log("the wait for the release of a video decoder was interrupted; it goes on beside the sound")
+            OffThreadSetup.Released.AlreadyReleased -> Unit
         }
     }
 
@@ -102,6 +112,9 @@ internal class OffThreadCodecFactory(
      * them, and their defaults would break it.
      */
     private inner class WorkerReleasedAdapter(private val inner: MediaCodecAdapter) : MediaCodecAdapter {
+        /** Released once only, however often Media3 asks. */
+        private val releaseOnce = setup.releaseOnce(inner)
+
         override fun dequeueInputBufferIndex(): Int = inner.dequeueInputBufferIndex()
 
         override fun dequeueOutputBufferIndex(bufferInfo: MediaCodec.BufferInfo): Int = inner.dequeueOutputBufferIndex(bufferInfo)
@@ -126,7 +139,7 @@ internal class OffThreadCodecFactory(
 
         override fun flush() = inner.flush()
 
-        override fun release() = releaseOnWorker(inner)
+        override fun release() = releaseOnWorker(releaseOnce)
 
         override fun setOnFrameRenderedListener(listener: MediaCodecAdapter.OnFrameRenderedListener, handler: Handler) =
             inner.setOnFrameRenderedListener(listener, handler)
