@@ -9,13 +9,14 @@
 set -euo pipefail
 
 package=io.github.sanieldous.napreceiver
-# The lists are balanced by the median run time of the classes in the JUnit XML of five green
-# pull request runs (December 2026, issue #156): about 12 minutes of tests per shard, shard 3 a
-# little less, because new classes land there.
-#   shard 1: 331 + 157 + 106 + 47 + 32 + 27 + 16 + 7 + 0 s       = about 723 s
-#   shard 2: 147 + 98 + 89 + 89 + 52 + 26 + 11 + 208 s           = about 720 s
-#   shard 3: all others (MonitoringE2eTest 257 s and 18 smaller) = about 621 s, plus classes
-#            added since, such as LegalPagesUiTest (#160)
+# The lists are balanced by the median run time of the classes in the JUnit XML of three green
+# pull request runs (December 2026, issue #172; 49892825254, 49892939171, 49888702631): about
+# 39 minutes of tests in all, shard 1 a little less than the others for the tests that #168 adds
+# to NotificationPictureE2eTest, shard 3 a little less than shard 2, because new classes land there.
+#   shard 1: 333 + 156 + 93 + 47 + 32 + 31 + 26 + 15 + 7 + 0 s     = about 740 s
+#   shard 2: 145 + 100 + 62 + 89 + 49 + 25 + 10 + 71 + 46 + 207 s = about 804 s
+#   shard 3: all others (MonitoringE2eTest 257 s, VideoAfterHoursE2eTest 89 s, SystemBarsE2eTest
+#            69 s, FullScreenControlsE2eTest 67 s and 18 smaller)  = about 779 s
 shard1=(
   OutageE2eTest
   NotificationPictureE2eTest
@@ -24,6 +25,7 @@ shard1=(
   MediaCardTest
   ServiceNoticesE2eTest
   AlarmFromServiceE2eTest
+  HomeLayoutUiTest
   HearingAndChecksUiTest
   AlarmPlayerTest
 )
@@ -38,6 +40,8 @@ shard2=(
   NavigationUiTest
   AlarmLeavesScreensTest
   HomeScreenUiTest
+  VideoRepairE2eTest
+  ScreensUiTest
   ResumeAfterDeathTest
 )
 
