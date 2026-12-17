@@ -17,7 +17,11 @@ demo() {
 
 # What the screen shows, as the accessibility tree of uiautomator (one line of XML).
 screen() {
-  adb exec-out uiautomator dump /dev/tty 2> /dev/null || true
+  if adb shell uiautomator dump /data/local/tmp/screen.xml > "${RUNNER_TEMP:-/tmp}/uiautomator.log" 2>&1; then
+    adb exec-out cat /data/local/tmp/screen.xml
+  else
+    echo "uiautomator: $(tr '\n' ' ' < "${RUNNER_TEMP:-/tmp}/uiautomator.log")" >&2
+  fi
 }
 
 # The texts System UI shows, for the log when a check below fails.
