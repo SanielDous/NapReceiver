@@ -66,7 +66,8 @@ fun LogScreen(onBack: () -> Unit) {
         topBar = { ScreenTopBar(title = stringResource(R.string.log_title), onBack = onBack, backTag = "log_back") },
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { padding ->
-        Column(modifier = Modifier.padding(padding)) {
+        // Issue #161: on a tablet the lines stand in a centred column, as the settings do.
+        Column(modifier = Modifier.padding(padding).readingColumn()) {
             Text(
                 if (lines.isEmpty()) {
                     stringResource(R.string.setting_diagnostic_log_empty)
