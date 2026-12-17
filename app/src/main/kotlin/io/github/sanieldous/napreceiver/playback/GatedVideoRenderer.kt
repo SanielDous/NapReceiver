@@ -157,6 +157,18 @@ internal class GatedVideoRenderer(
     var pictureStoodSinceMs: Long = 0L
         private set
 
+    /**
+     * When (elapsedRealtime) video last arrived for the renderer: given to the decoder, skipped,
+     * dropped, or waiting in the player; read by the service from any thread, so that it never
+     * reconnects for a picture while the connection brings no video at all ([PictureRepair]).
+     */
+    @Volatile
+    var videoSeenAtMs: Long = 0L
+        private set
+
+    /** The video buffers that had reached the renderer at the last look, for [videoSeenAtMs]. */
+    private var videoInSeen = -1L
+
     /** Frames drawn when the picture last moved, and the counts of video that came in by then. */
     private var framesAtMove = -1
     private var inputsAtMove = 0L
@@ -414,6 +426,11 @@ internal class GatedVideoRenderer(
         }
         val hasOutput = if (tap != null) onTap else appliedOutput != null
         val watching = state == Renderer.STATE_STARTED && codec != null && hasOutput && decodingWanted() && !tapBroken
+        val videoIn = videoIn()
+        if (videoIn != videoInSeen || isSourceReady()) {
+            videoInSeen = videoIn
+            videoSeenAtMs = now
+        }
         watchPicture(now, frames)
         val inputs = (counters.queuedInputBufferCount + counters.skippedInputBufferCount).toLong()
         when (stallWatch.next(now, watching, frames.toLong(), inputs, isSourceReady())) {

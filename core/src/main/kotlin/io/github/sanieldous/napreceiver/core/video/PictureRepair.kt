@@ -16,6 +16,14 @@ public enum class PictureRepairStep {
      * frame: no further one until the picture has moved again. Said once for each such time.
      */
     HELD,
+
+    /**
+     * The picture is old long enough for a reconnect, but no video arrives at all on the open
+     * connection: a new one would get none either, and could not even start to play (Media3 counts
+     * the buffered time of a session by its slowest track). No reconnect; said once for each time
+     * the picture stands.
+     */
+    NO_VIDEO,
 }
 
 /**
@@ -31,7 +39,9 @@ public enum class PictureRepairStep {
  * plays ([OLD_AFTER] makes it old, and the home screen says so). The decoder restarts of
  * [VideoStallWatch] come first (6 and 16 s), for data that gives no frame. A picture that stands
  * for [reconnectAfter] gets a new connection, the way the renewal of F5b reconnects: about a second
- * without sound, no outage. Bounded: if that brought no frame (the camera sends no video on a new
+ * without sound, no outage. Only while video arrives on the open connection but gives no frame: with
+ * no video at all, a new connection would get none either, and a session whose video track stays
+ * empty never starts to play, which would turn working sound into an outage. Bounded: if that brought no frame (the camera sends no video on a new
  * session either), none follows until the picture has moved again, and never two within
  * [minimumGap]. The service asks only while a renewal would be allowed: a working connection, no
  * alarm, no change under way, data and sound flowing.
@@ -45,17 +55,32 @@ public class PictureRepair(
     private var lastReconnectAtMs: Long? = null
     private var framesAtReconnect = 0L
     private var heldSaid = false
+    private var noVideoSaid = false
 
     /**
      * Once a tick. [stoodMs]: how long the picture on the screen has not moved while it is shown
      * and the player plays, null while that is not so. [shownFrames]: the frames shown so far in
-     * this run, on the screen or the picture surface. [allowed]: whether a reconnect may come now.
+     * this run, on the screen or the picture surface. [videoArriving]: whether video arrived on the
+     * open connection just now, given to the decoder or waiting for it. [allowed]: whether a
+     * reconnect may come now.
      */
-    public fun next(nowMs: Long, stoodMs: Long?, shownFrames: Long, allowed: Boolean): PictureRepairStep {
+    public fun next(
+        nowMs: Long,
+        stoodMs: Long?,
+        shownFrames: Long,
+        videoArriving: Boolean,
+        allowed: Boolean,
+    ): PictureRepairStep {
         val last = lastReconnectAtMs
         val movedSince = last == null || shownFrames > framesAtReconnect
         if (movedSince) heldSaid = false
+        if (stoodMs == null || stoodMs < reconnectAfter.inWholeMilliseconds) noVideoSaid = false
         if (stoodMs == null || stoodMs < reconnectAfter.inWholeMilliseconds || !allowed) return PictureRepairStep.NONE
+        if (!videoArriving) {
+            if (noVideoSaid) return PictureRepairStep.NONE
+            noVideoSaid = true
+            return PictureRepairStep.NO_VIDEO
+        }
         if (!movedSince) {
             if (heldSaid) return PictureRepairStep.NONE
             heldSaid = true

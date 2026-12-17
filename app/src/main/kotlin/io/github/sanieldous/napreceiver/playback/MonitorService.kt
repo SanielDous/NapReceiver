@@ -702,15 +702,25 @@ class MonitorService : MediaSessionService() {
     /**
      * F5a: once a tick. A picture that has stood on the screen for [PictureRepair.RECONNECT_AFTER]
      * while the sound plays gets a new connection, the way a renewal reconnects; at most one that
-     * brings no frame, and only when a renewal would be allowed. Independent of the switch of the
+     * brings no frame, only when a renewal would be allowed, and only while video arrives but gives
+     * no frame: without any video a new session would not even start to play. Independent of the switch of the
      * renewal after 12 hours, which is about the time of a connection, not about its picture.
      */
     private fun repairPicture() {
-        val since = (videoRenderer as? GatedVideoRenderer)?.pictureStoodSinceMs ?: 0L
-        val stoodMs = if (since > 0) SystemClock.elapsedRealtime() - since else null
+        val renderer = videoRenderer as? GatedVideoRenderer
+        val since = renderer?.pictureStoodSinceMs ?: 0L
+        val now = SystemClock.elapsedRealtime()
+        val stoodMs = if (since > 0) now - since else null
+        val videoArriving = renderer != null && now - renderer.videoSeenAtMs < VIDEO_ARRIVING_MS
         val allowed = stoodMs != null && renewalAllowed() && flowingNow()
-        when (pictureRepair.next(clock(), stoodMs, shownVideoFrames, allowed)) {
+        when (pictureRepair.next(clock(), stoodMs, shownVideoFrames, videoArriving, allowed)) {
             PictureRepairStep.NONE -> Unit
+            PictureRepairStep.NO_VIDEO -> DiagnosticLog.add(
+                LOG_TAG,
+                "no new picture on the screen for ${(stoodMs ?: 0) / 1_000} s, and no video arrives at all: no reconnect " +
+                    "for the picture, a new connection would get none either and could not start to play; the screen " +
+                    "says the picture is not up to date, the sound plays on",
+            )
             PictureRepairStep.HELD -> DiagnosticLog.add(
                 LOG_TAG,
                 "no new picture on the screen for ${(stoodMs ?: 0) / 1_000} s, and the last reconnect for the picture " +
@@ -4070,6 +4080,12 @@ class MonitorService : MediaSessionService() {
         private const val LOG_WATCHDOG = "Watchdog"
         private const val MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY = 50
         private const val TICK_MS = 1_000L
+
+        /**
+         * F5a: video arrived within this time counts as arriving now, for a reconnect for the
+         * picture; a camera sends several frames a second, and a stuck decoder leaves video waiting.
+         */
+        private const val VIDEO_ARRIVING_MS = 5_000L
         /**
          * Media3 ends a track of an RTSP session when no RTP packet of it came for this long
          * (`RtspMediaSource.Factory.setTimeoutMs`, 8 seconds by default), for good: in 1.11.1 the
