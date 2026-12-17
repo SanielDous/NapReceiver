@@ -33,7 +33,8 @@ the virtual Wi-Fi then stalled the camera's stream, and the sparse AAC sound got
 `store/` holds the camera of the store screenshots (issue #161, spec 12.7 R5a): `mediamtx.yml`
 sends the drawing `scene.png` (source `scene.svg`, written by `scene.py`) in a loop with a soft steady tone, at the same
 address as the test camera (`start-camera.sh store/mediamtx.yml cam`). `take-screenshots.sh`
-sets Android's demo mode and runs `StoreScreenshotsTest`, which is skipped in every other run;
+sets Android's demo mode and runs `StoreScreenshotsTest`, which is skipped in every other run,
+on a phone and on a 10-inch tablet in landscape (where the test does not turn the screen);
 `take-changed.sh` keeps only the pictures whose pixels changed. The workflow is
 `.github/workflows/store-screenshots.yml`; how to run it is in `docs/releasing.md`.
 
