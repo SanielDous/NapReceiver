@@ -593,6 +593,8 @@ class VideoRepairE2eTest {
     private fun startConnected() {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        // Issue #179: how long the start took, measured in the pipeline.
+        Log.i(TAG, DiagnosticLog.text().lineSequence().lastOrNull { "first connection:" in it }.orEmpty())
         // After the start, which sets the log as the settings say.
         DiagnosticLog.verbose = true
     }

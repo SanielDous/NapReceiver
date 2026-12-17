@@ -550,6 +550,13 @@ class MonitorService : MediaSessionService() {
     private var lastRxBytes = 0L
 
     private var startedAtMs = 0L
+
+    /**
+     * Issue #179: the first tick of the run that counted decoded sound, played or not. Until then
+     * that tick made the stream "connected"; the log of the first connection says how much later
+     * it is now that the player has to play.
+     */
+    private var firstSoundTickAtMs = 0L
     private var batteryAtStart = 0
     private var everReady = false
     private var rebuffers = 0
@@ -794,6 +801,7 @@ class MonitorService : MediaSessionService() {
             val buffers = if (levelMeter.session == sessionId) levelMeter.sessionBuffers else 0
             if (buffers > tickBuffers) {
                 lastAudioAtMs = clock()
+                if (firstSoundTickAtMs == 0L) firstSoundTickAtMs = lastAudioAtMs
                 // Issue #179: sound the player does not play (it still waits to start) is heard by
                 // nobody, and so connects nothing. A muted player plays.
                 feed(if (player.isPlaying) WatchdogEvent.AudioDecoded else WatchdogEvent.SoundBuffered)
@@ -1766,6 +1774,11 @@ class MonitorService : MediaSessionService() {
             DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause ${causeLog(it)}" } ?: ""))
             if (monitoring) outageChanged(before, after)
             if (after.state == WatchdogState.CONNECTED) {
+                if (!before.connectedOnce) {
+                    // Issue #179: the first connection of the run, and the tick that would have made it before.
+                    val sound = firstSoundTickAtMs.takeIf { it > 0 }?.let { "first sound at a tick after ${it - startedAtMs} ms, " }.orEmpty()
+                    DiagnosticLog.add(LOG_TAG, "first connection: ${sound}connected after ${clock() - startedAtMs} ms")
+                }
                 if (wayOfAttempt == WayKind.THROUGH_VPN || wayOfAttempt == WayKind.THROUGH_VPN_OVER_MOBILE_DATA) connectedThroughVpn = true
                 attempt = 0
                 relocation.reset()
@@ -3337,6 +3350,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.streamText = ""
         MonitorMode.backgroundFallbackCamera = ""
         startedAtMs = SystemClock.elapsedRealtime()
+        firstSoundTickAtMs = 0
         // The home screen shows the battery from the start on (issue #114), from this reading.
         val batteryNow = BatteryReader.read(this)
         MonitorMode.battery = batteryNow
