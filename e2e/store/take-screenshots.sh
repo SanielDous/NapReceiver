@@ -9,7 +9,7 @@
 # Usage: take-screenshots.sh <language tag> <output folder> [phone|tablet]
 #
 # The steps marked "tablet only" were needed for the tablet emulator (run 49976226313); the phone
-# runs as before them.
+# skips them.
 set -euo pipefail
 
 locale=$1
@@ -91,11 +91,11 @@ adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi 
 # The tile "Internet" above the shade (picture 4) shows the network Android really uses, which demo
 # mode does not set; in one run it showed the mobile network. With mobile data off it is Wi-Fi.
 adb shell svc data disable || echo "Could not switch mobile data off."
-# Tablet only. Digital Wellbeing posted "updating" after the change of language on the tablet, into
-# the shade of picture 4 (run 49976226313); a phone at night has no such notification either.
-if [[ $device == tablet ]]; then
-  adb shell pm disable-user --user 0 com.google.android.apps.wellbeing > /dev/null || echo "Could not switch Digital Wellbeing off."
-fi
+# Digital Wellbeing posted "updating" after the change of language on the tablet, into the shade of
+# picture 4 (run 49976226313); a phone at night has no such notification either. On the phone too:
+# without it, the tiles "Flashlight" and "Modes" above the shade of the de-DE picture 4 came out
+# lighter than on main in four runs out of four (50080675269 to 50085227252), with it in none.
+adb shell pm disable-user --user 0 com.google.android.apps.wellbeing > /dev/null || echo "Could not switch Digital Wellbeing off."
 
 # The phone as the app prefers it: dark, like the app's default theme (also the status bar icons
 # follow the phone's mode). No heads-up notifications, which would cover the alarm in the app (the
