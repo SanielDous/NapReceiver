@@ -98,6 +98,7 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -139,6 +140,7 @@ import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.view.StateWords
+import io.github.sanieldous.napreceiver.core.view.WindowShape
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import kotlin.math.max
 import kotlin.math.min
@@ -261,15 +263,22 @@ fun HomeScreen(
     var pictureTop by remember { mutableFloatStateOf(0f) }
     val zoomResetTop = if (fullScreen) with(LocalDensity.current) { (stateLineBottom - pictureTop).coerceAtLeast(0f).toDp() } else 0.dp
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Issue #114: two columns from 600 dp on, as Android's window size classes have it
-        // ("medium" and wider), and in landscape where each column still has room. A phone
-        // upright in split screen is wider than high as well, but too narrow for two columns.
-        // Issue #141: a low wide window (a phone in landscape) gives the picture its whole height.
+        // Issue #114: two columns where the window is wider than high and each column still has
+        // room. A phone upright in split screen is wider than high as well, but too narrow for two
+        // columns. Issue #161: a tablet upright has one column, with the picture across its width,
+        // not two with the picture in half of it. Issue #141: a low wide window (a phone in
+        // landscape) gives the picture its whole height.
         val density = LocalDensity.current
         val direction = LocalLayoutDirection.current
         val sides = with(density) { (insets.getLeft(density, direction) + insets.getRight(density, direction)).toDp() }
         val windowWidth = maxWidth - sides
-        val wide = windowWidth >= WIDE_WINDOW_DP.dp || (windowWidth > maxHeight && windowWidth >= WIDE_LANDSCAPE_DP.dp)
+        val wide = WindowShape.homeTwoColumns(windowWidth.value, maxHeight.value)
+        // Issue #161: the level bar of the full screen grows with the screen; a phone keeps 96 dp.
+        val fullLevelWidth = WindowShape.fullScreenLevelDp(
+            maxWidth.value,
+            maxHeight.value,
+            LocalConfiguration.current.smallestScreenWidthDp,
+        ).dp
         val arrangement = when {
             fullScreen -> HomeArrangement.FULL
             wide && maxHeight < LOW_WINDOW_DP.dp -> HomeArrangement.LOW
@@ -332,6 +341,8 @@ fun HomeScreen(
                 val compact = maxHeight < COMPACT_HEIGHT_DP.dp
                 HomeLayout(
                     arrangement = arrangement,
+                    // Issue #161: one column on a large tablet upright stays readable.
+                    modifier = Modifier.readingColumn(enabled = arrangement == HomeArrangement.SINGLE),
                     viewportHeight = constraints.maxHeight,
                     bottomInset = insets.getBottom(density),
                     top = {
@@ -392,6 +403,7 @@ fun HomeScreen(
                     full = {
                         FullScreenOverlay(
                             ui = ui,
+                            levelWidth = fullLevelWidth,
                             controlsShown = controlsShown || controlsStay,
                             onTouched = { controlsTouched++ },
                             onStateLineBottom = { stateLineBottom = it },
@@ -484,6 +496,7 @@ internal enum class HomeArrangement {
 @Composable
 private fun HomeLayout(
     arrangement: HomeArrangement,
+    modifier: Modifier = Modifier,
     viewportHeight: Int,
     bottomInset: Int,
     acknowledgeProbe: @Composable () -> Unit,
@@ -503,7 +516,7 @@ private fun HomeLayout(
     val flowAt = remember { mutableIntStateOf(0) }
     val whole = arrangement == HomeArrangement.FULL
     SubcomposeLayout(
-        Modifier
+        modifier
             .fillMaxSize()
             .clipToBounds(),
     ) { constraints ->
@@ -1330,6 +1343,7 @@ private fun PictureButton(@DrawableRes icon: Int, label: String, onClick: () -> 
 @Composable
 private fun FullScreenOverlay(
     ui: MonitorUi,
+    levelWidth: Dp,
     controlsShown: Boolean,
     onTouched: () -> Unit,
     onStateLineBottom: (Float) -> Unit,
@@ -1339,6 +1353,7 @@ private fun FullScreenOverlay(
     Box(Modifier.fillMaxSize()) {
         FullScreenStateLine(
             ui,
+            levelWidth,
             Modifier
                 .align(Alignment.TopCenter)
                 .onGloballyPositioned { onStateLineBottom(it.boundsInRoot().bottom) },
@@ -1407,7 +1422,7 @@ private fun FullScreenOverlay(
  * alarm that was acknowledged in its red. TalkBack announces a change, as on the card.
  */
 @Composable
-private fun FullScreenStateLine(ui: MonitorUi, modifier: Modifier = Modifier) {
+private fun FullScreenStateLine(ui: MonitorUi, levelWidth: Dp, modifier: Modifier = Modifier) {
     val tone = stateTone(ui)
     val symbol = stateSymbol(ui)
     val colors = MaterialTheme.colorScheme
@@ -1459,7 +1474,7 @@ private fun FullScreenStateLine(ui: MonitorUi, modifier: Modifier = Modifier) {
         }
         // F30: only while sound really arrives.
         if (ui.state == WatchdogState.CONNECTED) {
-            LevelBar(ui.levelDbfs, warning = tone == StateTone.WARNING, content = content, modifier = Modifier.width(FULL_LEVEL_DP.dp))
+            LevelBar(ui.levelDbfs, warning = tone == StateTone.WARNING, content = content, modifier = Modifier.width(levelWidth))
         }
     }
 }
@@ -1894,12 +1909,6 @@ private const val MIN_TITLE_SP = 12
 /** Level at which the bar is empty. The resting level of a camera lies around -70 dBFS. */
 private const val QUIET_DBFS = -70
 
-/** Issue #114: from this width on the home screen has two columns (window size class "medium"). */
-private const val WIDE_WINDOW_DP = 600
-
-/** A window wider than high has two columns from this width on: each still has room. */
-private const val WIDE_LANDSCAPE_DP = 560
-
 /**
  * Below this height of the content (a phone in landscape, split screen) the card and the buttons
  * have less room around them. A phone in landscape with its bars leaves about 320 dp.
@@ -1936,10 +1945,9 @@ private const val BAR_ORDER = 2f
 /** Issue #141: how long the controls of the full screen stay without a touch. */
 private const val CONTROLS_SHOWN_MS = 5_000L
 
-/** Issue #141: the full screen: the dark ground of its lines, the symbol of the state, the level. */
+/** Issue #141: the full screen: the dark ground of its lines, the symbol of the state, the most its controls take. */
 private const val SCRIM_ALPHA = 0.6f
 private const val FULL_SYMBOL_DP = 32
-private const val FULL_LEVEL_DP = 96
 private const val FULL_CONTROLS_MAX_DP = 640
 
 /** Issue #141: the buttons on the picture: 48 dp to tap, a little away from its edge. */
