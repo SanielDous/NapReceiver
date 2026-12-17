@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.playback
 
+import android.media.MediaCodec
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
@@ -235,11 +236,17 @@ internal class GatedVideoRenderer(
     private fun describe(e: Exception): String {
         val parts = mutableListOf(e.javaClass.simpleName)
         (e as? PlaybackException)?.let { parts += it.errorCodeName }
-        val causes = generateSequence(e.cause) { it.cause.takeIf { cause -> cause !== it } }.take(MAX_CAUSES).toList()
-        causes.filterIsInstance<MediaCodecDecoderException>().firstOrNull()?.errorCode?.takeIf { it != 0 }?.let {
-            parts += "codec error $it"
+        val chain = generateSequence<Throwable>(e) { it.cause.takeIf { cause -> cause !== it } }.take(MAX_CAUSES).toList()
+        val codecError = chain.filterIsInstance<MediaCodec.CodecException>().firstOrNull()
+        if (codecError != null) {
+            parts += "codec error ${codecError.errorCode}" +
+                (if (codecError.isRecoverable) ", recoverable" else "") + (if (codecError.isTransient) ", transient" else "")
+        } else {
+            chain.filterIsInstance<MediaCodecDecoderException>().firstOrNull()?.errorCode?.takeIf { it != 0 }?.let {
+                parts += "codec error $it"
+            }
         }
-        causes.lastOrNull()?.let { parts += "from ${it.javaClass.simpleName}" }
+        chain.drop(1).lastOrNull()?.let { parts += "from ${it.javaClass.simpleName}" }
         return parts.joinToString(" ")
     }
 

@@ -9,15 +9,15 @@
 set -euo pipefail
 
 package=io.github.sanieldous.napreceiver
-# The lists are balanced by the run time of the classes in the JUnit XML of the green run
-# 50060792433 of #168 (December 2026), with VideoRepairE2eTest as #168 leaves it (its three tests
-# of a minute and more replaced by two, about 340 s): about 44 minutes of tests in all, shard 3 a
-# little less than the others at first would be best, because new classes land there.
-#   shard 1: 325 + 232 + 93 + 49 + 31 + 27 + 16 + 30 + 6 + 0 + 53 s = about 862 s
-#   shard 2: 102 + 65 + 92 + 31 + 11 + 340 + 47 + 207 s             = about 895 s
-#   shard 3: all others (MonitoringE2eTest 255 s, BackgroundFallbackE2eTest 143 s,
-#            VideoAfterHoursE2eTest 103 s, SystemBarsE2eTest 68 s, FullScreenControlsE2eTest
-#            66 s and 18 smaller)                                    = about 909 s
+# The lists are balanced by the run time of the classes in the JUnit XML of run 50153973775 of
+# #180 (December 2026), which added DecoderErrorE2eTest (about 120 s) to shard 3: about 47
+# minutes of tests in all, shard 3 a little less than the others at first would be best, because
+# new classes land there. SystemBarsE2eTest (66 s) moved from shard 3 to shard 1 for it.
+#   shard 1: about 893 s + 66 s                                      = about 959 s
+#   shard 2: 144 + 65 + 93 + 28 + 11 + 331 + 48 + 210 s              = about 935 s
+#   shard 3: all others (MonitoringE2eTest 252 s, BackgroundFallbackE2eTest 137 s,
+#            DecoderErrorE2eTest 119 s, VideoAfterHoursE2eTest 103 s,
+#            FullScreenControlsE2eTest 64 s and smaller)              = about 923 s
 shard1=(
   OutageE2eTest
   NotificationPictureE2eTest
@@ -30,6 +30,7 @@ shard1=(
   HearingAndChecksUiTest
   AlarmPlayerTest
   NavigationUiTest
+  SystemBarsE2eTest
 )
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they

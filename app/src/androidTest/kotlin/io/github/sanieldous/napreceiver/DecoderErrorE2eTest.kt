@@ -160,6 +160,8 @@ class DecoderErrorE2eTest {
         waitUntil("the player plays", START_MS) { "playback state 3" in DiagnosticLog.text() }
         val playingAfterMs = SystemClock.elapsedRealtime() - startedAt
         waitUntil("state is CONNECTED", UI_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        // Again, after the start, which sets the log as the settings say.
+        DiagnosticLog.verbose = true
         val waitsBefore = waits()
         val watch = Watch()
         try {
@@ -275,7 +277,7 @@ class DecoderErrorE2eTest {
 
         fun elapsed(): Long = SystemClock.elapsedRealtime() - startedAt
 
-        private fun poll() {
+        private fun poll(readLog: Boolean = false) {
             val now = SystemClock.elapsedRealtime()
             val current = MonitorMode.levelMeter?.totalBuffers ?: buffers
             if (current != buffers) {
@@ -286,7 +288,7 @@ class DecoderErrorE2eTest {
             val key = "${MonitorMode.state}${if (MonitorMode.alarm) " alarm" else ""}"
             if (key !in states) states[key] = now - startedAt
             oldSeen = oldSeen || MonitorMode.pictureOld
-            if (now - logReadAt >= LOG_POLL_MS) {
+            if (readLog || now - logReadAt >= LOG_POLL_MS) {
                 logReadAt = now
                 val log = DiagnosticLog.text()
                 repeat(count(log, OFF) - offsBefore - offs.size) { offs += now - startedAt }
@@ -298,7 +300,11 @@ class DecoderErrorE2eTest {
             val deadline = SystemClock.elapsedRealtime() + timeoutMs
             while (true) {
                 poll()
-                if (condition()) return
+                if (condition()) {
+                    // The lines that came with what was awaited, such as the try before the picture.
+                    poll(readLog = true)
+                    return
+                }
                 if (SystemClock.elapsedRealtime() > deadline) {
                     throw AssertionError(
                         "Timed out after $timeoutMs ms waiting until $what. State ${MonitorMode.state}, " +
@@ -315,7 +321,7 @@ class DecoderErrorE2eTest {
                 poll()
                 SystemClock.sleep(SOUND_POLL_MS)
             }
-            poll()
+            poll(readLog = true)
         }
     }
 
