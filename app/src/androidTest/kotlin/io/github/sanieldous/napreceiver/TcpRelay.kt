@@ -56,7 +56,7 @@ import kotlin.concurrent.thread
  * reaches the wrap within seconds instead of minutes. The first packet of each channel is then
  * numbered 65536 - [packetsToWrap].
  *
- * Without [video], or for the connections open at [cutVideoOfOpenConnections], it drops the video
+ * Without [video], it drops the video
  * and passes the sound: a camera whose picture died while its sound lives. [videoKeyFramesOnly]
  * plays a camera at a low frame rate. The video packets it passes are numbered without the gaps.
  *
@@ -116,19 +116,6 @@ class TcpRelay(
             check(filtering) { "a relay without filtering cannot drop the video" }
             field = value
         }
-
-    /**
-     * Drops the video of the connections open now, for as long as they live; the connections
-     * opened after this get theirs: a camera whose picture died in one session and that sends it
-     * again in the next. Needs [filtering].
-     */
-    fun cutVideoOfOpenConnections() {
-        check(filtering) { "a relay without filtering cannot drop the video" }
-        videoCutUpTo = openedConnections.get()
-    }
-
-    @Volatile
-    private var videoCutUpTo = 0
 
     /**
      * Passes only the key frames of the video (H.264 IDR, with the parameter sets) and drops the
@@ -368,7 +355,7 @@ class TcpRelay(
 
     private fun open(client: Socket) {
         lastOpenedAtMs = SystemClock.elapsedRealtime()
-        val number = openedConnections.incrementAndGet()
+        openedConnections.incrementAndGet()
         sockets += client
         val upstream = Socket()
         sockets += upstream
@@ -385,14 +372,14 @@ class TcpRelay(
             return
         }
         pump(client, upstream)
-        if (filtering) pumpFiltered(upstream, client, number) else pump(upstream, client)
+        if (filtering) pumpFiltered(upstream, client) else pump(upstream, client)
     }
 
     /**
      * Passes the RTSP messages of the camera on, and its interleaved frames only while [media] is
      * on and [mediaDelayMs] since the connection was opened have passed; the others are dropped.
      */
-    private fun pumpFiltered(from: Socket, to: Socket, number: Int) = start("relay-pump") {
+    private fun pumpFiltered(from: Socket, to: Socket) = start("relay-pump") {
         val openedAt = System.currentTimeMillis()
         val delayMs = mediaDelayMs
         val lifetimeMs = mediaLifetimeMs
@@ -432,7 +419,7 @@ class TcpRelay(
                         continue
                     }
                     val isVideo = rtp && length >= RTP_HEADER && (packet[1].toInt() and 0x7F) >= DYNAMIC_PAYLOAD_TYPES
-                    if (isVideo && (!video || number <= videoCutUpTo || (videoKeyFramesOnly && betweenKeyFrames(packet)))) {
+                    if (isVideo && (!video || (videoKeyFramesOnly && betweenKeyFrames(packet)))) {
                         withheldFrames.incrementAndGet()
                         droppedVideo++
                         continue

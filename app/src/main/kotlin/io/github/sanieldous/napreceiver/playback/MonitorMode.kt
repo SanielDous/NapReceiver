@@ -161,7 +161,7 @@ object MonitorMode {
     var videoOffForSession: Boolean = false
 
     /**
-     * F5a: no new picture on the screen for [io.github.sanieldous.napreceiver.core.video.PictureRepair.OLD_AFTER]
+     * F5a: no new picture on the screen for [GatedVideoRenderer.PICTURE_OLD_AFTER_MS]
      * while the sound plays; the home screen says so over the picture, until a frame comes. Set by
      * the video renderer, from the playback thread.
      */

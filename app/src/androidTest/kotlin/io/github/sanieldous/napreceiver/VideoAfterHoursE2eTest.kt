@@ -131,7 +131,7 @@ class VideoAfterHoursE2eTest {
         assertSoundFlowed(sound.longestMs)
         assertEquals("the player never waited for the video: $log", playerWaits(logAtFallBack), playerWaits(log))
         assertFalse("no outage: $log", "-> INTERRUPTED" in log || "player error" in log)
-        assertFalse("nothing reconnected: $log", RENEWED in log || RENEWING in log || RECONNECTING in log)
+        assertFalse("nothing reconnected: $log", RENEWED in log || RENEWING in log)
     }
 
     /**
@@ -305,11 +305,10 @@ class VideoAfterHoursE2eTest {
         /** GatedVideoRenderer's line, at most every 5 s, when Media3 would have held the player for the video. */
         const val VIDEO_NOT_READY = "video not ready ("
 
-        /** F5a: the lines of an old picture and of the new connection for it. */
+        /** F5a: the line of an old picture. */
         const val PICTURE_OLD = "no new picture on the screen for"
-        const val RECONNECTING = "reconnecting for the picture"
 
-        /** Windows after the fall-back: longer than PictureRepair.OLD_AFTER (15 s) together. */
+        /** Windows after the fall-back: longer than GatedVideoRenderer.PICTURE_OLD_AFTER_MS (15 s) together. */
         const val LATE_WINDOWS = 5
 
         /** Due soon after the reconnect, while the alarm of the outage still sounds. */

@@ -13,7 +13,6 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import io.github.sanieldous.napreceiver.core.picture.PictureSchedule
-import io.github.sanieldous.napreceiver.core.video.PictureRepair
 import io.github.sanieldous.napreceiver.core.video.VideoStallAction
 import io.github.sanieldous.napreceiver.core.video.VideoStallWatch
 import java.nio.ByteBuffer
@@ -56,9 +55,10 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * As nothing stops with the video any more, the screen would show its last picture as if it were
  * live, whatever made the video stop. So the age of the picture on the screen is watched
- * ([watchPicture]): no frame for [PictureRepair.OLD_AFTER] while the screen shows it and the player
- * plays, and [pictureOldChanged] tells the home screen, until a frame comes. [pictureStoodSinceMs]
- * lets the service reconnect for a picture that stays old ([PictureRepair]).
+ * ([watchPicture]): no frame for [PICTURE_OLD_AFTER_MS] while the screen shows it and the player
+ * plays, and [pictureOldChanged] tells the home screen, until a frame comes. That is all: nothing
+ * reconnects for the picture, as a new session would wait for its first frame and could turn
+ * working sound into an outage.
  *
  * F5a, issues #140 and #116: on the screen and on the tap alike, a picture that stands still while
  * the player plays and video comes in is mended by a new decoder, which begins with the next key
@@ -151,23 +151,9 @@ internal class GatedVideoRenderer(
 
     /**
      * Since when (elapsedRealtime) the picture on the screen has not moved while it is shown and the
-     * player plays; 0 while that is not so. See [watchPicture]; read by the service from any thread.
+     * player plays; 0 while that is not so. See [watchPicture].
      */
-    @Volatile
-    var pictureStoodSinceMs: Long = 0L
-        private set
-
-    /**
-     * When (elapsedRealtime) video last arrived for the renderer: given to the decoder, skipped,
-     * dropped, or waiting in the player; read by the service from any thread, so that it never
-     * reconnects for a picture while the connection brings no video at all ([PictureRepair]).
-     */
-    @Volatile
-    var videoSeenAtMs: Long = 0L
-        private set
-
-    /** The video buffers that had reached the renderer at the last look, for [videoSeenAtMs]. */
-    private var videoInSeen = -1L
+    private var pictureStoodSinceMs = 0L
 
     /** Frames drawn when the picture last moved, and the counts of video that came in by then. */
     private var framesAtMove = -1
@@ -426,11 +412,6 @@ internal class GatedVideoRenderer(
         }
         val hasOutput = if (tap != null) onTap else appliedOutput != null
         val watching = state == Renderer.STATE_STARTED && codec != null && hasOutput && decodingWanted() && !tapBroken
-        val videoIn = videoIn()
-        if (videoIn != videoInSeen || isSourceReady()) {
-            videoInSeen = videoIn
-            videoSeenAtMs = now
-        }
         watchPicture(now, frames)
         val inputs = (counters.queuedInputBufferCount + counters.skippedInputBufferCount).toLong()
         when (stallWatch.next(now, watching, frames.toLong(), inputs, isSourceReady())) {
@@ -488,12 +469,12 @@ internal class GatedVideoRenderer(
             pictureStoodSinceMs = now
             return
         }
-        if (!pictureOld && now - pictureStoodSinceMs >= PictureRepair.OLD_AFTER.inWholeMilliseconds) {
+        if (!pictureOld && now - pictureStoodSinceMs >= PICTURE_OLD_AFTER_MS) {
             pictureOld = true
             pictureOldChanged(true)
             val inputs = videoIn() - inputsAtMove
             log(
-                "no new picture on the screen for ${PictureRepair.OLD_AFTER.inWholeSeconds} s while the sound plays " +
+                "no new picture on the screen for ${PICTURE_OLD_AFTER_MS / MS_PER_S} s while the sound plays " +
                     "(${if (inputs > 0) "$inputs video buffers came in" else "no video came in"}, " +
                     "${counters.droppedBufferCount - droppedAtMove} frames dropped late, " +
                     "decoder ${if (codec != null) "running" else "not set up"}): the screen says the picture is not up to date",
@@ -598,5 +579,12 @@ internal class GatedVideoRenderer(
 
         /** See noteNotReady(). */
         private const val NOT_READY_LOG_INTERVAL_MS = 5_000L
+
+        /**
+         * F5a: a picture on the screen without a new frame for this long is no longer shown as live:
+         * longer than the first decoder restart (6 s) and a key frame after it, far longer than
+         * between two frames of a camera at a low frame rate.
+         */
+        const val PICTURE_OLD_AFTER_MS = 15_000L
     }
 }

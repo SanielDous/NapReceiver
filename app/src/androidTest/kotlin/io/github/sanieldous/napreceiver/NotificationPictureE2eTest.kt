@@ -739,10 +739,10 @@ class NotificationPictureE2eTest {
         /** Long enough for the video still buffered to be skipped in the background. */
         const val VIDEO_GONE_MS = 2_000L
 
-        /** PictureRepair.OLD_AFTER (15 s) after the return, and a slow runner. */
+        /** GatedVideoRenderer.PICTURE_OLD_AFTER_MS (15 s) after the return, and a slow runner. */
         const val OLD_MS = 30_000L
 
-        /** Longer than PictureRepair.OLD_AFTER (15 s), after which a picture on the screen is old. */
+        /** Longer than GatedVideoRenderer.PICTURE_OLD_AFTER_MS (15 s), after which a picture on the screen is old. */
         const val PAST_OLD_MS = 20_000L
         const val PICTURE_OLD = "no new picture on the screen for"
         const val PICTURE_OFF = "picture in the notification off"
