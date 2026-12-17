@@ -15,6 +15,38 @@ demo() {
   adb shell am broadcast -a com.android.systemui.demo -e command "$@" > /dev/null
 }
 
+# What the screen shows, as the accessibility tree of uiautomator (one line of XML).
+screen() {
+  adb exec-out uiautomator dump /dev/tty 2> /dev/null || true
+}
+
+# On the tablet, System UI did not answer for a while after the framework restarted in another
+# language (run 49976226313, de-DE): Android asked whether to close it, over the app in every
+# picture, and the demo mode below never reached it. Wait for it: tap "Wait" of such a question
+# (found by its id, in any language) until System UI draws its clock and nobody asks.
+wait_for_system_ui() {
+  local dump bounds
+  for _ in $(seq 1 30); do
+    dump=$(screen)
+    bounds=$(grep -o 'resource-id="android:id/aerr_wait"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' <<< "$dump" | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' || true)
+    if [[ -n $bounds ]]; then
+      echo "Android asks whether to close an app that does not answer; waiting for it."
+      read -r x1 y1 x2 y2 <<< "$(tr -c '0-9' ' ' <<< "$bounds")"
+      adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+    elif grep -q 'resource-id="com.android.systemui:id/clock"' <<< "$dump"; then
+      return 0
+    fi
+    sleep 2
+  done
+  echo "::error::System UI did not come up without a question whether to close it."
+  exit 1
+}
+
+# Whether the status bar shows the clock of the demo mode (07:30, or 7:30 in English).
+demo_clock() {
+  screen | grep -q 'text="0\?7:30" resource-id="com.android.systemui:id/clock"'
+}
+
 # The emulator changes its language (-change-locale) after the boot and then restarts the
 # framework, while the script already runs. Wait until the framework is up again in that language:
 # booted, the language set, and the system services answering. The broadcast goes to nobody (no app
@@ -39,10 +71,14 @@ if [[ $ready != true ]]; then
 fi
 # The framework that just started brings System UI up a few seconds after it answers.
 sleep 15
+wait_for_system_ui
 adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
 # The tile "Internet" above the shade (picture 4) shows the network Android really uses, which demo
 # mode does not set; in one run it showed the mobile network. With mobile data off it is Wi-Fi.
 adb shell svc data disable || echo "Could not switch mobile data off."
+# Digital Wellbeing posted "updating" after the change of language on the tablet, into the shade of
+# picture 4 (run 49976226313); a phone at night has no such notification either.
+adb shell pm disable-user --user 0 com.google.android.apps.wellbeing > /dev/null || echo "Could not switch Digital Wellbeing off."
 
 # The phone as the app prefers it: dark, like the app's default theme (also the status bar icons
 # follow the phone's mode). No heads-up notifications, which would cover the alarm in the app (the
@@ -66,6 +102,16 @@ demo status -e bluetooth hide -e volume hide -e alarm hide -e zen hide -e locati
 sleep 3
 demo network -e wifi show -e level 4 -e fully true
 demo network -e mobile hide
+wait_for_system_ui
+for _ in $(seq 1 10); do
+  demo_clock && break
+  sleep 3
+  demo clock -e hhmm 0730
+done
+if ! demo_clock; then
+  echo "::error::The status bar does not show the clock of the demo mode."
+  exit 1
+fi
 
 # The pictures of a run land in the extra output of the test runner, which Gradle copies here.
 results=app/build/outputs/connected_android_test_additional_output

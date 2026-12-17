@@ -44,6 +44,8 @@ jobs:
           - device: phone
             profile: pixel_2
             screen: ""
+            cores: 2
+            ram: ""
             folder: phoneScreenshots
           # A 10-inch tablet (Pixel Tablet profile, 320 dpi) in its own landscape, as a tablet
           # stands on a bedside table, at Play's 16:9 for tablets: 2560 x 1440 instead of the
@@ -52,6 +54,10 @@ jobs:
           - device: tablet
             profile: pixel_tablet
             screen: -skin 2560x1440
+            # Four times the pixels of the phone in the software renderer: with two cores and the
+            # default memory System UI stopped answering after the change of language.
+            cores: 4
+            ram: 4096M
             folder: tenInchScreenshots
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,6 +79,8 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: ${{ matrix.profile }}
+          cores: ${{ matrix.cores }}
+          ram-size: ${{ matrix.ram }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -change-locale ${{ matrix.locale }} ${{ matrix.screen }}
           script: |
