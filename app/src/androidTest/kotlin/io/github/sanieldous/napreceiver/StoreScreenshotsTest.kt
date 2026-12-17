@@ -226,6 +226,10 @@ class StoreScreenshotsTest {
         checkNotNull(relay).cut()
         waitUntil("the alarm", ALARM_MS) { MonitorMode.state == WatchdogState.ALARM }
         waitForTag("home_acknowledge")
+        // The app's notification, posted after the workflow set demo mode, stood as an icon next to
+        // the clock; demo mode hides notification icons again only when told once more. Picture 2
+        // is the last, so nothing taken after it sees System UI redraw for this.
+        demo("notifications -e visible false")
         settle(SYSTEM_UI_MS)
         shoot(2, "alarm")
     }
@@ -301,31 +305,28 @@ class StoreScreenshotsTest {
     private fun shoot(number: Int, name: String, statusBar: Boolean = true) {
         fixClock()
         for (attempt in 1..STATUS_BAR_TRIES) {
-            // Not under the open shade (picture 4): there the redraw once left its lower half light.
-            if (statusBar) refreshStatusBar()
             if (scenario != null) settle(POLL_MS)
             compose.waitForIdle()
             val opaque = save("store/$number-$name.png")
             Log.i(LOG_TAG, "store picture $number ($name): ${opaque.width}x${opaque.height}")
             if (!statusBar || wifiShown(opaque)) return
             Log.w(LOG_TAG, "store picture $number ($name), try $attempt: no Wi-Fi icon left of the battery")
+            refreshWifi()
         }
         error("store picture $number ($name): the status bar shows no Wi-Fi icon after $STATUS_BAR_TRIES tries")
     }
 
     /**
-     * Demo mode once more, right before a picture. In some runs the collapsed status bar lost its
-     * Wi-Fi icon although demo mode was set (issue #161, PR 177); sending the same values again
-     * changed nothing, so the icon is hidden and shown, a real change System UI redraws. The
-     * notification icons are hidden again as well: the app's notification, posted after demo mode
-     * was set, stood next to the clock.
+     * In some runs the collapsed status bar lost its Wi-Fi icon although demo mode was set (issue
+     * #161, PR 177); sending the same values again changed nothing, so the icon is hidden and
+     * shown, a real change System UI redraws. Only after a picture without it: sent before every
+     * picture, these commands also changed how System UI drew the notification shade of picture 4.
      */
-    private fun refreshStatusBar() {
+    private fun refreshWifi() {
         demo("network -e wifi hide")
         SystemClock.sleep(STATUS_BAR_MS)
         demo("network -e wifi show -e level 4 -e fully true")
         demo("network -e mobile hide")
-        demo("notifications -e visible false")
         SystemClock.sleep(STATUS_BAR_MS)
     }
 
