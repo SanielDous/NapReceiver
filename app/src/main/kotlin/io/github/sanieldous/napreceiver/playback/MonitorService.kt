@@ -2571,7 +2571,9 @@ class MonitorService : MediaSessionService() {
                     tapFailed = { reason -> handler.post { if (monitoring) pictureFailed(reason) } },
                     // F5a: from the playback thread; the log takes lines from any thread.
                     log = { line -> DiagnosticLog.add(LOG_TAG, line) },
+                    detailLog = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) },
                     offChanged = { off -> MonitorMode.videoOffForSession = off },
+                    pictureOldChanged = { old -> MonitorMode.pictureOld = old },
                     hooks = if (debuggable()) {
                         GatedVideoRenderer.TestHooks(
                             failDecoder = { failVideoDecoderForTests.also { if (it) failVideoDecoderForTests = false } },
@@ -2609,6 +2611,37 @@ class MonitorService : MediaSessionService() {
                     if (!monitoring) return
                     val where = if (lastFrameTap?.owns(output) == true) "the picture surface" else "the screen"
                     DiagnosticLog.add(LOG_TAG, "first video frame on $where")
+                }
+
+                // Detailed log: which renderer holds the player when it waits (a wait is an audible gap).
+                override fun onRendererReadyChanged(
+                    eventTime: AnalyticsListener.EventTime,
+                    rendererIndex: Int,
+                    rendererTrackType: Int,
+                    isRendererReady: Boolean,
+                ) {
+                    if (!monitoring) return
+                    val renderer = when (rendererTrackType) {
+                        C.TRACK_TYPE_AUDIO -> "audio"
+                        C.TRACK_TYPE_VIDEO -> "video"
+                        else -> return
+                    }
+                    DiagnosticLog.add(LOG_TAG, "$renderer renderer ${if (isRendererReady) "ready" else "not ready"}", detail = true)
+                }
+
+                // Detailed log: the sound output ran dry, a gap of its own or the cause of a wait.
+                override fun onAudioUnderrun(
+                    eventTime: AnalyticsListener.EventTime,
+                    bufferSize: Int,
+                    bufferSizeMs: Long,
+                    elapsedSinceLastFeedMs: Long,
+                ) {
+                    if (!monitoring) return
+                    DiagnosticLog.add(
+                        LOG_TAG,
+                        "sound output ran dry (buffer $bufferSizeMs ms, last fed $elapsedSinceLastFeedMs ms before)",
+                        detail = true,
+                    )
                 }
             },
         )
@@ -2694,6 +2727,8 @@ class MonitorService : MediaSessionService() {
                     // one that goes on while the data comes in, ends the picture at once.
                     if (rebuffer && monitoring && pictureOn) checkPictureWait()
                     DiagnosticLog.add(LOG_TAG, "playback state $playbackState", detail = routine)
+                    // Detailed log: what the player had at hand when it began to wait.
+                    if (rebuffer) DiagnosticLog.add(LOG_TAG, "at the wait: ${player.totalBufferedDuration} ms buffered", detail = true)
                     // Review item 6: a live stream that ended has no session any more. Treated
                     // like an error, at once, instead of waiting for the watchdog.
                     if (playbackState == Player.STATE_ENDED) sessionEnded(sessionId, "the stream ended")
@@ -3440,6 +3475,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.causeText = ""
         MonitorMode.silenceText = ""
         MonitorMode.videoOffForSession = false
+        MonitorMode.pictureOld = false
         MonitorMode.quietMinutes = 0
         silenceShort = ""
         streamShort = ""

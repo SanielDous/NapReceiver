@@ -55,6 +55,8 @@ data class MonitorUi(
     val quietMinutes: Int = 0,
     /** F5a: the video decoder gave up and is off until the next connection; the picture stands. */
     val videoOff: Boolean = false,
+    /** F5a: no new picture on the screen for a while although the sound plays; the picture stands. */
+    val pictureOld: Boolean = false,
 ) {
     val running: Boolean get() = state != WatchdogState.OFF
 
@@ -112,6 +114,7 @@ private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = Monito
     battery = MonitorMode.battery,
     quietMinutes = MonitorMode.quietMinutes,
     videoOff = MonitorMode.videoOffForSession,
+    pictureOld = MonitorMode.pictureOld,
 )
 
 private const val REFRESH_MS = 250L

@@ -56,6 +56,10 @@ import kotlin.concurrent.thread
  * reaches the wrap within seconds instead of minutes. The first packet of each channel is then
  * numbered 65536 - [packetsToWrap].
  *
+ * Without [video], it drops the video
+ * and passes the sound: a camera whose picture died while its sound lives. [videoKeyFramesOnly]
+ * plays a camera at a low frame rate. The video packets it passes are numbered without the gaps.
+ *
  * With [videoTimesFallBackAfterMs], the relay plays what Media3 1.11.1 makes of the video 13 h 15 min
  * 22 s into a connection (issue #150): that long after the first picture or sound of a connection,
  * from the next video frame on, it moves the RTP timestamps of the video back to 1 s after the
@@ -98,6 +102,30 @@ class TcpRelay(
     var media: Boolean = media
         set(value) {
             check(filtering) { "a relay without filtering cannot switch its media" }
+            field = value
+        }
+
+    /**
+     * Whether the video of the camera reaches the app; without it the sound goes on alone, a camera
+     * whose picture died. The video is the track with a dynamic payload type, see the class. Needs
+     * [filtering].
+     */
+    @Volatile
+    var video: Boolean = true
+        set(value) {
+            check(filtering) { "a relay without filtering cannot drop the video" }
+            field = value
+        }
+
+    /**
+     * Passes only the key frames of the video (H.264 IDR, with the parameter sets) and drops the
+     * frames between them: a camera at a low frame rate, one frame per key frame interval (2 s at
+     * the test camera). Needs [filtering].
+     */
+    @Volatile
+    var videoKeyFramesOnly: Boolean = false
+        set(value) {
+            check(filtering) { "a relay without filtering cannot drop frames" }
             field = value
         }
 
@@ -364,6 +392,9 @@ class TcpRelay(
         val wrapOffsets = if (wrapSoon) HashMap<Int, Int>() else null
         val toWrap = packetsToWrap
         var firstMediaAt = 0L
+        // Video packets dropped so far; the ones passed on are numbered without the gap, as a
+        // camera that sends fewer would number them.
+        var droppedVideo = 0
         try {
             val input = DataInputStream(BufferedInputStream(from.getInputStream()))
             val output = to.getOutputStream()
@@ -386,6 +417,18 @@ class TcpRelay(
                     if (!media || (rtp && rtcpOnly) || delayMs >= NEVER) {
                         withheldFrames.incrementAndGet()
                         continue
+                    }
+                    val isVideo = rtp && length >= RTP_HEADER && (packet[1].toInt() and 0x7F) >= DYNAMIC_PAYLOAD_TYPES
+                    if (isVideo && (!video || (videoKeyFramesOnly && betweenKeyFrames(packet)))) {
+                        withheldFrames.incrementAndGet()
+                        droppedVideo++
+                        continue
+                    }
+                    if (isVideo && droppedVideo > 0) {
+                        val sequence = ((packet[2].toInt() and 0xFF) shl 8) or (packet[3].toInt() and 0xFF)
+                        val renumbered = (sequence - droppedVideo) and SEQUENCE_MASK
+                        packet[2] = (renumbered shr 8).toByte()
+                        packet[3] = renumbered.toByte()
                     }
                     // A camera that ends the connection a moment after its stream began.
                     val now = System.currentTimeMillis()
@@ -432,6 +475,31 @@ class TcpRelay(
             drop(from)
             drop(to)
         }
+    }
+
+    /**
+     * Whether an H.264 packet (RFC 6184) carries a frame that is no key frame: a slice of a non-IDR
+     * picture, alone, as a fragment, or in an aggregate (STAP-A, which the test camera uses for the
+     * small slices of `-tune zerolatency`). Parameter sets and IDR slices pass.
+     */
+    private fun betweenKeyFrames(packet: ByteArray): Boolean {
+        var offset = RTP_HEADER + 4 * (packet[0].toInt() and 0x0F)
+        if ((packet[0].toInt() and RTP_EXTENSION) != 0 && packet.size >= offset + 4) {
+            offset += 4 + 4 * (((packet[offset + 2].toInt() and 0xFF) shl 8) or (packet[offset + 3].toInt() and 0xFF))
+        }
+        if (packet.size <= offset) return false
+        var type = packet[offset].toInt() and NAL_TYPE
+        if (type == NAL_STAP_A) {
+            var unit = offset + 1
+            while (unit + 2 < packet.size) {
+                val size = ((packet[unit].toInt() and 0xFF) shl 8) or (packet[unit + 1].toInt() and 0xFF)
+                if ((packet[unit + 2].toInt() and NAL_TYPE) == NAL_NON_IDR_SLICE) return true
+                unit += 2 + size
+            }
+            return false
+        }
+        if (type == NAL_FU_A && packet.size > offset + 1) type = packet[offset + 1].toInt() and NAL_TYPE
+        return type == NAL_NON_IDR_SLICE
     }
 
     private fun readTimestamp(packet: ByteArray): Long =
@@ -513,6 +581,11 @@ class TcpRelay(
         private const val SEQUENCES = 65_536
         private const val SEQUENCE_MASK = 0xFFFF
         private const val DYNAMIC_PAYLOAD_TYPES = 96
+        private const val RTP_EXTENSION = 0x10
+        private const val NAL_TYPE = 0x1F
+        private const val NAL_NON_IDR_SLICE = 1
+        private const val NAL_FU_A = 28
+        private const val NAL_STAP_A = 24
         private const val TIMESTAMP_MASK = 0xFFFF_FFFFL
         private const val VIDEO_TICKS_PER_SECOND = 90_000L
 
