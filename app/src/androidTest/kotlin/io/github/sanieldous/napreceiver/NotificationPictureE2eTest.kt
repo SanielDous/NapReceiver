@@ -362,7 +362,8 @@ class NotificationPictureE2eTest {
     fun withABackgroundStreamThePictureSurfaceChangesHandsBetweenTheSessions() {
         val camera = Uri.parse(cameraUrl)
         TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT).use { backgroundRelay ->
-            SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+            // Issue #179: a change completes once its session plays; its time is checked below.
+            SettingsStore(context).save(QUICK.copy(notificationPicture = true, detectionTimeSeconds = SessionTimes.DETECTION_S))
             val main = relay().route(cameraUrl)
             val background = backgroundRelay.route(cameraUrl)
             assertTrue("two addresses", main != background)
@@ -392,6 +393,8 @@ class NotificationPictureE2eTest {
                 val log = DiagnosticLog.text()
                 assertFalse("no picture failed: $log", PICTURE_OFF in log)
                 assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
+                val plays = SessionTimes.playsAfter(log, "mode change")
+                assertTrue("both changes played in time: $plays ms", plays.size >= 2 && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
             }
         }
     }

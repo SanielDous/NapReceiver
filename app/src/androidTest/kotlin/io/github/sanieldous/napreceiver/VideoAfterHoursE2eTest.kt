@@ -148,6 +148,8 @@ class VideoAfterHoursE2eTest {
      */
     @Test
     fun aRenewalBeforeTheLimitKeepsThePictureMoving() {
+        // Issue #179: the renewal completes once the new session plays; its time is checked below.
+        SettingsStore(context).save(QUICK.copy(detectionTimeSeconds = SessionTimes.DETECTION_S))
         MonitorService.sessionRenewalForTests = SessionRenewal.Timing(quietFromMs = 4_000, dueFromMs = RENEW_MS, limitMs = LIMIT_MS)
         relay().videoTimesFallBackAfterMs = FALL_BACK_MS
         startConnected()
@@ -173,7 +175,9 @@ class VideoAfterHoursE2eTest {
         assertFalse("never stood still: $log", STOOD_STILL in log)
         assertFalse("never told as old across the renewals: $log", PICTURE_OLD in log)
         val firstSound = renewals.map { it.groupValues[1].toLong() }
-        assertTrue("the sound was back within the detection time: $firstSound ms", firstSound.all { it < DETECTION_MS })
+        assertTrue("the sound was back within 3 s: $firstSound ms", firstSound.all { it < DETECTION_MS })
+        val plays = SessionTimes.playsAfter(log, "renewal")
+        assertTrue("each renewal played in time: $plays ms", plays.isNotEmpty() && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
         assertTrue("no stall of the sound after it was back: longest gap $gapMs ms", gapMs < RENEWAL_GAP_MS)
         assertFalse(MonitorMode.alarm)
     }
@@ -185,7 +189,10 @@ class VideoAfterHoursE2eTest {
      */
     @Test
     fun theRenewalWaitsUntilTheAlarmIsAcknowledged() {
-        SettingsStore(context).save(QUICK.copy(gracePeriodSeconds = 10, silenceAlarmOnReconnect = false))
+        // Issue #179: the default detection time; the renewal completes once its session plays.
+        SettingsStore(context).save(
+            QUICK.copy(detectionTimeSeconds = SessionTimes.DETECTION_S, gracePeriodSeconds = 10, silenceAlarmOnReconnect = false),
+        )
         MonitorService.sessionRenewalForTests = SessionRenewal.Timing(quietFromMs = DUE_IN_ALARM_MS, dueFromMs = DUE_IN_ALARM_MS, limitMs = LIMIT_IN_ALARM_MS)
         startConnected()
         relay().cut()
@@ -211,6 +218,8 @@ class VideoAfterHoursE2eTest {
         assertTrue("an outage of the test: $log", "-> INTERRUPTED" in log.substringBefore(RENEWING))
         assertFalse("no outage from the renewal on: $log", "-> INTERRUPTED" in log.substringAfter(RENEWING))
         waitUntil("connected after the renewal", UI_MS) { connectedAfterRenewal() }
+        val plays = SessionTimes.playsAfter(DiagnosticLog.text(), "renewal")
+        assertTrue("the renewal played in time: $plays ms", plays.isNotEmpty() && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
     }
 
     /**

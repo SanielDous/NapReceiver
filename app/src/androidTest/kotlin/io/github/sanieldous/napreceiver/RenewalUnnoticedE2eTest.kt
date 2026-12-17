@@ -103,6 +103,8 @@ class RenewalUnnoticedE2eTest {
         val renewals = Regex("connection renewed: first sound after \\d+ ms, connected").findAll(log).count()
         Log.i(LOG_TAG, "muted through $renewals renewals: on the screen $heard, from the service $words, states $states")
         assertTrue("renewed at least twice: $log", renewals >= 2)
+        val plays = SessionTimes.playsAfter(log, "renewal")
+        assertTrue("each renewal played in time: $plays ms, log: $log", plays.isNotEmpty() && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
         assertFalse("no outage: $log", "-> INTERRUPTED" in log)
         assertEquals("the service kept the words through every renewal: $log", setOf(muted), words)
         assertEquals("the headline kept its words through every renewal: $log", setOf(muted), heard)
@@ -120,8 +122,12 @@ class RenewalUnnoticedE2eTest {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val LOG_TAG = "RenewalUnnoticedE2eTest"
 
-        /** A short detection time: a renewal whose sound took longer would be an outage. */
-        val QUICK = AppSettings(detectionTimeSeconds = 3, maxReconnectDelaySeconds = 5)
+        /**
+         * The default detection time: a renewal that took longer would be an outage. Issue #179:
+         * a renewal completes once the new session plays, which the video's first frame may hold
+         * up to 2.4 s (SessionTimes); that it stays within its bound is checked by itself.
+         */
+        val QUICK = AppSettings(detectionTimeSeconds = SessionTimes.DETECTION_S, maxReconnectDelaySeconds = 5)
 
         /** Renewed every 5 s, while the test watches the headline for three of them and more. */
         const val RENEW_MS = 5_000L
