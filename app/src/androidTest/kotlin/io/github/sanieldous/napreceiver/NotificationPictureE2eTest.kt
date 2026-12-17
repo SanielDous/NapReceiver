@@ -185,7 +185,10 @@ class NotificationPictureE2eTest {
         }
     }
 
-    /** With the setting off, as by default, nothing changes: no picture, and the decoder stops. */
+    /**
+     * With the setting off, as by default, nothing changes: no picture, and the decoder stops. With
+     * the decoder off by design, no frame comes for long, and that is no old picture (F5a).
+     */
     @Test
     fun withTheSettingOffNoPictureIsTaken() {
         SettingsStore(context).save(QUICK)
@@ -195,10 +198,11 @@ class NotificationPictureE2eTest {
             waitUntil("the video decoder stops in the background", BACKGROUND_SEEN_MS) {
                 "video decoder switched off" in DiagnosticLog.text()
             }
-            SystemClock.sleep(OFF_WATCH_MS)
+            SystemClock.sleep(PAST_OLD_MS)
             assertNull("no picture on the card", card.artwork)
             assertNull("no picture in the notification", ongoing()?.getLargeIcon())
             assertFalse("nothing about pictures: ${DiagnosticLog.text()}", "picture in the notification" in DiagnosticLog.text())
+            assertFalse("no old picture told: ${DiagnosticLog.text()}", PICTURE_OLD in DiagnosticLog.text() || MonitorMode.pictureOld)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
     }
@@ -261,9 +265,9 @@ class NotificationPictureE2eTest {
     }
 
     /**
-     * The design: in the background the video renderer never makes the player wait. A renderer
-     * that reports itself not ready, which in front makes the player wait at once (checked first,
-     * so that the hook is known to work), changes nothing for the sound in the background.
+     * The design: once the session played, the video renderer never makes the player wait, in
+     * front as in the background. A renderer that Media3 reads as not ready (the detailed log says
+     * so, which shows that the hook works) changes nothing for the sound.
      */
     @Test
     fun aVideoRendererThatIsNotReadyNeverHoldsTheSoundInTheBackground() {
@@ -276,8 +280,9 @@ class NotificationPictureE2eTest {
             waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
             val inFront = waits()
             holdTheDecoder(SHORT_HOLD_MS)
-            waitUntil("in front, the player waited for the video", UI_MS) { waits() > inFront }
-            waitUntil("and plays again", UI_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            SystemClock.sleep(CHECK_SETTLE_MS)
+            assertTrue("in front, the video was not ready: ${DiagnosticLog.text()}", VIDEO_NOT_READY in DiagnosticLog.text())
+            assertEquals("in front, the player did not wait for it: ${DiagnosticLog.text()}", inFront, waits())
 
             closeTheApp()
             waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
@@ -330,6 +335,8 @@ class NotificationPictureE2eTest {
             )
             assertEquals("the player did not wait for the stuck decoder: $log", waitsBefore, waits())
             assertFalse("no player error, no outage: $log", "player error" in log || "-> INTERRUPTED" in log)
+            // The picture surface is no screen: its pictures carry their time (F5a, F11a).
+            assertFalse("no old picture told on the picture surface: $log", PICTURE_OLD in log || MonitorMode.pictureOld)
             assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
             waitUntil("the picture goes", UI_MS) { card.artwork == null }
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
@@ -393,6 +400,12 @@ class NotificationPictureE2eTest {
      * Review of PR 115: a picture surface that ends in the background (here the setting goes off)
      * gives the screen's output back only with the next decoder. Back in front much later, the new
      * decoder then has Media3's joining time for its first frame, and the player does not wait.
+     *
+     * Media3's joining time ends with that first frame. The frames after it can still be late, as
+     * the new decoder starts with no lead on the sound: once (run 49829455566) the player waited
+     * 61 ms, 376 ms after the first frame. A renderer that Media3 reads as not ready right after the
+     * first frame stands in for the late frames; the watch goes on well past the first seconds, so
+     * that a wait put off is seen as well as one at once.
      */
     @Test
     fun aPictureSurfaceEndedInTheBackgroundDoesNotMakeTheReturnWait() {
@@ -420,10 +433,123 @@ class NotificationPictureE2eTest {
             waitUntil("the screen shows the video again", PICTURE_MS) {
                 "first video frame on the screen" in after("video decoder wanted again")
             }
-            SystemClock.sleep(CHECK_SETTLE_MS)
-            assertEquals("the player did not wait for the video at the return: ${DiagnosticLog.text()}", waitsBefore, waits())
+            val firstFrameSeenAt = SystemClock.elapsedRealtime()
+            holdTheDecoder(SHORT_HOLD_MS)
+            SystemClock.sleep(maxOf(0, firstFrameSeenAt + RETURN_WATCH_MS - SystemClock.elapsedRealtime()))
+            val log = DiagnosticLog.text()
+            assertTrue("the video was not ready: $log", VIDEO_NOT_READY in after("video decoder wanted again"))
+            assertEquals("the player did not wait for the video at the return: $log", waitsBefore, waits())
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
+    }
+
+    /**
+     * F10c, as set by default: with the setting off, the decoder of an app that is only stopped
+     * goes off in the background, while the screen keeps its surface. Back in front a new decoder
+     * starts on the same output, which Media3 grants no joining time; it waits for the next key
+     * frame (every 2 s with the test camera). The sound must not wait with it; before the fix the
+     * player waited 1.1 s here (run 49837090994).
+     */
+    @Test
+    fun withTheSettingOffTheReturnOfAStoppedAppDoesNotWaitForTheVideo() {
+        SettingsStore(context).save(QUICK)
+        startConnected()
+        DiagnosticLog.verbose = true
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+        waitUntil("the video decoder stops in the background", BACKGROUND_SEEN_MS) {
+            "video decoder switched off" in DiagnosticLog.text()
+        }
+        // A while away, so that the return is one of its own.
+        SystemClock.sleep(CHECK_SETTLE_MS)
+        val waitsBefore = waits()
+
+        checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
+        waitUntil("the decoder is wanted again", UI_MS) { "video decoder wanted again" in DiagnosticLog.text() }
+        // Key frames of the test camera, and long after the first frames.
+        SystemClock.sleep(RETURN_WATCH_MS)
+        val log = DiagnosticLog.text()
+        assertEquals("the player did not wait for the video at the return: $log", waitsBefore, waits())
+        assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+    }
+
+    /**
+     * Review of PR 168: a session that began in the background, with the decoder off, has only the
+     * sound's lead on the camera (250 ms buffered when it starts). Back in front, a decoder that
+     * holds back frames (the emulator's keeps about 8, half a second) stays late; the sound must
+     * not wait for it, neither at once nor once a few seconds have passed.
+     */
+    @Test
+    fun aReturnIntoASessionThatBeganInTheBackgroundDoesNotWaitForTheVideo() {
+        SettingsStore(context).save(QUICK)
+        startConnected()
+        DiagnosticLog.verbose = true
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+        waitUntil("the video decoder stops in the background", BACKGROUND_SEEN_MS) {
+            "video decoder switched off" in DiagnosticLog.text()
+        }
+        // A new session in the background: the camera goes away for a moment and comes back.
+        relay().cut()
+        waitUntil("the outage is seen", DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+        relay().pass()
+        waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        waitUntil("the new session plays", UI_MS) { "playback state 3" in after("-> CONNECTED") }
+        SystemClock.sleep(CHECK_SETTLE_MS)
+        val waitsBefore = waits()
+
+        checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
+        waitUntil("the decoder is wanted again", UI_MS) { "video decoder wanted again" in DiagnosticLog.text() }
+        SystemClock.sleep(RETURN_WATCH_MS)
+        val log = DiagnosticLog.text()
+        assertEquals("the player did not wait for the video at the return: $log", waitsBefore, waits())
+        assertFalse("the picture was not given up: $log", "video decoder off until" in after("video decoder wanted again"))
+        assertFalse("no further outage, no player error: $log", "player error" in log)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+    }
+
+    /**
+     * Review of PR 168: the camera's picture dies while its sound lives, in the background with the
+     * decoder off. The decoder set up at the return gets no video and never a first frame. It does
+     * not hold the sound, and it does not leave the old picture on the screen as if it were live:
+     * after 15 s the log says why and the home screen says that no new picture comes. When the
+     * video is back, the first frame reaches the screen and the notice goes.
+     */
+    @Test
+    fun aDecoderWithoutVideoAtTheReturnNeverHoldsTheSoundAndIsReported() {
+        relay?.close()
+        val camera = Uri.parse(cameraUrl)
+        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, filtering = true)
+        SettingsStore(context).save(QUICK)
+        startConnected()
+        DiagnosticLog.verbose = true
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+        waitUntil("the video decoder stops in the background", BACKGROUND_SEEN_MS) {
+            "video decoder switched off" in DiagnosticLog.text()
+        }
+        val waitsBefore = waits()
+        relay().video = false
+        // The video still buffered is skipped meanwhile, so no key frame is left for the new decoder.
+        SystemClock.sleep(VIDEO_GONE_MS)
+
+        checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
+        waitUntil("the decoder is wanted again", UI_MS) { "video decoder wanted again" in DiagnosticLog.text() }
+        waitUntil("the home screen says the picture is old", OLD_MS) { MonitorMode.pictureOld }
+        var log = DiagnosticLog.text()
+        assertTrue("the log says why: $log", "$PICTURE_OLD 15 s" in after("video decoder wanted again"))
+        assertFalse("no frame came: $log", "first video frame on the screen" in after("video decoder wanted again"))
+        assertEquals("the player never waited for the video: $log", waitsBefore, waits())
+        assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+
+        relay().video = true
+        waitUntil("the notice goes with the video", UI_MS) { !MonitorMode.pictureOld }
+        log = DiagnosticLog.text()
+        assertTrue("the picture moves again: $log", "the picture on the screen moves again" in log)
+        assertEquals("the player never waited: $log", waitsBefore, waits())
+        assertFalse(MonitorMode.alarm)
     }
 
     /** The log after the last line with [marker], or nothing if there is none. */
@@ -600,6 +726,25 @@ class NotificationPictureE2eTest {
 
         /** More than Media3's joining time of 5 s for the first frame on a new output. */
         const val PAST_JOINING_MS = 7_000L
+
+        /**
+         * After a return: key frames of the test camera (one every 2 s), the late frames after the
+         * first one, and well past any grace of a few seconds that would only put a wait off.
+         */
+        const val RETURN_WATCH_MS = 10_000L
+
+        /** GatedVideoRenderer's line when Media3 would have let the video hold the player. */
+        const val VIDEO_NOT_READY = "video not ready ("
+
+        /** Long enough for the video still buffered to be skipped in the background. */
+        const val VIDEO_GONE_MS = 2_000L
+
+        /** GatedVideoRenderer.PICTURE_OLD_AFTER_MS (15 s) after the return, and a slow runner. */
+        const val OLD_MS = 30_000L
+
+        /** Longer than GatedVideoRenderer.PICTURE_OLD_AFTER_MS (15 s), after which a picture on the screen is old. */
+        const val PAST_OLD_MS = 20_000L
+        const val PICTURE_OLD = "no new picture on the screen for"
         const val PICTURE_OFF = "picture in the notification off"
         const val OFF_FOR_NOW = "$PICTURE_OFF until the app goes to the background again"
         const val TO_BACKGROUND = "mode change, reconnecting to background stream"

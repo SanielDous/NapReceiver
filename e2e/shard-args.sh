@@ -9,14 +9,15 @@
 set -euo pipefail
 
 package=io.github.sanieldous.napreceiver
-# The lists are balanced by the median run time of the classes in the JUnit XML of three green
-# pull request runs (December 2026, issue #172; 49892825254, 49892939171, 49888702631): about
-# 39 minutes of tests in all, shard 1 a little less than the others for the tests that #168 adds
-# to NotificationPictureE2eTest, shard 3 a little less than shard 2, because new classes land there.
-#   shard 1: 333 + 156 + 93 + 47 + 32 + 31 + 26 + 15 + 7 + 0 s     = about 740 s
-#   shard 2: 145 + 100 + 62 + 89 + 49 + 25 + 10 + 71 + 46 + 207 s = about 804 s
-#   shard 3: all others (MonitoringE2eTest 257 s, VideoAfterHoursE2eTest 89 s, SystemBarsE2eTest
-#            69 s, FullScreenControlsE2eTest 67 s and 18 smaller)  = about 779 s
+# The lists are balanced by the run time of the classes in the JUnit XML of the green run
+# 50060792433 of #168 (December 2026), with VideoRepairE2eTest as #168 leaves it (its three tests
+# of a minute and more replaced by two, about 340 s): about 44 minutes of tests in all, shard 3 a
+# little less than the others at first would be best, because new classes land there.
+#   shard 1: 325 + 232 + 93 + 49 + 31 + 27 + 16 + 30 + 6 + 0 + 53 s = about 862 s
+#   shard 2: 102 + 65 + 92 + 31 + 11 + 340 + 47 + 207 s             = about 895 s
+#   shard 3: all others (MonitoringE2eTest 255 s, BackgroundFallbackE2eTest 143 s,
+#            VideoAfterHoursE2eTest 103 s, SystemBarsE2eTest 68 s, FullScreenControlsE2eTest
+#            66 s and 18 smaller)                                    = about 909 s
 shard1=(
   OutageE2eTest
   NotificationPictureE2eTest
@@ -28,16 +29,15 @@ shard1=(
   HomeLayoutUiTest
   HearingAndChecksUiTest
   AlarmPlayerTest
+  NavigationUiTest
 )
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
 # never have to.
 shard2=(
-  BackgroundFallbackE2eTest
   CameraSetupUiTest
   RestartNoticeTest
   SettingsUiTest
-  NavigationUiTest
   AlarmLeavesScreensTest
   HomeScreenUiTest
   VideoRepairE2eTest
