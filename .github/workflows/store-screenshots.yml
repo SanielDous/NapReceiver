@@ -18,6 +18,9 @@ name: Store screenshots
 
 on:
   workflow_dispatch:
+  pull_request: # temporary, for the trial runs of this pull request
+    paths:
+      - .github/workflows/store-screenshots.yml
 
 concurrency:
   group: store-screenshots-${{ github.ref }}
