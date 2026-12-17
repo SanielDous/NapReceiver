@@ -1,0 +1,227 @@
+package io.github.sanieldous.napreceiver.core.video
+
+import java.io.IOException
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class OffThreadSetupTest {
+
+    /** What happened on the worker, in order. */
+    private val events: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    private var now = 0L
+    private val worker = OffThreadSetup.newWorker("test worker")
+    private val setup = OffThreadSetup<String, String>(
+        releaseItem = { events += "released $it" },
+        quickWaitMs = QUICK_MS,
+        clock = { now },
+        worker = worker,
+    )
+
+    @AfterTest
+    fun tearDown() {
+        worker.shutdownNow()
+    }
+
+    /** A set-up that waits for [gate] before it gives [item]. */
+    private fun gated(item: String, gate: CountDownLatch): () -> String = {
+        gate.await(LONG_S, TimeUnit.SECONDS)
+        events += "created $item"
+        item
+    }
+
+    /** Waits until the worker has done everything handed over so far. */
+    private fun drain() {
+        worker.submit {}.get(LONG_S, TimeUnit.SECONDS)
+    }
+
+    @Test
+    fun `a quick set-up is handed over at once`() {
+        assertEquals("a", setup.take("k") { "a" })
+        assertFalse(setup.busy())
+    }
+
+    @Test
+    fun `a slow set-up goes on by itself and is picked up later without waiting`() {
+        val gate = CountDownLatch(1)
+        assertFailsWith<OffThreadSetup.StillSettingUp> { setup.take("k", gated("a", gate)) }
+        assertTrue(setup.busy())
+        now = 7_000
+        assertEquals(7_000L, setup.busyForMs())
+        // One at a time: any key, while it runs.
+        assertFailsWith<OffThreadSetup.StillSettingUp> { setup.take("other") { "b" } }
+        gate.countDown()
+        drain()
+        assertFalse(setup.busy())
+        assertEquals(null, setup.busyForMs())
+        assertEquals("a", setup.take("k") { error("not set up twice") })
+        assertTrue(setup.lastWasLate)
+        assertEquals(7_000L, setup.lastSetupMs)
+        assertEquals(listOf("created a"), events)
+    }
+
+    @Test
+    fun `a set-up done for another key is released on the worker before the next one is created`() {
+        val gate = CountDownLatch(1)
+        assertFailsWith<OffThreadSetup.StillSettingUp> { setup.take("old surface", gated("a", gate)) }
+        gate.countDown()
+        drain()
+        assertEquals("b", setup.take("new surface") { events += "created b"; "b" })
+        assertEquals(listOf("created a", "released a", "created b"), events)
+    }
+
+    @Test
+    fun `a set-up that fails after the quick wait fails the next take`() {
+        val gate = CountDownLatch(1)
+        assertFailsWith<OffThreadSetup.StillSettingUp> {
+            setup.take("k") {
+                gate.await(LONG_S, TimeUnit.SECONDS)
+                throw IOException("no decoder free")
+            }
+        }
+        gate.countDown()
+        drain()
+        val error = assertFailsWith<IOException> { setup.take("k") { "never" } }
+        assertEquals("no decoder free", error.message)
+        assertFalse(OffThreadSetup.stillSettingUp(error))
+        // And the next take sets up anew.
+        assertEquals("b", setup.take("k") { "b" })
+    }
+
+    @Test
+    fun `a set-up cancelled in flight is released once it is done, and before the next one`() {
+        val gate = CountDownLatch(1)
+        assertFailsWith<OffThreadSetup.StillSettingUp> { setup.take("k", gated("a", gate)) }
+        // The session ends, or the decoder is no longer wanted, while it is set up.
+        setup.cancel()
+        assertFalse(setup.busy())
+        // The next set-up queues behind the old one and its release, and is not done in time.
+        assertFailsWith<OffThreadSetup.StillSettingUp> {
+            setup.take("k") {
+                events += "created b"
+                "b"
+            }
+        }
+        gate.countDown()
+        drain()
+        assertEquals(listOf("created a", "released a", "created b"), events)
+        assertEquals("b", setup.take("k") { error("not set up twice") })
+    }
+
+    @Test
+    fun `a release runs on the worker, after what came before, and is waited for at most its time`() {
+        val gate = CountDownLatch(1)
+        assertFailsWith<OffThreadSetup.StillSettingUp> { setup.take("k", gated("a", gate)) }
+        // The worker is still busy: the release waits behind the set-up and is not done in time.
+        assertSame(OffThreadSetup.Released.StillRunning, setup.release("old", waitMs = 50))
+        gate.countDown()
+        drain()
+        assertEquals(listOf("created a", "released old"), events)
+        assertSame(OffThreadSetup.Released.Done, setup.release("a", waitMs = LONG_S * 1_000))
+        assertEquals(listOf("created a", "released old", "released a"), events)
+    }
+
+    @Test
+    fun `a release that hangs does not hold the caller, and the next set-up waits behind it`() {
+        val gate = CountDownLatch(1)
+        val hanging = OffThreadSetup<String, String>(
+            releaseItem = { gate.await(LONG_S, TimeUnit.SECONDS); events += "released $it" },
+            quickWaitMs = QUICK_MS,
+            worker = worker,
+        )
+        val started = System.nanoTime()
+        assertSame(OffThreadSetup.Released.StillRunning, hanging.release("a", waitMs = 50))
+        assertTrue(hanging.releasing())
+        assertTrue((System.nanoTime() - started) / 1_000_000 < LONG_S * 1_000)
+        assertFailsWith<OffThreadSetup.StillSettingUp> { hanging.take("k") { events += "created b"; "b" } }
+        assertTrue(hanging.busy())
+        gate.countDown()
+        drain()
+        assertEquals(listOf("released a", "created b"), events)
+        assertSame("b", hanging.take("k") { "never" })
+    }
+
+    @Test
+    fun `a set-up asked for while a release runs is queued and does not wait`() {
+        val gate = CountDownLatch(1)
+        val slow = OffThreadSetup<String, String>(
+            releaseItem = { gate.await(LONG_S, TimeUnit.SECONDS); events += "released $it" },
+            // Far longer than the test may take: a take that waited would show.
+            quickWaitMs = LONG_S * 1_000,
+            clock = { now },
+            worker = worker,
+        )
+        assertSame(OffThreadSetup.Released.StillRunning, slow.release("a", waitMs = 10))
+        now = 6_000
+        assertEquals(6_000L, slow.releasingForMs())
+        val started = System.nanoTime()
+        assertFailsWith<OffThreadSetup.StillSettingUp> { slow.take("k") { events += "created b"; "b" } }
+        assertTrue((System.nanoTime() - started) / 1_000_000 < LONG_S * 1_000 / 2)
+        assertTrue(slow.busy())
+        gate.countDown()
+        drain()
+        assertFalse(slow.releasing())
+        assertEquals(null, slow.releasingForMs())
+        assertEquals("b", slow.take("k") { error("not set up twice") })
+        assertTrue(slow.lastWasLate)
+        assertEquals(listOf("released a", "created b"), events)
+    }
+
+    @Test
+    fun `a release that throws is told apart from one that takes long`() {
+        val failing = OffThreadSetup<String, String>(
+            releaseItem = { throw IllegalStateException("codec gone") },
+            worker = worker,
+        )
+        val result = failing.release("a", waitMs = LONG_S * 1_000)
+        assertTrue(result is OffThreadSetup.Released.Failed)
+        assertEquals("codec gone", result.error.message)
+    }
+
+    @Test
+    fun `an interrupted wait for a release keeps the flag and lets the release go on`() {
+        val gate = CountDownLatch(1)
+        val slow = OffThreadSetup<String, String>(
+            releaseItem = { gate.await(LONG_S, TimeUnit.SECONDS); events += "released $it" },
+            worker = worker,
+        )
+        Thread.currentThread().interrupt()
+        try {
+            assertSame(OffThreadSetup.Released.Interrupted, slow.release("a", waitMs = LONG_S * 1_000))
+            assertTrue(Thread.interrupted())
+        } finally {
+            Thread.interrupted()
+        }
+        gate.countDown()
+        drain()
+        assertEquals(listOf("released a"), events)
+    }
+
+    @Test
+    fun `an item is released once, however often it is asked`() {
+        val release = setup.releaseOnce("a")
+        assertSame(OffThreadSetup.Released.Done, release(LONG_S * 1_000))
+        assertSame(OffThreadSetup.Released.AlreadyReleased, release(LONG_S * 1_000))
+        drain()
+        assertEquals(listOf("released a"), events)
+    }
+
+    @Test
+    fun `still setting up is found in a cause`() {
+        val wrapped = IllegalStateException("renderer", RuntimeException("init", OffThreadSetup.StillSettingUp()))
+        assertTrue(OffThreadSetup.stillSettingUp(wrapped))
+        assertFalse(OffThreadSetup.stillSettingUp(IllegalStateException("codec")))
+    }
+
+    private companion object {
+        const val QUICK_MS = 100L
+        const val LONG_S = 5L
+    }
+}

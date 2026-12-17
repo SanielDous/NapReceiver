@@ -153,12 +153,12 @@ object MonitorMode {
     }
 
     /**
-     * F5a: the video decoder gave up on the screen and is off until the next connection, or until
-     * the app comes to the front again; the home screen says so over the picture. Set by the video
-     * renderer, from the playback thread.
+     * F5a, issue #180: since the last frame on the screen the video decoder failed or gave up, and
+     * the app tries a new one now and then. With [pictureOld] the home screen says that the picture
+     * is stuck. Set by the video renderer, from the playback thread.
      */
     @Volatile
-    var videoOffForSession: Boolean = false
+    var videoDecoderFailing: Boolean = false
 
     /**
      * F5a: no new picture on the screen for [GatedVideoRenderer.PICTURE_OLD_AFTER_MS]

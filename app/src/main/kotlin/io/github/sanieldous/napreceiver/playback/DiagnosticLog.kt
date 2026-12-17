@@ -1,6 +1,7 @@
 package io.github.sanieldous.napreceiver.playback
 
 import androidx.annotation.OptIn
+import androidx.annotation.VisibleForTesting
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
 import io.github.sanieldous.napreceiver.core.stream.KnownSecrets
@@ -9,6 +10,7 @@ import io.github.sanieldous.napreceiver.core.stream.LogFile
 import io.github.sanieldous.napreceiver.core.stream.LogLine
 import io.github.sanieldous.napreceiver.core.stream.LogRedaction
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.video.OffThreadSetup
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -117,6 +119,23 @@ object DiagnosticLog {
 
     fun text(): String = lines().joinToString("\n") { it.text }
 
+    /** Tests: the lines of the compact log alone, without the details, as a release build keeps them. */
+    @VisibleForTesting
+    fun eventsText(): String = synchronized(events) { events.joinToString("\n") { it.line.text } }
+
+    /**
+     * A line of Media3. Issue #180: the two lines Media3 writes when a video decoder fails (with a
+     * line for each cause) are details: the renderer logs the error once itself, and a decoder
+     * that is tried all night must not push the lines of an outage out of the log. When the error
+     * only says that a set-up goes on off the playback thread, they are no error and are dropped.
+     */
+    fun addMedia3(tag: String, message: String, throwable: Throwable?) {
+        val decoderError = (tag == "MediaCodecRenderer" && message.startsWith("Failed to initialize decoder")) ||
+            (tag == "MediaCodecVideoRenderer" && message.startsWith("Video codec error"))
+        if (decoderError && throwable != null && OffThreadSetup.stillSettingUp(throwable)) return
+        add(tag, message, throwable, detail = decoderError)
+    }
+
     /**
      * N4: what leaves the phone when the user shares or copies the log: redacted once more with all
      * credentials known by now, then limited in length, and the notes in front are written last.
@@ -202,7 +221,7 @@ object DiagnosticLog {
                 override fun e(tag: String, message: String, throwable: Throwable?) = forward(tag, message, throwable)
 
                 private fun forward(tag: String, message: String, throwable: Throwable?) {
-                    add(tag, message, throwable)
+                    addMedia3(tag, message, throwable)
                 }
             },
         )

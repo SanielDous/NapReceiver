@@ -111,7 +111,7 @@ internal object RtspOrigins {
                 override fun e(tag: String, message: String, throwable: Throwable?) = forward(tag, message, throwable)
 
                 private fun forward(tag: String, message: String, throwable: Throwable?) {
-                    DiagnosticLog.add(tag, message, throwable)
+                    DiagnosticLog.addMedia3(tag, message, throwable)
                     if (tag == TAG_RTSP && "o=" in message) SdpOrigin.find(message)?.let { origin -> listener?.invoke(origin) }
                 }
             },

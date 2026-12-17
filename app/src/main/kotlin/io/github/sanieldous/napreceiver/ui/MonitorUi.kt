@@ -53,7 +53,7 @@ data class MonitorUi(
     val battery: BatteryNow? = null,
     /** Issue #114: whole minutes without sound from the camera (F29a), 0 without sound data. */
     val quietMinutes: Int = 0,
-    /** F5a: the video decoder gave up and is off until the next connection; the picture stands. */
+    /** F5a, issue #180: the video decoder failed or gave up, and the app keeps trying a new one. */
     val videoOff: Boolean = false,
     /** F5a: no new picture on the screen for a while although the sound plays; the picture stands. */
     val pictureOld: Boolean = false,
@@ -113,7 +113,7 @@ private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = Monito
     testAlarmEnded = MonitorMode.testAlarmEnded,
     battery = MonitorMode.battery,
     quietMinutes = MonitorMode.quietMinutes,
-    videoOff = MonitorMode.videoOffForSession,
+    videoOff = MonitorMode.videoDecoderFailing,
     pictureOld = MonitorMode.pictureOld,
 )
 
