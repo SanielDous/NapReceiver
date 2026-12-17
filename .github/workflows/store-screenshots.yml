@@ -85,7 +85,7 @@ jobs:
           script: |
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
             bash e2e/quiet-emulator.sh
-            bash e2e/store/take-screenshots.sh ${{ matrix.locale }} store-screenshots/${{ matrix.locale }}/images/${{ matrix.folder }}
+            bash e2e/store/take-screenshots.sh ${{ matrix.locale }} store-screenshots/${{ matrix.locale }}/images/${{ matrix.folder }} ${{ matrix.device }}
       - name: Check the pictures against Play's rules
         run: python3 -I .github/store/check_images.py check store-screenshots
       - name: Save the camera log

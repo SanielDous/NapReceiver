@@ -8,7 +8,8 @@ Run:
 
 check: every picture in fastlane/metadata/android/<language>/images/ and each --icon file against
 Play's rules, as the Play Console help states them (https://support.google.com/googleplay/
-android-developer/answer/9866151, read 16 Dec 2026):
+android-developer/answer/9866151, read 16 Dec 2026; the tablet rules on 17 Dec 2026, UNVERIFIED
+until a tablet picture has been uploaded):
 
 - Phone screenshots (images/phoneScreenshots/): "JPEG or 24-bit PNG (no alpha)", "up to 8 MB
   each, with each side between 320 px and 3,840 px", "between 2 and 8 phone screenshots"; the long

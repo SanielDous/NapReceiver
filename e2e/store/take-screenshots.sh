@@ -6,21 +6,30 @@
 # Sets a clean status bar (Android's demo mode: 07:30, battery full and charging as the app says,
 # full Wi-Fi, no mobile data, no notification icons), runs StoreScreenshotsTest in that language and
 # copies its pictures to <output folder>/<n>.png.
+# Usage: take-screenshots.sh <language tag> <output folder> [phone|tablet]
+#
+# The steps marked "tablet only" were needed for the tablet emulator (run 49976226313); the phone
+# runs as before them.
 set -euo pipefail
 
 locale=$1
 out=$2
+device=${3:-phone}
 
 demo() {
   adb shell am broadcast -a com.android.systemui.demo -e command "$@" > /dev/null
 }
 
 # Whether Android asks whether to close an app that does not answer (the focused window).
+# The output is kept first: "grep -q" stops reading at the first match, and under pipefail the
+# writer that then fails (SIGPIPE) would make the whole pipe count as "no".
 asking() {
-  adb shell dumpsys window | grep -q 'mCurrentFocus=.*Application Not Responding'
+  local windows
+  windows=$(adb shell dumpsys window)
+  grep -q 'mCurrentFocus=.*Application Not Responding' <<< "$windows"
 }
 
-# On the tablet, System UI did not answer for a while after the framework restarted in another
+# Tablet only. On the tablet, System UI did not answer for a while after the framework restarted in another
 # language (run 49976226313, de-DE): Android asked whether to close it, over the app in every
 # picture, and the demo mode below never reached it. Wait for it: tap "Wait" of such a question
 # (found by its id in the dump of uiautomator, in any language) until nobody asks for 6 s.
@@ -75,14 +84,18 @@ if [[ $ready != true ]]; then
 fi
 # The framework that just started brings System UI up a few seconds after it answers.
 sleep 15
-wait_for_system_ui
+if [[ $device == tablet ]]; then
+  wait_for_system_ui
+fi
 adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
 # The tile "Internet" above the shade (picture 4) shows the network Android really uses, which demo
 # mode does not set; in one run it showed the mobile network. With mobile data off it is Wi-Fi.
 adb shell svc data disable || echo "Could not switch mobile data off."
-# Digital Wellbeing posted "updating" after the change of language on the tablet, into the shade of
-# picture 4 (run 49976226313); a phone at night has no such notification either.
-adb shell pm disable-user --user 0 com.google.android.apps.wellbeing > /dev/null || echo "Could not switch Digital Wellbeing off."
+# Tablet only. Digital Wellbeing posted "updating" after the change of language on the tablet, into
+# the shade of picture 4 (run 49976226313); a phone at night has no such notification either.
+if [[ $device == tablet ]]; then
+  adb shell pm disable-user --user 0 com.google.android.apps.wellbeing > /dev/null || echo "Could not switch Digital Wellbeing off."
+fi
 
 # The phone as the app prefers it: dark, like the app's default theme (also the status bar icons
 # follow the phone's mode). No heads-up notifications, which would cover the alarm in the app (the
@@ -109,12 +122,16 @@ apply_demo() {
 }
 adb shell settings put global sysui_demo_allowed 1
 apply_demo
-# A question that came up meanwhile may have cost the demo mode its state: once more after it.
-asked=false
-wait_for_system_ui
-if [[ $asked == true ]]; then
-  apply_demo
+# Tablet only. A question that came up meanwhile may have cost the demo mode its state: once more
+# after it. (StoreScreenshotsTest also refreshes the Wi-Fi and notification icons before each
+# picture and checks the Wi-Fi icon.)
+if [[ $device == tablet ]]; then
+  asked=false
   wait_for_system_ui
+  if [[ $asked == true ]]; then
+    apply_demo
+    wait_for_system_ui
+  fi
 fi
 
 # The pictures of a run land in the extra output of the test runner, which Gradle copies here.
