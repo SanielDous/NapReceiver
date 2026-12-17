@@ -216,6 +216,11 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             }
             WatchdogEvent.AttemptUnanswered -> {
                 answeredAtMs = null
+                // The attempt whose sound did not play is over, and the camera does not answer.
+                if (snapshot.cause == OutageCause.PLAYBACK_NOT_STARTED) {
+                    snapshot = snapshot.copy(cause = OutageCause.CONNECT_TIMEOUT)
+                }
+                causeBeforeNotPlaying = null
                 // Review of PR 110: an attempt that is cut short by the connect timeout is as much
                 // an attempt without answer as one that lasts the detection time.
                 if (toldSilent) noAnswer()
@@ -385,6 +390,9 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         answeredAtMs = null
         // The sound of the attempt is over with it (issue #179); whether it played, see playedInAttempt.
         soundInAttemptAtMs = null
+        // The attempt whose sound did not play is over: what happens now is the failure.
+        if (snapshot.cause == OutageCause.PLAYBACK_NOT_STARTED) snapshot = snapshot.copy(cause = cause)
+        causeBeforeNotPlaying = null
         if (toldSilent) {
             toldSilent = false
             if (snapshot.cause.isSilent &&

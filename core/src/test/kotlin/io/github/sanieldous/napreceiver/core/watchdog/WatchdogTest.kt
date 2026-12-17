@@ -1667,6 +1667,27 @@ class WatchdogTest {
     }
 
     @Test
+    fun `issue 179 not playing does not outlive its attempt before the first connection`() {
+        // Review of PR 181, N2: sound without playing, then the camera goes off.
+        for (unanswered in listOf(true, false)) {
+            val h = Harness(playsAtOnce = false)
+            h.startWith(continuous = true)
+            h.silence(5)
+            h.send(AttemptStarted)
+            h.sound(3)
+            assertEquals(OutageCause.PLAYBACK_NOT_STARTED, h.watchdog.snapshot.cause, "unanswered $unanswered")
+            // A new attempt alone changes nothing: its own sound may still come.
+            h.send(AttemptStarted)
+            assertEquals(OutageCause.PLAYBACK_NOT_STARTED, h.watchdog.snapshot.cause, "unanswered $unanswered")
+            val now = if (unanswered) OutageCause.CONNECT_TIMEOUT else OutageCause.PLAYER_ERROR
+            h.send(if (unanswered) AttemptUnanswered else PlayerError)
+            assertEquals(now, h.watchdog.snapshot.cause, "unanswered $unanswered")
+            h.silence(25)
+            assertEquals(listOf<WatchdogEffect>(ReportStartFailure(now)), h.effects, "unanswered $unanswered")
+        }
+    }
+
+    @Test
     fun `issue 179 a return healthy long enough completes with the first sound once the player plays`() {
         val h = Harness(playsAtOnce = false)
         h.connectPlaying(continuous = true)

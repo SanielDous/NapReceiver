@@ -1126,6 +1126,7 @@ class MonitorService : MediaSessionService() {
             described = sessionReady,
             soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0,
             played = sessionPlayed,
+            dataFlowing = sessionDataFlowing(),
             sinceAttemptMs = clock() - lastAttemptAtMs,
             gracePeriodSeconds = settings.gracePeriodSeconds,
         )
@@ -2480,12 +2481,16 @@ class MonitorService : MediaSessionService() {
         val now = clock()
         if (now - maxOf(lastAttemptAtMs, lastAudioAtMs) < AttemptTime.USUAL_MS) return
         val soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0
-        if (now - lastAttemptAtMs < AttemptTime.boundMs(sessionReady, soundArrived && sessionPlayed, settings.gracePeriodSeconds)) return
+        val bound = AttemptTime.boundMs(sessionReady, soundArrived, sessionPlayed, sessionDataFlowing(), settings.gracePeriodSeconds)
+        if (now - lastAttemptAtMs < bound) return
         attemptFailed(if (sessionReady) FailureKind.NO_SOUND else FailureKind.NO_DESCRIPTION)
         // F18b: the attempt ran out without sound; on the background stream that may be the stream's fault.
         if (backgroundStreamFailed(if (sessionReady) AttemptFailure.NO_SOUND else AttemptFailure.NO_ANSWER)) return
         scheduleReconnect()
     }
+
+    /** Issue #179: data of the current session arrived within the usual time of an attempt; it is not dead. */
+    private fun sessionDataFlowing(): Boolean = lastSessionDataAtMs > 0 && clock() - lastSessionDataAtMs < AttemptTime.USUAL_MS
 
     /** Retrying cannot fix these; the camera answers, but refuses (F22a). */
     private fun rejectReason(error: Throwable): RejectReason? =
