@@ -207,6 +207,7 @@ fun CameraScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                         modifier = Modifier
+                            .formColumn()
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
                             .padding(bottom = 8.dp)
@@ -419,6 +420,8 @@ private fun SectionsHeader(page: CameraPage) {
     val description = stringResource(R.string.camera_sections_now, names[page.ordinal])
     BoxWithConstraints(
         modifier = Modifier
+            // Issue #161: on a tablet in the column of the page below it.
+            .formColumn()
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .padding(bottom = 8.dp)
@@ -787,6 +790,8 @@ internal fun PageColumn(
                 ) {
                     Column(
                         modifier = Modifier
+                            // Issue #161: on a tablet a centred column; the page scrolls in its whole width.
+                            .formColumn()
                             .heightIn(min = viewportHeight)
                             .padding(horizontal = 16.dp)
                             .padding(top = 8.dp, bottom = 16.dp),
@@ -810,6 +815,7 @@ internal fun PageColumn(
                 HorizontalDivider(color = if (scroll.canScrollForward) MaterialTheme.colorScheme.outlineVariant else Color.Transparent)
                 Column(
                     modifier = Modifier
+                        .formColumn()
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                         .testTag("camera_pinned"),

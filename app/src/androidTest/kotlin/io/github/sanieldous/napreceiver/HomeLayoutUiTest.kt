@@ -368,13 +368,69 @@ class HomeLayoutUiTest {
         assertNoScroll("tablet")
         save("split-tablet")
 
-        // Upright, the right column keeps its room, and the picture takes what is left.
-        show(Look(TABLET_HEIGHT_DP, TABLET_WIDTH_DP, insets = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)))
-        val upright = bounds("video")
-        val uprightCard = bounds("home_state_tone")
-        assertTrue("upright: the picture $upright left of the card $uprightCard", upright.right <= uprightCard.left)
-        assertTrue("upright: the card $uprightCard keeps its room", uprightCard.width >= MIN_RIGHT_COLUMN_DP * density - 1f)
-        save("split-tablet-upright")
+        // Issue #161: a window 600 dp wide or more but wider than high, at the least width for two columns.
+        show(Look(TWO_COLUMNS_MIN_WIDTH_DP, SPLIT_LOW_HEIGHT_DP, insets = WindowInsets(bottom = STATUS_BAR_DP.dp)))
+        assertTrue("560 x 300: two columns", bounds("video").right <= bounds("home_state_tone").left)
+    }
+
+    /**
+     * Issue #161: a tablet upright has one column, the picture across its width below the card,
+     * not two columns with the picture in half of it. On a very large tablet upright the column
+     * stands in the middle, at most 840 dp wide.
+     */
+    @Test
+    fun uprightATabletHasOneColumnWithThePictureAcrossIt() {
+        val bars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)
+        screen(Look(TABLET_HEIGHT_DP, TABLET_WIDTH_DP, insets = bars)) { connected }
+        for ((widthDp, heightDp) in listOf(TABLET_HEIGHT_DP to TABLET_WIDTH_DP, STORE_TABLET_HEIGHT_DP to TABLET_WIDTH_DP, TWO_COLUMNS_MIN_WIDTH_DP to TABLET_HEIGHT_DP)) {
+            show(Look(widthDp, heightDp, insets = bars))
+            val name = "${widthDp}x$heightDp"
+            compose.onNodeWithTag("home_top_bar").assertExists()
+            val screen = bounds(SCREEN_TAG)
+            val picture = bounds("video")
+            val card = bounds("home_state_tone")
+            assertTrue("$name: the card $card above the picture $picture", card.bottom <= picture.top + 1f)
+            assertEquals("$name: the picture $picture as wide as the card $card", card.width, picture.width, 2f)
+            assertEquals("$name: the picture $picture across the screen $screen", screen.width - 2 * EDGE_DP * density, picture.width, 2f)
+            for (tag in listOf("home_mute", "home_stop")) {
+                assertTrue("$name: $tag below the picture", bounds(tag).top >= picture.bottom - 1f)
+            }
+            save("single-tablet-upright-$name")
+        }
+        // A large tablet upright: one column of at most 840 dp in the middle; the buttons in it too.
+        show(Look(LARGE_UPRIGHT_WIDTH_DP, LARGE_UPRIGHT_HEIGHT_DP, insets = bars))
+        val screen = bounds(SCREEN_TAG)
+        for (tag in listOf("video", "home_state_tone", "home_bottom_actions")) {
+            val part = bounds(tag)
+            assertTrue("$tag $part at most 840 dp wide", part.width <= READING_COLUMN_DP * density + 1f)
+            assertEquals("$tag $part in the middle of $screen", screen.center.x, part.center.x, 2f)
+        }
+        save("single-tablet-upright-large")
+    }
+
+    /**
+     * Issue #161: the level bar of the full screen is 96 dp on a phone, as before, and a fifth of
+     * the shorter side on a tablet, in both orientations.
+     */
+    @Test
+    fun theLevelBarOfTheFullScreenGrowsOnATablet() {
+        screen(Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP)) { connected }
+        val looks = listOf(
+            Look(LANDSCAPE_WIDTH_DP, LANDSCAPE_HEIGHT_DP) to 96,
+            Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP) to 96,
+            Look(TABLET_WIDTH_DP, TABLET_HEIGHT_DP) to 160,
+            Look(TABLET_HEIGHT_DP, TABLET_WIDTH_DP) to 160,
+            Look(TABLET_WIDTH_DP, STORE_TABLET_HEIGHT_DP) to 144,
+        )
+        withControlsStaying {
+            for ((look, levelDp) in looks) {
+                show(look)
+                compose.onNodeWithTag("home_fullscreen").performClick()
+                val bar = bounds("home_level_bar")
+                assertEquals("${look.widthDp}x${look.heightDp}: the level bar $bar", levelDp * density, bar.width, 2f)
+                save("fullscreen-level-${look.widthDp}x${look.heightDp}")
+            }
+        }
     }
 
     /** During an alarm in landscape, with bars: "acknowledge alarm" in view above the gesture bar. */
@@ -1115,10 +1171,15 @@ class HomeLayoutUiTest {
                         }
                     } ?: base
                 }
+                // Issue #161: the smallest width of a window of this look, which says whether it is large.
+                val baseConfiguration = resources?.configuration ?: LocalConfiguration.current
+                val configuration = remember(baseConfiguration, now) {
+                    Configuration(baseConfiguration).apply { smallestScreenWidthDp = minOf(now.widthDp, now.heightDp) }
+                }
                 CompositionLocalProvider(
                     LocalDensity provides Density(densityOf(now), now.fontScale),
                     LocalContext provides localized,
-                    LocalConfiguration provides (resources?.configuration ?: LocalConfiguration.current),
+                    LocalConfiguration provides configuration,
                     LocalResources provides (resources ?: LocalResources.current),
                     LocalHomeInsets provides now.insets,
                 ) {
@@ -1307,6 +1368,17 @@ class HomeLayoutUiTest {
         const val TABLET_WIDTH_DP = 1280
         const val TABLET_HEIGHT_DP = 800
         const val MIN_RIGHT_COLUMN_DP = 300
+
+        /**
+         * Issue #161: the tablet of the store pictures (2560 x 1440 px at 320 dpi), a large tablet
+         * upright, the least width of two columns, the column of one, and the edge of the screen.
+         */
+        const val STORE_TABLET_HEIGHT_DP = 720
+        const val LARGE_UPRIGHT_WIDTH_DP = 1000
+        const val LARGE_UPRIGHT_HEIGHT_DP = 1500
+        const val TWO_COLUMNS_MIN_WIDTH_DP = 560
+        const val READING_COLUMN_DP = 840
+        const val EDGE_DP = 16
 
         /** Issue #141: the controls of the full screen stay this long; a single tap counts after a double tap's wait. */
         const val CONTROLS_MS = 5_000L

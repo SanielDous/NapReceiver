@@ -126,6 +126,7 @@ import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.core.view.WindowShape
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -244,7 +245,8 @@ fun SetupScreen(
                     .fillMaxSize()
                     .testTag("setup_page"),
             ) {
-                Box(modifier = Modifier.fillMaxSize().then(if (leaving) Modifier.clearAndSetSemantics { } else Modifier)) {
+                // Issue #161: on a tablet the page stands in a centred column.
+                Box(modifier = Modifier.fillMaxSize().formColumn().then(if (leaving) Modifier.clearAndSetSemantics { } else Modifier)) {
                     SetupPage(
                         step = page,
                         situation = situation,
@@ -302,6 +304,8 @@ private fun StepIndicator(number: Int, total: Int) {
         modifier = Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            // Issue #161: on a tablet in the column of the page below it.
+            .formColumn()
             .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
             .semantics(mergeDescendants = true) { }
             .testTag("setup_step_count"),
@@ -723,6 +727,9 @@ private fun PageFrame(
     }
     val scroll = rememberScrollState()
     val fontScale = LocalDensity.current.fontScale
+    // Issue #161: on a tablet the page is a column of its own (formColumn), and its buttons stand
+    // below the text, never beside it in that narrow column.
+    val large = WindowShape.isLarge(LocalConfiguration.current.smallestScreenWidthDp)
     val text: @Composable (Dp?, Dp, FocusRequester?, Modifier, @Composable ColumnScope.() -> Unit) -> Unit = { graphic, above, focus, modifier, after ->
         PageText(step, done, busy, title, graphic, focus, without, expanded, onToggle, body, modifier, after, above)
     }
@@ -730,7 +737,7 @@ private fun PageFrame(
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val besideWidth = BESIDE_ACTIONS_WIDTH.roundToPx()
-        val beside = width >= BESIDE_MIN_WIDTH.roundToPx() && width > height
+        val beside = !large && width >= BESIDE_MIN_WIDTH.roundToPx() && width > height
         val line = MORE_BELOW_LINE.roundToPx()
         // The buttons at their real size, measured only.
         val buttonsHeight = subcompose(FrameSlot.BUTTONS) {

@@ -545,6 +545,8 @@ private fun ListPage(
             modifier = Modifier
                 .padding(padding)
                 .verticalScroll(nav.listScroll)
+                // Issue #161: on a tablet a centred column; the page scrolls in its whole width.
+                .readingColumn()
                 .padding(bottom = 8.dp),
         ) {
             if (rows.monitoring) NextStartNote()
@@ -592,6 +594,7 @@ private fun CategoryPage(category: SettingsCategory, rows: Rows, nav: SettingsNa
             modifier = Modifier
                 .padding(padding)
                 .verticalScroll(scroll)
+                .readingColumn()
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -693,7 +696,8 @@ private fun SearchPage(nav: SettingsNav, rows: Rows, leaving: Boolean, onBack: (
         Column(
             modifier = Modifier
                 .padding(padding)
-                .verticalScroll(nav.searchScroll),
+                .verticalScroll(nav.searchScroll)
+                .readingColumn(),
         ) {
             if (nav.query.isNotBlank() && found.isEmpty()) {
                 Text(
