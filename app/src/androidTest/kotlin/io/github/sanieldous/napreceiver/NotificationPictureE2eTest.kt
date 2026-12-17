@@ -504,7 +504,7 @@ class NotificationPictureE2eTest {
         SystemClock.sleep(RETURN_WATCH_MS)
         val log = DiagnosticLog.text()
         assertEquals("the player did not wait for the video at the return: $log", waitsBefore, waits())
-        assertFalse("the picture was not given up: $log", "video decoder off until" in after("video decoder wanted again"))
+        assertFalse("the picture was not given up: $log", "video decoder off:" in after("video decoder wanted again"))
         assertFalse("no further outage, no player error: $log", "player error" in log)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
     }

@@ -486,7 +486,7 @@
     <string name="home_no_picture_yet">Noch kein Bild</string>
     <string name="home_no_picture_lost">Kein Bild von der Kamera</string>
     <string name="home_picture_old">Gerade kommt kein neues Bild von der Kamera. Der Ton läuft weiter.</string>
-    <string name="home_picture_stuck">Das Bild hängt. Es startet neu, wenn du die App das nächste Mal öffnest, oder mit der nächsten Verbindung. Der Ton läuft weiter.</string>
+    <string name="home_picture_stuck">Das Bild hängt. Die App versucht immer wieder, es zurückzuholen. Der Ton läuft weiter.</string>
     <string name="home_chip_battery_charging">%1$s, lädt</string>
     <string name="home_chip_battery_not_charging">%1$s, lädt nicht</string>
     <string name="start_problem_alarm_volume_fixed_title">Die Alarmlautstärke lässt sich nicht erhöhen</string>

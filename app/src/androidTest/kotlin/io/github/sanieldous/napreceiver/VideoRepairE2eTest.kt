@@ -238,9 +238,10 @@ class VideoRepairE2eTest {
 
     /**
      * A new decoder that cannot be set up after a restart, as a real one may refuse: its error
-     * never reaches the player. The decoder stays off until the next connection, the player never
-     * waits, the sound flows without a gap, nothing reconnects, and the home screen says that the
-     * picture is stuck. Back in front, one more decoder is tried, and the picture moves again.
+     * never reaches the player (issue #180). The decoder rests, the player never waits, the sound
+     * flows without a gap, nothing reconnects, and a new decoder is tried 3 s later, which fails as
+     * well while the set-up is refused. Away from the app and back in front, before the rest of
+     * 6 s is over, a decoder is tried at once, and the picture moves again.
      */
     @Test
     fun aNewDecoderThatFailsAfterARestartNeverReachesThePlayer() {
@@ -256,7 +257,8 @@ class VideoRepairE2eTest {
             waitUntil("the new decoder fails and the video goes off", UI_MS) { DECODER_OFF in DiagnosticLog.text() }
             val gapMs = longestSoundGapMs(STUCK_WATCH_MS)
             val log = DiagnosticLog.text()
-            assertTrue(log, "error of the video decoder after restart 1" in log.substringAfter(DECODER_OFF, ""))
+            assertTrue(log, "$DECODER_OFF: ExoPlaybackException ERROR_CODE_DECODER_INIT_FAILED" in log)
+            assertTrue("a new decoder was tried 3 s later: $log", RETRIED in log)
             assertEquals("the player did not wait: $log", waitsBefore, waits())
             assertSoundFlowed(gapMs)
             assertFalse(
@@ -265,26 +267,26 @@ class VideoRepairE2eTest {
             )
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
             assertFalse(MonitorMode.alarm)
-            assertTrue("the home screen says the picture is stuck", MonitorMode.videoOffForSession)
+            assertTrue("the renderer knows the decoder fails", MonitorMode.videoDecoderFailing)
+            // The tries are no restarts.
+            assertFalse(log, "(restart 2)" in log)
         } finally {
             MonitorService.newVideoDecoderFailsForTests = false
             MonitorService.videoWithholdsFramesForTests = false
         }
-        // Off for the session: no further restart, although no frame comes.
-        SystemClock.sleep(SETTLE_MS)
-        assertFalse(DiagnosticLog.text(), "(restart 2)" in DiagnosticLog.text())
 
         // Away and back in front, quicker than the change to the background stream.
+        val triesBefore = DiagnosticLog.text().split(RETRIED).size
         val waitsBeforeReturn = waits()
         checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
         waitUntil("the app is in the background", UI_MS) { !MonitorMode.foreground }
         checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
-        waitUntil("one more decoder is tried", UI_MS) { RETRIED in DiagnosticLog.text() }
+        waitUntil("a decoder is tried", UI_MS) { DiagnosticLog.text().split(RETRIED).size > triesBefore }
         waitUntil("the picture moves again", UI_MS) {
-            "video moves again on the screen" in DiagnosticLog.text().substringAfter(RETRIED)
+            "video moves again on the screen" in DiagnosticLog.text().substringAfterLast(RETRIED)
         }
         val log = DiagnosticLog.text()
-        assertFalse("the hint goes", MonitorMode.videoOffForSession)
+        assertFalse("nothing fails any more", MonitorMode.videoDecoderFailing)
         assertEquals("the player did not wait at the return: $log", waitsBeforeReturn, waits())
         assertFalse("no player error, no outage: $log", "player error" in log || "-> INTERRUPTED" in log)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
@@ -394,56 +396,6 @@ class VideoRepairE2eTest {
         assertSoundFlowed(gapMs)
         assertEquals("the player never waited: $log", waitsBefore, waits())
         assertNoNewConnection(log)
-    }
-
-    /**
-     * Pins a known defect, issue #180: an error of the video decoder on the screen, while it runs
-     * outside a restart (here the first decoder of the session, after its first frames), is the
-     * player's, as without GatedVideoRenderer. The sound stops, the state shows an outage at once,
-     * and the watchdog reconnects. What the parents get is logged: the states, the gap in the
-     * sound and how the session comes back. The fix of #180 changes this test on purpose.
-     */
-    @Test
-    fun anErrorOfTheDecoderOnTheScreenStillReachesThePlayer() {
-        startConnected()
-        waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
-        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
-        val meter = checkNotNull(MonitorMode.levelMeter)
-
-        val states = linkedMapOf<String, Long>()
-        var longestGapMs = 0L
-        MonitorService.failVideoDecoderForTests = true
-        try {
-            val failedAt = SystemClock.elapsedRealtime()
-            var buffers = meter.totalBuffers
-            var lastGrowthAt = failedAt
-            while (SystemClock.elapsedRealtime() - failedAt < DECODER_ERROR_WATCH_MS) {
-                val now = SystemClock.elapsedRealtime()
-                val key = "${MonitorMode.state}${if (MonitorMode.alarm) " alarm" else ""}"
-                if (key !in states) states[key] = now - failedAt
-                // A new session has a meter of its own.
-                val current = MonitorMode.levelMeter?.totalBuffers ?: buffers
-                if (current != buffers) {
-                    buffers = current
-                    lastGrowthAt = now
-                }
-                longestGapMs = maxOf(longestGapMs, now - lastGrowthAt)
-                SystemClock.sleep(SOUND_POLL_MS)
-            }
-        } finally {
-            MonitorService.failVideoDecoderForTests = false
-        }
-        val log = DiagnosticLog.text()
-        Log.i(TAG, "decoder error on the screen: states at ms $states, longest sound gap $longestGapMs ms")
-        log.lines().filter { line -> "Watchdog:" in line || "player error" in line || "video decoder" in line }
-            .forEach { line -> Log.i(TAG, "  $line") }
-        assertTrue(
-            "the known defect of issue #180: the decoder's error reaches the player and ends the session. " +
-                "If this fails, #180 may be fixed: change this test deliberately. $states, log: $log",
-            "player error" in log && WatchdogState.INTERRUPTED.name in states,
-        )
-        assertFalse("no alarm: $states, log: $log", MonitorMode.alarm || "-> ALARM" in log)
-        assertEquals("back by itself: $states, log: $log", WatchdogState.CONNECTED, MonitorMode.state)
     }
 
     /** Nothing reconnected, renewed, waited or failed: the sound was never touched for the picture. */
@@ -613,8 +565,8 @@ class VideoRepairE2eTest {
         const val AHEAD_OF_THE_WRAP = "ahead of the wrap"
         const val AT_FIRST_PACKET = "at its first packet"
         const val STOOD_STILL = "video stood still"
-        const val DECODER_OFF = "video decoder off until the next connection"
-        const val RETRIED = "the app is in front again: video decoder tried once more"
+        const val DECODER_OFF = "video decoder off: error of the video decoder on the screen"
+        const val RETRIED = "video decoder tried again on the screen"
         const val PICTURE_OLD = "no new picture on the screen for"
         const val MOVES_AGAIN = "the picture on the screen moves again"
 
@@ -638,9 +590,6 @@ class VideoRepairE2eTest {
 
         /** The video gone for longer than a minute. */
         const val LONG_GAP_MS = 70_000L
-
-        /** An error, the reconnect after it with [QUICK] and a slow runner. */
-        const val DECODER_ERROR_WATCH_MS = 20_000L
 
         /** How often the long tests look whether the notice is still there. */
         const val CHECK_EVERY_MS = 1_000L
@@ -669,7 +618,7 @@ class VideoRepairE2eTest {
         /** The first restart after 6 s without a frame, and a slow runner. */
         const val RESTART_MS = 25_000L
 
-        /** Less than the 10 s to the second restart. */
+        /** Less than the 10 s to the second restart, more than the 3 s to the first try after an error. */
         const val STUCK_WATCH_MS = 4_000L
         const val SETTLE_MS = 2_000L
         const val UI_MS = 10_000L

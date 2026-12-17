@@ -1186,7 +1186,7 @@ class MonitorService : MediaSessionService() {
         val text = "video frames $videoFramesInPeriod (shown $shownFramesInPeriod, " +
             "key frames ${keyFrames - keyFramesAtLastMinute}" +
             (if (restarts != restartsAtLastMinute) ", decoder restarts ${restarts - restartsAtLastMinute}" else "") +
-            (renderer?.offForSession?.let { ", decoder off until the next connection: $it" } ?: "") + ")"
+            (renderer?.decoderOff?.let { ", decoder off: $it" } ?: "") + ")"
         videoFramesInPeriod = 0
         shownFramesInPeriod = 0
         keyFramesAtLastMinute = keyFrames
@@ -2546,18 +2546,22 @@ class MonitorService : MediaSessionService() {
                 allowedVideoJoiningTimeMs: Long,
                 out: ArrayList<Renderer>,
             ) {
-                // Debug builds: tests make the setup of a new video decoder fail, as a real one can.
+                // Debug builds: tests make the setup of a new video decoder fail, or take long, as a
+                // real one can.
                 val adapters = if (debuggable()) {
                     val real = codecAdapterFactory
                     MediaCodecAdapter.Factory { configuration ->
+                        videoDecoderSetupDelayForTestsMs?.let { SystemClock.sleep(it) }
                         if (newVideoDecoderFailsForTests) throw IOException("a new video decoder refused for tests")
                         real.createAdapter(configuration)
                     }
                 } else {
                     codecAdapterFactory
                 }
+                // Issue #180: set up off the playback thread, which feeds the sound.
+                val setup = OffThreadCodecFactory(adapters, log = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) })
                 val builder = MediaCodecVideoRenderer.Builder(context)
-                    .setCodecAdapterFactory(adapters)
+                    .setCodecAdapterFactory(setup)
                     .setMediaCodecSelector(mediaCodecSelector)
                     .setEnableDecoderFallback(enableDecoderFallback)
                     .setEventHandler(eventHandler)
@@ -2572,11 +2576,15 @@ class MonitorService : MediaSessionService() {
                     // F5a: from the playback thread; the log takes lines from any thread.
                     log = { line -> DiagnosticLog.add(LOG_TAG, line) },
                     detailLog = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) },
-                    offChanged = { off -> MonitorMode.videoOffForSession = off },
+                    failingChanged = { failing -> MonitorMode.videoDecoderFailing = failing },
                     pictureOldChanged = { old -> MonitorMode.pictureOld = old },
+                    codecSetup = setup,
                     hooks = if (debuggable()) {
                         GatedVideoRenderer.TestHooks(
-                            failDecoder = { failVideoDecoderForTests.also { if (it) failVideoDecoderForTests = false } },
+                            failDecoder = {
+                                failVideoDecoderForTests.also { if (it) failVideoDecoderForTests = false } ||
+                                    videoDecoderKeepsFailingForTests
+                            },
                             notReady = { videoNotReadyForTests },
                             withholdFrames = { videoWithholdsFramesForTests },
                             holdPlayer = { videoHoldsPlayerForTests },
@@ -2792,7 +2800,7 @@ class MonitorService : MediaSessionService() {
                     updateVideoDecoding(pushTap = false)
                     applyMode()
                     pushFrameTap()
-                    // F5a: a video decoder that gave up in this session gets one more try, after the tap went.
+                    // F5a, issue #180: a video decoder that rests is tried at once, after the tap went.
                     videoRenderer?.let {
                         player.createMessage(it).setType(GatedVideoRenderer.MSG_RETRY_IF_OFF).send()
                     }
@@ -3474,7 +3482,7 @@ class MonitorService : MediaSessionService() {
         backNotice = null
         MonitorMode.causeText = ""
         MonitorMode.silenceText = ""
-        MonitorMode.videoOffForSession = false
+        MonitorMode.videoDecoderFailing = false
         MonitorMode.pictureOld = false
         MonitorMode.quietMinutes = 0
         silenceShort = ""
@@ -4149,12 +4157,28 @@ class MonitorService : MediaSessionService() {
         var videoHoldsPlayerForTests = false
 
         /**
-         * F5a: tests make every new video decoder fail at its setup, as after a restart a real one
-         * can. Debug builds only.
+         * F5a, issue #180: tests make every new video decoder fail at its setup, as a real one can
+         * (no decoder free, or none for the format), until they lift it. Debug builds only.
          */
         @Volatile
         @VisibleForTesting
         var newVideoDecoderFailsForTests = false
+
+        /**
+         * Issue #180: tests make every running video decoder fail, as [failVideoDecoderForTests]
+         * does once, until they lift it: each new decoder fails at its first render. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var videoDecoderKeepsFailingForTests = false
+
+        /**
+         * Issue #180: tests make the setup of each new video decoder take this long, as a slow or
+         * busy hardware decoder can; null for none. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var videoDecoderSetupDelayForTestsMs: Long? = null
 
         /**
          * The player commands a controller of the media session gets. Without the right to change
