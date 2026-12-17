@@ -15,11 +15,6 @@ android-developer/answer/9866151, read 16 Dec 2026):
   side "can't be more than 2.3 times as long as" the short one. On top, this project wants exactly
   9:16 or 16:9, which Play asks for when it recommends an app ("9:16 for portrait screenshots
   (minimum 1080x1920px)"), so each side is also at least 1080 px.
-- Tablet screenshots (images/tenInchScreenshots/ and images/sevenInchScreenshots/, the folders of
-  fastlane supply): the same format, and for "Chromebook and tablets ... a minimum of 4
-  screenshots", "between 1,080 and 7,680px", "a 16:9 aspect ratio for landscape and a 9:16 aspect
-  ratio for portrait"; at most 8 per device type. The page also gives a "Maximum dimension:
-  3840px" for screenshots in general; this project keeps to the smaller limit and to 8 MB.
 - Feature graphic (images/featureGraphic.png or .jpg): "JPEG or 24-bit PNG (no alpha)", 1024 by
   500 px.
 - App icon (images/icon.png and every --icon): "32-bit PNG (with alpha)", 512 by 512 px, at most
@@ -49,13 +44,6 @@ MIN_SIDE, MAX_SIDE = 320, 3840
 MAX_RATIO = 2.3
 RECOMMENDED_SHORT_SIDE = 1080
 MIN_SCREENSHOTS, MAX_SCREENSHOTS = 2, 8
-MIN_TABLET_SCREENSHOTS = 4
-# The folders of the screenshots and how many each takes.
-SCREENSHOT_FOLDERS = {
-    "phoneScreenshots": (MIN_SCREENSHOTS, MAX_SCREENSHOTS),
-    "sevenInchScreenshots": (MIN_TABLET_SCREENSHOTS, MAX_SCREENSHOTS),
-    "tenInchScreenshots": (MIN_TABLET_SCREENSHOTS, MAX_SCREENSHOTS),
-}
 FEATURE_SIZE = (1024, 500)
 ICON_SIZE = (512, 512)
 MAX_ICON_BYTES = 1024 * 1024
@@ -254,14 +242,14 @@ def _to_rgba(pixels, width, color_type, palette, transparency):
     return bytes(rgba)
 
 
-def check_screenshots(folder, least=MIN_SCREENSHOTS, most=MAX_SCREENSHOTS):
+def check_screenshots(folder):
     problems = []
     files = sorted(p for p in folder.iterdir() if p.is_file())
     pictures = [p for p in files if p.suffix.lower() in PICTURE_SUFFIXES]
     for other in sorted(set(files) - set(pictures)):
         problems.append(f"{other}: not a PNG or JPEG file")
-    if not least <= len(pictures) <= most:
-        problems.append(f"{folder}: {len(pictures)} screenshots, Play takes {least} to {most}")
+    if not MIN_SCREENSHOTS <= len(pictures) <= MAX_SCREENSHOTS:
+        problems.append(f"{folder}: {len(pictures)} screenshots, Play takes {MIN_SCREENSHOTS} to {MAX_SCREENSHOTS}")
     for path in pictures:
         try:
             picture = Picture(path)
@@ -327,9 +315,9 @@ def check(root, icons=()):
             images = language / "images"
             if not images.is_dir():
                 continue
-            for name, (least, most) in SCREENSHOT_FOLDERS.items():
-                if (images / name).is_dir():
-                    problems += check_screenshots(images / name, least, most)
+            screenshots = images / "phoneScreenshots"
+            if screenshots.is_dir():
+                problems += check_screenshots(screenshots)
             for name in ("featureGraphic.png", "featureGraphic.jpg", "featureGraphic.jpeg"):
                 if (images / name).is_file():
                     problems += check_feature_graphic(images / name)

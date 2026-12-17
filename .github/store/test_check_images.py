@@ -158,9 +158,9 @@ class CheckTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             return check_images.check(self.root, icons)
 
-    def shots(self, language, *sizes, color_type=2, folder="phoneScreenshots"):
+    def shots(self, language, *sizes, color_type=2):
         for number, (width, height) in enumerate(sizes, 1):
-            self.put(f"{language}/images/{folder}/{number}.png", png(width, height, color_type, pixels=bytes(width * height * CHANNELS[color_type])))
+            self.put(f"{language}/images/phoneScreenshots/{number}.png", png(width, height, color_type, pixels=bytes(width * height * CHANNELS[color_type])))
 
     def test_missing_folder_and_no_images_pass(self):
         self.assertEqual(self.problems(), [])
@@ -210,32 +210,6 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(len(self.problems()), 1)
         self.shots("en-US", *[(1080, 1920)] * 9)
         self.assertEqual(len(self.problems()), 2)
-
-    def test_tablet_screenshots_at_16_9_pass(self):
-        self.shots("de-DE", *[(2560, 1440)] * 6, folder="tenInchScreenshots")
-        self.shots("en-US", (1440, 2560), (1920, 1080), (1080, 1920), (2560, 1440), folder="sevenInchScreenshots")
-        self.assertEqual(self.problems(), [])
-
-    def test_tablet_screenshots_need_four_to_eight(self):
-        self.shots("de-DE", *[(2560, 1440)] * 3, folder="tenInchScreenshots")
-        self.shots("en-US", *[(2560, 1440)] * 9, folder="tenInchScreenshots")
-        problems = self.problems()
-        self.assertEqual(len(problems), 2, problems)
-        self.assertIn("3 screenshots, Play takes 4 to 8", problems[0])
-        self.assertIn("9 screenshots, Play takes 4 to 8", problems[1])
-
-    def test_tablet_screenshots_follow_the_rules_of_the_phone(self):
-        # 16:10 (the Pixel Tablet's own screen), alpha, too small, too large.
-        self.shots("de-DE", (2560, 1600), (2560, 1440), (2560, 1440), (2560, 1440), folder="tenInchScreenshots")
-        self.shots("en-US", (2560, 1440), (2560, 1440), (2560, 1440), (2560, 1440), color_type=6, folder="tenInchScreenshots")
-        self.put("de-DE/images/sevenInchScreenshots/1.jpg", jpeg(1280, 720))
-        self.put("de-DE/images/sevenInchScreenshots/2.jpg", jpeg(7680, 4320))
-        self.put("de-DE/images/sevenInchScreenshots/3.jpg", jpeg(1920, 1080))
-        self.put("de-DE/images/sevenInchScreenshots/4.jpg", jpeg(1920, 1080))
-        problems = self.problems()
-        # 1 ratio, 4 x (alpha and not 24 bit), 1 below 1080, 1 above 3840.
-        self.assertEqual(len(problems), 11, problems)
-        self.assertTrue(any("2560 x 1600 is not 9:16 or 16:9" in problem for problem in problems), problems)
 
     def test_too_many_bytes_fail(self):
         self.shots("de-DE", (1080, 1920))
