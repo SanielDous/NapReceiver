@@ -424,6 +424,8 @@ class VideoRepairE2eTest {
         waitUntil("the camera is back", BACK_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         val log = DiagnosticLog.text()
         Log.i(TAG, "renewal for the picture without sound: outage after $outageAfterMs ms, shown before: $shownStates")
+        log.lines().filter { line -> "Watchdog:" in line || "for the picture" in line }
+            .forEach { line -> Log.i(TAG, "  $line") }
         assertTrue("ended as an outage: $log", "$RECONNECTED no sound, ended as an outage" in log)
         assertEquals("shown as connected until then: $shownStates", setOf(WatchdogState.CONNECTED), shownStates)
         assertTrue("not sooner than the detection time: $outageAfterMs ms", outageAfterMs >= DETECTION_MS)
@@ -431,10 +433,12 @@ class VideoRepairE2eTest {
     }
 
     /**
-     * A camera that offers a video track but sends no video from the start, with its sound: what the
-     * app does. Media3 counts the buffered time of the session by its slowest track, so the player
-     * never starts to play (from Media3's code); the test watches the player and the watchdog and
-     * notes what they did, for the spec.
+     * A camera that offers a video track but sends no video from the start, only its sound: what
+     * the app does, unchanged by the sound-first rule. Media3 counts the buffered time of a session
+     * by its slowest track, so the player never starts to play and no sound is heard: the data
+     * flows, so the state is "connected" at first, then the detection time ends it as an outage,
+     * every reconnect fails the same way, and the alarm comes after the grace period, as for any
+     * loss of the sound. Measured here so that the spec says what is true (13d).
      */
     @Test
     fun aCameraThatSendsNoVideoFromTheStartNeverStartsToPlay() {
@@ -452,7 +456,9 @@ class VideoRepairE2eTest {
         val sound = MonitorMode.levelMeter?.totalBuffers
         Log.i(TAG, "no video from the start: states at ms $seen; sound buffers $sound; played ${"playback state 3" in log}")
         assertFalse("the player never played: $seen, log: $log", "playback state 3" in log)
-        assertFalse("never connected: $seen, log: $log", seen.keys.any { it.startsWith(WatchdogState.CONNECTED.name) })
+        val outageAt = checkNotNull(seen[WatchdogState.INTERRUPTED.name]) { "an outage: $seen, log: $log" }
+        val alarmAt = checkNotNull(seen["${WatchdogState.ALARM.name} alarm"]) { "an alarm: $seen, log: $log" }
+        assertTrue("the alarm after the grace period: $seen", alarmAt - outageAt >= GRACE_MS - 2 * POLL_MS)
     }
 
     /**
@@ -607,6 +613,9 @@ class VideoRepairE2eTest {
 
         /** The detection time, the grace period of 30 s and a margin: what the app does in that time. */
         const val NO_VIDEO_WATCH_MS = 45_000L
+
+        /** The grace period of the default settings, which [QUICK] keeps. */
+        const val GRACE_MS = 30_000L
 
         /** PictureRepair.OLD_AFTER, less the time the last frame may have come before the cut. */
         const val OLD_AFTER_MS = 14_000L
