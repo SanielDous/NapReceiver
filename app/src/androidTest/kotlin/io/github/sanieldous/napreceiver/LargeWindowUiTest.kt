@@ -119,7 +119,7 @@ class LargeWindowUiTest {
                 camera = null,
                 settings = AppSettings(),
                 monitoring = false,
-                deviceState = { DeviceState.READY },
+                deviceState = { READY },
                 onTest = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
                 onFixStartProblem = { },
                 onOpenCamera = { },
@@ -275,6 +275,18 @@ class LargeWindowUiTest {
         /** The margin of the pages at each side. */
         const val MARGIN_DP = 16
         const val PNG_QUALITY = 100
+
+        /** A device with nothing to warn about before a start. */
+        val READY = DeviceState(
+            mediaVolumePercent = 80,
+            alarmVolumePercent = 70,
+            bluetoothOutput = false,
+            batteryOptimized = false,
+            batteryPercent = 90,
+            charging = true,
+            localNetworkAllowed = true,
+            notificationsAllowed = true,
+        )
 
         val FOUND = FoundCamera(host = "192.0.2.10", model = "Test model", rtspPorts = listOf(554))
 
