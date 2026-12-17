@@ -75,10 +75,11 @@ import java.util.concurrent.atomic.AtomicInteger
  * decoder rests ([decoderOff]). So does it when the restarts do not help ([VideoStallAction.GIVE_UP]).
  * Without a decoder the renderer counts as ready and skips the video, so the sound plays on. While
  * the screen shows the picture (the app in front) a new decoder is tried after 3 s, then after
- * 6, 12, 24 and every 30 s ([VideoStallWatch.retryDue]), for as long as it takes; the first frame
- * ends it. In the background no decoder is tried, but the picture surface of the notification
- * gets one of its own when it comes, under its rules above. A decoder is set up off the playback
- * thread ([OffThreadCodecFactory]), so that a slow set-up never holds the sound.
+ * 6, 12, 24 and every 30 s, after 20 tries every 5 minutes until the app comes to the front again
+ * ([VideoStallWatch.retryDue]); the first frame ends it. In the background no decoder is tried,
+ * but the picture surface of the notification gets one of its own when it comes, under its rules
+ * above. A decoder is set up and released off the playback thread ([OffThreadCodecFactory]), so
+ * that a slow set-up or release never holds the sound.
  * All of this runs on the playback thread, in the order the messages were sent.
  */
 @OptIn(UnstableApi::class)
@@ -167,6 +168,17 @@ internal class GatedVideoRenderer(
     /** Since the last frame on the screen the decoder failed or rested; see [failingChanged]. */
     private var failing = false
 
+    /** The set-up under way was told as hanging; see [watchSetup]. */
+    private var setupHangs = false
+
+    /**
+     * Issue #180: the rests are long, and the lines of a decoder that keeps failing are logged only
+     * when the cause changes ([lastLoggedOff]) and every [QUIET_EVERY] times ([offsNotLogged]).
+     */
+    private var quiet = false
+    private var lastLoggedOff: String? = null
+    private var offsNotLogged = 0
+
     /**
      * Since when (elapsedRealtime) the picture on the screen has not moved while it is shown and the
      * player plays; 0 while that is not so. See [watchPicture].
@@ -204,6 +216,7 @@ internal class GatedVideoRenderer(
 
     override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
         retryIfDue()
+        watchSetup()
         try {
             failForTests()
             super.render(positionUs, elapsedRealtimeUs)
@@ -251,6 +264,23 @@ internal class GatedVideoRenderer(
     }
 
     /**
+     * Issue #180: a set-up that runs for long (its hardware is busy, or it hangs) is told once, and
+     * the decoder counts as failing, so that the home screen says the picture is stuck once it is
+     * old. The sound plays on meanwhile; a hung set-up holds only the worker of [codecSetup].
+     */
+    private fun watchSetup() {
+        val runningMs = codecSetup?.busyForMs()
+        if (runningMs == null) {
+            setupHangs = false
+            return
+        }
+        if (setupHangs || runningMs < SETUP_HANGS_MS) return
+        setupHangs = true
+        log("the set-up of a video decoder runs for more than ${SETUP_HANGS_MS / MS_PER_S} s; the sound plays on")
+        failing()
+    }
+
+    /**
      * Issue #180: while the screen shows the picture, a decoder that rests is tried again when its
      * time has come; the next render sets it up. Not with the tap (it has rules of its own), not
      * without a surface of the screen (the app in the background), not while the decoder is unwanted.
@@ -262,7 +292,8 @@ internal class GatedVideoRenderer(
         stallWatch.retry(now)
         decoderOff = null
         restarts.incrementAndGet()
-        log("video decoder tried again on the screen (try ${stallWatch.tries} since the last frame), the sound plays on")
+        // Once the rests are long, the line of each try goes with the line of its end, if that is logged.
+        if (!quiet) log("video decoder tried again on the screen (try ${stallWatch.tries} since the last frame), the sound plays on")
     }
 
     private fun failForTests() {
@@ -343,9 +374,21 @@ internal class GatedVideoRenderer(
         super.onQueueInputBuffer(buffer)
     }
 
+    /** Issue #180: Media3 may set up a new decoder here as well; its error is no player's either. */
+    override fun setPlaybackSpeed(currentPlaybackSpeed: Float, targetPlaybackSpeed: Float) {
+        try {
+            super.setPlaybackSpeed(currentPlaybackSpeed, targetPlaybackSpeed)
+        } catch (e: Exception) {
+            videoFailed(e)
+        }
+    }
+
     override fun onDisabled() {
         // The session ended; the next one starts with a decoder of its own.
         startedInSession = false
+        quiet = false
+        lastLoggedOff = null
+        offsNotLogged = 0
         mendedInSession = false
         notWatchingPicture()
         framesSeen = -1
@@ -432,8 +475,16 @@ internal class GatedVideoRenderer(
                 }
             }
             MSG_SET_FRAME_TAP -> setTap(message as FrameTap?)
-            MSG_RETRY_IF_OFF -> if (tap == null) stallWatch.tryAtOnce()
-            else -> super.handleMessage(messageType, message)
+            MSG_RETRY_IF_OFF -> if (tap == null) {
+                stallWatch.tryAtOnce()
+                quiet = false
+            }
+            // Issue #180: whatever Media3 does with a message, a decoder's error stays here.
+            else -> try {
+                super.handleMessage(messageType, message)
+            } catch (e: Exception) {
+                videoFailed(e)
+            }
         }
     }
 
@@ -447,8 +498,9 @@ internal class GatedVideoRenderer(
         tapBroken = false
         onTap = false
         // Issue #180: a decoder that rests on the screen does not keep the picture surface from a
-        // decoder of its own: it is tried there at once, under the surface's rules.
-        if (next != null && decoderOff != null && stallWatch.retry(SystemClock.elapsedRealtime())) {
+        // decoder of its own, under the surface's rules (F11a: restarts after 6 and 16 s, the 20 s).
+        if (next != null && decoderOff != null) {
+            stallWatch.resume()
             decoderOff = null
             log("the picture surface gets a video decoder of its own, the one of the screen rested")
         }
@@ -494,6 +546,8 @@ internal class GatedVideoRenderer(
         val counters = decoderCounters
         val frames = counters.renderedOutputBufferCount
         if (frames != framesSeen) {
+            // A frame: the decoder fails no more (also one whose set-up was told as hanging).
+            if (framesSeen >= 0 && tap == null) notFailing()
             framesSeen = frames
             keyFramesAtFrame = keyFrames.get()
         }
@@ -608,23 +662,49 @@ internal class GatedVideoRenderer(
      * the sound plays on. On the screen the next try follows when it is due ([retryIfDue]).
      */
     private fun rest(now: Long) {
+        // Logged once per rest: a decoder that rests already does not fail again.
+        if (decoderOff != null) return
         val reason = stallWatch.offBecause ?: return
         mendedInSession = true
         decoderOff = reason
-        if (!failing) {
-            failing = true
-            failingChanged(true)
+        failing()
+        val onScreen = tap == null && playerOutput != null
+        val restMs = stallWatch.nextTryInMs(now)
+        val next = if (onScreen) "next try in ${(restMs + MS_PER_S - 1) / MS_PER_S} s" else "next try once the screen shows the picture"
+        val line = "video decoder off: $reason; $next; the sound plays on"
+        // Issue #180: once the rests are long, a decoder that fails all night would fill the log
+        // with the same lines. Logged then only when the cause changes, and every tenth time.
+        val longRests = onScreen && restMs >= VideoStallWatch.LONGEST_REST.inWholeMilliseconds
+        if (!longRests) {
+            quiet = false
+            lastLoggedOff = reason
+            log(line)
+            return
         }
-        val next = if (tap == null && playerOutput != null) {
-            "next try in ${(stallWatch.nextTryInMs(now) + MS_PER_S - 1) / MS_PER_S} s"
-        } else {
-            "next try once the screen shows the picture"
+        if (!quiet) {
+            quiet = true
+            offsNotLogged = 0
+            lastLoggedOff = reason
+            log("$line; from now on such lines only when the cause changes and every $QUIET_EVERY tries (try ${stallWatch.tries})")
+            return
         }
-        log("video decoder off: $reason; $next; the sound plays on")
+        if (reason != lastLoggedOff || ++offsNotLogged >= QUIET_EVERY) {
+            log("$line (try ${stallWatch.tries} since the last frame; $offsNotLogged like it not logged)")
+            lastLoggedOff = reason
+            offsNotLogged = 0
+        }
+    }
+
+    /** The decoder failed, rests or hangs at its set-up; see [failingChanged]. */
+    private fun failing() {
+        if (failing) return
+        failing = true
+        failingChanged(true)
     }
 
     /** A frame came, or the session ended: the decoder no longer fails. */
     private fun notFailing() {
+        quiet = false
         if (!failing) return
         failing = false
         failingChanged(false)
@@ -657,6 +737,12 @@ internal class GatedVideoRenderer(
 
         /** Causes of an error looked at for its description. */
         private const val MAX_CAUSES = 10
+
+        /** Issue #180: once the rests are long, every this many failures of the same cause are logged. */
+        const val QUIET_EVERY = 10
+
+        /** A set-up of a decoder that runs longer than this is told and counts as failing. */
+        private const val SETUP_HANGS_MS = 5_000L
 
         /** See noteNotReady(). */
         private const val NOT_READY_LOG_INTERVAL_MS = 5_000L

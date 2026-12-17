@@ -1,32 +1,42 @@
 package io.github.sanieldous.napreceiver.playback
 
+import android.media.MediaCodec
+import android.media.MediaFormat
+import android.os.Bundle
+import android.os.Handler
+import android.os.PersistableBundle
 import android.os.SystemClock
 import android.view.Surface
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
 import androidx.media3.common.Format
+import androidx.media3.common.util.ThrowingRunnable
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.decoder.CryptoInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
-import java.io.IOException
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.Future
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
+import io.github.sanieldous.napreceiver.core.video.OffThreadSetup
+import java.nio.ByteBuffer
 
 /**
- * Issue #180, F5a: sets up the video decoders on a thread of its own.
+ * Issue #180, F5a: sets up and releases the video decoders on a thread of their own
+ * ([OffThreadSetup]).
  *
  * Media3 sets up a decoder on the playback thread, synchronously (`MediaCodecRenderer.initCodec`:
- * `MediaCodec.createByCodecName`, `configure` and `start`). That thread also feeds the sound; a
- * decoder whose hardware is slow or busy (another app holds it) would hold the sound with it, for
- * as long as Android takes, without a limit. Here the playback thread waits at most [quickWaitMs]
- * (the set-up of a decoder usually takes far less). A set-up that takes longer goes on by itself:
- * [createAdapter] throws [StillSettingUp], which [GatedVideoRenderer] takes as no decoder for now
- * (no error), [busy] stays true while it runs, and the renderer asks for no decoder meanwhile. Once
- * it is done, the next call with the same configuration gets it. A set-up that is no longer
- * wanted (the output or the format changed meanwhile) is released on the same thread, before the
- * next one starts there: a surface is never given to two decoders at once.
+ * `MediaCodec.createByCodecName`, `configure` and `start`), and releases it there too
+ * (`releaseCodec`). That thread also feeds the sound; a decoder whose hardware is slow or busy
+ * (another app holds it) would hold the sound with it, for as long as Android takes, without a
+ * limit. Here the playback thread waits at most [OffThreadSetup.QUICK_WAIT_MS] for a set-up and
+ * [RELEASE_WAIT_MS] for a release:
+ * - A set-up that takes longer goes on by itself: [createAdapter] throws
+ *   [OffThreadSetup.StillSettingUp], which [GatedVideoRenderer] takes as no decoder for now (no
+ *   error), [busy] stays true while it runs, and the renderer asks for no decoder meanwhile. Once
+ *   it is done, the next call with the same configuration gets it. One no longer wanted (the output
+ *   or the format changed meanwhile) is released on the worker.
+ * - Every decoder handed out is wrapped ([WorkerReleasedAdapter]): its `release()` runs on the
+ *   worker, and one that takes longer goes on by itself while the sound plays on. The worker runs
+ *   one thing at a time, in order, so a decoder is always gone before the next is set up there,
+ *   and a surface is never given to two decoders at once. A release that hangs holds only the
+ *   worker: no new decoder comes ([busy] stays true), the sound plays on.
  *
  * An error of the set-up comes out of [createAdapter], as from Media3's own factory; the renderer
  * keeps it from the player. Only the playback thread calls in.
@@ -34,12 +44,10 @@ import java.util.concurrent.TimeoutException
 @OptIn(UnstableApi::class)
 internal class OffThreadCodecFactory(
     private val real: MediaCodecAdapter.Factory,
-    private val quickWaitMs: Long = QUICK_WAIT_MS,
     private val log: (String) -> Unit = {},
+    private val detailLog: (String) -> Unit = {},
+    private val releaseDelayForTests: () -> Long? = { null },
 ) : MediaCodecAdapter.Factory {
-
-    /** A set-up under way or done and not yet taken, by what it was set up for. */
-    private class Setup(val key: Key, val future: Future<MediaCodecAdapter>, val startedAtMs: Long)
 
     /** What a decoder is set up for: the same decoder, input and output can take it over. */
     private class Key(val codecName: String, val format: Format?, val surface: Surface?) {
@@ -49,72 +57,114 @@ internal class OffThreadCodecFactory(
         override fun hashCode(): Int = codecName.hashCode()
     }
 
-    /** One thread, which ends when idle: one set-up or release at a time, in order. */
-    private val worker = ThreadPoolExecutor(0, 1, IDLE_S, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
-        Thread(task, "NapReceiver video decoder set-up").apply { isDaemon = true }
-    }
+    private val setup = OffThreadSetup<Key, MediaCodecAdapter>(
+        releaseItem = { adapter ->
+            // Debug builds: tests make the release slow, as a busy hardware decoder's can be.
+            releaseDelayForTests()?.let { SystemClock.sleep(it) }
+            adapter.release()
+        },
+        clock = SystemClock::elapsedRealtime,
+        worker = OffThreadSetup.newWorker("NapReceiver video decoder"),
+    )
 
-    private var pending: Setup? = null
+    /** Whether a set-up or a release runs on the worker before it; no new decoder is asked for meanwhile. */
+    fun busy(): Boolean = setup.busy()
 
-    /** Whether a set-up runs on the worker; no new decoder is asked for meanwhile. */
-    fun busy(): Boolean = pending?.future?.isDone == false
+    /** How long the set-up under way has run; null while none runs. */
+    fun busyForMs(): Long? = setup.busyForMs()
 
     override fun createAdapter(configuration: MediaCodecAdapter.Configuration): MediaCodecAdapter {
         val key = Key(configuration.codecInfo.name, configuration.format, configuration.surface)
-        val current = pending
-        // One set-up at a time; Media3 asks again on a later render.
-        if (current != null && !current.future.isDone) throw StillSettingUp()
-        val setup = if (current != null && current.key == key) {
-            current
-        } else {
-            current?.let(::discard)
-            Setup(key, worker.submit<MediaCodecAdapter> { real.createAdapter(configuration) }, SystemClock.elapsedRealtime())
-                .also { pending = it }
+        val adapter = setup.take(key) { real.createAdapter(configuration) }
+        if (setup.lastWasLate) {
+            detailLog("video decoder set up off the playback thread in ${setup.lastSetupMs} ms, the sound played on")
         }
-        return try {
-            val adapter = setup.future.get(if (setup === current) 0 else quickWaitMs, TimeUnit.MILLISECONDS)
-            pending = null
-            if (setup === current) {
-                val tookMs = SystemClock.elapsedRealtime() - setup.startedAtMs
-                log("video decoder set up off the playback thread in $tookMs ms, the sound played on")
-            }
-            adapter
-        } catch (e: TimeoutException) {
-            throw StillSettingUp()
-        } catch (e: ExecutionException) {
-            pending = null
-            val cause = e.cause
-            throw cause as? Exception ?: IOException("video decoder set-up failed", cause)
-        }
+        return WorkerReleasedAdapter(adapter)
     }
 
     /** No decoder is wanted for now: one set up or under way goes, on the worker, once it is there. */
-    fun cancel() {
-        pending?.let(::discard)
+    fun cancel() = setup.cancel()
+
+    private fun releaseOnWorker(adapter: MediaCodecAdapter) {
+        val startedAt = SystemClock.elapsedRealtime()
+        if (!setup.release(adapter, RELEASE_WAIT_MS)) {
+            log("the release of a video decoder took longer than $RELEASE_WAIT_MS ms; it goes on beside the sound")
+        } else {
+            val tookMs = SystemClock.elapsedRealtime() - startedAt
+            if (tookMs >= SLOW_RELEASE_LOG_MS) detailLog("video decoder released off the playback thread in $tookMs ms")
+        }
     }
 
-    /** A set-up no longer wanted: its decoder goes on the worker, once it is there. */
-    private fun discard(setup: Setup) {
-        pending = null
-        worker.execute { runCatching { setup.future.get().release() } }
-    }
+    /**
+     * Hands every call to [inner] except `release()`, which goes to the worker. Each method of
+     * [MediaCodecAdapter] is passed on by hand, the default methods of the Java interface as well
+     * ([useBuffer], [registerOnBufferAvailableListener]): Media3's asynchronous adapter overrides
+     * them, and their defaults would break it.
+     */
+    private inner class WorkerReleasedAdapter(private val inner: MediaCodecAdapter) : MediaCodecAdapter {
+        override fun dequeueInputBufferIndex(): Int = inner.dequeueInputBufferIndex()
 
-    /** No decoder yet, and no error: a set-up is still under way. See [OffThreadCodecFactory]. */
-    class StillSettingUp : IOException("the video decoder is still being set up")
+        override fun dequeueOutputBufferIndex(bufferInfo: MediaCodec.BufferInfo): Int = inner.dequeueOutputBufferIndex(bufferInfo)
+
+        override fun getOutputFormat(): MediaFormat = inner.outputFormat
+
+        override fun getInputBuffer(index: Int): ByteBuffer? = inner.getInputBuffer(index)
+
+        override fun <E : Exception> useBuffer(runnable: ThrowingRunnable<E>) = inner.useBuffer(runnable)
+
+        override fun getOutputBuffer(index: Int): ByteBuffer? = inner.getOutputBuffer(index)
+
+        override fun queueInputBuffer(index: Int, offset: Int, size: Int, presentationTimeUs: Long, flags: Int) =
+            inner.queueInputBuffer(index, offset, size, presentationTimeUs, flags)
+
+        override fun queueSecureInputBuffer(index: Int, offset: Int, info: CryptoInfo, presentationTimeUs: Long, flags: Int) =
+            inner.queueSecureInputBuffer(index, offset, info, presentationTimeUs, flags)
+
+        override fun releaseOutputBuffer(index: Int, render: Boolean) = inner.releaseOutputBuffer(index, render)
+
+        override fun releaseOutputBuffer(index: Int, renderTimeStampNs: Long) = inner.releaseOutputBuffer(index, renderTimeStampNs)
+
+        override fun flush() = inner.flush()
+
+        override fun release() = releaseOnWorker(inner)
+
+        override fun setOnFrameRenderedListener(listener: MediaCodecAdapter.OnFrameRenderedListener, handler: Handler) =
+            inner.setOnFrameRenderedListener(listener, handler)
+
+        override fun registerOnBufferAvailableListener(listener: MediaCodecAdapter.OnBufferAvailableListener): Boolean =
+            inner.registerOnBufferAvailableListener(listener)
+
+        override fun setOutputSurface(surface: Surface) = inner.setOutputSurface(surface)
+
+        @RequiresApi(DETACH_API)
+        override fun detachOutputSurface() = inner.detachOutputSurface()
+
+        override fun setParameters(params: Bundle) = inner.setParameters(params)
+
+        override fun setVideoScalingMode(scalingMode: Int) = inner.setVideoScalingMode(scalingMode)
+
+        override fun needsReconfiguration(): Boolean = inner.needsReconfiguration()
+
+        override fun getMetrics(): PersistableBundle = inner.metrics
+
+        override fun subscribeToVendorParameters(names: List<String>) = inner.subscribeToVendorParameters(names)
+
+        override fun unsubscribeFromVendorParameters(names: List<String>) = inner.unsubscribeFromVendorParameters(names)
+    }
 
     companion object {
         /**
-         * The longest the playback thread waits for a set-up: far below the quarter second of sound
-         * that Media3 keeps in the sound output, above what a decoder usually takes.
+         * The longest the playback thread waits for a decoder to go: well within the quarter second
+         * of sound that Media3 keeps in the sound output, as a rule far more than a release takes.
          */
-        const val QUICK_WAIT_MS = 100L
+        const val RELEASE_WAIT_MS = 150L
 
-        private const val IDLE_S = 10L
+        /** A release this slow goes to the detailed log. */
+        private const val SLOW_RELEASE_LOG_MS = 50L
+
+        private const val DETACH_API = 35
 
         /** Whether [error], or one of its causes, says that a set-up is still under way. */
-        fun stillSettingUp(error: Throwable): Boolean =
-            generateSequence(error) { it.cause.takeIf { cause -> cause !== it } }.take(MAX_CAUSES).any { it is StillSettingUp }
-
-        private const val MAX_CAUSES = 10
+        fun stillSettingUp(error: Throwable): Boolean = OffThreadSetup.stillSettingUp(error)
     }
 }

@@ -2559,11 +2559,19 @@ class MonitorService : MediaSessionService() {
                     codecAdapterFactory
                 }
                 // Issue #180: set up off the playback thread, which feeds the sound.
-                val setup = OffThreadCodecFactory(adapters, log = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) })
+                val setup = OffThreadCodecFactory(
+                    adapters,
+                    log = { line -> DiagnosticLog.add(LOG_TAG, line) },
+                    detailLog = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) },
+                    releaseDelayForTests = { if (debuggable()) videoDecoderReleaseDelayForTestsMs else null },
+                )
                 val builder = MediaCodecVideoRenderer.Builder(context)
                     .setCodecAdapterFactory(setup)
                     .setMediaCodecSelector(mediaCodecSelector)
-                    .setEnableDecoderFallback(enableDecoderFallback)
+                    // Issue #180: no fallback to another decoder. A set-up that goes on off the
+                    // playback thread tells Media3 "not yet" by failing (OffThreadCodecFactory);
+                    // with a fallback Media3 would try the next decoder at once, on this thread.
+                    .setEnableDecoderFallback(false)
                     .setEventHandler(eventHandler)
                     .setEventListener(eventListener)
                     .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
@@ -4179,6 +4187,14 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var videoDecoderSetupDelayForTestsMs: Long? = null
+
+        /**
+         * Issue #180: tests make the release of each video decoder take this long, as a busy
+         * hardware decoder's can; null for none. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var videoDecoderReleaseDelayForTestsMs: Long? = null
 
         /**
          * The player commands a controller of the media session gets. Without the right to change

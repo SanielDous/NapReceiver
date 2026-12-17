@@ -75,6 +75,7 @@ class DecoderErrorE2eTest {
             MonitorService.videoDecoderKeepsFailingForTests = false
             MonitorService.newVideoDecoderFailsForTests = false
             MonitorService.videoDecoderSetupDelayForTestsMs = null
+            MonitorService.videoDecoderReleaseDelayForTestsMs = null
             MonitorService.backgroundDelayForTestsMs = null
             DiagnosticLog.verbose = false
             MonitorMode.notice = ""
@@ -113,7 +114,9 @@ class DecoderErrorE2eTest {
      * The sound never stops; a new decoder is tried after 3, 9, 21 and 45 s (rests of 3, 6, 12 and
      * 24 s); the home screen says after 15 s that the picture is stuck, and stays so. Once the
      * decoders work again, the next try (75 s, after a rest of 30 s) brings the picture back and the
-     * notice goes.
+     * notice goes. The compact log gets two lines per failed try (the try and its end), none of
+     * Media3's, and once the rests are 30 s long only one line to say that such lines now come
+     * seldom: the try at 75 s is not logged by itself, only the picture that it brings.
      */
     @Test
     fun aDecoderThatFailsAtEveryTryIsTriedWithLongerRestsAndTheSoundNeverStops() {
@@ -131,17 +134,24 @@ class DecoderErrorE2eTest {
             MonitorService.videoDecoderKeepsFailingForTests = false
         }
         val triesWhileFailing = watch.tries.size
-        watch.until("the picture moves again", LAST_TRY_MS) { MOVES_AGAIN in after(OFF) }
+        watch.until("the picture moves again", LAST_TRY_MS) { watch.moves.isNotEmpty() }
         watch.until("the notice goes", UI_MS) { !MonitorMode.pictureOld && !MonitorMode.videoDecoderFailing }
         val log = DiagnosticLog.text()
         val first = watch.offs.first()
-        val tries = watch.tries.map { it - first }
-        Log.i(TAG, "error at every try: tries at $tries ms after the first error, longest sound gap ${watch.longestGapMs} ms, states ${watch.states}")
+        val tries = watch.tries.map { it - first } + watch.moves.map { it - first }
+        Log.i(TAG, "error at every try: tries at $tries ms after the first error (the last one: picture back), longest sound gap ${watch.longestGapMs} ms, states ${watch.states}")
         assertEquals("tried 4 times in the minute: $tries, log: $log", EXPECTED_TRIES_MS.size, triesWhileFailing)
         assertEquals("and once more, which brings the picture: $tries, log: $log", EXPECTED_TRIES_MS.size + 1, tries.size)
         (EXPECTED_TRIES_MS + LAST_TRY_AFTER_MS).zip(tries).forEach { (expected, actual) ->
             assertTrue("a try at $actual ms, expected at $expected ms: $tries", actual in expected - EARLY_MS..expected + LATE_MS)
         }
+        // The compact log, as a release build keeps it.
+        val events = DiagnosticLog.eventsText().substringAfter(OFF_LINE)
+        val decoderLines = events.lines().filter { "video decoder off" in it || "video decoder tried again" in it }
+        Log.i(TAG, "lines of the decoder in the compact log: ${decoderLines.size}")
+        assertEquals("after the first off line: 4 tries and 4 more off lines, nothing else: $events", 8, decoderLines.size)
+        assertTrue("the fifth off line says that such lines now come seldom: $events", "from now on such lines only" in events)
+        assertFalse("none of Media3's lines about the decoder: $events", "MediaCodecRenderer" in events || "MediaCodecVideoRenderer" in events)
         assertNothingReachedThePlayer(watch, log, waitsBefore)
     }
 
@@ -153,12 +163,12 @@ class DecoderErrorE2eTest {
      */
     @Test
     fun aFirstDecoderThatFailsAtItsSetUpStillLetsTheSessionPlay() {
+        // The usual time, on this emulator now: a start with a decoder that works.
+        val usualMs = timeToPlay()
+        Cleanup.stopMonitoring(context)
+        DiagnosticLog.clear()
         MonitorService.newVideoDecoderFailsForTests = true
-        val startedAt = SystemClock.elapsedRealtime()
-        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
-        DiagnosticLog.verbose = true
-        waitUntil("the player plays", START_MS) { "playback state 3" in DiagnosticLog.text() }
-        val playingAfterMs = SystemClock.elapsedRealtime() - startedAt
+        val playingAfterMs = timeToPlay()
         waitUntil("state is CONNECTED", UI_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         // Again, after the start, which sets the log as the settings say.
         DiagnosticLog.verbose = true
@@ -172,9 +182,9 @@ class DecoderErrorE2eTest {
         watch.until("the picture comes", RETRY_MS) { "first video frame on the screen" in DiagnosticLog.text() }
         watch.during(SETTLE_MS)
         val log = DiagnosticLog.text()
-        Log.i(TAG, "first decoder fails at its set-up: playing after $playingAfterMs ms, longest sound gap ${watch.longestGapMs} ms")
+        Log.i(TAG, "first decoder fails at its set-up: playing after $playingAfterMs ms, with a working decoder $usualMs ms; longest sound gap ${watch.longestGapMs} ms")
         assertTrue("the cause is logged: $log", "$OFF: ExoPlaybackException ERROR_CODE_DECODER_INIT_FAILED" in log)
-        assertTrue("the sound began in the usual time: $playingAfterMs ms", playingAfterMs < USUAL_START_MS)
+        assertTrue("the sound began in the usual time: $playingAfterMs ms, usual $usualMs ms", playingAfterMs <= usualMs + USUAL_SLACK_MS)
         assertTrue("the picture came with a try: $log", TRIED in log)
         assertNothingReachedThePlayer(watch, log, waitsBefore)
     }
@@ -244,6 +254,35 @@ class DecoderErrorE2eTest {
         assertNothingReachedThePlayer(watch, log, waitsBefore)
     }
 
+    /** Starts monitoring and gives the time until the player plays. */
+    private fun timeToPlay(): Long {
+        val startedAt = SystemClock.elapsedRealtime()
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
+        DiagnosticLog.verbose = true
+        waitUntil("the player plays", START_MS, pollMs = SOUND_POLL_MS) { "playback state 3" in DiagnosticLog.text() }
+        return SystemClock.elapsedRealtime() - startedAt
+    }
+
+    /**
+     * The release of a decoder that failed takes 2 s, as a busy hardware decoder's can. It runs off
+     * the playback thread, which waits for it 150 ms at most: the sound flows on,
+     * the log says so, and the next try brings the picture.
+     */
+    @Test
+    fun aSlowReleaseOfTheDecoderNeverHoldsTheSound() {
+        startPlaying()
+        val waitsBefore = waits()
+        MonitorService.videoDecoderReleaseDelayForTestsMs = SLOW_RELEASE_MS
+        val watch = Watch()
+        MonitorService.failVideoDecoderForTests = true
+        watch.until("the picture moves again", BACK_MS + SLOW_RELEASE_MS) { MOVES_AGAIN in after(OFF) }
+        watch.during(SETTLE_MS)
+        val log = DiagnosticLog.text()
+        Log.i(TAG, "slow release: longest sound gap ${watch.longestGapMs} ms")
+        assertTrue("the release went on beside the sound: $log", SLOW_RELEASE in log)
+        assertNothingReachedThePlayer(watch, log, waitsBefore)
+    }
+
     /** Nothing of the video reached the player or the sound: see the class. */
     private fun assertNothingReachedThePlayer(watch: Watch, log: String, waitsBefore: Int) {
         assertFalse(
@@ -273,6 +312,8 @@ class DecoderErrorE2eTest {
         val states = linkedMapOf<String, Long>()
         val offs = mutableListOf<Long>()
         val tries = mutableListOf<Long>()
+        val moves = mutableListOf<Long>()
+        private val movesBefore = count(DiagnosticLog.text(), MOVES_AGAIN)
         var oldSeen = false
 
         fun elapsed(): Long = SystemClock.elapsedRealtime() - startedAt
@@ -293,6 +334,7 @@ class DecoderErrorE2eTest {
                 val log = DiagnosticLog.text()
                 repeat(count(log, OFF) - offsBefore - offs.size) { offs += now - startedAt }
                 repeat(count(log, TRIED) - triesBefore - tries.size) { tries += now - startedAt }
+                repeat(count(log, MOVES_AGAIN) - movesBefore - moves.size) { moves += now - startedAt }
             }
         }
 
@@ -362,11 +404,11 @@ class DecoderErrorE2eTest {
     private fun waits(): Int = playerWaits(DiagnosticLog.text())
 
     /** T6: waits against the clock of the device, with a generous limit for slow runners. */
-    private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
+    private fun waitUntil(what: String, timeoutMs: Long, pollMs: Long = POLL_MS, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             if (condition()) return
-            SystemClock.sleep(POLL_MS)
+            SystemClock.sleep(pollMs)
         }
         throw AssertionError(
             "Timed out after $timeoutMs ms waiting until $what. State ${MonitorMode.state}, " +
@@ -386,16 +428,20 @@ class DecoderErrorE2eTest {
         const val TRIED = "video decoder tried again on the screen (try"
         const val MOVES_AGAIN = "video moves again on the screen"
         const val OFF_THREAD = "video decoder set up off the playback thread"
+        const val SLOW_RELEASE = "the release of a video decoder took longer than 150 ms"
+
+        /** The start of the compact log's line of a decoder going off. */
+        const val OFF_LINE = "Monitor: video decoder off"
 
         /** The watchdog's line when a working connection gives way to a new one. */
         const val NEW_CONNECTION = "CONNECTED -> CONNECTING"
 
         /**
          * The longest time without a new buffer of sound: the test camera sends about six a second,
-         * so twice their spacing and some jitter of the emulator. Before issue #180 an error of the
-         * decoder cost 1.7 s of sound.
+         * so about two and a half times their spacing. Measured with the fix: 140 to 220 ms. Before
+         * issue #180 an error of the decoder cost 1.7 s of sound.
          */
-        const val SOUND_GAP_MS = 750L
+        const val SOUND_GAP_MS = 450L
 
         /** The first try 3 s after the error, measured by polling the log every 100 ms, on a slow runner. */
         const val FIRST_TRY_MIN_MS = 2_700L
@@ -429,12 +475,13 @@ class DecoderErrorE2eTest {
         /** At the return a decoder that rests is tried within this, not after the rest of its 6 s. */
         const val AT_ONCE_MS = 2_000L
 
-        /** A start of monitoring takes a second or two on the emulator. */
-        const val USUAL_START_MS = 10_000L
+        /** A start with a failing decoder is no slower than one with a working decoder, give or take. */
+        const val USUAL_SLACK_MS = 300L
         const val START_MS = 30_000L
 
         /** The set-up of a decoder made slow by the tests; far beyond the sound Media3 keeps in its output. */
         const val SLOW_SETUP_MS = 2_000L
+        const val SLOW_RELEASE_MS = 2_000L
 
         /** The decoder goes off in the background after this; the test's own short time. */
         const val BACKGROUND_DELAY_MS = 1_000L
