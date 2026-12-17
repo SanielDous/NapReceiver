@@ -28,6 +28,7 @@ import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.view.WindowShape
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
@@ -50,14 +51,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Issue #161: the phone screenshots of the store listing, taken of the real app against the test
- * camera of `e2e/store/` (a drawn nursery and a soft steady tone), in one language per run. Run by
- * `.github/workflows/store-screenshots.yml` only, with the instrumentation arguments
+ * Issue #161: the phone and tablet screenshots of the store listing, taken of the real app against
+ * the test camera of `e2e/store/` (a drawn nursery and a soft steady tone), in one language per
+ * run. Run by `.github/workflows/store-screenshots.yml` only, with the instrumentation arguments
  * `storeScreenshots=true` and `storeLocale=de-DE|en-US`; in the normal test runs it is skipped.
  *
  * Each picture is the whole screen as Android shows it (status bar in demo mode, set by the
  * workflow), saved as `store/<n>-<name>.png` with the other extra output of the run. The workflow
- * puts them under `fastlane/metadata/android/<language>/images/phoneScreenshots/<n>.png`. Nothing
+ * puts them under `fastlane/metadata/android/<language>/images/phoneScreenshots/<n>.png`, those of
+ * the tablet (in landscape, where picture 3 is not turned) under `tenInchScreenshots`. Nothing
  * here is drawn by the test: the app shows what it shows with that camera, apart from three states
  * the test fixes (spec R5a): the device checks, no accessibility service, and the search for
  * cameras in the setup, which reports one camera with a documentation address (RFC 5737) instead of searching
@@ -194,7 +196,7 @@ class StoreScreenshotsTest {
         waitForTag("home_fullscreen_state_line")
         hideFullScreenControls()
         settle(CALM_MS)
-        shoot(3, "fullscreen-landscape")
+        shoot(3, "fullscreen-landscape", statusBar = false)
         turn(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) { width, height -> width < height }
         checkNotNull(scenario).onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitUntilGone("home_fullscreen_state_line")
@@ -213,7 +215,7 @@ class StoreScreenshotsTest {
             waitUntil("a picture at the fixed time: ${card.subtitle}", PICTURE_MS) { FIXED_TIME in card.subtitle }
             shell("cmd statusbar expand-notifications")
             SystemClock.sleep(SYSTEM_UI_MS)
-            shoot(4, "notification")
+            shoot(4, "notification", statusBar = false)
             shell("cmd statusbar collapse")
             SystemClock.sleep(SHADE_MS)
         }
@@ -224,6 +226,10 @@ class StoreScreenshotsTest {
         checkNotNull(relay).cut()
         waitUntil("the alarm", ALARM_MS) { MonitorMode.state == WatchdogState.ALARM }
         waitForTag("home_acknowledge")
+        // The app's notification, posted after the workflow set demo mode, stood as an icon next to
+        // the clock; demo mode hides notification icons again only when told once more. Picture 2
+        // is the last, so nothing taken after it sees System UI redraw for this.
+        demo("notifications -e visible false")
         settle(SYSTEM_UI_MS)
         shoot(2, "alarm")
     }
@@ -296,13 +302,65 @@ class StoreScreenshotsTest {
      * Saves the whole screen, as Android composes it, without an alpha channel (Play wants none).
      * The clock is set first, so that a time Android or the app writes is that of the status bar.
      */
-    private fun shoot(number: Int, name: String) {
+    private fun shoot(number: Int, name: String, statusBar: Boolean = true) {
         fixClock()
-        if (scenario != null) settle(POLL_MS)
-        compose.waitForIdle()
-        val opaque = save("store/$number-$name.png")
-        Log.i(LOG_TAG, "store picture $number ($name): ${opaque.width}x${opaque.height}")
+        for (attempt in 1..STATUS_BAR_TRIES) {
+            if (scenario != null) settle(POLL_MS)
+            compose.waitForIdle()
+            val opaque = save("store/$number-$name.png")
+            Log.i(LOG_TAG, "store picture $number ($name): ${opaque.width}x${opaque.height}")
+            if (!statusBar || wifiShown(opaque)) return
+            Log.w(LOG_TAG, "store picture $number ($name), try $attempt: no Wi-Fi icon left of the battery")
+            refreshWifi()
+        }
+        error("store picture $number ($name): the status bar shows no Wi-Fi icon after $STATUS_BAR_TRIES tries")
     }
+
+    /**
+     * In some runs the collapsed status bar lost its Wi-Fi icon although demo mode was set (issue
+     * #161, PR 177); sending the same values again changed nothing, so the icon is hidden and
+     * shown, a real change System UI redraws. Only after a picture without it: sent before every
+     * picture, these commands also changed how System UI drew the notification shade of picture 4.
+     */
+    private fun refreshWifi() {
+        demo("network -e wifi hide")
+        SystemClock.sleep(STATUS_BAR_MS)
+        demo("network -e wifi show -e level 4 -e fully true")
+        demo("network -e mobile hide")
+        SystemClock.sleep(STATUS_BAR_MS)
+    }
+
+    private fun demo(command: String) {
+        shell("am broadcast -a com.android.systemui.demo -e command $command")
+    }
+
+    /**
+     * Whether the status bar of [picture] shows two icons at its right end, the Wi-Fi icon left of
+     * the battery: groups of light columns in its last [STATUS_ICONS_DP], apart by a gap.
+     */
+    private fun wifiShown(picture: Bitmap): Boolean {
+        val system = Resources.getSystem()
+        val id = system.getIdentifier("status_bar_height", "dimen", "android")
+        val height = if (id != 0) system.getDimensionPixelSize(id) else (STATUS_BAR_FALLBACK_DP * system.displayMetrics.density).toInt()
+        val density = system.displayMetrics.density
+        val from = picture.width - (STATUS_ICONS_DP * density).toInt()
+        val gap = (ICON_GAP_DP * density).toInt().coerceAtLeast(1)
+        var groups = 0
+        var empty = gap
+        for (x in from until picture.width) {
+            val light = (0 until height).any { y -> lightness(picture.getPixel(x, y)) > LIGHT }
+            if (light) {
+                if (empty >= gap) groups++
+                empty = 0
+            } else {
+                empty++
+            }
+        }
+        Log.i(LOG_TAG, "status bar: $groups groups of icons at its right end")
+        return groups >= 2
+    }
+
+    private fun lightness(color: Int): Int = maxOf(color shr 16 and 0xff, color shr 8 and 0xff, color and 0xff)
 
     /** The whole screen, without alpha, into the extra output of the run. */
     private fun save(path: String): Bitmap {
@@ -328,8 +386,13 @@ class StoreScreenshotsTest {
         waitUntil("the controls of the full screen have gone by themselves", UI_WAIT_MS) { count("home_fullscreen_controls") == 0 }
     }
 
-    /** Turns the activity and waits until its window has turned. */
+    /**
+     * Turns the activity and waits until its window has turned. Not on a tablet: Android 16
+     * ignores the orientation an app asks for on a large screen (smallest width from 600 dp) when
+     * it targets API 36 or later, as this one does, so the tablet stays as it stands, in landscape.
+     */
     private fun turn(orientation: Int, turned: (Int, Int) -> Boolean) {
+        if (WindowShape.isLarge(context.resources.configuration.smallestScreenWidthDp)) return
         checkNotNull(scenario).onActivity { it.requestedOrientation = orientation }
         waitUntil("the screen has turned", TURN_MS) {
             var done = false
@@ -411,6 +474,18 @@ class StoreScreenshotsTest {
         /** The default detection time and grace period (5 s and 30 s), and room for a slow runner. */
         const val ALARM_MS = 90_000L
         const val TURN_MS = 10_000L
+
+        /** How often a picture is taken again when its status bar lost the Wi-Fi icon. */
+        const val STATUS_BAR_TRIES = 3
+
+        /** Time for System UI to redraw its icons after a command of demo mode. */
+        const val STATUS_BAR_MS = 1_000L
+
+        /** The right end of the status bar that holds the Wi-Fi icon and the battery. */
+        const val STATUS_ICONS_DP = 96
+        const val ICON_GAP_DP = 2
+        const val STATUS_BAR_FALLBACK_DP = 24
+        const val LIGHT = 160
         const val UI_WAIT_MS = 10_000L
         const val POLL_MS = 100L
 

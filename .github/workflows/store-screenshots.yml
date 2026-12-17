@@ -1,9 +1,10 @@
 name: Store screenshots
 
-# Issue #161, spec 12.7 R5a: the phone screenshots of the store listing come from here, never by
-# hand. For each language an emulator (a phone of 1080 x 1920 px, Play's 9:16) starts in that
-# language, the test camera sends a drawn nursery (e2e/store/), and StoreScreenshotsTest takes the
-# pictures of the real app. They are kept as an artifact of the run. Started by hand on main, the
+# Issue #161, spec 12.7 R5a: the phone and tablet screenshots of the store listing come from here,
+# never by hand. For each device and language an emulator (a phone of 1080 x 1920 px, Play's 9:16,
+# and a 10-inch tablet of 2560 x 1440 px in landscape, Play's 16:9) starts in that language, the
+# test camera sends a drawn nursery (e2e/store/), and StoreScreenshotsTest takes the pictures of the
+# real app. They are kept as an artifact of the run. Started by hand on main, the
 # run then pushes the pictures whose pixels changed (a new encoding of the same picture is no
 # change; see .github/store/check_images.py, "changed") to the branch store/screenshots, and its
 # summary links the comparison with main. The owner opens the pull request from there himself: one
@@ -27,7 +28,7 @@ permissions: {}
 
 jobs:
   shots:
-    name: Screenshots, ${{ matrix.locale }}
+    name: Screenshots, ${{ matrix.device }}, ${{ matrix.locale }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -35,7 +36,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        device: [phone, tablet]
         locale: [de-DE, en-US]
+        include:
+          # A phone of Play's 9:16 (Pixel 2 profile: 1080 x 1920, 420 dpi).
+          - device: phone
+            profile: pixel_2
+            screen: ""
+            cores: 2
+            ram: ""
+            folder: phoneScreenshots
+          # A 10-inch tablet (Pixel Tablet profile, 320 dpi) in its own landscape, as a tablet
+          # stands on a bedside table, at Play's 16:9 for tablets: 2560 x 1440 instead of the
+          # profile's 2560 x 1600 (16:10). One set serves Play's tablet screenshots; see
+          # docs/play-console.md.
+          - device: tablet
+            profile: pixel_tablet
+            screen: -skin 2560x1440
+            # Four times the pixels of the phone in the software renderer: with two cores and the
+            # default memory System UI stopped answering after the change of language.
+            cores: 4
+            ram: 4096M
+            folder: tenInchScreenshots
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,22 +68,24 @@ jobs:
         uses: ./.github/actions/e2e-prepare
       - name: Start the camera of the store pictures
         run: bash e2e/start-camera.sh store/mediamtx.yml cam
-      # A phone of Play's 9:16 (Pixel 2 profile: 1080 x 1920, 420 dpi), started in the language of
-      # the pictures, so that what Android draws around the app speaks it too. The app gets the
-      # same language as its own (per-app language) in the test.
+      # The phone or tablet of the matrix, started in the language of the pictures, so that what
+      # Android draws around the app speaks it too. The app gets the same language as its own
+      # (per-app language) in the test.
       - name: Take the pictures in the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
           arch: x86_64
           target: google_apis
-          profile: pixel_2
+          profile: ${{ matrix.profile }}
+          cores: ${{ matrix.cores }}
+          ram-size: ${{ matrix.ram }}
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -change-locale ${{ matrix.locale }}
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -change-locale ${{ matrix.locale }} ${{ matrix.screen }}
           script: |
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
             bash e2e/quiet-emulator.sh
-            bash e2e/store/take-screenshots.sh ${{ matrix.locale }} store-screenshots/${{ matrix.locale }}/images/phoneScreenshots
+            bash e2e/store/take-screenshots.sh ${{ matrix.locale }} store-screenshots/${{ matrix.locale }}/images/${{ matrix.folder }} ${{ matrix.device }}
       - name: Check the pictures against Play's rules
         run: python3 -I .github/store/check_images.py check store-screenshots
       - name: Save the camera log
@@ -70,14 +94,14 @@ jobs:
       - name: Upload the pictures
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: store-screenshots-${{ matrix.locale }}
+          name: store-screenshots-${{ matrix.device }}-${{ matrix.locale }}
           path: store-screenshots/
           if-no-files-found: error
       - name: Upload the test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: store-screenshots-results-${{ matrix.locale }}
+          name: store-results-${{ matrix.device }}-${{ matrix.locale }}
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
@@ -101,7 +125,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: store-screenshots-??-??
+          pattern: store-screenshots-*-??-??
           path: ${{ runner.temp }}/shots
           merge-multiple: true
       - name: Take the pictures whose pixels changed
@@ -116,7 +140,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C store/screenshots
-          git add -A fastlane/metadata/android/*/images/phoneScreenshots
+          git add -A fastlane/metadata/android/*/images/phoneScreenshots fastlane/metadata/android/*/images/tenInchScreenshots
           git commit -q -m "docs: refresh the store screenshots" -m "Taken by $RUN_URL from $GITHUB_SHA."
       # The pictures are compared with those already on the branch: the same tree is no new commit,
       # so a pull request open from it keeps its checks.
