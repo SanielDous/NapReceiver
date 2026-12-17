@@ -23,7 +23,7 @@ from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
-CLAIM = {"en": "Baby monitor without the cloud", "de": "Babyphone ohne Cloud"}
+CLAIM = {"en": "Baby monitor, no cloud", "de": "Babyphone ohne Cloud"}
 
 # How strongly the cloud is crossed out: (width of the line, its colour, width of the gap around it).
 STRIKES = {
