@@ -89,12 +89,31 @@ public sealed interface WatchdogEvent {
     public data object DataReceived : WatchdogEvent
 
     /**
-     * Decoded audio of the current session arrived, measured before noise gate and mute (F19
-     * "Audiofortschritt", 14.4). For every format the only proof that the first connection of a
-     * run stands (F22a), that a change of mode is complete (F22c), and the beginning of every
-     * return after an outage (F22b).
+     * Decoded audio of the current session arrived while the player plays, measured before noise
+     * gate and mute (F19 "Audiofortschritt", 14.4). For every format the only proof that the first
+     * connection of a run stands (F22a), that a change of mode is complete (F22c), and the
+     * beginning of every return after an outage (F22b). Sound the player does not play is
+     * [SoundBuffered] (issue #179).
      */
     public data object AudioDecoded : WatchdogEvent
+
+    /**
+     * Issue #179: decoded audio of the current session arrived, but the player does not play: it
+     * still waits for data before it starts, or waits again. Nobody hears this sound. While the
+     * stream is connected it counts as [AudioDecoded], so that a short wait is no outage; it never
+     * connects a stream, nor begins or carries a return. Should the player start within the longest
+     * healthy gap, [PlayingChanged] counts it then.
+     */
+    public data object SoundBuffered : WatchdogEvent
+
+    /**
+     * Issue #179: the player began to play the current session (ready, and asked to play), or
+     * stopped playing it (it waits, failed or was stopped). A muted player plays. "Connected" is
+     * only given while the player plays: sound that was buffered for this attempt shortly before it
+     * began is heard from now on and counts as [AudioDecoded]. While the player does not play, data
+     * carries no return on.
+     */
+    public data class PlayingChanged(val playing: Boolean) : WatchdogEvent
 
     /**
      * The audio format is known. [continuous] is true for formats that send during silence

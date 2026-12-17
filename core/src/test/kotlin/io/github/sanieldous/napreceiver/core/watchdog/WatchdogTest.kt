@@ -14,8 +14,10 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.KeepaliveTim
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.ModeSwitchStarted
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.NetworkLost
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.PlayerError
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.PlayingChanged
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.RenewalStarted
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Resume
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.SoundBuffered
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Start
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.Stop
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent.StreamRejected
@@ -1379,5 +1381,240 @@ class WatchdogTest {
         assertEquals(WatchdogState.OFF, h.state)
         assertFalse(h.watchdog.snapshot.resumeAlarm)
         assertEquals(listOf<WatchdogEffect>(StopAlarmSound), h.effects)
+    }
+
+    // --- Issue #179: connected only once the player plays --------------------------------------
+
+    /** Lets time pass with data on the wire and decoded sound that the player does not play. */
+    private fun Harness.soundNotPlayed(seconds: Int) = repeat(seconds) {
+        nowMs += 1000
+        send(DataReceived)
+        send(SoundBuffered)
+        send(Tick)
+    }
+
+    @Test
+    fun `issue 179 sound the player never plays never connects and the start fails as before`() {
+        // A camera that offers a video track but sends no picture: the player waits for it.
+        for (continuous in formats) {
+            val h = Harness()
+            h.startWith(continuous)
+            repeat(4) {
+                h.soundNotPlayed(1)
+                assertEquals(WatchdogState.CONNECTING, h.state, "format $continuous after ${it + 1} s")
+            }
+            h.soundNotPlayed(1)
+            assertEquals(WatchdogState.INTERRUPTED, h.state, "format $continuous")
+            assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause, "format $continuous")
+            assertFalse(h.watchdog.snapshot.connectedOnce, "format $continuous")
+            h.soundNotPlayed(24)
+            assertTrue(h.effects.isEmpty(), "format $continuous")
+            // At the same time as a camera that answers without sound: the grace period after the start.
+            h.soundNotPlayed(1)
+            assertEquals(WatchdogState.OFF, h.state, "format $continuous")
+            assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.NO_AUDIO)), h.effects, "format $continuous")
+        }
+    }
+
+    @Test
+    fun `issue 179 buffered sound connects when the player begins to play`() {
+        val h = Harness()
+        h.startWith(continuous = true)
+        h.soundNotPlayed(1)
+        h.nowMs += 300
+        assertEquals(WatchdogState.CONNECTING, h.state)
+        h.send(PlayingChanged(true))
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertEquals(h.nowMs, h.watchdog.snapshot.lastTransitionAtMs)
+        h.healthy(60)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `issue 179 playing alone does not connect, nor sound buffered long before`() {
+        val h = Harness()
+        h.startWith(continuous = false)
+        h.send(PlayingChanged(true))
+        assertEquals(WatchdogState.CONNECTING, h.state, "no sound yet")
+        h.send(PlayingChanged(false))
+        h.soundNotPlayed(1)
+        h.dataOnly(3)
+        h.send(PlayingChanged(true))
+        assertEquals(WatchdogState.CONNECTING, h.state, "the buffered sound is 3 s old")
+        h.send(AudioDecoded)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+    }
+
+    @Test
+    fun `issue 179 sound buffered for an earlier attempt does not connect a new one`() {
+        val h = Harness()
+        h.startWith(continuous = true)
+        h.soundNotPlayed(1)
+        h.send(AttemptStarted)
+        h.send(PlayingChanged(true))
+        assertEquals(WatchdogState.CONNECTING, h.state)
+    }
+
+    @Test
+    fun `issue 179 a wait of the player while connected is no outage, as before`() {
+        for (continuous in formats) {
+            val h = Harness()
+            h.connect(continuous)
+            h.send(PlayingChanged(false))
+            h.soundNotPlayed(30)
+            assertEquals(WatchdogState.CONNECTED, h.state, "format $continuous")
+            h.send(PlayingChanged(true))
+            h.healthy(5)
+            assertEquals(WatchdogState.CONNECTED, h.state, "format $continuous")
+            assertTrue(h.effects.isEmpty(), "format $continuous")
+        }
+    }
+
+    @Test
+    fun `issue 179 a lost stream while the player waits is detected as soon as before`() {
+        // Buffered sound keeps a standing connection alive exactly as played sound did.
+        for (buffered in listOf(false, true)) {
+            val h = Harness()
+            h.connectG711()
+            if (buffered) h.send(PlayingChanged(false))
+            repeat(10) {
+                h.nowMs += 1000
+                h.send(DataReceived)
+                h.send(if (buffered) SoundBuffered else AudioDecoded)
+                h.send(Tick)
+            }
+            h.silence(4)
+            assertEquals(WatchdogState.CONNECTED, h.state, "buffered $buffered")
+            h.silence(1)
+            assertEquals(WatchdogState.INTERRUPTED, h.state, "buffered $buffered")
+            assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause, "buffered $buffered")
+            h.silence(30)
+            assertEquals(StartAlarm(OutageCause.NO_DATA, h.nowMs - 35_000), h.effects.single(), "buffered $buffered")
+        }
+    }
+
+    @Test
+    fun `issue 179 a change of mode completes only once the new session plays`() {
+        for (renewal in listOf(false, true)) {
+            val h = Harness()
+            h.connectG711()
+            h.send(if (renewal) RenewalStarted else ModeSwitchStarted)
+            h.send(AttemptStarted)
+            h.send(PlayingChanged(false))
+            h.soundNotPlayed(2)
+            assertEquals(WatchdogState.CONNECTING, h.state, "renewal $renewal")
+            h.nowMs += 200
+            h.send(PlayingChanged(true))
+            assertEquals(WatchdogState.CONNECTED, h.state, "renewal $renewal")
+            assertTrue(h.effects.isEmpty(), "renewal $renewal")
+        }
+    }
+
+    @Test
+    fun `issue 179 a change of mode whose new session never plays is an outage with the alarm as before`() {
+        for (renewal in listOf(false, true)) {
+            val h = Harness()
+            h.connectG711()
+            val since = h.nowMs
+            h.send(if (renewal) RenewalStarted else ModeSwitchStarted)
+            h.send(AttemptStarted)
+            h.send(PlayingChanged(false))
+            h.soundNotPlayed(4)
+            assertEquals(WatchdogState.CONNECTING, h.state, "renewal $renewal")
+            h.soundNotPlayed(1)
+            assertEquals(WatchdogState.INTERRUPTED, h.state, "renewal $renewal")
+            assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause, "renewal $renewal")
+            // Counted from the start of the change, as for one that brings no sound at all.
+            h.soundNotPlayed(24)
+            assertEquals(WatchdogState.INTERRUPTED, h.state, "renewal $renewal")
+            h.soundNotPlayed(1)
+            assertEquals(WatchdogState.ALARM, h.state, "renewal $renewal")
+            assertEquals(StartAlarm(OutageCause.NO_AUDIO, since), h.effects.single(), "renewal $renewal")
+        }
+    }
+
+    @Test
+    fun `issue 179 after an outage sound the player does not play brings nothing back and the alarm comes on time`() {
+        for (continuous in formats) {
+            val h = Harness()
+            h.connect(continuous)
+            val lost = h.nowMs
+            h.silence(5)
+            h.send(AttemptStarted)
+            h.send(PlayingChanged(false))
+            h.soundNotPlayed(29)
+            assertEquals(WatchdogState.INTERRUPTED, h.state, "format $continuous")
+            // D4: nobody hears it, so the camera is told as one without sound.
+            assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause, "format $continuous")
+            h.soundNotPlayed(1)
+            assertEquals(WatchdogState.ALARM, h.state, "format $continuous")
+            assertEquals(StartAlarm(OutageCause.NO_AUDIO, lost), h.effects.single(), "format $continuous")
+            h.soundNotPlayed(60)
+            assertEquals(WatchdogState.ALARM, h.state, "format $continuous")
+            assertTrue(h.watchdog.snapshot.alarmSounding, "format $continuous")
+        }
+    }
+
+    @Test
+    fun `issue 179 a return begins when the player plays the buffered sound`() {
+        val h = Harness()
+        h.connectG711()
+        h.silence(5 + 30)
+        assertEquals(WatchdogState.ALARM, h.state)
+        h.effects.clear()
+        h.send(AttemptStarted)
+        h.soundNotPlayed(1)
+        h.nowMs += 500
+        h.send(PlayingChanged(true))
+        h.healthy(2)
+        assertEquals(WatchdogState.ALARM, h.state, "stabilisation")
+        h.healthy(1)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertEquals(StopAlarmSound, h.effects.first())
+    }
+
+    @Test
+    fun `issue 179 data carries no return on while the player waits`() {
+        val h = Harness()
+        h.connect(continuous = false)
+        h.silence(5)
+        h.send(AudioDecoded)
+        h.send(PlayingChanged(false))
+        repeat(29) {
+            h.dataOnly(1)
+            assertEquals(WatchdogState.INTERRUPTED, h.state, "after ${it + 1} s of data while the player waits")
+        }
+        h.dataOnly(1)
+        assertEquals(WatchdogState.ALARM, h.state, "the alarm on time")
+    }
+
+    @Test
+    fun `issue 179 a short wait during a return is a gap like any other`() {
+        val h = Harness()
+        h.connect(continuous = false)
+        h.silence(5)
+        h.send(AudioDecoded)
+        h.send(PlayingChanged(false))
+        h.dataOnly(1)
+        h.send(PlayingChanged(true))
+        h.dataOnly(1)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.dataOnly(1)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    @Test
+    fun `issue 179 a resumed run comes back only once the player plays`() {
+        val h = Harness()
+        h.send(Resume(h.nowMs - 10_000))
+        h.send(AudioFormatDetected(continuous = true))
+        h.soundNotPlayed(10)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.send(PlayingChanged(true))
+        h.healthy(3)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
     }
 }

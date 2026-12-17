@@ -24,6 +24,9 @@ package io.github.sanieldous.napreceiver.core.watchdog
  *   return on once sound began it, as data keeps a standing connection alive (F19a); it never
  *   begins one. A single packet now and then cannot keep postponing the alarm. A change of mode
  *   completes with the first decoded audio of the new session, also for such a format.
+ * - Connected means heard (issue #179): only sound while the player plays connects a stream,
+ *   completes a change of mode or begins a return, and data carries no return on while the player
+ *   does not play. Sound the player only buffers keeps a standing connection alive, as before.
  *
  * Not thread-safe. Call from a single thread.
  */
@@ -58,6 +61,12 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     private var recoverySinceMs: Long? = null
     private var lastRecoverySignalMs = 0L
 
+    /** When sound of the current attempt last arrived that the player did not play (issue #179). */
+    private var bufferedSoundAtMs: Long? = null
+
+    /** The player said it does not play (issue #179); see [WatchdogEvent.PlayingChanged]. */
+    private var playerWaits = false
+
     private val detectionMs = config.detectionTime.inWholeMilliseconds
     private val graceMs = config.gracePeriod.inWholeMilliseconds
     private val repeatMs = config.alarmRepeat.inWholeMilliseconds
@@ -83,6 +92,8 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         toldSilent = false
         continuousAudio = false
         recoverySinceMs = null
+        bufferedSoundAtMs = null
+        playerWaits = false
         connectingSinceMs = nowMs
         snapshot = WatchdogSnapshot(state = WatchdogState.CONNECTING, lastTransitionAtMs = nowMs)
     }
@@ -169,6 +180,21 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 lastAudioAtMs = nowMs
                 healthy(nowMs, effects, sound = true)
             }
+            WatchdogEvent.SoundBuffered -> {
+                lastDataAtMs = nowMs
+                bufferedSoundAtMs = nowMs
+                // A short wait of a standing connection is no outage, as before. Otherwise nobody
+                // hears this sound: it is no sign of a return, nor of sound for D4.
+                if (snapshot.state == WatchdogState.CONNECTED) lastAudioAtMs = nowMs
+            }
+            is WatchdogEvent.PlayingChanged -> {
+                playerWaits = !event.playing
+                // The sound the player buffered while it waited is heard from now on.
+                val buffered = bufferedSoundAtMs
+                if (event.playing && buffered != null && nowMs - buffered <= maxHealthyGapMs) {
+                    healthy(nowMs, effects, sound = true)
+                }
+            }
             is WatchdogEvent.AudioFormatDetected -> {
                 if (event.continuous && !continuousAudio) lastAudioAtMs = nowMs
                 continuousAudio = event.continuous
@@ -180,6 +206,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             WatchdogEvent.KeepaliveTimeout -> failed(OutageCause.KEEPALIVE_TIMEOUT, nowMs)
             WatchdogEvent.AttemptStarted -> {
                 answeredAtMs = null
+                bufferedSoundAtMs = null
                 attemptSinceMs = nowMs
             }
             WatchdogEvent.AttemptUnanswered -> {
@@ -199,6 +226,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 if (snapshot.state == WatchdogState.CONNECTED) {
                     connectingSinceMs = nowMs
                     answeredAtMs = null
+                    bufferedSoundAtMs = null
                     transition(WatchdogState.CONNECTING, nowMs)
                 }
             WatchdogEvent.RenewalStarted ->
@@ -207,6 +235,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     val lastHealthy = if (continuousAudio) minOf(lastDataAtMs, lastAudioAtMs) else lastDataAtMs
                     connectingSinceMs = minOf(nowMs, lastHealthy)
                     answeredAtMs = null
+                    bufferedSoundAtMs = null
                     transition(WatchdogState.CONNECTING, nowMs)
                 }
             WatchdogEvent.AlarmAcknowledged -> {
@@ -336,7 +365,9 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             if (!sound) return
         } else {
             // Recovering from an outage: the stream has to stay healthy for a while first. A
-            // return begins with sound; data can only carry one on that is under way.
+            // return begins with sound; data can only carry one on that is under way, and only while
+            // the player plays (issue #179).
+            if (!sound && playerWaits) return
             val running = recoverySinceMs?.takeIf { nowMs - lastRecoverySignalMs <= maxHealthyGapMs }
             if (running == null && !sound) return
             val since = running ?: nowMs

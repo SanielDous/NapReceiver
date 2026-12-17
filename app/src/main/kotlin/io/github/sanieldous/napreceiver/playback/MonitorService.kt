@@ -794,7 +794,9 @@ class MonitorService : MediaSessionService() {
             val buffers = if (levelMeter.session == sessionId) levelMeter.sessionBuffers else 0
             if (buffers > tickBuffers) {
                 lastAudioAtMs = clock()
-                feed(WatchdogEvent.AudioDecoded)
+                // Issue #179: sound the player does not play (it still waits to start) is heard by
+                // nobody, and so connects nothing. A muted player plays.
+                feed(if (player.isPlaying) WatchdogEvent.AudioDecoded else WatchdogEvent.SoundBuffered)
             }
             tickBuffers = buffers
             feed(WatchdogEvent.Tick)
@@ -2651,6 +2653,11 @@ class MonitorService : MediaSessionService() {
                     // The app mutes through the media session, the card through the service.
                     updateButtons()
                     if (monitoring) showState(watchdog.snapshot)
+                }
+
+                // Issue #179: "connected" is only given while the player plays.
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (monitoring) feed(WatchdogEvent.PlayingChanged(isPlaying))
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
