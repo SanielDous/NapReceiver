@@ -166,7 +166,11 @@ class DecoderErrorE2eTest {
         // The usual time, on this emulator now: a start with a decoder that works.
         val usualMs = timeToPlay()
         Cleanup.stopMonitoring(context)
+        // The second start begins as the first: no service left, a new activity (whose controller
+        // would keep the service alive).
+        checkNotNull(scenario).close()
         Cleanup.waitUntilServiceIsGone(context)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
         DiagnosticLog.clear()
         MonitorService.newVideoDecoderFailsForTests = true
         val playingAfterMs = timeToPlay()
