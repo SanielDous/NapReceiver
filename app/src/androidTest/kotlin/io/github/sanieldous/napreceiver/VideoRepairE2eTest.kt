@@ -40,9 +40,9 @@ import org.junit.runner.RunWith
  *
  * A picture that stops for any reason, here because the camera's video dies while its sound
  * lives, is not shown as live: after 15 s the home screen says that no new picture comes, and the
- * notice goes by itself with the next frame. A picture that stays old for a minute while video
- * arrives gets one new connection; without any video, none. A camera at a low frame rate is not
- * told as old.
+ * notice goes by itself with the next frame. Nothing reconnects for the picture, however long
+ * it stands, so the sound is never touched for it. A camera at a low frame rate is not told as
+ * old.
  */
 @RunWith(AndroidJUnit4::class)
 class VideoRepairE2eTest {
@@ -397,10 +397,11 @@ class VideoRepairE2eTest {
     }
 
     /**
-     * Unchanged by #168, measured for an issue: an error of the video decoder on the screen, while
-     * it runs outside a restart (here the first decoder of the session, after its first frames), is
-     * the player's, as without GatedVideoRenderer. What the parents get is logged: the states, the
-     * gap in the sound and how the session comes back.
+     * Pins a known defect, issue #180: an error of the video decoder on the screen, while it runs
+     * outside a restart (here the first decoder of the session, after its first frames), is the
+     * player's, as without GatedVideoRenderer. The sound stops, the state shows an outage at once,
+     * and the watchdog reconnects. What the parents get is logged: the states, the gap in the
+     * sound and how the session comes back. The fix of #180 changes this test on purpose.
      */
     @Test
     fun anErrorOfTheDecoderOnTheScreenStillReachesThePlayer() {
@@ -436,6 +437,11 @@ class VideoRepairE2eTest {
         Log.i(TAG, "decoder error on the screen: states at ms $states, longest sound gap $longestGapMs ms")
         log.lines().filter { line -> "Watchdog:" in line || "player error" in line || "video decoder" in line }
             .forEach { line -> Log.i(TAG, "  $line") }
+        assertTrue(
+            "the known defect of issue #180: the decoder's error reaches the player and ends the session. " +
+                "If this fails, #180 may be fixed: change this test deliberately. $states, log: $log",
+            "player error" in log && WatchdogState.INTERRUPTED.name in states,
+        )
         assertFalse("no alarm: $states, log: $log", MonitorMode.alarm || "-> ALARM" in log)
         assertEquals("back by itself: $states, log: $log", WatchdogState.CONNECTED, MonitorMode.state)
     }
