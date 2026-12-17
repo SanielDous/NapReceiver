@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -26,6 +27,7 @@ import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.settings.SettingsItem
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
@@ -39,6 +41,7 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.ui.Accessibility
+import io.github.sanieldous.napreceiver.ui.tag
 import java.io.File
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
@@ -50,14 +53,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Issue #161: the phone screenshots of the store listing, taken of the real app against the test
- * camera of `e2e/store/` (a drawn nursery and a soft steady tone), in one language per run. Run by
- * `.github/workflows/store-screenshots.yml` only, with the instrumentation arguments
+ * Issue #161: the phone and tablet screenshots of the store listing, taken of the real app against
+ * the test camera of `e2e/store/` (a drawn nursery and a soft steady tone), in one language per
+ * run. Run by `.github/workflows/store-screenshots.yml` only, with the instrumentation arguments
  * `storeScreenshots=true` and `storeLocale=de-DE|en-US`; in the normal test runs it is skipped.
  *
  * Each picture is the whole screen as Android shows it (status bar in demo mode, set by the
  * workflow), saved as `store/<n>-<name>.png` with the other extra output of the run. The workflow
- * puts them under `fastlane/metadata/android/<language>/images/phoneScreenshots/<n>.png`. Nothing
+ * puts them under `fastlane/metadata/android/<language>/images/phoneScreenshots/<n>.png`, those of
+ * the tablet (in landscape, where picture 3 is not turned) under `tenInchScreenshots`. Nothing
  * here is drawn by the test: the app shows what it shows with that camera, apart from three states
  * the test fixes (spec R5a): the device checks, no accessibility service, and the search for
  * cameras in the setup, which reports one camera with a documentation address (RFC 5737) instead of searching
@@ -228,6 +232,119 @@ class StoreScreenshotsTest {
         shoot(2, "alarm")
     }
 
+    // TEMPORARY (issue #161): screens of the tablet for the review of the layouts, not for the
+    // store. Saved under tour/, which the workflow does not copy. Removed before merging.
+    @Test
+    fun tabletTour() {
+        assumeTrue(context.resources.configuration.smallestScreenWidthDp >= LARGE_SCREEN_DP)
+        for (upright in listOf(false, true)) {
+            val turn = if (upright) "upright" else "landscape"
+            shell("settings put system accelerometer_rotation 0")
+            shell("settings put system user_rotation ${if (upright) 1 else 0}")
+            SystemClock.sleep(SYSTEM_UI_MS)
+            Cleanup.clearStores(context)
+            SetupMarker(context).finished = true
+            step("$turn camera") {
+                open()
+                waitForTag("home_setup_camera")
+                settle(CALM_MS)
+                tour("$turn-01-home-without-camera")
+                compose.onNodeWithTag("home_setup_camera").performClick()
+                waitForTag("camera_search_result_${FOUND_CAMERA.host}")
+                settle(CALM_MS)
+                tour("$turn-02-camera-find")
+                compose.onNodeWithTag("camera_search_result_${FOUND_CAMERA.host}").performClick()
+                compose.onNodeWithTag("camera_find_next").performScrollTo().performClick()
+                waitForTag("camera_name")
+                settle(CALM_MS)
+                tour("$turn-03-camera-sign-in")
+                close()
+                open()
+                waitForTag("home_setup_camera")
+                compose.onNodeWithTag("home_setup_camera").performClick()
+                waitForTag("camera_by_hand")
+                compose.onNodeWithTag("camera_by_hand").performScrollTo().performClick()
+                waitForTag("camera_name")
+                settle(CALM_MS)
+                tour("$turn-04-camera-by-hand")
+                close()
+            }
+            storeCamera()
+            step("$turn camera screen") {
+                open()
+                waitForTag("home_camera")
+                settle(CALM_MS)
+                tour("$turn-05-home-off")
+                compose.onNodeWithTag("home_camera").performClick()
+                waitForTag("camera_name")
+                settle(CALM_MS)
+                tour("$turn-06-camera-screen")
+                close()
+            }
+            step("$turn settings") {
+                open()
+                waitForTag("home_settings")
+                compose.onNodeWithTag("home_settings").performClick()
+                waitForTag("settings_back")
+                settle(CALM_MS)
+                tour("$turn-07-settings")
+                compose.openSetting("settings_ramp_seconds")
+                settle(CALM_MS)
+                tour("$turn-08-settings-alarm")
+                compose.openSetting("settings_log_view")
+                settle(CALM_MS)
+                tour("$turn-09-settings-diagnostics")
+                compose.onNodeWithTag("settings_log_view").performScrollTo().performClick()
+                waitForTag("log_screen")
+                settle(CALM_MS)
+                tour("$turn-10-log")
+                close()
+            }
+            step("$turn setup") {
+                open()
+                compose.openSetting(SettingsItem.SHOW_SETUP.tag).performClick()
+                waitForTag("setup_step_count")
+                settle(CALM_MS)
+                tour("$turn-11-setup")
+                compose.onNodeWithTag("setup_next").performScrollTo().performClick()
+                settle(CALM_MS)
+                tour("$turn-12-setup-next")
+                close()
+            }
+            step("$turn monitoring") {
+                open()
+                waitForTag("home_start")
+                compose.onNodeWithTag("home_start").performClick()
+                waitUntil("monitoring is connected", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+                waitForTag("home_level_bar")
+                settle(CALM_MS)
+                tour("$turn-13-home-monitoring")
+                compose.onNodeWithTag("home_fullscreen").performClick()
+                waitForTag("home_fullscreen_state_line")
+                hideFullScreenControls()
+                settle(CALM_MS)
+                tour("$turn-14-fullscreen")
+                close()
+                Cleanup.stopMonitoring(context)
+                Cleanup.waitUntilServiceIsGone(context)
+            }
+        }
+        shell("settings put system user_rotation 0")
+        shell("settings put system accelerometer_rotation 1")
+    }
+
+    private fun step(name: String, block: () -> Unit) {
+        runCatching(block).onFailure {
+            Log.w(LOG_TAG, "tour, $name", it)
+            runCatching { close() }
+        }
+    }
+
+    private fun tour(name: String) {
+        compose.waitForIdle()
+        save("tour/$name.png")
+    }
+
     /**
      * Sets the language of the app the way a user does for one app (per-app language, Android 13),
      * and waits until the app has it. The phone itself is started in the same language by the
@@ -328,8 +445,13 @@ class StoreScreenshotsTest {
         waitUntil("the controls of the full screen have gone by themselves", UI_WAIT_MS) { count("home_fullscreen_controls") == 0 }
     }
 
-    /** Turns the activity and waits until its window has turned. */
+    /**
+     * Turns the activity and waits until its window has turned. Not on a tablet: Android 16
+     * ignores the orientation an app asks for on a large screen (smallest width from 600 dp) when
+     * it targets API 36 or later, as this one does, so the tablet stays as it stands, in landscape.
+     */
     private fun turn(orientation: Int, turned: (Int, Int) -> Boolean) {
+        if (context.resources.configuration.smallestScreenWidthDp >= LARGE_SCREEN_DP) return
         checkNotNull(scenario).onActivity { it.requestedOrientation = orientation }
         waitUntil("the screen has turned", TURN_MS) {
             var done = false
@@ -411,6 +533,9 @@ class StoreScreenshotsTest {
         /** The default detection time and grace period (5 s and 30 s), and room for a slow runner. */
         const val ALARM_MS = 90_000L
         const val TURN_MS = 10_000L
+
+        /** From this smallest width on, Android counts a screen as large (a tablet). */
+        const val LARGE_SCREEN_DP = 600
         const val UI_WAIT_MS = 10_000L
         const val POLL_MS = 100L
 
