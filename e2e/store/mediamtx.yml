@@ -5,7 +5,7 @@
 #
 # - Picture: scene.png, a drawing of a nursery at night (no child, no real room), sent as a still
 #   in a loop, H.264 like the test picture. To use another drawing, replace scene.png (1280 x 720;
-#   scene.svg is its source) and run the workflow again; nothing else changes.
+#   scene.svg is its source, written by scene.py) and run the workflow again; nothing else changes.
 # - Sound: a soft steady tone, 250 Hz at about -47 dBFS, G.711 A-law with 8 kHz like the test
 #   camera. That is above the threshold of "quiet" (-55 dBFS) and below that of a noise (-40), so
 #   the app shows "some sound", connected and calm. It is a tone and not noise on purpose: a period

@@ -11,22 +11,19 @@ import android.os.Build
 import android.os.LocaleList
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
-import android.view.WindowInsets
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.DeviceState
@@ -36,11 +33,15 @@ import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.discovery.CameraSearch
+import io.github.sanieldous.napreceiver.discovery.SearchState
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.ui.Accessibility
 import java.io.File
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
 import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -57,9 +58,11 @@ import org.junit.runner.RunWith
  * Each picture is the whole screen as Android shows it (status bar in demo mode, set by the
  * workflow), saved as `store/<n>-<name>.png` with the other extra output of the run. The workflow
  * puts them under `fastlane/metadata/android/<language>/images/phoneScreenshots/<n>.png`. Nothing
- * here is drawn by the test: the app shows what it shows with that camera. The camera that is set
- * up in the picture of the setup has a documentation address (RFC 5737); the camera that streams
- * is reached through a [TcpRelay], whose address is never on screen.
+ * here is drawn by the test: the app shows what it shows with that camera, apart from three states
+ * the test fixes (spec R5a): the device checks, no accessibility service, and the search for
+ * cameras in the setup, which reports one camera with a documentation address (RFC 5737) instead of searching
+ * the emulator's network ([CameraSearch.resultsForTests]); the camera that streams is reached
+ * through a [TcpRelay], whose address is never on screen.
  *
  * It must not share an emulator with other tests: it and `e2e/store/take-screenshots.sh` leave
  * the phone changed (system language, clock, snoozed notifications, dark mode, status bar demo
@@ -99,6 +102,12 @@ class StoreScreenshotsTest {
         // accessibility service, which would keep the controls of the full screen; a phone at
         // night has none.
         Accessibility.forTests = false
+        // The search of the setup would find the test camera under the emulator's own address,
+        // which no store picture shows: it finds a camera at a documentation address, and goes on.
+        CameraSearch.resultsForTests = flow {
+            emit(SearchState(cameras = listOf(FOUND_CAMERA)))
+            awaitCancellation()
+        }
         MonitorMode.notice = ""
         DiagnosticLog.clear()
         useLanguage()
@@ -115,11 +124,13 @@ class StoreScreenshotsTest {
         } finally {
             try {
                 relay?.close()
-            } finally {
                 scenario?.close()
                 Cleanup.clearStores(context)
+            } finally {
+                // The hooks go back whatever failed above, so that no later test inherits them.
                 DeviceChecks.fixedForTests = null
                 Accessibility.forTests = null
+                CameraSearch.resultsForTests = null
                 MonitorService.backgroundDelayForTestsMs = null
                 MonitorService.pictureIntervalForTestsMs = null
                 MonitorMode.notice = ""
@@ -137,18 +148,18 @@ class StoreScreenshotsTest {
      */
     @Test
     fun theStorePictures() {
-        // 6: the setup of a camera, at its page "sign in", filled in as a user would.
+        // 6: the setup of a camera, at its page "find": the search runs and has found one camera.
+        // The arcs and the spinner of the search move while animations are on; with them off (as
+        // the workflow starts the emulator) they stand still, so the picture is the same each run.
+        val animations = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        check(animations == 0f) { "animations are on (animator duration scale $animations); the search would be caught half way" }
         open()
         waitForTag("home_setup_camera")
         compose.onNodeWithTag("home_setup_camera").performClick()
-        compose.enterCameraByHand()
-        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement(cameraName())
-        compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement(SETUP_ADDRESS)
-        compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement(SETUP_USER)
-        compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(SETUP_PASSWORD)
-        compose.onNodeWithTag("camera_name").performScrollTo()
-        hideKeyboard()
-        shoot(6, "setup")
+        waitForTag("camera_find_radar")
+        waitForTag("camera_search_result_${FOUND_CAMERA.host}")
+        settle(CALM_MS)
+        shoot(6, "search")
         close()
 
         // The camera that streams, stored as the setup would store it, and the picture in the
@@ -260,24 +271,6 @@ class StoreScreenshotsTest {
     }
 
     /**
-     * The keyboard goes, and the field that brought it loses the focus (no blinking cursor): a
-     * store picture shows the page, not the keyboard.
-     */
-    private fun hideKeyboard() {
-        settle(KEYBOARD_MS)
-        checkNotNull(scenario).onActivity { activity ->
-            activity.currentFocus?.clearFocus()
-            activity.window.insetsController?.hide(WindowInsets.Type.ime())
-        }
-        waitUntil("the keyboard is gone", UI_WAIT_MS) {
-            var shown = true
-            checkNotNull(scenario).onActivity { shown = it.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
-            !shown
-        }
-        settle(KEYBOARD_MS)
-    }
-
-    /**
      * What the emulator itself shows in the notification shade (a keyboard set up, the serial
      * console) is snoozed for a day: a phone in use has none of that. The app's own stay.
      */
@@ -324,18 +317,15 @@ class StoreScreenshotsTest {
     }
 
     /**
-     * The controls of the full screen go by themselves a few seconds after the last touch. In some
-     * runs (de-DE, 2 of 4) they stayed, with the monitoring calm; then one tap on the picture hides
-     * them, as it does for a user, and the log of the run says so.
+     * The controls of the full screen go by themselves 5 seconds after the last touch, with nobody
+     * touching anything here either. The rule drives the app's effects with its test clock, which
+     * moves on by itself only frame by frame while Compose has work; on the calm full screen it
+     * hardly does, and the 5 seconds outlasted 15 seconds of real time in some runs (issue #172).
+     * So the test lets the time pass on that clock; on a phone it is Android's clock.
      */
     private fun hideFullScreenControls() {
-        val gone = runCatching {
-            compose.waitUntil(CONTROLS_GONE_MS) { count("home_fullscreen_controls") == 0 }
-        }.isSuccess
-        if (gone) return
-        Log.w(LOG_TAG, "the controls of the full screen did not go by themselves; hidden with a tap")
-        compose.onNodeWithTag("home_fullscreen_keys").performTouchInput { click() }
-        waitUntil("the controls of the full screen have gone after a tap", UI_WAIT_MS) { count("home_fullscreen_controls") == 0 }
+        compose.mainClock.advanceTimeBy(CONTROLS_MS)
+        waitUntil("the controls of the full screen have gone by themselves", UI_WAIT_MS) { count("home_fullscreen_controls") == 0 }
     }
 
     /** Turns the activity and waits until its window has turned. */
@@ -396,10 +386,12 @@ class StoreScreenshotsTest {
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
-        /** What the setup picture shows: a documentation address (RFC 5737), no real camera. */
-        const val SETUP_ADDRESS = "rtsp://192.0.2.10:554/stream1"
-        const val SETUP_USER = "camera"
-        const val SETUP_PASSWORD = "password"
+        /**
+         * What the search of the setup finds: a camera that answers ONVIF and RTSP, as many do,
+         * with a name and model as such a camera reports them, at a documentation address
+         * (RFC 5737), no real camera.
+         */
+        val FOUND_CAMERA = FoundCamera(host = "192.0.2.10", name = "IPC", model = "HD Camera", rtspPorts = listOf(RTSP_PORT), onvif = true)
 
         /** 16 June 2026, 07:30:00, as MMDDhhmmCCYY.ss for toybox date; the status bar says 07:30 as well. */
         const val FIXED_DATE = "061607302026.00"
@@ -425,10 +417,9 @@ class StoreScreenshotsTest {
         /** Long enough for transitions, the level bar and a new frame of the picture. */
         const val CALM_MS = 3_000L
 
-        /** The controls of the full screen hide a few seconds after the last touch. */
-        const val CONTROLS_GONE_MS = 15_000L
+        /** The controls of the full screen go 5 seconds after the last touch; a little more. */
+        const val CONTROLS_MS = 6_000L
         const val DAY_MS = 86_400_000L
-        const val KEYBOARD_MS = 1_000L
         const val SHADE_MS = 2_000L
 
         /**

@@ -662,8 +662,9 @@ The phone screenshots of the store listing (spec 12.7 R5a, issue #161) are taken
    numbers, until `play-listing` uploads pictures (see [Not covered yet](#not-covered-yet)).
 
 Run it after a change to a screen that the pictures show, and before a release that changes how
-the app looks. To use another camera scene, replace `e2e/store/scene.png` (1280 × 720) and its
-source `scene.svg`, and run the workflow; nothing else changes.
+the app looks. To change the camera scene, edit `e2e/store/scene.py`, which builds the room from 3D
+coordinates and writes `scene.svg`; render `scene.png` (1280 × 720) from it with `rsvg-convert` as the
+script's docstring says (the store check compares the two), and run the workflow; nothing else changes.
 
 ## When a release fails half way
 
