@@ -463,7 +463,7 @@ class VideoRepairE2eTest {
      * play and no sound is heard, although decoded sound reaches the level meter. Issue #179: the
      * app never says "connected" for it. It stays "connecting", and the start fails like that of a
      * camera that answers without sound: after the grace period counted from the start, with no
-     * alarm, and the notice says the camera sends no sound. Before #179 it said "connected" after
+     * alarm, and the notice says that the sound arrives but playback does not start. Before #179 it said "connected" after
      * about a second and gave the alarm after the detection time and the grace period counted
      * from there; the end may not come later than that.
      */
@@ -490,9 +490,9 @@ class VideoRepairE2eTest {
         assertFalse("never shown as connected: $seen", WatchdogState.CONNECTED.name in seen)
         assertFalse("never connected: $log", "-> CONNECTED" in log)
         assertFalse("no alarm: $seen, log: $log", "-> ALARM" in log || seen.keys.any { it.endsWith(" alarm") })
-        assertTrue("the failed start is logged: $log", "monitoring did not start, cause " in log)
+        assertTrue("the failed start is logged: $log", "monitoring did not start, cause PLAYBACK_NOT_STARTED" in log)
         assertEquals(
-            context.getString(R.string.notice_start_failed_title) + ": " + context.getString(R.string.cause_no_audio),
+            context.getString(R.string.notice_start_failed_title) + ": " + context.getString(R.string.cause_playback_not_started),
             MonitorMode.notice,
         )
         assertEquals(WatchdogState.OFF, MonitorMode.state)
@@ -593,8 +593,6 @@ class VideoRepairE2eTest {
     private fun startConnected() {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
-        // Issue #179: how long the start took, measured in the pipeline.
-        Log.i(TAG, DiagnosticLog.text().lineSequence().lastOrNull { "first connection:" in it }.orEmpty())
         // After the start, which sets the log as the settings say.
         DiagnosticLog.verbose = true
     }

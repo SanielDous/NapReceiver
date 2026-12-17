@@ -12,6 +12,13 @@ public enum class OutageCause {
     CONNECT_TIMEOUT,
     NO_DATA,
     NO_AUDIO,
+
+    /**
+     * Issue #179: the camera answers and its sound arrives decoded, but the player never began to
+     * play the attempt, so nothing is heard (a camera that offers a video track and sends no
+     * picture keeps the player waiting). Told wherever [NO_AUDIO] would be.
+     */
+    PLAYBACK_NOT_STARTED,
     KEEPALIVE_TIMEOUT,
     PLAYER_ERROR,
     NETWORK_LOST,
@@ -89,31 +96,22 @@ public sealed interface WatchdogEvent {
     public data object DataReceived : WatchdogEvent
 
     /**
-     * Decoded audio of the current session arrived while the player plays, measured before noise
-     * gate and mute (F19 "Audiofortschritt", 14.4). For every format the only proof that the first
-     * connection of a run stands (F22a), that a change of mode is complete (F22c), and the
-     * beginning of every return after an outage (F22b). Sound the player does not play is
-     * [SoundBuffered] (issue #179).
+     * Decoded audio of the current session arrived, measured before noise gate and mute (F19
+     * "Audiofortschritt", 14.4). For every format the only proof that the first connection of a
+     * run stands (F22a), that a change of mode is complete (F22c), and the beginning of every
+     * return after an outage (F22b). Counted whether the player plays it yet or not; a stream
+     * only becomes connected once the player played in the attempt ([PlaybackStarted]).
      */
     public data object AudioDecoded : WatchdogEvent
 
     /**
-     * Issue #179: decoded audio of the current session arrived, but the player does not play: it
-     * still waits for data before it starts, or waits again. Nobody hears this sound. While the
-     * stream is connected it counts as [AudioDecoded], so that a short wait is no outage; it never
-     * connects a stream, nor begins or carries a return. Should the player start within the longest
-     * healthy gap, [PlayingChanged] counts it then.
+     * Issue #179: the player began to play the current session (ready and asked to play; a muted
+     * player plays too). Until it did once in an attempt, no sound connects a stream, completes a
+     * change of mode or a renewal, or brings it back after an outage, and data carries no return
+     * on: "connected" is only said once the sound can be heard. From then on everything counts as
+     * before, also when the player waits again for a moment.
      */
-    public data object SoundBuffered : WatchdogEvent
-
-    /**
-     * Issue #179: the player began to play the current session (ready, and asked to play), or
-     * stopped playing it (it waits, failed or was stopped). A muted player plays. "Connected" is
-     * only given while the player plays: sound that was buffered for this attempt shortly before it
-     * began is heard from now on and counts as [AudioDecoded]. While the player does not play, data
-     * carries no return on.
-     */
-    public data class PlayingChanged(val playing: Boolean) : WatchdogEvent
+    public data object PlaybackStarted : WatchdogEvent
 
     /**
      * The audio format is known. [continuous] is true for formats that send during silence

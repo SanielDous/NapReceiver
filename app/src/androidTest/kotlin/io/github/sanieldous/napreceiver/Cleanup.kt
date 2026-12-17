@@ -3,16 +3,24 @@ package io.github.sanieldous.napreceiver
 import android.app.ActivityManager
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.MonitoringMarker
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 
 /** What the tests of a monitoring run leave behind is taken away before the next test. */
 internal object Cleanup {
 
-    /** Stops monitoring, if it runs, and waits until the state says so. */
+    /**
+     * Stops monitoring, if it runs, and waits until the state says so. Issue #179: first writes the
+     * log's lines on how long each new session took to play into logcat, for the pipeline.
+     */
     fun stopMonitoring(context: Context) {
+        DiagnosticLog.text().lineSequence()
+            .filter { " plays: " in it || "first connection: " in it }
+            .forEach { Log.i(SESSION_TIMES, it) }
         if (MonitorMode.state == WatchdogState.OFF) return
         context.startService(MonitorService.stopIntent(context))
         waitFor("monitoring is off") { MonitorMode.state == WatchdogState.OFF }
@@ -51,5 +59,6 @@ internal object Cleanup {
     }
 
     private const val TIMEOUT_MS = 20_000L
+    private const val SESSION_TIMES = "SessionTimes"
     private const val POLL_MS = 100L
 }

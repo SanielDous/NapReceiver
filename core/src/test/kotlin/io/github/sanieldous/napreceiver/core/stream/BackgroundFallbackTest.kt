@@ -302,6 +302,7 @@ class BackgroundFallbackTest {
 
         fun send(event: WatchdogEvent) {
             watchdog.handle(event, nowMs).forEach { if (it is WatchdogEffect.StartAlarm) alarms += nowMs }
+            if (event.beginsSession) watchdog.handle(WatchdogEvent.PlaybackStarted, nowMs)
         }
 
         val state get() = watchdog.snapshot.state
@@ -429,7 +430,10 @@ class BackgroundFallbackTest {
             val watchdog = Watchdog(WatchdogConfig(gracePeriod = 30.seconds))
             var now = 1_000_000L
             val alarms = mutableListOf<Long>()
-            fun send(event: WatchdogEvent) = watchdog.handle(event, now).forEach { if (it is WatchdogEffect.StartAlarm) alarms += now }
+            fun send(event: WatchdogEvent) {
+                watchdog.handle(event, now).forEach { if (it is WatchdogEffect.StartAlarm) alarms += now }
+                if (event.beginsSession) watchdog.handle(WatchdogEvent.PlaybackStarted, now)
+            }
             send(WatchdogEvent.Start)
             send(WatchdogEvent.AudioFormatDetected(continuous = false))
             repeat(3) {
@@ -481,6 +485,7 @@ class BackgroundFallbackTest {
 
         fun send(event: WatchdogEvent) {
             watchdog.handle(event, nowMs).forEach { if (it is WatchdogEffect.StartAlarm) alarms += nowMs }
+            if (event.beginsSession) watchdog.handle(WatchdogEvent.PlaybackStarted, nowMs)
         }
 
         fun advance(ms: Long, sound: Boolean) = repeat((ms / STEP_MS).toInt()) {
@@ -575,3 +580,8 @@ class BackgroundFallbackTest {
         }
     }
 }
+
+/** Issue #179: the player of these runs plays every new session from its beginning. */
+private val WatchdogEvent.beginsSession: Boolean
+    get() = this == WatchdogEvent.Start || this == WatchdogEvent.AttemptStarted ||
+        this == WatchdogEvent.ModeSwitchStarted || this == WatchdogEvent.RenewalStarted

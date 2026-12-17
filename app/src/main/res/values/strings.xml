@@ -37,6 +37,7 @@
     <string name="cause_connect_timeout_vpn_long">The camera does not answer. Is it switched on and is the address right? A VPN app is active and may be redirecting the connection: if the camera is on, switch the VPN app off, or exclude the home network or this app in it.</string>
     <string name="cause_no_data">No data from the camera</string>
     <string name="cause_no_audio">The camera sends no sound</string>
+    <string name="cause_playback_not_started">Sound arrives from the camera, but playback does not start</string>
     <string name="cause_player_error">The connection to the camera failed</string>
     <string name="cause_network_lost">No Wi-Fi – the app connects to the camera over Wi-Fi only</string>
     <string name="cause_vpn_blocks">VPN app routes over mobile data – the app does not connect to the camera that way</string>

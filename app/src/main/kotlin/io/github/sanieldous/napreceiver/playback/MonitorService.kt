@@ -557,6 +557,38 @@ class MonitorService : MediaSessionService() {
      * it is now that the player has to play.
      */
     private var firstSoundTickAtMs = 0L
+
+    /** Issue #179: the session of [sessionId] began to play; see [sessionPlays]. */
+    private var sessionPlayed = false
+
+    /** Issue #179: when the renderers of the session were first ready, and its first frame shown; 0 if not. */
+    private var audioReadyAtMs = 0L
+    private var videoReadyAtMs = 0L
+    private var firstFrameAtMs = 0L
+
+    /**
+     * Issue #179: once per session, how long it took from its beginning to the first sound and to
+     * playing, and what was ready when, so that the log says what held the player. No addresses.
+     */
+    private fun sessionPlays() {
+        if (sessionPlayed) return
+        sessionPlayed = true
+        val from = lastAttemptAtMs
+        fun after(at: Long) = if (at > 0) "${at - from} ms" else "not yet"
+        val sound = levelMeter.firstBufferAtMs.takeIf { levelMeter.session == sessionId } ?: 0
+        val kind = when {
+            renewingSinceMs != null -> "renewal"
+            switchingToForeground == true -> "mode change to the foreground stream"
+            switchingToForeground == false -> "mode change to the background stream"
+            !watchdog.snapshot.connectedOnce -> "start"
+            else -> "reconnect"
+        }
+        DiagnosticLog.add(
+            LOG_TAG,
+            "$kind plays: first sound after ${after(sound)}, plays after ${after(clock())}; ready: audio after " +
+                "${after(audioReadyAtMs)}, video after ${after(videoReadyAtMs)}; first video frame after ${after(firstFrameAtMs)}",
+        )
+    }
     private var batteryAtStart = 0
     private var everReady = false
     private var rebuffers = 0
@@ -802,9 +834,7 @@ class MonitorService : MediaSessionService() {
             if (buffers > tickBuffers) {
                 lastAudioAtMs = clock()
                 if (firstSoundTickAtMs == 0L) firstSoundTickAtMs = lastAudioAtMs
-                // Issue #179: sound the player does not play (it still waits to start) is heard by
-                // nobody, and so connects nothing. A muted player plays.
-                feed(if (player.isPlaying) WatchdogEvent.AudioDecoded else WatchdogEvent.SoundBuffered)
+                feed(WatchdogEvent.AudioDecoded)
             }
             tickBuffers = buffers
             feed(WatchdogEvent.Tick)
@@ -2171,6 +2201,7 @@ class MonitorService : MediaSessionService() {
                 if (vpnHint(cause) || vpnHintOverMobileData(cause)) R.string.cause_connect_timeout_vpn else R.string.cause_connect_timeout
             OutageCause.NO_DATA -> R.string.cause_no_data
             OutageCause.NO_AUDIO -> R.string.cause_no_audio
+            OutageCause.PLAYBACK_NOT_STARTED -> R.string.cause_playback_not_started
             OutageCause.KEEPALIVE_TIMEOUT -> R.string.cause_no_data
             OutageCause.PLAYER_ERROR -> R.string.cause_player_error
             // N4a: no Wi-Fi, or a VPN app that took the way to mobile data; either way the app's own rule.
@@ -2624,6 +2655,7 @@ class MonitorService : MediaSessionService() {
             object : AnalyticsListener {
                 override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
                     if (!monitoring) return
+                    if (firstFrameAtMs == 0L) firstFrameAtMs = clock()
                     val where = if (lastFrameTap?.owns(output) == true) "the picture surface" else "the screen"
                     DiagnosticLog.add(LOG_TAG, "first video frame on $where")
                 }
@@ -2641,6 +2673,8 @@ class MonitorService : MediaSessionService() {
                         C.TRACK_TYPE_VIDEO -> "video"
                         else -> return
                     }
+                    if (isRendererReady && rendererTrackType == C.TRACK_TYPE_AUDIO && audioReadyAtMs == 0L) audioReadyAtMs = clock()
+                    if (isRendererReady && rendererTrackType == C.TRACK_TYPE_VIDEO && videoReadyAtMs == 0L) videoReadyAtMs = clock()
                     DiagnosticLog.add(LOG_TAG, "$renderer renderer ${if (isRendererReady) "ready" else "not ready"}", detail = true)
                 }
 
@@ -2668,9 +2702,11 @@ class MonitorService : MediaSessionService() {
                     if (monitoring) showState(watchdog.snapshot)
                 }
 
-                // Issue #179: "connected" is only given while the player plays.
+                // Issue #179: "connected" only once the player played in the attempt. A muted player plays.
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    if (monitoring) feed(WatchdogEvent.PlayingChanged(isPlaying))
+                    if (!monitoring || !isPlaying) return
+                    sessionPlays()
+                    feed(WatchdogEvent.PlaybackStarted)
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -3734,6 +3770,10 @@ class MonitorService : MediaSessionService() {
             ).also { it.traffic = session },
         )
         tickSessionBytes = 0
+        sessionPlayed = false
+        audioReadyAtMs = 0
+        videoReadyAtMs = 0
+        firstFrameAtMs = 0
         // The answer of an earlier attempt says nothing about this one (D4).
         feed(WatchdogEvent.AttemptStarted)
         player.stop()
