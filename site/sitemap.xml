@@ -21,6 +21,16 @@
     <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html"/>
   </url>
   <url>
+    <loc>https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/kamera-uhrzeit-ohne-internet.html"/>
+  </url>
+  <url>
+    <loc>https://sanieldous.github.io/NapReceiver/de/kamera-uhrzeit-ohne-internet.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/kamera-uhrzeit-ohne-internet.html"/>
+  </url>
+  <url>
     <loc>https://sanieldous.github.io/NapReceiver/privacy.html</loc>
     <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/privacy.html"/>
     <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/datenschutz.html"/>

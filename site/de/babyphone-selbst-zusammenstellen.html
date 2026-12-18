@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Video-Babyphone selbst zusammenstellen: lokal, ohne Cloud, rund 30 €</title>
-  <meta name="description" content="WLAN-Kamera als Babyphone: Video-Babyphone ohne Cloud für rund 30 € selbst zusammenstellen. Teile, Kosten und Einrichtung am Beispiel Tapo C110.">
+  <meta name="description" content="WLAN-Kamera als Babyphone: Video-Babyphone ohne Cloud für rund 30 € selbst zusammenstellen. Teile, Kosten und Einrichtung am Beispiel Tapo C110 und FRITZ!Box.">
   <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html">
   <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html">
@@ -12,7 +12,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NapReceiver">
   <meta property="og:title" content="Video-Babyphone selbst zusammenstellen: lokal, ohne Cloud, rund 30 €">
-  <meta property="og:description" content="WLAN-Kamera als Babyphone: Video-Babyphone ohne Cloud für rund 30 € selbst zusammenstellen. Teile, Kosten und Einrichtung am Beispiel Tapo C110.">
+  <meta property="og:description" content="WLAN-Kamera als Babyphone: Video-Babyphone ohne Cloud für rund 30 € selbst zusammenstellen. Teile, Kosten und Einrichtung am Beispiel Tapo C110 und FRITZ!Box.">
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html">
   <meta property="og:locale" content="de_DE">
   <meta property="og:locale:alternate" content="en_GB">
@@ -48,8 +48,8 @@
       <a href="#internet">Internetsperre</a>&nbsp;· <a href="#tapo">Tapo C110</a>&nbsp;·
       <a href="#hilfe">Wenn es nicht klappt</a></p>
     <p>Das Beispiel auf dieser Seite ist die Kamera, mit der NapReceiver getestet wurde: die
-      TP-Link Tapo C110. Bei anderen Kameras sind die Schritte dieselben, nur die Einstellungen
-      heißen anders.</p>
+      TP-Link Tapo C110. Für den Router ist das Beispiel eine FRITZ!Box. Bei anderen Geräten sind
+      die Schritte dieselben, nur die Einstellungen heißen anders.</p>
 
     <div class="note" role="note">
       <p><strong>Vorab:</strong></p>
@@ -128,6 +128,13 @@
           Adresse nach einem Neustart des Routers ändern.</p>
         <p>Notier dir diese Adresse (sie sieht aus wie 192.0.2.10, mit anderen Zahlen); du brauchst
           sie in Schritt 4, falls die Suche die Kamera nicht findet.</p>
+        <div class="example">
+          <p><strong>FRITZ!Box:</strong> Öffne im Browser <code>fritz.box</code>. Geh zu „Heimnetz“
+            → „Netzwerk“ → „Netzwerkverbindungen“ und wähle bei der Kamera „Bearbeiten“ (den
+            Stift). Schalte „IPv4-Adresse dauerhaft zuweisen“ ein; in älteren Versionen heißt es
+            „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“. Die Adresse beginnt
+            ab Werk mit 192.168.178.</p>
+        </div>
       </li>
       <li>
         <h3 id="schritt-app">Kamera in NapReceiver hinzufügen</h3>
@@ -174,11 +181,19 @@
       <li>Die App des Herstellers funktioniert unterwegs nicht mehr, oft auch zu Hause nicht.</li>
       <li>Die Kamera bekommt keine Updates mehr. Heb die Sperre ab und zu auf und aktualisiere
         sie.</li>
-      <li>Manche Kameras brauchen das Internet für ihre Uhr. Stimmt die Zeit im Bild nicht, gib
-        der Kamera den Zugang zu einem Zeitserver (NTP) frei.</li>
+      <li>Manche Kameras brauchen das Internet für ihre Uhr, auch die Tapo C110. Stimmt die Zeit
+        im Bild nicht mehr, hilft die Seite <a href="kamera-uhrzeit-ohne-internet.html">Kamera
+        ohne Internet: So stimmt die Uhrzeit</a>.</li>
       <li>Einige Kameras streamen ohne ihre Cloud nicht mehr. Beobachte die Kamera nach der
         Sperre einen Tag lang, und teste den Alarm noch einmal.</li>
     </ul>
+    <div class="example">
+      <p><strong>FRITZ!Box:</strong> Geh zu „Internet“ → „Filter“. Unter „Kindersicherung“ stehen
+        die Geräte in einer Liste. Wähle bei der Kamera „Sperren“. Mit „Entsperren“ hebst du die
+        Sperre wieder auf. Die Kamera bleibt im Heimnetz erreichbar.</p>
+      <p><strong>Tapo C110:</strong> NapReceiver wurde mit einer Tapo C110 getestet, die kein
+        Internet hat, nur den Zeitserver. Der Stream läuft so weiter.</p>
+    </div>
 
     <h2 id="tapo">Tapo C110 als Babyphone: gut zu wissen</h2>
     <ul>
@@ -211,7 +226,8 @@
       <li><strong>Nach einem Neustart des Routers ist die Kamera weg:</strong> Wahrscheinlich hat
         sich ihre Adresse geändert. Gib ihr eine feste Adresse (Schritt 3).</li>
       <li><strong>Falsche Uhrzeit im Bild:</strong> Der Kamera fehlt das Internet für ihre Uhr;
-        siehe <a href="#internet">Internetsperre</a>.</li>
+        siehe <a href="kamera-uhrzeit-ohne-internet.html">Kamera ohne Internet: So stimmt die
+        Uhrzeit</a>.</li>
     </ul>
 
     <h2 id="mehr">Mehr</h2>

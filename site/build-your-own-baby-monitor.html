@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Build your own local video baby monitor for about €30 | NapReceiver</title>
-  <meta name="description" content="Use a Wi-Fi camera as a baby monitor: build a local video baby monitor without a cloud for about €30. Parts, cost and set-up with the Tapo C110.">
+  <meta name="description" content="Use a Wi-Fi camera as a baby monitor: build a local video baby monitor without a cloud for about €30. Parts, cost and set-up with the Tapo C110 and a FRITZ!Box.">
   <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html">
@@ -12,7 +12,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NapReceiver">
   <meta property="og:title" content="Build your own local video baby monitor for about €30">
-  <meta property="og:description" content="Use a Wi-Fi camera as a baby monitor: build a local video baby monitor without a cloud for about €30. Parts, cost and set-up with the Tapo C110.">
+  <meta property="og:description" content="Use a Wi-Fi camera as a baby monitor: build a local video baby monitor without a cloud for about €30. Parts, cost and set-up with the Tapo C110 and a FRITZ!Box.">
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <meta property="og:locale" content="en_GB">
   <meta property="og:locale:alternate" content="de_DE">
@@ -48,7 +48,8 @@
       <a href="#internet">Internet block</a>&nbsp;· <a href="#tapo">Tapo C110</a>&nbsp;·
       <a href="#help">If it does not work</a></p>
     <p>The example on this page is the camera NapReceiver was tested with, the TP-Link Tapo C110.
-      The steps are the same for other cameras; only the names of the settings differ.</p>
+      The example router is a FRITZ!Box. The steps are the same for other devices; only the names
+      of the settings differ.</p>
 
     <div class="note" role="note">
       <p><strong>Before you start:</strong></p>
@@ -127,6 +128,14 @@
           address can change after the router restarts.</p>
         <p>Write this address down (it looks like 192.0.2.10, with other numbers); you need it in
           step 4 if the search does not find the camera.</p>
+        <div class="example">
+          <p><strong>FRITZ!Box:</strong> open <code>fritz.box</code> in a web browser. Go to Home
+            Network → Network → Network Connections and edit the camera (the pencil). Switch on
+            the option to assign a permanent IPv4 address (older versions: “Always assign this
+            network device the same IPv4 address”). In German the path is „Heimnetz“ →
+            „Netzwerk“ → „Netzwerkverbindungen“ and the option „IPv4-Adresse dauerhaft
+            zuweisen“. In the factory settings the address starts with 192.168.178.</p>
+        </div>
       </li>
       <li>
         <h3 id="step-app">Add the camera in NapReceiver</h3>
@@ -172,11 +181,20 @@
     <ul>
       <li>The manufacturer's app stops working away from home, and often at home too.</li>
       <li>The camera gets no more updates. Lift the block from time to time and update it.</li>
-      <li>Some cameras need the internet for their clock. If the time in the picture is wrong,
-        allow the camera to reach a time server (NTP).</li>
+      <li>Some cameras need the internet for their clock, the Tapo C110 too. If the time in the
+        picture is no longer right, see <a href="camera-clock-without-internet.html">Camera
+        without internet: keep the clock right</a>.</li>
       <li>A few cameras stop streaming without their cloud. Watch the camera for a day after the
         block, and test the alarm again.</li>
     </ul>
+    <div class="example">
+      <p><strong>FRITZ!Box:</strong> go to Internet → Filters. The devices are listed under
+        Parental Controls. Block the camera there; unblock it to lift the block. The camera stays
+        reachable in your home network. In German: „Internet“ → „Filter“, „Kindersicherung“,
+        „Sperren“ and „Entsperren“.</p>
+      <p><strong>Tapo C110:</strong> NapReceiver was tested with a Tapo C110 that has no internet,
+        only the time server. The stream keeps running like this.</p>
+    </div>
 
     <h2 id="tapo">Tapo C110 as a baby monitor: good to know</h2>
     <ul>
@@ -210,7 +228,8 @@
       <li><strong>The camera is gone after the router restarted:</strong> its address has probably
         changed. Give it a fixed address (step 3).</li>
       <li><strong>Wrong time in the picture:</strong> the camera has no internet for its clock;
-        see <a href="#internet">the internet block</a>.</li>
+        see <a href="camera-clock-without-internet.html">Camera without internet: keep the clock
+        right</a>.</li>
     </ul>
 
     <h2 id="more">More</h2>
