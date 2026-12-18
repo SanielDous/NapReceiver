@@ -5,7 +5,7 @@ name: Play scripts
 # that the bundle is built with. Not a required check, like the site and store checks.
 #
 # - play.py against fake answers of the Play Developer API (test_play.py): guards of the inputs,
-#   choice of key and credential, release notes, text rules, the diff of the store listing, which
+#   choice of key and credential, release notes, text rules, the diff of the store listing (texts and pictures), which
 #   requests write, the commit and review handling, and that untrusted text stays out of the log.
 # - verify-bundle.sh against real, unsigned bundles of the play variant: a good one, a debuggable
 #   one and one with another package name (test-bundle-variant.gradle), signed here with
@@ -15,6 +15,7 @@ on:
   pull_request:
     paths:
       - .github/play/**
+      - .github/store/check_images.py # play.py checks the pictures with its rules before an upload
       - .github/workflows/*.yml # test_play.py checks every workflow for Play settings and OIDC
       - app/build.gradle.kts
       - gradle/wrapper/**

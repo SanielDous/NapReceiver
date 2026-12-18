@@ -6,6 +6,7 @@ small in-memory app, records every request, and fails a test that makes a reques
 know. So the tests also show which commands write and which only read.
 """
 
+import base64
 import contextlib
 import hashlib
 import importlib.util
@@ -13,11 +14,14 @@ import io
 import json
 import os
 import re
+import shutil
+import struct
 import sys
 import tempfile
 import unittest
 import urllib.error
 import urllib.parse
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -26,6 +30,7 @@ spec = importlib.util.spec_from_file_location("play", Path(__file__).with_name("
 play = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(play)
 
+IMAGE_TYPE_NAMES = {"icon", "featureGraphic", "phoneScreenshots", "sevenInchScreenshots", "tenInchScreenshots", "tvScreenshots", "wearScreenshots", "tvBanner"}
 PREFIX = f"/androidpublisher/v3/applications/{play.PACKAGE}/"
 UPLOAD_PREFIX = f"/upload/androidpublisher/v3/applications/{play.PACKAGE}/"
 MUST_NOT = "Changes are sent for review automatically. The query parameter changesNotSentForReview must not be set."
@@ -65,6 +70,8 @@ class FakePlay:
         self.open_edits = set()
         self.committed = []
         self.upload_code = 401
+        self.created = set()
+        self.uploads = []
 
     def writes(self):
         """Requests that change something beyond opening and deleting an edit."""
@@ -72,6 +79,7 @@ class FakePlay:
 
     def __call__(self, request, timeout=None):
         url = urllib.parse.urlsplit(request.full_url)
+        assert url.scheme == "https" and url.netloc == "androidpublisher.googleapis.com", request.full_url
         method = request.get_method()
         upload = url.path.startswith(UPLOAD_PREFIX)
         path = url.path[len(UPLOAD_PREFIX if upload else PREFIX):]
@@ -87,14 +95,38 @@ class FakePlay:
                 raise self.http_error(request, status, message)
         if method == "POST" and path.endswith(":commit") and self.commit_errors:
             raise self.http_error(request, 400, self.commit_errors.pop(0))
-        return Response(json.dumps(self.answer(method, path, query, body, upload)).encode())
+        return Response(json.dumps(self.answer(method, path, query, body, upload, request.get_header("Content-type"))).encode())
 
     @staticmethod
     def http_error(request, status, message):
         body = io.BytesIO(json.dumps({"error": {"code": status, "message": message}}).encode())
         return urllib.error.HTTPError(request.full_url, status, "error", {}, body)
 
-    def answer(self, method, path, query, body, upload):
+    def answer_images(self, method, key, query, body, upload, request_type):
+        """edits.images: list, deleteall and upload (media upload on the /upload/ path with
+        uploadType=media). `images` maps (language, image type) to the SHA-256s Google keeps, in
+        order; an entry that is not a str is given as the image's sha256 as it is."""
+        language, kind = key
+        assert kind in IMAGE_TYPE_NAMES, f"unknown image type {kind}"
+        if method == "GET" and not upload:
+            return {"images": [{"id": f"{kind}-{i}", "url": "https://example.invalid/x", "sha1": "0" * 40, "sha256": h} for i, h in enumerate(self.images.get(key, []))]} if self.images.get(key) else {}
+        if method == "DELETE" and not upload:
+            deleted = self.images.pop(key, [])
+            return {"deleted": [{"id": str(i), "sha256": h} for i, h in enumerate(deleted)]}
+        if method == "POST" and upload:
+            assert query == {"uploadType": "media"}, query
+            assert request_type in ("image/png", "image/jpeg"), request_type
+            assert language in self.listings or language in self.created, f"upload to a language Google Play has no listing for: {language}"
+            stored = self.stored_sha256(body)
+            self.images.setdefault(key, []).append(stored)
+            self.uploads.append((language, kind, body))
+            return {"image": {"id": f"{kind}-new", "sha1": hashlib.sha1(body).hexdigest(), "sha256": stored}}
+        raise AssertionError(f"unexpected image request {method} {key}")
+
+    def stored_sha256(self, body):
+        return hashlib.sha256(body).hexdigest()
+
+    def answer(self, method, path, query, body, upload, request_type=None):
         parts = path.split("/")
         if method == "POST" and path == "edits":
             self.edits += 1
@@ -118,9 +150,10 @@ class FakePlay:
             return {"bundles": self.bundles}
         if method == "GET" and rest == ["listings"]:
             return {"listings": [{"language": k, **v} for k, v in self.listings.items()]}
-        if method == "GET" and len(rest) == 3 and rest[0] == "listings":
-            return {"images": [{"id": str(i)} for i in range(self.images.get((rest[1], rest[2]), 0))]}
+        if len(rest) == 3 and rest[0] == "listings":
+            return self.answer_images(method, (rest[1], rest[2]), query, body, upload, request_type)
         if method in ("PATCH", "PUT") and len(rest) == 2 and rest[0] == "listings":
+            self.created.add(rest[1])
             return json.loads(body)
         if method == "POST" and upload and rest == ["bundles"]:
             return {"versionCode": self.upload_code, "sha256": hashlib.sha256(body).hexdigest()}
@@ -628,7 +661,7 @@ class ListingTest(unittest.TestCase):
         }
 
     def test_diff_changes_nothing(self):
-        fake = FakePlay(listings=self.play_listings(), images={("en-US", "phoneScreenshots"): 3})
+        fake = FakePlay(listings=self.play_listings(), images={("en-US", "phoneScreenshots"): ["ab" * 32] * 3})
         result, _ = self.run_listing(fake, "diff")
         text = self.report.text()
         self.assertEqual(result, 0)
@@ -640,7 +673,8 @@ class ListingTest(unittest.TestCase):
         self.assertIn("| fr-FR | title | only in Google Play |", text)
         self.assertIn("-Typed in the console", text)
         self.assertIn("+Line two", text)
-        self.assertIn("| en-US | 0 | 0 | 3 |", text)
+        # The repository has no pictures here: Google's are listed and left alone.
+        self.assertIn("| en-US | phoneScreenshots | only in Google Play | 0 | 3 |", text)
 
     def test_apply_writes_only_what_differs(self):
         fake = FakePlay(listings=self.play_listings())
@@ -699,6 +733,325 @@ class ListingTest(unittest.TestCase):
     def test_no_texts_in_the_repository(self):
         with self.assertRaises(play.Refusal):
             quietly(play.run_listing, client(FakePlay()), play.Report(), Path(self.dir.name) / "none", "diff", False)
+
+
+def png(width, height, color_type=2, tag=b""):
+    """A PNG header that check_images.py reads (it does not decode screenshots); `tag` makes the
+    bytes, and so the SHA-256, of two pictures differ."""
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"tEXt", b"Comment\x00" + tag) + chunk(b"IEND", b"")
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class ListingImagesTest(unittest.TestCase):
+    PHONE = (1080, 1920)
+    TABLET = (2560, 1440)
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        base = Path(self.dir.name)
+        self.root = base / "android"
+        self.icon = base / "icon-512.png"
+        self.icon.write_bytes(png(512, 512, color_type=6, tag=b"icon"))
+        self.files = {}
+        write(self.root / "en-US" / "title.txt", "NapReceiver: RTSP Baby Monitor\n")
+        write(self.root / "de-DE" / "title.txt", "NapReceiver: RTSP-Babyphone\n")
+        self.picture("en-US", "featureGraphic.png", png(1024, 500, tag=b"feature en"))
+        for n in (1, 2, 3):
+            self.picture("en-US", f"phoneScreenshots/{n}.png", png(*self.PHONE, tag=f"phone en {n}".encode()))
+        for n in (1, 2, 3, 4):
+            self.picture("en-US", f"tenInchScreenshots/{n}.png", png(*self.TABLET, tag=f"tablet en {n}".encode()))
+        for n in (1, 2):
+            self.picture("de-DE", f"phoneScreenshots/{n}.png", png(*self.PHONE, tag=f"phone de {n}".encode()))
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def picture(self, language, name, data):
+        path = self.root / language / "images" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        self.files[(language, name)] = data
+
+    def h(self, language, name):
+        return sha(self.files[(language, name)])
+
+    def phone(self, language, *numbers):
+        return [self.h(language, f"phoneScreenshots/{n}.png") for n in numbers]
+
+    def play_listings(self):
+        return {
+            "en-US": {"title": "NapReceiver: RTSP Baby Monitor"},
+            "de-DE": {"title": "NapReceiver: RTSP-Babyphone"},
+            "fr-FR": {"title": "Moniteur"},
+        }
+
+    def play_images(self):
+        """Google Play: en-US icon and feature graphic the same, phone picture 2 different, no
+        tablet pictures; de-DE phone the same, a feature graphic the repository lacks, no icon;
+        fr-FR (no folder in the repository) has screenshots."""
+        return {
+            ("en-US", "icon"): [sha(self.icon.read_bytes())],
+            ("en-US", "featureGraphic"): [self.h("en-US", "featureGraphic.png")],
+            ("en-US", "phoneScreenshots"): [self.phone("en-US", 1)[0], "cd" * 32, self.phone("en-US", 3)[0]],
+            ("de-DE", "phoneScreenshots"): self.phone("de-DE", 1, 2),
+            ("de-DE", "featureGraphic"): ["ef" * 32],
+            ("fr-FR", "phoneScreenshots"): ["01" * 32, "02" * 32],
+        }
+
+    def run_listing(self, fake, mode, what="texts and images", allow=False):
+        self.report = play.Report()
+        confirm = play.LISTING_CONFIRMATION if mode == "apply" else ""
+        return quietly(
+            play.run_listing, client(fake, read_only=mode != "apply"), self.report, self.root, mode, allow, confirm, what, str(self.icon)
+        )
+
+    def image_writes(self, fake):
+        """(method, language, type) of every request that changes a picture, in order."""
+        out = []
+        for method, path, _, _ in fake.requests:
+            parts = path.split("/")
+            if method != "GET" and len(parts) == 5 and parts[2] == "listings":
+                out.append((method, parts[3], parts[4]))
+        return out
+
+    def test_diff_shows_every_state_and_changes_nothing(self):
+        fake = FakePlay(listings=self.play_listings(), images=self.play_images())
+        result, out = self.run_listing(fake, "diff")
+        text = self.report.text()
+        self.assertEqual(result, 0)
+        self.assertEqual(fake.writes(), [])
+        self.assertEqual(fake.open_edits, set())
+        self.assertIn("| en-US | icon | same | 1 | 1 | – |", text)
+        self.assertIn("| en-US | featureGraphic | same | 1 | 1 | – |", text)
+        self.assertIn("| en-US | phoneScreenshots | changed | 3 | 3 | 2 changed |", text)
+        self.assertIn("| en-US | tenInchScreenshots | new | 4 | 0 | – |", text)
+        self.assertIn("| de-DE | icon | new | 1 | 0 | – |", text)
+        self.assertIn("| de-DE | phoneScreenshots | same | 2 | 2 | – |", text)
+        self.assertIn("| de-DE | featureGraphic | only in Google Play | 0 | 1 | – |", text)
+        self.assertIn("| fr-FR | phoneScreenshots | only in Google Play | 0 | 2 | – |", text)
+        self.assertIn("3 picture type(s) differ", out)
+
+    def test_positions_more_and_fewer(self):
+        play_images = self.play_images()
+        play_images[("en-US", "phoneScreenshots")] = self.phone("en-US", 1, 2)
+        play_images[("de-DE", "phoneScreenshots")] = self.phone("de-DE", 1, 2) + ["09" * 32]
+        fake = FakePlay(listings=self.play_listings(), images=play_images)
+        self.run_listing(fake, "diff", what="images")
+        self.assertIn("| en-US | phoneScreenshots | changed | 3 | 2 | 3 new |", self.report.text())
+        self.assertIn("| de-DE | phoneScreenshots | changed | 2 | 3 | 3 only in Google Play |", self.report.text())
+
+    def test_another_order_is_a_change(self):
+        play_images = self.play_images()
+        play_images[("en-US", "phoneScreenshots")] = self.phone("en-US", 2, 1, 3)
+        fake = FakePlay(listings=self.play_listings(), images=play_images)
+        self.run_listing(fake, "diff", what="images")
+        self.assertIn("| en-US | phoneScreenshots | changed | 3 | 3 | 1 changed, 2 changed, the same pictures in another order |", self.report.text())
+
+    def test_sha256_is_compared_in_any_spelling_without_a_download(self):
+        hex_upper = self.h("en-US", "featureGraphic.png").upper()
+        b64 = base64.b64encode(bytes.fromhex(self.phone("de-DE", 1)[0])).decode()
+        b64url = base64.urlsafe_b64encode(bytes.fromhex(self.phone("de-DE", 2)[0])).decode().rstrip("=")
+        play_images = self.play_images()
+        play_images[("en-US", "featureGraphic")] = [hex_upper]
+        play_images[("de-DE", "phoneScreenshots")] = [b64, b64url]
+        fake = FakePlay(listings=self.play_listings(), images=play_images)
+        self.run_listing(fake, "diff", what="images")
+        self.assertIn("| en-US | featureGraphic | same |", self.report.text())
+        self.assertIn("| de-DE | phoneScreenshots | same |", self.report.text())
+        # Only the API was asked (the fake refuses other hosts); no picture was fetched.
+        self.assertTrue(all(m == "GET" or p.startswith("edits") for m, p, _, _ in fake.requests))
+        self.assertEqual(play.normalize_sha256("not a hash"), None)
+        self.assertEqual(play.normalize_sha256(""), None)
+
+    def test_an_unreadable_sha256_counts_as_changed(self):
+        play_images = self.play_images()
+        play_images[("en-US", "featureGraphic")] = ["???"]
+        fake = FakePlay(listings=self.play_listings(), images=play_images)
+        self.run_listing(fake, "diff", what="images")
+        self.assertIn("| en-US | featureGraphic | changed | 1 | 1 | Google Play gave no readable SHA-256 |", self.report.text())
+
+    def test_apply_replaces_only_the_types_that_differ_in_one_commit(self):
+        fake = FakePlay(listings=self.play_listings(), images=self.play_images())
+        result, _ = self.run_listing(fake, "apply")
+        self.assertEqual(result, 0)
+        self.assertEqual(
+            self.image_writes(fake),
+            [("POST", "de-DE", "icon")]
+            + [("DELETE", "en-US", "phoneScreenshots")]
+            + [("POST", "en-US", "phoneScreenshots")] * 3
+            + [("POST", "en-US", "tenInchScreenshots")] * 4,
+        )
+        uploads = [(language, kind, body) for language, kind, body in fake.uploads]
+        self.assertEqual(
+            [body for language, kind, body in uploads if kind == "phoneScreenshots"],
+            [self.files[("en-US", f"phoneScreenshots/{n}.png")] for n in (1, 2, 3)],
+        )
+        self.assertEqual(uploads[0], ("de-DE", "icon", self.icon.read_bytes()))
+        self.assertEqual(fake.committed, [{"changesNotSentForReview": "true"}])
+        self.assertEqual(len([p for _, p, _, _ in fake.requests if p.endswith(":commit")]), 1)
+        # Afterwards Google Play has what the repository has.
+        self.assertEqual(fake.images[("en-US", "phoneScreenshots")], self.phone("en-US", 1, 2, 3))
+        self.assertIn("Written and committed in one edit (held)", self.report.text())
+
+    def test_apply_never_deletes_a_type_without_files_nor_touches_another_language(self):
+        fake = FakePlay(listings=self.play_listings(), images=self.play_images())
+        self.run_listing(fake, "apply")
+        touched = {(language, kind) for _, language, kind in self.image_writes(fake)}
+        self.assertNotIn(("de-DE", "featureGraphic"), touched)
+        self.assertFalse(any(language == "fr-FR" for language, _ in touched))
+        self.assertFalse(any("fr-FR" in p for m, p, _, _ in fake.requests if m != "GET"))
+        self.assertEqual(fake.images[("de-DE", "featureGraphic")], ["ef" * 32])
+        self.assertEqual(fake.images[("fr-FR", "phoneScreenshots")], ["01" * 32, "02" * 32])
+
+    def test_apply_texts_and_pictures_together_commit_once(self):
+        listings = self.play_listings()
+        listings["de-DE"] = {"title": "Typed in the console"}
+        fake = FakePlay(listings=listings, images=self.play_images())
+        self.run_listing(fake, "apply")
+        writes = [(m, p.split("/", 2)[-1]) for m, p, _ in fake.writes()]
+        self.assertEqual(writes[0], ("PATCH", "listings/de-DE"))  # texts first, then pictures
+        self.assertEqual(writes[-1], ("POST", "1:commit"))
+        self.assertEqual(len(fake.committed), 1)
+
+    def test_apply_with_only_pictures_differing_commits_once(self):
+        fake = FakePlay(listings=self.play_listings(), images=self.play_images())
+        self.run_listing(fake, "apply")
+        self.assertFalse(any(m in ("PATCH", "PUT") for m, _, _ in fake.writes()))
+        self.assertEqual(fake.committed, [{"changesNotSentForReview": "true"}])
+
+    def test_apply_with_nothing_different_commits_nothing(self):
+        play_images = self.play_images()
+        play_images[("en-US", "phoneScreenshots")] = self.phone("en-US", 1, 2, 3)
+        play_images[("en-US", "tenInchScreenshots")] = [self.h("en-US", f"tenInchScreenshots/{n}.png") for n in (1, 2, 3, 4)]
+        play_images[("de-DE", "icon")] = [sha(self.icon.read_bytes())]
+        fake = FakePlay(listings=self.play_listings(), images=play_images)
+        self.run_listing(fake, "apply")
+        self.assertEqual(fake.writes(), [])
+        self.assertEqual(fake.committed, [])
+        self.assertEqual(fake.open_edits, set())
+        self.assertIn("Nothing to apply", self.report.text())
+
+    def test_screenshots_go_up_in_numeric_order(self):
+        for n in (1, 2, 3):
+            (self.root / "en-US" / "images" / "phoneScreenshots" / f"{n}.png").unlink()
+        for n in (10, 2, 1):  # written in another order on purpose
+            self.picture("en-US", f"phoneScreenshots/{n}.png", png(*self.PHONE, tag=f"phone en {n}".encode()))
+        folder = self.root / "en-US" / "images" / "phoneScreenshots"
+        self.assertEqual([p.name for p in play.screenshot_files(folder)], ["1.png", "2.png", "10.png"])
+        fake = FakePlay(listings=self.play_listings(), images=self.play_images())
+        self.run_listing(fake, "apply", what="images")
+        bodies = [body for language, kind, body in fake.uploads if (language, kind) == ("en-US", "phoneScreenshots")]
+        self.assertEqual(bodies, [self.files[("en-US", f"phoneScreenshots/{n}.png")] for n in (1, 2, 10)])
+
+    def test_a_picture_that_breaks_the_rules_stops_before_any_request(self):
+        cases = {
+            "alpha": ("phoneScreenshots/2.png", png(*self.PHONE, color_type=6)),
+            "size": ("featureGraphic.png", png(1024, 512)),
+            "name": ("phoneScreenshots/first.png", png(*self.PHONE)),
+            "two at one position": ("phoneScreenshots/1.jpg", png(*self.PHONE)),
+        }
+        for name, (file, data) in cases.items():
+            with self.subTest(name=name):
+                self.tearDown()
+                self.setUp()
+                self.picture("en-US", file, data)
+                fake = FakePlay(listings=self.play_listings(), images=self.play_images())
+                with self.assertRaises(play.Refusal):
+                    self.run_listing(fake, "apply")
+                self.assertEqual(fake.requests, [])
+
+    def test_a_bad_shared_icon_stops_before_any_request(self):
+        self.icon.write_bytes(png(512, 512, color_type=2))  # no alpha
+        fake = FakePlay(listings=self.play_listings(), images=self.play_images())
+        with self.assertRaises(play.Refusal):
+            self.run_listing(fake, "diff")
+        self.assertEqual(fake.requests, [])
+
+    def test_an_upload_error_commits_nothing_and_deletes_the_edit(self):
+        for fail in ({"fail": {("POST", "tenInchScreenshots"): (500, "Backend error")}}, {"network": {("POST", "tenInchScreenshots")}}):
+            with self.subTest(fail=fail):
+                fake = FakePlay(listings=self.play_listings(), images=self.play_images(), **fail)
+                with self.assertRaises((play.ApiError, play.NetworkError)):
+                    self.run_listing(fake, "apply")
+                self.assertEqual(fake.committed, [])
+                self.assertFalse(any(p.endswith(":commit") for _, p, _, _ in fake.requests))
+                self.assertEqual(fake.open_edits, set())  # deleted, so nothing of it reaches Google Play
+                self.assertEqual(sum(1 for m, p, _, _ in fake.requests if (m, p) == ("POST", "edits/1/listings/en-US/tenInchScreenshots")), 1)  # not retried
+
+    def test_another_sha256_after_the_upload_is_a_warning(self):
+        fake = FakePlay(listings=self.play_listings(), images=self.play_images())
+        fake.stored_sha256 = lambda body: "ff" * 32
+        result, out = self.run_listing(fake, "apply", what="images")
+        self.assertEqual(result, 0)
+        self.assertIn("::warning::", out)
+        self.assertIn("another SHA-256", self.report.text())
+
+    def test_what_texts_reads_no_pictures_and_what_images_writes_no_texts(self):
+        listings = self.play_listings()
+        listings["de-DE"] = {"title": "Typed in the console"}
+        fake = FakePlay(listings=listings, images=self.play_images())
+        self.run_listing(fake, "apply", what="texts")
+        self.assertFalse(any(len(p.split("/")) == 5 for _, p, _, _ in fake.requests))
+        self.assertEqual(len(fake.committed), 1)
+        fake = FakePlay(listings=listings, images=self.play_images())
+        self.run_listing(fake, "apply", what="images")
+        self.assertFalse(any(m in ("PATCH", "PUT") for m, _, _ in fake.writes()))
+        self.assertNotIn("### Texts", self.report.text())
+
+    def test_no_pictures_in_the_repository_touches_nothing(self):
+        for language in ("en-US", "de-DE"):
+            shutil.rmtree(self.root / language / "images")
+        fake = FakePlay(listings=self.play_listings(), images=self.play_images())
+        self.icon.unlink()
+        self.run_listing(fake, "apply", what="images")
+        self.assertEqual(fake.writes(), [])
+        self.assertIn("| en-US | phoneScreenshots | only in Google Play | 0 | 3 |", self.report.text())
+
+    def test_the_read_only_client_refuses_picture_writes(self):
+        fake = FakePlay(listings=self.play_listings())
+        reader = client(fake)
+        edit_id = reader.call("POST", "edits", body={})["id"]
+        for method, path, upload in (
+            ("DELETE", f"edits/{edit_id}/listings/en-US/phoneScreenshots", False),
+            ("DELETE", f"edits/{edit_id}/listings/en-US/phoneScreenshots/7", False),
+            ("POST", f"edits/{edit_id}/listings/en-US/phoneScreenshots", True),
+        ):
+            with self.subTest(method=method, path=path), self.assertRaises(play.Refusal):
+                reader.call(method, path, upload=upload, data=b"x")
+        self.assertEqual(fake.writes(), [])
+
+    def test_unknown_what_is_refused(self):
+        with self.assertRaises(play.Refusal):
+            play.check_listing_request("diff", "", "pictures")
+        fake = FakePlay(listings=self.play_listings())
+        with self.assertRaises(play.Refusal):
+            self.run_listing(fake, "diff", what="everything")
+        self.assertEqual(fake.requests, [])
+
+
+class RepositoryPicturesTest(unittest.TestCase):
+    """The pictures of this repository pass the checks that play-listing runs before an upload."""
+
+    REPO = Path(__file__).resolve().parents[2]
+
+    def test_the_repository_pictures_are_ready_to_upload(self):
+        root = self.REPO / "fastlane" / "metadata" / "android"
+        icon = self.REPO / play.SHARED_ICON
+        local = play.read_repo_images(root, play.repo_languages(root), icon)
+        self.assertEqual(play.validate_images(root, local, icon), [])
+        for language in ("de-DE", "en-US"):
+            self.assertEqual(local[language]["icon"], [icon])
+            self.assertEqual(len(local[language]["featureGraphic"]), 1)
+            self.assertEqual([p.name for p in local[language]["phoneScreenshots"]], [f"{n}.png" for n in range(1, 7)])
+            self.assertEqual([p.name for p in local[language]["tenInchScreenshots"]], [f"{n}.png" for n in range(1, 7)])
 
 
 class LogSafetyTest(unittest.TestCase):

@@ -227,7 +227,7 @@ stops before doing anything when a setting it needs is missing, naming that sett
 | Workflow | What it does | Writes to Google Play? |
 |---|---|---|
 | **Play: check the connection** (`play-check.yml`) | Shows that the credential works, and lists the tracks with their releases (name, status, version codes), the uploaded version codes and the languages of the store listing. | No |
-| **Play: store listing** (`play-listing.yml`) | Mode `diff` (default) compares title, short and full description of every language in `fastlane/metadata/android/` with the live listing and shows the differences in the run summary. Mode `apply` writes the fields that differ. | Only in mode `apply`, and only with **confirm** = `apply listing` |
+| **Play: store listing** (`play-listing.yml`) | Mode `diff` (default) compares title, short and full description and the pictures (icon, feature graphic, phone and tablet screenshots) of every language in `fastlane/metadata/android/` with the live listing and shows the differences in the run summary. Mode `apply` writes what differs. Input **what**: `texts and images` (default), `texts` or `images`. | Only in mode `apply`, and only with **confirm** = `apply listing` |
 | **Play: upload the app bundle** (`play-bundle.yml`) | Builds the signed App Bundle of the `play` variant from a release tag, checks it, and uploads it to a track as a release with "What's new". | Only with **dry run** switched off |
 
 **Two environments.** The Google Play credential lives in its own GitHub environment `play`, the
@@ -399,7 +399,9 @@ switch (steps 5 and 6 above). The next push to `main` then creates `v0.1.0` (ver
 The GitHub release contains only the tag and the notes.
 
 **P4. Build the first bundle.** Google requires the first bundle of a new app to be uploaded by
-hand in the Play Console; the API works only on an app that has one. Actions → **Play: upload the
+hand in the Play Console. Reading through the API (`play-check`, `play-listing` diff) works before
+that: confirmed on 17 Dec 2026 by the owner's first run, which Google answered with 4 tracks,
+0 bundles and 2 listings. Actions → **Play: upload the
 app bundle** → Run workflow, branch `main`: ref `v0.1.0`, tick **Build only: keep the bundle**.
 This needs only the signing secrets and `PLAY_UPLOAD_CERT_SHA256`, no Google credential; the
 jobs in the environment `play` are skipped.
@@ -498,10 +500,12 @@ conditions over the mapped attributes, so every claim the condition reads is map
 the same condition with `attribute.<claim>` instead. It uses
 `workflow_ref` (`SanielDous/NapReceiver/.github/workflows/play-check.yml@refs/heads/main`), the
 workflow that was started, rather than `job_workflow_ref`, which GitHub describes for reusable
-workflows. `startsWith` is a standard function of CEL, the language of conditions; that Google's
-condition accepts it is UNVERIFIED: if creating the provider fails on it, replace the last part
-with `assertion.workflow_ref in ['SanielDous/NapReceiver/.github/workflows/play-check.yml@refs/heads/main', ...]`
-naming the three files. A renamed Play workflow needs a changed condition.
+workflows. `startsWith` is a standard function of CEL, the language of conditions; Google accepts
+the condition as written above, `startsWith` included: confirmed on 17 Dec 2026 by the owner's
+first run. Should it ever be refused, replace the last part with
+`assertion.workflow_ref in ['SanielDous/NapReceiver/.github/workflows/play-check.yml@refs/heads/main', ...]`
+naming the three files. A renamed Play workflow needs a changed condition, and a new Play
+workflow must keep the prefix `play-`.
 
 Then set the two variables (the last line printed the provider name):
 
@@ -511,9 +515,9 @@ gh variable set PLAY_SERVICE_ACCOUNT --env play --body "play-publisher@napreceiv
 ```
 
 Pools, providers and IAM bindings can take up to five minutes to take effect (Google's auth
-action, README). Whether the Play Developer API accepts a token obtained this way is not stated
-on a Google Play page: it is the service account's own token, so it should, and others report it
-working (UNVERIFIED until the first `play-check`).
+action, README). The Play Developer API accepts a token obtained this way (not stated on a Google
+Play page): confirmed on 17 Dec 2026 by the owner's first run of `play-check` with Workload
+Identity Federation and the condition above.
 
 *Temporary fallback, only if WIF does not work:* a **JSON key**. It loses everything the
 condition above gives: the key is valid until deleted, and whoever holds it can use it from
@@ -544,7 +548,7 @@ needed now:
 | View app information (read-only) | `play-check`, `play-listing` diff, every run | Now |
 | Release apps to testing tracks | Uploads to `internal` and `alpha` | Now |
 | Release to production, exclude devices, and use Play App Signing | Production uploads from the pipeline | When the first production upload through the pipeline is wanted |
-| Manage store presence | `play-listing` apply | Only when you want to use `apply`. Google's description of this permission also covers pricing; the workflows never touch the price, and the API they use has no field for the price of a paid app. |
+| Manage store presence | `play-listing` apply (texts and pictures) | Only when you want to use `apply`. Google's description of this permission also covers pricing; the workflows never touch the price, and the API they use has no field for the price of a paid app. |
 
 Then Invite user. Whether "View app information" alone allows opening an edit to read
 (`edits.insert`) is UNVERIFIED: if `play-check` answers HTTP 403 although everything else is
@@ -556,17 +560,57 @@ it; reports speak of up to a day (UNVERIFIED, Google does not say). Until then `
 answers HTTP 403 with a hint.
 
 **P9. First `play-check`.** Actions → **Play: check the connection** → Run workflow, `main`.
-*Success:* the summary says the credential works and shows the track `internal` with release
-`0.1.0`, status as you left it in P5, version code 100. *Failures:* a missing setting is named
-before anything runs; HTTP 403 → P6 to P8 (or wait); HTTP 404 → the app has no bundle yet (P5).
+*Success:* the summary says the credential works and shows the tracks with their releases, the
+uploaded version codes and the languages of the listing. It works also before any bundle was
+uploaded: confirmed on 17 Dec 2026 by the owner's first run (4 tracks, 0 bundles, 2 listings).
+*Failures:* a missing setting is named before anything runs; HTTP 403 → P6 to P8 (or wait);
+HTTP 404 → Google Play does not know the package name for this account (check that the app exists
+in the Play Console as `io.github.sanieldous.napreceiver`); a missing bundle is not the cause.
 
-**P10. First `play-listing` diff.** Actions → **Play: store listing**, mode `diff`. It compares
-the texts under `fastlane/metadata/android/` (see the [Play Console sheet](play-console.md)).
-*Success:* a table per language and field (`same`, `changed`, `new`, `only in Google Play`) and a
-diff for each change; nothing is changed. Where you typed texts into the console by hand, decide
-which side is right: change the files in a pull request, or (with "Manage store presence"
-granted) run mode `apply` with confirm `apply listing` to write the repository's texts. Apply
-never empties a field and never touches a language that has no folder in the repository.
+**P10. First `play-listing` diff.** Actions → **Play: store listing**, mode `diff`, what
+`texts and images`. It compares the texts and the pictures under `fastlane/metadata/android/`
+(see the [Play Console sheet](play-console.md)). *Success:* a table per language and field
+(`same`, `changed`, `new`, `only in Google Play`) with a diff for each changed text, and a table
+per language and image type with the same states, the number of pictures on each side and, for
+screenshots, the positions that differ; nothing is changed. Where you typed texts into the console
+or uploaded pictures by hand, decide which side is right: change the files in a pull request, or
+(with "Manage store presence" granted, P8) run mode `apply` with confirm `apply listing` to write
+the repository's texts and pictures. Apply never empties a field, never deletes an image type for
+which the repository has no file, and never touches a language that has no folder in the
+repository. With pictures you uploaded by hand from the same files, the first diff should show
+them as `same`; if every picture shows as `changed` although the files are the ones you uploaded,
+Google keeps another SHA-256 than the file's (see *Images* below) and the comparison cannot work
+as designed: tell the maintainers before running `apply`.
+
+**Images.** `play-listing` handles the image types `icon`, `featureGraphic`, `phoneScreenshots`,
+`sevenInchScreenshots` and `tenInchScreenshots` (not TV or Wear, which the app has none of). The
+files are those of fastlane supply: `<language>/images/featureGraphic.png` (or `.jpg`),
+`images/phoneScreenshots/1.png`, `2.png`, … and the same for the tablet folders. The icon is the
+same in every language, so it is not copied into each folder: it is `site/icon-512.png`, which the
+store check keeps the render of `docs/design/app-icon.svg`; a language's own `images/icon.png`
+would take precedence. The comparison uses the SHA-256 that `edits.images.list` gives for each
+picture, so `diff` downloads nothing. Screenshots are compared by position too, because the
+listing shows them in upload order and the API can neither reorder nor replace a single
+screenshot: in mode `apply` an image type of a language that differs in any way is replaced as a
+whole (`edits.images.deleteall`, then `edits.images.upload` of the files in numeric order, 1, 2,
+…, 10; the icon and the feature graphic the same way). Types that are the same are not touched.
+Before the first request every picture is checked with the rules of the store check of pull
+requests (`.github/store/check_images.py`) and against the upload limit of the API (15 MB); a
+picture that fails stops the run before anything is read or written. Texts and pictures go into
+one edit, committed once, with the same review handling as the texts (P11); an error before the
+commit (also a failed upload) deletes the edit, so nothing of it reaches Google Play, and nothing
+is retried. Checked in Google's reference on 18 Dec 2026
+([edits.images](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.images),
+its methods and the API's discovery document): the methods list (GET), deleteall (DELETE) and
+upload (POST, media upload at `/upload/androidpublisher/v3/applications/…/listings/<language>/<imageType>`
+with `uploadType=media`, the form of Google's [media upload page](https://developers.google.com/android-publisher/upload),
+`image/*`, at most 15 MiB), the image types, and that each listed image has `id`, `url`, `sha1`
+and `sha256`. UNVERIFIED, because the reference does not say it: how the `sha256` is written
+(hex is expected; base64 is accepted too, and an unreadable one counts as `changed`); that it is
+the hash of the uploaded file and not of a copy Google re-encoded (if Google re-encodes, every
+picture shows as `changed`, and after an upload the run warns that Google keeps another SHA-256);
+that `list` returns screenshots in upload order; and that a picture uploaded to a language whose
+listing has no own picture of that type does not change what other languages show.
 
 **P11. First upload through the API.** After the next release tag (for example `v0.1.1`): **Play:
 upload the app bundle** with ref `v0.1.1`, track `internal`, dry run on. Read the summary (version
@@ -617,7 +661,8 @@ pinned by commit. The alternatives were weighed (issue #33):
 Sources, checked on 16 December 2026: [getting started](https://developers.google.com/android-publisher/getting_started)
 (Cloud project, API, service account invited under Users and permissions, no linking),
 [edits](https://developers.google.com/android-publisher/edits) (one open edit per user; the API
-works only on an app with a bundle uploaded through the Play Console),
+works only on an app with a bundle uploaded through the Play Console, which does not hold for
+reading: the owner's first run read the app with no bundle, 17 Dec 2026),
 [commit](https://developers.google.com/android-publisher/api-ref/rest/v3/edits/commit)
 (`changesNotSentForReview`; the wording of Google's two refusals as handled in
 [fastlane supply](https://github.com/fastlane/fastlane/blob/master/supply/lib/supply/client.rb),
@@ -626,7 +671,8 @@ works only on an app with a bundle uploaded through the Play Console),
 [tracks](https://developers.google.com/android-publisher/tracks) and
 [edits.tracks](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.tracks)
 (release status draft, inProgress, halted, completed),
-[listings](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.listings) and
+[listings](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.listings),
+[images](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.images) (18 Dec 2026) and
 [image types](https://developers.google.com/android-publisher/api-ref/rest/v3/AppImageType),
 [permissions](https://support.google.com/googleplay/android-developer/answer/9844686),
 [Play app signing](https://support.google.com/googleplay/android-developer/answer/9842756),
@@ -659,9 +705,10 @@ the workflow **Store screenshots** (`.github/workflows/store-screenshots.yml`), 
    Known: picture 4 (the notification shade) can come out changed without a change in the app,
    because System UI draws the tiles above the shade and its "no notifications" text in one of two
    brightnesses from run to run. If that is the only change, do not merge it.
-4. Upload them in the Play Console (Main store listing → Phone screenshots, and the tablet ones
-   under 10-inch tablet screenshots), in the order of their numbers, until `play-listing` uploads
-   pictures (see [Not covered yet](#not-covered-yet)).
+4. After the merge, run **Play: store listing** with mode `diff` (what `images` is enough), then
+   mode `apply` with confirm `apply listing`: it replaces the phone and tablet screenshots of each
+   language that changed, in the order of their numbers (see *Images* under
+   [Set-up](#set-up-in-this-order), P10).
 
 Run it after a change to a screen that the pictures show, and before a release that changes how
 the app looks. To change the camera scene, edit `e2e/store/scene.py`, which builds the room from 3D
@@ -704,15 +751,11 @@ half created and never reached anyone may be deleted as above.
   #33). It needs the credential outside a manual run, so it waits for the owner's yes: with WIF
   the provider condition would also have to admit those runs (for example a third environment
   with a read-only service account that has only "View app information").
-- **Pictures of the store listing.** `play-listing` counts icon, feature graphic and phone
-  screenshots in Google Play but does not upload pictures yet (R5, R7). The phone and tablet
-  screenshots come from the workflow `store-screenshots.yml` (see
-  [Store screenshots](#store-screenshots)); until the upload exists, upload them by hand in the
-  Play Console. What the upload would need in `.github/play/play.py`: per language,
-  `edits.images.deleteall` and then `edits.images.upload` for the image types `phoneScreenshots`
-  and `tenInchScreenshots` with the files in their order (`1.png` first), the same for `icon` and
-  `featureGraphic`, all inside the one edit that `apply` commits; a comparison of what Play has (`edits.images.list` gives a SHA-256 of each image) with the files, so that the
-  default diff shows which pictures differ and `apply` uploads nothing that is already there.
+- **Pictures of the store listing, the rest.** `play-listing` compares and uploads icon, feature
+  graphic and screenshots (see *Images* under [Set-up](#set-up-in-this-order)), but only when
+  started by hand: a merge of new screenshots does not upload them by itself. The upload has not
+  yet run against Google Play; what the reference does not say is marked UNVERIFIED there. TV and
+  Wear pictures, the TV banner and a promo video are not handled (the app has none).
 - **Price in the Play Console (spec 12.5 M7, issue #137).** The `play` variant is a paid app for
   €5, with no billing code in the app. Create the app as paid and set up the payments profile and
   the price before the first release in any track: an app once offered for free can never become
