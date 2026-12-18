@@ -1448,7 +1448,13 @@ class MonitorService : MediaSessionService() {
             format != null && format.width > 0 && format.height > 0 -> PictureSchedule.Video.THERE
             else -> PictureSchedule.Video.MISSING
         }
-        when (pictureSchedule.next(now, conditions, video, pictureTaker.busy)) {
+        val diagAction = pictureSchedule.next(now, conditions, video, pictureTaker.busy)
+        val diagState = "action $diagAction, video $video (format ${format?.let { "${it.width}x${it.height}" }}, size ${player.videoSize.width}x${player.videoSize.height}), busy ${pictureTaker.busy}, allowed ${conditions.allowed}, failed ${pictureSchedule.failed}, frameTap ${frameTap != null}"
+        if (diagState != diagLast) {
+            diagLast = diagState
+            DiagnosticLog.add("DIAG190", "tick: $diagState")
+        }
+        when (diagAction) {
             PictureAction.TAKE ->
                 if (pictureTaker.take(PictureSchedule.CAPTURE_TIMEOUT.inWholeMilliseconds)) pictureSchedule.attempted(now)
             PictureAction.GIVE_UP -> {
@@ -1461,7 +1467,10 @@ class MonitorService : MediaSessionService() {
         if (pictureSchedule.shows(now, conditions) != pictureShown) showState(watchdog.snapshot)
     }
 
+    private var diagLast = ""
+
     private fun pictureTaken(bytes: ByteArray) {
+        DiagnosticLog.add("DIAG190", "pictureTaken: ${bytes.size} bytes, allowed ${pictureConditions().allowed}")
         if (!monitoring || !pictureOn || !pictureConditions().allowed) return
         picture = bytes
         pictureTime = getString(R.string.notification_picture_time, DateFormat.getTimeFormat(this).format(Date()))
@@ -2679,6 +2688,31 @@ class MonitorService : MediaSessionService() {
         // F11a, detailed log: where the first frame of each new decoder or output went.
         player.addAnalyticsListener(
             object : AnalyticsListener {
+                override fun onVideoEnabled(eventTime: AnalyticsListener.EventTime, decoderCounters: androidx.media3.exoplayer.DecoderCounters) {
+                    DiagnosticLog.add("DIAG190", "event: video enabled")
+                }
+
+                override fun onVideoDisabled(eventTime: AnalyticsListener.EventTime, decoderCounters: androidx.media3.exoplayer.DecoderCounters) {
+                    DiagnosticLog.add("DIAG190", "event: video disabled")
+                }
+
+                override fun onVideoInputFormatChanged(
+                    eventTime: AnalyticsListener.EventTime,
+                    format: Format,
+                    decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+                ) {
+                    DiagnosticLog.add("DIAG190", "event: video input format ${format.width}x${format.height}")
+                }
+
+                override fun onVideoDecoderInitialized(
+                    eventTime: AnalyticsListener.EventTime,
+                    decoderName: String,
+                    initializedTimestampMs: Long,
+                    initializationDurationMs: Long,
+                ) {
+                    DiagnosticLog.add("DIAG190", "event: video decoder initialized in $initializationDurationMs ms")
+                }
+
                 override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
                     if (!monitoring) return
                     if (firstFrameAtMs == 0L) firstFrameAtMs = clock()
