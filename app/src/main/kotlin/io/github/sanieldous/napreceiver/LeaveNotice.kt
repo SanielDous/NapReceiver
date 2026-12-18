@@ -48,6 +48,7 @@ internal object LeaveNotice {
             screenOn = lockedForTests?.let { true } ?: (power?.isInteractive ?: false),
             locked = lockedForTests ?: (keyguard?.isKeyguardLocked ?: true),
             state = MonitorMode.state,
+            connectedOnce = MonitorMode.connectedOnce,
             hearing = MonitorMode.hearing,
             alarm = MonitorMode.alarm || MonitorMode.alarmSounding || MonitorMode.testAlarmSounding,
             inCall = MonitorMode.inCall,

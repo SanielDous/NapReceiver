@@ -18,7 +18,10 @@ public enum class LeaveHint {
     /** Connected, the media volume of the phone is at zero: "Monitoring continues, volume zero". */
     VOLUME_ZERO,
 
-    /** Connecting, or the connection is interrupted and the app tries again: "Monitoring continues". */
+    /**
+     * After a working connection, connecting again or interrupted, and the app tries again:
+     * "Monitoring continues".
+     */
     MONITORING_CONTINUES,
     ;
 
@@ -37,7 +40,9 @@ public enum class LeaveHint {
          * browser, a file or share dialog), [screenOn] false (the screen went off) and [locked]
          * (the phone is locked): nobody left the app on purpose, or nobody would see the hint.
          *
-         * What runs: [state] of the watchdog, [hearing] whether the user hears the monitor, [alarm] while an alarm is
+         * What runs: [state] of the watchdog, [connectedOnce] whether this monitoring has had a
+         * working connection (F22a; a run resumed after the death of the process counts, as the
+         * watchdog counts it, F41), [hearing] whether the user hears the monitor, [alarm] while an alarm is
          * on, sounding or acknowledged, or a test alarm sounds, [inCall] during a call (it comes
          * in front by itself, and what is heard then is not sure), [stopping] once the user asked
          * to end monitoring.
@@ -51,6 +56,7 @@ public enum class LeaveHint {
             screenOn: Boolean,
             locked: Boolean,
             state: WatchdogState,
+            connectedOnce: Boolean,
             hearing: Hearing,
             alarm: Boolean,
             inCall: Boolean,
@@ -60,13 +66,23 @@ public enum class LeaveHint {
         ): LeaveHint? {
             if (changingConfiguration || openedByApp || !screenOn || locked) return null
             if (lastShownMs != null && nowMs - lastShownMs < MIN_GAP_MS) return null
-            return of(state, hearing, alarm = alarm, inCall = inCall, stopping = stopping)
+            return of(state, connectedOnce, hearing, alarm = alarm, inCall = inCall, stopping = stopping)
         }
 
         /** What is true to say about monitoring right now, see [whenLeaving]. */
-        public fun of(state: WatchdogState, hearing: Hearing, alarm: Boolean, inCall: Boolean, stopping: Boolean): LeaveHint? =
+        public fun of(
+            state: WatchdogState,
+            connectedOnce: Boolean,
+            hearing: Hearing,
+            alarm: Boolean,
+            inCall: Boolean,
+            stopping: Boolean,
+        ): LeaveHint? =
             when {
                 stopping || alarm || inCall -> null
+                // F22a: a start that never connected ends without an alarm if it fails (a wrong
+                // password, a camera that does not answer). Nothing runs yet that could go on.
+                !connectedOnce -> null
                 state == WatchdogState.OFF || state == WatchdogState.ALARM -> null
                 state == WatchdogState.CONNECTED -> when (hearing) {
                     Hearing.HEARD -> SOUND_PLAYS
@@ -76,8 +92,8 @@ public enum class LeaveHint {
                     // comes without [inCall].
                     Hearing.PAUSED_FOR_CALL, Hearing.QUIETER_FOR_CALL, Hearing.SOUND_ON_DURING_CALL -> null
                 }
-                // Connecting, or interrupted: monitoring runs, the alarm comes if the camera stays
-                // away, but no sound plays.
+                // Connecting again or interrupted after a working connection: monitoring runs, the
+                // alarm comes if the camera stays away, but no sound plays.
                 else -> MONITORING_CONTINUES
             }
     }

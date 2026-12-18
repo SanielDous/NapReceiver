@@ -2,9 +2,11 @@ package io.github.sanieldous.napreceiver
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -19,6 +21,8 @@ import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,8 +30,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * F9a, issue #195: leaving the app while monitoring runs asks for the hint that it goes on, in
- * words that are true; a turn, a rebuild of the activity, monitoring that is off and a locked
- * screen ask for none, and a second leaving within the minute neither. The test reads the hint
+ * words that are true; a turn, a rebuild of the activity, monitoring that is off, a start that
+ * never connected, a page the app opened itself and a locked screen ask for none, and a second
+ * leaving within the minute neither. The test reads the hint
  * from the seam of [LeaveNotice], not from the toast that System UI draws. The screen counts as
  * unlocked and on through the seam of the service, as in the tests of the notification picture.
  */
@@ -128,6 +133,49 @@ class LeaveHintE2eTest {
         scenario.moveToState(Lifecycle.State.CREATED)
         waitUntil("the hint", UI_MS) { hints.isNotEmpty() }
         assertEquals("muted: never that the sound plays", listOf(LeaveHint.MUTED), hints.toList())
+        scenario.moveToState(Lifecycle.State.RESUMED)
+    }
+
+    /**
+     * F22a: a start that never connected may end without an alarm (a wrong password, a camera that
+     * does not answer); leaving the app then confirms nothing.
+     */
+    @Test
+    fun noHintDuringAStartThatNeverConnected() {
+        SilentPort().use { silent ->
+            assumeTrue("the emulator answers every connect; no camera that never answers", silent.silent)
+            ContextCompat.startForegroundService(context, MonitorService.startIntent(context, silent.route(cameraUrl), ""))
+            waitUntil("monitoring is starting", UI_MS) { MonitorMode.state != WatchdogState.OFF }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            val stateWhenLeft = MonitorMode.state
+            SystemClock.sleep(SETTLE_MS)
+            assertEquals("still starting when the app was left", false, MonitorMode.connectedOnce)
+            assertTrue("monitoring ran when the app was left", stateWhenLeft != WatchdogState.OFF)
+            assertEquals("no hint before the first connection", emptyList<LeaveHint>(), hints.toList())
+            scenario.moveToState(Lifecycle.State.RESUMED)
+        }
+    }
+
+    /**
+     * The app itself opens a page of Android's settings: no hint. Back in the app and left the
+     * usual way, the hint comes.
+     */
+    @Test
+    fun noHintWhenTheAppOpensSettingsButWhenLeftAfterwards() {
+        startConnectedAndHeard()
+        scenario.onActivity { it.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        waitUntil("the app is out of sight behind the settings", UI_MS) { scenario.state == Lifecycle.State.CREATED }
+        SystemClock.sleep(SETTLE_MS)
+        assertEquals("no hint when the app opened the settings", emptyList<LeaveHint>(), hints.toList())
+
+        // Back to the app, as its icon would bring it: the settings above it go (singleTask).
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        waitUntil("the app is in front again", UI_MS) { scenario.state == Lifecycle.State.RESUMED }
+        instrumentation.runOnMainSync { LeaveNotice.lastShownMs = null }
+
+        scenario.moveToState(Lifecycle.State.CREATED)
+        waitUntil("the hint", UI_MS) { hints.isNotEmpty() }
+        assertEquals(listOf(LeaveHint.SOUND_PLAYS), hints.toList())
         scenario.moveToState(Lifecycle.State.RESUMED)
     }
 

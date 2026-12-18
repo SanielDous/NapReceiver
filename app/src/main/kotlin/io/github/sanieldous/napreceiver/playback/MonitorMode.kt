@@ -225,6 +225,14 @@ object MonitorMode {
     @Volatile
     var hearing: Hearing = Hearing.HEARD
 
+    /**
+     * F22a: this monitoring has had a working connection, or was resumed after the death of the
+     * process (F41), as the watchdog counts it. False while monitoring is off. Read by the hint
+     * when the app is left (F9a).
+     */
+    @Volatile
+    var connectedOnce: Boolean = false
+
     /** F33: a call is going on, also one the user asked to hear. False while monitoring is off. */
     @Volatile
     var inCall: Boolean = false

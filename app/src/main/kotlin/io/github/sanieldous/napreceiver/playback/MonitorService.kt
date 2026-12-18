@@ -2014,6 +2014,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.alarm = snapshot.state == WatchdogState.ALARM || interruption
         MonitorMode.resuming = snapshot.state == WatchdogState.INTERRUPTED && snapshot.cause == OutageCause.MONITORING_INTERRUPTED
         MonitorMode.starting = starting(snapshot)
+        MonitorMode.connectedOnce = snapshot.connectedOnce
         // F11a: a picture under way ends with the working connection, before any new session begins.
         if (pictureOn && pictureTaker.busy && !pictureConditions(snapshot).allowed) pictureTaker.abort()
         // Issue #93: the text of a change of mode lasts as long as the change.
@@ -3571,6 +3572,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.mediaVolumeZero = false
         MonitorMode.hearing = Hearing.HEARD
         MonitorMode.inCall = false
+        MonitorMode.connectedOnce = false
         MonitorMode.state = WatchdogState.OFF
         MonitorMode.stateWords = StateWords.NONE
         MonitorMode.hearingInState = false

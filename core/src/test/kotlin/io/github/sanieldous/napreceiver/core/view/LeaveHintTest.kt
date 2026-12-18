@@ -15,6 +15,7 @@ class LeaveHintTest {
         screenOn: Boolean = true,
         locked: Boolean = false,
         state: WatchdogState = WatchdogState.CONNECTED,
+        connectedOnce: Boolean = true,
         hearing: Hearing = Hearing.HEARD,
         alarm: Boolean = false,
         inCall: Boolean = false,
@@ -22,7 +23,7 @@ class LeaveHintTest {
         nowMs: Long = 1_000_000,
         lastShownMs: Long? = null,
     ) = LeaveHint.whenLeaving(
-        changingConfiguration, openedByApp, screenOn, locked, state, hearing, alarm, inCall, stopping, nowMs, lastShownMs,
+        changingConfiguration, openedByApp, screenOn, locked, state, connectedOnce, hearing, alarm, inCall, stopping, nowMs, lastShownMs,
     )
 
     @Test
@@ -64,6 +65,18 @@ class LeaveHintTest {
         assertNull(leaving(hearing = Hearing.PAUSED_FOR_CALL))
         assertNull(leaving(hearing = Hearing.QUIETER_FOR_CALL))
         assertNull(leaving(hearing = Hearing.SOUND_ON_DURING_CALL))
+    }
+
+    @Test
+    fun `F22a nothing during a start that never connected, whatever the state says`() {
+        for (state in WatchdogState.entries) {
+            for (hearing in Hearing.entries) {
+                assertNull(leaving(state = state, connectedOnce = false, hearing = hearing), "$state, $hearing")
+            }
+        }
+        // Once it worked, an outage says that monitoring continues; so does a resumed run (F41).
+        assertEquals(LeaveHint.MONITORING_CONTINUES, leaving(state = WatchdogState.INTERRUPTED, connectedOnce = true))
+        assertEquals(LeaveHint.MONITORING_CONTINUES, leaving(state = WatchdogState.CONNECTING, connectedOnce = true))
     }
 
     @Test
