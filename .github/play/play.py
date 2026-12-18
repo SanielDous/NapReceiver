@@ -472,7 +472,7 @@ class ApiError(Exception):
         if self.status == 404:
             return (
                 f"Google Play does not know the app {PACKAGE} for this account, or not the thing asked for. The app must "
-                "exist in the Play Console with this package name; reading worked before any bundle was uploaded "
+                "exist in the Play Console with this package name; play-check worked before any bundle was uploaded "
                 "(owner's first run, 17 Dec 2026), but uploads may need the first bundle uploaded there by hand."
             )
         return ""
@@ -892,33 +892,38 @@ def repo_languages(root):
 
 def screenshot_files(folder):
     """The pictures of a screenshot folder in numeric order (1, 2, ..., 10, not 1, 10, 2): the
-    order the store listing shows them in. A name that is not a number, or a number given twice,
-    is refused."""
+    order the store listing shows them in. The names must be exactly 1 to n (PNG or JPEG); any
+    other file, a gap or a number given twice is refused."""
     numbered = {}
     for path in Path(folder).iterdir():
         if not path.is_file():
             continue
         if path.suffix.lower() not in PICTURE_SUFFIXES or not re.fullmatch(r"[1-9][0-9]{0,2}", path.stem):
-            raise Refusal(f"{path}: screenshots are named by their position, 1.png, 2.png, ... (PNG or JPEG). Nothing was read or written.")
+            raise Refusal(f"{path}: screenshots are named by their position, 1.png, 2.png, ... (PNG or JPEG); no other files. Nothing was read or written.")
         number = int(path.stem)
         if number in numbered:
             raise Refusal(f"{folder}: two pictures for position {number}. Nothing was read or written.")
         numbered[number] = path
+    if numbered and sorted(numbered) != list(range(1, len(numbered) + 1)):
+        raise Refusal(f"{folder}: the screenshots must be numbered 1 to {len(numbered)} without gaps. Nothing was read or written.")
     return [numbered[n] for n in sorted(numbered)]
 
 
-def single_file(images, name):
-    found = [images / f"{name}{suffix}" for suffix in PICTURE_SUFFIXES if (images / f"{name}{suffix}").is_file()]
+def single_file(images, name, suffixes=PICTURE_SUFFIXES):
+    for other in PICTURE_SUFFIXES:
+        if other not in suffixes and (images / f"{name}{other}").is_file():
+            raise Refusal(f"{images / (name + other)}: the {name} must be a PNG, {name}.png. Nothing was read or written.")
+    found = [images / f"{name}{suffix}" for suffix in suffixes if (images / f"{name}{suffix}").is_file()]
     if len(found) > 1:
         raise Refusal(f"{images}: more than one {name} ({', '.join(p.name for p in found)}). Nothing was read or written.")
     return found
 
 
-def read_repo_images(root, languages, icon=None):
+def read_repo_images(root, languages):
     """{language: {image type: [paths in upload order]}}, only the types that have files.
 
-    A type without files is left out, so it is never deleted in Google Play. The icon of a
-    language is its images/icon.png if there is one, else the shared icon file `icon`.
+    A type without files is left out, so it is never deleted in Google Play. The shared icon is
+    added later (shared_icon), because where it goes depends on Google Play.
     """
     result = {}
     for language in languages:
@@ -926,7 +931,7 @@ def read_repo_images(root, languages, icon=None):
         types = {}
         if images.is_dir():
             for name in SINGLE_IMAGE_TYPES:
-                found = single_file(images, name)
+                found = single_file(images, name, (".png",) if name == "icon" else PICTURE_SUFFIXES)
                 if found:
                     types[name] = found
             for name in SCREENSHOT_TYPES:
@@ -934,8 +939,6 @@ def read_repo_images(root, languages, icon=None):
                     files = screenshot_files(images / name)
                     if files:
                         types[name] = files
-        if "icon" not in types and icon and Path(icon).is_file():
-            types["icon"] = [Path(icon)]
         result[language] = types
     return result
 
@@ -943,19 +946,35 @@ def read_repo_images(root, languages, icon=None):
 def validate_images(root, local, icon=None):
     """Problems of the pictures: the rules of check_images.py (the store check of pull requests)
     and the upload limit of the API. Empty when all are fine."""
-    if not any(local.values()):
+    icons = [icon] if icon and Path(icon).is_file() else []
+    if not any(local.values()) and not icons:
         return []
     checker = load_check_images()
-    icons = [icon] if icon and Path(icon).is_file() else []
     with contextlib.redirect_stdout(io.StringIO()):  # it prints a line per picture
         problems = list(checker.check(Path(root), icons))
-    for types in local.values():
-        for paths in types.values():
-            for path in paths:
-                size = path.stat().st_size
-                if size > MAX_UPLOAD_BYTES:
-                    problems.append(f"{path}: {size} bytes; Google Play takes at most {MAX_UPLOAD_BYTES} per picture")
+    for path in [Path(i) for i in icons] + [p for types in local.values() for paths in types.values() for p in paths]:
+        size = path.stat().st_size
+        if size > MAX_UPLOAD_BYTES:
+            problems.append(f"{path}: {size} bytes; Google Play takes at most {MAX_UPLOAD_BYTES} per picture")
     return problems
+
+
+def shared_icon(local, icon, default_language, play_images):
+    """Gives the shared icon to the languages that get it: the default language of the listing and
+    languages that already have an icon of their own in Google Play. The others show the default
+    language's icon; uploading one to them would make a translated icon of each. Returns those
+    others. A language's own images/icon.png always counts."""
+    others = []
+    if not icon or not Path(icon).is_file():
+        return others
+    for language in sorted(local):
+        if "icon" in local[language]:
+            continue
+        if language == default_language or (play_images.get(language) or {}).get("icon"):
+            local[language]["icon"] = [Path(icon)]
+        else:
+            others.append(language)
+    return others
 
 
 def normalize_sha256(value):
@@ -1022,15 +1041,13 @@ def render_image_diff(entries):
     return lines
 
 
+def list_play_images(edit, language, kind):
+    """[sha256 (None if unreadable)] of one language and image type, in the order Google lists them."""
+    return [normalize_sha256(image.get("sha256")) for image in edit.call("GET", f"listings/{language}/{kind}").get("images") or []]
+
+
 def read_play_images(edit, languages):
-    """{language: {image type: [sha256 (None if unreadable), in the order Google lists them]}}."""
-    return {
-        language: {
-            kind: [normalize_sha256(image.get("sha256")) for image in edit.call("GET", f"listings/{language}/{kind}").get("images") or []]
-            for kind in IMAGE_TYPES
-        }
-        for language in languages
-    }
+    return {language: {kind: list_play_images(edit, language, kind) for kind in IMAGE_TYPES} for language in languages}
 
 
 def picture_type(data):
@@ -1040,26 +1057,47 @@ def picture_type(data):
 def write_images(edit, local, entries):
     """Replaces every image type of a language that differs as a whole: deletes what Google Play
     has of it (edits.images.deleteall), then uploads the files in their order. The API can neither
-    reorder nor replace a single screenshot. Returns warnings."""
-    warnings = []
+    reorder nor replace a single screenshot. Returns the (language, type) written."""
+    written = []
     for language, kind, state, _, live, _ in entries:
         if state not in ("changed", "new"):
             continue
         if live:
             edit.call("DELETE", f"listings/{language}/{kind}")
-        for position, path in enumerate(local[language][kind], start=1):
-            data = path.read_bytes()
-            answer = edit.call(
+        for path in local[language][kind]:
+            try:
+                data = path.read_bytes()
+            except OSError as error:
+                raise Refusal(f"Could not read {path} ({error.strerror or error}). Nothing was committed; the edit is deleted.") from None
+            edit.call(
                 "POST", f"listings/{language}/{kind}", upload=True, query={"uploadType": "media"},
                 data=data, content_type=picture_type(data), timeout=300,
             )
-            stored = normalize_sha256((answer.get("image") or {}).get("sha256"))
-            if stored and stored != hashlib.sha256(data).hexdigest():
-                warnings.append(
-                    f"{language} {kind} {position}: Google Play keeps the picture with another SHA-256 than the file's, "
-                    "so the next diff will show it as changed"
-                )
-    return warnings
+        written.append((language, kind))
+    return written
+
+
+def verify_images(edit, local, written):
+    """Reads back every image type written and refuses the commit unless the edit holds as many
+    pictures as the repository and, where Google gives a readable SHA-256, the same ones in the
+    same order. Google answers some requests it does not carry out with success (the discovery
+    document says so of languages it does not support), so an answer alone proves nothing."""
+    problems = []
+    for language, kind in written:
+        expected = [sha256_of(p) for p in local[language][kind]]
+        live = list_play_images(edit, language, kind)
+        if len(live) != len(expected):
+            problems.append(f"{language} {kind}: the edit holds {len(live)} picture(s), {len(expected)} were uploaded")
+            continue
+        wrong = [str(position) for position, (a, b) in enumerate(zip(expected, live), start=1) if b is not None and a != b]
+        if wrong:
+            problems.append(f"{language} {kind}: another picture than the file at position(s) {', '.join(wrong)}")
+    if problems:
+        raise Refusal(
+            "Google Play's edit does not hold what was uploaded: " + "; ".join(problems) + ". Nothing was committed; "
+            "the edit is deleted. If every picture differs only in its SHA-256, Google keeps a re-encoded copy and "
+            "the comparison by SHA-256 cannot work (docs/releasing.md, Images)."
+        )
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1082,7 +1120,7 @@ def run_listing(client, report, root, mode, allow_send_for_review, confirm="", w
         languages = repo_languages(root)
         if not languages:
             raise Refusal(f"No language folders in {root} (spec R5).")
-        local = read_repo_images(root, languages, icon)
+        local = read_repo_images(root, languages)
         problems = validate_images(root, local, icon)
         if problems:
             # Before the first request to Google: nothing is read, nothing is written.
@@ -1103,26 +1141,51 @@ def run_listing(client, report, root, mode, allow_send_for_review, confirm="", w
             report.add()
             changes = changes_to_apply(entries)  # after the diff, so that it shows what is too long
         image_entries = []
+        unlisted = []
         if pictures:
-            readable = sorted(set(local) | {language for language in play if LANGUAGE.fullmatch(language)})
-            image_entries = compare_images(local, read_play_images(edit, readable))
+            listed = {language for language in play if LANGUAGE.fullmatch(language)}
+            created = set(changes) - set(play)  # listings this run's texts create
+            # Pictures only for languages that have a listing, or get one in this run.
+            unlisted = sorted(language for language in local if language not in listed | created)
+            play_images = read_play_images(edit, sorted(listed))
+            play_images.update({language: {} for language in created if language in local})
+            reachable = {language: types for language, types in local.items() if language not in unlisted}
+            default_language = edit.call("GET", "details").get("defaultLanguage")
+            others = shared_icon(reachable, icon, default_language, play_images)
+            image_entries = compare_images(reachable, play_images)
+            order = {kind: i for i, kind in enumerate(IMAGE_TYPES)}
+            extra = [(language, "icon", "uses the default language's icon", [], [], "") for language in others]
+            extra += [(language, "all", "no listing in Google Play", [], [], "nothing read or written") for language in unlisted]
+            image_entries = sorted(image_entries + extra, key=lambda e: (e[0], order.get(e[1], -1)))
             report.add("### Pictures")
             report.add()
             report.add(
                 "Compared by SHA-256, screenshots also by position (the listing shows them in upload order). "
                 "In mode apply an image type that differs is replaced as a whole; a type without files in the "
-                "repository, and a language without a folder, are never touched."
+                "repository, and a language without a folder, are never touched. The icon (site/icon-512.png) goes "
+                "to the default language and to languages that have an icon of their own in Google Play."
             )
             report.add()
             for line in render_image_diff(image_entries):
                 report.add(line)
             report.add()
+            if unlisted:
+                report.add(
+                    f"No listing in Google Play for {', '.join(cell(l) for l in unlisted)}: its pictures can be uploaded "
+                    "only once the listing exists. Run with what 'texts and images' to create it with the texts."
+                )
+                report.add()
         differing = sum(len(f) for f in changes.values())
         differing_images = [e for e in image_entries if e[2] in ("changed", "new")]
         print(
             f"Compared the store listing ({what}) with Google Play: {differing} text field(s) and "
             f"{len(differing_images)} picture type(s) differ. Details in the run summary."
         )
+        if mode == "apply" and unlisted:
+            raise Refusal(
+                f"{len(unlisted)} language folder(s) have no listing in Google Play (see the run summary). Run with what "
+                "'texts and images' so that the texts create the listing first. Nothing was written."
+            )
         if not changes and not differing_images:
             report.add("The repository and Google Play are the same. Nothing to apply.")
             return 0
@@ -1135,14 +1198,12 @@ def run_listing(client, report, root, mode, allow_send_for_review, confirm="", w
         for language, fields in sorted(changes.items()):
             method = "PATCH" if language in play else "PUT"
             edit.call(method, f"listings/{language}", body={"language": language, **fields})
-        warnings = write_images(edit, local, image_entries)
+        written = write_images(edit, local, image_entries)
+        verify_images(edit, local, written)
         outcome = edit.commit(allow_send_for_review)  # one commit for texts and pictures
     parts = [f"{cell(language)} ({len(fields)} field(s))" for language, fields in sorted(changes.items())]
     parts += [f"{cell(e[0])} {e[1]} ({len(e[3])} picture(s))" for e in differing_images]
-    report.add(f"Written and committed in one edit ({outcome}): {', '.join(parts)}.")
-    for warning in warnings:
-        report.add(f"- {cell(warning)}")
-        annotate("warning", warning)
+    report.add(f"Written, checked in the edit and committed in one edit ({outcome}): {', '.join(parts)}.")
     print(f"Written and committed in one edit ({outcome}): {differing} text field(s), {len(differing_images)} picture type(s).")
     return 0
 

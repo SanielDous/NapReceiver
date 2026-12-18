@@ -4,8 +4,9 @@ name: "Play: store listing"
 # the repository with the live one in Google Play and shows the differences in the run summary:
 # the texts in fastlane/metadata/android/<language>/ (title, short and full description) and the
 # pictures (images/featureGraphic.png, images/phoneScreenshots/, images/tenInchScreenshots/,
-# images/sevenInchScreenshots/, and the icon, site/icon-512.png unless a language has its own
-# images/icon.png). Input "what" chooses texts, pictures or both (default).
+# images/sevenInchScreenshots/, and the icon: site/icon-512.png for the default language and for
+# languages with an icon of their own in Google Play, or a language's own images/icon.png). Input
+# "what" chooses texts, pictures or both (default).
 #
 # - Mode diff (default) only reads: the edit it opens to read is deleted. Texts typed into the
 #   Play Console by hand are never overwritten in this mode. Pictures are compared by the SHA-256
@@ -16,7 +17,9 @@ name: "Play: store listing"
 #   that differs is replaced as a whole: what Google Play has of it in that language is deleted
 #   and the files are uploaded in numeric order (1, 2, ..., 10). Before the first request the
 #   pictures are checked with the rules of .github/store/check_images.py; one that fails stops the
-#   run. Texts and pictures go into one edit, committed once. The change is held back from review
+#   run. Pictures go only to languages that have a listing (or get one from the texts of the same
+#   run). Before the commit every image type written is read back and must match the files.
+#   Texts and pictures go into one edit, committed once. The change is held back from review
 #   (changesNotSentForReview): it waits in the Play Console until it is sent there. Google refuses
 #   that for apps whose changes are always sent for review; then the edit is committed without it
 #   only if allow_send_for_review is on, otherwise nothing is committed. An error before the

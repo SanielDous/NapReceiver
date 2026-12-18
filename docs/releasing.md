@@ -399,9 +399,9 @@ switch (steps 5 and 6 above). The next push to `main` then creates `v0.1.0` (ver
 The GitHub release contains only the tag and the notes.
 
 **P4. Build the first bundle.** Google requires the first bundle of a new app to be uploaded by
-hand in the Play Console. Reading through the API (`play-check`, `play-listing` diff) works before
-that: confirmed on 17 Dec 2026 by the owner's first run, which Google answered with 4 tracks,
-0 bundles and 2 listings. Actions → **Play: upload the
+hand in the Play Console. `play-check` works before that: confirmed on 17 Dec 2026 by one green
+run of the owner, which Google answered with 4 tracks, 0 bundles and 2 listings. Other API calls
+before the first bundle were not tried. Actions → **Play: upload the
 app bundle** → Run workflow, branch `main`: ref `v0.1.0`, tick **Build only: keep the bundle**.
 This needs only the signing secrets and `PLAY_UPLOAD_CERT_SHA256`, no Google credential; the
 jobs in the environment `play` are skipped.
@@ -502,7 +502,7 @@ the same condition with `attribute.<claim>` instead. It uses
 workflow that was started, rather than `job_workflow_ref`, which GitHub describes for reusable
 workflows. `startsWith` is a standard function of CEL, the language of conditions; Google accepts
 the condition as written above, `startsWith` included: confirmed on 17 Dec 2026 by the owner's
-first run. Should it ever be refused, replace the last part with
+first run of `play-check` (reading), with the provider as the owner created it. Should it ever be refused, replace the last part with
 `assertion.workflow_ref in ['SanielDous/NapReceiver/.github/workflows/play-check.yml@refs/heads/main', ...]`
 naming the three files. A renamed Play workflow needs a changed condition, and a new Play
 workflow must keep the prefix `play-`.
@@ -515,9 +515,10 @@ gh variable set PLAY_SERVICE_ACCOUNT --env play --body "play-publisher@napreceiv
 ```
 
 Pools, providers and IAM bindings can take up to five minutes to take effect (Google's auth
-action, README). The Play Developer API accepts a token obtained this way (not stated on a Google
-Play page): confirmed on 17 Dec 2026 by the owner's first run of `play-check` with Workload
-Identity Federation and the condition above.
+action, README). The Play Developer API accepts a token obtained this way for reading (not stated
+on a Google Play page): confirmed on 17 Dec 2026 by the owner's first run of `play-check` with
+Workload Identity Federation and the provider as the owner created it. Writing depends on the
+Play Console permissions of P8, not on the way the token was obtained.
 
 *Temporary fallback, only if WIF does not work:* a **JSON key**. It loses everything the
 condition above gives: the key is valid until deleted, and whoever holds it can use it from
@@ -562,7 +563,7 @@ answers HTTP 403 with a hint.
 **P9. First `play-check`.** Actions → **Play: check the connection** → Run workflow, `main`.
 *Success:* the summary says the credential works and shows the tracks with their releases, the
 uploaded version codes and the languages of the listing. It works also before any bundle was
-uploaded: confirmed on 17 Dec 2026 by the owner's first run (4 tracks, 0 bundles, 2 listings).
+uploaded: confirmed on 17 Dec 2026 by one green run of the owner (4 tracks, 0 bundles, 2 listings).
 *Failures:* a missing setting is named before anything runs; HTTP 403 → P6 to P8 (or wait);
 HTTP 404 → Google Play does not know the package name for this account (check that the app exists
 in the Play Console as `io.github.sanieldous.napreceiver`); a missing bundle is not the cause.
@@ -577,18 +578,31 @@ or uploaded pictures by hand, decide which side is right: change the files in a 
 (with "Manage store presence" granted, P8) run mode `apply` with confirm `apply listing` to write
 the repository's texts and pictures. Apply never empties a field, never deletes an image type for
 which the repository has no file, and never touches a language that has no folder in the
-repository. With pictures you uploaded by hand from the same files, the first diff should show
-them as `same`; if every picture shows as `changed` although the files are the ones you uploaded,
-Google keeps another SHA-256 than the file's (see *Images* below) and the comparison cannot work
-as designed: tell the maintainers before running `apply`.
+repository.
+
+What the first diff should show, after the pictures were uploaded by hand from the files of the
+repository: `same` for the feature graphic and the phone and tablet screenshots of en-US and
+de-DE, `same` (or `changed`, if another file was uploaded) for the icon of the default language,
+and `uses the default language's icon` for the other language, unless it has an icon of its own in
+Google Play. If every picture shows as `changed` although the files are the ones you uploaded,
+Google keeps another SHA-256 than the file's (see *Images* below) and the comparison cannot work as
+designed: tell the maintainers instead of running `apply` (it would refuse to commit anyway).
+
+The first `apply`: keep **allow send for review** off. Afterwards run `diff` once more; it must
+show `same` for every text and picture the repository has (and the states of the first diff for
+what it does not have).
 
 **Images.** `play-listing` handles the image types `icon`, `featureGraphic`, `phoneScreenshots`,
 `sevenInchScreenshots` and `tenInchScreenshots` (not TV or Wear, which the app has none of). The
 files are those of fastlane supply: `<language>/images/featureGraphic.png` (or `.jpg`),
 `images/phoneScreenshots/1.png`, `2.png`, … and the same for the tablet folders. The icon is the
 same in every language, so it is not copied into each folder: it is `site/icon-512.png`, which the
-store check keeps the render of `docs/design/app-icon.svg`; a language's own `images/icon.png`
-would take precedence. The comparison uses the SHA-256 that `edits.images.list` gives for each
+store check keeps the render of `docs/design/app-icon.svg`. It goes to the default language of
+the listing and to languages that already have an icon of their own in Google Play; the others
+show the default language's icon ("uses the default language's icon"), and uploading one to them
+would only make a translated icon of each. A language's own `images/icon.png` (PNG only) is
+uploaded to that language. Screenshots are named exactly `1` to `n` (PNG or JPEG), without gaps
+and without other files in the folder. The comparison uses the SHA-256 that `edits.images.list` gives for each
 picture, so `diff` downloads nothing. Screenshots are compared by position too, because the
 listing shows them in upload order and the API can neither reorder nor replace a single
 screenshot: in mode `apply` an image type of a language that differs in any way is replaced as a
@@ -597,9 +611,15 @@ whole (`edits.images.deleteall`, then `edits.images.upload` of the files in nume
 Before the first request every picture is checked with the rules of the store check of pull
 requests (`.github/store/check_images.py`) and against the upload limit of the API (15 MB); a
 picture that fails stops the run before anything is read or written. Texts and pictures go into
-one edit, committed once, with the same review handling as the texts (P11); an error before the
-commit (also a failed upload) deletes the edit, so nothing of it reaches Google Play, and nothing
-is retried. Checked in Google's reference on 18 Dec 2026
+one edit, committed once, with the same review handling as the texts (P11). Pictures are read
+and written only for languages that have a listing in Google Play, or whose listing the same run
+creates with the texts; a folder without a listing is reported, and `apply` then writes nothing.
+Before the commit the run reads back every image type it wrote and commits only if the edit holds
+as many pictures as the repository and, where Google gives a readable SHA-256, the same ones in
+the same order: an answer of success alone proves nothing, because the API's discovery document
+says that an upload for a language Google does not support does nothing. An error before the
+commit (also a failed upload, a file that cannot be read, or a read-back that differs) deletes
+the edit, so nothing of it reaches Google Play, and nothing is retried. Checked in Google's reference on 18 Dec 2026
 ([edits.images](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.images),
 its methods and the API's discovery document): the methods list (GET), deleteall (DELETE) and
 upload (POST, media upload at `/upload/androidpublisher/v3/applications/…/listings/<language>/<imageType>`
@@ -608,7 +628,7 @@ with `uploadType=media`, the form of Google's [media upload page](https://develo
 and `sha256`. UNVERIFIED, because the reference does not say it: how the `sha256` is written
 (hex is expected; base64 is accepted too, and an unreadable one counts as `changed`); that it is
 the hash of the uploaded file and not of a copy Google re-encoded (if Google re-encodes, every
-picture shows as `changed`, and after an upload the run warns that Google keeps another SHA-256);
+picture shows as `changed`, and `apply` refuses to commit because the read-back differs);
 that `list` returns screenshots in upload order; and that a picture uploaded to a language whose
 listing has no own picture of that type does not change what other languages show.
 
