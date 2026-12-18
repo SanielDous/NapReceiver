@@ -77,7 +77,8 @@ internal class PictureTaker(
     /** Starts a picture. False if there is nothing to take one of right now; that is no failure. */
     fun take(timeoutMs: Long): Boolean {
         if (waiting) return true
-        val current = tap ?: return false
+        val current = tap ?: return false.also { DiagnosticLog.add("DIAG190", "take: no tap") }
+        DiagnosticLog.add("DIAG190", "take: request, frames so far ${current.framesSeen.get()}")
         waiting = true
         startedIn = session()
         restartsAtStart = decoderRestarts()
@@ -95,6 +96,7 @@ internal class PictureTaker(
     }
 
     private fun arrived(from: FrameTap, result: Result<ByteArray>) {
+        DiagnosticLog.add("DIAG190", "arrived: same tap ${from === tap}, waiting $waiting, ok ${result.isSuccess}")
         if (from !== tap || !waiting) return
         handler.removeCallbacks(timeout)
         waiting = false
