@@ -104,6 +104,9 @@ class StoreScreenshotsTest {
         // accessibility service, which would keep the controls of the full screen; a phone at
         // night has none.
         Accessibility.forTests = false
+        // F9a: closing the app for picture 4 would show the hint that the sound keeps playing, a
+        // toast that may still stand in the picture of the notification shade.
+        LeaveNotice.forTests = {}
         // The search of the setup would find the test camera under the emulator's own address,
         // which no store picture shows: it finds a camera at a documentation address, and goes on.
         CameraSearch.resultsForTests = flow {
@@ -132,6 +135,7 @@ class StoreScreenshotsTest {
                 // The hooks go back whatever failed above, so that no later test inherits them.
                 DeviceChecks.fixedForTests = null
                 Accessibility.forTests = null
+                LeaveNotice.forTests = null
                 CameraSearch.resultsForTests = null
                 MonitorService.backgroundDelayForTestsMs = null
                 MonitorService.pictureIntervalForTestsMs = null

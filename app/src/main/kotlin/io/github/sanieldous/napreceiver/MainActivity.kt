@@ -77,6 +77,19 @@ class MainActivity : ComponentActivity() {
     /** 14.3: the screens are asked to start monitoring, the way the start button does. */
     private var startRequested by mutableStateOf(false)
 
+    /**
+     * F9a: the app itself opened what comes in front (a settings page of Android, the browser, a
+     * file or share dialog). Leaving the app that way gets no hint. Until the app is in front
+     * again. (A permission prompt does not hide the app; it gets no hint either way.)
+     */
+    private var openedByApp = false
+
+    /**
+     * F9a: when the user last asked to end monitoring, on the clock of SystemClock.elapsedRealtime().
+     * The service ends it within moments; until then the state still says that it runs.
+     */
+    private var stopAskedAtMs: Long? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Issue #114, edge to edge: every screen is drawn behind the system bars and keeps clear of
         // them, of a cutout and of the keyboard itself (window insets). The symbols of the bars
@@ -107,7 +120,10 @@ class MainActivity : ComponentActivity() {
                 startRequested = startRequested,
                 onStartRequestTaken = { startRequested = false },
                 onStart = ::startMonitoring,
-                onStop = { startService(MonitorService.stopIntent(this)) },
+                onStop = {
+                    stopAskedAtMs = SystemClock.elapsedRealtime()
+                    startService(MonitorService.stopIntent(this))
+                },
             )
         }
         connectController()
@@ -133,6 +149,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        openedByApp = false
         // Only now the app is in front, which Android wants for the start of the service.
         if (restartTapWaiting) {
             restartTapWaiting = false
@@ -153,6 +170,10 @@ class MainActivity : ComponentActivity() {
         // F10: in the background the service changes to the background stream.
         visible = false
         applyVideoSelection()
+        // F9a: the app went out of sight. Turns are handled by the activity itself and do not
+        // come here; a change Android rebuilds it for does, and says so.
+        val stopping = stopAskedAtMs?.let { SystemClock.elapsedRealtime() - it < STOPPING_MS } ?: false
+        LeaveNotice.left(this, changingConfiguration = isChangingConfigurations, openedByApp = openedByApp, stopping = stopping)
         super.onStop()
     }
 
@@ -161,6 +182,22 @@ class MainActivity : ComponentActivity() {
         controllerFuture = null
         controller = null
         super.onDestroy()
+    }
+
+    /**
+     * F9a: every start of another activity from here passes this, also [startActivity] and the
+     * launchers of activity results (file dialogs).
+     */
+    @Deprecated("Deprecated in ComponentActivity; overridden only to note that the app opened something.")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        openedByApp = true
+        try {
+            super.startActivityForResult(intent, requestCode, options)
+        } catch (failure: RuntimeException) {
+            // Nothing opened: leaving the app later is a leaving again.
+            openedByApp = false
+            throw failure
+        }
     }
 
     /** F27, F29, N5a: opens the way out of a problem that the checks before a start found. */
@@ -220,6 +257,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startMonitoring(camera: Camera) {
         if (gate.mayStartMonitoring() != GateDecision.Allowed) return
+        stopAskedAtMs = null
         ContextCompat.startForegroundService(
             this,
             MonitorService.startIntent(
@@ -279,6 +317,9 @@ class MainActivity : ComponentActivity() {
         const val KEY_USER = "user"
         const val KEY_BACKGROUND_URL = "backgroundUrl"
         const val NO_PROMPT_MS = 400L
+
+        /** F9a: how long after the user asked to end monitoring leaving the app gets no hint. */
+        const val STOPPING_MS = 10_000L
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
 }
