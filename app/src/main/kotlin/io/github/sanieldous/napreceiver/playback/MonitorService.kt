@@ -1320,6 +1320,9 @@ class MonitorService : MediaSessionService() {
         }
     }
 
+    /** A picture waits for the video size, and the log said so; see updatePicture. */
+    private var pictureWaitsForSize = false
+
     /** Why no picture was taken, last said in the log; see pictureConditions. */
     private var pictureHeldBackBy: String? = null
 
@@ -1446,8 +1449,14 @@ class MonitorService : MediaSessionService() {
         val video = when {
             activeAudioOnly -> PictureSchedule.Video.NOT_EXPECTED
             format != null && format.width > 0 && format.height > 0 -> PictureSchedule.Video.THERE
+            // Issue #190: the player may never learn the format of a session (see videoSizeKnown).
+            (videoRenderer as? GatedVideoRenderer)?.videoSizeKnown == true -> PictureSchedule.Video.THERE
             else -> PictureSchedule.Video.MISSING
         }
+        // Issue #190: a picture that waits for the video size is said once, not only after the 30 s.
+        val waitsForSize = conditions.allowed && video == PictureSchedule.Video.MISSING && !pictureSchedule.failed
+        if (waitsForSize && !pictureWaitsForSize) DiagnosticLog.add(LOG_TAG, "no picture yet: the stream has given no video size so far")
+        pictureWaitsForSize = waitsForSize
         when (pictureSchedule.next(now, conditions, video, pictureTaker.busy)) {
             PictureAction.TAKE ->
                 if (pictureTaker.take(PictureSchedule.CAPTURE_TIMEOUT.inWholeMilliseconds)) pictureSchedule.attempted(now)
