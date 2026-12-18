@@ -272,16 +272,32 @@ class NotificationPictureE2eTest {
     @Test
     fun aVideoRendererThatIsNotReadyNeverHoldsTheSoundInTheBackground() {
         MonitorService.pictureIntervalForTestsMs = 60_000
-        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        // Issue #188: the detailed log from the start of monitoring, not only once CONNECTED is
+        // seen. Since PR 181 CONNECTED comes once the player plays; a "video not ready" noted in
+        // between was dropped from the compact log and still used up the renderer's interval of
+        // 5 s between such lines, so that the hold below wrote none.
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true, diagnosticLog = true))
         startConnected()
+        // The screen, launched before the setting was stored, may have read it as off and applied
+        // that once its slow first read ended; on again in any case.
         DiagnosticLog.verbose = true
         MediaCard(instrumentation).use { card ->
-            // CONNECTED comes with the first sound; the player may still be buffering then.
             waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
             val inFront = waits()
-            holdTheDecoder(SHORT_HOLD_MS)
+            // A line written during the hold, which shows that the hook works. One noted shortly
+            // before it, as Media3 reads the video as not ready now and then, puts the next one off
+            // by up to 5 s: the hold lasts until it comes, and at least long enough for the player
+            // to see it.
+            val notReadyBefore = notReadyLines()
+            val holdStarted = SystemClock.elapsedRealtime()
+            MonitorService.videoNotReadyForTests = true
+            try {
+                waitUntil("in front, the video was not ready", NOT_READY_SEEN_MS) { notReadyLines() > notReadyBefore }
+                SystemClock.sleep(maxOf(0, holdStarted + SHORT_HOLD_MS - SystemClock.elapsedRealtime()))
+            } finally {
+                MonitorService.videoNotReadyForTests = false
+            }
             SystemClock.sleep(CHECK_SETTLE_MS)
-            assertTrue("in front, the video was not ready: ${DiagnosticLog.text()}", VIDEO_NOT_READY in DiagnosticLog.text())
             assertEquals("in front, the player did not wait for it: ${DiagnosticLog.text()}", inFront, waits())
 
             closeTheApp()
@@ -666,6 +682,9 @@ class NotificationPictureE2eTest {
      */
     private fun waits(): Int = playerWaits(DiagnosticLog.text())
 
+    /** GatedVideoRenderer's lines that the video was not ready, so far. */
+    private fun notReadyLines(): Int = DiagnosticLog.text().split(VIDEO_NOT_READY).size - 1
+
     private fun holdTheDecoder(ms: Long) {
         MonitorService.videoNotReadyForTests = true
         try {
@@ -776,6 +795,12 @@ class NotificationPictureE2eTest {
 
         /** GatedVideoRenderer's line when Media3 would have let the video hold the player. */
         const val VIDEO_NOT_READY = "video not ready ("
+
+        /**
+         * GatedVideoRenderer writes that line at most every 5 s (NOT_READY_LOG_INTERVAL_MS), and a
+         * slow runner.
+         */
+        const val NOT_READY_SEEN_MS = 8_000L
 
         /** Long enough for the video still buffered to be skipped in the background. */
         const val VIDEO_GONE_MS = 2_000L
