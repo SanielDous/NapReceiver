@@ -1320,7 +1320,11 @@ class MonitorService : MediaSessionService() {
         }
     }
 
-    /** A picture waits for the video size, and the log said so; see updatePicture. */
+    /**
+     * Since when an allowed picture waits for the video size, null while it does not, and whether
+     * the log said so; see updatePicture.
+     */
+    private var pictureWaitsForSizeSinceMs: Long? = null
     private var pictureWaitsForSize = false
 
     /** Why no picture was taken, last said in the log; see pictureConditions. */
@@ -1364,6 +1368,8 @@ class MonitorService : MediaSessionService() {
         picturesInPeriod = 0
         pictureOn = false
         pictureHeldBackBy = null
+        pictureWaitsForSizeSinceMs = null
+        pictureWaitsForSize = false
         backgroundWaitsLogged = 0
         if (settingsListener == null) {
             settingsListener = SettingsStore(this).listen {
@@ -1453,10 +1459,19 @@ class MonitorService : MediaSessionService() {
             (videoRenderer as? GatedVideoRenderer)?.videoSizeKnown == true -> PictureSchedule.Video.THERE
             else -> PictureSchedule.Video.MISSING
         }
-        // Issue #190: a picture that waits for the video size is said once, not only after the 30 s.
+        // Issue #190: a picture that waits for the video size is said once, not only after the 30 s;
+        // not in the moment between two sessions (a renewal, a change of stream), which has none.
         val waitsForSize = conditions.allowed && video == PictureSchedule.Video.MISSING && !pictureSchedule.failed
-        if (waitsForSize && !pictureWaitsForSize) DiagnosticLog.add(LOG_TAG, "no picture yet: the stream has given no video size so far")
-        pictureWaitsForSize = waitsForSize
+        if (!waitsForSize) {
+            pictureWaitsForSizeSinceMs = null
+            pictureWaitsForSize = false
+        } else {
+            val since = pictureWaitsForSizeSinceMs ?: now.also { pictureWaitsForSizeSinceMs = it }
+            if (!pictureWaitsForSize && now - since >= SIZE_WAIT_LOG_MS) {
+                pictureWaitsForSize = true
+                DiagnosticLog.add(LOG_TAG, "no picture yet: the stream has given no video size for ${(now - since) / TICK_MS} s")
+            }
+        }
         when (pictureSchedule.next(now, conditions, video, pictureTaker.busy)) {
             PictureAction.TAKE ->
                 if (pictureTaker.take(PictureSchedule.CAPTURE_TIMEOUT.inWholeMilliseconds)) pictureSchedule.attempted(now)
@@ -4118,6 +4133,9 @@ class MonitorService : MediaSessionService() {
         private const val LOG_WATCHDOG = "Watchdog"
         private const val MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY = 50
         private const val TICK_MS = 1_000L
+
+        /** Issue #190: a picture that waits this long for the video size is said in the log. */
+        private const val SIZE_WAIT_LOG_MS = 3_000L
         /**
          * Media3 ends a track of an RTSP session when no RTP packet of it came for this long
          * (`RtspMediaSource.Factory.setTimeoutMs`, 8 seconds by default), for good: in 1.11.1 the

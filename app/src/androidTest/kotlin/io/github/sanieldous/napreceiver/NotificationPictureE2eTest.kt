@@ -275,12 +275,17 @@ class NotificationPictureE2eTest {
     @Test
     fun aSlowFirstSetUpOfTheVideoDecoderStillGivesAPicture() {
         MonitorService.videoDecoderSetupDelayForTestsMs = SLOW_SETUP_MS
-        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        // The detailed log says that a set-up went on off the playback thread: the precondition.
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true, diagnosticLog = true))
         startConnected()
+        // The screen, launched before the setting was stored, may have applied it as off; the set-up
+        // for the picture surface, as slow as the first, then still writes its line.
+        DiagnosticLog.verbose = true
         MediaCard(instrumentation).use { card ->
             closeTheApp()
             waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
             val log = DiagnosticLog.text()
+            assertTrue("the slow set-ups went on off the playback thread: $log", "video decoder set up off the playback thread in" in log)
             assertFalse("no picture failed: $log", PICTURE_OFF in log)
             assertFalse("the picture did not wait for a video size: $log", "no video size" in log)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
