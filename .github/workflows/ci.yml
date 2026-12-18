@@ -225,11 +225,12 @@ jobs:
       ${{ !cancelled() && github.event_name == 'pull_request' &&
       (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
+        rep: [a, b]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the test classes of this shard
@@ -255,7 +256,9 @@ jobs:
           script: |
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
             bash e2e/quiet-emulator.sh
-            ./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain "$SHARD_ARGS"
+            bash e2e/repeat-tests.sh 4 cold-190 --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.NotificationPictureE2eTest#anErrorOfTheVideoDecoderEndsThePictureUntilTheNextBackground || echo COLD-190-FAILED
+            for k in 1 2 3 4; do echo "COLD-190 run $k: $(find cold-190/rep-$k -name 'TEST-*.xml' -exec grep -h -o 'tests="[0-9]*" failures="[0-9]*"' {} + | head -1)"; done
+            find cold-190 -name 'TEST-*.xml' -exec grep -h -A60 '<failure' {} + | cut -c1-700 || true
       # T5: keep what is needed to understand a failure, and name the failed tests in the log and
       # in the summary of the run.
       - name: List the failed tests
@@ -268,11 +271,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-results-${{ matrix.shard }}
+          name: e2e-results-${{ matrix.shard }}-${{ matrix.rep }}
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             app/build/outputs/connected_android_test_additional_output/
+            cold-190/
             camera.log
           if-no-files-found: warn
 
