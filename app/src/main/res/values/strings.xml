@@ -77,6 +77,11 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_delete_camera">Delete camera</string>
     <string name="home_monitoring_off">Monitoring is off</string>
+    <!-- F9a, issue #195: the short hint when the app is left while monitoring runs. -->
+    <string name="leave_sound_plays">Sound keeps playing</string>
+    <string name="leave_muted">Monitoring continues, muted</string>
+    <string name="leave_volume_zero">Monitoring continues, volume zero</string>
+    <string name="leave_monitoring_continues">Monitoring continues</string>
     <string name="home_call_paused">The sound is paused during the call and comes back by itself. The alarm on connection loss stays on.</string>
     <string name="home_call_quieter">The sound is quieter during the call and gets loud again by itself. During a phone call Android may silence it completely. The alarm on connection loss stays on.</string>
     <string name="home_call_asked">The sound is switched on for this call. During a phone call Android may keep it silent all the same.</string>

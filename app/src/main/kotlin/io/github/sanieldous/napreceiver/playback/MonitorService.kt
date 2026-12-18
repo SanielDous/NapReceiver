@@ -2089,6 +2089,9 @@ class MonitorService : MediaSessionService() {
         volumeZeroShown = volumeZero
         val heard = if (monitoring) hearing(volumeZero) else Hearing.HEARD
         MonitorMode.mediaVolumeZero = heard == Hearing.VOLUME_ZERO
+        // F9a: for the hint when the app is left.
+        MonitorMode.hearing = heard
+        MonitorMode.inCall = monitoring && inCall
         // Decision of 12.12.2026 (issue #93): while the connection stands, the state says "receiving
         // sound" only if the user hears it; otherwise it names why not, the same everywhere.
         val working = snapshot.state == WatchdogState.CONNECTED && !(snapshot.resumeAlarm && snapshot.alarmSounding)
@@ -3566,6 +3569,8 @@ class MonitorService : MediaSessionService() {
         MonitorMode.backgroundFallbackCamera = ""
         // After the state of the stop was shown, which reads the volume once more.
         MonitorMode.mediaVolumeZero = false
+        MonitorMode.hearing = Hearing.HEARD
+        MonitorMode.inCall = false
         MonitorMode.state = WatchdogState.OFF
         MonitorMode.stateWords = StateWords.NONE
         MonitorMode.hearingInState = false

@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
+import io.github.sanieldous.napreceiver.core.audio.Hearing
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
@@ -215,6 +216,18 @@ object MonitorMode {
      */
     @Volatile
     var mediaVolumeZero: Boolean = false
+
+    /**
+     * F11, F33: whether the user hears the monitor on this phone, and if not, why, as the state on
+     * the screens says it. [Hearing.HEARD] while monitoring is off. Read by the hint when the app is
+     * left (F9a).
+     */
+    @Volatile
+    var hearing: Hearing = Hearing.HEARD
+
+    /** F33: a call is going on, also one the user asked to hear. False while monitoring is off. */
+    @Volatile
+    var inCall: Boolean = false
 
     /** F29a: hint that the camera has been silent for a long time, empty if there is none. */
     @Volatile

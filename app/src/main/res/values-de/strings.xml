@@ -74,6 +74,11 @@
     <string name="action_cancel">Abbrechen</string>
     <string name="action_delete_camera">Kamera löschen</string>
     <string name="home_monitoring_off">Überwachung ist aus</string>
+    <!-- F9a, Issue #195: der kurze Hinweis beim Verlassen der App, während die Überwachung läuft. -->
+    <string name="leave_sound_plays">Ton läuft weiter</string>
+    <string name="leave_muted">Überwachung läuft weiter, stumm</string>
+    <string name="leave_volume_zero">Überwachung läuft weiter, Lautstärke null</string>
+    <string name="leave_monitoring_continues">Überwachung läuft weiter</string>
     <string name="home_call_paused">Der Ton pausiert während des Anrufs und kommt von selbst zurück. Der Alarm bei Verbindungsverlust bleibt an.</string>
     <string name="home_call_quieter">Der Ton ist während des Anrufs leiser und wird von selbst wieder laut. Bei einem Telefonat kann Android ihn ganz stumm schalten. Der Alarm bei Verbindungsverlust bleibt an.</string>
     <string name="home_call_asked">Der Ton ist für diesen Anruf eingeschaltet. Bei einem Telefonat kann Android ihn trotzdem stumm halten.</string>
