@@ -88,6 +88,7 @@ class NotificationPictureE2eTest {
                 MonitorService.videoNotReadyForTests = false
                 MonitorService.videoWithholdsFramesForTests = false
                 MonitorService.videoHoldsPlayerForTests = false
+                MonitorService.videoDecoderSetupDelayForTestsMs = null
                 DiagnosticLog.verbose = false
                 MonitorMode.notice = ""
             }
@@ -261,6 +262,28 @@ class NotificationPictureE2eTest {
             assertNull("no picture while the app stays in the background", card.artwork)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
             assertFalse(MonitorMode.alarm)
+        }
+    }
+
+    /**
+     * Issue #190: the first video decoder of the session takes longer to set up than the playback
+     * thread waits for it, as on a phone just switched on or with a busy decoder. It is set up off
+     * the playback thread, and Media3 then never tells the player the format of the session. The
+     * picture comes all the same once the app is closed: it does not wait for a video size that the
+     * player will never learn, nor give up after 30 s for want of it.
+     */
+    @Test
+    fun aSlowFirstSetUpOfTheVideoDecoderStillGivesAPicture() {
+        MonitorService.videoDecoderSetupDelayForTestsMs = SLOW_SETUP_MS
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            closeTheApp()
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+            val log = DiagnosticLog.text()
+            assertFalse("no picture failed: $log", PICTURE_OFF in log)
+            assertFalse("the picture did not wait for a video size: $log", "no video size" in log)
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
     }
 
@@ -763,6 +786,9 @@ class NotificationPictureE2eTest {
 
         /** The change to the background, a tick, at most five seconds for a frame, and a slow runner. */
         const val PICTURE_MS = 20_000L
+
+        /** Far longer than the playback thread waits for a decoder (OffThreadSetup.QUICK_WAIT_MS). */
+        const val SLOW_SETUP_MS = 500L
         const val UI_MS = 5_000L
         const val LOCKED_WATCH_MS = 3 * INTERVAL_MS
         const val OFF_WATCH_MS = 3 * INTERVAL_MS
