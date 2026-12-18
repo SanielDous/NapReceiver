@@ -15,7 +15,8 @@ name: Store screenshots
 # anew from main and overwrites it. A run whose pictures equal those already on it leaves it alone,
 # so an open pull request keeps its checks. See docs/releasing.md.
 #
-# Started by hand only. Uploading the pictures to Play is not done here (see docs/releasing.md).
+# Started by hand only. Uploading the pictures to Play is not done here: after the merge, the
+# workflow "Play: store listing" uploads them in mode apply (docs/releasing.md).
 
 on:
   workflow_dispatch:

@@ -1,21 +1,31 @@
 name: "Play: store listing"
 
-# Spec 12.7 R7, set-up in docs/releasing.md, section "Google Play". Compares the store texts in
-# fastlane/metadata/android/<language>/ (title, short and full description) with the live store
-# listing in Google Play and shows the differences in the run summary.
+# Spec 12.7 R7, set-up in docs/releasing.md, section "Google Play". Compares the store listing in
+# the repository with the live one in Google Play and shows the differences in the run summary:
+# the texts in fastlane/metadata/android/<language>/ (title, short and full description) and the
+# pictures (images/featureGraphic.png, images/phoneScreenshots/, images/tenInchScreenshots/,
+# images/sevenInchScreenshots/, and the icon: site/icon-512.png for the default language and for
+# languages with an icon of their own in Google Play, or a language's own images/icon.png). Input
+# "what" chooses texts, pictures or both (default).
 #
 # - Mode diff (default) only reads: the edit it opens to read is deleted. Texts typed into the
-#   Play Console by hand are never overwritten in this mode.
-# - Mode apply writes the fields that differ, only with the input confirm set to "apply listing".
-#   It never blanks a field (an empty file is skipped) and never touches a language that has no
-#   folder in the repository. The change is held back from review (changesNotSentForReview): it
-#   waits in the Play Console until it is sent there. Google refuses that for apps whose changes
-#   are always sent for review; then the edit is committed without it only if
-#   allow_send_for_review is on, otherwise nothing is committed.
+#   Play Console by hand are never overwritten in this mode. Pictures are compared by the SHA-256
+#   Google lists for each, without downloading them; screenshots also by position.
+# - Mode apply writes what differs, only with the input confirm set to "apply listing". It never
+#   blanks a field (an empty file is skipped), never deletes an image type that has no file in the
+#   repository, and never touches a language that has no folder in the repository. An image type
+#   that differs is replaced as a whole: what Google Play has of it in that language is deleted
+#   and the files are uploaded in numeric order (1, 2, ..., 10). Before the first request the
+#   pictures are checked with the rules of .github/store/check_images.py; one that fails stops the
+#   run. Pictures go only to languages that have a listing (or get one from the texts of the same
+#   run). Before the commit every image type written is read back and must match the files.
+#   Texts and pictures go into one edit, committed once. The change is held back from review
+#   (changesNotSentForReview): it waits in the Play Console until it is sent there. Google refuses
+#   that for apps whose changes are always sent for review; then the edit is committed without it
+#   only if allow_send_for_review is on, otherwise nothing is committed. An error before the
+#   commit leaves nothing behind (the edit is deleted); nothing is retried.
 #
 # Text from Google Play and the repository goes only into the run summary, never into the log.
-#
-# Pictures are only counted so far; they follow when the repository has them (R5).
 #
 # Runs only by hand, on main, in the environment "play", which holds only the Google Play settings
 # (not the signing key) and admits only main (docs/releasing.md, step P7). The read-only comparison after every
@@ -30,6 +40,11 @@ on:
         type: choice
         options: [diff, apply]
         default: diff
+      what:
+        description: What to compare (and in mode apply, write)
+        type: choice
+        options: [texts and images, texts, images]
+        default: texts and images
       confirm:
         description: For mode apply, type exactly "apply listing"
         type: string
@@ -49,10 +64,10 @@ permissions: {}
 
 jobs:
   listing:
-    name: Store listing (${{ inputs.mode }})
+    name: Store listing (${{ inputs.mode }}, ${{ inputs.what }})
     environment: play # only the Google Play settings; created by the owner, only main
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20 # uploading some 30 pictures
     permissions:
       contents: read
       id-token: write # Workload Identity Federation: the GitHub OIDC token, nothing else
@@ -69,6 +84,7 @@ jobs:
         id: pre
         env:
           INPUT_MODE: ${{ inputs.mode }}
+          INPUT_WHAT: ${{ inputs.what }}
           INPUT_CONFIRM: ${{ inputs.confirm }}
           PLAY_WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
           PLAY_SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
@@ -91,6 +107,9 @@ jobs:
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           MODE: ${{ inputs.mode }}
+          WHAT: ${{ inputs.what }}
           INPUT_CONFIRM: ${{ inputs.confirm }}
           ALLOW_SEND_FOR_REVIEW: ${{ inputs.allow_send_for_review }}
-        run: python3 -I .github/play/play.py listing --mode "$MODE" --allow-send-for-review "$ALLOW_SEND_FOR_REVIEW"
+        run: >-
+          python3 -I .github/play/play.py listing --mode "$MODE" --what "$WHAT"
+          --allow-send-for-review "$ALLOW_SEND_FOR_REVIEW" --icon site/icon-512.png
