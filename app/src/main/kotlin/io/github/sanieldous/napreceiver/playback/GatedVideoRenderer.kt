@@ -237,7 +237,10 @@ internal class GatedVideoRenderer(
     private fun videoFailed(e: Exception) {
         runCatching { releaseCodec() }
         // No error: the set-up goes on off the playback thread, and the decoder comes once it is done.
-        if (OffThreadCodecFactory.stillSettingUp(e)) return
+        if (OffThreadCodecFactory.stillSettingUp(e)) {
+            DiagnosticLog.add("DIAG190", "renderer: still setting up, tap ${tap != null}, at ${e.stackTrace.firstOrNull { it.methodName == "onInputFormatChanged" }?.let { "onInputFormatChanged" } ?: "render"}")
+            return
+        }
         val cause = describe(e)
         if (tap != null) {
             breakTap("error of the video decoder in the background: $cause")
