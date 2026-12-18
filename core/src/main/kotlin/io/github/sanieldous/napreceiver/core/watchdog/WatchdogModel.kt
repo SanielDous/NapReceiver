@@ -12,6 +12,13 @@ public enum class OutageCause {
     CONNECT_TIMEOUT,
     NO_DATA,
     NO_AUDIO,
+
+    /**
+     * Issue #179: the camera answers and its sound arrives decoded, but the player never began to
+     * play the attempt, so nothing is heard (a camera that offers a video track and sends no
+     * picture keeps the player waiting). Told wherever [NO_AUDIO] would be.
+     */
+    PLAYBACK_NOT_STARTED,
     KEEPALIVE_TIMEOUT,
     PLAYER_ERROR,
     NETWORK_LOST,
@@ -92,9 +99,19 @@ public sealed interface WatchdogEvent {
      * Decoded audio of the current session arrived, measured before noise gate and mute (F19
      * "Audiofortschritt", 14.4). For every format the only proof that the first connection of a
      * run stands (F22a), that a change of mode is complete (F22c), and the beginning of every
-     * return after an outage (F22b).
+     * return after an outage (F22b). Counted whether the player plays it yet or not; a stream
+     * only becomes connected once the player played in the attempt ([PlaybackStarted]).
      */
     public data object AudioDecoded : WatchdogEvent
+
+    /**
+     * Issue #179: the player began to play the current session (ready and asked to play; a muted
+     * player plays too). Until it did once in an attempt, no sound connects a stream, completes a
+     * change of mode or a renewal, or brings it back after an outage, and data carries no return
+     * on: "connected" is only said once the sound can be heard. From then on everything counts as
+     * before, also when the player waits again for a moment.
+     */
+    public data object PlaybackStarted : WatchdogEvent
 
     /**
      * The audio format is known. [continuous] is true for formats that send during silence

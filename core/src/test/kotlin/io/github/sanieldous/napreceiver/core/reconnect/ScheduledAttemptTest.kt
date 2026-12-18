@@ -34,6 +34,14 @@ class ScheduledAttemptTest {
     }
 
     @Test
+    fun `issue 179 a session whose sound waits for the player to begin is not replaced`() {
+        assertFalse(ScheduledAttempt.runs(sessionAlive = true, connected = false, sinceLastSoundMs = 10_000L, waitsToPlay = true))
+        // Once its bound is over, or if it ended, the attempt runs.
+        assertTrue(ScheduledAttempt.runs(sessionAlive = true, connected = false, sinceLastSoundMs = 10_000L, waitsToPlay = false))
+        assertTrue(ScheduledAttempt.runs(sessionAlive = false, connected = false, sinceLastSoundMs = 10_000L, waitsToPlay = true))
+    }
+
+    @Test
     fun `a stalled session still without sound gets its attempt`() {
         assertTrue(ScheduledAttempt.runs(sessionAlive = true, connected = false, sinceLastSoundMs = ScheduledAttempt.RECOVERING_MS))
         assertTrue(ScheduledAttempt.runs(sessionAlive = true, connected = false, sinceLastSoundMs = AttemptTime.USUAL_MS + 1_000L))

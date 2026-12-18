@@ -362,7 +362,8 @@ class NotificationPictureE2eTest {
     fun withABackgroundStreamThePictureSurfaceChangesHandsBetweenTheSessions() {
         val camera = Uri.parse(cameraUrl)
         TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT).use { backgroundRelay ->
-            SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+            // Issue #179: a change completes once its session plays; its time is checked below.
+            SettingsStore(context).save(QUICK.copy(notificationPicture = true, detectionTimeSeconds = SessionTimes.DETECTION_S))
             val main = relay().route(cameraUrl)
             val background = backgroundRelay.route(cameraUrl)
             assertTrue("two addresses", main != background)
@@ -392,6 +393,46 @@ class NotificationPictureE2eTest {
                 val log = DiagnosticLog.text()
                 assertFalse("no picture failed: $log", PICTURE_OFF in log)
                 assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
+                val plays = SessionTimes.playsAfter(log, "mode change")
+                assertTrue("early warning: a change took longer than ${SessionTimes.PLAYS_WITHIN_MS} ms to play, close to the detection time: $plays ms", plays.size >= 2 && plays.all { it < SessionTimes.PLAYS_WITHIN_MS })
+            }
+        }
+    }
+
+    /**
+     * Review of PR 181: the app comes back in front, and the main stream's first key frame comes
+     * only 8 s after the connection, while its sound flows from the start (the test camera sends
+     * one every 2 s). The player waits for it. The session is not replaced by a new attempt: its
+     * sound only waits for the player, which begins once the key frame is there. The change ends
+     * as an outage after the detection time (the session has not played yet), and no alarm comes.
+     */
+    @Test
+    fun aChangeWhoseFirstKeyFrameComesLateIsWaitedForNotReplaced() {
+        val camera = Uri.parse(cameraUrl)
+        val host = checkNotNull(camera.host)
+        val port = camera.port.takeIf { it > 0 } ?: RTSP_PORT
+        TcpRelay(host, port, filtering = true).use { mainRelay ->
+            TcpRelay(host, port).use { backgroundRelay ->
+                SettingsStore(context).save(AppSettings())
+                val main = mainRelay.route(cameraUrl)
+                val background = backgroundRelay.route(cameraUrl)
+                ContextCompat.startForegroundService(context, MonitorService.startIntent(context, main, background))
+                waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+                checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+                waitUntil("on the background stream", RECONNECT_MS) {
+                    MonitorMode.state == WatchdogState.CONNECTED && "mode change to the background stream plays" in after(TO_BACKGROUND)
+                }
+                mainRelay.videoDelayMs = LATE_KEY_FRAME_MS
+                checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
+                waitUntil("back on the main stream, playing", LATE_KEY_FRAME_MS + RECONNECT_MS) {
+                    MonitorMode.state == WatchdogState.CONNECTED && "mode change to the foreground stream plays" in after(TO_MAIN)
+                }
+                val back = after(TO_MAIN)
+                val plays = SessionTimes.playsAfter(back, "mode change to the foreground")
+                assertTrue("it waited for the key frame: $plays, log: $back", plays.single() >= LATE_KEY_FRAME_MS - KEY_FRAME_SLACK_MS)
+                assertFalse("not replaced by a new attempt: $back", "reconnect attempt" in back)
+                assertEquals("no other session played: $back", 1, SessionTimes.playsAfter(back, "").size)
+                assertFalse("no alarm: $back", "-> ALARM" in back || MonitorMode.alarm)
             }
         }
     }
@@ -757,6 +798,12 @@ class NotificationPictureE2eTest {
             MediaMetadata.METADATA_KEY_DISPLAY_ICON,
         )
         const val RECONNECT_MS = 60_000L
+
+        /** A camera whose first key frame comes this long after the connection (review of PR 181). */
+        const val LATE_KEY_FRAME_MS = 8_000L
+
+        /** The connection opens a little before the session's attempt is counted from. */
+        const val KEY_FRAME_SLACK_MS = 1_000L
         const val SLOW_MARGIN_MS = 15_000L
         const val POLL_MS = 100L
         const val LOG_TAIL = 3_000

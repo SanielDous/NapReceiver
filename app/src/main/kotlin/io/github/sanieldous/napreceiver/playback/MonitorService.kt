@@ -550,6 +550,41 @@ class MonitorService : MediaSessionService() {
     private var lastRxBytes = 0L
 
     private var startedAtMs = 0L
+
+    /**
+     * Issue #179: the first tick of the run that counted decoded sound, played or not. Until then
+     * that tick made the stream "connected"; the log of the first connection says how much later
+     * it is now that the player has to play.
+     */
+    private var firstSoundTickAtMs = 0L
+
+    /** Issue #179: the session of [sessionId] began to play; see [sessionPlays]. */
+    private var sessionPlayed = false
+
+    /** Issue #179: why the session of [sessionId] began, for the log; see [sessionPlays]. */
+    private var sessionKind = "start"
+
+    /** Issue #179: when the renderers of the session were first ready, and its first frame shown; 0 if not. */
+    private var audioReadyAtMs = 0L
+    private var videoReadyAtMs = 0L
+    private var firstFrameAtMs = 0L
+
+    /**
+     * Issue #179: once per session, how long it took from its beginning to the first sound and to
+     * playing, and what was ready when, so that the log says what held the player. No addresses.
+     */
+    private fun sessionPlays() {
+        if (sessionPlayed) return
+        sessionPlayed = true
+        val from = lastAttemptAtMs
+        fun after(at: Long) = if (at > 0) "${at - from} ms" else "not yet"
+        val sound = levelMeter.firstBufferAtMs.takeIf { levelMeter.session == sessionId } ?: 0
+        DiagnosticLog.add(
+            LOG_TAG,
+            "$sessionKind plays: first sound after ${after(sound)}, plays after ${after(clock())}; ready: audio after " +
+                "${after(audioReadyAtMs)}, video after ${after(videoReadyAtMs)}; first video frame after ${after(firstFrameAtMs)}",
+        )
+    }
     private var batteryAtStart = 0
     private var everReady = false
     private var rebuffers = 0
@@ -794,6 +829,7 @@ class MonitorService : MediaSessionService() {
             val buffers = if (levelMeter.session == sessionId) levelMeter.sessionBuffers else 0
             if (buffers > tickBuffers) {
                 lastAudioAtMs = clock()
+                if (firstSoundTickAtMs == 0L) firstSoundTickAtMs = lastAudioAtMs
                 feed(WatchdogEvent.AudioDecoded)
             }
             tickBuffers = buffers
@@ -1085,7 +1121,16 @@ class MonitorService : MediaSessionService() {
         // sound (F16). This also covers the attempt to the main stream after a fallback that was
         // told to the watchdog (F18b): it follows a session that ended.
         val connected = watchdog.snapshot.state == WatchdogState.CONNECTED
-        if (!ScheduledAttempt.runs(sessionAlive, connected, clock() - lastAudioAtMs)) return@Runnable
+        // Issue #179: nor is one whose sound waits for the player to begin, within its bound.
+        val waitsToPlay = AttemptTime.waitsToPlay(
+            described = sessionReady,
+            soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0,
+            played = sessionPlayed,
+            dataFlowing = sessionDataFlowing(),
+            sinceAttemptMs = clock() - lastAttemptAtMs,
+            gracePeriodSeconds = settings.gracePeriodSeconds,
+        )
+        if (!ScheduledAttempt.runs(sessionAlive, connected, clock() - lastAudioAtMs, waitsToPlay)) return@Runnable
         lookForMovedCamera()
         reconnectsTotal++
         followMode()
@@ -1764,6 +1809,11 @@ class MonitorService : MediaSessionService() {
             DiagnosticLog.add(LOG_WATCHDOG, "${before.state} -> ${after.state}" + (after.cause?.let { ", cause ${causeLog(it)}" } ?: ""))
             if (monitoring) outageChanged(before, after)
             if (after.state == WatchdogState.CONNECTED) {
+                if (!before.connectedOnce) {
+                    // Issue #179: the first connection of the run, and the tick that would have made it before.
+                    val sound = firstSoundTickAtMs.takeIf { it > 0 }?.let { "first sound at a tick after ${it - startedAtMs} ms, " }.orEmpty()
+                    DiagnosticLog.add(LOG_TAG, "first connection: ${sound}connected after ${clock() - startedAtMs} ms")
+                }
                 if (wayOfAttempt == WayKind.THROUGH_VPN || wayOfAttempt == WayKind.THROUGH_VPN_OVER_MOBILE_DATA) connectedThroughVpn = true
                 attempt = 0
                 relocation.reset()
@@ -2156,6 +2206,7 @@ class MonitorService : MediaSessionService() {
                 if (vpnHint(cause) || vpnHintOverMobileData(cause)) R.string.cause_connect_timeout_vpn else R.string.cause_connect_timeout
             OutageCause.NO_DATA -> R.string.cause_no_data
             OutageCause.NO_AUDIO -> R.string.cause_no_audio
+            OutageCause.PLAYBACK_NOT_STARTED -> R.string.cause_playback_not_started
             OutageCause.KEEPALIVE_TIMEOUT -> R.string.cause_no_data
             OutageCause.PLAYER_ERROR -> R.string.cause_player_error
             // N4a: no Wi-Fi, or a VPN app that took the way to mobile data; either way the app's own rule.
@@ -2422,19 +2473,24 @@ class MonitorService : MediaSessionService() {
      * camera may need several seconds from PLAY to its first sound: at the start, after a change
      * of mode and on a return alike (review item 3). See [AttemptTime.longestMs] for the bound.
      * Only until the first sound of the session: one that played and went silent counts from its
-     * last sound, however young it is ([AttemptTime.boundMs]).
+     * last sound, however young it is ([AttemptTime.boundMs]). Issue #179: sound the player only
+     * buffers, while it waits for the first key frame, does not end that wait.
      */
     private fun reconnectIfStuck() {
         if (!monitoring || !isBroken() || reconnectPending || sessionId == fellBackFromSession) return
         val now = clock()
         if (now - maxOf(lastAttemptAtMs, lastAudioAtMs) < AttemptTime.USUAL_MS) return
         val soundArrived = levelMeter.session == sessionId && levelMeter.sessionBuffers > 0
-        if (now - lastAttemptAtMs < AttemptTime.boundMs(sessionReady, soundArrived, settings.gracePeriodSeconds)) return
+        val bound = AttemptTime.boundMs(sessionReady, soundArrived, sessionPlayed, sessionDataFlowing(), settings.gracePeriodSeconds)
+        if (now - lastAttemptAtMs < bound) return
         attemptFailed(if (sessionReady) FailureKind.NO_SOUND else FailureKind.NO_DESCRIPTION)
         // F18b: the attempt ran out without sound; on the background stream that may be the stream's fault.
         if (backgroundStreamFailed(if (sessionReady) AttemptFailure.NO_SOUND else AttemptFailure.NO_ANSWER)) return
         scheduleReconnect()
     }
+
+    /** Issue #179: data of the current session arrived within the usual time of an attempt; it is not dead. */
+    private fun sessionDataFlowing(): Boolean = lastSessionDataAtMs > 0 && clock() - lastSessionDataAtMs < AttemptTime.USUAL_MS
 
     /** Retrying cannot fix these; the camera answers, but refuses (F22a). */
     private fun rejectReason(error: Throwable): RejectReason? =
@@ -2625,6 +2681,7 @@ class MonitorService : MediaSessionService() {
             object : AnalyticsListener {
                 override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
                     if (!monitoring) return
+                    if (firstFrameAtMs == 0L) firstFrameAtMs = clock()
                     val where = if (lastFrameTap?.owns(output) == true) "the picture surface" else "the screen"
                     DiagnosticLog.add(LOG_TAG, "first video frame on $where")
                 }
@@ -2642,6 +2699,8 @@ class MonitorService : MediaSessionService() {
                         C.TRACK_TYPE_VIDEO -> "video"
                         else -> return
                     }
+                    if (isRendererReady && rendererTrackType == C.TRACK_TYPE_AUDIO && audioReadyAtMs == 0L) audioReadyAtMs = clock()
+                    if (isRendererReady && rendererTrackType == C.TRACK_TYPE_VIDEO && videoReadyAtMs == 0L) videoReadyAtMs = clock()
                     DiagnosticLog.add(LOG_TAG, "$renderer renderer ${if (isRendererReady) "ready" else "not ready"}", detail = true)
                 }
 
@@ -2667,6 +2726,13 @@ class MonitorService : MediaSessionService() {
                     // The app mutes through the media session, the card through the service.
                     updateButtons()
                     if (monitoring) showState(watchdog.snapshot)
+                }
+
+                // Issue #179: "connected" only once the player played in the attempt. A muted player plays.
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (!monitoring || !isPlaying) return
+                    sessionPlays()
+                    feed(WatchdogEvent.PlaybackStarted)
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -3346,6 +3412,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.streamText = ""
         MonitorMode.backgroundFallbackCamera = ""
         startedAtMs = SystemClock.elapsedRealtime()
+        firstSoundTickAtMs = 0
         // The home screen shows the battery from the start on (issue #114), from this reading.
         val batteryNow = BatteryReader.read(this)
         MonitorMode.battery = batteryNow
@@ -3729,6 +3796,19 @@ class MonitorService : MediaSessionService() {
             ).also { it.traffic = session },
         )
         tickSessionBytes = 0
+        sessionPlayed = false
+        // Set before connect() by a renewal or a change of mode; a session keeps its kind also
+        // when the change ends as an outage before it plays.
+        sessionKind = when {
+            renewingSinceMs != null -> "renewal"
+            switchingToForeground == true -> "mode change to the foreground stream"
+            switchingToForeground == false -> "mode change to the background stream"
+            !watchdog.snapshot.connectedOnce -> "start"
+            else -> "reconnect"
+        }
+        audioReadyAtMs = 0
+        videoReadyAtMs = 0
+        firstFrameAtMs = 0
         // The answer of an earlier attempt says nothing about this one (D4).
         feed(WatchdogEvent.AttemptStarted)
         player.stop()
