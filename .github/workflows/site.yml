@@ -42,6 +42,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The full history: the sitemap check compares each lastmod with the page's last commit.
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -52,11 +54,17 @@ jobs:
           for f in site/sitemap.xml site/icon.svg; do
             python3 -c 'import sys, xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])' "$f"
           done
-      # Only links inside the site, including #anchors; links to other sites are not fetched.
+      # Every page in the sitemap with its alternates and a lastmod that follows the page's
+      # commits; the absolute links of the 404 page.
+      - name: Check the sitemap and the 404 page
+        run: python3 -I .github/site/check_site.py
+      # Only links inside the site, including #anchors; links to other sites are not fetched. A
+      # link to a folder (./, ../) means its index.html. The 404 page has absolute links
+      # (/NapReceiver/...), which the step before checks.
       - name: Check the links
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --offline --include-fragments --no-progress 'site/**/*.html'
+          args: --offline --include-fragments --index-files index.html --exclude-path site/404.html --no-progress 'site/**/*.html'
           fail: true
 
   deploy:

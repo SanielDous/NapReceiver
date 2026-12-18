@@ -127,6 +127,17 @@ internal class GatedVideoRenderer(
     private var formatWidth = 0
     private var formatHeight = 0
 
+    /**
+     * Issue #190: the stream of this session described a video size, for the picture; read from
+     * any thread. The player's own videoFormat cannot tell: Media3 hands the format on to the
+     * player only after it set up a decoder for it, and the first set-up of a session may throw
+     * instead (one that goes on off the playback thread, or fails); the format then never reaches
+     * the player in this session, though the decoder that comes later draws frames.
+     */
+    @Volatile
+    var videoSizeKnown: Boolean = false
+        private set
+
     /** What [isReady] said last, and with which tap; see [readyFor]. */
     private class ReadyAnswer(val tap: FrameTap?, val ready: Boolean)
 
@@ -400,6 +411,7 @@ internal class GatedVideoRenderer(
         notWatchingPicture()
         framesSeen = -1
         decoderOff = null
+        videoSizeKnown = false
         notFailing()
         stallWatch.endSession()
         codecSetup?.cancel()
@@ -419,6 +431,8 @@ internal class GatedVideoRenderer(
         formatHolder.format?.let {
             formatWidth = it.width
             formatHeight = it.height
+            // Before Media3 tries to set up a decoder, which may throw (see videoSizeKnown).
+            videoSizeKnown = it.width > 0 && it.height > 0
         }
         return super.onInputFormatChanged(formatHolder)
     }

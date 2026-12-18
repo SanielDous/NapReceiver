@@ -5,7 +5,7 @@ None of it shows a child (see "Appeal to children" in `../play-console.md`).
 
 | File | What | Used as |
 |---|---|---|
-| `app-icon.svg` | The app icon (issue #77). | Launcher icon in `app/src/main/res`, `site/icon.svg`, `site/icon-512.png` (store icon, RGBA). |
+| `app-icon.svg` | The app icon (issue #77). | Launcher icon in `app/src/main/res`, `site/icon.svg`, `site/icon-512.png` (store icon, RGBA), `site/apple-touch-icon.png` (180 × 180, RGB, scaled down from `site/icon-512.png` with Pillow, Lanczos). |
 | `notification-icon.svg` | The small icon of the notification. | `app/src/main/res`. |
 | `feature-graphic-en.svg`, `feature-graphic-de.svg` | The feature graphic of the Play listing (issue #161): the cot inside the outline of a house, the moon and a lightly crossed-out cloud outside, the name and one line. | `fastlane/metadata/android/<language>/images/featureGraphic.png` |
 | `feature_graphic.py` | Writes the two feature graphic SVGs, with the text as paths (Roboto); how to render the PNGs is in its docstring. | |
