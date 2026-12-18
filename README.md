@@ -18,6 +18,9 @@ network for cameras. The details are under
 
 > **Status: in development, not available yet.** It is planned for Google Play.
 
+Project site with a set-up guide for parents, in English and German:
+[sanieldous.github.io/NapReceiver](https://sanieldous.github.io/NapReceiver/)
+
 ## Status
 
 **Works today** in the code on `main`:
@@ -229,7 +232,7 @@ Build variants (identical in function):
 | `app/` | Android app: service, player, user interface |
 | `docs/` | Specification (German), camera setup guide and camera list; see [docs/README.md](docs/README.md) |
 | `e2e/` | Test camera for the end-to-end tests |
-| `site/` | Project site in English and German (prepared, not published yet) |
+| `site/` | Project site in English and German, published at [sanieldous.github.io/NapReceiver](https://sanieldous.github.io/NapReceiver/) |
 
 ## Contributing and security
 
