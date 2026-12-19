@@ -31,6 +31,16 @@ that exists there; the url of the top-level object is the page's canonical. In a
 questions are the page's question headings (h2 ending in "?"), the same ones in the same order,
 each with the paragraph right after its heading as the answer. When "offers" with the Google Play
 URL arrives, this check needs a rule for URLs outside the site.
+
+Pictures (W7): every SVG under site/ is well-formed XML with a <title> (except icon.svg, the copy
+of the app icon that the store check compares with docs/design/app-icon.svg), has no <script>, no
+<foreignObject>, no event attribute, no reference outside itself (href only to #id, url() only to
+#id, no @import or @font-face) and no <text> other than numerals. A <symbol> with the id of a
+glyph in docs/design/glyphs.svg is that glyph unchanged. Budgets: an SVG under site/img/ at most
+SVG_BUDGET bytes, a PNG or JPEG there at most RASTER_BUDGET, the pictures one page shows at most
+PAGE_BUDGET together. Every <img> of a page leads to a file and has width, height and alt (alt=""
+for a decorative one). The app pictures must be the scaled-down copies of the store screenshots
+(app_pictures.py check).
 """
 
 import html
@@ -40,6 +50,10 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+sys.dont_write_bytecode = True  # imports from .github/ leave no __pycache__ behind
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import app_pictures  # noqa: E402
 
 BASE = "https://sanieldous.github.io/NapReceiver/"
 PREFIX = "/NapReceiver/"
@@ -60,6 +74,15 @@ SCRIPT_TAG = re.compile(r"<script\b[^>]*>", re.IGNORECASE)
 JSON_LD = re.compile(r"<script type=\"application/ld\+json\">(.*?)</script>", re.DOTALL)
 SCRIPT_BLOCK = re.compile(r"<script\b.*?</script>", re.DOTALL | re.IGNORECASE)
 VISIBLE_KEYS = {"name", "headline", "text", "description"}
+SVG_BUDGET = 8 * 1024
+RASTER_BUDGET = 100 * 1024
+PAGE_BUDGET = 200 * 1024
+GLYPHS = Path("docs/design/glyphs.svg")
+SVG_NS = "{http://www.w3.org/2000/svg}"
+IMG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+ATTR = re.compile(r"([a-zA-Z-]+)=\"([^\"]*)\"")
+SYMBOL = re.compile(r"<symbol id=\"([^\"]+)\".*?</symbol>", re.DOTALL)
+NUMERALS = re.compile(r"^[0-9\s]*$")
 
 
 def page_file(url, site):
@@ -224,17 +247,85 @@ def check_structured_data(site, errors):
                             errors.append(f"{page}: JSON-LD url {value} leads to no id {anchor!r}")
 
 
+def check_svg(path, glyphs, errors):
+    text = path.read_text(encoding="utf-8")
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as e:
+        errors.append(f"{path}: not well-formed XML: {e}")
+        return
+    if root.tag != SVG_NS + "svg":
+        errors.append(f"{path}: the root element must be <svg> in the SVG namespace")
+    if path.name != "icon.svg" and root.find(SVG_NS + "title") is None:
+        errors.append(f"{path}: needs a <title> as a child of <svg>")
+    for el in root.iter():
+        tag = el.tag.split("}")[-1]
+        if tag in ("script", "foreignObject", "image", "style"):
+            errors.append(f"{path}: <{tag}> is not allowed")
+        if tag in ("text", "tspan") and not NUMERALS.match("".join(el.itertext())):
+            errors.append(f"{path}: <{tag}> may hold numerals only; words belong in the HTML")
+        for name, value in el.attrib.items():
+            local = name.split("}")[-1]
+            if local.startswith("on"):
+                errors.append(f"{path}: event attribute {local} is not allowed")
+            if local == "href" and not value.startswith("#"):
+                errors.append(f"{path}: href {value!r} leads outside the file")
+            for ref in re.findall(r"url\(([^)]*)\)", value):
+                if not ref.strip("'\" ").startswith("#"):
+                    errors.append(f"{path}: url({ref}) leads outside the file")
+    if re.search(r"@import|@font-face", text):
+        errors.append(f"{path}: no @import or @font-face")
+    for sid, block in ((m.group(1), m.group(0)) for m in SYMBOL.finditer(text)):
+        if sid in glyphs and block != glyphs[sid]:
+            errors.append(f"{path}: <symbol id=\"{sid}\"> differs from the glyph in {GLYPHS}; copy it unchanged")
+
+
+def check_pictures(site, errors):
+    glyphs = {m.group(1): m.group(0) for m in SYMBOL.finditer(GLYPHS.read_text(encoding="utf-8"))}
+    for svg in sorted(site.rglob("*.svg")):
+        check_svg(svg, glyphs, errors)
+    for picture in sorted((site / "img").rglob("*")):
+        if not picture.is_file():
+            continue
+        size = picture.stat().st_size
+        budget = SVG_BUDGET if picture.suffix == ".svg" else RASTER_BUDGET
+        if size > budget:
+            errors.append(f"{picture}: {size} bytes, more than the budget of {budget}")
+    for page in sorted(site.rglob("*.html")):
+        total, seen = 0, set()
+        for tag in IMG.findall(page.read_text(encoding="utf-8")):
+            attrs = dict(ATTR.findall(tag))
+            for name in ("src", "width", "height", "alt"):
+                if name not in attrs:
+                    errors.append(f"{page}: {tag} needs {name}")
+            src = attrs.get("src", "")
+            if src.startswith(PREFIX):
+                target = site / src[len(PREFIX):]
+            else:
+                target = page.parent / src
+            if not target.is_file():
+                errors.append(f"{page}: picture {src} leads to no file")
+                continue
+            if target.resolve() not in seen:
+                seen.add(target.resolve())
+                total += target.stat().st_size
+        if total > PAGE_BUDGET:
+            errors.append(f"{page}: its pictures have {total} bytes together, more than {PAGE_BUDGET}")
+    app_pictures.check(errors)
+
+
 def main():
     site = Path("site")
     errors = []
     check_sitemap(site, errors)
     check_404(site, errors)
     check_structured_data(site, errors)
+    check_pictures(site, errors)
     for e in errors:
         print(f"::error::{e}")
     if errors:
         sys.exit(1)
-    print("Sitemap, 404 page and structured data are fine.")
+    print("Sitemap, 404 page, structured data and pictures are fine.")
 
 
 if __name__ == "__main__":
