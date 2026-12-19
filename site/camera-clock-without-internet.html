@@ -16,11 +16,11 @@
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html">
   <meta property="og:locale" content="en_GB">
   <meta property="og:locale:alternate" content="de_DE">
-  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
-  <meta property="og:image:alt" content="The NapReceiver app icon: a sleeping face with signal arcs">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-en.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, baby monitor, no cloud. Drawing: a cot inside a house at night, the moon and a crossed-out cloud outside.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
@@ -77,6 +77,16 @@
       servers answer over UDP on port 123. So you create a network application with exactly this
       port in the FRITZ!Box and allow it as an exception. This is how the project set it up on a
       FRITZ!Box, and the Tapo C110 keeps the right time with it.</p>
+    <figure class="scene">
+      <img src="img/router-time-exception.svg" width="664" height="374" alt="Diagram: the router blocks the camera's internet access and lets only the time request through. The connection from the camera to the phone inside the home stays." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>The camera's internet access: blocked.</li>
+          <li>The time: allowed, with the network application “NTP” (UDP port 123) as the exception.</li>
+          <li>Picture and sound to the phone: unchanged, they need no internet.</li>
+        </ol>
+      </figcaption>
+    </figure>
     <ol>
       <li>Open the FRITZ!Box in a web browser at <code>fritz.box</code>.</li>
       <li>Go to Internet → Filters → Lists („Internet“ → „Filter“ → „Listen“) and there to

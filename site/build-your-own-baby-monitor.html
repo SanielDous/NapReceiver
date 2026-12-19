@@ -16,11 +16,11 @@
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <meta property="og:locale" content="en_GB">
   <meta property="og:locale:alternate" content="de_DE">
-  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
-  <meta property="og:image:alt" content="The NapReceiver app icon: a sleeping face with signal arcs">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-en.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, baby monitor, no cloud. Drawing: a cot inside a house at night, the moon and a crossed-out cloud outside.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
@@ -112,6 +112,11 @@
     </div>
 
     <h2 id="need">What you need</h2>
+    <ul class="needs">
+      <li><img src="img/need-camera.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Mains-powered camera</span></li>
+      <li><img src="img/need-wifi.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Wi-Fi at home</span></li>
+      <li><img src="img/need-phone.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Android phone</span></li>
+    </ul>
     <table>
       <caption>Parts and approximate prices, as of December 2026</caption>
       <thead>
@@ -133,6 +138,14 @@
       you rely on it.</p>
 
     <h2 id="setup">Set it up in six steps</h2>
+    <ol class="strip" aria-label="The six steps">
+      <li><a href="#step-camera"><img src="img/step-camera.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>1. Set up and update</span></a></li>
+      <li><a href="#step-stream"><img src="img/step-stream.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>2. Local stream</span></a></li>
+      <li><a href="#step-address"><img src="img/step-address.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>3. Fixed address</span></a></li>
+      <li><a href="#step-app"><img src="img/step-app.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>4. Add in the app</span></a></li>
+      <li><a href="#step-place"><img src="img/step-place.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>5. Place the camera</span></a></li>
+      <li><a href="#step-alarm"><img src="img/step-alarm.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>6. Test the alarm</span></a></li>
+    </ol>
     <ol class="steps">
       <li>
         <h3 id="step-camera">Set the camera up and update it</h3>
@@ -199,6 +212,10 @@
           <li>Exempt NapReceiver from battery optimisation when the app asks. Otherwise Android may
             stop it during the night.</li>
         </ol>
+        <figure class="app-shot">
+          <img src="img/en/app-setup.png" width="180" height="320" alt="The “Set up camera” screen of the app, step “Find”: under “Found so far” one camera with its address is listed to pick, below it “Still searching…”." loading="lazy" decoding="async">
+          <figcaption>After “Search for cameras in the network”: the search, here with one camera found.</figcaption>
+        </figure>
         <div class="example">
           <p><strong>Tapo C110:</strong> if the search does not show the camera, enter the address
             from step 3 by hand as “Stream address (RTSP)”, for example
@@ -236,6 +253,16 @@
       <li>A few cameras stop streaming without their cloud. Watch the camera for a day after the
         block, and test the alarm again.</li>
     </ul>
+    <figure class="scene">
+      <img src="img/router-time-exception.svg" width="664" height="374" alt="Diagram: the router blocks the camera's internet access and lets only the time request through. The connection from the camera to the phone inside the home stays." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>The camera's internet access: blocked.</li>
+          <li>Only the time may pass, as an exception, if the camera's clock goes wrong otherwise.</li>
+          <li>Picture and sound to the phone: unchanged, they need no internet.</li>
+        </ol>
+      </figcaption>
+    </figure>
     <div class="example">
       <p><strong>FRITZ!Box:</strong> go to Internet → Filters. The devices are listed under
         Parental Controls. Block the camera there; unblock it to lift the block. The camera stays

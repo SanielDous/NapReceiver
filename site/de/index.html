@@ -16,11 +16,11 @@
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/">
   <meta property="og:locale" content="de_DE">
   <meta property="og:locale:alternate" content="en_GB">
-  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
-  <meta property="og:image:alt" content="Das Symbol der App NapReceiver: ein schlafendes Gesicht mit Funkwellen">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-de.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, Babyphone ohne Cloud. Zeichnung: ein Kinderbett in einem Haus bei Nacht, draußen der Mond und eine durchgestrichene Wolke.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="stylesheet" href="../style.css">
@@ -83,6 +83,17 @@
       hörst du den Raum, und solange sie offen ist, siehst du ihn auch. Sie überwacht die
       Verbindung, damit eine verstummte Kamera auffällt. Die App sendet nichts aus deinem Heimnetz
       hinaus.</p>
+    <figure class="scene">
+      <img src="../img/home-network.svg" width="664" height="374" alt="Schaubild: Bild und Ton gehen von der Kamera über das WLAN zum Handy und bleiben im Haus. Vom Handy führt keine Verbindung nach draußen. Die Kamera hat über den Router eine eigene Verbindung zu ihrem Hersteller, die sich im Router kappen lässt." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>Kamera: bietet den Stream in deinem Heimnetz an.</li>
+          <li>Dein WLAN: Bild und Ton laufen hier durch, unverschlüsselt.</li>
+          <li>Handy mit NapReceiver: spielt ab und überwacht die Verbindung.</li>
+          <li>Die Kamera selbst hält über deinen Router Verbindung zu ihrem Hersteller; dort kannst du sie kappen.</li>
+        </ol>
+      </figcaption>
+    </figure>
     <ul>
       <li>Sie richtet die Kamera nicht ein und steuert sie nicht. Das erledigst du einmal mit der
         App des Herstellers.</li>
@@ -125,6 +136,17 @@
     <p>Während die Überwachung läuft, prüft die App ständig, ob Daten und Ton von der Kamera
       ankommen. Bleiben sie 5 Sekunden aus, meldet die Wiedergabe einen Fehler oder ist das WLAN
       weg, gilt die Verbindung als unterbrochen, und die App verbindet sich selbst neu.</p>
+    <figure class="scene">
+      <img src="../img/alarm-sequence.svg" width="664" height="374" alt="Ablauf in vier Schritten: Die Verbindung zur Kamera reißt ab, die App verbindet sich neu, nach der Wartezeit schlägt das Handy Alarm, und der Alarm endet, wenn die Verbindung zurück ist oder du ihn bestätigst." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>Die Verbindung zur Kamera reißt ab.</li>
+          <li>Die App verbindet sich selbst neu.</li>
+          <li>Nach der Wartezeit (voreingestellt 30 Sekunden) schlägt das Handy Alarm: Alarmton und Vibration.</li>
+          <li>Kommt die Verbindung vorher zurück, verstummt der Ton (einstellbar); sonst läuft der Alarm, bis du ihn bestätigst.</li>
+        </ol>
+      </figcaption>
+    </figure>
     <ul>
       <li><strong>Wann:</strong> Bleibt die Verbindung länger weg als die Wartezeit (in der App:
         „Zeit bis zum Alarm“; standardmäßig 30 Sekunden, einstellbar von 10 bis 120 Sekunden),

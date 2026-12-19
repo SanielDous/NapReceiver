@@ -41,7 +41,9 @@ glyph in docs/design/glyphs.svg is that glyph unchanged. Budgets: an SVG under s
 SVG_BUDGET bytes, a PNG or JPEG there at most RASTER_BUDGET, the pictures one page shows at most
 PAGE_BUDGET together. Every <img> of a page leads to a file and has width, height and alt (alt=""
 for a decorative one). The app pictures must be the scaled-down copies of the store screenshots
-(app_pictures.py check).
+(app_pictures.py check). The og:image of a page is a file of the site, with og:image:alt and with
+og:image:width and :height as the file has them; a link preview picture in site/ at most
+PREVIEW_BUDGET.
 """
 
 import html
@@ -55,6 +57,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # imports from .github/ leave no __pycache__ behind
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_pictures  # noqa: E402
+from check_images import Picture  # noqa: E402  (app_pictures put .github/store on the path)
 
 BASE = "https://sanieldous.github.io/NapReceiver/"
 PREFIX = "/NapReceiver/"
@@ -78,6 +81,8 @@ VISIBLE_KEYS = {"name", "headline", "text", "description"}
 SVG_BUDGET = 8 * 1024
 RASTER_BUDGET = 100 * 1024
 PAGE_BUDGET = 200 * 1024
+PREVIEW_BUDGET = 150 * 1024
+OG_META = re.compile(r'<meta property="og:image(|:width|:height|:alt)" content="([^"]*)">')
 GLYPHS = Path("docs/design/glyphs.svg")
 SVG_NS = "{http://www.w3.org/2000/svg}"
 IMG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
@@ -316,6 +321,30 @@ def check_pictures(site, errors):
                 total += target.stat().st_size
         if total > PAGE_BUDGET:
             errors.append(f"{page}: its pictures have {total} bytes together, more than {PAGE_BUDGET}")
+    for page in sorted(site.rglob("*.html")):
+        meta = dict(OG_META.findall(page.read_text(encoding="utf-8")))
+        if "" not in meta:
+            continue
+        url = meta[""]
+        if not url.startswith(BASE):
+            errors.append(f"{page}: og:image {url} is not a picture of the site")
+            continue
+        target = site / url[len(BASE):]
+        if not target.is_file():
+            errors.append(f"{page}: og:image {url} leads to no file")
+            continue
+        if not meta.get(":alt"):
+            errors.append(f"{page}: og:image needs og:image:alt")
+        try:
+            picture = Picture(target)
+        except ValueError as e:
+            errors.append(f"{target}: {e}")
+            continue
+        if (meta.get(":width"), meta.get(":height")) != (str(picture.width), str(picture.height)):
+            errors.append(f"{page}: og:image:width/height {meta.get(':width')} x {meta.get(':height')}"
+                          f" differ from {target} ({picture.width} x {picture.height})")
+        if target.parent == site and target.stat().st_size > PREVIEW_BUDGET:
+            errors.append(f"{target}: {target.stat().st_size} bytes, more than the budget of {PREVIEW_BUDGET}")
     app_pictures.check(errors)
 
 

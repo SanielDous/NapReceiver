@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+<title>What happens when the connection stays away</title>
+<desc>Picture 4 of issue 207, 16:9. Four stations along a time line. 1: a camera whose plug is pulled from the socket. 2: the phone with two circling arrows, it reconnects. 3: the phone with a red bell and vibration lines, the alarm. 4: two ends: a check mark for the connection that is back, and a pressed button for the acknowledged alarm. No cot.</desc>
+<defs>
+<radialGradient id="sky" cx="480" cy="220" r="620" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#283593"/><stop offset=".55" stop-color="#1A237E"/><stop offset="1" stop-color="#121A66"/></radialGradient><marker id="tip" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0,0L10,5L0,10z" fill="#C5CAE9"/></marker>
+<!-- glyphs, copied unchanged from docs/design/glyphs.svg -->
+<symbol id="camera" viewBox="0 0 60 70"><rect x="8" y="4" width="44" height="40" rx="14" fill="#E8EAF6"/><circle cx="30" cy="24" r="12" fill="#1A237E"/><circle cx="30" cy="24" r="5.5" fill="#3949AB"/><circle cx="27" cy="21" r="2" fill="#C5CAE9"/><circle cx="44" cy="11" r="2.5" fill="#7986CB"/><path d="M25,44h10v10h-10z" fill="#9FA8DA"/><rect x="12" y="54" width="36" height="9" rx="4.5" fill="#9FA8DA"/></symbol>
+<symbol id="lock" viewBox="0 0 24 28"><path d="M6,13V9a6,6 0 0 1 12,0V13" fill="none" stroke="#E8EAF6" stroke-width="3"/><rect x="2" y="12" width="20" height="15" rx="3" fill="#E8EAF6"/><circle cx="12" cy="19" r="2.2" fill="#0D1240"/></symbol>
+<symbol id="phone" viewBox="0 0 44 80"><rect x="2" y="2" width="40" height="76" rx="7" fill="#0D1240" stroke="#C5CAE9" stroke-width="3"/><path d="M17,8H27" stroke="#5C6BC0" stroke-width="2" stroke-linecap="round"/><use href="#lock" x="12" y="20" width="20" height="23"/></symbol>
+<symbol id="n1" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M-4,-7L2,-11V11" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="n2" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M-7,-5C-7,-13 7,-13 7,-5C7,1 -7,5 -7,11H7" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="n3" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M-7,-11H6L-1,-2C9,-2 9,11 -1,11C-4,11 -6,10 -7,8" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="n4" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M3,11V-11L-8,4H8" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs>
+<rect width="960" height="540" rx="28" fill="url(#sky)"/>
+<g fill="#C5CAE9"><circle cx="60" cy="60" r="2.5"/><circle cx="900" cy="60" r="2"/><circle cx="480" cy="34" r="1.6"/><circle cx="40" cy="300" r="2"/><circle cx="930" cy="300" r="2"/></g>
+<!-- time line -->
+<path d="M70,440H872" stroke="#9FA8DA" stroke-width="6" stroke-linecap="round" marker-end="url(#tip)"/>
+<!-- 1 the connection drops: camera, cable, plug out of the socket -->
+<use href="#camera" x="98" y="198" width="92" height="107"/>
+<path d="M144,300C144,346 116,350 112,370" fill="none" stroke="#9FA8DA" stroke-width="5" stroke-linecap="round"/>
+<rect x="100" y="368" width="24" height="20" rx="4" fill="#9FA8DA"/><path d="M106,388V396M118,388V396" stroke="#9FA8DA" stroke-width="3.5" stroke-linecap="round"/>
+<rect x="166" y="362" width="44" height="44" rx="8" fill="#3949AB" stroke="#9FA8DA" stroke-width="3"/><circle cx="181" cy="384" r="3.5" fill="#121A66"/><circle cx="195" cy="384" r="3.5" fill="#121A66"/>
+<!-- 2 the app reconnects: phone and two circling arrows -->
+<use href="#phone" x="334" y="242" width="72" height="131"/>
+<path d="M338.1,184.4A34,34 0 0 1 400.8,181.6" fill="none" stroke="#C5CAE9" stroke-width="6"/><path d="M406.4,193.6L407.9,178.3L393.7,184.9Z" fill="#C5CAE9" stroke="#C5CAE9" stroke-width="2" stroke-linejoin="round"/><path d="M401.9,207.6A34,34 0 0 1 339.2,210.4" fill="none" stroke="#C5CAE9" stroke-width="6"/><path d="M333.6,198.4L332.1,213.7L346.3,207.1Z" fill="#C5CAE9" stroke="#C5CAE9" stroke-width="2" stroke-linejoin="round"/>
+<!-- 3 the alarm: phone, red bell, vibration -->
+<use href="#phone" x="554" y="242" width="72" height="131"/>
+<g transform="translate(590 190)"><circle r="34" fill="#E5534B"/><path d="M-14,10V-2A14,14 0 0 1 14,-2V10L18,14H-18Z" fill="#FFF3F2"/><circle cy="19" r="5" fill="#FFF3F2"/></g>
+<g fill="none" stroke="#E5534B" stroke-width="5" stroke-linecap="round"><path d="M538,272V342M524,286V328M642,272V342M656,286V328"/></g>
+<!-- 4 the end: the connection is back (check) or the alarm is acknowledged (button pressed) -->
+<circle cx="800" cy="214" r="36" fill="none" stroke="#C5CAE9" stroke-width="6"/><path d="M782,214L795,228L820,200" fill="none" stroke="#C5CAE9" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M800,262V296" stroke="#9FA8DA" stroke-width="4" stroke-dasharray="0 10" stroke-linecap="round"/>
+<g fill="none" stroke="#FFB4AB" stroke-width="3" stroke-linecap="round"><path d="M742,322A70,40 0 0 1 858,322"/><path d="M742,368A70,40 0 0 0 858,368"/></g>
+<rect x="752" y="325" width="96" height="40" rx="20" fill="#FFB4AB"/><path d="M790,345h20" stroke="#8C1D18" stroke-width="5" stroke-linecap="round"/>
+<use href="#n1" x="136" y="420" width="40" height="40"/><use href="#n2" x="350" y="420" width="40" height="40"/><use href="#n3" x="570" y="420" width="40" height="40"/><use href="#n4" x="780" y="420" width="40" height="40"/>
+</svg>
