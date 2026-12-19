@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Baby monitor without a cloud or account | NapReceiver</title>
+  <meta name="description" content="A video baby monitor without a cloud: your Wi-Fi camera and an Android app that never goes online. How it works, what stays at home, and its limits.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-ohne-cloud.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="A baby monitor without a cloud">
+  <meta property="og:description" content="A video baby monitor without a cloud: your Wi-Fi camera and an Android app that never goes online. How it works, what stays at home, and its limits.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html">
+  <meta property="og:locale" content="en_GB">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="The NapReceiver app icon: a sleeping face with signal arcs">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "A baby monitor without a cloud",
+    "inLanguage": "en",
+    "url": "https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html"
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header>
+    <a class="brand" href="./"><img src="icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Site">
+      <ul>
+        <li><a href="./">App</a></li>
+        <li><a href="build-your-own-baby-monitor.html">Guide</a></li>
+        <li class="lang"><a href="de/babyphone-ohne-cloud.html" hreflang="de" lang="de">Deutsch</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>A baby monitor without a cloud</h1>
+    <p class="status">Status: the app is still in development and not available yet. Do not buy a
+      camera for it yet.</p>
+    <p class="lead">With NapReceiver, picture and sound go straight from the camera in the child's
+      room to your Android phone, inside your home Wi-Fi. There is no server in between, no
+      account, and the app never connects to the internet.</p>
+    <p class="jump"><a href="#how">How it works</a>&nbsp;· <a href="#home">What stays at home</a>&nbsp;·
+      <a href="#limits">The limits</a></p>
+
+    <div class="note" role="note">
+      <p><strong>Important:</strong> NapReceiver is not a medical device and does not replace
+        supervision. The camera's stream travels unencrypted through your home network. Android
+        may stop any app without warning, and an app that was stopped cannot warn you.</p>
+    </div>
+
+    <h2 id="how">How it works</h2>
+    <ul>
+      <li><strong>The camera</strong> offers a local stream (RTSP) in your home network, once you
+        switch it on in the manufacturer's app. The Tapo C110, the camera NapReceiver was tested
+        with, can do this; see <a href="./#cameras">which cameras work</a>.</li>
+      <li><strong>The app</strong> connects to the camera's address in your network and plays the
+        stream: picture and sound while it is open, sound only in the background or with the
+        screen locked.</li>
+      <li><strong>The watchdog</strong> in the app checks all the time that data and sound arrive
+        from the camera. If the connection stays down longer than the waiting time (30 seconds by default),
+        the phone sounds an alarm. This, too, happens on the phone alone.</li>
+    </ul>
+    <p>The app has no server of its own and no account, and it contains no analytics, crash
+      reporting or advertising. It uses no Google Play services, so the app from Google Play makes
+      no connection to the internet either.</p>
+
+    <h2 id="home">What stays at home</h2>
+    <ul>
+      <li><strong>Picture and sound</strong> of the camera are played, never recorded and never
+        stored.</li>
+      <li><strong>Your camera's details</strong> (its name, address, user name and password) stay
+        on the phone. User name and password are stored encrypted.</li>
+      <li><strong>The diagnostic log</strong> leaves the phone only when you share it
+        yourself.</li>
+    </ul>
+    <p>The details, including every Android permission the app asks for, are in the
+      <a href="privacy.html">privacy policy</a>.</p>
+
+    <h2 id="limits">The honest limits</h2>
+    <ul>
+      <li><strong>Only at home.</strong> Without a cloud there is nothing to relay picture and
+        sound to you elsewhere. The app works only in your home network; if you walk out of the
+        Wi-Fi with the phone, you get the alarm after the waiting time.</li>
+      <li><strong>The camera may still talk to its maker.</strong> NapReceiver needs no account of
+        its own, but the camera's own app needs the manufacturer's account for the set-up, and the
+        camera stays connected to its manufacturer unless you block it in your router. How, and
+        what that costs, is in the guide:
+        <a href="build-your-own-baby-monitor.html#internet">block the camera's internet
+        access</a>.</li>
+      <li><strong>The camera's clock.</strong> Some cameras need the internet for their clock. If
+        you block it and the time in the picture is wrong, allow the camera to reach a time server
+        (NTP).</li>
+      <li><strong>The stream is unencrypted.</strong> In your home network it is protected only by
+        your Wi-Fi and the camera's password. Use a strong password of its own for the camera and
+        never make the camera reachable from the internet.</li>
+    </ul>
+
+    <h2 id="more">More</h2>
+    <ul>
+      <li><a href="build-your-own-baby-monitor.html">Build your own local video baby monitor</a></li>
+      <li><a href="tapo-sound-with-phone-locked.html">Hear your Tapo camera with the phone locked</a></li>
+      <li><a href="baby-monitor-app-faq.html">Frequently asked questions</a></li>
+      <li><a href="./#get">How to get the app</a></li>
+    </ul>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="legal-notice.html">Legal notice</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Source code</a></li>
+      <li><a href="de/babyphone-ohne-cloud.html" hreflang="de" lang="de">Deutsch</a></li>
+    </ul>
+  </footer>
+</body>
+</html>

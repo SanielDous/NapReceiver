@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Checks the sitemap and the 404 page of the project site (spec W1d, W6).
+"""Checks the sitemap, the 404 page and the structured data of the project site (spec W1d, W1e, W6).
 
 Run from the repository root: python3 -I .github/site/check_site.py
 
 The sitemap:
-- lists every page under site/ except 404.html, and nothing else;
+- lists every page under site/ that search engines may index, and nothing else: a page with
+  <meta name="robots" content="noindex"> (the 404 page, the legal notice) must not be in it;
 - gives each URL the same language alternates (hreflang, x-default included) as the <link
   rel="alternate"> tags in the page itself;
 - gives each URL a lastmod (YYYY-MM-DD) that is not later than the last commit that changed the
@@ -17,8 +18,15 @@ The sitemap:
 The 404 page: GitHub Pages serves it for any missing path, so its links are absolute
 (/NapReceiver/...). It must say noindex, and every such link must lead to a file in site/. Link
 checkers that resolve relative links do not understand these, so this script checks them.
+
+Structured data (JSON-LD, W1e): the only <script> allowed anywhere is a data block
+<script type="application/ld+json">. Each one parses as JSON, uses the schema.org context, and
+everything it says is visible on the page: every name, headline, text and description is found
+word for word in the text of the page body, and every url leads to a page of the site.
 """
 
+import html
+import json
 import re
 import subprocess
 import sys
@@ -31,6 +39,11 @@ NS = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9", "x": "http://www.w3.or
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ALTERNATE = re.compile(r"<link\s+rel=\"alternate\"\s+hreflang=\"([^\"]+)\"\s+href=\"([^\"]+)\"\s*>")
 LINK = re.compile(r"\b(?:href|src)=\"([^\"]*)\"")
+NOINDEX = '<meta name="robots" content="noindex">'
+SCRIPT_TAG = re.compile(r"<script\b[^>]*>", re.IGNORECASE)
+JSON_LD = re.compile(r"<script type=\"application/ld\+json\">(.*?)</script>", re.DOTALL)
+SCRIPT_BLOCK = re.compile(r"<script\b.*?</script>", re.DOTALL | re.IGNORECASE)
+VISIBLE_KEYS = {"name", "headline", "text", "description"}
 
 
 def page_file(url, site):
@@ -74,8 +87,8 @@ def check_sitemap(site, errors):
         if not path.is_file():
             errors.append(f"{loc}: no file {path}")
             continue
-        if path.name == "404.html":
-            errors.append(f"{loc}: the 404 page does not belong in the sitemap")
+        if NOINDEX in path.read_text(encoding="utf-8"):
+            errors.append(f"{loc}: the page says noindex, so it does not belong in the sitemap")
 
         in_sitemap = {a.get("hreflang"): a.get("href") for a in url.findall("x:link", NS)}
         in_page = dict(ALTERNATE.findall(path.read_text(encoding="utf-8")))
@@ -97,7 +110,7 @@ def check_sitemap(site, errors):
                 errors.append(f"{loc}: this pull request changes {path} (last on {changed_in_pr});"
                               f" set its lastmod in site/sitemap.xml to {changed_in_pr}")
 
-    pages = {p for p in site.rglob("*.html") if p.name != "404.html"}
+    pages = {p for p in site.rglob("*.html") if NOINDEX not in p.read_text(encoding="utf-8")}
     for p in sorted(pages - listed):
         errors.append(f"{p}: page missing in the sitemap")
 
@@ -118,16 +131,69 @@ def check_404(site, errors):
             errors.append(f"{page}: link {link} leads to no file ({target})")
 
 
+def visible_text(page_html):
+    """The text a reader sees in the body: no tags, no scripts, entities resolved, spaces collapsed."""
+    body = page_html.split("<body", 1)[-1]
+    body = SCRIPT_BLOCK.sub(" ", body)
+    body = re.sub(r"<!--.*?-->", " ", body, flags=re.DOTALL)
+    body = re.sub(r"<[^>]+>", "", body)
+    return " ".join(html.unescape(body).split())
+
+
+def walk(value, key=None):
+    """All (key, string) pairs in a JSON value, at any depth."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from walk(v, k)
+    elif isinstance(value, list):
+        for v in value:
+            yield from walk(v, key)
+    elif isinstance(value, str):
+        yield key, value
+
+
+def check_structured_data(site, errors):
+    for page in sorted(site.rglob("*.html")):
+        text = page.read_text(encoding="utf-8")
+        for tag in SCRIPT_TAG.findall(text):
+            if tag != '<script type="application/ld+json">':
+                errors.append(f"{page}: {tag} is not allowed; the only script is a JSON-LD data block")
+        visible = None
+        for block in JSON_LD.findall(text):
+            try:
+                data = json.loads(block)
+            except json.JSONDecodeError as e:
+                errors.append(f"{page}: JSON-LD does not parse: {e}")
+                continue
+            if not isinstance(data, dict) or data.get("@context") != "https://schema.org":
+                errors.append(f"{page}: JSON-LD must be one object with \"@context\": \"https://schema.org\"")
+                continue
+            if visible is None:
+                visible = visible_text(text)
+            for key, value in walk(data):
+                if key in VISIBLE_KEYS and " ".join(value.split()) not in visible:
+                    errors.append(f"{page}: JSON-LD {key} is not visible on the page: {value!r}")
+                elif key == "url":
+                    try:
+                        target = page_file(value.split("#")[0], site)
+                    except ValueError as e:
+                        errors.append(f"{page}: JSON-LD url {e}")
+                        continue
+                    if not target.is_file():
+                        errors.append(f"{page}: JSON-LD url {value} leads to no file ({target})")
+
+
 def main():
     site = Path("site")
     errors = []
     check_sitemap(site, errors)
     check_404(site, errors)
+    check_structured_data(site, errors)
     for e in errors:
         print(f"::error::{e}")
     if errors:
         sys.exit(1)
-    print("Sitemap and 404 page are fine.")
+    print("Sitemap, 404 page and structured data are fine.")
 
 
 if __name__ == "__main__":

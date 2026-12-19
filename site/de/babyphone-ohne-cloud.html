@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Babyphone ohne Cloud und ohne Konto | NapReceiver</title>
+  <meta name="description" content="Video-Babyphone ohne Cloud: deine WLAN-Kamera und eine Android-App, die nie ins Internet geht. Wie es funktioniert, was zu Hause bleibt, die Grenzen.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/de/babyphone-ohne-cloud.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-ohne-cloud.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="Babyphone ohne Cloud">
+  <meta property="og:description" content="Video-Babyphone ohne Cloud: deine WLAN-Kamera und eine Android-App, die nie ins Internet geht. Wie es funktioniert, was zu Hause bleibt, die Grenzen.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/babyphone-ohne-cloud.html">
+  <meta property="og:locale" content="de_DE">
+  <meta property="og:locale:alternate" content="en_GB">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="Das Symbol der App NapReceiver: ein schlafendes Gesicht mit Funkwellen">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Babyphone ohne Cloud",
+    "inLanguage": "de",
+    "url": "https://sanieldous.github.io/NapReceiver/de/babyphone-ohne-cloud.html"
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Zum Inhalt springen</a>
+  <header>
+    <a class="brand" href="./"><img src="../icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Website">
+      <ul>
+        <li><a href="./">App</a></li>
+        <li><a href="babyphone-selbst-zusammenstellen.html">Anleitung</a></li>
+        <li class="lang"><a href="../baby-monitor-without-cloud.html" hreflang="en" lang="en">English</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>Babyphone ohne Cloud</h1>
+    <p class="status">Stand: Die App ist noch in Entwicklung und noch nicht erhältlich. Kauf dafür
+      noch keine Kamera.</p>
+    <p class="lead">Mit NapReceiver gehen Bild und Ton direkt von der Kamera im Kinderzimmer auf
+      dein Android-Handy, innerhalb deines WLANs. Dazwischen liegt kein Server, du brauchst kein
+      Konto, und die App verbindet sich nie mit dem Internet.</p>
+    <p class="jump"><a href="#so">So funktioniert es</a>&nbsp;· <a href="#zuhause">Was zu Hause bleibt</a>&nbsp;·
+      <a href="#grenzen">Die Grenzen</a></p>
+
+    <div class="note" role="note">
+      <p><strong>Wichtig:</strong> NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.
+        Der Stream der Kamera läuft unverschlüsselt durch dein Heimnetz. Android kann jede App ohne
+        Vorwarnung beenden, und eine beendete App kann dich nicht mehr warnen.</p>
+    </div>
+
+    <h2 id="so">So funktioniert es</h2>
+    <ul>
+      <li><strong>Die Kamera</strong> bietet in deinem Heimnetz einen lokalen Stream (RTSP) an,
+        sobald du ihn in der App des Herstellers einschaltest. Die Tapo C110, mit der NapReceiver
+        getestet wurde, kann das; siehe <a href="./#kameras">welche Kameras funktionieren</a>.</li>
+      <li><strong>Die App</strong> verbindet sich mit der Adresse der Kamera in deinem Netz und
+        spielt den Stream: Bild und Ton, solange sie offen ist, nur Ton im Hintergrund oder bei
+        gesperrtem Bildschirm.</li>
+      <li><strong>Die Überwachung</strong> in der App prüft ständig, ob Daten und Ton von der
+        Kamera ankommen. Bleibt die Verbindung länger weg als die Wartezeit (standardmäßig 30
+        Sekunden), schlägt das Handy Alarm. Auch das geschieht allein auf dem Handy.</li>
+    </ul>
+    <p>Die App hat keinen eigenen Server und kein Konto und enthält keine Nutzungsanalyse, keine
+      Absturzberichte und keine Werbung. Sie nutzt keine Google-Play-Dienste; deshalb verbindet
+      sich auch die App aus Google Play nicht mit dem Internet.</p>
+
+    <h2 id="zuhause">Was zu Hause bleibt</h2>
+    <ul>
+      <li><strong>Bild und Ton</strong> der Kamera werden abgespielt, nie aufgenommen und nie
+        gespeichert.</li>
+      <li><strong>Die Angaben zu deiner Kamera</strong> (Name, Adresse, Benutzername und Passwort)
+        bleiben auf dem Handy. Benutzername und Passwort liegen dort verschlüsselt.</li>
+      <li><strong>Das Diagnose-Log</strong> verlässt das Handy nur, wenn du es selbst
+        teilst.</li>
+    </ul>
+    <p>Die Einzelheiten, auch jede Android-Berechtigung, nach der die App fragt, stehen in der
+      <a href="datenschutz.html">Datenschutzerklärung</a>.</p>
+
+    <h2 id="grenzen">Die ehrlichen Grenzen</h2>
+    <ul>
+      <li><strong>Nur zu Hause.</strong> Ohne Cloud gibt es nichts, das Bild und Ton zu dir nach
+        draußen weiterreicht. Die App funktioniert nur in deinem Heimnetz; gehst du mit dem Handy
+        aus dem WLAN, kommt nach der Wartezeit der Alarm.</li>
+      <li><strong>Die Kamera spricht womöglich weiter mit ihrem Hersteller.</strong> NapReceiver
+        selbst braucht kein Konto. Die App der Kamera verlangt für die Einrichtung aber ein Konto
+        beim Hersteller, und die Kamera bleibt mit ihrem Hersteller verbunden, solange du sie nicht
+        in deinem Router sperrst. Wie das geht und was es kostet, steht in der Anleitung:
+        <a href="babyphone-selbst-zusammenstellen.html#internet">der Kamera das Internet
+        sperren</a>.</li>
+      <li><strong>Die Uhr der Kamera.</strong> Manche Kameras brauchen das Internet für ihre Uhr.
+        Sperrst du es und stimmt die Zeit im Bild nicht, gib der Kamera den Zugang zu einem
+        Zeitserver (NTP) frei.</li>
+      <li><strong>Der Stream ist unverschlüsselt.</strong> In deinem Heimnetz schützen ihn nur dein
+        WLAN und das Passwort der Kamera. Gib der Kamera ein eigenes, sicheres Passwort und mach sie
+        nie aus dem Internet erreichbar.</li>
+    </ul>
+
+    <h2 id="mehr">Mehr</h2>
+    <ul>
+      <li><a href="babyphone-selbst-zusammenstellen.html">Video-Babyphone selbst zusammenstellen</a></li>
+      <li><a href="tapo-ton-bei-gesperrtem-handy.html">Tapo-Kamera: Ton hören, wenn das Handy gesperrt ist</a></li>
+      <li><a href="babyphone-app-haeufige-fragen.html">Häufige Fragen</a></li>
+      <li><a href="./#bezug">So bekommst du die App</a></li>
+    </ul>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="datenschutz.html">Datenschutz</a></li>
+      <li><a href="impressum.html">Impressum</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Quelltext</a></li>
+      <li><a href="../baby-monitor-without-cloud.html" hreflang="en" lang="en">English</a></li>
+    </ul>
+  </footer>
+</body>
+</html>
