@@ -1,1 +1,1 @@
-Babyphone mit eigener Kamera, ohne Cloud: Ton im Hintergrund, Alarm bei Abbruch
+WLAN-Kamera (RTSP) als Babyphone, ohne Cloud: Hintergrundton, Alarm bei Abbruch
