@@ -458,7 +458,7 @@ Die Punkte dieses Abschnitts sind keine Rechtsberatung und sollten vor einer Ver
 | Punkt | Festlegung |
 |---|---|
 | Name der App | NapReceiver |
-| Anzeigename im Store | „NapReceiver" mit beschreibendem Zusatz, höchstens 30 Zeichen (Grenze von Google Play). Vorschlag: „NapReceiver: RTSP Baby Monitor" (30) und deutsch „NapReceiver: RTSP-Babyphone" (27), Alternativen in `docs/play-console.md`. Das frühere Beispiel „NapReceiver: Baby Monitor for RTSP Cameras" ist mit 42 Zeichen zu lang. |
+| Anzeigename im Store | „NapReceiver" mit beschreibendem Zusatz, höchstens 30 Zeichen (Grenze von Google Play). Entscheidung vom 19.12.2026 (Issue #201): „NapReceiver: Cam Baby Monitor" (29) und deutsch „NapReceiver: Kamera-Babyphone" (29), weil Eltern so suchen; „RTSP" und „WLAN-Kamera" stehen dafür in der Kurzbeschreibung. Zuvor (für die erste Prüfung bei Google): „NapReceiver: RTSP Baby Monitor" (30) und „NapReceiver: RTSP-Babyphone" (27). Begründung und Alternativen in `docs/play-console.md`. Suchwörter (IP-Kamera, Überwachungskamera, Video-Babyphone, ONVIF) stehen je einmal in natürlichen Sätzen der Beschreibungen, nie als Wortliste (Metadaten-Richtlinie von Google Play). Das frühere Beispiel „NapReceiver: Baby Monitor for RTSP Cameras" ist mit 42 Zeichen zu lang. |
 | GitHub-Konto | SanielDous |
 | Repository (Vorschlag) | `github.com/SanielDous/NapReceiver` |
 | Paketname (`applicationId`) | `io.github.sanieldous.napreceiver`, durchgehend klein geschrieben. Nach einer Veröffentlichung im Play Store nicht mehr änderbar. |

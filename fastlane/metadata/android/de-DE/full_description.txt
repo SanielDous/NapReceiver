@@ -1,4 +1,4 @@
-Hör, was im Kinderzimmer los ist, während du kochst, dich ausruhst oder selbst schläfst. Zusammen mit einer eigenen WLAN-Kamera macht NapReceiver dein Android-Handy zur Elterneinheit eines Babyphones. Bild und Ton bleiben in deinem WLAN: Sie kommen direkt von der Kamera auf dein Handy, ohne Umweg über eine Cloud.*
+Hör, was im Kinderzimmer los ist, während du kochst, dich ausruhst oder selbst schläfst. Zusammen mit einer eigenen WLAN-Kamera (IP-Kamera oder Überwachungskamera mit lokalem Stream) macht NapReceiver dein Android-Handy zur Elterneinheit eines Video-Babyphones. Bild und Ton bleiben in deinem WLAN: Sie kommen direkt von der Kamera auf dein Handy, ohne Umweg über eine Cloud.*
 
 - Privat: keine Cloud, kein Konto, keine Werbung, kein Tracking. Deine Bilder bleiben zu Hause.*
 - Der Ton läuft weiter, auch wenn der Bildschirm aus ist oder du andere Apps nutzt.
@@ -11,7 +11,7 @@ Hör, was im Kinderzimmer los ist, während du kochst, dich ausruhst oder selbst
 
 Was du brauchst:
 - Ein Handy mit Android 13 oder neuer.
-- Eine WLAN-Kamera am Stromnetz, die in deinem Heimnetz einen lokalen Stream (RTSP) mit Ton anbietet. Mit der App getestet: TP-Link Tapo C110. Sollten auch funktionieren, sind aber noch nicht ausprobiert: andere Tapo-Kameras am Stromnetz (etwa C100, C200, C210 und C220) und Reolink-Kameras am Stromnetz wie die E1 Pro. Reine Cloud-Kameras (Ring, Blink, Arlo, Google Nest), Akku-Kameras und herkömmliche Babyphones funktionieren nicht. Kameraliste: https://sanieldous.github.io/NapReceiver/de/
+- Eine WLAN-Kamera am Stromnetz, die in deinem Heimnetz einen lokalen Stream (RTSP) mit Ton anbietet. Die App sucht Kameras in deinem WLAN per ONVIF und über die RTSP-Ports; die Adresse kannst du auch selbst eingeben. Mit der App getestet: TP-Link Tapo C110. Sollten auch funktionieren, sind aber noch nicht ausprobiert: andere Tapo-Kameras am Stromnetz (etwa C100, C200, C210 und C220) und Reolink-Kameras am Stromnetz wie die E1 Pro. Reine Cloud-Kameras (Ring, Blink, Arlo, Google Nest), Akku-Kameras und herkömmliche Babyphones funktionieren nicht. Kameraliste: https://sanieldous.github.io/NapReceiver/de/
 - Handy und Kamera im selben WLAN.
 
 Die App erkennt kein Weinen und keine Bewegung, nimmt nichts auf, hat kein Gegensprechen und funktioniert nur im Heimnetz, nicht von unterwegs. Sie zeigt immer nur eine Kamera gleichzeitig.

@@ -1,4 +1,4 @@
-Hear your child's room while you cook, relax or sleep yourself. NapReceiver turns your Android phone into the parent unit of a baby monitor, together with a Wi-Fi camera of your own. Picture and sound stay in your home Wi-Fi: they go from the camera straight to your phone, not through a cloud.*
+Hear your child's room while you cook, relax or sleep yourself. NapReceiver turns your Android phone into the parent unit of a video baby monitor, together with a Wi-Fi camera of your own (an IP camera or security camera with a local stream). Picture and sound stay in your home Wi-Fi: they go from the camera straight to your phone, not through a cloud.*
 
 - Private: no cloud, no account, no ads, no tracking. Your pictures stay at home.*
 - Sound keeps playing with the screen off and while you use other apps.
@@ -11,7 +11,7 @@ Hear your child's room while you cook, relax or sleep yourself. NapReceiver turn
 
 What you need:
 - A phone with Android 13 or newer.
-- A Wi-Fi camera on mains power that offers a local stream (RTSP) with sound in your home network. Tested with the app: TP-Link Tapo C110. Should work, not tried yet: other Tapo cameras on mains power (such as the C100, C200, C210 and C220) and Reolink cameras on mains power such as the E1 Pro. Cloud-only cameras (Ring, Blink, Arlo, Google Nest), battery cameras and ready-made baby monitors do not work. Camera list: https://sanieldous.github.io/NapReceiver/
+- A Wi-Fi camera on mains power that offers a local stream (RTSP) with sound in your home network. The app searches your Wi-Fi for cameras through ONVIF and the RTSP ports; you can also enter the address yourself. Tested with the app: TP-Link Tapo C110. Should work, not tried yet: other Tapo cameras on mains power (such as the C100, C200, C210 and C220) and Reolink cameras on mains power such as the E1 Pro. Cloud-only cameras (Ring, Blink, Arlo, Google Nest), battery cameras and ready-made baby monitors do not work. Camera list: https://sanieldous.github.io/NapReceiver/
 - Phone and camera in the same Wi-Fi network.
 
 The app does not detect crying or movement, does not record, has no talk-back and does not work from outside your home network. It plays one camera at a time.
