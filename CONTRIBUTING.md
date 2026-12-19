@@ -63,5 +63,5 @@ A `!` after the type (`feat!: ...`) marks a breaking change.
 ## Licence of contributions
 
 By contributing you agree that your contribution is licensed under
-`GPL-3.0-or-later` including the additional permission in
-[LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md).
+`GPL-3.0-or-later`, the plain licence in [LICENSE](LICENSE), without any
+additional permission.

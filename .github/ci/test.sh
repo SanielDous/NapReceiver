@@ -24,7 +24,7 @@ expect_jobs() {
 #           case                                     unit  build e2e
 expect_jobs "docs only"                              "false false false" docs/Spezifikation.md docs/design/app-icon.svg
 expect_jobs "Markdown at the top and in e2e"         "false false false" README.md CHANGELOG.md e2e/README.md
-expect_jobs "licence"                                "false false false" LICENSE LICENSE-EXCEPTION.md
+expect_jobs "licence"                                "false false false" LICENSE
 expect_jobs "site only"                              "false false false" site/index.html site/de/impressum.html
 expect_jobs "store texts only"                       "false false false" fastlane/metadata/android/en-US/title.txt
 expect_jobs "site workflow"                          "false false false" .github/workflows/site.yml .github/site/htmlvalidate.json

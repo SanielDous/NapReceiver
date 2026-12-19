@@ -244,9 +244,8 @@ privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
 Copyright (C) 2026 the NapReceiver contributors.
 
 NapReceiver is free software under the
-[GNU General Public License v3.0 or later](LICENSE), with an
-[additional permission](LICENSE-EXCEPTION.md) under section 7 that allows the
-`play` variant to be combined with Google Play libraries.
+[GNU General Public License v3.0 or later](LICENSE), without additional
+permissions. Neither build variant contains proprietary components.
 
 ### Name and logo
 
