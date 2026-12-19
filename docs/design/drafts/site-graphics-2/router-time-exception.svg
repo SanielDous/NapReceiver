@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+<title>The router blocks the camera's internet, only the time may pass</title>
+<desc>Draft for proposal 11 of issue 207, 16:9. A house at night with the router in its right wall. A line leads from the camera to the router. Behind the router the thick line to the internet cloud ends at a bar (1); the thin line for the time passes and ends at a clock outside (2). Inside, the dotted line from the camera to the phone with its sound arcs stays (3).</desc>
+<defs>
+<radialGradient id="sky" cx="480" cy="220" r="620" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#283593"/><stop offset=".55" stop-color="#1A237E"/><stop offset="1" stop-color="#121A66"/></radialGradient><marker id="tip" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0,0L10,5L0,10z" fill="#C5CAE9"/></marker><symbol id="clock" viewBox="0 0 60 60"><circle cx="30" cy="30" r="25" fill="#E8EAF6" stroke="#9FA8DA" stroke-width="4"/><path d="M30,14V30L41,36" fill="none" stroke="#1A237E" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="30" cy="30" r="3" fill="#1A237E"/></symbol>
+<!-- glyphs, copied unchanged from docs/design/glyphs.svg -->
+<symbol id="camera" viewBox="0 0 60 70"><rect x="8" y="4" width="44" height="40" rx="14" fill="#E8EAF6"/><circle cx="30" cy="24" r="12" fill="#1A237E"/><circle cx="30" cy="24" r="5.5" fill="#3949AB"/><circle cx="27" cy="21" r="2" fill="#C5CAE9"/><circle cx="44" cy="11" r="2.5" fill="#7986CB"/><path d="M25,44h10v10h-10z" fill="#9FA8DA"/><rect x="12" y="54" width="36" height="9" rx="4.5" fill="#9FA8DA"/></symbol>
+<symbol id="router" viewBox="0 0 80 56"><path d="M18,26L12,5M62,26L68,5M14,48V53M66,48V53" stroke="#9FA8DA" stroke-width="4" stroke-linecap="round"/><rect x="4" y="24" width="72" height="24" rx="7" fill="#3949AB" stroke="#9FA8DA" stroke-width="3"/><g fill="#C5CAE9"><circle cx="20" cy="36" r="3"/><circle cx="31" cy="36" r="3"/><circle cx="42" cy="36" r="3"/></g></symbol>
+<symbol id="lock" viewBox="0 0 24 28"><path d="M6,13V9a6,6 0 0 1 12,0V13" fill="none" stroke="#E8EAF6" stroke-width="3"/><rect x="2" y="12" width="20" height="15" rx="3" fill="#E8EAF6"/><circle cx="12" cy="19" r="2.2" fill="#0D1240"/></symbol>
+<symbol id="phone" viewBox="0 0 44 80"><rect x="2" y="2" width="40" height="76" rx="7" fill="#0D1240" stroke="#C5CAE9" stroke-width="3"/><path d="M17,8H27" stroke="#5C6BC0" stroke-width="2" stroke-linecap="round"/><use href="#lock" x="12" y="20" width="20" height="23"/></symbol>
+<symbol id="sound" viewBox="0 0 40 40"><path d="M8.14,20.55A16,16 0 0 1 19.45,31.86M11.25,8.95A28,28 0 0 1 31.05,28.75" fill="none" stroke="#FFD180" stroke-width="4.5" stroke-linecap="round"/></symbol>
+<!-- number badges; the words for each number are in the HTML legend -->
+<symbol id="n1" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M-4,-7L2,-11V11" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol><symbol id="n2" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M-7,-5C-7,-13 7,-13 7,-5C7,1 -7,5 -7,11H7" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol><symbol id="n3" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M-7,-11H6L-1,-2C9,-2 9,11 -1,11C-4,11 -6,10 -7,8" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs>
+<rect width="960" height="540" rx="28" fill="url(#sky)"/>
+<g fill="#C5CAE9"><circle cx="60" cy="470" r="2.5"/><circle cx="300" cy="40" r="1.8"/><circle cx="920" cy="470" r="2"/><circle cx="40" cy="200" r="2"/></g>
+<path fill="#E8EAF6" transform="translate(110 92) scale(4.6) translate(-51 -40.5)" d="M55.55,36.72A6,6 0 1,0 49.64,44.99A5.2,5.2 0 0,1 55.55,36.72z"/>
+<path d="M110,490V246L400,104L690,246V490" fill="#16206E" stroke="#9FA8DA" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M84,490H716" stroke="#9FA8DA" stroke-width="6" stroke-linecap="round"/>
+<path d="M128,318H214" stroke="#9FA8DA" stroke-width="6" stroke-linecap="round"/>
+<use href="#camera" x="140" y="242" width="66" height="77"/>
+<!-- 3 inside: camera to phone, unchanged -->
+<path d="M196,330Q260,420 398,392" fill="none" stroke="#C5CAE9" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 14"/>
+<rect x="390" y="430" width="100" height="58" rx="5" fill="#3949AB"/><path d="M390,430H490" stroke="#9FA8DA" stroke-width="5" stroke-linecap="round"/>
+<use href="#phone" x="414" y="342" width="48" height="87"/>
+<use href="#sound" x="456" y="310" width="44" height="44"/>
+<!-- camera to the router in the wall -->
+<path d="M216,268C380,236 520,240 630,292" fill="none" stroke="#9FA8DA" stroke-width="7" stroke-linecap="round"/>
+<use href="#router" x="626" y="252" width="128" height="90"/>
+<!-- 1 the internet: blocked at a bar right behind the router -->
+<path d="M800,238L842,196" fill="none" stroke="#5C6BC0" stroke-width="5" stroke-linecap="round" stroke-dasharray="2 10"/>
+<path d="M756,282L800,238" fill="none" stroke="#9FA8DA" stroke-width="9" stroke-linecap="round"/>
+<circle cx="800" cy="238" r="20" fill="#121A66" stroke="#E8EAF6" stroke-width="5"/><path d="M786,224L814,252" stroke="#E8EAF6" stroke-width="5" stroke-linecap="round"/>
+<path transform="translate(872 176) scale(1.25)" d="M-29,12A13,13 0 0,1 -19,-10A17,17 0 0,1 12,-14A14,14 0 0,1 29,12Z" fill="#3949AB"/>
+<!-- 2 the time: passes -->
+<path d="M758,318Q800,360 838,400" fill="none" stroke="#FFD180" stroke-width="4" stroke-linecap="round" stroke-dasharray="10 8"/>
+<use href="#clock" x="826" y="388" width="70" height="70"/>
+<use href="#n1" x="838" y="242" width="40" height="40"/><use href="#n2" x="756" y="384" width="40" height="40"/><use href="#n3" x="250" y="410" width="40" height="40"/>
+</svg>
