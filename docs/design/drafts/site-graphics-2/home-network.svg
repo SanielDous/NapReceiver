@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
 <title>Picture and sound stay in the home network</title>
-<desc>Draft for proposal 3 of issue 207, 16:9. A house at night. Inside, in a row: a camera (1), the router with its Wi-Fi (2) and a phone (3) with sound arcs; arrows lead from the camera through the router to the phone. Nothing leads from the phone out of the house; outside a crossed-out cloud. A thin dashed line leads from the camera through the wall to a small cloud of its maker (4).</desc>
+<desc>Picture 3 of issue 207, 16:9. A house at night. Inside, in a row: a camera (1), the router (2) and a phone (3) with sound arcs; arrows lead from the camera through the router to the phone, and nothing leads from the phone out of the house. A thin dashed line leads from the camera through the router and out of the house to the cloud of the camera's maker; behind the router it crosses a sign that it can be cut there (4).</desc>
 <defs>
 <radialGradient id="sky" cx="480" cy="220" r="620" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#283593"/><stop offset=".55" stop-color="#1A237E"/><stop offset="1" stop-color="#121A66"/></radialGradient><marker id="tip" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0,0L10,5L0,10z" fill="#C5CAE9"/></marker>
 <!-- glyphs, copied unchanged from docs/design/glyphs.svg -->
@@ -13,17 +13,16 @@
 <symbol id="n1" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M-4,-7L2,-11V11" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol><symbol id="n2" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M-7,-5C-7,-13 7,-13 7,-5C7,1 -7,5 -7,11H7" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol><symbol id="n3" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M-7,-11H6L-1,-2C9,-2 9,11 -1,11C-4,11 -6,10 -7,8" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol><symbol id="n4" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M3,11V-11L-8,4H8" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </defs>
 <rect width="960" height="540" rx="28" fill="url(#sky)"/>
-<g fill="#C5CAE9"><circle cx="60" cy="470" r="2.5"/><circle cx="300" cy="40" r="1.8"/><circle cx="640" cy="50" r="1.8"/><circle cx="920" cy="470" r="2"/><circle cx="900" cy="320" r="2"/></g>
-<path fill="#E8EAF6" transform="translate(860 92) scale(4.6) translate(-51 -40.5)" d="M55.55,36.72A6,6 0 1,0 49.64,44.99A5.2,5.2 0 0,1 55.55,36.72z"/>
-<path transform="translate(850 240) scale(1.25)" d="M-29,12A13,13 0 0,1 -19,-10A17,17 0 0,1 12,-14A14,14 0 0,1 29,12Z" fill="#3949AB"/><path d="M820,218L880,262" stroke="#19227B" stroke-width="9" stroke-linecap="round"/><path d="M820,218L880,262" stroke="#7986CB" stroke-width="3.5" stroke-linecap="round"/>
+<g fill="#C5CAE9"><circle cx="60" cy="470" r="2.5"/><circle cx="300" cy="40" r="1.8"/><circle cx="640" cy="50" r="1.8"/><circle cx="920" cy="470" r="2"/><circle cx="900" cy="320" r="2"/><circle cx="60" cy="250" r="2"/></g>
+<path fill="#E8EAF6" transform="translate(110 96) scale(4.6) translate(-51 -40.5)" d="M55.55,36.72A6,6 0 1,0 49.64,44.99A5.2,5.2 0 0,1 55.55,36.72z"/>
 <path d="M150,490V246L440,104L730,246V490" fill="#16206E" stroke="#9FA8DA" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M124,490H756" stroke="#9FA8DA" stroke-width="6" stroke-linecap="round"/>
-<!-- 4 the camera's own line to its maker: thin, dashed, through the wall -->
-<path d="M200,300Q150,236 100,200" fill="none" stroke="#7986CB" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 9"/>
-<path transform="translate(76 176) scale(0.8)" d="M-29,12A13,13 0 0,1 -19,-10A17,17 0 0,1 12,-14A14,14 0 0,1 29,12Z" fill="#3949AB"/>
-<use href="#n4" x="56" y="212" width="40" height="40"/>
+<!-- 4 the camera's own line to its maker: thin, dashed, through the router and out; it can be cut at the router -->
+<g fill="none" stroke="#7986CB" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="7 9"><path d="M262,300Q330,250 398,330"/><path d="M484,328Q560,190 804,150"/></g>
+<circle cx="548" cy="252" r="18" fill="#121A66" stroke="#E8EAF6" stroke-width="4.5"/><path d="M535,239L561,265" stroke="#E8EAF6" stroke-width="4.5" stroke-linecap="round"/>
+<path transform="translate(840 142) scale(1.25)" d="M-29,12A13,13 0 0,1 -19,-10A17,17 0 0,1 12,-14A14,14 0 0,1 29,12Z" fill="#3949AB"/>
+<use href="#n4" x="572" y="198" width="40" height="40"/>
 <use href="#camera" x="188" y="296" width="92" height="107"/>
-<g fill="none" stroke="#9FA8DA" stroke-width="5" stroke-linecap="round"><path d="M412,306A36,36 0 0 1 468,306"/><path d="M396,290A58,58 0 0 1 484,290"/></g>
 <use href="#router" x="372" y="318" width="136" height="95"/>
 <use href="#phone" x="600" y="282" width="72" height="131"/>
 <use href="#sound" x="660" y="232" width="62" height="62"/>

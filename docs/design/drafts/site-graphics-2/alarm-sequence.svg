@@ -21,8 +21,7 @@
 <rect x="166" y="362" width="44" height="44" rx="8" fill="#3949AB" stroke="#9FA8DA" stroke-width="3"/><circle cx="181" cy="384" r="3.5" fill="#121A66"/><circle cx="195" cy="384" r="3.5" fill="#121A66"/>
 <!-- 2 the app reconnects: phone and two circling arrows -->
 <use href="#phone" x="334" y="242" width="72" height="131"/>
-<g fill="none" stroke="#C5CAE9" stroke-width="6" stroke-linecap="round"><path d="M336,196A40,40 0 0 1 400,176"/><path d="M404,204A40,40 0 0 1 340,224"/></g>
-<path d="M394,164L410,178L392,188Z" fill="#C5CAE9"/><path d="M346,236L330,222L348,212Z" fill="#C5CAE9"/>
+<path d="M338.1,184.4A34,34 0 0 1 400.8,181.6" fill="none" stroke="#C5CAE9" stroke-width="6" stroke-linecap="round"/><path d="M407.2,195.2L409.9,177.4L391.8,185.9Z" fill="#C5CAE9"/><path d="M401.9,207.6A34,34 0 0 1 339.2,210.4" fill="none" stroke="#C5CAE9" stroke-width="6" stroke-linecap="round"/><path d="M332.8,196.8L330.1,214.6L348.2,206.1Z" fill="#C5CAE9"/>
 <!-- 3 the alarm: phone, red bell, vibration -->
 <use href="#phone" x="554" y="242" width="72" height="131"/>
 <g transform="translate(590 190)"><circle r="34" fill="#E5534B"/><path d="M-14,10V-2A14,14 0 0 1 14,-2V10L18,14H-18Z" fill="#FFF3F2"/><circle cy="19" r="5" fill="#FFF3F2"/></g>

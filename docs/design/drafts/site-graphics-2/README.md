@@ -1,5 +1,9 @@
 # Entwürfe: die nächsten Grafiken der Website
 
+**Überarbeitet nach dem Kommentar vom 19.12.** (Heimnetz, Zeichen für den wiederholten
+Verbindungsversuch, Pfeil im ersten Schritt, Zeichen für die feste Adresse). Gebaut für die Website
+werden sie in PR #212.
+
 Entwürfe zu den übrigen Vorschlägen mit Empfehlung „machen“ aus Issue #207: **3, 4, 5, 6, 7, 11
 und 19**. Nr. 1 und 2 sind mit PR #210 auf dem Weg auf die Website. Hier ist nichts eingebaut;
 dieser Ordner ist zum Ansehen und Entscheiden, jede Grafik kommt danach in einem eigenen kleinen PR.
@@ -23,20 +27,25 @@ Auf die Website kämen die SVGs.
   does not“, nach dem ersten Absatz.
 - **Legende DE:** 1 Kamera: bietet den Stream in deinem Heimnetz an. 2 Dein WLAN: Bild und Ton
   laufen hier durch, unverschlüsselt. 3 Handy mit NapReceiver: spielt ab und überwacht die
-  Verbindung. 4 Die Kamera selbst bleibt mit ihrem Hersteller verbunden, solange du sie nicht im
-  Router sperrst.
+  Verbindung. 4 Die Kamera selbst hält über deinen Router Verbindung zu ihrem Hersteller; dort
+  kannst du sie kappen.
 - **Legende EN:** 1 Camera: offers the stream on your home network. 2 Your Wi-Fi: picture and
   sound pass through here, unencrypted. 3 Phone with NapReceiver: plays the stream and watches the
-  connection. 4 The camera itself stays connected to its maker unless you block it in your router.
+  connection. 4 The camera itself keeps a connection to its maker through your router; you can cut
+  it there.
+- **Überarbeitet:** Die zweite, durchgestrichene Wolke ist weg. Die Linie der Kamera zu ihrem
+  Hersteller läuft jetzt durch den Router hinaus, und direkt hinter dem Router zeigt das
+  Sperrzeichen aus Nr. 11, dass man sie dort kappen kann (4). Der Mond ist nach links gewandert.
 - **Alt DE:** „Schaubild: Bild und Ton gehen von der Kamera über das WLAN zum Handy und bleiben im
-  Haus. Vom Handy führt keine Verbindung nach draußen. Die Kamera hat eine eigene Verbindung zu
-  ihrem Hersteller.“
+  Haus. Vom Handy führt keine Verbindung nach draußen. Die Kamera hat über den Router eine eigene
+  Verbindung zu ihrem Hersteller, die sich im Router kappen lässt.“
 - **Alt EN:** “Diagram: picture and sound go from the camera through the Wi-Fi to the phone and stay
   inside the home. No connection leads from the phone to the outside. The camera has its own
-  connection to its maker.”
+  connection to its maker through the router, which can be cut there.”
 - **Schwächen:** Die gestrichelte Linie 4 ist bewusst dünn; auf dem Handy (360 Pixel) ist sie nur
-  noch zu ahnen, die Marke 4 trägt dort die Aussage. Die Wolke des Herstellers ist dieselbe Wolke
-  wie die durchgestrichene, nur kleiner; ein eigenes Zeichen wäre deutlicher. Seit PR #206 nennt
+  noch zu ahnen, die Marke 4 und das Sperrzeichen tragen dort die Aussage. Ohne Legende könnte man
+  das Sperrzeichen als „ist schon gesperrt“ lesen; die Legende sagt „kannst du kappen“. Die WLAN-Bögen
+  über dem Router sind weggefallen, weil dort jetzt die Linie zum Hersteller läuft. Seit PR #206 nennt
   die Seite unter „Nur zu Hause“ auch die VPN-App; das Bild zeigt sie nicht, und das soll so bleiben
   (die VPN-App steht nicht im Vordergrund).
 - **Größe:** 5,5 KB.
@@ -61,6 +70,9 @@ Auf die Website kämen die SVGs.
 - **Alt EN:** “Four steps: the connection to the camera drops, the app reconnects, after the waiting
   time the phone sounds an alarm, and the alarm ends when the connection is back or you acknowledge
   it.”
+- **Überarbeitet:** Das Zeichen für den wiederholten Verbindungsversuch ist neu konstruiert: zwei
+  Bögen desselben Kreises (Mitte 370/196, Radius 34), jede Pfeilspitze liegt mit ihrer Achse auf der
+  Tangente am Ende ihres Bogens.
 - **Schwächen:** Station 4 ist die schwächste: Der Haken und der gedrückte Knopf stehen
   übereinander, aber dass es zwei verschiedene Ausgänge sind, sagt erst die Legende. Der Knopf ist
   ohne Finger gezeichnet (keine Menschen); die Bögen um ihn sollen „gedrückt“ heißen. Rot (`#E5534B`)
@@ -87,10 +99,18 @@ Alarm testen). Obere Hälfte: helle Seite, untere: dunkle Seite.
   (Striche `#1A237E` auf hell, `#C5CAE9` auf dunkel; der Ton in `#B26A00` bzw. `#FFD180`). Dafür
   braucht die SVG ein `<style>`; die Prüfung aus PR #210 lässt das zu, solange es nichts lädt.
   Je 0,5 bis 0,6 KB.
+- **Überarbeitet:** Der Pfeil im ersten Zeichen der zweiten Reihe ist nach derselben Regel
+  konstruiert (ein Kreisbogen, die Spitze auf der Tangente). Für die feste Adresse hängt jetzt ein
+  Anhänger mit drei Punkten am Router (A, gewählt) statt der Stecknadel; zwei weitere Möglichkeiten
+  zum Vergleich: ein Adressfeld über dem Router (B, liest sich leicht als Sprechblase) und ein
+  Anker (C, „fest“, aber eher Schifffahrt):
+
+  ![Zeichen für die feste Adresse: A Anhänger, B Adressfeld, C Anker; oben hell, unten dunkel](address-alternatives.png)
+
 - **Schwächen:** Die Seite folgt dem System, ein `<img>` auch: Beides schaltet gemeinsam um, es sei
   denn, ein Browser setzt das Farbschema der Seite anders als das des Systems (selten). Der
-  Schlüssel (Schritt 2) und die Stecknadel (Schritt 3) sind die abstraktesten Zeichen. In Schritt 1
-  überdeckt der Kreispfeil die Kamera leicht. Die Kamera mit Tonbögen (Schritt 5) zeigt bewusst
+  Schlüssel (Schritt 2) und der Anhänger (Schritt 3) sind die abstraktesten Zeichen; der Anhänger
+  ist in 64 Pixeln klein. Die Kamera mit Tonbögen (Schritt 5) zeigt bewusst
   kein Kinderbett (Vorschlag 9: lassen).
 
 ## 7 Schritt 4: App-Bild „Kamera einrichten“
