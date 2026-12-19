@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kamera ohne Internet: So stimmt die Uhrzeit (Tapo C110, FRITZ!Box)</title>
+  <meta name="description" content="Warum eine WLAN-Kamera ohne Internet die falsche Uhrzeit zeigt und wie du ihr die Zeit trotzdem gibst. Am Beispiel Tapo C110 und FRITZ!Box.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/de/kamera-uhrzeit-ohne-internet.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/kamera-uhrzeit-ohne-internet.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="Kamera ohne Internet: So stimmt die Uhrzeit">
+  <meta property="og:description" content="Warum eine WLAN-Kamera ohne Internet die falsche Uhrzeit zeigt und wie du ihr die Zeit trotzdem gibst. Am Beispiel Tapo C110 und FRITZ!Box.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/kamera-uhrzeit-ohne-internet.html">
+  <meta property="og:locale" content="de_DE">
+  <meta property="og:locale:alternate" content="en_GB">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="Das Symbol der App NapReceiver: ein schlafendes Gesicht mit Funkwellen">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Kamera ohne Internet: So stimmt die Uhrzeit",
+    "inLanguage": "de",
+    "url": "https://sanieldous.github.io/NapReceiver/de/kamera-uhrzeit-ohne-internet.html"
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Zum Inhalt springen</a>
+  <header>
+    <a class="brand" href="./"><img src="../icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Website">
+      <ul>
+        <li><a href="./">App</a></li>
+        <li><a href="babyphone-selbst-zusammenstellen.html">Anleitung</a></li>
+        <li class="lang"><a href="../camera-clock-without-internet.html" hreflang="en" lang="en">English</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>Kamera ohne Internet: So stimmt die Uhrzeit</h1>
+    <p class="lead">Diese Seite gehört zur <a href="babyphone-selbst-zusammenstellen.html">Anleitung</a>.
+      Sie ist für dich, wenn du der Kamera das Internet gesperrt hast und die Uhrzeit im Bild
+      nicht mehr stimmt.</p>
+    <p class="jump"><a href="#warum">Warum</a>&nbsp;· <a href="#ausnahme">Ausnahme für die Uhrzeit</a>&nbsp;·
+      <a href="#kurz-entsperren">Kurz entsperren</a>&nbsp;·
+      <a href="#zeitserver">FRITZ!Box als Zeitserver</a></p>
+    <p>Die Beispiele sind die Kamera TP-Link Tapo C110 und eine FRITZ!Box. Die Namen in der
+      FRITZ!Box können je nach Modell und FRITZ!OS-Version etwas anders lauten.</p>
+
+    <h2 id="warum">Warum die Uhr falsch geht</h2>
+    <p>Die Kamera stellt ihre Uhr nach einem Zeitserver im Internet. Das geschieht über das
+      Netzwerkprotokoll NTP. TP-Link schreibt, dass die Tapo-Kameras dafür Zugang zum Internet
+      brauchen. Ist das Internet gesperrt, kann die Uhr der Kamera falsch gehen.</p>
+    <p>Das merkst du an einer falschen Uhrzeit oder einem falschen Datum:</p>
+    <ul>
+      <li>in der Zeitangabe, die die Kamera ins Bild schreibt,</li>
+      <li>bei Aufnahmen und Ereignissen in der App des Herstellers.</li>
+    </ul>
+    <p>Nachts zeigt das Bild dann eine Zeit, auf die du dich nicht verlassen kannst. Im Test des
+      Projekts mit der Tapo C110 zeigte sich: Eine gesperrte Kamera verliert ihre Uhrzeit, sobald
+      sie einmal ohne Strom war. Für eine gesperrte Kamera ist deshalb der erste Weg unten der
+      empfohlene.</p>
+
+    <h2 id="ausnahme">Empfohlen: sperren, aber die Uhrzeit durchlassen</h2>
+    <p>Die Kamera bleibt gesperrt. Nur die Anfrage nach der Uhrzeit darf ins Internet.
+      Zeitserver antworten über UDP auf Port 123. Dafür legst du in der FRITZ!Box eine
+      Netzwerkanwendung mit genau diesem Port an und erlaubst sie als Ausnahme. So ist es beim
+      Projekt an einer FRITZ!Box eingerichtet, und die Tapo C110 hat damit die richtige
+      Uhrzeit.</p>
+    <ol>
+      <li>Öffne die FRITZ!Box im Browser unter <code>fritz.box</code>.</li>
+      <li>Geh zu „Internet“ → „Filter“ → „Listen“ und dort zu „Netzwerkanwendungen“. Wähle
+        „Netzwerkanwendung hinzufügen“ und nenn sie „NTP“.</li>
+      <li>Leg darin eine Regel an: Protokoll UDP, Port 123. Mehr braucht es nicht, denn hier
+        steht, was erlaubt ist.</li>
+      <li>Geh zu „Internet“ → „Filter“ → „Kindersicherung“. Sperr dort das Internet der Kamera,
+        und trag dabei die Netzwerkanwendung „NTP“ als Ausnahme ein.</li>
+      <li>Starte die FRITZ!Box neu. Sonst gilt die neue Regel nicht für Verbindungen, die schon
+        bestehen.</li>
+      <li>Zieh zur Probe den Stecker der Kamera und steck ihn wieder ein. Nach ein paar Minuten
+        muss die Uhrzeit im Bild stimmen. Das ist zugleich der Test des Alarms (Schritt 6 der
+        Anleitung).</li>
+    </ol>
+
+    <h2 id="kurz-entsperren">Für zwischendurch: kurz entsperren</h2>
+    <p>Das empfiehlt TP-Link für die Tapo-Kameras: Gib der Kamera das Internet für eine Weile
+      frei, bis sie die Zeit hat. Das hält aber nur, bis die Kamera das nächste Mal ohne Strom
+      ist, etwa nach einem Stromausfall. Dann ist die Uhrzeit wieder falsch.</p>
+    <ol>
+      <li>Geh zu „Internet“ → „Filter“ → „Kindersicherung“.</li>
+      <li>Wähle bei der Kamera „Entsperren“.</li>
+      <li>Warte ein paar Minuten und schau, ob die Uhrzeit im Bild stimmt. Installiere bei der
+        Gelegenheit auch Updates der Kamera.</li>
+      <li>Wähle bei der Kamera wieder „Sperren“.</li>
+    </ol>
+
+    <h2 id="zeitserver">Die FRITZ!Box als Zeitserver</h2>
+    <p>Die FRITZ!Box kann selbst als Zeitserver für dein Heimnetz arbeiten. Die Sperre im Filter
+      nimmt einem Gerät nur das Internet, nicht das Heimnetz. Das hilft aber nur bei Kameras, in
+      denen du einen Zeitserver eintragen kannst.</p>
+    <ol>
+      <li>Geh zu „Heimnetz“ → „Netzwerk“ → „Netzwerkeinstellungen“. Steht dort kein Abschnitt
+        „Zeitsynchronisation“, öffne zuerst „weitere Einstellungen“.</li>
+      <li>Schalte unter „Zeitsynchronisation“ die Option „FRITZ!Box als Zeitserver im Heimnetz
+        bereitstellen“ ein und wähle „Übernehmen“. Laut AVM ist sie ab Werk schon an.</li>
+      <li>Trag in der Kamera als Zeitserver (NTP-Server) <code>fritz.box</code> ein. Nimmt die
+        Kamera keinen Namen an, trag die Adresse der FRITZ!Box ein; ab Werk ist das
+        <code>192.168.178.1</code>.</li>
+    </ol>
+    <div class="example">
+      <p><strong>Tapo C110:</strong> Die Tapo-App hat kein Feld für einen Zeitserver. Im Forum von
+        TP-Link heißt es, dass Tapo-Kameras keinen Zeitserver im Heimnetz unterstützen. Ob die
+        Kamera ihn von selbst findet, ist nicht belegt. Nimm bei der Tapo den empfohlenen Weg
+        oben.</p>
+    </div>
+
+    <h2 id="mehr">Mehr</h2>
+    <ul>
+      <li><a href="babyphone-selbst-zusammenstellen.html#internet">Zurück zur Anleitung: der Kamera das Internet sperren</a></li>
+      <li><a href="babyphone-ohne-cloud.html">Babyphone ohne Cloud</a></li>
+      <li><a href="babyphone-app-haeufige-fragen.html">Häufige Fragen</a></li>
+      <li>Ratgeber von AVM: <a href="https://fritz.com/ratgeber/so-nutzen-sie-die-geraetesperre" rel="noopener">So nutzen Sie die Gerätesperre</a></li>
+      <li>Hilfe von TP-Link (englisch): <a href="https://community.tp-link.com/en/smart-home/forum/topic/269202" rel="noopener">Tapo Camera Shows Wrong Date and Time</a></li>
+    </ul>
+
+    <p><small>NapReceiver ist eine unabhängige App und steht in keiner Verbindung zu TP-Link oder
+      AVM.</small></p>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="datenschutz.html">Datenschutz</a></li>
+      <li><a href="impressum.html">Impressum</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Quelltext</a></li>
+      <li><a href="../camera-clock-without-internet.html" hreflang="en" lang="en">English</a></li>
+    </ul>
+  </footer>
+</body>
+</html>
