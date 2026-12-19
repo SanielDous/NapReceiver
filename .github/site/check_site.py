@@ -4,8 +4,9 @@
 Run from the repository root: python3 -I .github/site/check_site.py
 
 The sitemap:
-- lists every page under site/ that search engines may index, and nothing else: a page with
-  <meta name="robots" content="noindex"> (the 404 page, the legal notice) must not be in it;
+- lists every page under site/ that search engines may index, and nothing else: a page whose
+  robots meta says noindex (the 404 page, the legal notice) must not be in it, and the legal
+  notice in both languages must say noindex;
 - gives each URL the same language alternates (hreflang, x-default included) as the <link
   rel="alternate"> tags in the page itself;
 - gives each URL a lastmod (YYYY-MM-DD) that is not later than the last commit that changed the
@@ -19,10 +20,17 @@ The 404 page: GitHub Pages serves it for any missing path, so its links are abso
 (/NapReceiver/...). It must say noindex, and every such link must lead to a file in site/. Link
 checkers that resolve relative links do not understand these, so this script checks them.
 
+Active content: no page has an <iframe>, an on...= event attribute or a javascript: URL.
+
 Structured data (JSON-LD, W1e): the only <script> allowed anywhere is a data block
-<script type="application/ld+json">. Each one parses as JSON, uses the schema.org context, and
-everything it says is visible on the page: every name, headline, text and description is found
-word for word in the text of the page body, and every url leads to a page of the site.
+<script type="application/ld+json">. Each one parses as JSON and uses the schema.org context.
+Every name, headline, text and description in it is found word for word in the text of the page
+body (tags removed; the script cannot tell whether CSS hides an element, so keep such text out of
+hidden elements by review). Every url leads to a page of the site and, with a #fragment, to an id
+that exists there; the url of the top-level object is the page's canonical. In a FAQPage the
+questions are the page's question headings (h2 ending in "?"), the same ones in the same order,
+each with the paragraph right after its heading as the answer. When "offers" with the Google Play
+URL arrives, this check needs a rule for URLs outside the site.
 """
 
 import html
@@ -39,7 +47,15 @@ NS = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9", "x": "http://www.w3.or
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ALTERNATE = re.compile(r"<link\s+rel=\"alternate\"\s+hreflang=\"([^\"]+)\"\s+href=\"([^\"]+)\"\s*>")
 LINK = re.compile(r"\b(?:href|src)=\"([^\"]*)\"")
-NOINDEX = '<meta name="robots" content="noindex">'
+NOINDEX = re.compile(r"<meta\s+name=\"robots\"\s+content=\"[^\"]*\bnoindex\b[^\"]*\"\s*/?>", re.IGNORECASE)
+MUST_NOINDEX = ("legal-notice.html", "de/impressum.html")
+ACTIVE = [
+    (re.compile(r"<iframe\b", re.IGNORECASE), "an <iframe>"),
+    (re.compile(r"<[a-zA-Z][^>]*\son[a-z]+\s*=", re.IGNORECASE), "an on...= event attribute"),
+    (re.compile(r"javascript:", re.IGNORECASE), "a javascript: URL"),
+]
+CANONICAL = re.compile(r"<link rel=\"canonical\" href=\"([^\"]+)\">")
+QUESTION = re.compile(r"<h2\b[^>]*>([^<]*\?)</h2>\s*<p>(.*?)</p>", re.DOTALL)
 SCRIPT_TAG = re.compile(r"<script\b[^>]*>", re.IGNORECASE)
 JSON_LD = re.compile(r"<script type=\"application/ld\+json\">(.*?)</script>", re.DOTALL)
 SCRIPT_BLOCK = re.compile(r"<script\b.*?</script>", re.DOTALL | re.IGNORECASE)
@@ -87,7 +103,7 @@ def check_sitemap(site, errors):
         if not path.is_file():
             errors.append(f"{loc}: no file {path}")
             continue
-        if NOINDEX in path.read_text(encoding="utf-8"):
+        if NOINDEX.search(path.read_text(encoding="utf-8")):
             errors.append(f"{loc}: the page says noindex, so it does not belong in the sitemap")
 
         in_sitemap = {a.get("hreflang"): a.get("href") for a in url.findall("x:link", NS)}
@@ -110,15 +126,18 @@ def check_sitemap(site, errors):
                 errors.append(f"{loc}: this pull request changes {path} (last on {changed_in_pr});"
                               f" set its lastmod in site/sitemap.xml to {changed_in_pr}")
 
-    pages = {p for p in site.rglob("*.html") if NOINDEX not in p.read_text(encoding="utf-8")}
+    pages = {p for p in site.rglob("*.html") if not NOINDEX.search(p.read_text(encoding="utf-8"))}
     for p in sorted(pages - listed):
         errors.append(f"{p}: page missing in the sitemap")
+    for name in MUST_NOINDEX:
+        if (site / name) in pages:
+            errors.append(f"{site / name}: the legal notice must say noindex (W2)")
 
 
 def check_404(site, errors):
     page = site / "404.html"
     text = page.read_text(encoding="utf-8")
-    if '<meta name="robots" content="noindex">' not in text:
+    if not NOINDEX.search(text):
         errors.append(f"{page}: needs <meta name=\"robots\" content=\"noindex\">")
     for link in LINK.findall(text):
         if link.startswith(("https://", "#")):
@@ -140,6 +159,11 @@ def visible_text(page_html):
     return " ".join(html.unescape(body).split())
 
 
+def plain(fragment):
+    """Text of an HTML fragment, as visible_text makes it."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", "", fragment)).split())
+
+
 def walk(value, key=None):
     """All (key, string) pairs in a JSON value, at any depth."""
     if isinstance(value, dict):
@@ -155,6 +179,10 @@ def walk(value, key=None):
 def check_structured_data(site, errors):
     for page in sorted(site.rglob("*.html")):
         text = page.read_text(encoding="utf-8")
+        for pattern, what in ACTIVE:
+            if pattern.search(text):
+                errors.append(f"{page}: {what} is not allowed")
+        canonical = CANONICAL.search(text)
         for tag in SCRIPT_TAG.findall(text):
             if tag != '<script type="application/ld+json">':
                 errors.append(f"{page}: {tag} is not allowed; the only script is a JSON-LD data block")
@@ -170,6 +198,15 @@ def check_structured_data(site, errors):
                 continue
             if visible is None:
                 visible = visible_text(text)
+            if not canonical or data.get("url") != canonical.group(1):
+                errors.append(f"{page}: the url of the JSON-LD object must be the page's canonical")
+            if data.get("@type") == "FAQPage":
+                on_page = [(plain(q), plain(a)) for q, a in QUESTION.findall(text)]
+                in_data = [(q.get("name"), q.get("acceptedAnswer", {}).get("text"))
+                           for q in data.get("mainEntity", [])]
+                if on_page != in_data:
+                    errors.append(f"{page}: the FAQPage questions and answers differ from the question"
+                                  f" headings on the page and the paragraphs after them")
             for key, value in walk(data):
                 if key in VISIBLE_KEYS and " ".join(value.split()) not in visible:
                     errors.append(f"{page}: JSON-LD {key} is not visible on the page: {value!r}")
@@ -181,6 +218,10 @@ def check_structured_data(site, errors):
                         continue
                     if not target.is_file():
                         errors.append(f"{page}: JSON-LD url {value} leads to no file ({target})")
+                    elif "#" in value:
+                        anchor = value.split("#", 1)[1]
+                        if f'id="{anchor}"' not in target.read_text(encoding="utf-8"):
+                            errors.append(f"{page}: JSON-LD url {value} leads to no id {anchor!r}")
 
 
 def main():

@@ -53,7 +53,7 @@
         "name": "Brauche ich Internet, eine Cloud oder ein Konto?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Für NapReceiver nicht: Die App hat keinen eigenen Server, braucht kein Konto und verbindet sich nie mit dem Internet. Die App der Kamera verlangt für die Einrichtung ein Konto beim Hersteller, und die Kamera bleibt mit ihrem Hersteller verbunden, solange du sie nicht in deinem Router sperrst. Mehr dazu unter Babyphone ohne Cloud."
+          "text": "Für NapReceiver nicht: Die App hat keinen eigenen Server, braucht kein Konto und verbindet sich nur mit der Adresse der Kamera, die du einträgst. Die App der Kamera verlangt für die Einrichtung ein Konto beim Hersteller, und die Kamera bleibt mit ihrem Hersteller verbunden, solange du sie nicht in deinem Router sperrst. Mehr dazu unter Babyphone ohne Cloud."
         }
       },
       {
@@ -61,7 +61,7 @@
         "name": "Funktioniert die App auch unterwegs?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Nein. Die App funktioniert nur in deinem Heimnetz, mit Handy und Kamera im selben WLAN. Gehst du mit dem Handy aus dem WLAN, kommt nach der Wartezeit der Alarm."
+          "text": "Von Haus aus nicht. Die App verbindet sich mit der Kamera nur über WLAN, ein Netzwerkkabel oder den eigenen Hotspot des Handys, nie über bloße mobile Daten; gehst du mit dem Handy aus dem WLAN, kommt nach der Wartezeit der Alarm. Hast du ein eigenes VPN in dein Heimnetz, lässt eine Einstellung (ab Werk aus) die App die Kamera durch diese VPN-App über mobile Daten erreichen. Was die VPN-App mit Bild, Ton und der Anmeldung bei der Kamera macht, kann NapReceiver nicht prüfen; nutze nur eine, der du vertraust."
         }
       },
       {
@@ -172,14 +172,18 @@
 
     <h2 id="internet">Brauche ich Internet, eine Cloud oder ein Konto?</h2>
     <p>Für NapReceiver nicht: Die App hat keinen eigenen Server, braucht kein Konto und verbindet
-      sich nie mit dem Internet. Die App der Kamera verlangt für die Einrichtung ein Konto beim
+      sich nur mit der Adresse der Kamera, die du einträgst. Die App der Kamera verlangt für die Einrichtung ein Konto beim
       Hersteller, und die Kamera bleibt mit ihrem Hersteller verbunden, solange du sie nicht in
       deinem Router sperrst. Mehr dazu unter <a href="babyphone-ohne-cloud.html">Babyphone ohne
       Cloud</a>.</p>
 
     <h2 id="unterwegs">Funktioniert die App auch unterwegs?</h2>
-    <p>Nein. Die App funktioniert nur in deinem Heimnetz, mit Handy und Kamera im selben WLAN.
-      Gehst du mit dem Handy aus dem WLAN, kommt nach der Wartezeit der Alarm.</p>
+    <p>Von Haus aus nicht. Die App verbindet sich mit der Kamera nur über WLAN, ein Netzwerkkabel
+      oder den eigenen Hotspot des Handys, nie über bloße mobile Daten; gehst du mit dem Handy aus
+      dem WLAN, kommt nach der Wartezeit der Alarm. Hast du ein eigenes VPN in dein Heimnetz, lässt
+      eine Einstellung (ab Werk aus) die App die Kamera durch diese VPN-App über mobile Daten
+      erreichen. Was die VPN-App mit Bild, Ton und der Anmeldung bei der Kamera macht, kann
+      NapReceiver nicht prüfen; nutze nur eine, der du vertraust.</p>
 
     <h2 id="ausfall">Was passiert, wenn das WLAN oder die Kamera ausfällt?</h2>
     <p>Die App verbindet sich selbst neu. Bleibt die Verbindung länger weg als die Wartezeit

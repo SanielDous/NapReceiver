@@ -53,7 +53,7 @@
         "name": "Do I need the internet, a cloud or an account?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Not for NapReceiver: the app has no server of its own, needs no account and never connects to the internet. The camera's own app needs the manufacturer's account for the set-up, and the camera stays connected to its manufacturer unless you block it in your router. More in a baby monitor without a cloud."
+          "text": "Not for NapReceiver: the app has no server of its own, needs no account and connects only to the camera address you enter. The camera's own app needs the manufacturer's account for the set-up, and the camera stays connected to its manufacturer unless you block it in your router. More in a baby monitor without a cloud."
         }
       },
       {
@@ -61,7 +61,7 @@
         "name": "Does it work away from home?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "No. The app works only in your home network, with phone and camera in the same Wi-Fi. If you walk out of the Wi-Fi with the phone, you get the alarm after the waiting time."
+          "text": "Not out of the box. The app connects to the camera only over Wi-Fi, a network cable or the phone's own hotspot, never over plain mobile data; if you walk out of the Wi-Fi with the phone, you get the alarm after the waiting time. If you run your own VPN into your home network, a setting that is off by default lets the app reach the camera through that VPN app over mobile data. NapReceiver cannot check what the VPN app does with picture, sound and the camera's sign-in, so use only one you trust."
         }
       },
       {
@@ -170,14 +170,18 @@
       <a href="tapo-sound-with-phone-locked.html">Tapo camera sound with the phone locked</a>.</p>
 
     <h2 id="internet">Do I need the internet, a cloud or an account?</h2>
-    <p>Not for NapReceiver: the app has no server of its own, needs no account and never connects
-      to the internet. The camera's own app needs the manufacturer's account for the set-up, and
+    <p>Not for NapReceiver: the app has no server of its own, needs no account and connects only to
+      the camera address you enter. The camera's own app needs the manufacturer's account for the set-up, and
       the camera stays connected to its manufacturer unless you block it in your router. More in
       <a href="baby-monitor-without-cloud.html">a baby monitor without a cloud</a>.</p>
 
     <h2 id="away">Does it work away from home?</h2>
-    <p>No. The app works only in your home network, with phone and camera in the same Wi-Fi. If you
-      walk out of the Wi-Fi with the phone, you get the alarm after the waiting time.</p>
+    <p>Not out of the box. The app connects to the camera only over Wi-Fi, a network cable or the
+      phone's own hotspot, never over plain mobile data; if you walk out of the Wi-Fi with the
+      phone, you get the alarm after the waiting time. If you run your own VPN into your home
+      network, a setting that is off by default lets the app reach the camera through that VPN app
+      over mobile data. NapReceiver cannot check what the VPN app does with picture, sound and the
+      camera's sign-in, so use only one you trust.</p>
 
     <h2 id="dropout">What happens when the Wi-Fi or the camera drops out?</h2>
     <p>The app reconnects on its own. If the connection stays down longer than the waiting time
