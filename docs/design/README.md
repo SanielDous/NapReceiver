@@ -38,7 +38,7 @@ art. Pictures 16:9.
 | File | What | Used on |
 |---|---|---|
 | `site/img/scene-locked.svg` | The phone locked on the nightstand, the sound keeps playing; the nursery in a round inset. | Home pages and the Tapo pages, after the introduction. |
-| `site/img/<en, de>/app-open.png`, `app-notification.png`, `app-alarm.png` | Store screenshots 1, 4 and 2 of the language, scaled to a third (360 × 640), full colour; built by `.github/site/app_pictures.py build`, never by hand. | The tiles of the three states, on the home pages and the Tapo pages. |
+| `site/img/<en, de>/app-open.png`, `app-notification.png`, `app-alarm.png` | Store screenshots 1, 4 and 2 of the language, scaled to a third (360 × 640), full colour; built by `.github/site/app_pictures.py build` (standard library only), never by hand; the workflow "Store screenshots" builds them together with new store screenshots. | The tiles of the three states, on the home pages and the Tapo pages. |
 
 To draw a new picture, copy the glyphs it needs from `glyphs.svg` unchanged and place them with
 `<use href="#camera" x=".." y=".." width=".." height=".."/>`. Look at it at 720 and at 360 px

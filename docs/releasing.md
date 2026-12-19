@@ -725,11 +725,9 @@ the workflow **Store screenshots** (`.github/workflows/store-screenshots.yml`), 
    Known: picture 4 (the notification shade) can come out changed without a change in the app,
    because System UI draws the tiles above the shade and its "no notifications" text in one of two
    brightnesses from run to run. If that is the only change, do not merge it.
-   The site shows scaled-down copies of phone pictures 1, 2 and 4 (spec W7). When one of them
-   changed, the check **Site** of the pull request fails until the copies are built again: on the
-   branch, run `python3 .github/site/app_pictures.py build` (needs Pillow), look at the copies
-   under `site/img/`, commit them and push.
-   This is the one commit the branch takes by hand; a later run starts it anew anyway.
+   The site shows scaled-down copies of phone pictures 1, 2 and 4 (spec W7). The workflow
+   builds them (`.github/site/app_pictures.py build`) in the same commit as the store pictures, so
+   the check **Site** of the pull request stays green; look at the copies under `site/img/` too.
 4. After the merge, run **Play: store listing** with mode `diff` (what `images` is enough), then
    mode `apply` with confirm `apply listing`: it replaces the phone and tablet screenshots of each
    language that changed, in the order of their numbers (see *Images* under
