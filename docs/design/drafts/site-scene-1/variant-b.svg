@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-labelledby="t d">
+<title id="t">Handy gesperrt, der Ton läuft weiter</title>
+<desc id="d">Entwurf B (Issue 207, Nr. 1), Strichzeichnung mit einer Akzentfarbe, 16:9. Ein Haus mit zwei Zimmern. Links (1) eine Kamera auf einem Regal, abseits vom Kinderbett. Rechts (2) ein gesperrtes Handy auf dem Nachttisch, von dem zwei Tonbögen ausgehen. Eine gepunktete Linie verbindet Kamera und Handy im Haus. Draußen Mond und durchgestrichene Wolke.</desc>
+<defs>
+<!-- reusable glyphs, outline style: camera, phone with lock, sound arcs, number badge digits -->
+<symbol id="camera" viewBox="0 0 60 70"><g fill="none" stroke="#E8EAF6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="4" width="44" height="40" rx="14"/><circle cx="30" cy="24" r="10"/><path d="M30,44V54"/><rect x="12" y="54" width="36" height="9" rx="4.5"/></g><circle cx="30" cy="24" r="3.5" fill="#E8EAF6"/></symbol>
+<symbol id="phone" viewBox="0 0 44 80"><g fill="none" stroke="#E8EAF6" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="38" height="74" rx="7"/><path d="M18,10H26M17,36V32a5,5 0 0 1 10,0V36"/><rect x="14" y="36" width="16" height="12" rx="2"/></g></symbol>
+<symbol id="sound" viewBox="0 0 40 40"><path d="M8.14,20.55A16,16 0 0 1 19.45,31.86M11.25,8.95A28,28 0 0 1 31.05,28.75" fill="none" stroke="#FFD180" stroke-width="4.5" stroke-linecap="round"/></symbol>
+</defs>
+<rect width="960" height="540" rx="28" fill="#1A237E"/>
+<g fill="none" stroke="#9FA8DA" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+<!-- moon and crossed-out cloud, outlines -->
+<path transform="translate(130 110) scale(4.2) translate(-51 -40.5)" stroke-width=".95" d="M55.55,36.72A6,6 0 1,0 49.64,44.99A5.2,5.2 0 0,1 55.55,36.72z"/>
+<path transform="translate(870 200)" d="M-29,12A13,13 0 0,1 -19,-10A17,17 0 0,1 12,-14A14,14 0 0,1 29,12Z"/>
+<path d="M846,182L894,218"/>
+<!-- the home with two rooms -->
+<path d="M150,480V230L480,100L810,230V480M480,230V480M120,480H840"/>
+<!-- nursery: cot, camera on a shelf on the far wall -->
+<path d="M300,360V480M460,360V480M300,384H460M300,452H460M332,384V452M364,384V452M396,384V452M428,384V452"/>
+<path d="M312,384Q340,360 372,370Q408,356 448,384"/>
+<path d="M170,312H254"/>
+<!-- parents' room: nightstand -->
+<rect x="556" y="404" width="148" height="76" rx="4"/>
+<path d="M556,442H704M612,404L620,394H640L648,404"/>
+</g>
+<use href="#camera" x="182" y="243" width="60" height="70"/>
+<use href="#phone" x="605" y="306" width="50" height="90"/>
+<!-- the stream, inside the home -->
+<path d="M246,262Q440,184 598,318" fill="none" stroke="#E8EAF6" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 14"/>
+<use href="#sound" x="650" y="268" width="62" height="62"/>
+<!-- number badges, explained in the HTML legend below the picture -->
+<g stroke="#1A237E" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="212" cy="214" r="19" fill="#FFD180" stroke="none"/><path d="M208,207L214,203V226"/>
+<circle cx="576" cy="368" r="19" fill="#FFD180" stroke="none"/><path d="M569,362C569,354 583,354 583,362C583,368 569,372 569,378H583"/>
+</g>
+</svg>

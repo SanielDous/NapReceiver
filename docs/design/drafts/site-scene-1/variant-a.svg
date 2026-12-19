@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-labelledby="t d">
+<title id="t">Handy gesperrt, der Ton läuft weiter</title>
+<desc id="d">Entwurf A (Issue 207, Nr. 1), Stil der Vorstellungsgrafik, 16:9. Ein Haus bei Nacht mit zwei Zimmern. Links das Kinderzimmer mit Kinderbett und einer Kamera auf einem Regal an der Wand gegenüber. Rechts ein Nachttisch, darauf ein gesperrtes Handy am Ladekabel, von dem zwei Tonbögen ausgehen. Eine gepunktete Linie führt von der Kamera zum Handy und bleibt im Haus. Draußen Mond und eine durchgestrichene Wolke.</desc>
+<defs>
+<radialGradient id="sky" cx="480" cy="220" r="620" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#283593"/><stop offset=".55" stop-color="#1A237E"/><stop offset="1" stop-color="#121A66"/></radialGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#FFD180" stop-opacity=".4"/><stop offset="1" stop-color="#FFD180" stop-opacity="0"/></radialGradient>
+<!-- reusable glyphs: camera, phone, lock, sound arcs -->
+<symbol id="camera" viewBox="0 0 60 70"><rect x="8" y="4" width="44" height="40" rx="14" fill="#E8EAF6"/><circle cx="30" cy="24" r="12" fill="#1A237E"/><circle cx="30" cy="24" r="5.5" fill="#3949AB"/><circle cx="27" cy="21" r="2" fill="#C5CAE9"/><circle cx="44" cy="11" r="2.5" fill="#FFD180"/><path d="M25,44h10v10h-10z" fill="#9FA8DA"/><rect x="12" y="54" width="36" height="9" rx="4.5" fill="#9FA8DA"/></symbol>
+<symbol id="lock" viewBox="0 0 24 28"><path d="M6,13V9a6,6 0 0 1 12,0V13" fill="none" stroke="#E8EAF6" stroke-width="3"/><rect x="2" y="12" width="20" height="15" rx="3" fill="#E8EAF6"/><circle cx="12" cy="19" r="2.2" fill="#0D1240"/></symbol>
+<symbol id="phone" viewBox="0 0 44 80"><rect x="2" y="2" width="40" height="76" rx="7" fill="#0D1240" stroke="#C5CAE9" stroke-width="3"/><path d="M17,8H27" stroke="#5C6BC0" stroke-width="2" stroke-linecap="round"/><use href="#lock" x="12" y="26" width="20" height="23"/></symbol>
+<symbol id="sound" viewBox="0 0 40 40"><path d="M8.14,20.55A16,16 0 0 1 19.45,31.86M11.25,8.95A28,28 0 0 1 31.05,28.75" fill="none" stroke="#FFD180" stroke-width="4.5" stroke-linecap="round"/></symbol>
+</defs>
+<rect width="960" height="540" rx="28" fill="url(#sky)"/>
+<g fill="#C5CAE9"><circle cx="60" cy="70" r="2.5"/><circle cx="96" cy="300" r="2"/><circle cx="52" cy="440" r="2.5"/><circle cx="250" cy="60" r="1.8"/><circle cx="640" cy="44" r="1.8"/><circle cx="900" cy="190" r="2"/><circle cx="912" cy="420" r="2.5"/><circle cx="420" cy="30" r="1.5"/></g>
+<path fill="#E8EAF6" transform="translate(850 96) scale(5) translate(-51 -40.5)" d="M55.55,36.72A6,6 0 1,0 49.64,44.99A5.2,5.2 0 0,1 55.55,36.72z"/>
+<!-- crossed-out cloud outside -->
+<path transform="translate(878 300)" d="M-29,12A13,13 0 0,1 -19,-10A17,17 0 0,1 12,-14A14,14 0 0,1 29,12Z" fill="#3949AB"/>
+<path d="M854,282L902,318" stroke="#19227B" stroke-width="9" stroke-linecap="round"/><path d="M854,282L902,318" stroke="#7986CB" stroke-width="3.5" stroke-linecap="round"/>
+<!-- the home with two rooms -->
+<path d="M130,500V250L460,86L790,250V500" fill="#16206E" stroke="#9FA8DA" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M130,250H790M460,250V500" stroke="#9FA8DA" stroke-width="5" stroke-linecap="round"/>
+<circle cx="460" cy="178" r="22" fill="#121A66" stroke="#9FA8DA" stroke-width="4"/><path d="M460,156V200M438,178H482" stroke="#9FA8DA" stroke-width="3"/>
+<path d="M105,500H815" stroke="#9FA8DA" stroke-width="6" stroke-linecap="round"/>
+<!-- nursery: night light, cot, mobile; camera on a shelf across the room -->
+<circle cx="250" cy="498" r="56" fill="url(#glow)"/>
+<path d="M237,497A13,15 0 0,1 263,497Z" fill="#FFD180"/>
+<g transform="translate(-31 146.75) scale(.75)" stroke-linecap="round">
+<path d="M440,380Q480,350 520,360Q560,342 610,362L620,380Z" fill="#C5CAE9"/>
+<rect x="434" y="380" width="188" height="10" fill="#3949AB"/>
+<path d="M448,345V431M469,345V431M490,345V431M511,345V431M532,345V431M553,345V431M574,345V431M595,345V431M616,345V431" stroke="#9FA8DA" stroke-width="7" stroke-linecap="butt"/>
+<path d="M428,340H628M428,436H628" stroke="#C5CAE9" stroke-width="10" stroke-linecap="butt"/>
+<path d="M428,322V467M628,322V467" stroke="#E8EAF6" stroke-width="12"/>
+<g stroke="#9FA8DA" fill="none"><path d="M478,252Q528,228 578,252" stroke-width="4"/><path d="M478,252V270M528,236V280M578,252V272" stroke-width="2"/></g>
+<path transform="translate(478 282)" d="M0,-13L3.5,-4L13,-4L5.5,2L8.5,11.5L0,5.5L-8.5,11.5L-5.5,2L-13,-4L-3.5,-4Z" fill="#FFD180"/>
+<circle cx="528" cy="290" r="10" fill="#E8EAF6"/>
+<path transform="translate(578 284) scale(.5)" d="M8,-22A22,22 0 1,0 18,14A17,17 0 1,1 8,-22Z" fill="#C5CAE9"/>
+</g>
+<path d="M365,253V324" stroke="#9FA8DA" stroke-width="2.25"/>
+<path d="M136,352H220" stroke="#9FA8DA" stroke-width="6" stroke-linecap="round"/>
+<use href="#camera" x="150" y="292" width="52" height="61"/>
+<!-- the stream: from the camera to the phone, inside the home -->
+<path d="M204,290Q390,228 562,336" fill="none" stroke="#C5CAE9" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 14"/>
+<!-- parents' room: nightstand with the locked phone on its charger, bed -->
+<path d="M584,404C584,440 520,430 510,470" fill="none" stroke="#7986CB" stroke-width="3" stroke-linecap="round"/>
+<rect x="500" y="466" width="16" height="20" rx="3" fill="#3949AB" stroke="#9FA8DA" stroke-width="2"/>
+<rect x="530" y="412" width="112" height="86" rx="5" fill="#3949AB"/>
+<path d="M530,412H642" stroke="#9FA8DA" stroke-width="5" stroke-linecap="round"/>
+<path d="M545,450H627" stroke="#283593" stroke-width="3"/><circle cx="586" cy="432" r="3.5" fill="#9FA8DA"/><circle cx="586" cy="472" r="3.5" fill="#9FA8DA"/>
+<path d="M564,410L572,396H600L608,410Z" fill="#5C6BC0"/>
+<use href="#phone" x="564" y="330" width="44" height="80"/>
+<use href="#sound" x="604" y="296" width="52" height="52"/>
+<rect x="762" y="372" width="18" height="126" rx="7" fill="#9FA8DA"/>
+<rect x="676" y="440" width="104" height="32" rx="8" fill="#3949AB"/>
+<path d="M676,452Q700,436 728,446L780,444V472H676Z" fill="#C5CAE9"/>
+<ellipse cx="744" cy="430" rx="22" ry="10" fill="#E8EAF6"/>
+<path d="M684,472V496M770,472V496" stroke="#9FA8DA" stroke-width="6" stroke-linecap="round"/>
+</svg>
