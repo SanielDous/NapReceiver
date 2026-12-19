@@ -362,7 +362,7 @@ Alle bisherigen Fragen sind entschieden, bis auf die offenen Punkte unter der Ta
 
 **Offene Punkte:**
 
-- **Hinweis beim Verlassen der App abschaltbar? (F9a, Issue #195, Frage an den Eigentümer):** Nach S1 ist jede Vorliebe des Nutzers einstellbar. Vorschlag: ein Schalter „Hinweis beim Verlassen der App“ unter „Anzeige“ (14.1, S3), Voreinstellung an. Bis zur Antwort gibt es ihn nicht.
+- **Hinweis beim Verlassen der App abschaltbar? (F9a, Issue #195):** Entschieden vom Eigentümer am 19.12.2026: kein Schalter. Der Hinweis erscheint immer, höchstens einmal in 60 Sekunden; beim Verbinden und bei unterbrochener Verbindung bleibt der Text „Überwachung läuft weiter“, während eines Telefonats erscheint keiner. Das ist eine bewusste Ausnahme von S1.
 
 ## 12. Veröffentlichung und Open Source
 
