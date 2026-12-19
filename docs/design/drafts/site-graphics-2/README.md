@@ -1,8 +1,8 @@
 # Entwürfe: die nächsten Grafiken der Website
 
 **Überarbeitet nach dem Kommentar vom 19.12.** (Heimnetz, Zeichen für den wiederholten
-Verbindungsversuch, Pfeil im ersten Schritt, Zeichen für die feste Adresse). Gebaut für die Website
-werden sie in PR #212.
+Verbindungsversuch, Pfeil im ersten Schritt, Zeichen für die feste Adresse), und noch einmal nach
+dem Kommentar in PR #212 (Pfeil, Schloss statt Anhänger). Gebaut für die Website werden sie in PR #212.
 
 Entwürfe zu den übrigen Vorschlägen mit Empfehlung „machen“ aus Issue #207: **3, 4, 5, 6, 7, 11
 und 19**. Nr. 1 und 2 sind mit PR #210 auf dem Weg auf die Website. Hier ist nichts eingebaut;
@@ -99,18 +99,17 @@ Alarm testen). Obere Hälfte: helle Seite, untere: dunkle Seite.
   (Striche `#1A237E` auf hell, `#C5CAE9` auf dunkel; der Ton in `#B26A00` bzw. `#FFD180`). Dafür
   braucht die SVG ein `<style>`; die Prüfung aus PR #210 lässt das zu, solange es nichts lädt.
   Je 0,5 bis 0,6 KB.
-- **Überarbeitet:** Der Pfeil im ersten Zeichen der zweiten Reihe ist nach derselben Regel
-  konstruiert (ein Kreisbogen, die Spitze auf der Tangente). Für die feste Adresse hängt jetzt ein
-  Anhänger mit drei Punkten am Router (A, gewählt) statt der Stecknadel; zwei weitere Möglichkeiten
-  zum Vergleich: ein Adressfeld über dem Router (B, liest sich leicht als Sprechblase) und ein
-  Anker (C, „fest“, aber eher Schifffahrt):
-
-  ![Zeichen für die feste Adresse: A Anhänger, B Adressfeld, C Anker; oben hell, unten dunkel](address-alternatives.png)
-
+- **Überarbeitet (2. Runde, nach dem Kommentar in #212):** Der Pfeil im ersten Zeichen der zweiten
+  Reihe ist jetzt wie das übliche Aktualisieren-Zeichen gebaut: ein Bogen von 290° eines Kreises,
+  oben rechts offen, am Ende ein gefülltes Dreieck, dessen Grundlinie mittig am Bogenende quer zur
+  Tangente steht (Breite 2,6, Länge 2,2 Strichstärken); die Kamera ist dafür etwas kleiner. Die
+  Pfeilspitzen in Nr. 4 haben dieselben Maße. Die feste Adresse zeigt jetzt den Router mit einem
+  geschlossenen Vorhängeschloss daneben (das gemeinsame Schloss als Strich); Anhänger, Adressfeld
+  und Anker sind verworfen.
 - **Schwächen:** Die Seite folgt dem System, ein `<img>` auch: Beides schaltet gemeinsam um, es sei
   denn, ein Browser setzt das Farbschema der Seite anders als das des Systems (selten). Der
-  Schlüssel (Schritt 2) und der Anhänger (Schritt 3) sind die abstraktesten Zeichen; der Anhänger
-  ist in 64 Pixeln klein. Die Kamera mit Tonbögen (Schritt 5) zeigt bewusst
+  Schlüssel (Schritt 2) und das Schloss am Router (Schritt 3) sind die abstraktesten Zeichen; das
+  Schloss heißt hier „fest“, in den Schaubildern „Handy gesperrt“, die Legende trennt das. Die Kamera mit Tonbögen (Schritt 5) zeigt bewusst
   kein Kinderbett (Vorschlag 9: lassen).
 
 ## 7 Schritt 4: App-Bild „Kamera einrichten“
