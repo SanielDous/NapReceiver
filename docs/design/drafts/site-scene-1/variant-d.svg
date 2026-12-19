@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-labelledby="t d">
+<title id="t">Handy gesperrt, der Ton läuft weiter</title>
+<desc id="d">Entwurf D (Issue 207, Nr. 1), aufgeschnittenes Haus mit zwei Stockwerken, 16:9. Oben links das Kinderzimmer mit Kinderbett und einer Kamera auf einem Regal, oben rechts das Elternzimmer mit einem gesperrten Handy auf dem Nachttisch, von dem zwei Tonbögen ausgehen. Unten steht der Router. Gepunktete Linien führen von der Kamera zum Router und vom Router zum Handy; nichts führt aus dem Haus. Draußen Mond und durchgestrichene Wolke.</desc>
+<defs>
+<radialGradient id="sky" cx="480" cy="220" r="620" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#283593"/><stop offset=".55" stop-color="#1A237E"/><stop offset="1" stop-color="#121A66"/></radialGradient>
+<!-- reusable glyphs: camera, phone, lock, sound arcs, router -->
+<symbol id="camera" viewBox="0 0 60 70"><rect x="8" y="4" width="44" height="40" rx="14" fill="#E8EAF6"/><circle cx="30" cy="24" r="12" fill="#1A237E"/><circle cx="30" cy="24" r="5.5" fill="#3949AB"/><circle cx="27" cy="21" r="2" fill="#C5CAE9"/><circle cx="44" cy="11" r="2.5" fill="#FFD180"/><path d="M25,44h10v10h-10z" fill="#9FA8DA"/><rect x="12" y="54" width="36" height="9" rx="4.5" fill="#9FA8DA"/></symbol>
+<symbol id="lock" viewBox="0 0 24 28"><path d="M6,13V9a6,6 0 0 1 12,0V13" fill="none" stroke="#E8EAF6" stroke-width="3"/><rect x="2" y="12" width="20" height="15" rx="3" fill="#E8EAF6"/><circle cx="12" cy="19" r="2.2" fill="#0D1240"/></symbol>
+<symbol id="phone" viewBox="0 0 44 80"><rect x="2" y="2" width="40" height="76" rx="7" fill="#0D1240" stroke="#C5CAE9" stroke-width="3"/><path d="M17,8H27" stroke="#5C6BC0" stroke-width="2" stroke-linecap="round"/><use href="#lock" x="10" y="24" width="24" height="28"/></symbol>
+<symbol id="sound" viewBox="0 0 40 40"><path d="M8.14,20.55A16,16 0 0 1 19.45,31.86M11.25,8.95A28,28 0 0 1 31.05,28.75" fill="none" stroke="#FFD180" stroke-width="4.5" stroke-linecap="round"/></symbol>
+<symbol id="router" viewBox="0 0 80 56"><path d="M18,26L12,5M62,26L68,5M14,48V53M66,48V53" stroke="#9FA8DA" stroke-width="4" stroke-linecap="round"/><rect x="4" y="24" width="72" height="24" rx="7" fill="#3949AB" stroke="#9FA8DA" stroke-width="3"/><g fill="#C5CAE9"><circle cx="20" cy="36" r="3"/><circle cx="31" cy="36" r="3"/><circle cx="42" cy="36" r="3"/></g></symbol>
+</defs>
+<rect width="960" height="540" rx="28" fill="url(#sky)"/>
+<g fill="#C5CAE9"><circle cx="60" cy="200" r="2"/><circle cx="70" cy="420" r="2.5"/><circle cx="260" cy="70" r="1.8"/><circle cx="700" cy="60" r="1.8"/><circle cx="900" cy="110" r="2.5"/><circle cx="905" cy="430" r="2"/></g>
+<path fill="#E8EAF6" transform="translate(110 100) scale(4.6) translate(-51 -40.5)" d="M55.55,36.72A6,6 0 1,0 49.64,44.99A5.2,5.2 0 0,1 55.55,36.72z"/>
+<path transform="translate(896 300) scale(.9)" d="M-29,12A13,13 0 0,1 -19,-10A17,17 0 0,1 12,-14A14,14 0 0,1 29,12Z" fill="#3949AB"/>
+<path d="M874,284L918,316" stroke="#19227B" stroke-width="9" stroke-linecap="round"/><path d="M874,284L918,316" stroke="#7986CB" stroke-width="3.5" stroke-linecap="round"/>
+<!-- the home, cut open: two rooms upstairs, the router downstairs -->
+<path d="M120,500V236L480,140L840,236V500" fill="#16206E" stroke="#9FA8DA" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M120,236H840M480,236V380" stroke="#9FA8DA" stroke-width="5" stroke-linecap="round"/>
+<path d="M120,380H840" stroke="#9FA8DA" stroke-width="9"/>
+<path d="M96,500H864" stroke="#9FA8DA" stroke-width="6" stroke-linecap="round"/>
+<path d="M640,500V476H664V452H688V428H712V404H736V384" fill="none" stroke="#5C6BC0" stroke-width="5" stroke-linejoin="round"/>
+<!-- nursery upstairs: cot, camera on a shelf on the far wall -->
+<path d="M132,322H204" stroke="#9FA8DA" stroke-width="5" stroke-linecap="round"/>
+<use href="#camera" x="144" y="270" width="46" height="54"/>
+<path d="M276,375A9,10 0 0,1 294,375Z" fill="#FFD180"/>
+<g transform="translate(94.6 119.15) scale(.55)" stroke-linecap="round">
+<path d="M440,380Q480,350 520,360Q560,342 610,362L620,380Z" fill="#C5CAE9"/>
+<rect x="434" y="380" width="188" height="10" fill="#3949AB"/>
+<path d="M448,345V431M469,345V431M490,345V431M511,345V431M532,345V431M553,345V431M574,345V431M595,345V431M616,345V431" stroke="#9FA8DA" stroke-width="7" stroke-linecap="butt"/>
+<path d="M428,340H628M428,436H628" stroke="#C5CAE9" stroke-width="10" stroke-linecap="butt"/>
+<path d="M428,322V467M628,322V467" stroke="#E8EAF6" stroke-width="12"/>
+</g>
+<!-- parents' room upstairs: nightstand with the locked phone, bed -->
+<rect x="560" y="334" width="84" height="42" rx="4" fill="#3949AB"/><path d="M560,334H644" stroke="#9FA8DA" stroke-width="4" stroke-linecap="round"/>
+<use href="#phone" x="584" y="276" width="34" height="58"/>
+<use href="#sound" x="614" y="248" width="40" height="40"/>
+<rect x="800" y="300" width="14" height="76" rx="6" fill="#9FA8DA"/>
+<rect x="676" y="340" width="124" height="24" rx="6" fill="#3949AB"/>
+<path d="M676,350Q704,336 730,344L800,342V364H676Z" fill="#C5CAE9"/>
+<ellipse cx="770" cy="333" rx="20" ry="8" fill="#E8EAF6"/>
+<!-- downstairs: the router on a sideboard -->
+<rect x="380" y="456" width="150" height="42" rx="4" fill="#3949AB"/><path d="M380,456H530" stroke="#9FA8DA" stroke-width="4" stroke-linecap="round"/>
+<use href="#router" x="414" y="402" width="82" height="57"/>
+<!-- the stream: camera to router to phone, all inside the home -->
+<g fill="none" stroke="#C5CAE9" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 14">
+<path d="M166,334Q176,440 404,436"/>
+<path d="M486,410Q540,330 582,310"/>
+</g>
+</svg>
