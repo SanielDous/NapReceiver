@@ -212,6 +212,56 @@ ul.states strong {
   display: block;
 }
 
+/* The app picture of a tile: beside the text on narrow screens, above it once the tiles stand in a
+   row. The pictures are always dark; the border keeps them apart from a dark page. */
+ul.states > li {
+  display: flow-root;
+}
+
+ul.states img {
+  float: left;
+  width: 6.5rem;
+  height: auto;
+  margin: 0 1rem 0 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+ul.states small {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--muted);
+}
+
+@media (min-width: 40rem) {
+  ul.states img {
+    float: none;
+    display: block;
+    width: 100%;
+    max-width: 180px;
+    margin: 0 auto 0.75rem;
+  }
+}
+
+/* A drawing with its caption. The drawing brings its own night panel, so it looks the same on a
+   light and a dark page; width and height in the HTML keep the page from jumping while it loads. */
+figure.scene {
+  margin: 1.5rem 0;
+}
+
+figure.scene img {
+  display: block;
+  width: 100%;
+  max-width: 664px;
+  height: auto;
+}
+
+figure.scene figcaption {
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
 /* A line of links to the sections of a long page. */
 .jump {
   margin: 0 0 1.5rem;
