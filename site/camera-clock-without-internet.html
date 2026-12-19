@@ -24,6 +24,15 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Camera without internet: keep the clock right",
+    "inLanguage": "en",
+    "url": "https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html"
+  }
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
@@ -43,8 +52,8 @@
     <p class="lead">This page belongs to the <a href="build-your-own-baby-monitor.html">guide</a>.
       It is for you if you blocked the camera's internet access and the time in the picture is
       no longer right.</p>
-    <p class="jump"><a href="#why">Why</a>&nbsp;· <a href="#unblock-briefly">Unblock briefly</a>&nbsp;·
-      <a href="#time-only">Let only the time through</a>&nbsp;·
+    <p class="jump"><a href="#why">Why</a>&nbsp;· <a href="#exception">Exception for the time</a>&nbsp;·
+      <a href="#unblock-briefly">Unblock briefly</a>&nbsp;·
       <a href="#time-server">FRITZ!Box as time server</a></p>
     <p>The examples are the TP-Link Tapo C110 camera and a FRITZ!Box. The FRITZ!Box menus are
       given in English, with the German names in brackets, because many boxes show German. The
@@ -59,50 +68,42 @@
       <li>in the time stamp the camera writes into the picture,</li>
       <li>on recordings and events in the manufacturer's app.</li>
     </ul>
-    <p>At night the picture then shows a time you cannot rely on. There are three ways to give
-      the camera the time anyway. The first is the easiest.</p>
+    <p>At night the picture then shows a time you cannot rely on. In the project's test with the
+      Tapo C110, a blocked camera lost its time as soon as it had once been without power. For a
+      blocked camera the first way below is therefore the recommended one.</p>
 
-    <h2 id="unblock-briefly">The easy way: unblock it briefly</h2>
-    <p>This is also what TP-Link recommends for Tapo cameras: allow the camera on the internet for
-      a while, until it has the time.</p>
+    <h2 id="exception">Recommended: block it, but let the time through</h2>
+    <p>The camera stays blocked. Only the request for the time may go to the internet. Time
+      servers answer over UDP on port 123. So you create a network application with exactly this
+      port in the FRITZ!Box and allow it as an exception. This is how the project set it up on a
+      FRITZ!Box, and the Tapo C110 keeps the right time with it.</p>
     <ol>
       <li>Open the FRITZ!Box in a web browser at <code>fritz.box</code>.</li>
-      <li>Go to Internet → Filters („Internet“ → „Filter“), to the list of devices under Parental
-        Controls („Kindersicherung“).</li>
+      <li>Go to Internet → Filters → Lists („Internet“ → „Filter“ → „Listen“) and there to
+        Network Applications („Netzwerkanwendungen“). Add a network application
+        („Netzwerkanwendung hinzufügen“) and name it “NTP”.</li>
+      <li>Give it one rule: protocol UDP, port 123. That is all it needs, because here you list
+        what is allowed.</li>
+      <li>Go to Internet → Filters → Parental Controls („Kindersicherung“). Block the camera's
+        internet access there, and add the network application “NTP” as an exception.</li>
+      <li>Restart the FRITZ!Box. Otherwise the new rule does not apply to connections that are
+        already open.</li>
+      <li>As a test, pull the camera's plug and plug it in again. After a few minutes the time in
+        the picture must be right. This is also the alarm test (step 6 of the guide).</li>
+    </ol>
+
+    <h2 id="unblock-briefly">In between: unblock it briefly</h2>
+    <p>This is what TP-Link recommends for Tapo cameras: allow the camera on the internet for a
+      while, until it has the time. But it only lasts until the camera is next without power, for
+      example after a power cut. Then the time is wrong again.</p>
+    <ol>
+      <li>Go to Internet → Filters → Parental Controls („Internet“ → „Filter“ →
+        „Kindersicherung“).</li>
       <li>Unblock the camera („Entsperren“).</li>
       <li>Wait a few minutes and check that the time in the picture is right. Install any camera
         updates while you are at it.</li>
       <li>Block the camera again („Sperren“).</li>
     </ol>
-    <p>If the time is wrong again later, for example after a power cut, do this once more.</p>
-
-    <h2 id="time-only">For good: let only the time through</h2>
-    <p>This way is for people who are happy to set up their own rules in the FRITZ!Box. The camera
-      is then not blocked completely. It gets an access profile of its own that blocks everything
-      except the time. Time servers answer over UDP on port 123; exactly that stays open.</p>
-    <ol>
-      <li>Go to Internet → Filters → Lists („Listen“) and there to Network Applications
-        („Netzwerkanwendungen“). Add a network application („Netzwerkanwendung hinzufügen“) and
-        name it, for example, “Everything but time”.</li>
-      <li>Give it three rules:
-        <ul>
-          <li>protocol TCP, all ports,</li>
-          <li>protocol UDP, destination ports 1 to 122,</li>
-          <li>protocol UDP, destination ports 124 to 65535.</li>
-        </ul>
-      </li>
-      <li>Go to Internet → Filters → Access Profiles („Zugangsprofile“) and create a new profile,
-        for example “Camera”. Leave its internet time unlimited. In the profile's advanced
-        settings, block the network application “Everything but time”.</li>
-      <li>Go to the list of devices under Parental Controls. Give the camera the profile “Camera”
-        instead of blocking it.</li>
-      <li>Restart the FRITZ!Box. Otherwise the new rule does not apply to connections that are
-        already open.</li>
-      <li>The next day, check the time in the picture, and test the alarm again (step 6 of the
-        guide).</li>
-    </ol>
-    <p>If your FRITZ!Box does not let you enter the rules like this, or the time is still wrong
-      afterwards, use the easy way above.</p>
 
     <h2 id="time-server">The FRITZ!Box as a time server</h2>
     <p>The FRITZ!Box can work as a time server for your home network itself. The block in the
@@ -122,16 +123,21 @@
     <div class="example">
       <p><strong>Tapo C110:</strong> the Tapo app has no field for a time server. In TP-Link's
         forum it says that Tapo cameras do not support a time server in the home network. Whether
-        the camera finds one by itself is not confirmed. For the Tapo, use one of the two ways
+        the camera finds one by itself is not confirmed. For the Tapo, use the recommended way
         above.</p>
     </div>
 
     <h2 id="more">More</h2>
     <ul>
       <li><a href="build-your-own-baby-monitor.html#internet">Back to the guide: block the camera's internet access</a></li>
+      <li><a href="baby-monitor-without-cloud.html">A baby monitor without a cloud</a></li>
+      <li><a href="baby-monitor-app-faq.html">Frequently asked questions</a></li>
       <li>From AVM: <a href="https://fritz.com/en/blogs/discover-fritz/security-complete-control-parental-controls-and-device-blocks-secure-your-home-network" rel="noopener">Parental controls and device blocks</a></li>
       <li>From TP-Link: <a href="https://community.tp-link.com/en/smart-home/forum/topic/269202" rel="noopener">Tapo Camera Shows Wrong Date and Time</a></li>
     </ul>
+
+    <p><small>NapReceiver is an independent app and is not connected with TP-Link or
+      AVM.</small></p>
   </main>
 
   <footer>

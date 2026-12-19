@@ -24,6 +24,15 @@
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="stylesheet" href="../style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Kamera ohne Internet: So stimmt die Uhrzeit",
+    "inLanguage": "de",
+    "url": "https://sanieldous.github.io/NapReceiver/de/kamera-uhrzeit-ohne-internet.html"
+  }
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#content">Zum Inhalt springen</a>
@@ -43,8 +52,8 @@
     <p class="lead">Diese Seite gehört zur <a href="babyphone-selbst-zusammenstellen.html">Anleitung</a>.
       Sie ist für dich, wenn du der Kamera das Internet gesperrt hast und die Uhrzeit im Bild
       nicht mehr stimmt.</p>
-    <p class="jump"><a href="#warum">Warum</a>&nbsp;· <a href="#kurz-entsperren">Kurz entsperren</a>&nbsp;·
-      <a href="#nur-zeit">Nur die Zeit durchlassen</a>&nbsp;·
+    <p class="jump"><a href="#warum">Warum</a>&nbsp;· <a href="#ausnahme">Ausnahme für die Uhrzeit</a>&nbsp;·
+      <a href="#kurz-entsperren">Kurz entsperren</a>&nbsp;·
       <a href="#zeitserver">FRITZ!Box als Zeitserver</a></p>
     <p>Die Beispiele sind die Kamera TP-Link Tapo C110 und eine FRITZ!Box. Die Namen in der
       FRITZ!Box können je nach Modell und FRITZ!OS-Version etwas anders lauten.</p>
@@ -58,50 +67,43 @@
       <li>in der Zeitangabe, die die Kamera ins Bild schreibt,</li>
       <li>bei Aufnahmen und Ereignissen in der App des Herstellers.</li>
     </ul>
-    <p>Nachts zeigt das Bild dann eine Zeit, auf die du dich nicht verlassen kannst. Es gibt
-      drei Wege, der Kamera die Zeit trotzdem zu geben. Der erste ist der einfachste.</p>
+    <p>Nachts zeigt das Bild dann eine Zeit, auf die du dich nicht verlassen kannst. Im Test des
+      Projekts mit der Tapo C110 zeigte sich: Eine gesperrte Kamera verliert ihre Uhrzeit, sobald
+      sie einmal ohne Strom war. Für eine gesperrte Kamera ist deshalb der erste Weg unten der
+      empfohlene.</p>
 
-    <h2 id="kurz-entsperren">Der einfache Weg: kurz entsperren</h2>
-    <p>So empfiehlt es auch TP-Link für die Tapo-Kameras: Gib der Kamera das Internet für eine
-      Weile frei, bis sie die Zeit hat.</p>
+    <h2 id="ausnahme">Empfohlen: sperren, aber die Uhrzeit durchlassen</h2>
+    <p>Die Kamera bleibt gesperrt. Nur die Anfrage nach der Uhrzeit darf ins Internet.
+      Zeitserver antworten über UDP auf Port 123. Dafür legst du in der FRITZ!Box eine
+      Netzwerkanwendung mit genau diesem Port an und erlaubst sie als Ausnahme. So ist es beim
+      Projekt an einer FRITZ!Box eingerichtet, und die Tapo C110 hat damit die richtige
+      Uhrzeit.</p>
     <ol>
       <li>Öffne die FRITZ!Box im Browser unter <code>fritz.box</code>.</li>
-      <li>Geh zu „Internet“ → „Filter“, in die Liste der Geräte unter „Kindersicherung“.</li>
+      <li>Geh zu „Internet“ → „Filter“ → „Listen“ und dort zu „Netzwerkanwendungen“. Wähle
+        „Netzwerkanwendung hinzufügen“ und nenn sie „NTP“.</li>
+      <li>Leg darin eine Regel an: Protokoll UDP, Port 123. Mehr braucht es nicht, denn hier
+        steht, was erlaubt ist.</li>
+      <li>Geh zu „Internet“ → „Filter“ → „Kindersicherung“. Sperr dort das Internet der Kamera,
+        und trag dabei die Netzwerkanwendung „NTP“ als Ausnahme ein.</li>
+      <li>Starte die FRITZ!Box neu. Sonst gilt die neue Regel nicht für Verbindungen, die schon
+        bestehen.</li>
+      <li>Zieh zur Probe den Stecker der Kamera und steck ihn wieder ein. Nach ein paar Minuten
+        muss die Uhrzeit im Bild stimmen. Das ist zugleich der Test des Alarms (Schritt 6 der
+        Anleitung).</li>
+    </ol>
+
+    <h2 id="kurz-entsperren">Für zwischendurch: kurz entsperren</h2>
+    <p>Das empfiehlt TP-Link für die Tapo-Kameras: Gib der Kamera das Internet für eine Weile
+      frei, bis sie die Zeit hat. Das hält aber nur, bis die Kamera das nächste Mal ohne Strom
+      ist, etwa nach einem Stromausfall. Dann ist die Uhrzeit wieder falsch.</p>
+    <ol>
+      <li>Geh zu „Internet“ → „Filter“ → „Kindersicherung“.</li>
       <li>Wähle bei der Kamera „Entsperren“.</li>
       <li>Warte ein paar Minuten und schau, ob die Uhrzeit im Bild stimmt. Installiere bei der
         Gelegenheit auch Updates der Kamera.</li>
       <li>Wähle bei der Kamera wieder „Sperren“.</li>
     </ol>
-    <p>Stimmt die Uhrzeit später wieder nicht, etwa nach einem Stromausfall, mach das noch
-      einmal.</p>
-
-    <h2 id="nur-zeit">Dauerhaft: nur die Zeit durchlassen</h2>
-    <p>Dieser Weg ist für Leute, die sich zutrauen, in der FRITZ!Box eigene Regeln anzulegen.
-      Die Kamera wird dann nicht ganz gesperrt. Sie bekommt ein eigenes Zugangsprofil, das alles
-      sperrt außer der Zeit. Zeitserver antworten über UDP auf Port 123; genau das bleibt
-      offen.</p>
-    <ol>
-      <li>Geh zu „Internet“ → „Filter“ → „Listen“ und dort zu „Netzwerkanwendungen“. Wähle
-        „Netzwerkanwendung hinzufügen“ und nenn sie zum Beispiel „Alles außer Uhrzeit“.</li>
-      <li>Leg darin drei Regeln an:
-        <ul>
-          <li>Protokoll TCP, alle Ports,</li>
-          <li>Protokoll UDP, Zielports 1 bis 122,</li>
-          <li>Protokoll UDP, Zielports 124 bis 65535.</li>
-        </ul>
-      </li>
-      <li>Geh zu „Internet“ → „Filter“ → „Zugangsprofile“ und leg ein neues Profil an, zum
-        Beispiel „Kamera“. Lass die Zeit für das Internet unbegrenzt. Sperr in den erweiterten
-        Einstellungen des Profils die Netzwerkanwendung „Alles außer Uhrzeit“.</li>
-      <li>Geh zur Liste der Geräte unter „Kindersicherung“. Gib der Kamera das Profil „Kamera“,
-        statt sie zu sperren.</li>
-      <li>Starte die FRITZ!Box neu. Sonst gilt die neue Regel nicht für Verbindungen, die schon
-        bestehen.</li>
-      <li>Prüf am nächsten Tag die Uhrzeit im Bild, und teste den Alarm noch einmal (Schritt 6
-        der Anleitung).</li>
-    </ol>
-    <p>Lassen sich die Regeln in deiner FRITZ!Box nicht so eintragen, oder stimmt die Uhrzeit
-      danach nicht, nimm den einfachen Weg oben.</p>
 
     <h2 id="zeitserver">Die FRITZ!Box als Zeitserver</h2>
     <p>Die FRITZ!Box kann selbst als Zeitserver für dein Heimnetz arbeiten. Die Sperre im Filter
@@ -119,16 +121,21 @@
     <div class="example">
       <p><strong>Tapo C110:</strong> Die Tapo-App hat kein Feld für einen Zeitserver. Im Forum von
         TP-Link heißt es, dass Tapo-Kameras keinen Zeitserver im Heimnetz unterstützen. Ob die
-        Kamera ihn von selbst findet, ist nicht belegt. Nimm bei der Tapo einen der beiden Wege
+        Kamera ihn von selbst findet, ist nicht belegt. Nimm bei der Tapo den empfohlenen Weg
         oben.</p>
     </div>
 
     <h2 id="mehr">Mehr</h2>
     <ul>
       <li><a href="babyphone-selbst-zusammenstellen.html#internet">Zurück zur Anleitung: der Kamera das Internet sperren</a></li>
+      <li><a href="babyphone-ohne-cloud.html">Babyphone ohne Cloud</a></li>
+      <li><a href="babyphone-app-haeufige-fragen.html">Häufige Fragen</a></li>
       <li>Ratgeber von AVM: <a href="https://fritz.com/ratgeber/so-nutzen-sie-die-geraetesperre" rel="noopener">So nutzen Sie die Gerätesperre</a></li>
       <li>Hilfe von TP-Link (englisch): <a href="https://community.tp-link.com/en/smart-home/forum/topic/269202" rel="noopener">Tapo Camera Shows Wrong Date and Time</a></li>
     </ul>
+
+    <p><small>NapReceiver ist eine unabhängige App und steht in keiner Verbindung zu TP-Link oder
+      AVM.</small></p>
   </main>
 
   <footer>
