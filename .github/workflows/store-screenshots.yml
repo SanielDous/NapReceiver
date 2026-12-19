@@ -132,6 +132,11 @@ jobs:
       - name: Take the pictures whose pixels changed
         id: take
         run: bash e2e/store/take-changed.sh "$RUNNER_TEMP/shots" fastlane/metadata/android
+      # The site shows scaled-down copies of phone pictures 1, 2 and 4 (spec W7); the site check
+      # wants them to match the store pictures, so they are built here and go into the same commit.
+      - name: Build the site copies of the app pictures
+        if: steps.take.outputs.changed == 'true'
+        run: python3 -I .github/site/app_pictures.py build
       - name: Commit the pictures
         if: steps.take.outputs.changed == 'true'
         env:
@@ -141,7 +146,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C store/screenshots
-          git add -A fastlane/metadata/android/*/images/phoneScreenshots fastlane/metadata/android/*/images/tenInchScreenshots
+          git add -A fastlane/metadata/android/*/images/phoneScreenshots fastlane/metadata/android/*/images/tenInchScreenshots site/img/en site/img/de
           git commit -q -m "docs: refresh the store screenshots" -m "Taken by $RUN_URL from $GITHUB_SHA."
       # The pictures are compared with those already on the branch: the same tree is no new commit,
       # so a pull request open from it keeps its checks.

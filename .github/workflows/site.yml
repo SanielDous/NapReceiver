@@ -1,7 +1,8 @@
 name: Site
 
 # The project site in site/ (spec W1 to W5): plain hand-written HTML and CSS, no generator, no
-# scripts. Pull requests that touch it check the HTML and all links inside the site.
+# scripts. Pull requests that touch it check the HTML, all links inside the site and its pictures;
+# a change of the store screenshots runs the check too, because the site shows copies of them.
 #
 # Publishing to GitHub Pages is switched OFF. Pages is not available for a private repository on
 # the free plan. To switch it on once the repository is public:
@@ -17,11 +18,21 @@ on:
       - site/**
       - .github/site/**
       - .github/workflows/site.yml
+      # The sources of the pictures: the store screenshots the app pictures are copied from,
+      # the glyphs of the drawings and the PNG decoder of the store check.
+      - fastlane/metadata/android/*/images/phoneScreenshots/**
+      - docs/design/glyphs.svg
+      - .github/store/check_images.py
   pull_request:
     paths:
       - site/**
       - .github/site/**
       - .github/workflows/site.yml
+      # The sources of the pictures: the store screenshots the app pictures are copied from,
+      # the glyphs of the drawings and the PNG decoder of the store check.
+      - fastlane/metadata/android/*/images/phoneScreenshots/**
+      - docs/design/glyphs.svg
+      - .github/store/check_images.py
   workflow_dispatch:
 
 # A new push to a pull request cancels the check of the older one; on main nothing is cancelled.
@@ -51,12 +62,14 @@ jobs:
         run: npx --yes html-validate@11.28.0 --config .github/site/htmlvalidate.json 'site/**/*.html'
       - name: Validate the XML files
         run: |
-          for f in site/sitemap.xml site/icon.svg; do
+          for f in site/sitemap.xml site/*.svg site/img/*.svg; do
             python3 -c 'import sys, xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])' "$f"
           done
       # Every page in the sitemap with its alternates and a lastmod that follows the page's
-      # commits; the absolute links of the 404 page.
-      - name: Check the sitemap and the 404 page
+      # commits; the absolute links of the 404 page; the structured data; the pictures (SVG rules,
+      # size budgets, width/height/alt, and that the app pictures are still the scaled-down
+      # copies of the store screenshots, spec W7).
+      - name: Check the sitemap, the 404 page, the structured data and the pictures
         run: python3 -I .github/site/check_site.py
       # Only links inside the site, including #anchors; links to other sites are not fetched. A
       # link to a folder (./, ../) means its index.html. The 404 page has absolute links

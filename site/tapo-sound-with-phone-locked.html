@@ -55,6 +55,11 @@
       while the phone is locked in your pocket. NapReceiver is an Android app made for
       exactly that: it plays the camera's sound in the background and sounds an alarm if the
       connection to the camera is lost.</p>
+    <figure class="scene">
+      <img src="img/scene-locked.svg" width="664" height="374" alt="Drawing: a locked phone stands on its charger on the nightstand and plays the sound from the child's room. There the camera stands on a shelf, away from the cot.">
+      <figcaption>The phone is locked, and the sound from the child's room keeps playing. The
+        connection stays in your home network.</figcaption>
+    </figure>
     <p class="jump"><a href="#problem">The problem</a>&nbsp;· <a href="#instead">What NapReceiver does</a>&nbsp;·
       <a href="#need">What you need</a>&nbsp;· <a href="#tapo">Good to know</a></p>
 
@@ -73,9 +78,9 @@
     <p>NapReceiver does not go through the Tapo app or a cloud. It fetches picture and sound
       directly from the camera's local stream (RTSP) in your home Wi-Fi.</p>
     <ul class="states">
-      <li><strong>App open</strong> Picture and sound.</li>
-      <li><strong>App in the background or screen locked</strong> Sound only, continuously.</li>
-      <li><strong>Connection lost</strong> After about half a minute (adjustable) the phone sounds an alarm.</li>
+      <li><img src="img/en/app-open.png" width="180" height="320" alt="The app showing “Connected, receiving sound”, the sound from the camera as a level bar and the camera picture." loading="lazy" decoding="async"><strong>App open</strong> Picture and sound.</li>
+      <li><img src="img/en/app-notification.png" width="180" height="320" alt="The NapReceiver notification: “Connected, receiving sound”, the sound level, mute and stop." loading="lazy" decoding="async"><strong>App in the background or screen locked</strong> Sound only, continuously. <small>Picture: the notification.</small></li>
+      <li><img src="img/en/app-alarm.png" width="180" height="320" alt="The alarm screen: “Alarm. The connection to the camera failed”, with the button “Acknowledge alarm” below." loading="lazy" decoding="async"><strong>Connection lost</strong> After about half a minute (adjustable) the phone sounds an alarm.</li>
     </ul>
     <p>You can mute or stop monitoring from the notification. The alarm plays at the alarm volume
       of the phone, independent of the media volume. More in <a href="./#alarm">how the alarm
