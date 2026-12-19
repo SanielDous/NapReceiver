@@ -34,8 +34,9 @@ URL arrives, this check needs a rule for URLs outside the site.
 
 Pictures (W7): every SVG under site/ is well-formed XML with a <title> (except icon.svg, the copy
 of the app icon that the store check compares with docs/design/app-icon.svg), has no <script>, no
-<foreignObject>, no event attribute, no reference outside itself (href only to #id, url() only to
-#id, no @import or @font-face) and no <text> other than numerals. A <symbol> with the id of a
+<foreignObject> or <image>, no event attribute, no reference outside itself (href only to #id,
+url() only to #id, also in a <style>, which pictograms use to follow the colour scheme; no
+@import or @font-face) and no <text> other than numerals. A <symbol> with the id of a
 glyph in docs/design/glyphs.svg is that glyph unchanged. Budgets: an SVG under site/img/ at most
 SVG_BUDGET bytes, a PNG or JPEG there at most RASTER_BUDGET, the pictures one page shows at most
 PAGE_BUDGET together. Every <img> of a page leads to a file and has width, height and alt (alt=""
@@ -260,7 +261,7 @@ def check_svg(path, glyphs, errors):
         errors.append(f"{path}: needs a <title> as a child of <svg>")
     for el in root.iter():
         tag = el.tag.split("}")[-1]
-        if tag in ("script", "foreignObject", "image", "style"):
+        if tag in ("script", "foreignObject", "image"):
             errors.append(f"{path}: <{tag}> is not allowed")
         if tag in ("text", "tspan") and not NUMERALS.match("".join(el.itertext())):
             errors.append(f"{path}: <{tag}> may hold numerals only; words belong in the HTML")
@@ -275,6 +276,10 @@ def check_svg(path, glyphs, errors):
                     errors.append(f"{path}: url({ref}) leads outside the file")
     if re.search(r"@import|@font-face", text):
         errors.append(f"{path}: no @import or @font-face")
+    for style in root.iter(SVG_NS + "style"):
+        for ref in re.findall(r"url\(([^)]*)\)", style.text or ""):
+            if not ref.strip("'\" ").startswith("#"):
+                errors.append(f"{path}: url({ref}) in <style> leads outside the file")
     for sid, block in ((m.group(1), m.group(0)) for m in SYMBOL.finditer(text)):
         if sid in glyphs and block != glyphs[sid]:
             errors.append(f"{path}: <symbol id=\"{sid}\"> differs from the glyph in {GLYPHS}; copy it unchanged")
