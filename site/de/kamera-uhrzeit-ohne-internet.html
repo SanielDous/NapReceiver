@@ -16,11 +16,11 @@
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/kamera-uhrzeit-ohne-internet.html">
   <meta property="og:locale" content="de_DE">
   <meta property="og:locale:alternate" content="en_GB">
-  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
-  <meta property="og:image:alt" content="Das Symbol der App NapReceiver: ein schlafendes Gesicht mit Funkwellen">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-de.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, Babyphone ohne Cloud. Zeichnung: ein Kinderbett in einem Haus bei Nacht, draußen der Mond und eine durchgestrichene Wolke.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="stylesheet" href="../style.css">
@@ -78,6 +78,16 @@
       Netzwerkanwendung mit genau diesem Port an und erlaubst sie als Ausnahme. So ist es beim
       Projekt an einer FRITZ!Box eingerichtet, und die Tapo C110 hat damit die richtige
       Uhrzeit.</p>
+    <figure class="scene">
+      <img src="../img/router-time-exception.svg" width="664" height="374" alt="Schaubild: Der Router sperrt der Kamera das Internet und lässt nur die Abfrage der Uhrzeit durch. Die Verbindung von der Kamera zum Handy im Haus bleibt." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>Das Internet der Kamera: gesperrt.</li>
+          <li>Die Uhrzeit: erlaubt, mit der Netzwerkanwendung „NTP“ (UDP-Port 123) als Ausnahme.</li>
+          <li>Bild und Ton zum Handy: bleiben, sie brauchen kein Internet.</li>
+        </ol>
+      </figcaption>
+    </figure>
     <ol>
       <li>Öffne die FRITZ!Box im Browser unter <code>fritz.box</code>.</li>
       <li>Geh zu „Internet“ → „Filter“ → „Listen“ und dort zu „Netzwerkanwendungen“. Wähle

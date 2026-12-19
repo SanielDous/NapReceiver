@@ -16,11 +16,11 @@
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html">
   <meta property="og:locale" content="de_DE">
   <meta property="og:locale:alternate" content="en_GB">
-  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
-  <meta property="og:image:alt" content="Das Symbol der App NapReceiver: ein schlafendes Gesicht mit Funkwellen">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-de.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, Babyphone ohne Cloud. Zeichnung: ein Kinderbett in einem Haus bei Nacht, draußen der Mond und eine durchgestrichene Wolke.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="stylesheet" href="../style.css">
@@ -112,6 +112,11 @@
     </div>
 
     <h2 id="bedarf">Was du brauchst</h2>
+    <ul class="needs">
+      <li><img src="../img/need-camera.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Kamera am Stromnetz</span></li>
+      <li><img src="../img/need-wifi.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>WLAN zu Hause</span></li>
+      <li><img src="../img/need-phone.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Android-Handy</span></li>
+    </ul>
     <table>
       <caption>Teile und ungefähre Preise, Stand Dezember 2026</caption>
       <thead>
@@ -133,6 +138,14 @@
       und Alarm, bevor du dich darauf verlässt.</p>
 
     <h2 id="einrichtung">Einrichtung in sechs Schritten</h2>
+    <ol class="strip" aria-label="Die sechs Schritte">
+      <li><a href="#schritt-kamera"><img src="../img/step-camera.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>1. Einrichten und aktualisieren</span></a></li>
+      <li><a href="#schritt-stream"><img src="../img/step-stream.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>2. Lokaler Stream</span></a></li>
+      <li><a href="#schritt-adresse"><img src="../img/step-address.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>3. Feste Adresse</span></a></li>
+      <li><a href="#schritt-app"><img src="../img/step-app.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>4. In der App hinzufügen</span></a></li>
+      <li><a href="#schritt-aufstellen"><img src="../img/step-place.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>5. Aufstellen</span></a></li>
+      <li><a href="#schritt-alarm"><img src="../img/step-alarm.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>6. Alarm testen</span></a></li>
+    </ol>
     <ol class="steps">
       <li>
         <h3 id="schritt-kamera">Kamera einrichten und aktualisieren</h3>
@@ -198,6 +211,10 @@
           <li>Nimm NapReceiver von der Akkuoptimierung aus, wenn die App danach fragt. Sonst kann
             Android sie in der Nacht beenden.</li>
         </ol>
+        <figure class="app-shot">
+          <img src="../img/de/app-setup.png" width="180" height="320" alt="Die Seite „Kamera einrichten“ der App, Schritt „Finden“: Unter „Bisher gefunden“ steht eine Kamera mit ihrer Adresse zur Auswahl, darunter „Sucht weiter …“." loading="lazy" decoding="async">
+          <figcaption>Nach „Kameras im Netz suchen“: die Suche, hier mit einer gefundenen Kamera.</figcaption>
+        </figure>
         <div class="example">
           <p><strong>Tapo C110:</strong> Zeigt die Suche die Kamera nicht, gib die Adresse aus
             Schritt 3 von Hand als „Stream-Adresse (RTSP)“ ein, zum Beispiel
@@ -236,6 +253,16 @@
       <li>Einige Kameras streamen ohne ihre Cloud nicht mehr. Beobachte die Kamera nach der
         Sperre einen Tag lang, und teste den Alarm noch einmal.</li>
     </ul>
+    <figure class="scene">
+      <img src="../img/router-time-exception.svg" width="664" height="374" alt="Schaubild: Der Router sperrt der Kamera das Internet und lässt nur die Abfrage der Uhrzeit durch. Die Verbindung von der Kamera zum Handy im Haus bleibt." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>Das Internet der Kamera: gesperrt.</li>
+          <li>Nur die Uhrzeit darf hinaus, als Ausnahme, wenn die Uhr der Kamera sonst falsch geht.</li>
+          <li>Bild und Ton zum Handy: bleiben, sie brauchen kein Internet.</li>
+        </ol>
+      </figcaption>
+    </figure>
     <div class="example">
       <p><strong>FRITZ!Box:</strong> Geh zu „Internet“ → „Filter“. Unter „Kindersicherung“ stehen
         die Geräte in einer Liste. Wähle bei der Kamera „Sperren“. Mit „Entsperren“ hebst du die

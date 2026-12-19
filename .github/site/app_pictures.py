@@ -6,7 +6,8 @@ Run from the repository root (only the standard library, so it runs on any runne
   python3 -I .github/site/app_pictures.py check   compares them; also run by check_site.py
 
 The site shows three store screenshots per language in the tiles of the three states (issue 207,
-proposal 2): the app open (1), the notification (4) and the alarm (2). The store screenshots are
+proposal 2): the app open (1), the notification (4) and the alarm (2); and the setup screen (6) in
+step 4 of the guide (proposal 7). The store screenshots are
 1080 x 1920; the copies are exactly a third of that, 360 x 640, each pixel the average of a block
 of 3 x 3 (rounded half up), saved as full-colour PNG. Nothing is cropped, labelled or otherwise
 changed (R5a). Palette reduction was tried and left out: 256 colours band the glow of the night
@@ -33,7 +34,8 @@ SITE = Path("site/img")
 # (store language folder, site language folder)
 LANGUAGES = [("en-US", "en"), ("de-DE", "de")]
 # (store screenshot, site file)
-PICTURES = [("1.png", "app-open.png"), ("4.png", "app-notification.png"), ("2.png", "app-alarm.png")]
+PICTURES = [("1.png", "app-open.png"), ("4.png", "app-notification.png"), ("2.png", "app-alarm.png"),
+            ("6.png", "app-setup.png")]
 FACTOR = 3
 SIZE = (360, 640)
 
