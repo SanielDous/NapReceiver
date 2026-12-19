@@ -2,28 +2,28 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://sanieldous.github.io/NapReceiver/</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/"/>
     <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/"/>
   </url>
   <url>
     <loc>https://sanieldous.github.io/NapReceiver/de/</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/"/>
     <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/"/>
   </url>
   <url>
     <loc>https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html"/>
     <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html"/>
   </url>
   <url>
     <loc>https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html"/>
     <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html"/>
@@ -44,30 +44,58 @@
   </url>
   <url>
     <loc>https://sanieldous.github.io/NapReceiver/privacy.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/privacy.html"/>
     <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/datenschutz.html"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/privacy.html"/>
   </url>
   <url>
     <loc>https://sanieldous.github.io/NapReceiver/de/datenschutz.html</loc>
-    <lastmod>2026-12-18</lastmod>
+    <lastmod>2026-12-19</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/privacy.html"/>
     <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/datenschutz.html"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/privacy.html"/>
   </url>
   <url>
-    <loc>https://sanieldous.github.io/NapReceiver/legal-notice.html</loc>
-    <lastmod>2026-12-18</lastmod>
-    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/legal-notice.html"/>
-    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/impressum.html"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/legal-notice.html"/>
+    <loc>https://sanieldous.github.io/NapReceiver/tapo-sound-with-phone-locked.html</loc>
+    <lastmod>2026-12-19</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/tapo-sound-with-phone-locked.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/tapo-ton-bei-gesperrtem-handy.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/tapo-sound-with-phone-locked.html"/>
   </url>
   <url>
-    <loc>https://sanieldous.github.io/NapReceiver/de/impressum.html</loc>
-    <lastmod>2026-12-18</lastmod>
-    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/legal-notice.html"/>
-    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/impressum.html"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/legal-notice.html"/>
+    <loc>https://sanieldous.github.io/NapReceiver/de/tapo-ton-bei-gesperrtem-handy.html</loc>
+    <lastmod>2026-12-19</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/tapo-sound-with-phone-locked.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/tapo-ton-bei-gesperrtem-handy.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/tapo-sound-with-phone-locked.html"/>
+  </url>
+  <url>
+    <loc>https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html</loc>
+    <lastmod>2026-12-19</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-ohne-cloud.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html"/>
+  </url>
+  <url>
+    <loc>https://sanieldous.github.io/NapReceiver/de/babyphone-ohne-cloud.html</loc>
+    <lastmod>2026-12-19</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-ohne-cloud.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html"/>
+  </url>
+  <url>
+    <loc>https://sanieldous.github.io/NapReceiver/baby-monitor-app-faq.html</loc>
+    <lastmod>2026-12-19</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/baby-monitor-app-faq.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-app-haeufige-fragen.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/baby-monitor-app-faq.html"/>
+  </url>
+  <url>
+    <loc>https://sanieldous.github.io/NapReceiver/de/babyphone-app-haeufige-fragen.html</loc>
+    <lastmod>2026-12-19</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/baby-monitor-app-faq.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-app-haeufige-fragen.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/baby-monitor-app-faq.html"/>
   </url>
 </urlset>

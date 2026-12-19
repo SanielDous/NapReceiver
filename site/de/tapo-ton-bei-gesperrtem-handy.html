@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tapo-Ton bei gesperrtem Handy hören | NapReceiver</title>
+  <meta name="description" content="Tapo-Kamera hören, auch wenn das Handy gesperrt ist: NapReceiver spielt ihren Ton im Hintergrund und schlägt Alarm, wenn die Verbindung abreißt.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/de/tapo-ton-bei-gesperrtem-handy.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/tapo-sound-with-phone-locked.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/tapo-ton-bei-gesperrtem-handy.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/tapo-sound-with-phone-locked.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="Tapo-Kamera: Ton hören, wenn das Handy gesperrt ist">
+  <meta property="og:description" content="Tapo-Kamera hören, auch wenn das Handy gesperrt ist: NapReceiver spielt ihren Ton im Hintergrund und schlägt Alarm, wenn die Verbindung abreißt.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/tapo-ton-bei-gesperrtem-handy.html">
+  <meta property="og:locale" content="de_DE">
+  <meta property="og:locale:alternate" content="en_GB">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="Das Symbol der App NapReceiver: ein schlafendes Gesicht mit Funkwellen">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Tapo-Kamera: Ton hören, wenn das Handy gesperrt ist",
+    "inLanguage": "de",
+    "url": "https://sanieldous.github.io/NapReceiver/de/tapo-ton-bei-gesperrtem-handy.html"
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Zum Inhalt springen</a>
+  <header>
+    <a class="brand" href="./"><img src="../icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Website">
+      <ul>
+        <li><a href="./">App</a></li>
+        <li><a href="babyphone-selbst-zusammenstellen.html">Anleitung</a></li>
+        <li class="lang"><a href="../tapo-sound-with-phone-locked.html" hreflang="en" lang="en">English</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>Tapo-Kamera: Ton hören, wenn das Handy gesperrt ist</h1>
+    <p class="status">Stand: Die App ist noch in Entwicklung und noch nicht erhältlich. Kauf dafür
+      noch keine Kamera.</p>
+    <p class="lead">Steht eine Tapo-Kamera im Kinderzimmer, willst du den Raum vielleicht weiter
+      hören, während das Handy gesperrt in der Tasche steckt. NapReceiver ist eine
+      Android-App genau dafür: Sie spielt den Ton der Kamera im Hintergrund und schlägt Alarm,
+      wenn die Verbindung zur Kamera abreißt.</p>
+    <p class="jump"><a href="#problem">Das Problem</a>&nbsp;· <a href="#stattdessen">Was NapReceiver tut</a>&nbsp;·
+      <a href="#bedarf">Was du brauchst</a>&nbsp;· <a href="#tapo">Gut zu wissen</a></p>
+
+    <div class="note" role="note">
+      <p><strong>Wichtig:</strong> NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.
+        Der Stream der Kamera läuft unverschlüsselt durch dein Heimnetz. Android kann jede App ohne
+        Vorwarnung beenden, und eine beendete App kann dich nicht mehr warnen.</p>
+    </div>
+
+    <h2 id="problem">Das Problem</h2>
+    <p>Die Tapo-App ist zum Ansehen und Einrichten der Kamera gemacht. Als NapReceiver geplant
+      wurde, spielte die Tapo-App keinen Ton im Hintergrund und schaltete nach einer Weile ohne
+      Bedienung ab. Das kann sich seither geändert haben; prüf, wie sich deine Version
+      verhält.</p>
+
+    <h2 id="stattdessen">Was NapReceiver stattdessen tut</h2>
+    <p>NapReceiver geht weder über die Tapo-App noch über eine Cloud. Die App holt Bild und Ton
+      direkt aus dem lokalen Stream (RTSP) der Kamera in deinem WLAN.</p>
+    <ul class="states">
+      <li><strong>App offen</strong> Bild und Ton.</li>
+      <li><strong>App im Hintergrund oder Bildschirm gesperrt</strong> Nur Ton, dauerhaft.</li>
+      <li><strong>Verbindung weg</strong> Nach etwa einer halben Minute (einstellbar) schlägt das Handy Alarm.</li>
+    </ul>
+    <p>Stummschalten und Beenden gehen auch über die Benachrichtigung. Der Alarm spielt in der
+      Alarmlautstärke des Handys, unabhängig von der Medienlautstärke. Mehr dazu:
+      <a href="./#alarm">So funktioniert der Alarm</a> und <a href="./#grenzen">was die App nicht
+      kann</a>.</p>
+
+    <h2 id="bedarf">Was du brauchst</h2>
+    <ul>
+      <li><strong>Eine Tapo-Kamera am Stromnetz.</strong> Mit der App getestet: die Tapo C110.
+        Andere Tapo-Kameras am Stromnetz (etwa C100, C200, C210 und C220) sollten funktionieren,
+        sind aber noch nicht ausprobiert. Akku-Kameras funktionieren nicht.</li>
+      <li><strong>Das Kamerakonto, angelegt in der Tapo-App.</strong> Das sind ein eigener
+        Benutzername und ein eigenes Passwort für den lokalen Stream, nicht dein TP-Link-Konto. In
+        der Tapo-App: Kamera antippen, dann „Geräteeinstellungen“ → „Erweiterte Einstellungen“ →
+        „Kamerakonto“.</li>
+      <li><strong>Ein Android-Handy ab Android 13</strong>, im selben WLAN wie die Kamera.</li>
+    </ul>
+    <p>Die Anleitung <a href="babyphone-selbst-zusammenstellen.html">Video-Babyphone selbst
+      zusammenstellen</a> führt dich in <a href="babyphone-selbst-zusammenstellen.html#einrichtung">sechs
+      Schritten durch die Einrichtung</a>, am Beispiel der Tapo C110.</p>
+
+    <h2 id="tapo">Gut zu wissen über die Tapo C110</h2>
+    <ul>
+      <li>Sie erlaubt nur wenige Zuschauer gleichzeitig; berichtet werden zwei. Wird die
+        Verbindung ab und zu abgelehnt, schließ andere Apps, die die Kamera ansehen.</li>
+      <li>Sie sendet immer auch das Bild, selbst wenn NapReceiver im Hintergrund nur den Ton
+        spielt.</li>
+      <li>Ihr Privatmodus lässt sich nicht von einem stillen Raum unterscheiden. NapReceiver zeigt
+        einen Hinweis, wenn 30 Minuten lang kein Geräusch von der Kamera kam.</li>
+      <li>NapReceiver richtet die Kamera nicht ein und steuert sie nicht, hat kein Gegensprechen und
+        nimmt nichts auf. Dafür bleibt die Tapo-App.</li>
+    </ul>
+
+    <h2 id="mehr">Mehr</h2>
+    <ul>
+      <li><a href="babyphone-app-haeufige-fragen.html">Häufige Fragen</a></li>
+      <li><a href="babyphone-ohne-cloud.html">Babyphone ohne Cloud</a></li>
+      <li><a href="./#bezug">So bekommst du die App</a></li>
+      <li><a href="./#kameras">Welche Kameras funktionieren</a></li>
+    </ul>
+
+    <p><small>NapReceiver ist eine unabhängige App und steht in keiner Verbindung zu TP-Link, dem
+      Hersteller von Tapo.</small></p>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="datenschutz.html">Datenschutz</a></li>
+      <li><a href="impressum.html">Impressum</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Quelltext</a></li>
+      <li><a href="../tapo-sound-with-phone-locked.html" hreflang="en" lang="en">English</a></li>
+    </ul>
+  </footer>
+</body>
+</html>
