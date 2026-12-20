@@ -543,9 +543,13 @@ class DecoderErrorE2eTest {
         const val NEW_CONNECTION = "CONNECTED -> CONNECTING"
 
         /**
-         * The longest time without a new buffer of sound: the test camera sends about six a second,
-         * so about two and a half times their spacing. Measured with the fix: 140 to 220 ms. Before
-         * issue #180 an error of the decoder cost 1.7 s of sound.
+         * The longest time without a new buffer of sound. Issue #217, from what the design allows:
+         * the waits of the playback thread for decoders, together at most 150 ms (WaitBudget), plus
+         * the spacing of the camera's sound packets (about 170 ms, six a second), plus this test's
+         * poll (20 ms), is 340 ms; the rest is a slow runner, whose playback thread is at times not
+         * scheduled for 60 to 140 ms. Measured with the budget: 120 to 440 ms over 96 runs, 300 ms
+         * or more in about one run in seven, before and after it alike. Before issue #180 an error
+         * of the decoder cost 1.7 s of sound.
          */
         const val SOUND_GAP_MS = 450L
 
