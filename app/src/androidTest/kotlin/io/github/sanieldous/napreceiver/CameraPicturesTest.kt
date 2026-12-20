@@ -11,6 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
@@ -19,6 +23,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -304,8 +309,7 @@ class CameraPicturesTest {
         save("camera-edit-bottom")
         check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null) }
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
-        compose.onNodeWithTag("camera_save").inReach().performClick()
-        waitFor("camera_save_check_failed")
+        saveAfterTyping(until = "camera_save_check_failed")
         compose.onNodeWithTag("camera_save_unchecked").performScrollTo()
         save("camera-edit-check-failed")
     }
@@ -326,8 +330,7 @@ class CameraPicturesTest {
             }
         }
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret2")
-        compose.onNodeWithTag("camera_save").inReach().performClick()
-        waitFor("camera_save_background_failed")
+        saveAfterTyping(until = "camera_save_background_failed")
         // The keyboard of the password field may still take the lower half: the lines and the
         // buttons below them, scrolled up to its edge.
         compose.onNodeWithTag("camera_check_again").performScrollTo()
@@ -451,9 +454,50 @@ class CameraPicturesTest {
     }
 
     private fun waitFor(tag: String) {
-        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        explained("$tag did not appear within $UI_WAIT_MS ms") {
+            compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        }
         compose.waitForIdle()
     }
+
+    /**
+     * "Save" on the page of a stored camera, right after typing into it, until [until] shows. Typing
+     * opens the keyboard, and the page makes room for it while it slides in: the button pinned at
+     * the bottom moves up, and a tap aimed at where it stood a moment before hits nothing. That is
+     * the cause of the two timeouts of this class in the pipeline (issue #183): in both, the log of
+     * the device shows the keyboard sliding in at the moment of the tap, and then nothing for ten
+     * seconds. [tapAfterTyping] taps again only when no result came, so the check before saving
+     * still has to reach [until] by itself.
+     */
+    private fun saveAfterTyping(until: String) {
+        explained("$until did not appear after tapping camera_save") {
+            compose.tapAfterTyping("camera_save") { compose.hasCameraTag(until) }
+        }
+        compose.waitForIdle()
+    }
+
+    /**
+     * Runs [wait]; if it times out, the failure says [what] and which tags the screen showed then,
+     * so that a lost tap (the page unchanged, "camera_save" still there and nothing checking) can
+     * be told from a check that never ended or a page that went elsewhere.
+     */
+    private fun explained(what: String, wait: () -> Unit) {
+        try {
+            wait()
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("$what. Tags on the screen: ${tagsOnScreen()}", e)
+        }
+    }
+
+    private fun tagsOnScreen(): String = runCatching {
+        val tags = mutableListOf<String>()
+        fun collect(node: SemanticsNode) {
+            node.config.getOrNull(SemanticsProperties.TestTag)?.let(tags::add)
+            node.children.forEach(::collect)
+        }
+        compose.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().forEach(::collect)
+        tags.joinToString()
+    }.getOrElse { "not readable (${it.javaClass.simpleName})" }
 
     /**
      * Saves what the screen shows as a PNG where the test runner collects extra output, as the

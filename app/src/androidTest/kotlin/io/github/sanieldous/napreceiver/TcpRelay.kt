@@ -68,6 +68,11 @@ import kotlin.concurrent.thread
  * when the 32-bit distance wraps; only the frames are seconds late instead of hours, both far beyond
  * what the video renderer drops. The video is the track with a dynamic payload type: at the test
  * camera's `/cam`, H.264 beside G.711 (payload type 8).
+ *
+ * With [recording], it keeps the RTSP messages of both sides ([rtsp]), as the server sees the
+ * requests of the app: which tracks a session sets up (scenario 3). [listenPort] puts the relay on
+ * a fixed port of the phone instead of a free one, for a camera whose address changes and whose
+ * port stays (scenario 18).
  */
 class TcpRelay(
     private val upstreamHost: String,
@@ -75,7 +80,21 @@ class TcpRelay(
     media: Boolean = true,
     mediaDelayMs: Long = 0,
     filtering: Boolean = false,
+    private val recording: Boolean = false,
+    listenPort: Int = 0,
 ) : AutoCloseable {
+
+    /** One RTSP message the relay passed on: of [connection], the n-th one it took, counted from 1. */
+    data class RtspMessage(val connection: Int, val fromApp: Boolean, val text: String) {
+        /** For a request, its method; empty for an answer. */
+        val method: String get() = if (fromApp) text.substringBefore(' ') else ""
+
+        /** For a request, the address it names. */
+        val uri: String get() = text.substringBefore("\r\n").split(' ').getOrElse(1) { "" }
+    }
+
+    /** With [recording]: every RTSP message of both sides, in the order each side sent them. */
+    val rtsp = CopyOnWriteArrayList<RtspMessage>()
 
     /**
      * How long after it was opened a connection gets picture and sound. A connection takes the
@@ -220,13 +239,17 @@ class TcpRelay(
     var videoTimesFellBackAtMs: Long = 0
         private set
 
-    private val filtering = filtering || !media || mediaDelayMs > 0
+    private val filtering = filtering || !media || mediaDelayMs > 0 || recording
 
     private enum class Mode { PASS, CUT, HANG, SILENT }
 
     // Not getLoopbackAddress(): on Android that is ::1, and the address of the app is 127.0.0.1.
     // Taking connections looks at the mode between short waits, so that a silence stops it.
-    private val server = ServerSocket(0, BACKLOG, InetAddress.getByName(LOOPBACK)).apply { soTimeout = ACCEPT_POLL_MS }
+    private val server = ServerSocket().apply {
+        reuseAddress = true
+        bind(InetSocketAddress(InetAddress.getByName(LOOPBACK), listenPort), BACKLOG)
+        soTimeout = ACCEPT_POLL_MS
+    }
     private val sockets = CopyOnWriteArraySet<Socket>()
     private val threads = CopyOnWriteArraySet<Thread>()
 
@@ -367,7 +390,7 @@ class TcpRelay(
 
     private fun open(client: Socket) {
         lastOpenedAtMs = SystemClock.elapsedRealtime()
-        openedConnections.incrementAndGet()
+        val connection = openedConnections.incrementAndGet()
         sockets += client
         val upstream = Socket()
         sockets += upstream
@@ -383,15 +406,49 @@ class TcpRelay(
             drop(upstream)
             return
         }
-        pump(client, upstream)
-        if (filtering) pumpFiltered(upstream, client) else pump(upstream, client)
+        if (recording) pumpRequests(client, upstream, connection) else pump(client, upstream)
+        if (filtering) pumpFiltered(upstream, client, connection) else pump(upstream, client)
+    }
+
+    /**
+     * With [recording]: passes on what the app sends, as [pump] does, and keeps its RTSP requests.
+     * The app interleaves RTCP reports of its own into the connection (RFC 2326, 10.12); they pass.
+     */
+    private fun pumpRequests(from: Socket, to: Socket, connection: Int) = start("relay-pump") {
+        try {
+            val input = DataInputStream(BufferedInputStream(from.getInputStream()))
+            val output = to.getOutputStream()
+            while (true) {
+                val first = input.read()
+                if (first < 0) break
+                val message = if (first == INTERLEAVED) {
+                    val channel = input.readUnsignedByte()
+                    val length = input.readUnsignedShort()
+                    byteArrayOf(first.toByte(), channel.toByte(), (length shr 8).toByte(), length.toByte()) +
+                        ByteArray(length).also(input::readFully)
+                } else {
+                    rtspMessage(first, input).also { rtsp += RtspMessage(connection, fromApp = true, it.toString(Charsets.UTF_8)) }
+                }
+                while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
+                if (from.isClosed || to.isClosed) break
+                output.write(message)
+                output.flush()
+            }
+        } catch (_: IOException) {
+            // The other side is gone or the relay dropped the connection.
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } finally {
+            drop(from)
+            drop(to)
+        }
     }
 
     /**
      * Passes the RTSP messages of the camera on, and its interleaved frames only while [media] is
      * on and [mediaDelayMs] since the connection was opened have passed; the others are dropped.
      */
-    private fun pumpFiltered(from: Socket, to: Socket) = start("relay-pump") {
+    private fun pumpFiltered(from: Socket, to: Socket, connection: Int) = start("relay-pump") {
         val openedAt = System.currentTimeMillis()
         val delayMs = mediaDelayMs
         val lifetimeMs = mediaLifetimeMs
@@ -474,7 +531,9 @@ class TcpRelay(
                     byteArrayOf(first.toByte(), channel.toByte(), (length shr 8).toByte(), length.toByte()) + packet
                 } else {
                     answers.incrementAndGet()
-                    rtspMessage(first, input)
+                    rtspMessage(first, input).also {
+                        if (recording) rtsp += RtspMessage(connection, fromApp = false, it.toString(Charsets.UTF_8))
+                    }
                 }
                 while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
                 if (from.isClosed || to.isClosed) break
