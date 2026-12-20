@@ -1,1 +1,1 @@
-NapReceiver: RTSP Baby Monitor
+NapReceiver: Cam Baby Monitor

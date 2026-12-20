@@ -1,1 +1,1 @@
-NapReceiver: RTSP-Babyphone
+NapReceiver: Kamera-Babyphone
