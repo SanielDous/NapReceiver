@@ -473,6 +473,7 @@ class ApiError(Exception):
         self.message = message
         self.api_status = api_status or ""  # "FAILED_PRECONDITION", "INVALID_ARGUMENT", ...
         self.reasons = tuple(reasons)  # the ErrorInfo reasons of the answer
+        self.note = ""  # what the run adds to the hint, such as the parameters it sent
 
     def in_review(self):
         """Google refused the commit because changes of the app are in review
@@ -484,9 +485,14 @@ class ApiError(Exception):
     def refuses_in_review_behavior(self):
         """A refusal of the parameter changesInReviewBehavior itself (for example together with
         changesNotSentForReview), not of the app's state."""
-        return self.status == 400 and not self.in_review() and IN_REVIEW_BEHAVIOR.lower() in self.message.lower()
+        message = self.message.lower()
+        named = IN_REVIEW_BEHAVIOR.lower() in message or "changes_in_review_behavior" in message
+        return self.status == 400 and not self.in_review() and named
 
     def hint(self):
+        return " ".join(part for part in (self.known_hint(), self.note) if part)
+
+    def known_hint(self):
         if DRAFT_APP in self.message:
             return "The app is not published yet, so Google Play accepts only draft releases. Run again with release_status draft."
         if PLEASE_SET in self.message:
@@ -607,7 +613,7 @@ class Edit:
             ) from None
         except ApiError as error:
             if error.in_review():
-                raise InReview() from None  # the edit is deleted on leaving; nothing is retried
+                raise InReview(replace_review=behavior == CANCEL_IN_REVIEW) from None  # nothing is retried
             raise
         self.committed = True
 
@@ -642,6 +648,10 @@ class Edit:
             must_not_be_set = MUST_NOT_BE_SET in error.message
             combination = not must_not_be_set and error.refuses_in_review_behavior()
             if not must_not_be_set and not combination:
+                if error.status == 400:
+                    # Not widened into "cannot hold back": an unknown 400 stays a failure, but it
+                    # says what this attempt sent that is not confirmed against the live API.
+                    error.note = HELD_COMBINATION_NOTE
                 raise
             if not allow_send_for_review:
                 if combination:
@@ -665,19 +675,34 @@ class Edit:
         return "sent for review"
 
 
-IN_REVIEW_MESSAGE = (
-    "Changes of this app are in review in Google Play, so Google refused the commit (changesInReviewBehavior "
-    "ERROR_IF_IN_REVIEW). Nothing was committed; the edit is deleted. Wait until the Publishing overview in the "
-    "Play Console shows nothing under \"Changes in review\", then run again. To cancel the review on purpose and "
-    "send everything again, run with replace_review on."
+HELD_COMBINATION_NOTE = (
+    f"This attempt to hold the change back sent {IN_REVIEW_BEHAVIOR} together with changesNotSentForReview, a "
+    "combination not confirmed against the live API, which may be the cause. Nothing was committed. Report this "
+    "answer to the maintainers (docs/releasing.md, Changes in review)."
 )
+
+
+def in_review_message(replace_review=False):
+    if replace_review:
+        advice = (
+            "Google answered as if changes were in review although replace_review asked it to cancel that review; "
+            "report this answer to the maintainers (docs/releasing.md, Changes in review)."
+        )
+    else:
+        advice = "To cancel the review on purpose and send everything again, run with replace_review on."
+    return (
+        f"Changes of this app are in review in Google Play, so Google refused the commit ({IN_REVIEW_BEHAVIOR} "
+        f"{CANCEL_IN_REVIEW if replace_review else ERROR_IF_IN_REVIEW}). Nothing was committed; the edit is "
+        "discarded. Wait until the Publishing overview in the Play Console shows nothing under \"Changes in "
+        f"review\", then run again. {advice}"
+    )
 
 
 class InReview(Refusal):
     """Google refused the commit because changes of the app are in review."""
 
-    def __init__(self):
-        super().__init__(IN_REVIEW_MESSAGE)
+    def __init__(self, replace_review=False):
+        super().__init__(in_review_message(replace_review))
 
 
 # ---------------------------------------------------------------------------------------------

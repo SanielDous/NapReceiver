@@ -279,7 +279,7 @@ checked twice, and why every release stays a draft until you roll it out.
 - **A review that is running is never cancelled.** Every commit asks Google to refuse while
   changes of the app are in review (`changesInReviewBehavior=ERROR_IF_IN_REVIEW`); left unset,
   Google would cancel that review and send everything again. Then nothing is committed, the edit is
-  deleted and the run fails with "Changes of this app are in review" (see *Changes in review*
+  discarded and the run fails with "Changes of this app are in review" (see *Changes in review*
   under P10). **replace review** cancels the review on purpose (`CANCEL_IN_REVIEW_AND_SUBMIT`).
 - **Production** needs **confirm production** set to exactly `production <version>`, for example
   `production 0.4.1`.
@@ -608,8 +608,8 @@ otherwise, cancels the changes that are in review and sends everything again. So
 and `play-bundle` tell it otherwise on every commit (`changesInReviewBehavior=ERROR_IF_IN_REVIEW`):
 while changes of the app are in review, Google refuses the commit, and the run fails with "Changes
 of this app are in review", in the log and in the run summary. Nothing was committed and the edit
-is deleted. Wait until the Publishing overview in the Play Console shows nothing under "Changes in
-review", then run again. To replace the review on purpose (for example to fix a mistake in what is
+is discarded (deleted, or it expires by itself). Wait until the Publishing overview in the Play
+Console shows nothing under "Changes in review", then run again. To replace the review on purpose (for example to fix a mistake in what is
 being reviewed), run with **replace review** on: the commit then cancels the review and sends
 everything again (`CANCEL_IN_REVIEW_AND_SUBMIT`). Mode `diff`, dry runs and keep bundle commit
 nothing and are not affected. **Not yet confirmed against the live API:** until the first real
@@ -619,7 +619,11 @@ else fails as an ordinary error, still with nothing committed), and how Google t
 together with `changesNotSentForReview` on the attempt to hold the change back. The run names it
 there too; if Google refuses that combination, the run does not repeat the attempt without it (that
 would be the cancelling default) but treats it like "must not be set": it sends the same edit for
-review, still with the guard, only with **allow send for review** on. When you see the first such
+review, still with the guard, only with **allow send for review** on. If Google answers that
+attempt with another HTTP 400 that the run does not recognise, the run fails and says that this
+attempt sent `changesInReviewBehavior` together with `changesNotSentForReview`, a combination not
+confirmed against the live API, which may be the cause; nothing was committed; report it to the
+maintainers. When you see the first such
 refusal, tell the maintainers whether the run summary said "changes are in review".
 
 The first `apply`: keep **allow send for review** off. Afterwards run `diff` once more; it must
