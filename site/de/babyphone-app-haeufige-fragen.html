@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Babyphone-App: häufige Fragen | NapReceiver</title>
+  <meta name="description" content="Fragen zu NapReceiver, der Babyphone-App für deine WLAN-Kamera: Kameras, Ton bei gesperrtem Handy, Alarm, Akku, Preis und Datenschutz.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/de/babyphone-app-haeufige-fragen.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/baby-monitor-app-faq.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-app-haeufige-fragen.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/baby-monitor-app-faq.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="Babyphone-App: häufige Fragen">
+  <meta property="og:description" content="Fragen zu NapReceiver, der Babyphone-App für deine WLAN-Kamera: Kameras, Ton bei gesperrtem Handy, Alarm, Akku, Preis und Datenschutz.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/babyphone-app-haeufige-fragen.html">
+  <meta property="og:locale" content="de_DE">
+  <meta property="og:locale:alternate" content="en_GB">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-de.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, Babyphone ohne Cloud. Zeichnung: ein Kinderbett in einem Haus bei Nacht, draußen der Mond und eine durchgestrichene Wolke.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "name": "Babyphone-App: häufige Fragen",
+    "inLanguage": "de",
+    "url": "https://sanieldous.github.io/NapReceiver/de/babyphone-app-haeufige-fragen.html",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Welche Kameras funktionieren mit der App?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Eine Kamera am Stromnetz mit lokalem Stream (RTSP), der Ton enthält. Mit der App getestet: die TP-Link Tapo C110. Andere Tapo-Kameras am Stromnetz und Reolink-Kameras am Stromnetz wie die E1 Pro sollten funktionieren, sind aber noch nicht ausprobiert. Reine Cloud-Kameras, Akku-Kameras und die üblichen Babyphone-Kameras funktionieren nicht. Die ganze Liste steht unter welche Kameras funktionieren."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Höre ich den Raum, wenn der Bildschirm gesperrt ist?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Ja. Solange die App offen ist, siehst und hörst du den Raum. Ist die App im Hintergrund oder der Bildschirm gesperrt, spielt sie nur den Ton, dauerhaft. Siehe auch Tapo-Kamera: Ton hören, wenn das Handy gesperrt ist."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Brauche ich Internet, eine Cloud oder ein Konto?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Für NapReceiver nicht: Die App hat keinen eigenen Server, braucht kein Konto und verbindet sich nur mit der Adresse der Kamera, die du einträgst. Die App der Kamera verlangt für die Einrichtung ein Konto beim Hersteller, und die Kamera bleibt mit ihrem Hersteller verbunden, solange du sie nicht in deinem Router sperrst. Mehr dazu unter Babyphone ohne Cloud."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Funktioniert die App auch unterwegs?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Von Haus aus nicht. Die App verbindet sich mit der Kamera nur über WLAN, ein Netzwerkkabel oder den eigenen Hotspot des Handys, nie über bloße mobile Daten; gehst du mit dem Handy aus dem WLAN, kommt nach der Wartezeit der Alarm. Hast du ein eigenes VPN in dein Heimnetz, lässt eine Einstellung (ab Werk aus) die App die Kamera durch diese VPN-App über mobile Daten erreichen. Was die VPN-App mit Bild, Ton und der Anmeldung bei der Kamera macht, kann NapReceiver nicht prüfen; nutze nur eine, der du vertraust."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Was passiert, wenn das WLAN oder die Kamera ausfällt?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Die App verbindet sich selbst neu. Bleibt die Verbindung länger weg als die Wartezeit (standardmäßig 30 Sekunden, einstellbar von 10 bis 120 Sekunden), schlägt das Handy Alarm, in der Alarmlautstärke und mit Vibration. Er läuft, bis du ihn bestätigst; kommt die Verbindung vorher zurück, verstummt der Ton (einstellbar). Siehe So funktioniert der Alarm."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Kann Android die App in der Nacht beenden?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Ja, etwa um Akku zu sparen. Nimm die App von der Akkuoptimierung aus, wenn sie danach fragt. Meist startet Android die App nach wenigen Sekunden wieder, und die Überwachung läuft weiter. Während der Lücke gibt es aber keinen Alarm, und nach „Beenden erzwingen“ oder einem Neustart des Handys startet die Überwachung nicht von selbst. Siehe was die App nicht kann."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Erkennt die App Weinen?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Nein. Sie erkennt kein Weinen und keine Bewegung und wertet nichts aus: Du hörst den Raum. Sie nimmt auch nichts auf und hat kein Gegensprechen."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Wie viel Akku braucht das?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Bei gesperrtem Bildschirm brauchte die Überwachung rund 3 Prozent Akku pro Stunde, gemessen auf einem Pixel 10, im Hintergrund mit dem kleineren Stream der Kamera. Leg das Handy über Nacht ans Ladegerät."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Kann ich zwei Handys oder zwei Kameras nutzen?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Jedes Handy braucht eine Verbindung zur Kamera, und die Tapo C110 erlaubt nur wenige gleichzeitig; berichtet werden zwei. Die App zeigt immer nur eine Kamera gleichzeitig; zwei Zimmer zugleich kann sie nicht überwachen."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Gibt es die App für das iPhone?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Nein. NapReceiver ist eine Android-App, ab Android 13."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Was kostet die App?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Geplant ist sie für Google Play, für einmalig 5 €, bezahlt vor dem Download. Es gibt keine Testzeit, nichts zu kaufen in der App und kein Abo. Passt die App nicht für dich, frag bis zu einer Woche nach dem Kauf nach einer Erstattung. Noch ist die App nicht erhältlich."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Was passiert mit meinen Daten?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Bild und Ton werden abgespielt, nie aufgenommen und nie gespeichert. Die Angaben zu deiner Kamera bleiben auf dem Handy, Benutzername und Passwort verschlüsselt, und das Diagnose-Log verlässt das Handy nur, wenn du es teilst. Die Einzelheiten stehen in der Datenschutzerklärung."
+        }
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Zum Inhalt springen</a>
+  <header>
+    <a class="brand" href="./"><img src="../icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Website">
+      <ul>
+        <li><a href="./">App</a></li>
+        <li><a href="babyphone-selbst-zusammenstellen.html">Anleitung</a></li>
+        <li class="lang"><a href="../baby-monitor-app-faq.html" hreflang="en" lang="en">English</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>Babyphone-App: häufige Fragen</h1>
+    <p class="status">Noch nicht erhältlich: Die App ist in Entwicklung.</p>
+    <p class="lead">Kurze Antworten zu NapReceiver, der Android-App, die dein Handy mit deiner
+      eigenen WLAN-Kamera zum Empfänger eines Video-Babyphones macht.</p>
+
+    <div class="note" role="note">
+      <p><strong>Wichtig:</strong> NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.
+        Der Stream der Kamera läuft unverschlüsselt durch dein Heimnetz. Android kann jede App ohne
+        Vorwarnung beenden, und eine beendete App kann dich nicht mehr warnen.</p>
+    </div>
+
+    <h2 id="kameras">Welche Kameras funktionieren mit der App?</h2>
+    <p>Eine Kamera am Stromnetz mit lokalem Stream (RTSP), der Ton enthält. Mit der App getestet:
+      die TP-Link Tapo C110. Andere Tapo-Kameras am Stromnetz und Reolink-Kameras am Stromnetz wie
+      die E1 Pro sollten funktionieren, sind aber noch nicht ausprobiert. Reine Cloud-Kameras,
+      Akku-Kameras und die üblichen Babyphone-Kameras funktionieren nicht. Die ganze Liste steht
+      unter <a href="./#kameras">welche Kameras funktionieren</a>.</p>
+
+    <h2 id="gesperrt">Höre ich den Raum, wenn der Bildschirm gesperrt ist?</h2>
+    <p>Ja. Solange die App offen ist, siehst und hörst du den Raum. Ist die App im Hintergrund oder
+      der Bildschirm gesperrt, spielt sie nur den Ton, dauerhaft. Siehe auch
+      <a href="tapo-ton-bei-gesperrtem-handy.html">Tapo-Kamera: Ton hören, wenn das Handy gesperrt
+      ist</a>.</p>
+
+    <h2 id="internet">Brauche ich Internet, eine Cloud oder ein Konto?</h2>
+    <p>Für NapReceiver nicht: Die App hat keinen eigenen Server, braucht kein Konto und verbindet
+      sich nur mit der Adresse der Kamera, die du einträgst. Die App der Kamera verlangt für die Einrichtung ein Konto beim
+      Hersteller, und die Kamera bleibt mit ihrem Hersteller verbunden, solange du sie nicht in
+      deinem Router sperrst. Mehr dazu unter <a href="babyphone-ohne-cloud.html">Babyphone ohne
+      Cloud</a>.</p>
+
+    <h2 id="unterwegs">Funktioniert die App auch unterwegs?</h2>
+    <p>Von Haus aus nicht. Die App verbindet sich mit der Kamera nur über WLAN, ein Netzwerkkabel
+      oder den eigenen Hotspot des Handys, nie über bloße mobile Daten; gehst du mit dem Handy aus
+      dem WLAN, kommt nach der Wartezeit der Alarm. Hast du ein eigenes VPN in dein Heimnetz, lässt
+      eine Einstellung (ab Werk aus) die App die Kamera durch diese VPN-App über mobile Daten
+      erreichen. Was die VPN-App mit Bild, Ton und der Anmeldung bei der Kamera macht, kann
+      NapReceiver nicht prüfen; nutze nur eine, der du vertraust.</p>
+
+    <h2 id="ausfall">Was passiert, wenn das WLAN oder die Kamera ausfällt?</h2>
+    <p>Die App verbindet sich selbst neu. Bleibt die Verbindung länger weg als die Wartezeit
+      (standardmäßig 30 Sekunden, einstellbar von 10 bis 120 Sekunden), schlägt das Handy Alarm, in
+      der Alarmlautstärke und mit Vibration. Er läuft, bis du ihn bestätigst; kommt die Verbindung
+      vorher zurück, verstummt der Ton (einstellbar). Siehe <a href="./#alarm">So funktioniert der
+      Alarm</a>.</p>
+
+    <h2 id="beendet">Kann Android die App in der Nacht beenden?</h2>
+    <p>Ja, etwa um Akku zu sparen. Nimm die App von der Akkuoptimierung aus, wenn sie danach fragt.
+      Meist startet Android die App nach wenigen Sekunden wieder, und die Überwachung läuft weiter.
+      Während der Lücke gibt es aber keinen Alarm, und nach „Beenden erzwingen“ oder einem Neustart
+      des Handys startet die Überwachung nicht von selbst. Siehe <a href="./#grenzen">was die App
+      nicht kann</a>.</p>
+
+    <h2 id="weinen">Erkennt die App Weinen?</h2>
+    <p>Nein. Sie erkennt kein Weinen und keine Bewegung und wertet nichts aus: Du hörst den Raum.
+      Sie nimmt auch nichts auf und hat kein Gegensprechen.</p>
+
+    <h2 id="akku">Wie viel Akku braucht das?</h2>
+    <p>Bei gesperrtem Bildschirm brauchte die Überwachung rund 3&nbsp;Prozent Akku pro Stunde,
+      gemessen auf einem Pixel 10, im Hintergrund mit dem kleineren Stream der Kamera. Leg das Handy
+      über Nacht ans Ladegerät.</p>
+
+    <h2 id="zwei-handys">Kann ich zwei Handys oder zwei Kameras nutzen?</h2>
+    <p>Jedes Handy braucht eine Verbindung zur Kamera, und die Tapo C110 erlaubt nur wenige
+      gleichzeitig; berichtet werden zwei. Die App zeigt immer nur eine Kamera gleichzeitig; zwei
+      Zimmer zugleich kann sie nicht überwachen.</p>
+
+    <h2 id="iphone">Gibt es die App für das iPhone?</h2>
+    <p>Nein. NapReceiver ist eine Android-App, ab Android 13.</p>
+
+    <h2 id="preis">Was kostet die App?</h2>
+    <p>Geplant ist sie für Google Play, für einmalig 5&nbsp;€, bezahlt vor dem Download. Es gibt
+      keine Testzeit, nichts zu kaufen in der App und kein Abo. Passt die App nicht für dich, frag
+      bis zu einer Woche nach dem Kauf nach einer Erstattung. Noch ist die App nicht erhältlich.</p>
+
+    <h2 id="daten">Was passiert mit meinen Daten?</h2>
+    <p>Bild und Ton werden abgespielt, nie aufgenommen und nie gespeichert. Die Angaben zu deiner
+      Kamera bleiben auf dem Handy, Benutzername und Passwort verschlüsselt, und das Diagnose-Log
+      verlässt das Handy nur, wenn du es teilst. Die Einzelheiten stehen in der
+      <a href="datenschutz.html">Datenschutzerklärung</a>.</p>
+
+    <h2 id="mehr">Mehr</h2>
+    <ul>
+      <li><a href="babyphone-selbst-zusammenstellen.html">Video-Babyphone selbst zusammenstellen</a></li>
+      <li><a href="./#bezug">So bekommst du die App</a></li>
+      <li><a href="./#alltag">Im Alltag</a></li>
+    </ul>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="datenschutz.html">Datenschutz</a></li>
+      <li><a href="impressum.html">Impressum</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Quelltext</a></li>
+      <li><a href="../baby-monitor-app-faq.html" hreflang="en" lang="en">English</a></li>
+    </ul>
+  </footer>
+</body>
+</html>

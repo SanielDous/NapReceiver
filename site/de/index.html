@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NapReceiver: Babyphone-App ohne Cloud für deine WLAN-Kamera</title>
+  <title>Babyphone-App ohne Cloud für deine WLAN-Kamera | NapReceiver</title>
   <meta name="description" content="Babyphone-App für Android und deine WLAN-Kamera: Ton im Hintergrund, Alarm bei Verbindungsabbruch. Ohne Cloud, ohne Konto. Noch in Entwicklung.">
   <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/de/">
   <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/">
@@ -11,19 +11,31 @@
   <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NapReceiver">
-  <meta property="og:title" content="NapReceiver: Babyphone-App ohne Cloud für deine WLAN-Kamera">
+  <meta property="og:title" content="Babyphone-App ohne Cloud für deine WLAN-Kamera | NapReceiver">
   <meta property="og:description" content="Babyphone-App für Android und deine WLAN-Kamera: Ton im Hintergrund, Alarm bei Verbindungsabbruch. Ohne Cloud, ohne Konto. Noch in Entwicklung.">
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/">
   <meta property="og:locale" content="de_DE">
   <meta property="og:locale:alternate" content="en_GB">
-  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
-  <meta property="og:image:alt" content="Das Symbol der App NapReceiver: ein schlafendes Gesicht mit Funkwellen">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-de.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, Babyphone ohne Cloud. Zeichnung: ein Kinderbett in einem Haus bei Nacht, draußen der Mond und eine durchgestrichene Wolke.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="stylesheet" href="../style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "NapReceiver",
+    "operatingSystem": "Android",
+    "applicationCategory": "LifestyleApplication",
+    "description": "NapReceiver macht dein Android-Handy zum Empfänger eines Video-Babyphones.",
+    "inLanguage": "de",
+    "url": "https://sanieldous.github.io/NapReceiver/de/"
+  }
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#content">Zum Inhalt springen</a>
@@ -45,10 +57,16 @@
       Dazu brauchst du nur eine WLAN-Kamera für rund 25&nbsp;€ (Dezember 2026); die App kommt ohne Cloud und
       ohne Konto aus. Geplant ist sie für Google Play, für einmalig 5&nbsp;€.</p>
 
+    <figure class="scene">
+      <img src="../img/scene-locked.svg" width="664" height="374" alt="Zeichnung: Auf dem Nachttisch steht ein gesperrtes Handy am Ladekabel und spielt den Ton aus dem Kinderzimmer. Dort steht die Kamera auf einem Regal, abseits vom Kinderbett.">
+      <figcaption>Das Handy ist gesperrt, der Ton aus dem Kinderzimmer läuft weiter. Die
+        Verbindung bleibt in deinem Heimnetz.</figcaption>
+    </figure>
+
     <ul class="states">
-      <li><strong>App offen</strong> Bild und Ton.</li>
-      <li><strong>App im Hintergrund oder Bildschirm gesperrt</strong> Nur Ton, dauerhaft.</li>
-      <li><strong>Verbindung weg</strong> Nach etwa einer halben Minute (einstellbar) schlägt das Handy Alarm.</li>
+      <li><img src="../img/de/app-open.png" width="180" height="320" alt="Die App mit der Meldung „Verbunden, Ton kommt an“, dem Tonpegel der Kamera und ihrem Bild." loading="lazy" decoding="async"><strong>App offen</strong> Bild und Ton.</li>
+      <li><img src="../img/de/app-notification.png" width="180" height="320" alt="Die Benachrichtigung von NapReceiver: „Verbunden, Ton kommt an“, Tonpegel, Stummschalter und Stopp." loading="lazy" decoding="async"><strong>App im Hintergrund oder Bildschirm gesperrt</strong> Nur Ton, dauerhaft. <small>Im Bild: die Benachrichtigung.</small></li>
+      <li><img src="../img/de/app-alarm.png" width="180" height="320" alt="Der Alarmbildschirm: „Alarm. Die Verbindung zur Kamera ist fehlgeschlagen“, darunter der Knopf „Alarm bestätigen“." loading="lazy" decoding="async"><strong>Verbindung weg</strong> Nach etwa einer halben Minute (einstellbar) schlägt das Handy Alarm.</li>
     </ul>
 
     <p><a href="babyphone-selbst-zusammenstellen.html">Video-Babyphone selbst zusammenstellen: lokal, ohne
@@ -65,12 +83,23 @@
       hörst du den Raum, und solange sie offen ist, siehst du ihn auch. Sie überwacht die
       Verbindung, damit eine verstummte Kamera auffällt. Die App sendet nichts aus deinem Heimnetz
       hinaus.</p>
+    <figure class="scene">
+      <img src="../img/home-network.svg" width="664" height="374" alt="Schaubild: Bild und Ton gehen von der Kamera über das WLAN zum Handy und bleiben im Haus. Vom Handy führt keine Verbindung nach draußen. Die Kamera hat über den Router eine eigene Verbindung zu ihrem Hersteller, die sich im Router kappen lässt." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>Kamera: bietet den Stream in deinem Heimnetz an.</li>
+          <li>Dein WLAN: Bild und Ton laufen hier durch, unverschlüsselt.</li>
+          <li>Handy mit NapReceiver: spielt ab und überwacht die Verbindung.</li>
+          <li>Die Kamera selbst hält über deinen Router Verbindung zu ihrem Hersteller; dort kannst du sie kappen.</li>
+        </ol>
+      </figcaption>
+    </figure>
     <ul>
       <li>Sie richtet die Kamera nicht ein und steuert sie nicht. Das erledigst du einmal mit der
         App des Herstellers.</li>
       <li>Sie erkennt kein Weinen und keine Bewegung und wertet nichts aus. Du hörst den Raum.</li>
-      <li>Sie nimmt nichts auf, hat kein Gegensprechen und funktioniert nicht von außerhalb des
-        Heimnetzes.</li>
+      <li>Sie nimmt nichts auf, hat kein Gegensprechen und ist für dein Heimnetz
+        gedacht.</li>
     </ul>
 
     <h2 id="alltag">Im Alltag</h2>
@@ -107,6 +136,17 @@
     <p>Während die Überwachung läuft, prüft die App ständig, ob Daten und Ton von der Kamera
       ankommen. Bleiben sie 5 Sekunden aus, meldet die Wiedergabe einen Fehler oder ist das WLAN
       weg, gilt die Verbindung als unterbrochen, und die App verbindet sich selbst neu.</p>
+    <figure class="scene">
+      <img src="../img/alarm-sequence.svg" width="664" height="374" alt="Ablauf in vier Schritten: Die Verbindung zur Kamera reißt ab, die App verbindet sich neu, nach der Wartezeit schlägt das Handy Alarm, und der Alarm endet, wenn die Verbindung zurück ist oder du ihn bestätigst." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>Die Verbindung zur Kamera reißt ab.</li>
+          <li>Die App verbindet sich selbst neu.</li>
+          <li>Nach der Wartezeit (voreingestellt 30 Sekunden) schlägt das Handy Alarm: Alarmton und Vibration.</li>
+          <li>Kommt die Verbindung vorher zurück, verstummt der Ton (einstellbar); sonst läuft der Alarm, bis du ihn bestätigst.</li>
+        </ol>
+      </figcaption>
+    </figure>
     <ul>
       <li><strong>Wann:</strong> Bleibt die Verbindung länger weg als die Wartezeit (in der App:
         „Zeit bis zum Alarm“; standardmäßig 30 Sekunden, einstellbar von 10 bis 120 Sekunden),
@@ -157,15 +197,15 @@
     <p>NapReceiver braucht eine Kamera mit lokalem RTSP-Stream, der Ton enthält, am Stromnetz
       (kein Akkubetrieb). Unterstützte Tonformate sind G.711, AAC und Opus, Video als H.264. H.265
       wird auch abgespielt, ist aber weniger erprobt.</p>
-    <ul>
-      <li><strong>Mit der App getestet:</strong> TP-Link Tapo C110.</li>
-      <li><strong>Sollten funktionieren, noch nicht ausprobiert:</strong> andere Tapo-Kameras am
+    <ul class="icons">
+      <li><img src="../img/cameras-tested.svg" width="40" height="40" alt=""><div><strong>Mit der App getestet:</strong> TP-Link Tapo C110.</div></li>
+      <li><img src="../img/cameras-should.svg" width="40" height="40" alt=""><div><strong>Sollten funktionieren, noch nicht ausprobiert:</strong> andere Tapo-Kameras am
         Stromnetz (etwa C100, C200, C210 und C220) und Reolink-Kameras am Stromnetz wie die
         E1 Pro. Bei anderen Marken mit lokalem Stream, etwa Dahua, Hikvision oder EZVIZ, ist nicht
-        bestätigt, dass der Stream Ton enthält.</li>
-      <li><strong>Funktionieren nicht:</strong> reine Cloud-Kameras (Ring, Blink, Arlo, Google
+        bestätigt, dass der Stream Ton enthält.</div></li>
+      <li><img src="../img/cameras-no.svg" width="40" height="40" alt=""><div><strong>Funktionieren nicht:</strong> reine Cloud-Kameras (Ring, Blink, Arlo, Google
         Nest), Xiaomi-Kameras mit der Original-Firmware, Akku-Kameras jeder Marke und die üblichen
-        Babyphone-Kameras wie Philips Avent, Nanit oder Owlet.</li>
+        Babyphone-Kameras wie Philips Avent, Nanit oder Owlet.</div></li>
     </ul>
     <p>Kauf die Kamera bei einem Händler, der sie zurücknimmt, und prüfe Bild, Ton und Alarm, bevor
       du dich darauf verlässt.</p>
@@ -200,6 +240,13 @@
     </ul>
     <p>Bis dahin: Lies, <a href="babyphone-selbst-zusammenstellen.html">wie du das Babyphone
       zusammenstellst</a>.</p>
+
+    <h2 id="mehr">Mehr</h2>
+    <ul>
+      <li><a href="babyphone-app-haeufige-fragen.html">Häufige Fragen</a></li>
+      <li><a href="tapo-ton-bei-gesperrtem-handy.html">Tapo-Kamera: Ton hören, wenn das Handy gesperrt ist</a></li>
+      <li><a href="babyphone-ohne-cloud.html">Babyphone ohne Cloud</a></li>
+    </ul>
   </main>
 
   <footer>

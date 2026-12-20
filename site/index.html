@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NapReceiver: baby monitor app for your own Wi-Fi camera, no cloud</title>
+  <title>Baby monitor app for your own Wi-Fi camera, no cloud | NapReceiver</title>
   <meta name="description" content="Baby monitor app for Android and your own Wi-Fi camera: sound in the background, alarm when the connection drops. No cloud, no account. In development.">
   <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/">
   <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/">
@@ -11,19 +11,31 @@
   <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NapReceiver">
-  <meta property="og:title" content="NapReceiver: baby monitor app for your own Wi-Fi camera, no cloud">
+  <meta property="og:title" content="Baby monitor app for your own Wi-Fi camera, no cloud | NapReceiver">
   <meta property="og:description" content="Baby monitor app for Android and your own Wi-Fi camera: sound in the background, alarm when the connection drops. No cloud, no account. In development.">
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/">
   <meta property="og:locale" content="en_GB">
   <meta property="og:locale:alternate" content="de_DE">
-  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
-  <meta property="og:image:alt" content="The NapReceiver app icon: a sleeping face with signal arcs">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-en.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, baby monitor, no cloud. Drawing: a cot inside a house at night, the moon and a crossed-out cloud outside.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "NapReceiver",
+    "operatingSystem": "Android",
+    "applicationCategory": "LifestyleApplication",
+    "description": "NapReceiver turns your Android phone into the parent unit of a video baby monitor.",
+    "inLanguage": "en",
+    "url": "https://sanieldous.github.io/NapReceiver/"
+  }
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
@@ -45,10 +57,16 @@
       monitor. All you add is a Wi-Fi camera for about €25 (December 2026); the app needs no cloud and no
       account. It is planned for Google Play, for a one-time price of €5.</p>
 
+    <figure class="scene">
+      <img src="img/scene-locked.svg" width="664" height="374" alt="Drawing: a locked phone stands on its charger on the nightstand and plays the sound from the child's room. There the camera stands on a shelf, away from the cot.">
+      <figcaption>The phone is locked, and the sound from the child's room keeps playing. The
+        connection stays in your home network.</figcaption>
+    </figure>
+
     <ul class="states">
-      <li><strong>App open</strong> Picture and sound.</li>
-      <li><strong>App in the background or screen locked</strong> Sound only, continuously.</li>
-      <li><strong>Connection lost</strong> After about half a minute (adjustable) the phone sounds an alarm.</li>
+      <li><img src="img/en/app-open.png" width="180" height="320" alt="The app showing “Connected, receiving sound”, the sound from the camera as a level bar and the camera picture." loading="lazy" decoding="async"><strong>App open</strong> Picture and sound.</li>
+      <li><img src="img/en/app-notification.png" width="180" height="320" alt="The NapReceiver notification: “Connected, receiving sound”, the sound level, mute and stop." loading="lazy" decoding="async"><strong>App in the background or screen locked</strong> Sound only, continuously. <small>Picture: the notification.</small></li>
+      <li><img src="img/en/app-alarm.png" width="180" height="320" alt="The alarm screen: “Alarm. The connection to the camera failed”, with the button “Acknowledge alarm” below." loading="lazy" decoding="async"><strong>Connection lost</strong> After about half a minute (adjustable) the phone sounds an alarm.</li>
     </ul>
 
     <p><a href="build-your-own-baby-monitor.html">Build your own local video baby monitor for about €30</a>:
@@ -64,10 +82,21 @@
     <p>NapReceiver is a pure receiver for a camera with a local stream (RTSP). It lets you hear
       the room, and see it while the app is open, and it watches the connection so that a camera
       that has gone quiet is noticed. The app sends nothing out of your home network.</p>
+    <figure class="scene">
+      <img src="img/home-network.svg" width="664" height="374" alt="Diagram: picture and sound go from the camera through the Wi-Fi to the phone and stay inside the home. No connection leads from the phone to the outside. The camera has its own connection to its maker through the router, which can be cut there." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>Camera: offers the stream on your home network.</li>
+          <li>Your Wi-Fi: picture and sound pass through here, unencrypted.</li>
+          <li>Phone with NapReceiver: plays the stream and watches the connection.</li>
+          <li>The camera itself keeps a connection to its maker through your router; you can cut it there.</li>
+        </ol>
+      </figcaption>
+    </figure>
     <ul>
       <li>It does not set up or control the camera. You do that once with the manufacturer's app.</li>
       <li>It does not detect crying or movement and does not analyse anything. You hear the room.</li>
-      <li>It does not record, has no talk-back and does not work from outside your home network.</li>
+      <li>It does not record, has no talk-back and is made for your home network.</li>
     </ul>
 
     <h2 id="everyday">In everyday use</h2>
@@ -102,6 +131,17 @@
     <p>While monitoring runs, the app checks all the time that data and sound arrive from the
       camera. If they stop for 5 seconds, or playback reports an error, or the Wi-Fi is gone,
       the connection counts as interrupted and the app reconnects on its own.</p>
+    <figure class="scene">
+      <img src="img/alarm-sequence.svg" width="664" height="374" alt="Four steps: the connection to the camera drops, the app reconnects, after the waiting time the phone sounds an alarm, and the alarm ends when the connection is back or you acknowledge it." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>The connection to the camera drops.</li>
+          <li>The app reconnects by itself.</li>
+          <li>After the waiting time (30 seconds by default) the phone sounds an alarm: alarm tone and vibration.</li>
+          <li>If the connection comes back first, the sound stops (adjustable); otherwise the alarm runs until you acknowledge it.</li>
+        </ol>
+      </figcaption>
+    </figure>
     <ul>
       <li><strong>When:</strong> if the connection stays down longer than the waiting time (in the
         app: “Time until the alarm”; 30 seconds by default, adjustable from 10 to 120 seconds),
@@ -148,15 +188,15 @@
     <p>NapReceiver needs a camera with a local RTSP stream that carries sound, on mains power.
       Supported sound formats are G.711, AAC and Opus; video as H.264. H.265 also plays, but is
       less tested.</p>
-    <ul>
-      <li><strong>Tested with the app:</strong> TP-Link Tapo C110.</li>
-      <li><strong>Should work, not tried yet:</strong> other Tapo cameras on mains power (such as
+    <ul class="icons">
+      <li><img src="img/cameras-tested.svg" width="40" height="40" alt=""><div><strong>Tested with the app:</strong> TP-Link Tapo C110.</div></li>
+      <li><img src="img/cameras-should.svg" width="40" height="40" alt=""><div><strong>Should work, not tried yet:</strong> other Tapo cameras on mains power (such as
         the C100, C200, C210 and C220) and Reolink cameras on mains power such as the E1 Pro.
         For other brands with a local stream, such as Dahua, Hikvision or EZVIZ, it is not
-        confirmed that the stream carries sound.</li>
-      <li><strong>Do not work:</strong> cloud-only cameras (Ring, Blink, Arlo, Google Nest),
+        confirmed that the stream carries sound.</div></li>
+      <li><img src="img/cameras-no.svg" width="40" height="40" alt=""><div><strong>Do not work:</strong> cloud-only cameras (Ring, Blink, Arlo, Google Nest),
         Xiaomi cameras with their original firmware, battery cameras of any brand, and the usual
-        dedicated baby monitors such as Philips Avent, Nanit or Owlet.</li>
+        dedicated baby monitors such as Philips Avent, Nanit or Owlet.</div></li>
     </ul>
     <p>Buy from a shop that takes the camera back, and test picture, sound and the alarm before
       you rely on it.</p>
@@ -188,6 +228,13 @@
         receipt.</li>
     </ul>
     <p>Until then: read <a href="build-your-own-baby-monitor.html">how to build the monitor</a>.</p>
+
+    <h2 id="more">More</h2>
+    <ul>
+      <li><a href="baby-monitor-app-faq.html">Frequently asked questions</a></li>
+      <li><a href="tapo-sound-with-phone-locked.html">Hear your Tapo camera with the phone locked</a></li>
+      <li><a href="baby-monitor-without-cloud.html">A baby monitor without a cloud</a></li>
+    </ul>
   </main>
 
   <footer>

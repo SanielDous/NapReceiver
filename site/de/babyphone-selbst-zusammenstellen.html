@@ -3,27 +3,74 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Video-Babyphone selbst zusammenstellen: lokal, ohne Cloud, rund 30 €</title>
-  <meta name="description" content="WLAN-Kamera als Babyphone: Video-Babyphone ohne Cloud für rund 30 € selbst zusammenstellen. Teile, Kosten und Einrichtung am Beispiel Tapo C110.">
+  <title>WLAN-Kamera als Babyphone: Tapo C110, ohne Cloud, rund 30 €</title>
+  <meta name="description" content="WLAN-Kamera als Babyphone: Video-Babyphone ohne Cloud für rund 30 € selbst zusammenstellen. Teile, Kosten und Einrichtung am Beispiel Tapo C110 und FRITZ!Box.">
   <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html">
   <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html">
   <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="NapReceiver">
-  <meta property="og:title" content="Video-Babyphone selbst zusammenstellen: lokal, ohne Cloud, rund 30 €">
-  <meta property="og:description" content="WLAN-Kamera als Babyphone: Video-Babyphone ohne Cloud für rund 30 € selbst zusammenstellen. Teile, Kosten und Einrichtung am Beispiel Tapo C110.">
+  <meta property="og:title" content="WLAN-Kamera als Babyphone: Tapo C110, ohne Cloud, rund 30 €">
+  <meta property="og:description" content="WLAN-Kamera als Babyphone: Video-Babyphone ohne Cloud für rund 30 € selbst zusammenstellen. Teile, Kosten und Einrichtung am Beispiel Tapo C110 und FRITZ!Box.">
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html">
   <meta property="og:locale" content="de_DE">
   <meta property="og:locale:alternate" content="en_GB">
-  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
-  <meta property="og:image:alt" content="Das Symbol der App NapReceiver: ein schlafendes Gesicht mit Funkwellen">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-de.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, Babyphone ohne Cloud. Zeichnung: ein Kinderbett in einem Haus bei Nacht, draußen der Mond und eine durchgestrichene Wolke.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="stylesheet" href="../style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "HowTo",
+    "name": "Video-Babyphone selbst zusammenstellen: lokal, ohne Cloud, für rund 30 €",
+    "inLanguage": "de",
+    "url": "https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html",
+    "step": [
+      {
+        "@type": "HowToStep",
+        "position": 1,
+        "name": "Kamera einrichten und aktualisieren",
+        "url": "https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html#schritt-kamera"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 2,
+        "name": "Lokalen Stream mit sicherem Passwort einschalten",
+        "url": "https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html#schritt-stream"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 3,
+        "name": "Der Kamera eine feste Adresse geben",
+        "url": "https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html#schritt-adresse"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 4,
+        "name": "Kamera in NapReceiver hinzufügen",
+        "url": "https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html#schritt-app"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 5,
+        "name": "Kamera am Kinderbett aufstellen",
+        "url": "https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html#schritt-aufstellen"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 6,
+        "name": "Den Alarm testen",
+        "url": "https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html#schritt-alarm"
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#content">Zum Inhalt springen</a>
@@ -49,8 +96,8 @@
       <a href="#internet">Internetsperre</a>&nbsp;· <a href="#tapo">Tapo C110</a>&nbsp;·
       <a href="#hilfe">Wenn es nicht klappt</a></p>
     <p>Das Beispiel auf dieser Seite ist die Kamera, mit der NapReceiver getestet wurde: die
-      TP-Link Tapo C110. Bei anderen Kameras sind die Schritte dieselben, nur die Einstellungen
-      heißen anders.</p>
+      TP-Link Tapo C110. Für den Router ist das Beispiel eine FRITZ!Box. Bei anderen Geräten sind
+      die Schritte dieselben, nur die Einstellungen heißen anders.</p>
 
     <div class="note" role="note">
       <p><strong>Vorab:</strong></p>
@@ -65,6 +112,11 @@
     </div>
 
     <h2 id="bedarf">Was du brauchst</h2>
+    <ul class="needs">
+      <li><img src="../img/need-camera.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Kamera am Stromnetz</span></li>
+      <li><img src="../img/need-wifi.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>WLAN zu Hause</span></li>
+      <li><img src="../img/need-phone.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Android-Handy</span></li>
+    </ul>
     <table>
       <caption>Teile und ungefähre Preise, Stand Dezember 2026</caption>
       <thead>
@@ -86,6 +138,14 @@
       und Alarm, bevor du dich darauf verlässt.</p>
 
     <h2 id="einrichtung">Einrichtung in sechs Schritten</h2>
+    <ol class="strip" aria-label="Die sechs Schritte">
+      <li><a href="#schritt-kamera"><img src="../img/step-camera.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>1. Einrichten und aktualisieren</span></a></li>
+      <li><a href="#schritt-stream"><img src="../img/step-stream.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>2. Lokaler Stream</span></a></li>
+      <li><a href="#schritt-adresse"><img src="../img/step-address.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>3. Feste Adresse</span></a></li>
+      <li><a href="#schritt-app"><img src="../img/step-app.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>4. In der App hinzufügen</span></a></li>
+      <li><a href="#schritt-aufstellen"><img src="../img/step-place.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>5. Aufstellen</span></a></li>
+      <li><a href="#schritt-alarm"><img src="../img/step-alarm.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>6. Alarm testen</span></a></li>
+    </ol>
     <ol class="steps">
       <li>
         <h3 id="schritt-kamera">Kamera einrichten und aktualisieren</h3>
@@ -129,6 +189,13 @@
           Adresse nach einem Neustart des Routers ändern.</p>
         <p>Notier dir diese Adresse (sie sieht aus wie 192.0.2.10, mit anderen Zahlen); du brauchst
           sie in Schritt 4, falls die Suche die Kamera nicht findet.</p>
+        <div class="example">
+          <p><strong>FRITZ!Box:</strong> Öffne im Browser <code>fritz.box</code>. Geh zu „Heimnetz“
+            → „Netzwerk“ → „Netzwerkverbindungen“ und wähle bei der Kamera „Bearbeiten“ (den
+            Stift). Schalte „IPv4-Adresse dauerhaft zuweisen“ ein; in älteren Versionen heißt es
+            „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“. Die Adresse beginnt
+            ab Werk mit 192.168.178.</p>
+        </div>
       </li>
       <li>
         <h3 id="schritt-app">Kamera in NapReceiver hinzufügen</h3>
@@ -144,12 +211,23 @@
           <li>Nimm NapReceiver von der Akkuoptimierung aus, wenn die App danach fragt. Sonst kann
             Android sie in der Nacht beenden.</li>
         </ol>
+        <figure class="app-shot">
+          <img src="../img/de/app-setup.png" width="180" height="320" alt="Die Seite „Kamera einrichten“ der App, Schritt „Finden“: Unter „Bisher gefunden“ steht eine Kamera mit ihrer Adresse zur Auswahl, darunter „Sucht weiter …“." loading="lazy" decoding="async">
+          <figcaption>Nach „Kameras im Netz suchen“: die Suche, hier mit einer gefundenen Kamera.</figcaption>
+        </figure>
         <div class="example">
-          <p><strong>Tapo C110:</strong> Zeigt die Suche die Kamera nicht, gib die Adresse aus
-            Schritt 3 von Hand als „Stream-Adresse (RTSP)“ ein, zum Beispiel
-            <code>rtsp://192.0.2.10:554/stream1</code>, mit der Adresse deiner Kamera statt
-            192.0.2.10. Trag unter „Stream-Adresse für den Hintergrund (optional)“ dieselbe Adresse
-            mit <code>stream2</code> am Ende ein; das spart Akku.</p>
+          <p><strong>Tapo C110:</strong> Zeigt die Suche die Kamera nicht, gib die Adresse von Hand
+            als „Stream-Adresse (RTSP)“ ein. Sie besteht aus drei Teilen:</p>
+          <div class="url-parts">
+            <p><code>rtsp://<span class="part" data-n="1">192.0.2.10</span>:<span class="part" data-n="2">554</span>/<span class="part" data-n="3">stream1</span></code></p>
+            <ol>
+              <li>die Adresse deiner Kamera aus Schritt 3, statt 192.0.2.10;</li>
+              <li>der Port, er bleibt so;</li>
+              <li>der Stream: <code>stream1</code> ist die hohe Qualität, <code>stream2</code> die niedrige.</li>
+            </ol>
+          </div>
+          <p>Unter „Stream-Adresse für den Hintergrund (optional)“ trägst du dieselbe Adresse mit
+            <code>stream2</code> ein; das spart Akku.</p>
         </div>
       </li>
       <li>
@@ -164,6 +242,10 @@
         <p>Zieh den Stecker der Kamera. Nach der Wartezeit (in der App: „Zeit bis zum Alarm“,
           standardmäßig 30 Sekunden) muss das Handy Alarm schlagen, auch wenn es lautlos gestellt
           ist. Steck die Kamera wieder ein: Der Ton kommt von selbst zurück.</p>
+        <figure class="app-shot">
+          <img src="../img/de/app-alarm.png" width="180" height="320" alt="Der Alarmbildschirm: „Alarm. Die Verbindung zur Kamera ist fehlgeschlagen“, darunter der Knopf „Alarm bestätigen“." loading="lazy" decoding="async">
+          <figcaption>So sieht der Alarm aus.</figcaption>
+        </figure>
       </li>
     </ol>
 
@@ -175,11 +257,32 @@
       <li>Die App des Herstellers funktioniert unterwegs nicht mehr, oft auch zu Hause nicht.</li>
       <li>Die Kamera bekommt keine Updates mehr. Heb die Sperre ab und zu auf und aktualisiere
         sie.</li>
-      <li>Manche Kameras brauchen das Internet für ihre Uhr. Stimmt die Zeit im Bild nicht, gib
-        der Kamera den Zugang zu einem Zeitserver (NTP) frei.</li>
+      <li>Manche Kameras brauchen das Internet für ihre Uhr. Die Tapo C110 verliert ohne Internet
+        ihre Uhrzeit, sobald sie einmal ohne Strom war. Wie du ihr trotz Sperre die Zeit gibst,
+        steht auf der Seite <a href="kamera-uhrzeit-ohne-internet.html">Kamera ohne Internet: So
+        stimmt die Uhrzeit</a>.</li>
       <li>Einige Kameras streamen ohne ihre Cloud nicht mehr. Beobachte die Kamera nach der
         Sperre einen Tag lang, und teste den Alarm noch einmal.</li>
     </ul>
+    <figure class="scene">
+      <img src="../img/router-time-exception.svg" width="664" height="374" alt="Schaubild: Der Router sperrt der Kamera das Internet und lässt nur die Abfrage der Uhrzeit durch. Die Verbindung von der Kamera zum Handy im Haus bleibt." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>Das Internet der Kamera: gesperrt.</li>
+          <li>Nur die Uhrzeit darf hinaus, als Ausnahme, wenn die Uhr der Kamera sonst falsch geht.</li>
+          <li>Bild und Ton zum Handy: bleiben, sie brauchen kein Internet.</li>
+        </ol>
+      </figcaption>
+    </figure>
+    <div class="example">
+      <p><strong>FRITZ!Box:</strong> Geh zu „Internet“ → „Filter“. Unter „Kindersicherung“ stehen
+        die Geräte in einer Liste. Wähle bei der Kamera „Sperren“. Mit „Entsperren“ hebst du die
+        Sperre wieder auf. Die Kamera bleibt im Heimnetz erreichbar. Damit ihre Uhrzeit stimmt,
+        lässt du beim Sperren die Uhrzeit als Ausnahme durch (<a href="kamera-uhrzeit-ohne-internet.html#ausnahme">so
+        geht es</a>).</p>
+      <p><strong>Tapo C110:</strong> NapReceiver wurde mit einer Tapo C110 getestet, die kein
+        Internet hat, nur den Zeitserver. Der Stream läuft so weiter.</p>
+    </div>
 
     <h2 id="tapo">Tapo C110 als Babyphone: gut zu wissen</h2>
     <ul>
@@ -212,7 +315,8 @@
       <li><strong>Nach einem Neustart des Routers ist die Kamera weg:</strong> Wahrscheinlich hat
         sich ihre Adresse geändert. Gib ihr eine feste Adresse (Schritt 3).</li>
       <li><strong>Falsche Uhrzeit im Bild:</strong> Der Kamera fehlt das Internet für ihre Uhr;
-        siehe <a href="#internet">Internetsperre</a>.</li>
+        siehe <a href="kamera-uhrzeit-ohne-internet.html">Kamera ohne Internet: So stimmt die
+        Uhrzeit</a>.</li>
     </ul>
 
     <h2 id="mehr">Mehr</h2>
@@ -221,6 +325,9 @@
       <li><a href="./#alltag">Im Alltag</a></li>
       <li><a href="./#alarm">So funktioniert der Alarm</a> und <a href="./#grenzen">was die App nicht kann</a></li>
       <li><a href="./#kameras">Welche Kameras funktionieren</a></li>
+      <li><a href="tapo-ton-bei-gesperrtem-handy.html">Tapo-Kamera: Ton hören, wenn das Handy gesperrt ist</a></li>
+      <li><a href="babyphone-ohne-cloud.html">Babyphone ohne Cloud</a></li>
+      <li><a href="babyphone-app-haeufige-fragen.html">Häufige Fragen</a></li>
     </ul>
   </main>
 

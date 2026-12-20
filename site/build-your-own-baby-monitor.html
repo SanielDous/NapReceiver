@@ -3,27 +3,74 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Build your own local video baby monitor for about €30 | NapReceiver</title>
-  <meta name="description" content="Use a Wi-Fi camera as a baby monitor: build a local video baby monitor without a cloud for about €30. Parts, cost and set-up with the Tapo C110.">
+  <title>Wi-Fi camera as a baby monitor: Tapo C110, no cloud, about €30</title>
+  <meta name="description" content="Use a Wi-Fi camera as a baby monitor: build a local video baby monitor without a cloud for about €30. Parts, cost and set-up with the Tapo C110 and a FRITZ!Box.">
   <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html">
   <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="NapReceiver">
-  <meta property="og:title" content="Build your own local video baby monitor for about €30">
-  <meta property="og:description" content="Use a Wi-Fi camera as a baby monitor: build a local video baby monitor without a cloud for about €30. Parts, cost and set-up with the Tapo C110.">
+  <meta property="og:title" content="Wi-Fi camera as a baby monitor: Tapo C110, no cloud, about €30">
+  <meta property="og:description" content="Use a Wi-Fi camera as a baby monitor: build a local video baby monitor without a cloud for about €30. Parts, cost and set-up with the Tapo C110 and a FRITZ!Box.">
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <meta property="og:locale" content="en_GB">
   <meta property="og:locale:alternate" content="de_DE">
-  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/icon-512.png">
-  <meta property="og:image:width" content="512">
-  <meta property="og:image:height" content="512">
-  <meta property="og:image:alt" content="The NapReceiver app icon: a sleeping face with signal arcs">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-en.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, baby monitor, no cloud. Drawing: a cot inside a house at night, the moon and a crossed-out cloud outside.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "HowTo",
+    "name": "Build your own local video baby monitor for about €30",
+    "inLanguage": "en",
+    "url": "https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html",
+    "step": [
+      {
+        "@type": "HowToStep",
+        "position": 1,
+        "name": "Set the camera up and update it",
+        "url": "https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#step-camera"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 2,
+        "name": "Switch on the local stream with a strong password",
+        "url": "https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#step-stream"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 3,
+        "name": "Give the camera a fixed address",
+        "url": "https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#step-address"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 4,
+        "name": "Add the camera in NapReceiver",
+        "url": "https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#step-app"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 5,
+        "name": "Put the camera at the cot",
+        "url": "https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#step-place"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 6,
+        "name": "Test the alarm",
+        "url": "https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#step-alarm"
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
@@ -49,7 +96,8 @@
       <a href="#internet">Internet block</a>&nbsp;· <a href="#tapo">Tapo C110</a>&nbsp;·
       <a href="#help">If it does not work</a></p>
     <p>The example on this page is the camera NapReceiver was tested with, the TP-Link Tapo C110.
-      The steps are the same for other cameras; only the names of the settings differ.</p>
+      The example router is a FRITZ!Box. The steps are the same for other devices; only the names
+      of the settings differ.</p>
 
     <div class="note" role="note">
       <p><strong>Before you start:</strong></p>
@@ -64,6 +112,11 @@
     </div>
 
     <h2 id="need">What you need</h2>
+    <ul class="needs">
+      <li><img src="img/need-camera.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Mains-powered camera</span></li>
+      <li><img src="img/need-wifi.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Wi-Fi at home</span></li>
+      <li><img src="img/need-phone.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Android phone</span></li>
+    </ul>
     <table>
       <caption>Parts and approximate prices, as of December 2026</caption>
       <thead>
@@ -85,6 +138,14 @@
       you rely on it.</p>
 
     <h2 id="setup">Set it up in six steps</h2>
+    <ol class="strip" aria-label="The six steps">
+      <li><a href="#step-camera"><img src="img/step-camera.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>1. Set up and update</span></a></li>
+      <li><a href="#step-stream"><img src="img/step-stream.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>2. Local stream</span></a></li>
+      <li><a href="#step-address"><img src="img/step-address.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>3. Fixed address</span></a></li>
+      <li><a href="#step-app"><img src="img/step-app.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>4. Add in the app</span></a></li>
+      <li><a href="#step-place"><img src="img/step-place.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>5. Place the camera</span></a></li>
+      <li><a href="#step-alarm"><img src="img/step-alarm.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>6. Test the alarm</span></a></li>
+    </ol>
     <ol class="steps">
       <li>
         <h3 id="step-camera">Set the camera up and update it</h3>
@@ -128,6 +189,14 @@
           address can change after the router restarts.</p>
         <p>Write this address down (it looks like 192.0.2.10, with other numbers); you need it in
           step 4 if the search does not find the camera.</p>
+        <div class="example">
+          <p><strong>FRITZ!Box:</strong> open <code>fritz.box</code> in a web browser. Go to Home
+            Network → Network → Network Connections and edit the camera (the pencil). Switch on
+            the option to assign a permanent IPv4 address (older versions: “Always assign this
+            network device the same IPv4 address”). In German the path is „Heimnetz“ →
+            „Netzwerk“ → „Netzwerkverbindungen“ and the option „IPv4-Adresse dauerhaft
+            zuweisen“. In the factory settings the address starts with 192.168.178.</p>
+        </div>
       </li>
       <li>
         <h3 id="step-app">Add the camera in NapReceiver</h3>
@@ -143,11 +212,22 @@
           <li>Exempt NapReceiver from battery optimisation when the app asks. Otherwise Android may
             stop it during the night.</li>
         </ol>
+        <figure class="app-shot">
+          <img src="img/en/app-setup.png" width="180" height="320" alt="The “Set up camera” screen of the app, step “Find”: under “Found so far” one camera with its address is listed to pick, below it “Still searching…”." loading="lazy" decoding="async">
+          <figcaption>After “Search for cameras in the network”: the search, here with one camera found.</figcaption>
+        </figure>
         <div class="example">
           <p><strong>Tapo C110:</strong> if the search does not show the camera, enter the address
-            from step 3 by hand as “Stream address (RTSP)”, for example
-            <code>rtsp://192.0.2.10:554/stream1</code> with the address of your camera instead of
-            192.0.2.10. As “Background stream address (optional)”, enter the same one ending in
+            by hand as “Stream address (RTSP)”. It is made of three parts:</p>
+          <div class="url-parts">
+            <p><code>rtsp://<span class="part" data-n="1">192.0.2.10</span>:<span class="part" data-n="2">554</span>/<span class="part" data-n="3">stream1</span></code></p>
+            <ol>
+              <li>the address of your camera from step 3, instead of 192.0.2.10;</li>
+              <li>the port, leave it as it is;</li>
+              <li>the stream: <code>stream1</code> is the high quality, <code>stream2</code> the low one.</li>
+            </ol>
+          </div>
+          <p>As “Background stream address (optional)”, enter the same address with
             <code>stream2</code>; that saves battery.</p>
         </div>
       </li>
@@ -163,6 +243,10 @@
         <p>Pull the camera's plug. After the waiting time (in the app: “Time until the alarm”,
           30 seconds by default) the phone must sound the alarm, also when it is set to silent.
           Plug the camera in again: the sound comes back by itself.</p>
+        <figure class="app-shot">
+          <img src="img/en/app-alarm.png" width="180" height="320" alt="The alarm screen: “Alarm. The connection to the camera failed”, with the button “Acknowledge alarm” below." loading="lazy" decoding="async">
+          <figcaption>This is what the alarm looks like.</figcaption>
+        </figure>
       </li>
     </ol>
 
@@ -173,11 +257,33 @@
     <ul>
       <li>The manufacturer's app stops working away from home, and often at home too.</li>
       <li>The camera gets no more updates. Lift the block from time to time and update it.</li>
-      <li>Some cameras need the internet for their clock. If the time in the picture is wrong,
-        allow the camera to reach a time server (NTP).</li>
+      <li>Some cameras need the internet for their clock. Without internet the Tapo C110 loses
+        its time as soon as it has once been without power. How to give it the time despite the
+        block: <a href="camera-clock-without-internet.html">Camera without internet: keep the
+        clock right</a>.</li>
       <li>A few cameras stop streaming without their cloud. Watch the camera for a day after the
         block, and test the alarm again.</li>
     </ul>
+    <figure class="scene">
+      <img src="img/router-time-exception.svg" width="664" height="374" alt="Diagram: the router blocks the camera's internet access and lets only the time request through. The connection from the camera to the phone inside the home stays." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>The camera's internet access: blocked.</li>
+          <li>Only the time may pass, as an exception, if the camera's clock goes wrong otherwise.</li>
+          <li>Picture and sound to the phone: unchanged, they need no internet.</li>
+        </ol>
+      </figcaption>
+    </figure>
+    <div class="example">
+      <p><strong>FRITZ!Box:</strong> go to Internet → Filters. The devices are listed under
+        Parental Controls. Block the camera there; unblock it to lift the block. The camera stays
+        reachable in your home network. To keep its time right, let the time through as an
+        exception when you block it (<a href="camera-clock-without-internet.html#exception">how</a>).
+        In German: „Internet“ → „Filter“, „Kindersicherung“,
+        „Sperren“ and „Entsperren“.</p>
+      <p><strong>Tapo C110:</strong> NapReceiver was tested with a Tapo C110 that has no internet,
+        only the time server. The stream keeps running like this.</p>
+    </div>
 
     <h2 id="tapo">Tapo C110 as a baby monitor: good to know</h2>
     <ul>
@@ -211,7 +317,8 @@
       <li><strong>The camera is gone after the router restarted:</strong> its address has probably
         changed. Give it a fixed address (step 3).</li>
       <li><strong>Wrong time in the picture:</strong> the camera has no internet for its clock;
-        see <a href="#internet">the internet block</a>.</li>
+        see <a href="camera-clock-without-internet.html">Camera without internet: keep the clock
+        right</a>.</li>
     </ul>
 
     <h2 id="more">More</h2>
@@ -220,6 +327,9 @@
       <li><a href="./#everyday">In everyday use</a></li>
       <li><a href="./#alarm">How the alarm works</a> and <a href="./#limits">what the app cannot do</a></li>
       <li><a href="./#cameras">Which cameras work</a></li>
+      <li><a href="tapo-sound-with-phone-locked.html">Hear your Tapo camera with the phone locked</a></li>
+      <li><a href="baby-monitor-without-cloud.html">A baby monitor without a cloud</a></li>
+      <li><a href="baby-monitor-app-faq.html">Frequently asked questions</a></li>
     </ul>
   </main>
 

@@ -46,14 +46,18 @@ reservation"). Without this the address can change after a restart of the router
 ### 4. Optional: block the camera's internet access
 
 A camera in a child's room does not need the internet for NapReceiver. Many routers can block
-single devices from the internet while they stay reachable at home.
+single devices from the internet while they stay reachable at home. On a FRITZ!Box this is
+Internet > Filters > Parental Controls, "Block" for the device (in German: „Internet“ →
+„Filter“ → „Kindersicherung“, „Sperren“).
 
 Before you do this, know the consequences:
 
 - The manufacturer's app stops working away from home, and often at home too.
 - The camera gets no more updates. Lift the block from time to time and update it.
 - Some cameras need the internet for their clock. If the time in the picture is wrong, allow
-  the camera to reach a time server (NTP) in your router.
+  the camera to reach a time server (NTP) in your router. The project site explains why and
+  how, with a FRITZ!Box as the example:
+  [Camera without internet: keep the clock right](https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html).
 - A few cameras stop streaming without their cloud. Watch the camera for a day after the block.
 
 ### 5. Add the camera in NapReceiver

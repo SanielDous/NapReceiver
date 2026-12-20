@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera without internet: keep the clock right | NapReceiver</title>
+  <meta name="description" content="Why a Wi-Fi camera without internet shows the wrong time, and how to give it the time anyway. With the Tapo C110 and a FRITZ!Box.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/kamera-uhrzeit-ohne-internet.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="Camera without internet: keep the clock right">
+  <meta property="og:description" content="Why a Wi-Fi camera without internet shows the wrong time, and how to give it the time anyway. With the Tapo C110 and a FRITZ!Box.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html">
+  <meta property="og:locale" content="en_GB">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-en.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, baby monitor, no cloud. Drawing: a cot inside a house at night, the moon and a crossed-out cloud outside.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Camera without internet: keep the clock right",
+    "inLanguage": "en",
+    "url": "https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html"
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header>
+    <a class="brand" href="./"><img src="icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Site">
+      <ul>
+        <li><a href="./">App</a></li>
+        <li><a href="build-your-own-baby-monitor.html">Guide</a></li>
+        <li class="lang"><a href="de/kamera-uhrzeit-ohne-internet.html" hreflang="de" lang="de">Deutsch</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>Camera without internet: keep the clock right</h1>
+    <p class="lead">This page belongs to the <a href="build-your-own-baby-monitor.html">guide</a>.
+      It is for you if you blocked the camera's internet access and the time in the picture is
+      no longer right.</p>
+    <p class="jump"><a href="#why">Why</a>&nbsp;· <a href="#exception">Exception for the time</a>&nbsp;·
+      <a href="#unblock-briefly">Unblock briefly</a>&nbsp;·
+      <a href="#time-server">FRITZ!Box as time server</a></p>
+    <p>The examples are the TP-Link Tapo C110 camera and a FRITZ!Box. The FRITZ!Box menus are
+      given in English, with the German names in brackets, because many boxes show German. The
+      names can differ a little between models and FRITZ!OS versions.</p>
+
+    <h2 id="why">Why the clock goes wrong</h2>
+    <p>The camera sets its clock from a time server on the internet. It does this with the network
+      protocol NTP. TP-Link writes that Tapo cameras need internet access for this. When the
+      internet is blocked, the camera's clock can go wrong.</p>
+    <p>You notice it as a wrong time or date:</p>
+    <ul>
+      <li>in the time stamp the camera writes into the picture,</li>
+      <li>on recordings and events in the manufacturer's app.</li>
+    </ul>
+    <p>At night the picture then shows a time you cannot rely on. In the project's test with the
+      Tapo C110, a blocked camera lost its time as soon as it had once been without power. For a
+      blocked camera the first way below is therefore the recommended one.</p>
+
+    <ul class="states ways">
+      <li><a href="#exception"><img src="img/way-time.svg" width="48" height="48" alt=""><strong>Let only the time through</strong></a> Set up once; the time stays right, also after a power cut. Recommended.</li>
+      <li><a href="#unblock-briefly"><img src="img/way-unblock.svg" width="48" height="48" alt=""><strong>Unblock briefly</strong></a> Simple, but needed again after every power cut.</li>
+      <li><a href="#time-server"><img src="img/way-time-server.svg" width="48" height="48" alt=""><strong>The FRITZ!Box as a time server</strong></a> Only for cameras with a field for the time server; not the Tapo C110.</li>
+    </ul>
+
+    <h2 id="exception">Recommended: block it, but let the time through</h2>
+    <p>The camera stays blocked. Only the request for the time may go to the internet. Time
+      servers answer over UDP on port 123. So you create a network application with exactly this
+      port in the FRITZ!Box and allow it as an exception. This is how the project set it up on a
+      FRITZ!Box, and the Tapo C110 keeps the right time with it.</p>
+    <figure class="scene">
+      <img src="img/router-time-exception.svg" width="664" height="374" alt="Diagram: the router blocks the camera's internet access and lets only the time request through. The connection from the camera to the phone inside the home stays." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>The camera's internet access: blocked.</li>
+          <li>The time: allowed, with the network application “NTP” (UDP port 123) as the exception.</li>
+          <li>Picture and sound to the phone: unchanged, they need no internet.</li>
+        </ol>
+      </figcaption>
+    </figure>
+    <ol>
+      <li>Open the FRITZ!Box in a web browser at <code>fritz.box</code>.</li>
+      <li>Go to Internet → Filters → Lists („Internet“ → „Filter“ → „Listen“) and there to
+        Network Applications („Netzwerkanwendungen“). Add a network application
+        („Netzwerkanwendung hinzufügen“) and name it “NTP”.</li>
+      <li>Give it one rule: protocol UDP, port 123. That is all it needs, because here you list
+        what is allowed.</li>
+      <li>Go to Internet → Filters → Parental Controls („Kindersicherung“). Block the camera's
+        internet access there, and add the network application “NTP” as an exception.</li>
+      <li>Restart the FRITZ!Box. Otherwise the new rule does not apply to connections that are
+        already open.</li>
+      <li>As a test, pull the camera's plug and plug it in again. After a few minutes the time in
+        the picture must be right. This is also the alarm test (step 6 of the guide).</li>
+    </ol>
+
+    <h2 id="unblock-briefly">In between: unblock it briefly</h2>
+    <p>This is what TP-Link recommends for Tapo cameras: allow the camera on the internet for a
+      while, until it has the time. But it only lasts until the camera is next without power, for
+      example after a power cut. Then the time is wrong again.</p>
+    <ol>
+      <li>Go to Internet → Filters → Parental Controls („Internet“ → „Filter“ →
+        „Kindersicherung“).</li>
+      <li>Unblock the camera („Entsperren“).</li>
+      <li>Wait a few minutes and check that the time in the picture is right. Install any camera
+        updates while you are at it.</li>
+      <li>Block the camera again („Sperren“).</li>
+    </ol>
+
+    <h2 id="time-server">The FRITZ!Box as a time server</h2>
+    <p>The FRITZ!Box can work as a time server for your home network itself. The block in the
+      filters takes away only a device's internet, not the home network. But this only helps
+      with cameras that let you enter a time server.</p>
+    <ol>
+      <li>Go to Home Network → Network → Network Settings („Heimnetz“ → „Netzwerk“ →
+        „Netzwerkeinstellungen“). If there is no section Time Synchronization
+        („Zeitsynchronisation“), open the further settings („weitere Einstellungen“) first.</li>
+      <li>Under Time Synchronization, switch on the option to use the FRITZ!Box as time server in
+        the home network („FRITZ!Box als Zeitserver im Heimnetz bereitstellen“) and apply. AVM
+        says it is already on in the factory settings.</li>
+      <li>Enter <code>fritz.box</code> as the time server (NTP server) in the camera. If the camera
+        does not accept a name, enter the address of the FRITZ!Box; in the factory settings that
+        is <code>192.168.178.1</code>.</li>
+    </ol>
+    <div class="example">
+      <p><strong>Tapo C110:</strong> the Tapo app has no field for a time server. In TP-Link's
+        forum it says that Tapo cameras do not support a time server in the home network. Whether
+        the camera finds one by itself is not confirmed. For the Tapo, use the recommended way
+        above.</p>
+    </div>
+
+    <h2 id="more">More</h2>
+    <ul>
+      <li><a href="build-your-own-baby-monitor.html#internet">Back to the guide: block the camera's internet access</a></li>
+      <li><a href="baby-monitor-without-cloud.html">A baby monitor without a cloud</a></li>
+      <li><a href="baby-monitor-app-faq.html">Frequently asked questions</a></li>
+      <li>From AVM: <a href="https://fritz.com/en/blogs/discover-fritz/security-complete-control-parental-controls-and-device-blocks-secure-your-home-network" rel="noopener">Parental controls and device blocks</a></li>
+      <li>From TP-Link: <a href="https://community.tp-link.com/en/smart-home/forum/topic/269202" rel="noopener">Tapo Camera Shows Wrong Date and Time</a></li>
+    </ul>
+
+    <p><small>NapReceiver is an independent app and is not connected with TP-Link or
+      AVM.</small></p>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="privacy.html">Privacy</a></li>
+      <li><a href="legal-notice.html">Legal notice</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Source code</a></li>
+      <li><a href="de/kamera-uhrzeit-ohne-internet.html" hreflang="de" lang="de">Deutsch</a></li>
+    </ul>
+  </footer>
+</body>
+</html>
