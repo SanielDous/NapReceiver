@@ -452,7 +452,11 @@ internal class GatedVideoRenderer(
             if (tapBroken) return false
             if (formatWidth <= 0 || formatHeight <= 0) return false
             val surface = try {
-                current.surfaceFor(formatWidth, formatHeight)
+                current.surfaceFor(formatWidth, formatHeight) { close ->
+                    // A decoder set up for the old surface and never taken goes first, then the surface.
+                    codecSetup?.cancel()
+                    codecSetup?.afterReleases(close) ?: close()
+                }
             } catch (e: Exception) {
                 breakTap("no surface for the picture of ${formatWidth}x$formatHeight: ${e.javaClass.simpleName}")
                 return false
@@ -529,8 +533,10 @@ internal class GatedVideoRenderer(
         // No output that refers to the old tap's surface stays behind. The screen's output comes
         // back with the next decoder (shouldInitCodec), so its joining time starts with that decoder.
         if (next == null) apply(null)
-        // Only now, with no decoder left that draws into it.
-        previous?.detach()
+        // Only once no decoder draws into it any more: behind the release of the old decoder on
+        // the worker, which may still run (issue #217: the wait for it may be cut short to none).
+        // A release that hangs keeps the old tap, its reader and thread, until the hardware answers.
+        previous?.let { old -> codecSetup?.afterReleases { old.detach() } ?: old.detach() }
     }
 
     /** Gives the renderer of Media3 [output]; only while no decoder runs. False if that failed. */
@@ -658,11 +664,11 @@ internal class GatedVideoRenderer(
     /**
      * The decoder goes; the next render sets up a new one, which skips to the next key frame.
      *
-     * MediaCodec.release() runs here on the playback thread, synchronously, and neither Android nor
-     * Media3 puts a time limit on it: a decoder whose hardware hangs would hold the player with it.
-     * What bounds this is the number of releases: [VideoStallWatch] gives up after
-     * [VideoStallWatch.MAX_RESTARTS_IN_A_ROW] restarts without a frame, and the tries after that
-     * back off to one every [VideoStallWatch.LONGEST_REST].
+     * The release goes to the decoders' worker ([OffThreadCodecFactory]); the playback thread waits
+     * for it at most its share of the budget for decoder waits (issue #217), and a release that
+     * hangs holds only the worker. What bounds the releases themselves is their number:
+     * [VideoStallWatch] gives up after [VideoStallWatch.MAX_RESTARTS_IN_A_ROW] restarts without a
+     * frame, and the tries after that back off to one every [VideoStallWatch.LONGEST_REST].
      */
     private fun restartDecoder(now: Long) {
         val stoodMs = stallWatch.sinceLastFrameMs(now)
