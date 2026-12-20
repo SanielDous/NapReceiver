@@ -28,8 +28,8 @@ import java.nio.ByteBuffer
  * (another app holds it) would hold the sound with it, for as long as Android takes, without a
  * limit. Here the playback thread waits at most [OffThreadSetup.QUICK_WAIT_MS] for a set-up and
  * [RELEASE_WAIT_MS] for a release, and issue #217: all these waits together at most
- * [WaitBudget.BUDGET_MS] within [WaitBudget.WINDOW_MS], so that waits that follow each other with
- * no pass of the sound in between never add up beyond the sound in the output:
+ * [WaitBudget.BUDGET_MS] within [WaitBudget.WINDOW_MS], as waits that follow each other leave the
+ * sound no pass in between and would add up beyond the sound in the output:
  * - A set-up that takes longer goes on by itself: [createAdapter] throws
  *   [OffThreadSetup.StillSettingUp], which [GatedVideoRenderer] takes as no decoder for now (no
  *   error), [busy] stays true while it runs, and the renderer asks for no decoder meanwhile. Once
@@ -60,16 +60,20 @@ internal class OffThreadCodecFactory(
         override fun hashCode(): Int = codecName.hashCode()
     }
 
+    /** Issue #217: the waits for set-ups and releases share one budget. */
+    private val budget = WaitBudget(clock = SystemClock::elapsedRealtime)
+
     private val setup = OffThreadSetup<Key, MediaCodecAdapter>(
         releaseItem = { adapter ->
-            // Debug builds: tests make the release slow, as a busy hardware decoder's can be.
-            releaseDelayForTests()?.let { SystemClock.sleep(it) }
+            // Debug builds: tests make the release slow, as a busy hardware decoder's can be; the
+            // whole release takes this long, the decoder's own time included.
+            val startedAt = SystemClock.elapsedRealtime()
             adapter.release()
+            releaseDelayForTests()?.let { SystemClock.sleep((it - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0)) }
         },
         clock = SystemClock::elapsedRealtime,
         worker = OffThreadSetup.newWorker("NapReceiver video decoder"),
-        // Issue #217: the waits for set-ups and releases share one budget.
-        budget = WaitBudget(clock = SystemClock::elapsedRealtime),
+        budget = budget,
     )
 
     /** Whether a set-up runs on the worker (perhaps behind a release); no new decoder is asked for meanwhile. */
@@ -90,6 +94,15 @@ internal class OffThreadCodecFactory(
         return WorkerReleasedAdapter(adapter)
     }
 
+    /** The most the playback thread waited for decoders within one window of the budget; for tests. */
+    fun mostWaitedMs(): Long = budget.mostSpentMs
+
+    /**
+     * Runs [action] on the worker once the releases handed over before are done, without waiting
+     * for them: for what may go only once no decoder draws into it any more.
+     */
+    fun afterReleases(action: () -> Unit) = setup.afterWork(action)
+
     /** No decoder is wanted for now: one set up or under way goes, on the worker, once it is there. */
     fun cancel() = setup.cancel()
 
@@ -104,6 +117,11 @@ internal class OffThreadCodecFactory(
                 log("the release of a video decoder failed (${result.error.javaClass.simpleName}); the sound plays on")
             OffThreadSetup.Released.StillRunning ->
                 log("the release of a video decoder took longer than $RELEASE_WAIT_MS ms; it goes on beside the sound")
+            is OffThreadSetup.Released.CutShort ->
+                log(
+                    "the release of a video decoder took longer than ${result.waitedMs} ms, what the waits for " +
+                        "decoders had left; it goes on beside the sound",
+                )
             OffThreadSetup.Released.NotWaited ->
                 detailLog("the release of a video decoder goes on beside the sound, not waited for after the other waits for decoders")
             OffThreadSetup.Released.Interrupted ->
@@ -174,8 +192,9 @@ internal class OffThreadCodecFactory(
 
     companion object {
         /**
-         * The longest the playback thread waits for a decoder to go: well within the quarter second
-         * of sound that Media3 keeps in the sound output, as a rule far more than a release takes.
+         * The longest the playback thread waits for a decoder to go: below the sound the output held
+         * ahead in the diagnostic run of issue #217 (it ran dry about 200 ms after the last feed;
+         * see [WaitBudget]), as a rule far more than a release takes.
          */
         const val RELEASE_WAIT_MS = 150L
 

@@ -212,6 +212,42 @@ class OffThreadSetupTest {
     }
 
     @Test
+    fun `a release with part of the budget left waits that part and says how long`() {
+        val gate = CountDownLatch(1)
+        val budget = WaitBudget(budgetMs = 150, windowMs = 500, clock = { now })
+        val budgeted = OffThreadSetup<String, String>(
+            releaseItem = { gate.await(LONG_S, TimeUnit.SECONDS); events += "released $it" },
+            worker = worker,
+            budget = budget,
+        )
+        // Another wait used 100 ms of the budget just before.
+        budget.spend(100)
+        val result = budgeted.release("a", waitMs = 150)
+        assertTrue(result is OffThreadSetup.Released.CutShort, "$result")
+        assertEquals(50L, result.waitedMs)
+        gate.countDown()
+        drain()
+        assertEquals(listOf("released a"), events)
+    }
+
+    @Test
+    fun `work after the release runs once the release is done, without waiting for it`() {
+        val gate = CountDownLatch(1)
+        val slow = OffThreadSetup<String, String>(
+            releaseItem = { gate.await(LONG_S, TimeUnit.SECONDS); events += "released $it" },
+            worker = worker,
+        )
+        assertSame(OffThreadSetup.Released.StillRunning, slow.release("a", waitMs = 10))
+        val started = System.nanoTime()
+        slow.afterWork { events += "surface closed" }
+        assertTrue((System.nanoTime() - started) / 1_000_000 < SHORT_MS)
+        assertEquals(emptyList(), events.toList())
+        gate.countDown()
+        drain()
+        assertEquals(listOf("released a", "surface closed"), events)
+    }
+
+    @Test
     fun `a release that throws is told apart from one that takes long`() {
         val failing = OffThreadSetup<String, String>(
             releaseItem = { throw IllegalStateException("codec gone") },

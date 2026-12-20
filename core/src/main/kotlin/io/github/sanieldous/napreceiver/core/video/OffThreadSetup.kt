@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Issue #217: the waits of [take] and [release] together stay within [budget]: a wait that would
  * go beyond it is cut short, down to none, and what is not waited for goes on by itself as above.
+ * [afterWork] runs something on the worker once everything handed over before is done.
  *
  * Only one thread calls in. [clock] gives milliseconds, for [busyForMs].
  */
@@ -120,7 +121,11 @@ public class OffThreadSetup<K : Any, T : Any>(
         return try {
             done.get(allowedMs, TimeUnit.MILLISECONDS)?.let { Released.Failed(it) } ?: Released.Done
         } catch (e: TimeoutException) {
-            if (allowedMs < waitMs) Released.NotWaited else Released.StillRunning
+            when {
+                allowedMs <= 0 -> Released.NotWaited
+                allowedMs < waitMs -> Released.CutShort(allowedMs)
+                else -> Released.StillRunning
+            }
         } catch (e: ExecutionException) {
             Released.Failed(e.cause ?: e)
         } catch (e: InterruptedException) {
@@ -129,6 +134,14 @@ public class OffThreadSetup<K : Any, T : Any>(
         } finally {
             budget?.spend((System.nanoTime() - waitStarted) / NANOS_PER_MS)
         }
+    }
+
+    /**
+     * Runs [action] on the worker once everything handed over before is done (a release that runs
+     * there, a set-up), without waiting for it. An error of [action] stays on the worker.
+     */
+    public fun afterWork(action: () -> Unit) {
+        worker.submit { runCatching(action) }
     }
 
     /**
@@ -152,8 +165,14 @@ public class OffThreadSetup<K : Any, T : Any>(
         public object StillRunning : Released()
 
         /**
-         * Issue #217: still running, and not waited for as long as asked, as the waits for
-         * decoders had used the [budget]; it goes on by itself.
+         * Issue #217: still running after [waitedMs], less than asked, as the other waits had used
+         * most of the [budget]; it goes on by itself.
+         */
+        public class CutShort(public val waitedMs: Long) : Released()
+
+        /**
+         * Issue #217: not waited for at all, as the other waits had used the whole [budget]; it
+         * goes on by itself.
          */
         public object NotWaited : Released()
 

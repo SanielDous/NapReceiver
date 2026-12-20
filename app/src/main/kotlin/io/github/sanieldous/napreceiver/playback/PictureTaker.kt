@@ -170,7 +170,10 @@ internal class FrameTap(private val onFrame: (Result<ByteArray>) -> Unit) {
     /** No picture is wanted any more. Any thread. */
     fun cancel() = wanted.set(false)
 
-    /** After the decoder let go of the surface: the reader closes, then the thread ends. */
+    /**
+     * After the decoder let go of the surface: the reader closes, then the thread ends. Any
+     * thread: the renderer calls it on the decoders' worker, behind the release (issue #217).
+     */
     fun detach() {
         reader?.let(::close)
         reader = null

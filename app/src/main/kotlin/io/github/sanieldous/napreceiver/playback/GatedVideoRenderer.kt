@@ -529,8 +529,9 @@ internal class GatedVideoRenderer(
         // No output that refers to the old tap's surface stays behind. The screen's output comes
         // back with the next decoder (shouldInitCodec), so its joining time starts with that decoder.
         if (next == null) apply(null)
-        // Only now, with no decoder left that draws into it.
-        previous?.detach()
+        // Only once no decoder draws into it any more: behind the release of the old decoder on
+        // the worker, which may still run (issue #217: the wait for it may be cut short to none).
+        previous?.let { old -> codecSetup?.afterReleases { old.detach() } ?: old.detach() }
     }
 
     /** Gives the renderer of Media3 [output]; only while no decoder runs. False if that failed. */

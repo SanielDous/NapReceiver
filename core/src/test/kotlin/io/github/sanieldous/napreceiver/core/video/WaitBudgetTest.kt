@@ -37,6 +37,33 @@ class WaitBudgetTest {
     }
 
     @Test
+    fun `a set-up done before its bound leaves the rest of the budget`() {
+        // A set-up that came in 60 ms of its 100.
+        budget.spend(60)
+        assertEquals(90L, budget.allowance(150))
+        assertEquals(60L, budget.mostSpentMs)
+    }
+
+    @Test
+    fun `waits leave the window one by one, each a window after it ended`() {
+        budget.spend(40)
+        now = 100
+        budget.spend(50)
+        now = 300
+        budget.spend(30)
+        assertEquals(30L, budget.allowance(150))
+        assertEquals(120L, budget.mostSpentMs)
+        // The first leaves at 500, the second at 600, the third at 800.
+        now = 500
+        assertEquals(70L, budget.allowance(150))
+        now = 600
+        assertEquals(120L, budget.allowance(150))
+        now = 800
+        assertEquals(150L, budget.allowance(150))
+        assertEquals(120L, budget.mostSpentMs)
+    }
+
+    @Test
     fun `waits of no time cost nothing`() {
         budget.spend(0)
         budget.spend(-5)

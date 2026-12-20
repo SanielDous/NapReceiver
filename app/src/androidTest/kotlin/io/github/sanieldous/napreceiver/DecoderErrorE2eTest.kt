@@ -11,6 +11,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.video.WaitBudget
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
@@ -330,7 +331,9 @@ class DecoderErrorE2eTest {
         val log = DiagnosticLog.text()
         Log.i(TAG, "slow set-up: longest sound gap ${watch.longestGapMs} ms; ${log.lines().filter { OFF_THREAD in it }}")
         val tookMs = Regex("$OFF_THREAD in (\\d+) ms").find(log)?.groupValues?.get(1)?.toLong()
-        assertTrue("the set-up took its time off the playback thread: $log", tookMs != null && tookMs >= SLOW_SETUP_MS)
+        // The hook makes the whole set-up take its time, timed on the worker; the renderer times it
+        // from a moment later, a millisecond or so.
+        assertTrue("the set-up took its time off the playback thread: $log", tookMs != null && tookMs >= SLOW_SETUP_MS - TIMER_SLACK_MS)
         assertNothingReachedThePlayer(watch, log, waitsBefore)
     }
 
@@ -353,6 +356,9 @@ class DecoderErrorE2eTest {
         startPlaying()
         val waitsBefore = waits()
         MonitorService.videoDecoderReleaseDelayForTestsMs = SLOW_RELEASE_MS
+        // Issue #217: the waits for decoders share one budget per window; after a window with none,
+        // the release gets its whole wait, and its line says so.
+        SystemClock.sleep(WaitBudget.WINDOW_MS)
         val watch = Watch()
         MonitorService.failVideoDecoderForTests = true
         watch.until("the picture moves again", BACK_MS + SLOW_RELEASE_MS) { MOVES_AGAIN in after(OFF) }
@@ -547,9 +553,9 @@ class DecoderErrorE2eTest {
          * the waits of the playback thread for decoders, together at most 150 ms (WaitBudget), plus
          * the spacing of the camera's sound packets (about 170 ms, six a second), plus this test's
          * poll (20 ms), is 340 ms; the rest is a slow runner, whose playback thread is at times not
-         * scheduled for 60 to 140 ms. Measured with the budget: 120 to 440 ms over 96 runs, 300 ms
-         * or more in about one run in seven, before and after it alike. Before issue #180 an error
-         * of the decoder cost 1.7 s of sound.
+         * scheduled for 60 to 140 ms. Measured in 96 runs with the budget (and a render time
+         * limit, issue #217): 120 to 440 ms, 300 ms or more in about one run in seven, as before.
+         * Before issue #180 an error of the decoder cost 1.7 s of sound.
          */
         const val SOUND_GAP_MS = 450L
 
@@ -607,11 +613,13 @@ class DecoderErrorE2eTest {
         const val SLOW_REFUSAL_MS = 2_500L
 
         /**
-         * The first sound comes at least this long before the failing set-up gives up. It begins
-         * once the tracks are known, about half a second into the attempt, so the first sound comes
-         * about two seconds before it gives up; a playback thread held by it gives none before.
+         * The first sound comes at least this long before the failing set-up gives up. A playback
+         * thread held by the set-up decodes no sound until it gave up, which makes this negative;
+         * any margin above zero proves the same, and this one leaves room for the log's timing. Not
+         * more: in the nightly of issue #215 the first sound came only after 2412 ms, about 600 ms
+         * before the set-up gave up, on a healthy but slow runner.
          */
-        const val SOUND_BEFORE_REFUSAL_MS = 1_000L
+        const val SOUND_BEFORE_REFUSAL_MS = 250L
 
         /** The service's line on how the first session started (issue #179): first sound, plays, audio and video ready. */
         val SESSION_START = Regex(
@@ -633,6 +641,9 @@ class DecoderErrorE2eTest {
         /** The set-up of a decoder made slow by the tests; far beyond the sound Media3 keeps in its output. */
         const val SLOW_SETUP_MS = 2_000L
         const val SLOW_RELEASE_MS = 2_000L
+
+        /** How far two clocks of the same set-up may differ. */
+        const val TIMER_SLACK_MS = 20L
 
         /** The decoder goes off in the background after this; the test's own short time. */
         const val BACKGROUND_DELAY_MS = 1_000L

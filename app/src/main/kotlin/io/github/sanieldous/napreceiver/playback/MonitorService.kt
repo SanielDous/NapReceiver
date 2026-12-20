@@ -2635,9 +2635,17 @@ class MonitorService : MediaSessionService() {
                 val adapters = if (debuggable()) {
                     val real = codecAdapterFactory
                     MediaCodecAdapter.Factory { configuration ->
-                        videoDecoderSetupDelayForTestsMs?.let { SystemClock.sleep(it) }
-                        if (newVideoDecoderFailsForTests) throw IOException("a new video decoder refused for tests")
-                        real.createAdapter(configuration)
+                        val startedAt = SystemClock.elapsedRealtime()
+                        val delayMs = videoDecoderSetupDelayForTestsMs
+                        if (newVideoDecoderFailsForTests) {
+                            delayMs?.let { SystemClock.sleep(it) }
+                            throw IOException("a new video decoder refused for tests")
+                        }
+                        real.createAdapter(configuration).also {
+                            // The whole set-up takes this long, the decoder's own time included.
+                            // Not below zero: a negative sleep throws, and the decoder would be lost unreleased.
+                            delayMs?.let { SystemClock.sleep((it - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0)) }
+                        }
                     }
                 } else {
                     codecAdapterFactory
@@ -2685,11 +2693,7 @@ class MonitorService : MediaSessionService() {
                         GatedVideoRenderer.TestHooks()
                     },
                 )
-                // Issue #217: Media3 lets a renderer drain and feed its decoder without a time limit
-                // in one render call. A new decoder that catches up on the video since the last key
-                // frame then held the playback thread, which also feeds the sound, for up to 250 ms
-                // at a time, several times in a row, until the sound output ran dry.
-                renderer.setRenderTimeLimitMs(VIDEO_RENDER_TIME_LIMIT_MS)
+                if (debuggable()) mostDecoderWaitsForTests = setup::mostWaitedMs
                 videoRenderer = renderer
                 out.add(renderer)
             }
@@ -4137,12 +4141,6 @@ class MonitorService : MediaSessionService() {
         private const val NOTIFICATION_ID = 1
         private const val NOTIFICATION_ALARM = 2
 
-        /**
-         * Issue #217: the longest one render call of the video spends draining and feeding its
-         * decoder; the rest waits for the next pass, after the sound had its turn.
-         */
-        private const val VIDEO_RENDER_TIME_LIMIT_MS = 20L
-
         /** F25: "connection is back", apart from the alarm (Interruption uses 7, RestartNotice 6). */
         @VisibleForTesting
         const val NOTIFICATION_BACK = 8
@@ -4307,7 +4305,8 @@ class MonitorService : MediaSessionService() {
 
         /**
          * Issue #180: tests make the setup of each new video decoder take this long, as a slow or
-         * busy hardware decoder can; null for none. Debug builds only.
+         * busy hardware decoder can; null for none. The decoder's own time counts in (issue #217);
+         * one that refuses ([newVideoDecoderFailsForTests]) refuses after this long. Debug builds only.
          */
         @Volatile
         @VisibleForTesting
@@ -4315,11 +4314,20 @@ class MonitorService : MediaSessionService() {
 
         /**
          * Issue #180: tests make the release of each video decoder take this long, as a busy
-         * hardware decoder's can; null for none. Debug builds only.
+         * hardware decoder's can; null for none. The decoder's own time counts in (issue #217).
+         * Debug builds only.
          */
         @Volatile
         @VisibleForTesting
         var videoDecoderReleaseDelayForTestsMs: Long? = null
+
+        /**
+         * Issue #217: the most the playback thread of the latest player waited for video decoders
+         * within one window of their shared budget. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var mostDecoderWaitsForTests: (() -> Long)? = null
 
         /**
          * The player commands a controller of the media session gets. Without the right to change
