@@ -38,6 +38,23 @@ PLEASE = (
     "Changes cannot be sent for review automatically. Please set the query parameter changesNotSentForReview to true. "
     "Once committed, the changes in this edit can be sent for review from the Google Play Console UI."
 )
+# The queries of a commit: held back, and sent for review, both with the guard against cancelling
+# a review that is running.
+HELD = {"changesNotSentForReview": "true", "changesInReviewBehavior": "ERROR_IF_IN_REVIEW"}
+SENT = {"changesInReviewBehavior": "ERROR_IF_IN_REVIEW"}
+# Google's refusal of ERROR_IF_IN_REVIEW as the reference describes it (HTTP 400).
+IN_REVIEW = {
+    "code": 400,
+    "message": "You already have changes in review. Cancel this review or wait for it to complete before you try again.",
+    "status": "FAILED_PRECONDITION",
+    "details": [
+        {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            "reason": "CHANGES_ALREADY_IN_REVIEW",
+            "domain": "androidpublisher.googleapis.com",
+        }
+    ],
+}
 
 
 def write(path, text):
@@ -57,7 +74,8 @@ class FakePlay:
     """A fake of the API with one app.
 
     `fail` maps (method, path suffix) to (status, message) for every such request;
-    `commit_errors` is a list of messages for the next commits, one per commit (HTTP 400);
+    `commit_errors` is a list of answers for the next commits, one per commit (HTTP 400): a
+    message, or the whole "error" object of Google's answer;
     `network` is a set of (method, path suffix) that get no answer at all.
 
     Pictures live per edit, as in Google Play: an edit starts with a copy of `images` (what Google
@@ -120,7 +138,8 @@ class FakePlay:
 
     @staticmethod
     def http_error(request, status, message):
-        body = io.BytesIO(json.dumps({"error": {"code": status, "message": message}}).encode())
+        error = message if isinstance(message, dict) else {"code": status, "message": message}
+        body = io.BytesIO(json.dumps({"error": error}).encode())
         return urllib.error.HTTPError(request.full_url, status, "error", {}, body)
 
     def answer_images(self, edit, method, key, query, body, upload, request_type):
@@ -608,7 +627,7 @@ class UploadTest(unittest.TestCase):
             track,
             {"track": "internal", "releases": [{"name": "0.4.1", "versionCodes": ["401"], "status": "draft", "releaseNotes": [{"language": "en-US", "text": "Fixed the alarm."}]}]},
         )
-        self.assertEqual(fake.committed, [{"changesNotSentForReview": "true"}])
+        self.assertEqual(fake.committed, [HELD])
 
     def test_must_not_be_set_without_permission_commits_nothing(self):
         fake = FakePlay(commit_errors=[MUST_NOT])
@@ -623,9 +642,179 @@ class UploadTest(unittest.TestCase):
         result, _ = self.upload(fake, dry_run=False, allow=True)
         self.assertEqual(result, 0)
         commits = [(p, q) for m, p, q, _ in fake.requests if p.endswith(":commit")]
-        self.assertEqual(commits, [("edits/1:commit", {"changesNotSentForReview": "true"}), ("edits/1:commit", {})])
-        self.assertEqual(fake.committed, [{}])
+        self.assertEqual(commits, [("edits/1:commit", HELD), ("edits/1:commit", SENT)])
+        self.assertEqual(fake.committed, [SENT])
         self.assertIn("sent for review", self.report.text())
+
+    def commits(self, fake):
+        return [q for m, p, q, _ in fake.requests if m == "POST" and p.endswith(":commit")]
+
+    def test_every_commit_names_the_guard_against_cancelling_a_review(self):
+        for errors, allow in (([], False), ([MUST_NOT], True)):
+            fake = FakePlay(commit_errors=errors)
+            self.upload(fake, dry_run=False, allow=allow)
+            self.assertTrue(self.commits(fake))
+            for query in self.commits(fake):
+                self.assertEqual(query.get("changesInReviewBehavior"), "ERROR_IF_IN_REVIEW", query)
+        self.assertIn("never cancelled", self.report.text())
+
+    def test_changes_in_review_commit_nothing_and_try_no_other_commit(self):
+        for errors in ([IN_REVIEW], [MUST_NOT, IN_REVIEW]):
+            fake = FakePlay(commit_errors=errors)
+            with self.assertRaises(play.InReview) as caught:
+                self.upload(fake, dry_run=False, allow=True)
+            self.assertIn("Changes in review", str(caught.exception))
+            self.assertIn("replace_review", str(caught.exception))
+            self.assertEqual(fake.committed, [])
+            self.assertEqual(len(self.commits(fake)), len(errors))  # no further commit after the refusal
+            self.assertNotIn("CANCEL_IN_REVIEW_AND_SUBMIT", json.dumps(self.commits(fake)))
+            self.assertEqual(fake.open_edits, set())  # the edit was deleted
+            self.assertEqual(fake.requests[-1][0], "DELETE")
+
+    def test_changes_in_review_are_recognised_without_the_reason(self):
+        loose = {"code": 400, "status": "FAILED_PRECONDITION", "message": "You already have changes in review."}
+        legacy = {"code": 400, "message": "Something", "errors": [{"reason": "CHANGES_ALREADY_IN_REVIEW"}]}
+        for error in (loose, legacy):
+            fake = FakePlay(commit_errors=[error])
+            with self.assertRaises(play.InReview):
+                self.upload(fake, dry_run=False, allow=True)
+            self.assertEqual(len(self.commits(fake)), 1)
+        # The words alone, with another status, are an ordinary error.
+        fake = FakePlay(commit_errors=[{"code": 400, "status": "INVALID_ARGUMENT", "message": "No changes in review allowed here."}])
+        with self.assertRaises(play.ApiError) as caught:
+            self.upload(fake, dry_run=False, allow=True)
+        self.assertNotIsInstance(caught.exception, play.InReview)
+
+    def test_an_unknown_400_stays_an_ordinary_failure(self):
+        fake = FakePlay(commit_errors=[{"code": 400, "status": "INVALID_ARGUMENT", "message": "Something else is wrong."}])
+        with self.assertRaises(play.ApiError) as caught:
+            self.upload(fake, dry_run=False, allow=True)
+        self.assertFalse(caught.exception.in_review())
+        self.assertEqual(len(self.commits(fake)), 1)
+        self.assertEqual(fake.committed, [])
+        self.assertEqual(fake.open_edits, set())
+
+    def test_replace_review_sends_the_cancelling_value_explicitly(self):
+        for errors, allow in (([], False), ([MUST_NOT], True)):
+            fake = FakePlay(commit_errors=errors)
+            self.report = play.Report()
+            quietly(
+                play.run_upload, client(fake, read_only=False), self.report, str(self.aab), "0.4.1", "internal", "draft",
+                {}, False, allow, "", self.sha256(), True,
+            )
+            for query in self.commits(fake):
+                self.assertEqual(query.get("changesInReviewBehavior"), "CANCEL_IN_REVIEW_AND_SUBMIT", query)
+            self.assertEqual(len(fake.committed), 1)
+            self.assertIn("**cancelled**", self.report.text())
+
+    COMBINATION = {
+        "code": 400,
+        "status": "INVALID_ARGUMENT",
+        "message": "changesInReviewBehavior cannot be used together with changesNotSentForReview.",
+    }
+
+    def test_a_refused_combination_with_the_held_commit_never_falls_back_to_the_default(self):
+        # Without allow_send_for_review: nothing is committed, and the held commit is not repeated.
+        fake = FakePlay(commit_errors=[self.COMBINATION])
+        with self.assertRaises(play.Refusal) as caught:
+            self.upload(fake, dry_run=False, allow=False)
+        self.assertIn("together with changesNotSentForReview", str(caught.exception))
+        self.assertEqual(self.commits(fake), [HELD])
+        self.assertEqual(fake.committed, [])
+        self.assertEqual(fake.open_edits, set())
+        # With it: the same edit is sent for review, still with the guard; never without the parameter.
+        fake = FakePlay(commit_errors=[self.COMBINATION])
+        _, out = self.upload(fake, dry_run=False, allow=True)
+        self.assertEqual(self.commits(fake), [HELD, SENT])
+        self.assertEqual(fake.committed, [SENT])
+        self.assertIn("Not held back", out)
+        # And if a review is running then, nothing is committed.
+        fake = FakePlay(commit_errors=[self.COMBINATION, IN_REVIEW])
+        with self.assertRaises(play.InReview):
+            self.upload(fake, dry_run=False, allow=True)
+        self.assertEqual(self.commits(fake), [HELD, SENT])
+        self.assertEqual(fake.committed, [])
+
+    def test_an_unknown_400_on_the_held_attempt_names_the_combination(self):
+        for message in ("Request contains an invalid argument.", "Bad request."):
+            fake = FakePlay(commit_errors=[{"code": 400, "status": "INVALID_ARGUMENT", "message": message}])
+            with self.assertRaises(play.ApiError) as caught:
+                self.upload(fake, dry_run=False, allow=True)
+            self.assertIn("together with changesNotSentForReview", caught.exception.hint())
+            self.assertIn("Nothing was committed", caught.exception.hint())
+            self.assertEqual(self.commits(fake), [HELD])  # not widened into "cannot hold back"
+            self.assertEqual(fake.committed, [])
+            self.assertEqual(fake.open_edits, set())
+        # An unknown 400 on the second commit is not the combination.
+        fake = FakePlay(commit_errors=[MUST_NOT, {"code": 400, "message": "Request contains an invalid argument."}])
+        with self.assertRaises(play.ApiError) as caught:
+            self.upload(fake, dry_run=False, allow=True)
+        self.assertNotIn("together with", caught.exception.hint())
+
+    def test_the_snake_case_name_counts_as_a_refused_combination(self):
+        snake = {"code": 400, "status": "INVALID_ARGUMENT", "message": "Invalid value at 'changes_in_review_behavior' (TYPE_ENUM)"}
+        fake = FakePlay(commit_errors=[snake])
+        self.upload(fake, dry_run=False, allow=True)
+        self.assertEqual(self.commits(fake), [HELD, SENT])
+        self.assertEqual(fake.committed, [SENT])
+
+    def test_replace_review_does_not_advise_replace_review(self):
+        self.assertIn("run with replace_review on", str(play.InReview()))
+        message = str(play.InReview(replace_review=True))
+        self.assertNotIn("run with replace_review on", message)
+        self.assertIn("CANCEL_IN_REVIEW_AND_SUBMIT", message)
+        fake = FakePlay(commit_errors=[IN_REVIEW])
+        with self.assertRaises(play.InReview) as caught:
+            quietly(
+                play.run_upload, client(fake, read_only=False), play.Report(), str(self.aab), "0.4.1", "internal", "draft",
+                {}, False, True, "", self.sha256(), True,
+            )
+        self.assertNotIn("run with replace_review on", str(caught.exception))
+
+    def test_a_failed_delete_after_the_refusal_does_not_hide_it(self):
+        fake = FakePlay(commit_errors=[IN_REVIEW], fail={("DELETE", "edits/1"): (500, "Backend error")})
+        out = io.StringIO()
+        with self.assertRaises(play.InReview) as caught, contextlib.redirect_stdout(out):
+            play.run_upload(
+                client(fake, read_only=False), play.Report(), str(self.aab), "0.4.1", "internal", "draft",
+                {}, False, True, "", self.sha256(),
+            )
+        self.assertIn("Changes of this app are in review", str(caught.exception))
+        self.assertIn("Could not delete the edit", out.getvalue())
+        self.assertEqual(fake.committed, [])
+        self.assertEqual([m for m, p, _, _ in fake.requests if p == "edits/1"], ["DELETE"])
+
+    def test_changes_in_review_through_main_for_the_upload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            notes = Path(tmp) / "notes.json"
+            notes.write_text("{}", encoding="utf-8")
+            fake = FakePlay(commit_errors=[IN_REVIEW])
+            fake.upload_code = 401
+            env = {"GITHUB_STEP_SUMMARY": str(summary), "PLAY_ACCESS_TOKEN": "test-token"}
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(play.urllib.request, "urlopen", fake):
+                result, out = quietly(
+                    play.main,
+                    ["play.py", "upload", "--aab", str(self.aab), "--sha256", self.sha256(), "--version", "0.4.1", "--track", "internal",
+                     "--status", "draft", "--notes", str(notes), "--dry-run", "false", "--allow-send-for-review", "false"],
+                )
+            self.assertEqual(result, 1)
+            self.assertIn("::error title=Changes in review::", out)
+            self.assertEqual(self.commits(fake), [HELD])
+            self.assertEqual(fake.committed, [])
+            self.assertEqual(fake.open_edits, set())
+            written = summary.read_text(encoding="utf-8")
+            self.assertIn("### Nothing was committed: changes are in review", written)
+            self.assertIn("run with replace_review on", written)
+
+    def test_the_error_body_is_read_tolerantly(self):
+        self.assertEqual(play.parse_error(b"not json", "Bad Request"), ("not json", "", ()))
+        self.assertEqual(play.parse_error(b"", "Bad Request"), ("Bad Request", "", ()))
+        self.assertEqual(play.parse_error(b'{"error": {"message": "m", "status": 3, "details": "x"}}', ""), ("m", "", ()))
+        self.assertEqual(
+            play.parse_error(json.dumps({"error": IN_REVIEW}).encode(), ""),
+            (IN_REVIEW["message"], "FAILED_PRECONDITION", ("CHANGES_ALREADY_IN_REVIEW",)),
+        )
 
     def test_please_set_is_an_error_with_a_hint(self):
         fake = FakePlay(commit_errors=[MUST_NOT, PLEASE])
@@ -723,7 +912,37 @@ class ListingTest(unittest.TestCase):
                 ("PATCH", "listings/en-US", {"language": "en-US", "fullDescription": "Line one\nLine two"}),
             ],
         )
-        self.assertEqual(fake.committed, [{"changesNotSentForReview": "true"}])
+        self.assertEqual(fake.committed, [HELD])
+
+    def test_apply_while_changes_are_in_review_commits_nothing_and_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            fake = FakePlay(listings=self.play_listings(), commit_errors=[MUST_NOT, IN_REVIEW])
+            env = {"GITHUB_STEP_SUMMARY": str(summary), "PLAY_ACCESS_TOKEN": "test-token", "INPUT_CONFIRM": play.LISTING_CONFIRMATION}
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(play.urllib.request, "urlopen", fake):
+                result, out = quietly(
+                    play.main,
+                    ["play.py", "listing", "--mode", "apply", "--what", "texts", "--metadata", str(self.root), "--allow-send-for-review", "true"],
+                )
+            self.assertEqual(result, 1)
+            self.assertIn("::error title=Changes in review::", out)
+            self.assertIn("Nothing was committed", out)
+            self.assertEqual(fake.committed, [])
+            self.assertEqual(fake.open_edits, set())
+            written = summary.read_text(encoding="utf-8")
+            self.assertIn("### Nothing was committed: changes are in review", written)
+            self.assertIn("Changes in review", written)
+            self.assertIn("replace_review", written)
+
+    def test_replace_review_reaches_the_commit_of_the_listing(self):
+        fake = FakePlay(listings=self.play_listings())
+        with mock.patch.dict(os.environ, {"PLAY_ACCESS_TOKEN": "test-token", "INPUT_CONFIRM": play.LISTING_CONFIRMATION}, clear=True), mock.patch.object(play.urllib.request, "urlopen", fake):
+            result, _ = quietly(
+                play.main,
+                ["play.py", "listing", "--mode", "apply", "--what", "texts", "--metadata", str(self.root), "--allow-send-for-review", "false", "--replace-review", "true"],
+            )
+        self.assertEqual(result, 0)
+        self.assertEqual(fake.committed, [{"changesNotSentForReview": "true", "changesInReviewBehavior": "CANCEL_IN_REVIEW_AND_SUBMIT"}])
 
     def test_apply_needs_the_confirmation_again(self):
         fake = FakePlay(listings=self.play_listings())
@@ -930,7 +1149,7 @@ class ListingImagesTest(unittest.TestCase):
             [self.files[("en-US", f"phoneScreenshots/{n}.png")] for n in (1, 2, 3)],
         )
         self.assertFalse(any(kind == "icon" for _, kind, _ in uploads))
-        self.assertEqual(fake.committed, [{"changesNotSentForReview": "true"}])
+        self.assertEqual(fake.committed, [HELD])
         self.assertEqual(len([p for _, p, _, _ in fake.requests if p.endswith(":commit")]), 1)
         # Afterwards Google Play has what the repository has.
         self.assertEqual(fake.images[("en-US", "phoneScreenshots")], self.phone("en-US", 1, 2, 3))
@@ -960,7 +1179,7 @@ class ListingImagesTest(unittest.TestCase):
         fake = FakePlay(listings=self.play_listings(), images=self.play_images())
         self.run_listing(fake, "apply")
         self.assertFalse(any(m in ("PATCH", "PUT") for m, _, _ in fake.writes()))
-        self.assertEqual(fake.committed, [{"changesNotSentForReview": "true"}])
+        self.assertEqual(fake.committed, [HELD])
 
     def test_apply_with_nothing_different_commits_nothing(self):
         play_images = self.play_images()
@@ -1320,6 +1539,17 @@ class WorkflowSeparationTest(unittest.TestCase):
         self.assertIn("needs: [build, upload]\n", jobs["cleanup"])
         self.assertIn("if: ${{ always() && !inputs.keep_bundle && needs.build.result != 'skipped' }}\n", jobs["cleanup"])
         self.assertIn("if: ${{ !inputs.keep_bundle }}\n", jobs["settings"])
+
+    def test_replace_review_is_an_input_that_is_off_by_default(self):
+        for name, job in (("play-bundle.yml", "upload"), ("play-listing.yml", "listing")):
+            text = (self.WORKFLOWS / name).read_text(encoding="utf-8")
+            inputs = text.split("\njobs:\n", 1)[0]
+            block = inputs.split("      replace_review:\n", 1)[1].split("\n\n", 1)[0]
+            self.assertIn("type: boolean", block, name)
+            self.assertIn("default: false", block, name)
+            body = self.jobs(name)[job]
+            self.assertIn("REPLACE_REVIEW: ${{ inputs.replace_review }}", body, name)
+            self.assertIn('--replace-review "$REPLACE_REVIEW"', body, name)
 
     def test_the_build_outputs_are_checked_before_the_download(self):
         upload = self.jobs("play-bundle.yml")["upload"]

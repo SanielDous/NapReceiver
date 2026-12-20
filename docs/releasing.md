@@ -276,6 +276,11 @@ checked twice, and why every release stays a draft until you roll it out.
   once more without it, but only if you started it with **allow send for review**; otherwise it
   commits nothing and deletes the edit. Which case applies to this app cannot be read through the
   API beforehand (see step P11).
+- **A review that is running is never cancelled.** Every commit asks Google to refuse while
+  changes of the app are in review (`changesInReviewBehavior=ERROR_IF_IN_REVIEW`); left unset,
+  Google would cancel that review and send everything again. Then nothing is committed, the edit is
+  discarded and the run fails with "Changes of this app are in review" (see *Changes in review*
+  under P10). **replace review** cancels the review on purpose (`CANCEL_IN_REVIEW_AND_SUBMIT`).
 - **Production** needs **confirm production** set to exactly `production <version>`, for example
   `production 0.4.1`.
 - **Only reviewed code.** The tag must be in the history of `main`. A commit SHA of `main` is
@@ -596,9 +601,30 @@ that. Once the first review was through (nothing left under "Changes in review" 
 overview), the same run committed at once. So a 403 at the commit before the first review is
 finished is expected and is no sign of a missing permission. For this app Google also refuses to
 hold changes back from review (`changesNotSentForReview must not be set`), so an `apply` commits
-only with **allow send for review** on, and every committed change goes to review. Do not run
-`apply` while a review is running: Google's reference says a commit cancels the changes in review
-and submits everything again.
+only with **allow send for review** on, and every committed change goes to review.
+
+**Changes in review.** Google's reference for `edits.commit` says that a commit, unless told
+otherwise, cancels the changes that are in review and sends everything again. So `play-listing`
+and `play-bundle` tell it otherwise on every commit (`changesInReviewBehavior=ERROR_IF_IN_REVIEW`):
+while changes of the app are in review, Google refuses the commit, and the run fails with "Changes
+of this app are in review", in the log and in the run summary. Nothing was committed and the edit
+is discarded (deleted, or it expires by itself). Wait until the Publishing overview in the Play
+Console shows nothing under "Changes in review", then run again. To replace the review on purpose (for example to fix a mistake in what is
+being reviewed), run with **replace review** on: the commit then cancels the review and sends
+everything again (`CANCEL_IN_REVIEW_AND_SUBMIT`). Mode `diff`, dry runs and keep bundle commit
+nothing and are not affected. **Not yet confirmed against the live API:** until the first real
+refusal is seen, it is UNVERIFIED that Google's answer carries the reason `CHANGES_ALREADY_IN_REVIEW`
+(the run also recognises status `FAILED_PRECONDITION` with the words "changes in review"; anything
+else fails as an ordinary error, still with nothing committed), and how Google takes the parameter
+together with `changesNotSentForReview` on the attempt to hold the change back. The run names it
+there too; if Google refuses that combination, the run does not repeat the attempt without it (that
+would be the cancelling default) but treats it like "must not be set": it sends the same edit for
+review, still with the guard, only with **allow send for review** on. If Google answers that
+attempt with another HTTP 400 that the run does not recognise, the run fails and says that this
+attempt sent `changesInReviewBehavior` together with `changesNotSentForReview`, a combination not
+confirmed against the live API, which may be the cause; nothing was committed; report it to the
+maintainers. When you see the first such
+refusal, tell the maintainers whether the run summary said "changes are in review".
 
 The first `apply`: keep **allow send for review** off. Afterwards run `diff` once more; it must
 show `same` for every text and picture the repository has (and the states of the first diff for
@@ -637,11 +663,12 @@ its methods and the API's discovery document): the methods list (GET), deleteall
 upload (POST, media upload at `/upload/androidpublisher/v3/applications/…/listings/<language>/<imageType>`
 with `uploadType=media`, the form of Google's [media upload page](https://developers.google.com/android-publisher/upload),
 `image/*`, at most 15 MiB), the image types, and that each listed image has `id`, `url`, `sha1`
-and `sha256`. UNVERIFIED, because the reference does not say it: how the `sha256` is written
-(hex is expected; base64 is accepted too, and an unreadable one counts as `changed`); that it is
-the hash of the uploaded file and not of a copy Google re-encoded (if Google re-encodes, every
-picture shows as `changed`, and `apply` refuses to commit because the read-back differs);
-that `list` returns screenshots in upload order; and that a picture uploaded to a language whose
+and `sha256`. The comparison by SHA-256 is confirmed (20 Dec 2026): after an `apply` of four
+picture types the following `diff` showed no differences, and pictures uploaded by hand from the
+repository's files showed as `same`; so Google lists the hash of the uploaded file, not of a
+re-encoded copy. UNVERIFIED, because the reference does not say it: how the `sha256` is written
+(hex is expected; base64 is accepted too, and an unreadable one counts as `changed`); that `list`
+returns screenshots in upload order in every case; and that a picture uploaded to a language whose
 listing has no own picture of that type does not change what other languages show.
 
 **P11. First upload through the API.** After the next release tag (for example `v0.1.1`): **Play:
@@ -659,6 +686,9 @@ commit:
   version needs a new release (a `fix:` or `feat:` merge).
 - If it ends with "the commit may have gone through", look at the track in the Play Console before
   running again; nothing is retried.
+- If it ends with "Changes of this app are in review", nothing was committed: wait until the
+  Publishing overview shows nothing under "Changes in review" and run again, or run with **replace
+  review** on to cancel that review on purpose (see *Changes in review* under P10).
 
 *Success:* the internal track shows a draft release `0.1.1`. *Irreversible:* the version code is
 used from the moment of the upload.

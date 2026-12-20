@@ -83,6 +83,22 @@ MUST_NOT_BE_SET = "changesNotSentForReview must not be set"
 PLEASE_SET = "Please set the query parameter changesNotSentForReview to true"
 DRAFT_APP = "Only releases with status draft may be created on draft app"
 
+# changesInReviewBehavior of edits.commit (Google's reference, read on 20 Dec 2026). Unset, Google
+# uses CANCEL_IN_REVIEW_AND_SUBMIT: it cancels the changes that are in review and sends everything
+# again. ERROR_IF_IN_REVIEW makes the commit fail instead, without invalidating the edit, while
+# changes are in review. Every commit of these workflows names one of the two; none leaves it unset.
+IN_REVIEW_BEHAVIOR = "changesInReviewBehavior"
+ERROR_IF_IN_REVIEW = "ERROR_IF_IN_REVIEW"
+CANCEL_IN_REVIEW = "CANCEL_IN_REVIEW_AND_SUBMIT"
+# The refusal of ERROR_IF_IN_REVIEW, as the reference describes it: HTTP 400, status
+# FAILED_PRECONDITION, ErrorInfo reason CHANGES_ALREADY_IN_REVIEW, message "You already have
+# changes in review. Cancel this review or wait for it to complete before you try again."
+# UNVERIFIED against the live API until the first real refusal is seen, so the reason is matched
+# first and the status with the message second.
+IN_REVIEW_REASON = "CHANGES_ALREADY_IN_REVIEW"
+IN_REVIEW_STATUS = "FAILED_PRECONDITION"
+IN_REVIEW_TEXT = "changes in review"
+
 TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 COMMIT = re.compile(r"[0-9a-f]{7,40}")
@@ -451,12 +467,32 @@ def cmd_notes(args):
 
 
 class ApiError(Exception):
-    def __init__(self, status, message):
+    def __init__(self, status, message, api_status="", reasons=()):
         super().__init__(f"HTTP {status}: {message}")
         self.status = status
         self.message = message
+        self.api_status = api_status or ""  # "FAILED_PRECONDITION", "INVALID_ARGUMENT", ...
+        self.reasons = tuple(reasons)  # the ErrorInfo reasons of the answer
+        self.note = ""  # what the run adds to the hint, such as the parameters it sent
+
+    def in_review(self):
+        """Google refused the commit because changes of the app are in review
+        (changesInReviewBehavior ERROR_IF_IN_REVIEW)."""
+        if IN_REVIEW_REASON in self.reasons:
+            return True
+        return self.api_status == IN_REVIEW_STATUS and IN_REVIEW_TEXT in self.message.lower()
+
+    def refuses_in_review_behavior(self):
+        """A refusal of the parameter changesInReviewBehavior itself (for example together with
+        changesNotSentForReview), not of the app's state."""
+        message = self.message.lower()
+        named = IN_REVIEW_BEHAVIOR.lower() in message or "changes_in_review_behavior" in message
+        return self.status == 400 and not self.in_review() and named
 
     def hint(self):
+        return " ".join(part for part in (self.known_hint(), self.note) if part)
+
+    def known_hint(self):
         if DRAFT_APP in self.message:
             return "The app is not published yet, so Google Play accepts only draft releases. Run again with release_status draft."
         if PLEASE_SET in self.message:
@@ -480,6 +516,25 @@ class ApiError(Exception):
 
 class NetworkError(Exception):
     """No answer from Google: the request may or may not have arrived."""
+
+
+def parse_error(raw, fallback):
+    """(message, status, reasons) of an error answer of Google: the message, the status name and
+    the reasons of its ErrorInfo details (and of the older "errors" list). Anything that is not
+    the expected JSON gives the raw text as the message and no status or reasons."""
+    try:
+        error = json.loads(raw)["error"]
+        message = str(error["message"])
+    except (ValueError, KeyError, TypeError):
+        return raw.decode("utf-8", "replace")[:500] or fallback, "", ()
+    status = error.get("status") if isinstance(error.get("status"), str) else ""
+    reasons = []
+    for key in ("details", "errors"):
+        items = error.get(key)
+        for item in items if isinstance(items, list) else []:
+            if isinstance(item, dict) and isinstance(item.get("reason"), str):
+                reasons.append(item["reason"])
+    return message, status, tuple(reasons)
 
 
 def allowed_when_read_only(method, path):
@@ -515,12 +570,8 @@ class Client:
             with self._open(request, timeout=timeout) as response:
                 raw = response.read()
         except urllib.error.HTTPError as error:
-            raw = error.read()
-            try:
-                message = json.loads(raw)["error"]["message"]
-            except (ValueError, KeyError, TypeError):
-                message = raw.decode("utf-8", "replace")[:500] or str(error.reason)
-            raise ApiError(error.code, message) from None
+            message, status, reasons = parse_error(error.read(), str(error.reason))
+            raise ApiError(error.code, message, status, reasons) from None
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as error:
             raise NetworkError(f"{method} {path.split('/')[-1]}: {getattr(error, 'reason', error)}") from None
         return json.loads(raw) if raw else {}
@@ -549,41 +600,109 @@ class Edit:
     def call(self, method, path="", **kwargs):
         return self.client.call(method, f"edits/{self.id}/{path}".rstrip("/"), **kwargs)
 
-    def _commit(self, hold):
+    def _commit(self, hold, behavior):
+        query = {"changesNotSentForReview": "true"} if hold else {}
+        query[IN_REVIEW_BEHAVIOR] = behavior  # never left unset: unset means cancel the review
         try:
-            self.client.call("POST", f"edits/{self.id}:commit", query={"changesNotSentForReview": "true"} if hold else None)
+            self.client.call("POST", f"edits/{self.id}:commit", query=query)
         except NetworkError as error:
             self.committed = True  # it may have gone through: neither delete nor retry
             raise Refusal(
                 f"No answer to the commit ({error}). The commit may have gone through: check the Play Console "
                 "(Publishing overview, the track) before running again. Nothing is retried."
             ) from None
+        except ApiError as error:
+            if error.in_review():
+                raise InReview(replace_review=behavior == CANCEL_IN_REVIEW) from None  # nothing is retried
+            raise
         self.committed = True
 
-    def commit(self, allow_send_for_review):
+    def commit(self, allow_send_for_review, replace_review=False):
         """Commits with changesNotSentForReview, so that the changes wait in the Play Console.
 
         Google refuses that parameter for apps whose changes are always sent for review
         automatically ("... must not be set"). Then the same edit is committed once more without
         it, but only if the run allows sending for review; otherwise nothing is committed and the
         edit is deleted on leaving. Returns "held" or "sent for review".
+
+        Every commit names changesInReviewBehavior: ERROR_IF_IN_REVIEW, so that a review that is
+        running is never cancelled, or CANCEL_IN_REVIEW_AND_SUBMIT, only with replace_review. If
+        changes are in review, Google refuses the commit and InReview (a Refusal) ends the run;
+        the edit is deleted on leaving and no other commit is tried.
+
+        The held attempt names it too. A held commit sends nothing to review, so the parameter
+        should not matter there; but whether a held commit left at the cancelling default would
+        cancel a running review is UNVERIFIED, and naming ERROR_IF_IN_REVIEW can only make Google
+        refuse, never cancel. If Google refuses the parameter together with
+        changesNotSentForReview (UNVERIFIED whether it does), the held attempt is NOT repeated
+        without it, because that would be the cancelling default. The refusal counts as a refusal
+        to hold back, like "must not be set": the same edit is sent for review only with
+        allow_send_for_review, with the same changesInReviewBehavior, which the reference allows
+        there; otherwise nothing is committed.
         """
+        behavior = CANCEL_IN_REVIEW if replace_review else ERROR_IF_IN_REVIEW
         try:
-            self._commit(hold=True)
+            self._commit(hold=True, behavior=behavior)
             return "held"
         except ApiError as error:
-            if MUST_NOT_BE_SET not in error.message:
+            must_not_be_set = MUST_NOT_BE_SET in error.message
+            combination = not must_not_be_set and error.refuses_in_review_behavior()
+            if not must_not_be_set and not combination:
+                if error.status == 400:
+                    # Not widened into "cannot hold back": an unknown 400 stays a failure, but it
+                    # says what this attempt sent that is not confirmed against the live API.
+                    error.note = HELD_COMBINATION_NOTE
                 raise
             if not allow_send_for_review:
+                if combination:
+                    raise Refusal(
+                        f"Google Play refused {IN_REVIEW_BEHAVIOR} together with changesNotSentForReview, so the change "
+                        "cannot be held back with the guard against cancelling a review. The run was not started with "
+                        "allow_send_for_review, so nothing was committed and the edit is deleted. Run again with "
+                        "allow_send_for_review on (a review that is running is still not cancelled unless replace_review "
+                        "is on); see docs/releasing.md, step P11."
+                    ) from None
                 raise Refusal(
                     "Google Play sends the changes of this app for review automatically and refuses to hold them back "
                     "(changesNotSentForReview must not be set). The run was not started with allow_send_for_review, so "
                     "nothing was committed and the edit is deleted. Run again with allow_send_for_review on; see "
                     "docs/releasing.md, step P11."
                 ) from None
+            if combination:
+                annotate("warning", f"Google Play refused {IN_REVIEW_BEHAVIOR} together with changesNotSentForReview; the change is not held back.", "Not held back")
         annotate("notice", "Google Play does not hold changes of this app back; the same edit is committed once more and sent for review (allow_send_for_review is on).", "Sent for review")
-        self._commit(hold=False)
+        self._commit(hold=False, behavior=behavior)
         return "sent for review"
+
+
+HELD_COMBINATION_NOTE = (
+    f"This attempt to hold the change back sent {IN_REVIEW_BEHAVIOR} together with changesNotSentForReview, a "
+    "combination not confirmed against the live API, which may be the cause. Nothing was committed. Report this "
+    "answer to the maintainers (docs/releasing.md, Changes in review)."
+)
+
+
+def in_review_message(replace_review=False):
+    if replace_review:
+        advice = (
+            "Google answered as if changes were in review although replace_review asked it to cancel that review; "
+            "report this answer to the maintainers (docs/releasing.md, Changes in review)."
+        )
+    else:
+        advice = "To cancel the review on purpose and send everything again, run with replace_review on."
+    return (
+        f"Changes of this app are in review in Google Play, so Google refused the commit ({IN_REVIEW_BEHAVIOR} "
+        f"{CANCEL_IN_REVIEW if replace_review else ERROR_IF_IN_REVIEW}). Nothing was committed; the edit is "
+        "discarded. Wait until the Publishing overview in the Play Console shows nothing under \"Changes in "
+        f"review\", then run again. {advice}"
+    )
+
+
+class InReview(Refusal):
+    """Google refused the commit because changes of the app are in review."""
+
+    def __init__(self, replace_review=False):
+        super().__init__(in_review_message(replace_review))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -708,7 +827,13 @@ def check_against_play(code, track, tracks, bundles):
         raise Refusal(f"Version code {code} is not higher than {max(live)}, which the track '{track}' already serves.")
 
 
-def run_upload(client, report, aab, version, track, status, notes, dry_run, allow_send_for_review, confirm="", sha256=""):
+def review_handling(replace_review):
+    if replace_review:
+        return "**cancelled**, and everything is sent again (replace_review is on)"
+    return "never cancelled; if changes are in review, nothing is committed (replace_review is off)"
+
+
+def run_upload(client, report, aab, version, track, status, notes, dry_run, allow_send_for_review, confirm="", sha256="", replace_review=False):
     """sha256 is the SHA-256 of the bundle that the build job checked. In a dry run the bundle
     stays on the build runner and aab is empty; a real upload needs the file, with that SHA-256."""
     code = version_code(version)
@@ -742,6 +867,7 @@ def run_upload(client, report, aab, version, track, status, notes, dry_run, allo
             "- Review: held back in the Play Console if Google allows it; "
             + ("if not, sent for review (allow_send_for_review is on)" if allow_send_for_review else "if not, nothing is committed (allow_send_for_review is off)")
         )
+        report.add(f"- A review that is running: {review_handling(replace_review)}")
         report.add(f"- Release notes: {', '.join(sorted(notes)) or 'none'}")
         for language, text in sorted(notes.items()):
             marks = fence(text)
@@ -770,7 +896,7 @@ def run_upload(client, report, aab, version, track, status, notes, dry_run, allo
         if uploaded.get("sha256") and uploaded["sha256"].lower() != local_sha256:
             raise Refusal("Google Play received a bundle with another SHA-256 than the one built. Nothing was committed.")
         edit.call("PUT", f"tracks/{track}", body={"track": track, "releases": [release]})
-        outcome = edit.commit(allow_send_for_review)
+        outcome = edit.commit(allow_send_for_review, replace_review)
     report.add()
     report.add(f"Committed: release {version} on track {track} with status {status}, {outcome}.")
     print(f"Committed: release {version} ({code}) on track {track} with status {status}, {outcome}.")
@@ -1105,7 +1231,7 @@ def verify_images(edit, local, written):
 # ---------------------------------------------------------------------------------------------
 
 
-def run_listing(client, report, root, mode, allow_send_for_review, confirm="", what="texts and images", icon=None):
+def run_listing(client, report, root, mode, allow_send_for_review, confirm="", what="texts and images", icon=None, replace_review=False):
     # The guard of the preflight once more, where the writing happens.
     check_listing_request(mode, confirm, what)
     if mode == "apply" and client.read_only:
@@ -1200,7 +1326,9 @@ def run_listing(client, report, root, mode, allow_send_for_review, confirm="", w
             edit.call(method, f"listings/{language}", body={"language": language, **fields})
         written = write_images(edit, local, image_entries)
         verify_images(edit, local, written)
-        outcome = edit.commit(allow_send_for_review)  # one commit for texts and pictures
+        report.add(f"A review that is running: {review_handling(replace_review)}.")
+        report.add()
+        outcome = edit.commit(allow_send_for_review, replace_review)  # one commit for texts and pictures
     parts = [f"{cell(language)} ({len(fields)} field(s))" for language, fields in sorted(changes.items())]
     parts += [f"{cell(e[0])} {e[1]} ({len(e[3])} picture(s))" for e in differing_images]
     report.add(f"Written, checked in the edit and committed in one edit ({outcome}): {', '.join(parts)}.")
@@ -1241,12 +1369,14 @@ def main(argv):
     upload.add_argument("--notes", required=True)
     upload.add_argument("--dry-run", choices=("true", "false"), required=True)
     upload.add_argument("--allow-send-for-review", choices=("true", "false"), required=True)
+    upload.add_argument("--replace-review", choices=("true", "false"), default="false")
     listing = sub.add_parser("listing")
     listing.add_argument("--mode", required=True, choices=("diff", "apply"))
     listing.add_argument("--metadata", default="fastlane/metadata/android")
     listing.add_argument("--allow-send-for-review", choices=("true", "false"), required=True)
     listing.add_argument("--what", choices=WHAT, default=WHAT[0])
     listing.add_argument("--icon", default=SHARED_ICON)
+    listing.add_argument("--replace-review", choices=("true", "false"), default="false")
     args = parser.parse_args(argv[1:])
 
     report = Report()
@@ -1265,14 +1395,22 @@ def main(argv):
             return run_upload(
                 client_from_env(read_only=dry_run), report, args.aab, args.version, args.track, args.status, notes_map,
                 dry_run, args.allow_send_for_review == "true", os.environ.get("INPUT_CONFIRM", ""), args.sha256,
+                args.replace_review == "true",
             )
         if args.command == "listing":
             return run_listing(
                 client_from_env(read_only=args.mode != "apply"), report, args.metadata, args.mode,
                 args.allow_send_for_review == "true", os.environ.get("INPUT_CONFIRM", ""), args.what, args.icon,
+                args.replace_review == "true",
             )
     except Refusal as refusal:
-        annotate("error", refusal)
+        in_review = isinstance(refusal, InReview)
+        if in_review:
+            report.add()
+            report.add("### Nothing was committed: changes are in review")
+            report.add()
+            report.add(str(refusal))
+        annotate("error", refusal, "Changes in review" if in_review else None)
         return 1
     except ApiError as error:
         hint = error.hint()

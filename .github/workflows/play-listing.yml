@@ -24,6 +24,10 @@ name: "Play: store listing"
 #   that for apps whose changes are always sent for review; then the edit is committed without it
 #   only if allow_send_for_review is on, otherwise nothing is committed. An error before the
 #   commit leaves nothing behind (the edit is deleted); nothing is retried.
+# - A review that is running is never cancelled: the commit asks Google to refuse while changes are
+#   in review (changesInReviewBehavior ERROR_IF_IN_REVIEW); then nothing is committed, the edit is
+#   deleted and the run fails and says so. replace_review cancels the review on purpose and sends
+#   everything again (CANCEL_IN_REVIEW_AND_SUBMIT). Mode diff commits nothing either way.
 #
 # Text from Google Play and the repository goes only into the run summary, never into the log.
 #
@@ -53,6 +57,12 @@ on:
         description: >-
           If Google refuses to hold the change back from review, commit it anyway and send it for
           review (off: then nothing is committed)
+        type: boolean
+        default: false
+      replace_review:
+        description: >-
+          Cancel a review that is running and send everything again (off: if changes are in
+          review, nothing is committed)
         type: boolean
         default: false
 
@@ -110,6 +120,7 @@ jobs:
           WHAT: ${{ inputs.what }}
           INPUT_CONFIRM: ${{ inputs.confirm }}
           ALLOW_SEND_FOR_REVIEW: ${{ inputs.allow_send_for_review }}
+          REPLACE_REVIEW: ${{ inputs.replace_review }}
         run: >-
           python3 -I .github/play/play.py listing --mode "$MODE" --what "$WHAT"
-          --allow-send-for-review "$ALLOW_SEND_FOR_REVIEW" --icon site/icon-512.png
+          --allow-send-for-review "$ALLOW_SEND_FOR_REVIEW" --replace-review "$REPLACE_REVIEW" --icon site/icon-512.png
