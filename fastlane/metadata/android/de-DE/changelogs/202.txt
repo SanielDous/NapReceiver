@@ -1,0 +1,4 @@
+Erste Version von NapReceiver.
+• Ton und Bild einer Kamera im eigenen WLAN, ohne Cloud und ohne Konto
+• Der Ton läuft weiter, wenn das Handy gesperrt ist
+• Alarm, wenn die Verbindung abreißt
