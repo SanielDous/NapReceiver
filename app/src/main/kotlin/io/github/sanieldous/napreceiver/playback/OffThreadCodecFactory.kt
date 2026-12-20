@@ -61,7 +61,7 @@ internal class OffThreadCodecFactory(
     }
 
     /** Issue #217: the waits for set-ups and releases share one budget. */
-    private val budget = WaitBudget(clock = SystemClock::elapsedRealtime)
+    private val budget = WaitBudget(budgetMs = Long.MAX_VALUE / 2, clock = SystemClock::elapsedRealtime)
 
     private val setup = OffThreadSetup<Key, MediaCodecAdapter>(
         releaseItem = { adapter ->
