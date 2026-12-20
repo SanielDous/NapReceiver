@@ -588,6 +588,18 @@ Google Play. If every picture shows as `changed` although the files are the ones
 Google keeps another SHA-256 than the file's (see *Images* below) and the comparison cannot work as
 designed: tell the maintainers instead of running `apply` (it would refuse to commit anyway).
 
+What the owner's runs showed (19 and 20 Dec 2026): as long as the app was a draft that Google had
+never reviewed, and while its first review ran, every `apply` failed at the commit with HTTP 403
+("The caller does not have permission"), although reading and writing into the edit worked and the
+service account had "Manage store presence"; uploading the first bundle by hand did not change
+that. Once the first review was through (nothing left under "Changes in review" in the Publishing
+overview), the same run committed at once. So a 403 at the commit before the first review is
+finished is expected and is no sign of a missing permission. For this app Google also refuses to
+hold changes back from review (`changesNotSentForReview must not be set`), so an `apply` commits
+only with **allow send for review** on, and every committed change goes to review. Do not run
+`apply` while a review is running: Google's reference says a commit cancels the changes in review
+and submits everything again.
+
 The first `apply`: keep **allow send for review** off. Afterwards run `diff` once more; it must
 show `same` for every text and picture the repository has (and the states of the first diff for
 what it does not have).
