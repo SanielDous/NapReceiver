@@ -228,7 +228,22 @@ internal class GatedVideoRenderer(
     /** Decoders restarted because the picture stood still, for the log and the picture; any thread. */
     val restarts = AtomicInteger()
 
+    // TEMP diagnostics (issue 217): time in render() and between two calls of it.
+    private var diagLastRenderEnd = 0L
+
     override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+        val diagStart = SystemClock.elapsedRealtime()
+        if (diagLastRenderEnd > 0 && diagStart - diagLastRenderEnd >= 60) detailLog("DIAG playback loop away ${diagStart - diagLastRenderEnd} ms before video render")
+        try {
+            renderDiag(positionUs, elapsedRealtimeUs)
+        } finally {
+            val end = SystemClock.elapsedRealtime()
+            if (end - diagStart >= 20) detailLog("DIAG video render took ${end - diagStart} ms")
+            diagLastRenderEnd = end
+        }
+    }
+
+    private fun renderDiag(positionUs: Long, elapsedRealtimeUs: Long) {
         retryIfDue()
         watchSetup()
         try {
@@ -351,6 +366,13 @@ internal class GatedVideoRenderer(
         detailLog("video not ready (${if (codec == null) "no decoder" else "no frame at hand"}), the sound plays on")
     }
 
+    override fun maybeDropBuffersToKeyframe(positionUs: Long, treatDroppedBuffersAsSkipped: Boolean): Boolean {
+        val start = SystemClock.elapsedRealtime()
+        val dropped = super.maybeDropBuffersToKeyframe(positionUs, treatDroppedBuffersAsSkipped)
+        if (dropped) detailLog("DIAG video dropped to key frame, flush took ${SystemClock.elapsedRealtime() - start} ms")
+        return dropped
+    }
+
     override fun onStarted() {
         startedInSession = true
         super.onStarted()
@@ -420,6 +442,7 @@ internal class GatedVideoRenderer(
 
     /** Issue #180: a reset of the position may set up a new decoder; its error is no player's either. */
     override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamIsResetToKeyFrame: Boolean) {
+        detailLog("DIAG video position reset, joining $joining")
         try {
             super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame)
         } catch (e: Exception) {
@@ -464,6 +487,16 @@ internal class GatedVideoRenderer(
 
     /** Runs on the playback thread. The decoder comes back by itself once it is wanted again. */
     override fun handleMessage(messageType: Int, message: Any?) {
+        val diagStart = SystemClock.elapsedRealtime()
+        try {
+            handleMessageDiag(messageType, message)
+        } finally {
+            val took = SystemClock.elapsedRealtime() - diagStart
+            if (took >= 20) detailLog("DIAG video message $messageType took $took ms")
+        }
+    }
+
+    private fun handleMessageDiag(messageType: Int, message: Any?) {
         when (messageType) {
             MSG_RELEASE_DECODER_IF_UNWANTED -> if (!decodingWanted()) {
                 if (codec != null) runCatching { releaseCodec() }

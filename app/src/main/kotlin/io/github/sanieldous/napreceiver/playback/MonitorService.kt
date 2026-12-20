@@ -2617,6 +2617,7 @@ class MonitorService : MediaSessionService() {
                 DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(TeeAudioProcessor(levelMeter)))
                     .build(),
+                diag = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) },
             )
 
             // The video decoder can be switched off in the background, see GatedVideoRenderer.

@@ -17,7 +17,40 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
  * sound. Refusing those formats makes the player decode them, if the phone has a decoder.
  */
 @OptIn(UnstableApi::class)
-internal class DecodedOnlyAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+internal class DecodedOnlyAudioSink(sink: AudioSink, private val diag: (String) -> Unit = {}) : ForwardingAudioSink(sink) {
+
+    // TEMP diagnostics (issue 217): when the sink was last fed, and what it said about pending data.
+    private var lastFedAt = 0L
+    private var lastPending = true
+    private var playing = false
+
+    override fun play() {
+        playing = true
+        super.play()
+    }
+
+    override fun pause() {
+        playing = false
+        super.pause()
+    }
+
+    override fun handleBuffer(buffer: java.nio.ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (playing && lastFedAt > 0 && now - lastFedAt >= 250) diag("DIAG sink fed after ${now - lastFedAt} ms; pending ${super.hasPendingData()}")
+        val taken = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        if (taken) lastFedAt = now
+        return taken
+    }
+
+    override fun hasPendingData(): Boolean {
+        val pending = super.hasPendingData()
+        if (playing && pending != lastPending) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            diag("DIAG sink pending $pending; last fed ${now - lastFedAt} ms ago; position ${super.getCurrentPositionUs(false) / 1000} ms")
+        }
+        lastPending = pending
+        return pending
+    }
 
     override fun supportsFormat(format: Format): Boolean = decoded(format) && super.supportsFormat(format)
 
