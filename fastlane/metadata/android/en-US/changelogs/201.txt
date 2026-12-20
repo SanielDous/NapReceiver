@@ -1,0 +1,4 @@
+First version of NapReceiver.
+• Sound and picture from a camera in your own Wi-Fi, no cloud and no account
+• The sound keeps playing while the phone is locked
+• An alarm when the connection is lost
