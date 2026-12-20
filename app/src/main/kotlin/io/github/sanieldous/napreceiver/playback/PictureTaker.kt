@@ -115,9 +115,11 @@ internal class PictureTaker(
  * F11a: the surface the video decoder draws into in the background, an [ImageReader]. Every frame
  * is taken off at once, so that the decoder never waits for it; the first one after [request] is
  * turned into a picture on the tap's own thread. The reader is made on the playback thread, only
- * while no decoder runs, and closed on the tap's thread, after the decoder that drew into it was
- * released ([detach]); so it is never closed while a decoder may still draw into it, nor while a
- * frame of it is being read.
+ * while no decoder runs, and closed on the tap's thread, once the release of the decoder that drew
+ * into it is done on the decoders' worker (issue #217: the playback thread may not have waited for
+ * it): at the end of the tap ([detach]), at a new size ([surfaceFor]) and when the service ends. So
+ * it is never closed while a decoder may still draw into it, nor while a frame of it is being read.
+ * A release that hangs keeps the reader and its thread until the hardware answers.
  */
 internal class FrameTap(private val onFrame: (Result<ByteArray>) -> Unit) {
     private val thread = HandlerThread("picture").apply { start() }
@@ -146,13 +148,15 @@ internal class FrameTap(private val onFrame: (Result<ByteArray>) -> Unit) {
         private set
 
     /**
-     * The surface for frames of [width] x [height]. Playback thread only, while no decoder draws
-     * into the surface given before: one of another size replaces it.
+     * The surface for frames of [width] x [height]. Playback thread only, while no decoder is set
+     * up for the surface given before: one of another size replaces it. The old one closes through
+     * [closeLater], which runs it once the release of the decoder that drew into it is done
+     * (issue #217: the playback thread may not have waited for it).
      */
-    fun surfaceFor(width: Int, height: Int): Surface {
+    fun surfaceFor(width: Int, height: Int, closeLater: (() -> Unit) -> Unit = { it() }): Surface {
         reader?.let { current ->
             if (current.width == width && current.height == height) return current.surface
-            close(current)
+            closeLater { close(current) }
             reader = null
         }
         val next = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, MAX_IMAGES)
@@ -170,7 +174,10 @@ internal class FrameTap(private val onFrame: (Result<ByteArray>) -> Unit) {
     /** No picture is wanted any more. Any thread. */
     fun cancel() = wanted.set(false)
 
-    /** After the decoder let go of the surface: the reader closes, then the thread ends. */
+    /**
+     * After the decoder let go of the surface: the reader closes, then the thread ends. Any
+     * thread: the renderer calls it on the decoders' worker, behind the release (issue #217).
+     */
     fun detach() {
         reader?.let(::close)
         reader = null

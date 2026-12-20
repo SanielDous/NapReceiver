@@ -11,6 +11,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.video.WaitBudget
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
@@ -169,7 +170,7 @@ class DecoderErrorE2eTest {
      * sends one every [KEY_FRAME_INTERVAL_MS], so two starts differ by up to that much by chance.
      * The test therefore checks what the decoder could hold, against a start with a working
      * decoder right before: the playback thread (the first sound, which it decodes before the
-     * player plays, comes before the set-up gives up after [SLOW_REFUSAL_MS]) and the player (the
+     * player plays, comes well before the set-up gives up, [SLOW_REFUSAL_MS] after it began) and the player (the
      * video renderer is ready no later than the audio renderer). A set-up on the playback thread
      * would hold the first sound until it gave up; a renderer that waits for a picture would be
      * ready only with it.
@@ -209,12 +210,17 @@ class DecoderErrorE2eTest {
                 "longest sound gap ${watch.longestGapMs} ms; $times",
         )
         assertTrue("the cause is logged: $log", "$OFF: ExoPlaybackException ERROR_CODE_DECODER_INIT_FAILED" in log)
-        // A playback thread held by the set-up decodes no sound before the set-up gave up.
-        val sound = failing.firstSoundMs
+        // A playback thread held by the set-up decodes no sound before the set-up gave up. Measured
+        // against the clock time the set-up gave up, not against the start of the attempt: the
+        // set-up begins only once the tracks are known, and the first sound may come late on a slow
+        // runner for reasons of its own.
+        val offAt = checkNotNull(logTime(log.lines().first { OFF in it })) { "the time of the decoder going off" }
+        val soundAt = failing.firstSoundAt
+        val soundBeforeOffMs = soundAt?.let { msBetween(it, offAt) }
         assertTrue(
-            "the set-up did not hold the playback thread: the first sound came before the set-up gave up " +
-                "($SLOW_REFUSAL_MS ms); $times",
-            sound != null && sound < SLOW_REFUSAL_MS,
+            "the set-up did not hold the playback thread: the first sound came at $soundAt, " +
+                "at least $SOUND_BEFORE_REFUSAL_MS ms before the set-up gave up at $offAt; $times",
+            soundBeforeOffMs != null && soundBeforeOffMs >= SOUND_BEFORE_REFUSAL_MS,
         )
         val audioReady = failing.audioReadyMs
         val videoReady = failing.videoReadyMs
@@ -232,16 +238,36 @@ class DecoderErrorE2eTest {
 
     /**
      * Issue #215: how a session started, from the service's line (issue #179), in ms since the
-     * attempt began; null where it says "not yet".
+     * attempt began; null where it says "not yet". [firstSoundAt]: the clock time of the log at the
+     * first sound, from the time of the line, which the service writes as the player plays.
      */
-    private class SessionStart(val line: String, val firstSoundMs: Long?, val audioReadyMs: Long?, val videoReadyMs: Long?)
+    private class SessionStart(
+        val line: String,
+        val audioReadyMs: Long?,
+        val videoReadyMs: Long?,
+        val firstSoundAt: LocalTime?,
+    )
 
     /** Waits for the line of the session that plays now and reads it. */
     private fun sessionStart(): SessionStart {
         waitUntil("the log says how the session started", UI_MS) { SESSION_START.containsMatchIn(DiagnosticLog.text()) }
-        val match = SESSION_START.findAll(DiagnosticLog.text()).last()
+        val line = DiagnosticLog.text().lines().last { SESSION_START.containsMatchIn(it) }
+        val match = checkNotNull(SESSION_START.find(line))
         fun ms(group: Int) = match.groupValues[group].toLongOrNull()
-        return SessionStart(match.value, firstSoundMs = ms(1), audioReadyMs = ms(2), videoReadyMs = ms(3))
+        val firstSoundMs = ms(1)
+        val playsAfterMs = checkNotNull(ms(2))
+        val firstSoundAt = firstSoundMs?.let { logTime(line)?.minusNanos((playsAfterMs - it) * NANOS_PER_MS) }
+        return SessionStart(match.value, audioReadyMs = ms(3), videoReadyMs = ms(4), firstSoundAt)
+    }
+
+    /** The clock time at the start of a line of DiagnosticLog, if it has one. */
+    private fun logTime(line: String): LocalTime? = runCatching { LocalTime.parse(line.take(LOG_TIME_LENGTH)) }.getOrNull()
+
+    /** Milliseconds from [from] to [to], negative if [to] comes first; across midnight as well. */
+    private fun msBetween(from: LocalTime, to: LocalTime): Long {
+        val day = NANOS_PER_DAY
+        val nanos = Math.floorMod(to.toNanoOfDay() - from.toNanoOfDay(), day)
+        return (if (nanos > day / 2) nanos - day else nanos) / NANOS_PER_MS
     }
 
     /**
@@ -305,7 +331,9 @@ class DecoderErrorE2eTest {
         val log = DiagnosticLog.text()
         Log.i(TAG, "slow set-up: longest sound gap ${watch.longestGapMs} ms; ${log.lines().filter { OFF_THREAD in it }}")
         val tookMs = Regex("$OFF_THREAD in (\\d+) ms").find(log)?.groupValues?.get(1)?.toLong()
-        assertTrue("the set-up took its time off the playback thread: $log", tookMs != null && tookMs >= SLOW_SETUP_MS)
+        // The hook makes the whole set-up take its time, timed on the worker; the renderer times it
+        // from a moment later, a millisecond or so.
+        assertTrue("the set-up took its time off the playback thread: $log", tookMs != null && tookMs >= SLOW_SETUP_MS - TIMER_SLACK_MS)
         assertNothingReachedThePlayer(watch, log, waitsBefore)
     }
 
@@ -328,6 +356,9 @@ class DecoderErrorE2eTest {
         startPlaying()
         val waitsBefore = waits()
         MonitorService.videoDecoderReleaseDelayForTestsMs = SLOW_RELEASE_MS
+        // Issue #217: the waits for decoders share one budget per window; after a window with none,
+        // the release gets its whole wait, and its line says so.
+        SystemClock.sleep(WaitBudget.WINDOW_MS)
         val watch = Watch()
         MonitorService.failVideoDecoderForTests = true
         watch.until("the picture moves again", BACK_MS + SLOW_RELEASE_MS) { MOVES_AGAIN in after(OFF) }
@@ -348,9 +379,13 @@ class DecoderErrorE2eTest {
         assertEquals("the player did not wait: $log", waitsBefore, waits())
         // Issue #215: what the log says about the time of the longest gap, so that a gap tells
         // whether a decoder held the playback thread then (set-up, release, a try) or nothing did.
-        val gap = "the longest was ${watch.longestGapMs} ms, until about ${watch.longestGapEndedAt}"
+        val gap = "the longest was ${watch.longestGapMs} ms" + (watch.longestGapEndedAt?.let { ", until about $it" } ?: "")
         val around = if (watch.longestGapMs >= GAP_REPORT_MS) watch.logAroundLongestGap() else ""
-        if (around.isNotEmpty()) Log.i(TAG, "sound gap: $gap; the log from 1 s before it:\n$around")
+        if (around.isNotEmpty()) {
+            // Line by line: logcat cuts an entry at about 4 kB.
+            Log.i(TAG, "sound gap: $gap; the log from 1 s before it:")
+            around.lines().forEach { Log.i(TAG, "sound gap: $it") }
+        }
         assertTrue("the sound flowed without a gap; $gap; the log from 1 s before it:\n$around", watch.longestGapMs < SOUND_GAP_MS)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         assertFalse(MonitorMode.alarm)
@@ -426,11 +461,11 @@ class DecoderErrorE2eTest {
         /** The lines of the log from [GAP_LOG_BEFORE_MS] before the longest gap began until just after it ended. */
         fun logAroundLongestGap(): String {
             val end = longestGapEndedAt ?: return ""
-            val from = end.minusNanos((longestGapMs + GAP_LOG_BEFORE_MS) * NANOS_PER_MS)
-            val to = end.plusNanos(GAP_LOG_AFTER_MS * NANOS_PER_MS)
+            // Measured from the end, so that a window across midnight holds as well.
+            val range = -(longestGapMs + GAP_LOG_BEFORE_MS)..GAP_LOG_AFTER_MS
             return DiagnosticLog.text().lines().filter { line ->
-                val at = runCatching { LocalTime.parse(line.take(LOG_TIME_LENGTH)) }.getOrNull()
-                at != null && !at.isBefore(from) && !at.isAfter(to)
+                val at = logTime(line)
+                at != null && msBetween(end, at) in range
             }.joinToString("\n")
         }
 
@@ -514,9 +549,13 @@ class DecoderErrorE2eTest {
         const val NEW_CONNECTION = "CONNECTED -> CONNECTING"
 
         /**
-         * The longest time without a new buffer of sound: the test camera sends about six a second,
-         * so about two and a half times their spacing. Measured with the fix: 140 to 220 ms. Before
-         * issue #180 an error of the decoder cost 1.7 s of sound.
+         * The longest time without a new buffer of sound. Issue #217, from what the design allows:
+         * the waits of the playback thread for decoders, together at most 150 ms (WaitBudget), plus
+         * the spacing of the camera's sound packets (about 170 ms, six a second), plus this test's
+         * poll (20 ms), is 340 ms; the rest is a slow runner, whose playback thread is at times not
+         * scheduled for 60 to 140 ms. Measured in the 36 runs of the return test in CI run
+         * 50616927676, before the budget: up to 437 ms, 300 ms or more in about one run in five.
+         * Before issue #180 an error of the decoder cost 1.7 s of sound.
          */
         const val SOUND_GAP_MS = 450L
 
@@ -573,9 +612,18 @@ class DecoderErrorE2eTest {
          */
         const val SLOW_REFUSAL_MS = 2_500L
 
-        /** The service's line on how a session started (issue #179): first sound, audio and video ready. */
+        /**
+         * The first sound comes at least this long before the failing set-up gives up. A playback
+         * thread held by the set-up decodes no sound until it gave up, which makes this negative;
+         * any margin above zero proves the same, and this one leaves room for the log's timing. Not
+         * more: in the nightly of issue #215 the first sound came only after 2412 ms, about 600 ms
+         * before the set-up gave up, on a healthy but slow runner.
+         */
+        const val SOUND_BEFORE_REFUSAL_MS = 250L
+
+        /** The service's line on how the first session started (issue #179): first sound, plays, audio and video ready. */
         val SESSION_START = Regex(
-            "plays: first sound after (\\d+|not yet)(?: ms)?, plays after \\d+ ms; " +
+            "Monitor: start plays: first sound after (\\d+|not yet)(?: ms)?, plays after (\\d+) ms; " +
                 "ready: audio after (\\d+|not yet)(?: ms)?, video after (\\d+|not yet)(?: ms)?",
         )
 
@@ -584,6 +632,7 @@ class DecoderErrorE2eTest {
         const val GAP_LOG_BEFORE_MS = 1_000L
         const val GAP_LOG_AFTER_MS = 300L
         const val NANOS_PER_MS = 1_000_000L
+        const val NANOS_PER_DAY = 86_400_000_000_000L
 
         /** "HH:mm:ss.SSS" at the start of each line of DiagnosticLog. */
         const val LOG_TIME_LENGTH = 12
@@ -592,6 +641,9 @@ class DecoderErrorE2eTest {
         /** The set-up of a decoder made slow by the tests; far beyond the sound Media3 keeps in its output. */
         const val SLOW_SETUP_MS = 2_000L
         const val SLOW_RELEASE_MS = 2_000L
+
+        /** How far two clocks of the same set-up may differ. */
+        const val TIMER_SLACK_MS = 20L
 
         /** The decoder goes off in the background after this; the test's own short time. */
         const val BACKGROUND_DELAY_MS = 1_000L
