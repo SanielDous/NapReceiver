@@ -27,6 +27,10 @@ name: "Play: upload the app bundle"
 #   The edit is committed with changesNotSentForReview. Google refuses that for apps whose changes
 #   are always sent for review; then the edit is committed without it only if
 #   allow_send_for_review is on, otherwise nothing is committed.
+# - A review that is running is never cancelled: every commit asks Google to refuse while changes
+#   are in review (changesInReviewBehavior ERROR_IF_IN_REVIEW); then nothing is committed and the
+#   run fails and says so. replace_review cancels the review on purpose and sends everything again
+#   (CANCEL_IN_REVIEW_AND_SUBMIT). A dry run or keep_bundle commits nothing either way.
 # - Production needs the input confirm_production set to exactly "production <version>".
 # - keep_bundle builds and checks only, does not contact Google Play (the settings and upload jobs
 #   are skipped), and keeps the signed bundle as a run artifact for one day: for the first upload,
@@ -78,6 +82,12 @@ on:
         description: >-
           If Google refuses to hold the change back from review, commit it anyway and send it for
           review (off: then nothing is committed)
+        type: boolean
+        default: false
+      replace_review:
+        description: >-
+          Cancel a review that is running and send everything again (off: if changes are in
+          review, nothing is committed)
         type: boolean
         default: false
 
@@ -406,11 +416,12 @@ jobs:
           STATUS: ${{ inputs.release_status }}
           DRY_RUN: ${{ inputs.dry_run }}
           ALLOW_SEND_FOR_REVIEW: ${{ inputs.allow_send_for_review }}
+          REPLACE_REVIEW: ${{ inputs.replace_review }}
           INPUT_CONFIRM: ${{ inputs.confirm_production }}
         run: >-
           python3 -I .github/play/play.py upload --aab "$AAB" --sha256 "$SHA256" --version "$VERSION"
           --track "$TRACK" --status "$STATUS" --notes "$RUNNER_TEMP/notes.json" --dry-run "$DRY_RUN"
-          --allow-send-for-review "$ALLOW_SEND_FOR_REVIEW"
+          --allow-send-for-review "$ALLOW_SEND_FOR_REVIEW" --replace-review "$REPLACE_REVIEW"
       - name: Remove the bundle from the runner
         if: always()
         run: rm -rf "$RUNNER_TEMP/play"
