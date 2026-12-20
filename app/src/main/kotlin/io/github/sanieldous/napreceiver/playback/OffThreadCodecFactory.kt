@@ -15,6 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.CryptoInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import io.github.sanieldous.napreceiver.core.video.OffThreadSetup
+import io.github.sanieldous.napreceiver.core.video.WaitBudget
 import java.nio.ByteBuffer
 
 /**
@@ -26,7 +27,9 @@ import java.nio.ByteBuffer
  * (`releaseCodec`). That thread also feeds the sound; a decoder whose hardware is slow or busy
  * (another app holds it) would hold the sound with it, for as long as Android takes, without a
  * limit. Here the playback thread waits at most [OffThreadSetup.QUICK_WAIT_MS] for a set-up and
- * [RELEASE_WAIT_MS] for a release:
+ * [RELEASE_WAIT_MS] for a release, and issue #217: all these waits together at most
+ * [WaitBudget.BUDGET_MS] within [WaitBudget.WINDOW_MS], so that waits that follow each other with
+ * no pass of the sound in between never add up beyond the sound in the output:
  * - A set-up that takes longer goes on by itself: [createAdapter] throws
  *   [OffThreadSetup.StillSettingUp], which [GatedVideoRenderer] takes as no decoder for now (no
  *   error), [busy] stays true while it runs, and the renderer asks for no decoder meanwhile. Once
@@ -65,6 +68,8 @@ internal class OffThreadCodecFactory(
         },
         clock = SystemClock::elapsedRealtime,
         worker = OffThreadSetup.newWorker("NapReceiver video decoder"),
+        // Issue #217: the waits for set-ups and releases share one budget.
+        budget = WaitBudget(clock = SystemClock::elapsedRealtime),
     )
 
     /** Whether a set-up runs on the worker (perhaps behind a release); no new decoder is asked for meanwhile. */
@@ -99,6 +104,8 @@ internal class OffThreadCodecFactory(
                 log("the release of a video decoder failed (${result.error.javaClass.simpleName}); the sound plays on")
             OffThreadSetup.Released.StillRunning ->
                 log("the release of a video decoder took longer than $RELEASE_WAIT_MS ms; it goes on beside the sound")
+            OffThreadSetup.Released.NotWaited ->
+                detailLog("the release of a video decoder goes on beside the sound, not waited for after the other waits for decoders")
             OffThreadSetup.Released.Interrupted ->
                 log("the wait for the release of a video decoder was interrupted; it goes on beside the sound")
             OffThreadSetup.Released.AlreadyReleased -> Unit

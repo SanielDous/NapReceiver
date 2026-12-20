@@ -175,6 +175,43 @@ class OffThreadSetupTest {
     }
 
     @Test
+    fun `a take while a set-up is under way does not wait`() {
+        val gate = CountDownLatch(1)
+        // The first take waits its quick wait, then the set-up goes on by itself.
+        assertFailsWith<OffThreadSetup.StillSettingUp> { setup.take("k", gated("a", gate)) }
+        // Any take while it runs: no wait at all.
+        val started = System.nanoTime()
+        assertFailsWith<OffThreadSetup.StillSettingUp> { setup.take("k") { "b" } }
+        assertTrue((System.nanoTime() - started) / 1_000_000 < QUICK_MS / 2)
+        gate.countDown()
+        drain()
+    }
+
+    @Test
+    fun `a release and the set-up after it share one budget of waits`() {
+        val releaseGate = CountDownLatch(1)
+        val setupGate = CountDownLatch(1)
+        val budgeted = OffThreadSetup<String, String>(
+            releaseItem = { releaseGate.await(LONG_S, TimeUnit.SECONDS); events += "released $it" },
+            quickWaitMs = QUICK_MS,
+            clock = { now },
+            worker = OffThreadSetup.newWorker("release worker"),
+            budget = WaitBudget(budgetMs = 150, windowMs = 500, clock = { now }),
+        )
+        // The release waits its whole 150 ms and goes on beside.
+        assertSame(OffThreadSetup.Released.StillRunning, budgeted.release("a", waitMs = 150))
+        releaseGate.countDown()
+        Thread.sleep(SHORT_MS)
+        // The set-up right after it does not wait at all, though it is not done at once.
+        val started = System.nanoTime()
+        assertFailsWith<OffThreadSetup.StillSettingUp> { budgeted.take("k", gated("b", setupGate)) }
+        assertTrue((System.nanoTime() - started) / 1_000_000 < QUICK_MS / 2)
+        // A further release in the window is not waited for either, and says so.
+        assertSame(OffThreadSetup.Released.NotWaited, budgeted.release("c", waitMs = 150))
+        setupGate.countDown()
+    }
+
+    @Test
     fun `a release that throws is told apart from one that takes long`() {
         val failing = OffThreadSetup<String, String>(
             releaseItem = { throw IllegalStateException("codec gone") },
@@ -223,5 +260,6 @@ class OffThreadSetupTest {
     private companion object {
         const val QUICK_MS = 100L
         const val LONG_S = 5L
+        const val SHORT_MS = 50L
     }
 }

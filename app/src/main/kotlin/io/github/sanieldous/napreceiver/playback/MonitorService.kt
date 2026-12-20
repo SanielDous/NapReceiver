@@ -2685,6 +2685,11 @@ class MonitorService : MediaSessionService() {
                         GatedVideoRenderer.TestHooks()
                     },
                 )
+                // Issue #217: Media3 lets a renderer drain and feed its decoder without a time limit
+                // in one render call. A new decoder that catches up on the video since the last key
+                // frame then held the playback thread, which also feeds the sound, for up to 250 ms
+                // at a time, several times in a row, until the sound output ran dry.
+                renderer.setRenderTimeLimitMs(VIDEO_RENDER_TIME_LIMIT_MS)
                 videoRenderer = renderer
                 out.add(renderer)
             }
@@ -4131,6 +4136,12 @@ class MonitorService : MediaSessionService() {
         private const val BATTERY_FIRST_CHECK_SECONDS = 5
         private const val NOTIFICATION_ID = 1
         private const val NOTIFICATION_ALARM = 2
+
+        /**
+         * Issue #217: the longest one render call of the video spends draining and feeding its
+         * decoder; the rest waits for the next pass, after the sound had its turn.
+         */
+        private const val VIDEO_RENDER_TIME_LIMIT_MS = 20L
 
         /** F25: "connection is back", apart from the alarm (Interruption uses 7, RestartNotice 6). */
         @VisibleForTesting
