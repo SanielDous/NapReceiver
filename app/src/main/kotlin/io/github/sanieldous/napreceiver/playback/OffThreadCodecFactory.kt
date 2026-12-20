@@ -15,6 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.CryptoInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import io.github.sanieldous.napreceiver.core.video.OffThreadSetup
+import io.github.sanieldous.napreceiver.core.video.WaitBudget
 import java.nio.ByteBuffer
 
 /**
@@ -26,7 +27,9 @@ import java.nio.ByteBuffer
  * (`releaseCodec`). That thread also feeds the sound; a decoder whose hardware is slow or busy
  * (another app holds it) would hold the sound with it, for as long as Android takes, without a
  * limit. Here the playback thread waits at most [OffThreadSetup.QUICK_WAIT_MS] for a set-up and
- * [RELEASE_WAIT_MS] for a release:
+ * [RELEASE_WAIT_MS] for a release, and issue #217: all these waits together at most
+ * [WaitBudget.BUDGET_MS] within [WaitBudget.WINDOW_MS], as waits that follow each other leave the
+ * sound no pass in between and would add up beyond the sound in the output:
  * - A set-up that takes longer goes on by itself: [createAdapter] throws
  *   [OffThreadSetup.StillSettingUp], which [GatedVideoRenderer] takes as no decoder for now (no
  *   error), [busy] stays true while it runs, and the renderer asks for no decoder meanwhile. Once
@@ -57,14 +60,31 @@ internal class OffThreadCodecFactory(
         override fun hashCode(): Int = codecName.hashCode()
     }
 
+    /** Issue #217: the waits for set-ups and releases share one budget. */
+    private val budget = WaitBudget(clock = SystemClock::elapsedRealtime)
+
     private val setup = OffThreadSetup<Key, MediaCodecAdapter>(
         releaseItem = { adapter ->
-            // Debug builds: tests make the release slow, as a busy hardware decoder's can be.
-            releaseDelayForTests()?.let { SystemClock.sleep(it) }
-            adapter.release()
+            val startedAt = SystemClock.elapsedRealtime()
+            try {
+                adapter.release()
+            } catch (e: Exception) {
+                // Told here, once, whether the playback thread still waits for it or not.
+                log("the release of a video decoder failed (${e.javaClass.simpleName}); the sound plays on")
+                throw e
+            }
+            // Debug builds: tests make the release slow, as a busy hardware decoder's can be; the
+            // whole release takes this long, the decoder's own time included. The delay comes after
+            // the release itself, so that the time is exact: what waits behind it on the worker
+            // (the close of a picture surface) waits as long, but the decoder has let go before.
+            releaseDelayForTests()?.let { SystemClock.sleep((it - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0)) }
+            // Issue #217: told here, with its real time, whatever the playback thread waited.
+            val tookMs = SystemClock.elapsedRealtime() - startedAt
+            if (tookMs > RELEASE_WAIT_MS) log("a video decoder was released after $tookMs ms, beside the sound")
         },
         clock = SystemClock::elapsedRealtime,
         worker = OffThreadSetup.newWorker("NapReceiver video decoder"),
+        budget = budget,
     )
 
     /** Whether a set-up runs on the worker (perhaps behind a release); no new decoder is asked for meanwhile. */
@@ -85,6 +105,22 @@ internal class OffThreadCodecFactory(
         return WorkerReleasedAdapter(adapter)
     }
 
+    /**
+     * The most the playback thread was granted to wait for decoders within one window of the
+     * budget, and the most those waits took (a thread scheduled late included); for tests.
+     */
+    fun mostWaitsMs(): Pair<Long, Long> = budget.mostGrantedMs to budget.mostTookMs
+
+    /**
+     * Runs [action] on the worker once the releases handed over before are done, without waiting
+     * for them: for what may go only once no decoder draws into it any more. A release that hangs
+     * holds it back until the hardware answers.
+     */
+    fun afterReleases(action: () -> Unit) = setup.afterWork(
+        onError = { e -> log("what waited for the release of a video decoder failed (${e.javaClass.simpleName})") },
+        action = action,
+    )
+
     /** No decoder is wanted for now: one set up or under way goes, on the worker, once it is there. */
     fun cancel() = setup.cancel()
 
@@ -95,10 +131,19 @@ internal class OffThreadCodecFactory(
                 val tookMs = SystemClock.elapsedRealtime() - startedAt
                 if (tookMs >= SLOW_RELEASE_LOG_MS) detailLog("video decoder released off the playback thread in $tookMs ms")
             }
-            is OffThreadSetup.Released.Failed ->
-                log("the release of a video decoder failed (${result.error.javaClass.simpleName}); the sound plays on")
+            // Told by the worker, which sees every release fail, waited for or not.
+            is OffThreadSetup.Released.Failed -> Unit
             OffThreadSetup.Released.StillRunning ->
                 log("the release of a video decoder took longer than $RELEASE_WAIT_MS ms; it goes on beside the sound")
+            // Issue #217: a release that ends within its own 150 ms is healthy, however short the
+            // wait for it was; one that takes longer is told by the worker once it is done.
+            is OffThreadSetup.Released.CutShort ->
+                detailLog(
+                    "the release of a video decoder goes on beside the sound, waited for ${result.waitedMs} ms, " +
+                        "what the waits for decoders had left",
+                )
+            OffThreadSetup.Released.NotWaited ->
+                detailLog("the release of a video decoder goes on beside the sound, not waited for after the other waits for decoders")
             OffThreadSetup.Released.Interrupted ->
                 log("the wait for the release of a video decoder was interrupted; it goes on beside the sound")
             OffThreadSetup.Released.AlreadyReleased -> Unit
@@ -167,8 +212,9 @@ internal class OffThreadCodecFactory(
 
     companion object {
         /**
-         * The longest the playback thread waits for a decoder to go: well within the quarter second
-         * of sound that Media3 keeps in the sound output, as a rule far more than a release takes.
+         * The longest the playback thread waits for a decoder to go: below the sound the output held
+         * ahead in the diagnostic run of issue #217 (CI run 50616927676: it ran dry about 200 ms
+         * after the last feed; see [WaitBudget]), as a rule far more than a release takes.
          */
         const val RELEASE_WAIT_MS = 150L
 
