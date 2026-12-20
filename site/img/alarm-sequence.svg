@@ -11,6 +11,7 @@
 <symbol id="n2" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M-7,-5C-7,-13 7,-13 7,-5C7,1 -7,5 -7,11H7" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="n3" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M-7,-11H6L-1,-2C9,-2 9,11 -1,11C-4,11 -6,10 -7,8" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="n4" viewBox="-20 -20 40 40"><circle r="19" fill="#FFD180"/><path d="M3,11V-11L-8,4H8" fill="none" stroke="#1A237E" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="alarm" viewBox="-36 -36 72 72"><circle r="34" fill="#E5534B"/><path d="M-14,10V-2A14,14 0 0 1 14,-2V10L18,14H-18Z" fill="#FFF3F2"/><circle cy="19" r="5" fill="#FFF3F2"/></symbol>
 </defs>
 <rect width="960" height="540" rx="28" fill="url(#sky)"/>
 <g fill="#C5CAE9"><circle cx="60" cy="60" r="2.5"/><circle cx="900" cy="60" r="2"/><circle cx="480" cy="34" r="1.6"/><circle cx="40" cy="300" r="2"/><circle cx="930" cy="300" r="2"/></g>
@@ -26,7 +27,7 @@
 <path d="M338.1,184.4A34,34 0 0 1 400.8,181.6" fill="none" stroke="#C5CAE9" stroke-width="6"/><path d="M406.4,193.6L407.9,178.3L393.7,184.9Z" fill="#C5CAE9" stroke="#C5CAE9" stroke-width="2" stroke-linejoin="round"/><path d="M401.9,207.6A34,34 0 0 1 339.2,210.4" fill="none" stroke="#C5CAE9" stroke-width="6"/><path d="M333.6,198.4L332.1,213.7L346.3,207.1Z" fill="#C5CAE9" stroke="#C5CAE9" stroke-width="2" stroke-linejoin="round"/>
 <!-- 3 the alarm: phone, red bell, vibration -->
 <use href="#phone" x="554" y="242" width="72" height="131"/>
-<g transform="translate(590 190)"><circle r="34" fill="#E5534B"/><path d="M-14,10V-2A14,14 0 0 1 14,-2V10L18,14H-18Z" fill="#FFF3F2"/><circle cy="19" r="5" fill="#FFF3F2"/></g>
+<use href="#alarm" x="554" y="154" width="72" height="72"/>
 <g fill="none" stroke="#E5534B" stroke-width="5" stroke-linecap="round"><path d="M538,272V342M524,286V328M642,272V342M656,286V328"/></g>
 <!-- 4 the end: the connection is back (check) or the alarm is acknowledged (button pressed) -->
 <circle cx="800" cy="214" r="36" fill="none" stroke="#C5CAE9" stroke-width="6"/><path d="M782,214L795,228L820,200" fill="none" stroke="#C5CAE9" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>

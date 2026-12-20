@@ -218,9 +218,16 @@
         </figure>
         <div class="example">
           <p><strong>Tapo C110:</strong> if the search does not show the camera, enter the address
-            from step 3 by hand as “Stream address (RTSP)”, for example
-            <code>rtsp://192.0.2.10:554/stream1</code> with the address of your camera instead of
-            192.0.2.10. As “Background stream address (optional)”, enter the same one ending in
+            by hand as “Stream address (RTSP)”. It is made of three parts:</p>
+          <div class="url-parts">
+            <p><code>rtsp://<span class="part" data-n="1">192.0.2.10</span>:<span class="part" data-n="2">554</span>/<span class="part" data-n="3">stream1</span></code></p>
+            <ol>
+              <li>the address of your camera from step 3, instead of 192.0.2.10;</li>
+              <li>the port, leave it as it is;</li>
+              <li>the stream: <code>stream1</code> is the high quality, <code>stream2</code> the low one.</li>
+            </ol>
+          </div>
+          <p>As “Background stream address (optional)”, enter the same address with
             <code>stream2</code>; that saves battery.</p>
         </div>
       </li>
@@ -236,6 +243,10 @@
         <p>Pull the camera's plug. After the waiting time (in the app: “Time until the alarm”,
           30 seconds by default) the phone must sound the alarm, also when it is set to silent.
           Plug the camera in again: the sound comes back by itself.</p>
+        <figure class="app-shot">
+          <img src="img/en/app-alarm.png" width="180" height="320" alt="The alarm screen: “Alarm. The connection to the camera failed”, with the button “Acknowledge alarm” below." loading="lazy" decoding="async">
+          <figcaption>This is what the alarm looks like.</figcaption>
+        </figure>
       </li>
     </ol>
 

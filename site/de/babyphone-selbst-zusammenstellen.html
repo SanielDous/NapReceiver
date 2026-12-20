@@ -216,11 +216,18 @@
           <figcaption>Nach „Kameras im Netz suchen“: die Suche, hier mit einer gefundenen Kamera.</figcaption>
         </figure>
         <div class="example">
-          <p><strong>Tapo C110:</strong> Zeigt die Suche die Kamera nicht, gib die Adresse aus
-            Schritt 3 von Hand als „Stream-Adresse (RTSP)“ ein, zum Beispiel
-            <code>rtsp://192.0.2.10:554/stream1</code>, mit der Adresse deiner Kamera statt
-            192.0.2.10. Trag unter „Stream-Adresse für den Hintergrund (optional)“ dieselbe Adresse
-            mit <code>stream2</code> am Ende ein; das spart Akku.</p>
+          <p><strong>Tapo C110:</strong> Zeigt die Suche die Kamera nicht, gib die Adresse von Hand
+            als „Stream-Adresse (RTSP)“ ein. Sie besteht aus drei Teilen:</p>
+          <div class="url-parts">
+            <p><code>rtsp://<span class="part" data-n="1">192.0.2.10</span>:<span class="part" data-n="2">554</span>/<span class="part" data-n="3">stream1</span></code></p>
+            <ol>
+              <li>die Adresse deiner Kamera aus Schritt 3, statt 192.0.2.10;</li>
+              <li>der Port, er bleibt so;</li>
+              <li>der Stream: <code>stream1</code> ist die hohe Qualität, <code>stream2</code> die niedrige.</li>
+            </ol>
+          </div>
+          <p>Unter „Stream-Adresse für den Hintergrund (optional)“ trägst du dieselbe Adresse mit
+            <code>stream2</code> ein; das spart Akku.</p>
         </div>
       </li>
       <li>
@@ -235,6 +242,10 @@
         <p>Zieh den Stecker der Kamera. Nach der Wartezeit (in der App: „Zeit bis zum Alarm“,
           standardmäßig 30 Sekunden) muss das Handy Alarm schlagen, auch wenn es lautlos gestellt
           ist. Steck die Kamera wieder ein: Der Ton kommt von selbst zurück.</p>
+        <figure class="app-shot">
+          <img src="../img/de/app-alarm.png" width="180" height="320" alt="Der Alarmbildschirm: „Alarm. Die Verbindung zur Kamera ist fehlgeschlagen“, darunter der Knopf „Alarm bestätigen“." loading="lazy" decoding="async">
+          <figcaption>So sieht der Alarm aus.</figcaption>
+        </figure>
       </li>
     </ol>
 

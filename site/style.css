@@ -312,6 +312,79 @@ ol.strip a {
   }
 }
 
+/* The parts of a stream address (guide, step 4), each marked from below with its number. The
+   numbers are generated content with an empty alternative text, so a screen reader reads the
+   address as one string and copying takes the address alone; the list below explains the parts. */
+.url-parts > p {
+  margin: 0.5rem 0 0;
+}
+
+.url-parts code {
+  display: inline-flex;
+  align-items: flex-start;
+  white-space: nowrap;
+  font-size: 1rem;
+}
+
+.url-parts .part {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.url-parts .part::after {
+  content: attr(data-n);
+  content: attr(data-n) / "";
+  align-self: stretch;
+  margin-top: 0.2rem;
+  padding-top: 0.15rem;
+  border: 2px solid var(--note-border);
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
+  font-family: system-ui, sans-serif;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+  color: var(--fg);
+  user-select: none;
+}
+
+.url-parts ol {
+  margin: 0.5rem 0;
+  padding-left: 1.5rem;
+}
+
+/* Tiles that lead to the sections of a page, each with a line pictogram (the clock page). */
+ul.states.ways img {
+  float: none;
+  display: block;
+  width: 48px;
+  height: 48px;
+  margin: 0 0 0.5rem;
+  border: 0;
+  border-radius: 0;
+}
+
+/* A list with a small line pictogram before each point (the camera groups). */
+ul.icons {
+  padding: 0;
+  list-style: none;
+}
+
+ul.icons > li {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 0 0.75rem;
+  align-items: start;
+  margin: 0 0 0.6rem;
+}
+
+ul.icons > li > img {
+  width: 40px;
+  height: 40px;
+}
+
 /* An app picture next to the text of a step. */
 figure.app-shot {
   margin: 0.75rem 0 1rem;
