@@ -68,6 +68,11 @@ import kotlin.concurrent.thread
  * when the 32-bit distance wraps; only the frames are seconds late instead of hours, both far beyond
  * what the video renderer drops. The video is the track with a dynamic payload type: at the test
  * camera's `/cam`, H.264 beside G.711 (payload type 8).
+ *
+ * With [recording], it keeps the RTSP messages of both sides ([rtsp]), as the server sees the
+ * requests of the app: which tracks a session sets up (scenario 3). [listenPort] puts the relay on
+ * a fixed port of the phone instead of a free one, for a camera whose address changes and whose
+ * port stays (scenario 18).
  */
 class TcpRelay(
     private val upstreamHost: String,
@@ -75,7 +80,28 @@ class TcpRelay(
     media: Boolean = true,
     mediaDelayMs: Long = 0,
     filtering: Boolean = false,
+    private val recording: Boolean = false,
+    listenPort: Int = 0,
 ) : AutoCloseable {
+
+    /** One RTSP message the relay passed on: of [connection], the n-th one it took, counted from 1. */
+    data class RtspMessage(val connection: Int, val fromApp: Boolean, val text: String) {
+        /** For a request, its method; empty for an answer. */
+        val method: String get() = if (fromApp) text.substringBefore(' ') else ""
+
+        /** For a request, the address it names. */
+        val uri: String get() = text.substringBefore("\r\n").split(' ').getOrElse(1) { "" }
+    }
+
+    /** With [recording]: every RTSP message of both sides, in the order each side sent them. */
+    val rtsp = CopyOnWriteArrayList<RtspMessage>()
+
+    /** With [recording]: the connections that are over, whoever ended them. */
+    val closedConnections = CopyOnWriteArraySet<Int>()
+
+    /** With [recording]: the connections the app closed (end of its stream), and those the camera closed. */
+    val closedByApp = CopyOnWriteArraySet<Int>()
+    val closedByCamera = CopyOnWriteArraySet<Int>()
 
     /**
      * How long after it was opened a connection gets picture and sound. A connection takes the
@@ -220,13 +246,17 @@ class TcpRelay(
     var videoTimesFellBackAtMs: Long = 0
         private set
 
-    private val filtering = filtering || !media || mediaDelayMs > 0
+    private val filtering = filtering || !media || mediaDelayMs > 0 || recording
 
     private enum class Mode { PASS, CUT, HANG, SILENT }
 
     // Not getLoopbackAddress(): on Android that is ::1, and the address of the app is 127.0.0.1.
     // Taking connections looks at the mode between short waits, so that a silence stops it.
-    private val server = ServerSocket(0, BACKLOG, InetAddress.getByName(LOOPBACK)).apply { soTimeout = ACCEPT_POLL_MS }
+    private val server = ServerSocket().apply {
+        reuseAddress = true
+        bind(InetSocketAddress(InetAddress.getByName(LOOPBACK), listenPort), BACKLOG)
+        soTimeout = ACCEPT_POLL_MS
+    }
     private val sockets = CopyOnWriteArraySet<Socket>()
     private val threads = CopyOnWriteArraySet<Thread>()
 
@@ -367,7 +397,7 @@ class TcpRelay(
 
     private fun open(client: Socket) {
         lastOpenedAtMs = SystemClock.elapsedRealtime()
-        openedConnections.incrementAndGet()
+        val connection = openedConnections.incrementAndGet()
         sockets += client
         val upstream = Socket()
         sockets += upstream
@@ -383,15 +413,55 @@ class TcpRelay(
             drop(upstream)
             return
         }
-        pump(client, upstream)
-        if (filtering) pumpFiltered(upstream, client) else pump(upstream, client)
+        if (recording) pumpRequests(client, upstream, connection) else pump(client, upstream)
+        if (filtering) pumpFiltered(upstream, client, connection) else pump(upstream, client)
+    }
+
+    /**
+     * With [recording]: passes on what the app sends, as [pump] does, and keeps its RTSP requests.
+     * The app interleaves RTCP reports of its own into the connection (RFC 2326, 10.12); they pass.
+     */
+    private fun pumpRequests(from: Socket, to: Socket, connection: Int) = start("relay-pump") {
+        try {
+            val input = DataInputStream(BufferedInputStream(from.getInputStream()))
+            val output = to.getOutputStream()
+            while (true) {
+                val first = input.read()
+                if (first < 0) {
+                    closedByApp += connection
+                    break
+                }
+                val message = if (first == INTERLEAVED) {
+                    val channel = input.readUnsignedByte()
+                    val length = input.readUnsignedShort()
+                    byteArrayOf(first.toByte(), channel.toByte(), (length shr 8).toByte(), length.toByte()) +
+                        ByteArray(length).also(input::readFully)
+                } else {
+                    rtspMessage(first, input).also { rtsp += RtspMessage(connection, fromApp = true, it.toString(Charsets.UTF_8)) }
+                }
+                while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
+                if (from.isClosed || to.isClosed) break
+                output.write(message)
+                output.flush()
+            }
+        } catch (_: IOException) {
+            // The other side is gone or the relay dropped the connection.
+        } catch (_: RuntimeException) {
+            // Something that is no RTSP: the connection is dropped, the test process lives on.
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } finally {
+            closedConnections += connection
+            drop(from)
+            drop(to)
+        }
     }
 
     /**
      * Passes the RTSP messages of the camera on, and its interleaved frames only while [media] is
      * on and [mediaDelayMs] since the connection was opened have passed; the others are dropped.
      */
-    private fun pumpFiltered(from: Socket, to: Socket) = start("relay-pump") {
+    private fun pumpFiltered(from: Socket, to: Socket, connection: Int) = start("relay-pump") {
         val openedAt = System.currentTimeMillis()
         val delayMs = mediaDelayMs
         val lifetimeMs = mediaLifetimeMs
@@ -413,7 +483,10 @@ class TcpRelay(
             val output = to.getOutputStream()
             while (true) {
                 val first = input.read()
-                if (first < 0) break
+                if (first < 0) {
+                    if (recording) closedByCamera += connection
+                    break
+                }
                 val message = if (first == INTERLEAVED) {
                     // Channel, then the length of the RTP or RTCP packet that follows.
                     val channel = input.readUnsignedByte()
@@ -474,7 +547,9 @@ class TcpRelay(
                     byteArrayOf(first.toByte(), channel.toByte(), (length shr 8).toByte(), length.toByte()) + packet
                 } else {
                     answers.incrementAndGet()
-                    rtspMessage(first, input)
+                    rtspMessage(first, input).also {
+                        if (recording) rtsp += RtspMessage(connection, fromApp = false, it.toString(Charsets.UTF_8))
+                    }
                 }
                 while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
                 if (from.isClosed || to.isClosed) break
@@ -483,9 +558,12 @@ class TcpRelay(
             }
         } catch (_: IOException) {
             // The other side is gone or the relay dropped the connection.
+        } catch (_: RuntimeException) {
+            // Something that is no RTSP: the connection is dropped, the test process lives on.
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         } finally {
+            if (recording) closedConnections += connection
             drop(from)
             drop(to)
         }
@@ -533,6 +611,7 @@ class TcpRelay(
             val next = input.read()
             if (next < 0) throw EOFException()
             message.write(next)
+            if (message.size() > MAX_BODY_BYTES) throw IOException("an RTSP head without end")
             if (next != '\n'.code) {
                 line.write(next)
                 continue
@@ -541,7 +620,10 @@ class TcpRelay(
             line = ByteArrayOutputStream()
             if (text.isEmpty()) break
             val (name, value) = text.split(':', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
-            if (name.trim().equals("Content-Length", ignoreCase = true)) contentLength = value.trim().toInt()
+            if (name.trim().equals("Content-Length", ignoreCase = true)) {
+                contentLength = value.trim().toIntOrNull()?.takeIf { it in 0..MAX_BODY_BYTES }
+                    ?: throw IOException("no usable Content-Length: $value")
+            }
         }
         message.write(ByteArray(contentLength).also(input::readFully))
         return message.toByteArray()
@@ -607,6 +689,9 @@ class TcpRelay(
         private const val INTERLEAVED = '$'.code
         private const val BACKLOG = 50
         private const val BUFFER_BYTES = 16 * 1024
+
+        /** Far more than any RTSP body of the test camera, a session description of a few hundred bytes. */
+        private const val MAX_BODY_BYTES = 64 * 1024
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val HANG_POLL_MS = 20L
         private const val CLOSE_TIMEOUT_MS = 10_000L
