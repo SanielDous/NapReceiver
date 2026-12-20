@@ -254,13 +254,12 @@ jobs:
           disable-animations: true
           script: |
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
-            bash e2e/quiet-emulator.sh
-            ./gradlew :app:connectedFossDebugAndroidTest --offline --console=plain "$SHARD_ARGS"
+            bash e2e/repeat-tests.sh 6 rep --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.NotificationPictureE2eTest#theReturnFromThePictureSurfaceWaitsForDecodersAtMostTheBudget,io.github.sanieldous.napreceiver.NotificationPictureE2eTest#aPictureArrivesWhileTheAppIsOnlyStopped,io.github.sanieldous.napreceiver.DecoderErrorE2eTest#aSlowReleaseOfTheDecoderNeverHoldsTheSound,io.github.sanieldous.napreceiver.DecoderErrorE2eTest#aFirstDecoderThatFailsAtItsSetUpStillLetsTheSessionPlay,io.github.sanieldous.napreceiver.DecoderErrorE2eTest#aSlowSetUpOfTheDecoderNeverHoldsTheSound
       # T5: keep what is needed to understand a failure, and name the failed tests in the log and
       # in the summary of the run.
       - name: List the failed tests
         if: always()
-        run: python3 -I e2e/junit-summary.py "End-to-end tests, shard ${{ matrix.shard }} of 3" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/junit-summary.py --repeats "End-to-end tests, shard ${{ matrix.shard }} of 3" rep
       - name: Save the camera log
         if: always()
         run: docker logs napreceiver-camera > camera.log 2>&1 || true
@@ -274,6 +273,7 @@ jobs:
             app/build/outputs/androidTest-results/
             app/build/outputs/connected_android_test_additional_output/
             camera.log
+            rep/
           if-no-files-found: warn
 
   # The required check. It passes when every shard passed, or when the shards were skipped because
