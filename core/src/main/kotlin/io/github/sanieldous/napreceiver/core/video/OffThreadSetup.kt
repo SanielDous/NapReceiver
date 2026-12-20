@@ -29,6 +29,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * worker runs everything in the order it was handed over: an item is always released before the
  * next set-up starts, so a surface is never given to two decoders at once.
  *
+ * Issue #217: the waits of [take] and [release] together stay within [budget]: a wait that would
+ * go beyond it is cut short, down to none, and what is not waited for goes on by itself as above.
+ * [afterWork] runs something on the worker once everything handed over before is done.
+ *
  * Only one thread calls in. [clock] gives milliseconds, for [busyForMs].
  */
 public class OffThreadSetup<K : Any, T : Any>(
@@ -36,6 +40,7 @@ public class OffThreadSetup<K : Any, T : Any>(
     private val quickWaitMs: Long = QUICK_WAIT_MS,
     private val clock: () -> Long = { System.nanoTime() / NANOS_PER_MS },
     private val worker: ExecutorService = newWorker(),
+    private val budget: WaitBudget? = null,
 ) {
     private class Setup<K, T>(val key: K, val future: Future<T>, val startedAtMs: Long)
 
@@ -80,8 +85,10 @@ public class OffThreadSetup<K : Any, T : Any>(
             started
         }
         val late = setup === current
+        val waitMs = if (late) 0 else budget?.allowance(quickWaitMs) ?: quickWaitMs
+        val waitStarted = System.nanoTime()
         return try {
-            val item = setup.future.get(if (late) 0 else quickWaitMs, TimeUnit.MILLISECONDS)
+            val item = setup.future.get(waitMs, TimeUnit.MILLISECONDS)
             pending = null
             lastSetupMs = clock() - setup.startedAtMs
             lastWasLate = late
@@ -92,6 +99,8 @@ public class OffThreadSetup<K : Any, T : Any>(
             pending = null
             val cause = e.cause
             throw cause as? Exception ?: IOException("set-up failed", cause)
+        } finally {
+            budget?.spend((System.nanoTime() - waitStarted) / NANOS_PER_MS, grantedMs = waitMs)
         }
     }
 
@@ -107,16 +116,33 @@ public class OffThreadSetup<K : Any, T : Any>(
     public fun release(item: T, waitMs: Long): Released {
         val done = worker.submit<Throwable?> { runCatching { releaseItem(item) }.exceptionOrNull() }
         lastRelease = Release(done, clock())
+        val allowedMs = budget?.allowance(waitMs) ?: waitMs
+        val waitStarted = System.nanoTime()
         return try {
-            done.get(waitMs, TimeUnit.MILLISECONDS)?.let { Released.Failed(it) } ?: Released.Done
+            done.get(allowedMs, TimeUnit.MILLISECONDS)?.let { Released.Failed(it) } ?: Released.Done
         } catch (e: TimeoutException) {
-            Released.StillRunning
+            when {
+                allowedMs <= 0 -> Released.NotWaited
+                allowedMs < waitMs -> Released.CutShort(allowedMs)
+                else -> Released.StillRunning
+            }
         } catch (e: ExecutionException) {
             Released.Failed(e.cause ?: e)
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             Released.Interrupted
+        } finally {
+            budget?.spend((System.nanoTime() - waitStarted) / NANOS_PER_MS, grantedMs = allowedMs)
         }
+    }
+
+    /**
+     * Runs [action] on the worker once everything handed over before is done (a release that runs
+     * there, a set-up), without waiting for it. A release that hangs holds it back as long. An
+     * error of [action] goes to [onError], on the worker.
+     */
+    public fun afterWork(onError: (Throwable) -> Unit = {}, action: () -> Unit) {
+        worker.submit { runCatching(action).onFailure(onError) }
     }
 
     /**
@@ -138,6 +164,18 @@ public class OffThreadSetup<K : Any, T : Any>(
 
         /** Still running on the worker when the wait ended; it goes on by itself. */
         public object StillRunning : Released()
+
+        /**
+         * Issue #217: still running after [waitedMs], less than asked, as the other waits had used
+         * most of the [budget]; it goes on by itself.
+         */
+        public class CutShort(public val waitedMs: Long) : Released()
+
+        /**
+         * Issue #217: not waited for at all, as the other waits had used the whole [budget]; it
+         * goes on by itself.
+         */
+        public object NotWaited : Released()
 
         /** The wait of the caller was interrupted (the flag is set again); the release goes on. */
         public object Interrupted : Released()

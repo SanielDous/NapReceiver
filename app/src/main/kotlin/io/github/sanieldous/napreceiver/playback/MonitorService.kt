@@ -1159,6 +1159,9 @@ class MonitorService : MediaSessionService() {
     @Volatile
     private var decodeVideo = true
     private var videoRenderer: Renderer? = null
+
+    /** Issue #180: where the video decoders are set up and released, off the playback thread. */
+    private var videoCodecs: OffThreadCodecFactory? = null
     private var lastVideoFrames = 0
 
     /**
@@ -2635,9 +2638,17 @@ class MonitorService : MediaSessionService() {
                 val adapters = if (debuggable()) {
                     val real = codecAdapterFactory
                     MediaCodecAdapter.Factory { configuration ->
-                        videoDecoderSetupDelayForTestsMs?.let { SystemClock.sleep(it) }
-                        if (newVideoDecoderFailsForTests) throw IOException("a new video decoder refused for tests")
-                        real.createAdapter(configuration)
+                        val startedAt = SystemClock.elapsedRealtime()
+                        val delayMs = videoDecoderSetupDelayForTestsMs
+                        if (newVideoDecoderFailsForTests) {
+                            delayMs?.let { SystemClock.sleep(it) }
+                            throw IOException("a new video decoder refused for tests")
+                        }
+                        real.createAdapter(configuration).also {
+                            // The whole set-up takes this long, the decoder's own time included.
+                            // Not below zero: a negative sleep throws, and the decoder would be lost unreleased.
+                            delayMs?.let { SystemClock.sleep((it - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0)) }
+                        }
                     }
                 } else {
                     codecAdapterFactory
@@ -2685,6 +2696,8 @@ class MonitorService : MediaSessionService() {
                         GatedVideoRenderer.TestHooks()
                     },
                 )
+                videoCodecs = setup
+                if (debuggable()) mostDecoderWaitsForTests = setup::mostWaitsMs
                 videoRenderer = renderer
                 out.add(renderer)
             }
@@ -3921,9 +3934,10 @@ class MonitorService : MediaSessionService() {
         session?.release()
         session = null
         player.release()
-        // F11a: the decoder has let go of the picture surface with the player.
-        frameTap?.detach()
-        sentFrameTap?.takeIf { it !== frameTap }?.detach()
+        // F11a: the player handed the release of its decoder to the decoders' worker, and may not
+        // have waited for it (issue #217); the picture surface closes behind it there.
+        val taps = listOfNotNull(frameTap, sentFrameTap?.takeIf { it !== frameTap })
+        taps.forEach { tap -> videoCodecs?.afterReleases { tap.detach() } ?: tap.detach() }
         frameTap = null
         sentFrameTap = null
         super.onDestroy()
@@ -4296,7 +4310,8 @@ class MonitorService : MediaSessionService() {
 
         /**
          * Issue #180: tests make the setup of each new video decoder take this long, as a slow or
-         * busy hardware decoder can; null for none. Debug builds only.
+         * busy hardware decoder can; null for none. The decoder's own time counts in (issue #217);
+         * one that refuses ([newVideoDecoderFailsForTests]) refuses after this long. Debug builds only.
          */
         @Volatile
         @VisibleForTesting
@@ -4304,11 +4319,21 @@ class MonitorService : MediaSessionService() {
 
         /**
          * Issue #180: tests make the release of each video decoder take this long, as a busy
-         * hardware decoder's can; null for none. Debug builds only.
+         * hardware decoder's can; null for none. The decoder's own time counts in (issue #217).
+         * Debug builds only.
          */
         @Volatile
         @VisibleForTesting
         var videoDecoderReleaseDelayForTestsMs: Long? = null
+
+        /**
+         * Issue #217: the most the playback thread of the latest player was granted to wait for
+         * video decoders within one window of their shared budget, and the most those waits took.
+         * Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var mostDecoderWaitsForTests: (() -> Pair<Long, Long>)? = null
 
         /**
          * The player commands a controller of the media session gets. Without the right to change

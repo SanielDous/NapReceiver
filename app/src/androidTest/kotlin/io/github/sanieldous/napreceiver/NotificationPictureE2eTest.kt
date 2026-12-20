@@ -18,6 +18,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.video.WaitBudget
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
@@ -89,6 +90,7 @@ class NotificationPictureE2eTest {
                 MonitorService.videoWithholdsFramesForTests = false
                 MonitorService.videoHoldsPlayerForTests = false
                 MonitorService.videoDecoderSetupDelayForTestsMs = null
+                MonitorService.videoDecoderReleaseDelayForTestsMs = null
                 DiagnosticLog.verbose = false
                 MonitorMode.notice = ""
             }
@@ -182,6 +184,41 @@ class NotificationPictureE2eTest {
             waitUntil("the picture goes with the app in front", UI_MS) { card.artwork == null }
             waitUntil("the picture surface ends", UI_MS) { "ended after" in DiagnosticLog.text() }
             waitUntil("the screen shows the video again", PICTURE_MS) { "first video frame on the screen" in after("ended after") }
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        }
+    }
+
+    /**
+     * Issue #217: the playback thread, which feeds the sound, is granted at most
+     * [WaitBudget.BUDGET_MS] of waits for video decoders in all within [WaitBudget.WINDOW_MS]. At
+     * the return from the picture surface the decoder of the picture surface goes
+     * ([RETURN_RELEASE_MS], within the wait for a release) and the one for the screen is set up
+     * right after ([RETURN_SETUP_MS], within the wait for a set-up): each wait within its own bound,
+     * both together beyond the budget. Without the shared budget the thread waited for both, about
+     * 210 ms; with it, the set-up gets what the release left and goes on beside the sound. What
+     * the waits were granted is exact; what they took includes a thread that wakes late, and is
+     * only told. The hook makes the release slow after the decoder let go, so this test cannot see
+     * a picture surface closed too early; that order is checked by the unit tests of the worker.
+     */
+    @Test
+    fun theReturnFromThePictureSurfaceWaitsForDecodersAtMostTheBudget() {
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+            assertTrue("the decoder drew into the picture surface", "first video frame on the picture surface" in DiagnosticLog.text())
+            MonitorService.videoDecoderReleaseDelayForTestsMs = RETURN_RELEASE_MS
+            MonitorService.videoDecoderSetupDelayForTestsMs = RETURN_SETUP_MS
+            checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
+            waitUntil("the picture surface ends", UI_MS) { "ended after" in DiagnosticLog.text() }
+            waitUntil("the screen shows the video again", PICTURE_MS) { "first video frame on the screen" in after("ended after") }
+            val (grantedMs, tookMs) = checkNotNull(MonitorService.mostDecoderWaitsForTests).invoke()
+            assertTrue(
+                "the waits for decoders were granted at most their budget (${WaitBudget.BUDGET_MS} ms) within " +
+                    "${WaitBudget.WINDOW_MS} ms: $grantedMs ms granted, $tookMs ms taken; log: ${DiagnosticLog.text().takeLast(LOG_TAIL)}",
+                grantedMs <= WaitBudget.BUDGET_MS,
+            )
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
     }
@@ -794,6 +831,13 @@ class NotificationPictureE2eTest {
 
         /** Far longer than the playback thread waits for a decoder (OffThreadSetup.QUICK_WAIT_MS). */
         const val SLOW_SETUP_MS = 500L
+
+        /**
+         * Issue #217: a release and a set-up each within their own wait (150 and 100 ms), with room
+         * for a slow runner, and together well beyond the budget (150 ms).
+         */
+        const val RETURN_RELEASE_MS = 120L
+        const val RETURN_SETUP_MS = 90L
         const val UI_MS = 5_000L
         const val LOCKED_WATCH_MS = 3 * INTERVAL_MS
         const val OFF_WATCH_MS = 3 * INTERVAL_MS
