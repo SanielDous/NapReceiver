@@ -96,6 +96,13 @@ class TcpRelay(
     /** With [recording]: every RTSP message of both sides, in the order each side sent them. */
     val rtsp = CopyOnWriteArrayList<RtspMessage>()
 
+    /** With [recording]: the connections that are over, whoever ended them. */
+    val closedConnections = CopyOnWriteArraySet<Int>()
+
+    /** With [recording]: the connections the app closed (end of its stream), and those the camera closed. */
+    val closedByApp = CopyOnWriteArraySet<Int>()
+    val closedByCamera = CopyOnWriteArraySet<Int>()
+
     /**
      * How long after it was opened a connection gets picture and sound. A connection takes the
      * value it finds when it opens; a change holds for the connections opened after it, so that
@@ -420,7 +427,10 @@ class TcpRelay(
             val output = to.getOutputStream()
             while (true) {
                 val first = input.read()
-                if (first < 0) break
+                if (first < 0) {
+                    closedByApp += connection
+                    break
+                }
                 val message = if (first == INTERLEAVED) {
                     val channel = input.readUnsignedByte()
                     val length = input.readUnsignedShort()
@@ -436,9 +446,12 @@ class TcpRelay(
             }
         } catch (_: IOException) {
             // The other side is gone or the relay dropped the connection.
+        } catch (_: RuntimeException) {
+            // Something that is no RTSP: the connection is dropped, the test process lives on.
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         } finally {
+            closedConnections += connection
             drop(from)
             drop(to)
         }
@@ -470,7 +483,10 @@ class TcpRelay(
             val output = to.getOutputStream()
             while (true) {
                 val first = input.read()
-                if (first < 0) break
+                if (first < 0) {
+                    if (recording) closedByCamera += connection
+                    break
+                }
                 val message = if (first == INTERLEAVED) {
                     // Channel, then the length of the RTP or RTCP packet that follows.
                     val channel = input.readUnsignedByte()
@@ -542,9 +558,12 @@ class TcpRelay(
             }
         } catch (_: IOException) {
             // The other side is gone or the relay dropped the connection.
+        } catch (_: RuntimeException) {
+            // Something that is no RTSP: the connection is dropped, the test process lives on.
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         } finally {
+            if (recording) closedConnections += connection
             drop(from)
             drop(to)
         }
@@ -592,6 +611,7 @@ class TcpRelay(
             val next = input.read()
             if (next < 0) throw EOFException()
             message.write(next)
+            if (message.size() > MAX_BODY_BYTES) throw IOException("an RTSP head without end")
             if (next != '\n'.code) {
                 line.write(next)
                 continue
@@ -600,7 +620,10 @@ class TcpRelay(
             line = ByteArrayOutputStream()
             if (text.isEmpty()) break
             val (name, value) = text.split(':', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
-            if (name.trim().equals("Content-Length", ignoreCase = true)) contentLength = value.trim().toInt()
+            if (name.trim().equals("Content-Length", ignoreCase = true)) {
+                contentLength = value.trim().toIntOrNull()?.takeIf { it in 0..MAX_BODY_BYTES }
+                    ?: throw IOException("no usable Content-Length: $value")
+            }
         }
         message.write(ByteArray(contentLength).also(input::readFully))
         return message.toByteArray()
@@ -666,6 +689,9 @@ class TcpRelay(
         private const val INTERLEAVED = '$'.code
         private const val BACKLOG = 50
         private const val BUFFER_BYTES = 16 * 1024
+
+        /** Far more than any RTSP body of the test camera, a session description of a few hundred bytes. */
+        private const val MAX_BODY_BYTES = 64 * 1024
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val HANG_POLL_MS = 20L
         private const val CLOSE_TIMEOUT_MS = 10_000L

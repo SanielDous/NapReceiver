@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -26,6 +27,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,7 +50,7 @@ class MonitoringScenariosE2eTest {
     /** A stream with a picture and no audio track, the path "silent" of e2e/mediamtx.yml. */
     private val silentUrl: String = cameraUrl.substringBeforeLast('/') + "/silent"
     private var relay: TcpRelay? = null
-    private lateinit var scenario: ActivityScenario<MainActivity>
+    private var scenario: ActivityScenario<MainActivity>? = null
 
     @Before
     fun setUp() {
@@ -58,6 +60,7 @@ class MonitoringScenariosE2eTest {
             automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
         }
         Cleanup.clearStores(context)
+        notifications.cancelAll()
         SetupMarker(context).finished = true
         // The app must be on screen, otherwise Android does not let it start the service.
         scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -76,7 +79,8 @@ class MonitoringScenariosE2eTest {
             try {
                 relay?.close()
             } finally {
-                scenario.close()
+                scenario?.close()
+                notifications.cancelAll()
                 Cleanup.clearStores(context)
             }
         }
@@ -99,6 +103,8 @@ class MonitoringScenariosE2eTest {
         assertTracks("in front", playedSessions(relay).last(), video = true)
 
         val beforeBackground = relay.openedConnections.get()
+        val inFront = playedSessions(relay).filter { it <= beforeBackground }
+        var beforeFront = 0
         DiagnosticLog.clear()
         instrumentation.runOnMainSync { MonitorMode.set(false) }
         try {
@@ -107,6 +113,11 @@ class MonitoringScenariosE2eTest {
                     MonitorMode.state == WatchdogState.CONNECTED &&
                     playedSessions(relay).any { it > beforeBackground }
             }
+            // The session with the picture is over, not left playing beside the new one.
+            waitUntil("the sessions in front are over: ${endOf(relay, inFront)}", UI_MS) {
+                relay.closedConnections.containsAll(inFront)
+            }
+            Log.i(LOG_TAG, "scenario 3, the end of the sessions in front: ${endOf(relay, inFront)}")
             // The sound keeps coming for longer than the watchdog needs to miss it.
             val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
             val buffersBefore = meter.totalBuffers
@@ -123,11 +134,13 @@ class MonitoringScenariosE2eTest {
             val background = playedSessions(relay).filter { it > beforeBackground }
             background.forEach { assertTracks("in the background", it, video = false) }
         } finally {
+            // Before the switch: the service follows it at once, and its new connection must not
+            // be counted among the ones before.
+            beforeFront = relay.openedConnections.get()
             instrumentation.runOnMainSync { MonitorMode.set(true) }
         }
 
         // Back in front, the next session asks for both tracks again: the picture is needed.
-        val beforeFront = relay.openedConnections.get()
         waitUntil("a session with the picture plays again", MODE_CHANGE_MS) {
             MonitorMode.state == WatchdogState.CONNECTED && playedSessions(relay).any { it > beforeFront }
         }
@@ -142,8 +155,9 @@ class MonitoringScenariosE2eTest {
      */
     @Test
     fun aStreamWithoutAnAudioTrackEndsTheStartAtOnceWithAClearMessage() {
+        val relay = useRelay(TcpRelay(cameraHost(), cameraPort()))
         val startedAt = SystemClock.elapsedRealtime()
-        start(MonitorService.startIntent(context, silentUrl, ""))
+        start(MonitorService.startIntent(context, relay.route(silentUrl), ""))
         // Well within the grace period of 30 s: a start that waited for it would not make it.
         waitUntil("the app reports the failed start", NO_TRACK_MS) { MonitorMode.notice.isNotEmpty() }
         val endedAfterMs = SystemClock.elapsedRealtime() - startedAt
@@ -168,11 +182,13 @@ class MonitoringScenariosE2eTest {
             }
         }
 
-        // No endless attempts: nothing connects anew afterwards.
+        // No endless attempts: nothing connects anew afterwards, as the camera sees it too.
         val attempts = attemptsIn(DiagnosticLog.text())
+        val connects = relay.acceptedAtMs.size
         SystemClock.sleep(RETRY_WATCH_MS)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertEquals("no attempt after the end: ${DiagnosticLog.text()}", attempts, attemptsIn(DiagnosticLog.text()))
+        assertEquals("no connection to the camera after the end", connects, relay.acceptedAtMs.size)
     }
 
     /**
@@ -187,7 +203,12 @@ class MonitoringScenariosE2eTest {
      */
     @Test
     fun aCameraThatMovesDuringMonitoringIsFoundAgainWithoutAlarm() {
-        val relay = useRelay(TcpRelay(cameraHost(), cameraPort(), listenPort = cameraPort()))
+        val bound = runCatching { TcpRelay(cameraHost(), cameraPort(), listenPort = cameraPort()) }
+        assumeTrue(
+            "the relay needs port ${cameraPort()} on $LOOPBACK, the camera's port, free in the phone: ${bound.exceptionOrNull()}",
+            bound.isSuccess,
+        )
+        val relay = useRelay(bound.getOrThrow())
         val oldUrl = relay.route(cameraUrl)
         assertTrue("the relay keeps the port of the camera: $oldUrl", "@$LOOPBACK:${cameraPort()}/" in oldUrl)
         val asked = AtomicInteger()
@@ -210,11 +231,11 @@ class MonitoringScenariosE2eTest {
 
         DiagnosticLog.clear()
         moved.set(true)
-        val connectionsAtMove = relay.openedConnections.get()
         relay.cut()
         val movedAt = SystemClock.elapsedRealtime()
         var outageSeen = false
         var foundAfterMs = -1L
+        var buffersAtFound = 0L
         // Watched, not slept: an alarm at any moment fails the test.
         while (SystemClock.elapsedRealtime() - movedAt < GRACE_MS + TICKS_MS) {
             val log = DiagnosticLog.text()
@@ -225,6 +246,7 @@ class MonitoringScenariosE2eTest {
                 "camera found again at a new address" in log
             ) {
                 foundAfterMs = SystemClock.elapsedRealtime() - movedAt
+                buffersAtFound = checkNotNull(MonitorMode.levelMeter).totalBuffers.toLong()
             }
             SystemClock.sleep(POLL_MS)
         }
@@ -238,9 +260,15 @@ class MonitoringScenariosE2eTest {
             "the notice names both addresses: ${MonitorMode.notice}",
             LOOPBACK in MonitorMode.notice && cameraHost() in MonitorMode.notice,
         )
-        // The sound comes from the new address: the old one took no connection since the move.
-        assertEquals("nothing went to the old address: $log", connectionsAtMove, relay.openedConnections.get())
-        waitUntil("the test tone arrives from the new address", UI_MS) { meter.probeDbfs in TONE_LEVEL_DBFS }
+        // The sound comes from the new address: since the move the relay at the old one closes every
+        // connection it is offered (cut), so whatever sound is decoded now came from the camera at
+        // its new address. Counted from the moment it was found, so a level left over from before
+        // the move cannot pass.
+        val newMeter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
+        newMeter.probeHz = TEST_TONE_HZ
+        waitUntil("the test tone arrives from the new address", UI_MS) {
+            newMeter.totalBuffers.toLong() >= buffersAtFound + FRESH_BUFFERS && newMeter.probeDbfs in TONE_LEVEL_DBFS
+        }
     }
 
     private fun useRelay(relay: TcpRelay): TcpRelay {
@@ -295,6 +323,13 @@ class MonitoringScenariosE2eTest {
     private fun names(uri: String, control: String): Boolean =
         if (control.startsWith("rtsp://", ignoreCase = true)) uri == control else uri.endsWith("/$control")
 
+    /** How each connection ended, for scenario 3: whether the app sent TEARDOWN, and who closed it. */
+    private fun endOf(relay: TcpRelay, connections: List<Int>): String = connections.joinToString { connection ->
+        val teardown = relay.rtsp.any { it.connection == connection && it.fromApp && it.method == "TEARDOWN" }
+        "connection $connection: TEARDOWN $teardown, over ${connection in relay.closedConnections}, " +
+            "closed by the app ${connection in relay.closedByApp}, by the camera ${connection in relay.closedByCamera}"
+    }
+
     private fun attemptsIn(log: String): Int = log.lines().count { "connecting to " in it || "reconnect attempt" in it }
 
     /** T6: waits against the clock of the device, with a generous limit for slow runners. */
@@ -344,6 +379,10 @@ class MonitoringScenariosE2eTest {
         const val UI_MS = 15_000L
         const val POLL_MS = 100L
         const val LOG_LINES = 40
+        const val LOG_TAG = "MonitoringScenarios"
+
+        /** Sound buffers decoded after the camera was found again: well past anything left over. */
+        const val FRESH_BUFFERS = 20L
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }

@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver
 
+import android.util.Log
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -43,8 +44,11 @@ internal fun ComposeTestRule.enterCamera(name: String, url: String, user: String
  * try waits [tryMs] for its result, so that a tap that worked is not repeated.
  */
 internal fun ComposeTestRule.tapAfterTyping(tag: String, tryMs: Long = TAP_TRY_MS, done: () -> Boolean) {
-    repeat(TAP_TRIES) {
+    repeat(TAP_TRIES) { round ->
         if (done()) return
+        // Issue #183: a tap that needed repeating is told, so that a button users must tap twice
+        // shows up in the log of a green run as well.
+        if (round > 0) Log.w(LOG_TAG, "tapping $tag again (try ${round + 1}): the tap before brought no result within $tryMs ms")
         // A button outside a scrolling page, like the arrow at the top, has nothing to scroll.
         runCatching { onNodeWithTag(tag).performScrollTo() }
         runCatching { onNodeWithTag(tag).performClick() }
@@ -87,6 +91,7 @@ internal fun ComposeTestRule.hasCameraTag(tag: String): Boolean =
 
 internal const val CAMERA_WAIT_MS = 10_000L
 private const val TAP_TRIES = 4
+private const val LOG_TAG = "CameraPath"
 private const val TAP_TRY_MS = 2_000L
 
 /** A check plays the stream and waits for its sound: longer than a test of the connection. */

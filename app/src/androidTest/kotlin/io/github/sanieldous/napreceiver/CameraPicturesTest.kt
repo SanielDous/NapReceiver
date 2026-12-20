@@ -1,7 +1,9 @@
 package io.github.sanieldous.napreceiver
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.util.Log
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -9,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -36,6 +39,8 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
@@ -80,8 +85,13 @@ class CameraPicturesTest {
     private var monitoring by mutableStateOf(false)
     private var testAlarm by mutableStateOf(false)
 
+    /** The view the screen is shown in, for the keyboard's insets. */
+    @Volatile
+    private var rootView: View? = null
+
     private fun screen(camera: Camera? = null, size: DpSize? = null, fontScale: Float = 1f) {
         compose.setContent {
+            rootView = LocalView.current
             val locale = DeviceConfigurationOverride.Locales(LocaleList("de")) then DeviceConfigurationOverride.FontScale(fontScale)
             DeviceConfigurationOverride(if (size != null) locale then DeviceConfigurationOverride.ForcedSize(size) else locale) {
                 NapTheme {
@@ -315,6 +325,56 @@ class CameraPicturesTest {
     }
 
     /**
+     * Issue #183: once the keyboard has settled, one tap on "Save" is enough, as for a user. The
+     * other tests tap again when a tap is lost while the keyboard slides in ([saveAfterTyping]);
+     * this one makes sure a button that needs two taps cannot hide behind that.
+     */
+    @Test
+    fun saveTakesOneTapOnceTheKeyboardHasSettled() {
+        screen(camera = STORED)
+        waitFor("camera_last_check")
+        check = { LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null) }
+        compose.onNodeWithTag("camera_password").performScrollTo().performClick()
+        compose.onNodeWithTag("camera_password").performTextReplacement("secret2")
+        val settled = keyboardSettled()
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        explained("one tap on camera_save brought no result ($settled)") {
+            compose.waitUntil(UI_WAIT_MS) { compose.hasCameraTag("camera_save_check_failed") }
+        }
+    }
+
+    /**
+     * Waits until the keyboard is shown (an emulator without one shows none) and has stopped
+     * moving: its height and the place of "Save" stay the same over several frames. Says what it
+     * saw, for the message of a failure.
+     */
+    private fun keyboardSettled(): String {
+        val shownBy = SystemClock.elapsedRealtime() + KEYBOARD_WAIT_MS
+        while (SystemClock.elapsedRealtime() < shownBy && keyboardHeight() == 0) SystemClock.sleep(POLL_MS)
+        var last = ""
+        var same = 0
+        val settledBy = SystemClock.elapsedRealtime() + UI_WAIT_MS
+        while (SystemClock.elapsedRealtime() < settledBy && same < STABLE_READS) {
+            compose.waitForIdle()
+            val now = "keyboard ${keyboardHeight()} px, save at ${compose.onNodeWithTag("camera_save").fetchSemanticsNode().boundsInRoot}"
+            same = if (now == last) same + 1 else 0
+            last = now
+            SystemClock.sleep(POLL_MS)
+        }
+        return "$last, settled ${same >= STABLE_READS}"
+    }
+
+    /** The height of the keyboard over the screen; 0 while none is shown. */
+    private fun keyboardHeight(): Int {
+        var height = 0
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val insets = rootView?.let(ViewCompat::getRootWindowInsets)
+            height = if (insets?.isVisible(WindowInsetsCompat.Type.ime()) == true) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
+        }
+        return height
+    }
+
+    /**
      * F1, F18b: the background stream of a stored camera does not answer, the main stream passed:
      * the page says so, with one filled action and, at its end, what saving unchecked means.
      */
@@ -518,6 +578,11 @@ class CameraPicturesTest {
         const val SCREEN_TAG = "test_screen"
         const val LOG_TAG = "CameraPicturesTest"
         const val UI_WAIT_MS = 10_000L
+        const val KEYBOARD_WAIT_MS = 3_000L
+        const val POLL_MS = 100L
+
+        /** Reads in a row, [POLL_MS] apart, in which neither the keyboard nor "Save" moved. */
+        const val STABLE_READS = 3
         const val PNG_QUALITY = 100
         const val LANDSCAPE_WIDTH_DP = 640
         const val LANDSCAPE_HEIGHT_DP = 360
