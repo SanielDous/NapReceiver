@@ -72,6 +72,12 @@
       Tapo C110, a blocked camera lost its time as soon as it had once been without power. For a
       blocked camera the first way below is therefore the recommended one.</p>
 
+    <ul class="states ways">
+      <li><a href="#exception"><img src="img/way-time.svg" width="48" height="48" alt=""><strong>Let only the time through</strong></a> Set up once; the time stays right, also after a power cut. Recommended.</li>
+      <li><a href="#unblock-briefly"><img src="img/way-unblock.svg" width="48" height="48" alt=""><strong>Unblock briefly</strong></a> Simple, but needed again after every power cut.</li>
+      <li><a href="#time-server"><img src="img/way-time-server.svg" width="48" height="48" alt=""><strong>The FRITZ!Box as a time server</strong></a> Only for cameras with a field for the time server; not the Tapo C110.</li>
+    </ul>
+
     <h2 id="exception">Recommended: block it, but let the time through</h2>
     <p>The camera stays blocked. Only the request for the time may go to the internet. Time
       servers answer over UDP on port 123. So you create a network application with exactly this
