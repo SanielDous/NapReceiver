@@ -187,7 +187,7 @@
     <string name="setting_reconnect_delay_text">La app espera un poco más tras cada intento fallido, pero nunca más que esto, y nunca se rinde.</string>
     <string name="setting_reconnect_delay_warning">Más largo que el valor por defecto: tras un corte largo, el sonido puede volver más tarde.</string>
     <string name="setting_silence_hint_title">Aviso tras un silencio largo</string>
-    <string name="setting_silence_hint_text">Un aviso discreto cuando no llega ningún sonido de la cámara durante mucho tiempo, por ejemplo porque su micrófono o su modo de privacidad está desactivado. No es una alarma.</string>
+    <string name="setting_silence_hint_text">Un aviso discreto cuando no llega ningún sonido de la cámara durante mucho tiempo, por ejemplo porque su micrófono está desactivado o su modo de privacidad está activado. No es una alarma.</string>
     <string name="setting_silence_hint_minutes_title">Aviso tras</string>
     <string name="action_test_connection">Probar conexión</string>
     <string name="camera_test_running">Probando…</string>
