@@ -40,6 +40,28 @@ val gitCommit: String = providers.environmentVariable("NAPRECEIVER_COMMIT").orNu
 val releaseKeystoreFile: String? =
     providers.environmentVariable("NAPRECEIVER_KEYSTORE_FILE").orNull?.takeIf { it.isNotBlank() }
 
+// Issue #230, spec O10: the languages the app has texts in, as BCP 47 tags: the language of
+// values/ from res/resources.properties, and one per folder values-<qualifier>/ with a strings.xml
+// (values-de -> de, values-pt-rBR -> pt-BR, values-b+es+419 -> es-419). AppLanguagesTest compares
+// them with the list that generateLocaleConfig hands to Android, so that no language is missing
+// from Settings -> Apps -> App languages and none is listed that the app has no texts for.
+val appLanguages: List<String> = run {
+    val res = file("src/main/res")
+    val default = res.resolve("resources.properties").readLines()
+        .firstNotNullOfOrNull { Regex("""\s*unqualifiedResLocale\s*=\s*(\S+)\s*""").matchEntire(it)?.groupValues?.get(1) }
+        ?: error("src/main/res/resources.properties names no unqualifiedResLocale")
+    val qualified = res.listFiles().orEmpty()
+        .filter { it.isDirectory && it.name.startsWith("values-") && it.resolve("strings.xml").isFile }
+        .map { folder ->
+            val qualifier = folder.name.removePrefix("values-")
+            Regex("""([a-z]{2,3})(?:-r([A-Z]{2}|[0-9]{3}))?""").matchEntire(qualifier)
+                ?.let { match -> listOf(match.groupValues[1], match.groupValues[2]).filter(String::isNotEmpty).joinToString("-") }
+                ?: qualifier.takeIf { it.startsWith("b+") }?.removePrefix("b+")?.replace('+', '-')
+                ?: error("${folder.name} holds a strings.xml, but its name starts with no language")
+        }
+    (listOf(default) + qualified).sorted()
+}
+
 android {
     namespace = "io.github.sanieldous.napreceiver"
 
@@ -59,6 +81,14 @@ android {
         versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
+        // Comma-separated, because BuildConfig takes plain values best.
+        buildConfigField("String", "APP_LANGUAGES", "\"${appLanguages.joinToString(",")}\"")
+    }
+
+    // Issue #230, spec O10: Android offers the app under Settings -> Apps -> App languages, in
+    // every variant. The list comes from the values-* folders and res/resources.properties.
+    androidResources {
+        generateLocaleConfig = true
     }
 
     signingConfigs {

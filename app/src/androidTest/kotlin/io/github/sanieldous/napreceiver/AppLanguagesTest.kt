@@ -1,0 +1,153 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.app.LocaleConfig
+import android.app.LocaleManager
+import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.LocaleList
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import java.util.Locale
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Issue #230, spec O10: Android offers the app under Settings -> Apps -> App languages with every
+ * language the app has texts in, and the app follows the language chosen there. The expected list,
+ * [BuildConfig.APP_LANGUAGES], is read by the build from the folders values-<language>/ that hold a
+ * strings.xml, so a new language is expected as soon as its folder exists.
+ */
+@RunWith(AndroidJUnit4::class)
+class AppLanguagesTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val locales: LocaleManager = context.getSystemService(LocaleManager::class.java)
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    /** The tags of [BuildConfig.APP_LANGUAGES], such as "de" and "en". */
+    private val appLanguages: List<String> = BuildConfig.APP_LANGUAGES.split(',')
+
+    /** The v2 rule, like the other UI tests: the old rules crash (see `CameraSetupUiTest`). */
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    @Before
+    fun setUp() {
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        clear()
+        SetupMarker(context).finished = true
+        DeviceChecks.fixedForTests = READY
+        locales.applicationLocales = LocaleList.getEmptyLocaleList()
+    }
+
+    @After
+    fun tearDown() {
+        try {
+            scenario?.close()
+        } finally {
+            // The other tests run in the language of the emulator.
+            locales.applicationLocales = LocaleList.getEmptyLocaleList()
+            clear()
+            SetupMarker(context).finished = true
+            DeviceChecks.fixedForTests = null
+        }
+    }
+
+    /** The list Android shows names each language of the app once, and nothing else. */
+    @Test
+    fun androidOffersExactlyTheLanguagesTheAppHasTextsIn() {
+        val config = LocaleConfig(context)
+        assertEquals("the app hands Android a list of its languages", LocaleConfig.STATUS_SUCCESS, config.status)
+        val offered = checkNotNull(config.supportedLocales) { "the list of languages is empty" }
+        val tags = (0 until offered.size()).map { offered[it].toLanguageTag() }.sorted()
+        val expected = appLanguages.sorted()
+        assertTrue("English and German at least: $expected", expected.containsAll(listOf("en", "de")))
+        assertEquals(expected, tags)
+    }
+
+    /**
+     * A language chosen for the app alone changes its texts, while the phone keeps its own: in every
+     * language of the app that the emulator does not use, the home screen speaks that language.
+     */
+    @Test
+    fun theAppFollowsTheLanguageChosenForIt() {
+        val system = Resources.getSystem().configuration.locales[0]
+        val others = appLanguages.map(Locale::forLanguageTag).filter { it.language != system.language }
+        assertTrue("a language of the app that the emulator does not use", others.isNotEmpty())
+        val systemWords = resources(system)
+        for (language in others) {
+            val words = resources(language)
+            assertNotEquals(
+                "the home screen reads differently in $language, so the check below proves something",
+                systemWords.getString(R.string.home_monitoring_off),
+                words.getString(R.string.home_monitoring_off),
+            )
+            instrumentation.runOnMainSync { locales.applicationLocales = LocaleList(language) }
+            scenario = ActivityScenario.launch(MainActivity::class.java)
+            compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithTag("home_state").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(UI_WAIT_MS) {
+                runCatching {
+                    compose.onNodeWithTag("home_state").assertTextEquals(words.getString(R.string.home_monitoring_off))
+                }.isSuccess
+            }
+            compose.onNodeWithTag("home_settings").assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(words.getString(R.string.action_settings))),
+            )
+            assertEquals(language.language, locales.applicationLocales[0].language)
+            assertEquals("the phone keeps its language", system, Resources.getSystem().configuration.locales[0])
+            scenario?.close()
+            scenario = null
+        }
+    }
+
+    private fun resources(locale: Locale): Resources {
+        val configuration = Configuration(context.resources.configuration).apply { setLocale(locale) }
+        return context.createConfigurationContext(configuration).resources
+    }
+
+    private fun clear() {
+        context.getSharedPreferences("cameras", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
+        instrumentation.runOnMainSync {
+            MonitorMode.alarmSounding = false
+            MonitorMode.testAlarmSounding = false
+            MonitorMode.state = WatchdogState.OFF
+        }
+    }
+
+    private companion object {
+        const val UI_WAIT_MS = 10_000L
+        val READY = DeviceState(
+            mediaVolumePercent = 80,
+            alarmVolumePercent = 70,
+            bluetoothOutput = false,
+            batteryOptimized = false,
+            batteryPercent = 90,
+            charging = true,
+            localNetworkAllowed = true,
+            notificationsAllowed = true,
+        )
+    }
+}
