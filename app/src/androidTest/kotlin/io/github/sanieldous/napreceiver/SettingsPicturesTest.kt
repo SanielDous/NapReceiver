@@ -329,6 +329,8 @@ class SettingsPicturesTest {
         waitForTag("home_settings")
         compose.onNodeWithTag("home_settings").performClick()
         waitForList()
+        // Issue #230: the top of the list in English, with the summaries of the default settings.
+        save("settings-list-en")
         compose.onNodeWithTag("settings_version").performScrollTo()
         compose.waitForIdle()
         save("settings-list-legal-en")

@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.os.LocaleList
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import io.github.sanieldous.napreceiver.R
@@ -57,6 +58,10 @@ object NotificationChannels {
     private const val ENDED_BEFORE = "ended"
     private const val LOG_TAG = "Channels"
 
+    /** The languages the names and descriptions were last given in, by [ensure]. */
+    @Volatile
+    private var namedIn: LocaleList? = null
+
     /** Creates every channel, or updates its name and description, and moves what stood on an old one. */
     fun ensure(context: Context) {
         val notifications = context.getSystemService(NotificationManager::class.java)
@@ -96,6 +101,17 @@ object NotificationChannels {
         )
         runCatching { notifications.deleteNotificationChannel(ENDED_BEFORE) }
         migrate(context, notifications)
+        namedIn = context.resources.configuration.locales
+    }
+
+    /**
+     * Issue #230: names the channels anew when the language of [context] is no longer the one they
+     * were named in, as after a choice under Settings -> Apps -> App languages. Android shows the
+     * names the app gave last, also in its own settings. Called on every change of configuration of
+     * the screen and the service; does nothing when the language stayed.
+     */
+    fun followLanguage(context: Context) {
+        if (context.resources.configuration.locales != namedIn) ensure(context)
     }
 
     /**

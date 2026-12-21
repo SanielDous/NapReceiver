@@ -13,6 +13,7 @@ import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.net.ConnectivityManager
@@ -2927,6 +2928,12 @@ class MonitorService : MediaSessionService() {
         }
         // The alarm has a channel of its own, apart from the notices (issue #93).
         NotificationChannels.ensure(this)
+    }
+
+    /** Issue #230: a language chosen for the app while it monitors names the channels anew. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        NotificationChannels.followLanguage(this)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

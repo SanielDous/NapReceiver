@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -132,6 +133,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeRestartTap(intent)
+    }
+
+    /**
+     * The activity handles a change of language itself (configChanges), so it is not built anew.
+     * Issue #230: the channels then take the new language at once.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        NotificationChannels.followLanguage(this)
     }
 
     override fun onStart() {

@@ -431,7 +431,7 @@
     <string name="settings_summary_calls_pause">Bei Anrufen pausiert</string>
     <string name="settings_summary_calls_quieter">Bei Anrufen leiser</string>
     <string name="settings_summary_noise_always">Vibriert bei jedem Geräusch</string>
-    <string name="settings_summary_noise_inaudible">Vibriert bei Geräusch, wenn du das Babyphone vielleicht nicht hörst</string>
+    <string name="settings_summary_noise_inaudible">Vibriert, wenn du das Babyphone vielleicht nicht hörst</string>
     <string name="settings_summary_noise_never">Keine Vibration bei Geräusch</string>
     <string name="settings_summary_silence_hint">Hinweis nach %1$d min Stille</string>
     <string name="settings_summary_silence_hint_off">Kein Hinweis bei Stille</string>

@@ -434,7 +434,7 @@
     <string name="settings_summary_calls_pause">Paused during calls</string>
     <string name="settings_summary_calls_quieter">Quieter during calls</string>
     <string name="settings_summary_noise_always">Vibrates on every noise</string>
-    <string name="settings_summary_noise_inaudible">Vibrates on a noise when you may not hear the monitor</string>
+    <string name="settings_summary_noise_inaudible">Vibrates when you may not hear the monitor</string>
     <string name="settings_summary_noise_never">No vibration on a noise</string>
     <string name="settings_summary_silence_hint">Hint after %1$d min of silence</string>
     <string name="settings_summary_silence_hint_off">No hint after silence</string>
