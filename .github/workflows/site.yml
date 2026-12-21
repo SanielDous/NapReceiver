@@ -59,7 +59,11 @@ jobs:
         with:
           node-version: 26
       - name: Validate the HTML
-        run: npx --yes html-validate@11.28.0 --config .github/site/htmlvalidate.json 'site/**/*.html'
+        # Not the proof file for Google Search Console (site/google<hex>.html): it is one line of
+        # text, not a page; check_site.py checks that line.
+        run: |
+          find site -name '*.html' ! -regex 'site/google[0-9a-f]*\.html' -print0 \
+            | xargs -0 npx --yes html-validate@11.28.0 --config .github/site/htmlvalidate.json
       - name: Validate the XML files
         run: |
           for f in site/sitemap.xml site/*.svg site/img/*.svg; do
