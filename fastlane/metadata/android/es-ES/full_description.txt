@@ -1,4 +1,4 @@
-Escucha lo que pasa en la habitación de tu bebé mientras cocinas, descansas o duermes tú también. Junto con tu propia cámara Wi-Fi (una cámara IP o de seguridad con stream local), NapReceiver convierte tu teléfono Android en la unidad para padres de un monitor de bebé con video. La imagen y el sonido se quedan en tu Wi-Fi de casa: van de la cámara directamente a tu teléfono, sin pasar por ninguna nube.*
+Escucha lo que pasa en la habitación de tu bebé mientras cocinas, descansas o duermes tú también. Junto con tu propia cámara Wi-Fi (una cámara IP o de seguridad con stream local), NapReceiver convierte tu teléfono Android en la unidad para padres de un monitor de bebé con vídeo. La imagen y el sonido se quedan en tu Wi-Fi de casa: van de la cámara directamente a tu teléfono, sin pasar por ninguna nube.*
 
 - Privado: sin nube, sin cuenta, sin anuncios, sin rastreo. Tus imágenes se quedan en casa.*
 - El sonido sigue con la pantalla apagada y mientras usas otras apps.
@@ -22,7 +22,7 @@ Importante:
 - La imagen y el sonido viajan sin cifrar por tu red doméstica (RTSP). Protege tu Wi-Fi con una buena contraseña y dale a la cámara una contraseña propia y robusta.
 - Un micrófono silenciado o el modo de privacidad de una cámara suenan igual que una habitación en silencio.
 - Si Android cierra la app, o el teléfono se reinicia o se apaga, no hay alarma.
-- Prueba la alarma una vez terminada la configuración: desenchufa la cámara y espera hasta que suene.
+- Prueba la alarma una vez, después de la configuración: desenchufa la cámara y espera hasta que suene.
 
 Precio:
 Compra única en Google Play, sin periodo de prueba. Si la app no te funciona, pide el reembolso en el plazo de una semana desde la compra, a través del contacto del desarrollador de esta ficha y con el número de pedido del recibo de Google, y el desarrollador te devolverá el importe.
