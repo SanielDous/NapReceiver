@@ -50,7 +50,7 @@
     <string name="cause_no_audio_track">El stream no tiene sonido</string>
     <string name="cause_local_network_permission">Falta el permiso para dispositivos de la red local</string>
     <string name="alarm_title">Sin conexión con la cámara</string>
-    <string name="action_acknowledge">Confirmar alarma</string>
+    <string name="action_acknowledge">Atender alarma</string>
     <string name="notice_back_title">La conexión ha vuelto</string>
     <string name="notice_back_text">La conexión estuvo interrumpida durante %1$s.</string>
     <string name="notice_start_failed_title">La vigilancia no está activa</string>
@@ -63,7 +63,7 @@
     <string name="card_alarm">Alarma</string>
     <string name="default_camera_name">Cámara</string>
     <string name="action_camera">Cámara</string>
-    <string name="home_settings_locked">Se abre cuando se confirme la alarma</string>
+    <string name="home_settings_locked">Se abre cuando se atienda la alarma</string>
     <string name="action_setup_camera">Configurar cámara</string>
     <string name="action_mute">Silenciar</string>
     <string name="action_unmute">Activar sonido</string>
@@ -142,7 +142,7 @@
     <string name="setting_detection_text">Cuánto tiempo puede pasar sin que llegue nada de la cámara antes de que la conexión se considere interrumpida. Después empieza el tiempo hasta la alarma.</string>
     <string name="setting_detection_warning">Más largo que el valor por defecto: un corte se detecta más tarde.</string>
     <string name="setting_silence_on_reconnect_title">La alarma deja de sonar cuando vuelve la conexión</string>
-    <string name="setting_silence_on_reconnect_text">Desactivado: la alarma suena hasta que la confirmes, aunque la cámara haya vuelto.</string>
+    <string name="setting_silence_on_reconnect_text">Desactivado: la alarma suena hasta que la atiendas, aunque la cámara haya vuelto.</string>
     <string name="setting_alarm_maximum_title">Alarma siempre a todo volumen</string>
     <string name="setting_alarm_maximum_text">Activado: mientras dura una alarma, la app pone el volumen de alarma del teléfono al máximo y luego lo deja como estaba. Desactivado: la alarma usa el volumen de alarma configurado en el teléfono.</string>
     <string name="setting_ramp_title">La alarma sube poco a poco</string>
@@ -181,8 +181,8 @@
     <string name="setting_noise_vibration_default">cuando quizá no oigas el monitor de bebé</string>
     <string name="setting_noise_vibration_warning">Nunca: mientras no oigas el monitor de bebé, por ejemplo durante una llamada, nada te avisa de un ruido de la cámara.</string>
     <string name="setting_repeat_title">La alarma vuelve a sonar tras</string>
-    <string name="setting_repeat_text">Si la conexión no ha vuelto después de que confirmaras la alarma, esta vuelve a sonar pasado este tiempo.</string>
-    <string name="setting_repeat_warning">Más largo que el valor por defecto: tras confirmar, un corte prolongado queda en silencio durante más tiempo.</string>
+    <string name="setting_repeat_text">Si la conexión no ha vuelto después de que atendieras la alarma, esta vuelve a sonar pasado este tiempo.</string>
+    <string name="setting_repeat_warning">Más largo que el valor por defecto: tras atender la alarma, un corte prolongado queda en silencio durante más tiempo.</string>
     <string name="setting_reconnect_delay_title">Espera máxima entre intentos de conexión</string>
     <string name="setting_reconnect_delay_text">La app espera un poco más tras cada intento fallido, pero nunca más que esto, y nunca se rinde.</string>
     <string name="setting_reconnect_delay_warning">Más largo que el valor por defecto: tras un corte largo, el sonido puede volver más tarde.</string>
@@ -391,7 +391,7 @@
     <string name="setup_battery_how">En la lista, busca NapReceiver (si hace falta, en «Todas las apps») y desactiva la optimización para ella. Después vuelve aquí.</string>
     <string name="setup_alarm_why">Para que sepas cómo suena la alarma en este teléfono y cómo detenerla.</string>
     <string name="setup_alarm_sounding">Alarma de prueba. Una alarma real usa el mismo sonido y la misma vibración, al volumen de alarma que tenga el teléfono en ese momento.</string>
-    <string name="setup_alarm_how_to_stop">Una alarma real se confirma con el mismo botón: en la pantalla principal de la app, en la pantalla de alarma o en la notificación. Si la conexión no vuelve, la alarma vuelve a sonar al cabo de %1$d min.</string>
+    <string name="setup_alarm_how_to_stop">Una alarma real se atiende con el mismo botón: en la pantalla principal de la app, en la pantalla de alarma o en la notificación. Si la conexión no vuelve, la alarma vuelve a sonar al cabo de %1$d min.</string>
     <string name="duration_seconds">%1$d s</string>
     <string name="duration_minutes">%1$d min %2$d s</string>
     <string name="duration_hours">%1$d h %2$d min</string>
