@@ -1,0 +1,28 @@
+Ouça o quarto do seu bebê enquanto você cozinha, descansa ou também dorme. Junto com uma câmera Wi-Fi sua (uma câmera IP ou de segurança com stream local), o NapReceiver transforma seu celular Android na unidade dos pais de uma babá eletrônica com vídeo. A imagem e o som ficam no Wi-Fi da sua casa: vão da câmera direto para o seu celular, sem passar por nenhuma nuvem.*
+
+- Privado: sem nuvem, sem conta, sem anúncios, sem rastreamento. Suas imagens ficam em casa.*
+- O som continua tocando com a tela desligada e enquanto você usa outros apps.
+- Um alarme quando a conexão com a câmera é perdida. Depois de um tempo de espera que você escolhe (30 segundos por padrão), uma conexão perdida vira um alarme em vez de silêncio.
+- Imagem e som enquanto o app está aberto, com zoom e tela cheia.
+- Feito para a noite: escuro por padrão, dá para usar com uma mão só; silenciar e encerrar também pela notificação.
+- Compra única: sem assinatura, nada para comprar dentro do app.
+
+* O NapReceiver em si nunca se conecta à internet. Se a sua câmera se conecta ou não, isso se decide no seu roteador: bloqueie lá o acesso da câmera à internet, e a imagem e o som não saem da sua casa. O guia (em inglês) mostra como: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+
+O que você precisa:
+- Um celular com Android 13 ou mais recente.
+- Uma câmera Wi-Fi ligada na tomada que ofereça na sua rede doméstica um stream local (RTSP) com som. O app procura câmeras no seu Wi-Fi via ONVIF e pelas portas RTSP; você também pode inserir o endereço você mesmo. Testada com o app: TP-Link Tapo C110. Devem funcionar, ainda não testadas: outras câmeras Tapo ligadas na tomada (como a C100, C200, C210 e C220) e câmeras Reolink ligadas na tomada, como a E1 Pro. Não funcionam: câmeras que só usam a nuvem (Ring, Blink, Arlo, Google Nest), câmeras a bateria e babás eletrônicas tradicionais. Lista de câmeras (em inglês): https://sanieldous.github.io/NapReceiver/
+- Celular e câmera na mesma rede Wi-Fi.
+
+O app não detecta choro nem movimento, não grava, não permite falar pela câmera e não funciona fora da sua rede doméstica. Ele reproduz uma câmera por vez.
+
+Importante:
+- O NapReceiver não é um dispositivo médico e não substitui a supervisão.
+- O alarme avisa que a conexão com a câmera foi perdida. Ele não diz nada sobre o seu bebê.
+- A imagem e o som passam sem criptografia pela sua rede doméstica (RTSP). Proteja seu Wi-Fi com uma boa senha e dê à câmera uma senha forte só dela.
+- Um microfone silenciado ou o modo de privacidade de uma câmera soam como um quarto em silêncio.
+- Se o Android encerrar o app, ou se o celular reiniciar ou desligar, não há alarme.
+- Teste o alarme uma vez depois da configuração: tire a câmera da tomada e espere até ele tocar.
+
+Preço:
+Compra única no Google Play, sem período de teste. Se o app não funcionar para você, peça o reembolso em até uma semana após a compra, pelo contato do desenvolvedor desta página e com o número do pedido do recibo do Google, e o desenvolvedor reembolsa a compra.
