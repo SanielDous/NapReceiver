@@ -1,0 +1,4 @@
+Pierwsza wersja NapReceiver.
+• Dźwięk i obraz z kamery we własnej sieci Wi-Fi, bez chmury i bez konta
+• Dźwięk gra dalej, gdy telefon jest zablokowany
+• Alarm po utracie połączenia

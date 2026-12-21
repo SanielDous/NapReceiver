@@ -1,0 +1,28 @@
+Słuchaj, co dzieje się w pokoju dziecka, gdy gotujesz, odpoczywasz albo gdy i ty śpisz. Razem z twoją własną kamerą Wi-Fi (kamerą IP lub kamerą monitoringu z lokalnym strumieniem) NapReceiver zmienia twój telefon z Androidem w jednostkę rodzica niani elektronicznej z kamerą. Obraz i dźwięk zostają w twojej domowej sieci Wi-Fi: trafiają z kamery prosto na twój telefon, bez pośrednictwa chmury.*
+
+- Prywatnie: bez chmury, bez konta, bez reklam, bez śledzenia. Twoje obrazy zostają w domu.*
+- Dźwięk gra dalej przy wyłączonym ekranie i podczas korzystania z innych aplikacji.
+- Alarm po utracie połączenia z kamerą. Po wybranym przez ciebie czasie oczekiwania (domyślnie 30 sekund) utracone połączenie staje się alarmem, a nie ciszą.
+- Obraz i dźwięk, gdy aplikacja jest otwarta, z powiększeniem i pełnym ekranem.
+- Stworzona na noc: domyślnie ciemna, obsługa jedną ręką, wyciszanie i kończenie także z powiadomienia.
+- Jednorazowy zakup: bez subskrypcji, bez zakupów w aplikacji.
+
+* Sam NapReceiver nigdy nie łączy się z internetem. To, czy łączy się z nim twoja kamera, decydujesz w routerze: zablokuj tam kamerze dostęp do internetu, a obraz i dźwięk nie opuszczą twojego domu. Jak to zrobić, pokazuje poradnik (po angielsku): https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+
+Czego potrzebujesz:
+- Telefonu z Androidem 13 lub nowszym.
+- Kamery Wi-Fi zasilanej z sieci elektrycznej, która udostępnia w twojej sieci domowej lokalny strumień (RTSP) z dźwiękiem. Aplikacja wyszukuje kamery w twojej sieci Wi-Fi przez ONVIF i porty RTSP; adres możesz też wpisać samodzielnie. Przetestowana z aplikacją: TP-Link Tapo C110. Powinny działać, ale jeszcze niesprawdzone: inne kamery Tapo zasilane z sieci (np. C100, C200, C210 i C220) oraz kamery Reolink zasilane z sieci, takie jak E1 Pro. Kamery działające tylko przez chmurę (Ring, Blink, Arlo, Google Nest), kamery na baterie i gotowe nianie elektroniczne nie działają. Lista kamer (po angielsku): https://sanieldous.github.io/NapReceiver/
+- Telefonu i kamery w tej samej sieci Wi-Fi.
+
+Aplikacja nie wykrywa płaczu ani ruchu, nie nagrywa, nie pozwala mówić przez kamerę i nie działa poza twoją siecią domową. Odtwarza jedną kamerę naraz.
+
+Ważne:
+- NapReceiver nie jest wyrobem medycznym i nie zastępuje nadzoru.
+- Alarm informuje o utracie połączenia z kamerą. Nie mówi nic o twoim dziecku.
+- Obraz i dźwięk są przesyłane przez twoją sieć domową bez szyfrowania (RTSP). Chroń swoją sieć Wi-Fi dobrym hasłem i nadaj kamerze osobne, silne hasło.
+- Wyciszony mikrofon lub tryb prywatności kamery brzmi jak cichy pokój.
+- Jeśli Android zamknie aplikację albo telefon uruchomi się ponownie lub wyłączy, nie będzie alarmu.
+- Po konfiguracji wypróbuj alarm jeden raz: wyjmij wtyczkę kamery z gniazdka i poczekaj, aż alarm zabrzmi.
+
+Cena:
+Jednorazowy zakup w Google Play, bez okresu próbnego. Jeśli aplikacja u ciebie nie działa, poproś o zwrot pieniędzy w ciągu tygodnia od zakupu, przez kontakt do dewelopera w tym opisie, podając numer zamówienia z potwierdzenia od Google, a deweloper zwróci ci pieniądze.
