@@ -1410,7 +1410,11 @@ class RepositoryPicturesTest(unittest.TestCase):
         icon = self.REPO / play.SHARED_ICON
         local = play.read_repo_images(root, play.repo_languages(root))
         self.assertEqual(play.validate_images(root, local, icon), [])
-        self.assertEqual(play.shared_icon(local, icon, "en-US", {}), ["de-DE"])
+        # Every language but the default one shows the default language's icon. A language may come
+        # with texts only (as Spanish did, issue #228): it then has no pictures of its own.
+        others = sorted(language for language in local if language != "en-US")
+        self.assertIn("de-DE", others)
+        self.assertEqual(play.shared_icon(local, icon, "en-US", {}), others)
         self.assertEqual(local["en-US"]["icon"], [icon])
         for language in ("de-DE", "en-US"):
             self.assertEqual(len(local[language]["featureGraphic"]), 1)

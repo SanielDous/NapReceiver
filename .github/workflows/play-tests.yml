@@ -16,6 +16,7 @@ on:
     paths:
       - .github/play/**
       - .github/store/check_images.py # play.py checks the pictures with its rules before an upload
+      - fastlane/metadata/android/** # test_play.py checks the listing folders of this repository
       - .github/workflows/*.yml # test_play.py checks every workflow for Play settings and OIDC
       - app/build.gradle.kts
       - gradle/wrapper/**
