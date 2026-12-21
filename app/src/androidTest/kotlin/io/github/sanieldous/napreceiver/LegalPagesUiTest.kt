@@ -85,6 +85,17 @@ class LegalPagesUiTest {
         )
     }
 
+    /** Issue #228: the same in Dutch, whose rows also lead to the English pages. */
+    @Test
+    fun theLegalPagesGoToTheEnglishPagesInDutch() {
+        compose.setContent { InLanguage("nl") }
+        checkRows(
+            Words(privacy = "Privacybeleid", legal = "Juridische informatie", opens = "Opent in de browser", action = "Pagina openen in de browser"),
+            privacyUrl = "$SITE/privacy.html",
+            legalUrl = "$SITE/legal-notice.html",
+        )
+    }
+
     /** Without an app for web pages, the address stands under the row as text, and nothing else happens. */
     @Test
     fun withoutABrowserTheAddressIsShownAsText() {
