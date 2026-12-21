@@ -992,11 +992,21 @@ class HomeLayoutUiTest {
      */
     @Test
     fun aLargeFontOnASmallPhoneKeepsTheButtonsWholeAndInReach() {
-        val germanResources = resources(Locale.GERMAN)
-        screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = Locale.GERMAN)) {
-            alarm.copy(stateText = germanResources.getString(R.string.card_alarm), stateCause = germanResources.getString(R.string.cause_no_data))
+        largeFontOnASmallPhone(Locale.GERMAN, "portrait-large-font-alarm")
+    }
+
+    /** The same in Spanish (issue #228), whose words are often longer than the English ones. */
+    @Test
+    fun inSpanishALargeFontOnASmallPhoneKeepsTheButtonsWholeAndInReach() {
+        largeFontOnASmallPhone(SPANISH, "portrait-large-font-alarm-es")
+    }
+
+    private fun largeFontOnASmallPhone(locale: Locale, picture: String) {
+        val localeResources = resources(locale)
+        screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = locale)) {
+            alarm.copy(stateText = localeResources.getString(R.string.card_alarm), stateCause = localeResources.getString(R.string.cause_no_data))
         }
-        save("portrait-large-font-alarm")
+        save(picture)
         compose.onNodeWithTag("home_state").assertIsDisplayed()
         val screen = bounds(SCREEN_TAG)
         // Every text on the screen is drawn whole within its place.
@@ -1022,10 +1032,10 @@ class HomeLayoutUiTest {
             assertTrue("\"$text\" stays on the phone: $bounds", bounds.left >= screen.left - 1f && bounds.right <= screen.right + 1f)
         }
         // The words on the buttons wrap between words, never inside one.
-        val acknowledgeWords = germanResources.getString(R.string.action_acknowledge)
+        val acknowledgeWords = localeResources.getString(R.string.action_acknowledge)
         assertBreaksBetweenWords(acknowledgeWords, acknowledgeLabel(acknowledgeWords))
         for (label in listOf(R.string.action_mute, R.string.action_stop)) {
-            val words = germanResources.getString(label)
+            val words = localeResources.getString(label)
             assertBreaksBetweenWords(words, compose.onNode(hasText(words), useUnmergedTree = true).fetchSemanticsNode())
         }
         for (tag in listOf("home_acknowledge", "home_mute", "home_stop")) {
@@ -1305,6 +1315,9 @@ class HomeLayoutUiTest {
         Window("250x220-font2-de", 250, 220, 2f, Locale.GERMAN, StateRoom.NONE),
         Window("200x220-font2-de", 200, 220, 2f, Locale.GERMAN, StateRoom.NONE),
         Window("200x190-font2-de", 200, 190, 2f, Locale.GERMAN, StateRoom.NONE),
+        // Issue #228: Spanish in the smallest windows, where only the acknowledge has to fit.
+        Window("300x300-font2-es", 300, 300, 2f, SPANISH, StateRoom.NONE),
+        Window("200x190-font2-es", 200, 190, 2f, SPANISH, StateRoom.NONE),
     )
 
     /** Connected and heard, as the service writes it, with the battery and three quiet minutes. */
@@ -1386,6 +1399,8 @@ class HomeLayoutUiTest {
         const val DOUBLE_TAP_WAIT_MS = 500L
         const val SMALL_WIDTH_DP = 320
         const val SMALL_HEIGHT_DP = 640
+        /** Issue #228: the app's texts in Spanish (values-es). */
+        val SPANISH: Locale = Locale.forLanguageTag("es")
         const val TAP_WIDTH_DP = 360
         const val FLING_WIDTH_DP = 360
         const val FLING_HEIGHT_DP = 480

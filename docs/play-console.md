@@ -339,7 +339,7 @@ screenshots `e2e/store/scene.svg` (written by `e2e/store/scene.py`), the launche
 | Field | Value | Mark |
 |---|---|---|
 | Countries | **All countries and regions** Google Play offers. In the EEA and UK the trader rules of [0.1](#01-trader-or-non-trader) apply. | FIXED (owner, 16 Dec 2026) |
-| Listing languages | English (`en-US`, default) and German (`de-DE`) at the start; more languages possibly later. | FIXED (owner, 16 Dec 2026) |
+| Listing languages | English (`en-US`, default) and German (`de-DE`) at the start; more languages possibly later. Spanish (issue #228): the same text in `es-ES` (Spain) and `es-419` (Latin America), title `NapReceiver: Monitor de bebé` (28), no pictures of its own, so Play shows the default language's pictures. | FIXED (owner, 16 Dec 2026); Spanish PROPOSED (issue #228); in Google Play only once the owner runs `play-listing.yml` (`apply`) after the merge |
 
 ## 7. Pricing (Monetize with Play → Products → App pricing)
 

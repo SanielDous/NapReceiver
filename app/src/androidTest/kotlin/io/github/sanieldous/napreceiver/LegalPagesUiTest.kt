@@ -71,6 +71,20 @@ class LegalPagesUiTest {
         )
     }
 
+    /**
+     * Issue #228: the app speaks Spanish, but the legal pages exist in English and German only, so
+     * the Spanish rows lead to the English pages.
+     */
+    @Test
+    fun theLegalPagesGoToTheEnglishPagesInSpanish() {
+        compose.setContent { InLanguage("es") }
+        checkRows(
+            Words(privacy = "Política de privacidad", legal = "Aviso legal", opens = "Se abre en el navegador", action = "Abrir la página en el navegador"),
+            privacyUrl = "$SITE/privacy.html",
+            legalUrl = "$SITE/legal-notice.html",
+        )
+    }
+
     /** Without an app for web pages, the address stands under the row as text, and nothing else happens. */
     @Test
     fun withoutABrowserTheAddressIsShownAsText() {
