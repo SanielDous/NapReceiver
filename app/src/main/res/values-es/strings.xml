@@ -201,13 +201,13 @@
     <string name="camera_test_not_found">La cámara responde, pero no ofrece ningún stream en esta dirección. Revisa la parte de la dirección después de la última barra o toca «Stream principal» para pedir a la cámara sus streams.</string>
     <string name="camera_test_not_found_setup">La cámara responde, pero no ofrece ningún stream en esta dirección. Revisa la parte de la dirección después de la última barra o pide a la cámara sus streams en la pantalla de la cámara.</string>
     <string name="camera_test_no_answer">La cámara no responde. ¿Está encendida, en la misma red Wi-Fi que el teléfono, y es correcta la dirección?</string>
-    <string name="camera_test_no_wifi">El teléfono no está conectado a ninguna red Wi-Fi. NapReceiver solo se conecta a la cámara por Wi-Fi, por cable de red o por el hotspot propio del teléfono, nunca por datos móviles, ni siquiera a través de una app de VPN. Así, la imagen, el sonido y la contraseña de la cámara no salen a la red móvil. Conecta el teléfono a la red Wi-Fi en la que está la cámara. Si quieres acceder a la cámara desde otro lugar a través de una app de VPN, puedes permitirlo en los ajustes.</string>
+    <string name="camera_test_no_wifi">El teléfono no está conectado a ninguna red Wi-Fi. NapReceiver solo se conecta a la cámara por Wi-Fi, por cable de red o por el hotspot propio del teléfono, nunca por datos móviles, ni siquiera a través de una app de VPN. Así, la imagen, el sonido y los datos de acceso a la cámara no salen a la red móvil. Conecta el teléfono a la red Wi-Fi en la que está la cámara. Si quieres acceder a la cámara desde otro lugar a través de una app de VPN, puedes permitirlo en los ajustes.</string>
     <string name="camera_test_no_wifi_or_vpn">El teléfono no tiene ninguna red Wi-Fi que la app pueda usar ni ninguna app de VPN a través de la cual conectarse. NapReceiver solo se conecta a la cámara por Wi-Fi, por cable de red o por el hotspot propio del teléfono —o a través de una app de VPN, porque lo has permitido en los ajustes—, nunca por datos móviles sin VPN. Conecta el teléfono a la red Wi-Fi en la que está la cámara o activa la app de VPN que lleva a tu red doméstica.</string>
     <string name="camera_test_vpn_without_name_server">La cámara está guardada por su nombre y la app de VPN no indica ningún servidor DNS propio. Entonces el nombre podría resolverse en la red móvil, que así lo conocería; por eso NapReceiver no lo ha resuelto ni ha consultado a la cámara. Guarda la cámara con su dirección IP o asigna a la app de VPN un servidor DNS (en sus ajustes, a menudo en el apartado de DNS).</string>
     <string name="camera_test_not_in_vpn">Una conexión con la cámara no pasó por el túnel de la app de VPN y se cerró antes de enviar nada. Puede que la app de VPN se acabe de desconectar o que excluya de su túnel la dirección de la cámara (una opción que muchas apps llaman split tunneling o exclusión de la red local); entonces la conexión iría por datos móviles sin VPN, algo que NapReceiver nunca hace. Comprueba que la app de VPN está conectada y envía la dirección de la cámara a través de su túnel.</string>
     <string name="camera_test_no_answer_vpn_mobile">La cámara no responde a través de la app de VPN. ¿Está encendida, es correcta la dirección y lleva la app de VPN a la red en la que está la cámara?</string>
     <string name="camera_test_no_answer_vpn">La cámara no responde. ¿Está encendida y es correcta la dirección? Hay una app de VPN activa que puede estar desviando la conexión: si la cámara está encendida, desactiva la app de VPN o excluye en ella la red doméstica o esta app.</string>
-    <string name="camera_test_vpn_blocks">Una app de VPN del teléfono está enviando ahora las conexiones por datos móviles. NapReceiver nunca se conecta a la cámara por datos móviles, para que la imagen, el sonido y la contraseña de la cámara no salgan a la red móvil, y por eso no ha consultado a la cámara. Excluye NapReceiver o la red doméstica en la app de VPN (una opción que muchas apps llaman exclusión de apps o split tunneling) o desactiva la VPN. Si quieres acceder a la cámara desde otro lugar a través de una app de VPN, puedes permitirlo en los ajustes.</string>
+    <string name="camera_test_vpn_blocks">Una app de VPN del teléfono está enviando ahora las conexiones por datos móviles. NapReceiver nunca se conecta a la cámara por datos móviles, para que la imagen, el sonido y los datos de acceso a la cámara no salgan a la red móvil, y por eso no ha consultado a la cámara. Excluye NapReceiver o la red doméstica en la app de VPN (una opción que muchas apps llaman exclusión de apps o split tunneling) o desactiva la VPN. Si quieres acceder a la cámara desde otro lugar a través de una app de VPN, puedes permitirlo en los ajustes.</string>
     <string name="action_details">Detalles</string>
     <string name="camera_check_fields">Revisa los campos marcados en rojo arriba.</string>
     <string name="track_video">Video</string>
@@ -441,7 +441,7 @@
     <string name="settings_summary_calls_pause">En pausa durante las llamadas</string>
     <string name="settings_summary_calls_quieter">Más bajo durante las llamadas</string>
     <string name="settings_summary_noise_always">Vibra con cada ruido</string>
-    <string name="settings_summary_noise_inaudible">Vibra con ruidos que quizá no oigas</string>
+    <string name="settings_summary_noise_inaudible">Vibra cuando quizá no oigas el monitor de bebé</string>
     <string name="settings_summary_noise_never">Sin vibración con ruidos</string>
     <string name="settings_summary_silence_hint">Aviso tras %1$d min de silencio</string>
     <string name="settings_summary_silence_hint_off">Sin aviso por silencio</string>
@@ -618,7 +618,7 @@
     <string name="camera_save_check_cancel">Cancelar la comprobación</string>
     <string name="camera_check_no_picture_title">Sonido sí, pero sin imagen</string>
     <string name="camera_check_no_picture_box">Sin imagen de este stream</string>
-    <string name="camera_check_no_picture">La vigilancia funciona: oyes a tu bebé y la alarma está atenta a la conexión. Este stream no tiene imagen.</string>
+    <string name="camera_check_no_picture">La vigilancia funciona: oyes a tu bebé y la alarma vigila la conexión con la cámara. Este stream no tiene imagen.</string>
     <string name="action_save_anyway">Guardar de todos modos</string>
     <string name="camera_check_failed_title">La comprobación ha fallado</string>
     <string name="camera_check_not_reached_title">Sin contacto con la cámara</string>
