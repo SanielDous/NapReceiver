@@ -93,7 +93,8 @@ class AppLanguagesTest {
      */
     @Test
     fun theAppFollowsTheLanguageChosenForIt() {
-        val system = Resources.getSystem().configuration.locales[0]
+        // The language of the phone. Resources.getSystem() of this process follows the app's own.
+        val system = locales.systemLocales[0]
         val others = appLanguages.map(Locale::forLanguageTag).filter { it.language != system.language }
         assertTrue("a language of the app that the emulator does not use", others.isNotEmpty())
         val systemWords = resources(system)
@@ -116,7 +117,7 @@ class AppLanguagesTest {
                 SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(words.getString(R.string.action_settings))),
             )
             assertEquals(language.language, locales.applicationLocales[0].language)
-            assertEquals("the phone keeps its language", system, Resources.getSystem().configuration.locales[0])
+            assertEquals("the phone keeps its language", system, locales.systemLocales[0])
             scenario?.close()
             scenario = null
         }
