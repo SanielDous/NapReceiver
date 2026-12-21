@@ -67,6 +67,23 @@ ALTERNATE = re.compile(r"<link\s+rel=\"alternate\"\s+hreflang=\"([^\"]+)\"\s+hre
 LINK = re.compile(r"\b(?:href|src)=\"([^\"]*)\"")
 NOINDEX = re.compile(r"<meta\s+name=\"robots\"\s+content=\"[^\"]*\bnoindex\b[^\"]*\"\s*/?>", re.IGNORECASE)
 MUST_NOINDEX = ("legal-notice.html", "de/impressum.html")
+# The file Google Search Console asks for to prove who owns the site (spec W1d). It is one line of
+# text with the ending .html, not a page: no sitemap entry, no page checks.
+VERIFICATION = re.compile(r"^google[0-9a-f]+\.html$")
+
+
+def html_pages(site):
+    """Every page of the site: all .html files but the proof files for Google Search Console."""
+    return [p for p in sorted(site.rglob("*.html")) if not (p.parent == site and VERIFICATION.match(p.name))]
+
+
+def check_verification_files(site, errors):
+    for p in sorted(site.glob("google*.html")):
+        if not VERIFICATION.match(p.name):
+            continue
+        expected = f"google-site-verification: {p.name}"
+        if p.read_text(encoding="utf-8").strip() != expected:
+            errors.append(f"{p}: a proof file for Google Search Console holds exactly the line '{expected}'")
 ACTIVE = [
     (re.compile(r"<iframe\b", re.IGNORECASE), "an <iframe>"),
     (re.compile(r"<[a-zA-Z][^>]*\son[a-z]+\s*=", re.IGNORECASE), "an on...= event attribute"),
@@ -155,7 +172,7 @@ def check_sitemap(site, errors):
                 errors.append(f"{loc}: this pull request changes {path} (last on {changed_in_pr});"
                               f" set its lastmod in site/sitemap.xml to {changed_in_pr}")
 
-    pages = {p for p in site.rglob("*.html") if not NOINDEX.search(p.read_text(encoding="utf-8"))}
+    pages = {p for p in html_pages(site) if not NOINDEX.search(p.read_text(encoding="utf-8"))}
     for p in sorted(pages - listed):
         errors.append(f"{p}: page missing in the sitemap")
     for name in MUST_NOINDEX:
@@ -206,7 +223,7 @@ def walk(value, key=None):
 
 
 def check_structured_data(site, errors):
-    for page in sorted(site.rglob("*.html")):
+    for page in html_pages(site):
         text = page.read_text(encoding="utf-8")
         for pattern, what in ACTIVE:
             if pattern.search(text):
@@ -301,7 +318,7 @@ def check_pictures(site, errors):
         budget = SVG_BUDGET if picture.suffix == ".svg" else RASTER_BUDGET
         if size > budget:
             errors.append(f"{picture}: {size} bytes, more than the budget of {budget}")
-    for page in sorted(site.rglob("*.html")):
+    for page in html_pages(site):
         total, seen = 0, set()
         for tag in IMG.findall(page.read_text(encoding="utf-8")):
             attrs = dict(ATTR.findall(tag))
@@ -321,7 +338,7 @@ def check_pictures(site, errors):
                 total += target.stat().st_size
         if total > PAGE_BUDGET:
             errors.append(f"{page}: its pictures have {total} bytes together, more than {PAGE_BUDGET}")
-    for page in sorted(site.rglob("*.html")):
+    for page in html_pages(site):
         meta = dict(OG_META.findall(page.read_text(encoding="utf-8")))
         if "" not in meta:
             continue
@@ -354,6 +371,7 @@ def main():
     check_sitemap(site, errors)
     check_404(site, errors)
     check_structured_data(site, errors)
+    check_verification_files(site, errors)
     check_pictures(site, errors)
     for e in errors:
         print(f"::error::{e}")
