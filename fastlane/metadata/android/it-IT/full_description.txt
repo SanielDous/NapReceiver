@@ -1,13 +1,13 @@
-Ascolta la cameretta del tuo bambino mentre cucini, ti riposi o dormi anche tu. Insieme a una tua telecamera Wi-Fi (una telecamera IP o di sorveglianza con uno stream locale), NapReceiver trasforma il tuo telefono Android nell'unità genitore di un baby monitor video. Immagine e audio restano nella tua rete Wi-Fi di casa: vanno dalla telecamera direttamente al tuo telefono, senza passare da un cloud.*
+Senti che cosa succede nella cameretta mentre cucini, ti riposi o dormi anche tu. Insieme a una tua telecamera Wi-Fi (una telecamera IP o di sorveglianza con uno stream locale), NapReceiver trasforma il tuo telefono Android nell'unità genitore di un baby monitor video. Immagine e audio restano nella tua rete Wi-Fi di casa: vanno dalla telecamera direttamente al tuo telefono, senza passare dal cloud.*
 
 - Privato: niente cloud, niente account, niente pubblicità, nessun tracciamento. Le tue immagini restano a casa.*
 - L'audio continua anche a schermo spento e mentre usi altre app.
-- Un allarme quando la connessione con la telecamera si perde. Dopo un tempo di attesa che scegli tu (30 secondi come impostazione predefinita), una connessione persa diventa un allarme invece che silenzio.
+- Un allarme quando la connessione con la telecamera si perde. Dopo un tempo di attesa che scegli tu (30 secondi per impostazione predefinita), una connessione persa diventa un allarme invece che silenzio.
 - Immagine e audio mentre l'app è aperta, con zoom e schermo intero.
-- Pensata per la notte: scura come impostazione predefinita, utilizzabile con una mano, silenzia e termina anche dalla notifica.
+- Pensata per la notte: scura per impostazione predefinita, utilizzabile con una mano; puoi silenziare l'audio e terminare il monitoraggio anche dalla notifica.
 - Acquisto una tantum: nessun abbonamento, niente da comprare nell'app.
 
-* NapReceiver di per sé non si collega mai a internet. Se la tua telecamera lo fa o no si decide nel tuo router: blocca lì l'accesso a internet della telecamera, e immagine e audio non escono da casa tua. La guida (in inglese) spiega come: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+* NapReceiver di per sé non si collega mai a internet. Se lo fa la tua telecamera, lo decidi tu nel router: blocca lì l'accesso a internet della telecamera, e immagine e audio non escono da casa tua. La guida (in inglese) spiega come: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
 Che cosa ti serve:
 - Un telefono con Android 13 o versioni successive.
@@ -22,7 +22,7 @@ Importante:
 - Immagine e audio viaggiano non cifrati nella tua rete domestica (RTSP). Proteggi la tua rete Wi-Fi con una buona password e dai alla telecamera una password propria e robusta.
 - Un microfono silenziato o la modalità privacy di una telecamera, all'ascolto, sembrano una stanza silenziosa.
 - Se Android chiude l'app, o il telefono si riavvia o si spegne, non c'è nessun allarme.
-- Prova l'allarme una volta, dopo la configurazione: stacca la spina della telecamera e aspetta finché suona.
+- Prova l'allarme una volta, dopo la configurazione: stacca la spina della telecamera e aspetta finché non suona.
 
 Prezzo:
-Acquisto una tantum su Google Play, senza periodo di prova. Se l'app non funziona per te, chiedi il rimborso entro una settimana dall'acquisto, tramite il contatto dello sviluppatore in questa scheda e con il numero d'ordine della ricevuta di Google, e lo sviluppatore ti rimborsa l'acquisto.
+Acquisto una tantum su Google Play, senza periodo di prova. Se l'app non funziona per te, chiedi il rimborso entro una settimana dall'acquisto, tramite i contatti dello sviluppatore indicati in questa scheda e con il numero d'ordine della ricevuta di Google, e lo sviluppatore ti rimborsa l'acquisto.
