@@ -1,0 +1,28 @@
+Écoute ce qui se passe dans la chambre de ton enfant pendant que tu cuisines, que tu te reposes ou que tu dors toi aussi. Avec ta propre caméra Wi-Fi (une caméra IP ou de surveillance avec un flux local), NapReceiver transforme ton téléphone Android en unité parents d’un babyphone vidéo. L’image et le son restent dans ton Wi-Fi à la maison : ils vont directement de la caméra à ton téléphone, sans passer par le cloud.*
+
+- Privé : sans cloud, sans compte, sans publicité, sans pistage. Tes images restent à la maison.*
+- Le son continue quand l’écran est éteint et pendant que tu utilises d’autres applis.
+- Une alarme quand la connexion à la caméra est perdue. Après un délai que tu choisis (30 secondes par défaut), une connexion perdue devient une alarme au lieu du silence.
+- Image et son quand l’appli est ouverte, avec zoom et plein écran.
+- Pensée pour la nuit : sombre par défaut, utilisable d’une main, avec les boutons pour couper le son et terminer la surveillance jusque dans la notification.
+- Achat unique : sans abonnement, rien à acheter dans l’appli.
+
+* NapReceiver lui-même ne se connecte jamais à Internet. Que ta caméra le fasse ou non se décide dans ton routeur : si tu y bloques l’accès à Internet de la caméra, l’image et le son ne quittent pas ta maison. Le guide (en anglais) explique comment : https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+
+Ce qu’il te faut :
+- Un téléphone sous Android 13 ou plus récent.
+- Une caméra Wi-Fi branchée sur secteur qui propose dans ton réseau domestique un flux local (RTSP) avec du son. L’appli cherche les caméras dans ton Wi-Fi via ONVIF et les ports RTSP. Tu peux aussi saisir l’adresse toi-même. Testée avec l’appli : TP-Link Tapo C110. Devraient fonctionner, pas encore essayées : d’autres caméras Tapo sur secteur (comme les C100, C200, C210 et C220) et les caméras Reolink sur secteur comme la E1 Pro. Les caméras qui ne fonctionnent que par le cloud (Ring, Blink, Arlo, Google Nest), les caméras sur batterie et les babyphones tout faits ne fonctionnent pas. Liste des caméras (en anglais) : https://sanieldous.github.io/NapReceiver/
+- Le téléphone et la caméra dans le même réseau Wi-Fi.
+
+L’appli ne détecte ni les pleurs ni les mouvements, n’enregistre pas, ne permet pas de parler à travers la caméra et ne fonctionne pas en dehors de ton réseau domestique. Elle ne lit qu’une caméra à la fois.
+
+Important :
+- NapReceiver n’est pas un dispositif médical et ne remplace pas la surveillance d’un adulte.
+- L’alarme signale une connexion perdue avec la caméra. Elle ne dit rien sur ton enfant.
+- L’image et le son circulent sans chiffrement dans ton réseau domestique (RTSP). Protège ton Wi-Fi avec un bon mot de passe et donne à la caméra un mot de passe solide qui lui est propre.
+- Un micro coupé ou le mode privé d’une caméra produit le même silence qu’une pièce calme.
+- Si Android ferme l’appli, ou si le téléphone redémarre ou s’éteint, il n’y a pas d’alarme.
+- Teste l’alarme une fois, après la configuration : débranche la caméra et attends que l’alarme sonne.
+
+Prix :
+Achat unique sur Google Play, sans période d’essai. Si l’appli ne te convient pas, demande un remboursement dans la semaine qui suit l’achat, en écrivant au développeur à l’adresse de contact de cette fiche et en indiquant le numéro de commande du reçu de Google, et le développeur te rembourse l’achat.
