@@ -57,6 +57,9 @@ class SoakE2eTest {
     private val arguments = InstrumentationRegistry.getArguments()
     private val cameraUrl: String = arguments.getString("cameraUrl") ?: DEFAULT_CAMERA_URL
     private val minutes: Long = arguments.getString("soakMinutes")?.toLongOrNull() ?: DEFAULT_MINUTES
+
+    /** How often an outage of the script comes; shorter for the short soak of the counter-proof. */
+    private val eventEveryMs: Long = (arguments.getString("soakEventMinutes")?.toLongOrNull() ?: DEFAULT_EVENT_MINUTES) * MINUTE_MS
     private lateinit var relay: TcpRelay
     private var scenario: ActivityScenario<MainActivity>? = null
 
@@ -102,10 +105,18 @@ class SoakE2eTest {
 
     @Test
     fun twoHoursOfMonitoringWithOutagesLeaveNothingBehind() {
-        val before = sample()
-        note("before monitoring: $before")
         // Android lets the app start the service only while it is on screen.
         scenario = ActivityScenario.launch(MainActivity::class.java)
+        // A first short monitoring creates what the process keeps for good (codecs, audio, thread
+        // pools of the platform); the sample after it is what a monitoring that ended leaves.
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
+        waitFor("the warm-up connects", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        SystemClock.sleep(WARM_UP_SESSION_MS)
+        Cleanup.stopMonitoring(context)
+        waitFor("the players of the warm-up are gone", RELEASE_MS) { players() == 0 }
+        val before = sample()
+        note("after a warm-up monitoring, before the soak: $before")
+        DiagnosticLog.clear()
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
         waitFor("monitoring connects", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         // Scenario 14: in the background, with the screen off.
@@ -121,7 +132,7 @@ class SoakE2eTest {
         waitFor("connected in the background", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
 
         val endAt = startedAt + minutes * MINUTE_MS
-        var nextEventAt = SystemClock.elapsedRealtime() + EVENT_EVERY_MS
+        var nextEventAt = SystemClock.elapsedRealtime() + eventEveryMs
         var nextSampleAt = SystemClock.elapsedRealtime()
         var baseline: Sample? = null
         val taken = mutableListOf<Sample>()
@@ -138,7 +149,7 @@ class SoakE2eTest {
             if (now >= nextEventAt && endAt - now > LONGEST_EVENT_MS) {
                 OUTAGES[round % OUTAGES.size].let { outage -> play(outage, round) }
                 round++
-                nextEventAt = SystemClock.elapsedRealtime() + EVENT_EVERY_MS
+                nextEventAt = SystemClock.elapsedRealtime() + eventEveryMs
             } else {
                 steady()
             }
@@ -161,11 +172,11 @@ class SoakE2eTest {
         val after = sample()
         note("after monitoring: $after")
         assertTrue(
-            "open files after the end: ${after.fds}, before the start: ${before.fds} (bound +$FDS_AFTER_END)",
+            "open files after the end: ${after.fds}, after the warm-up: ${before.fds} (bound +$FDS_AFTER_END)",
             after.fds <= before.fds + FDS_AFTER_END,
         )
         assertTrue(
-            "threads after the end: ${after.threads}, before the start: ${before.threads} (bound +$THREADS_AFTER_END)",
+            "threads after the end: ${after.threads}, after the warm-up: ${before.threads} (bound +$THREADS_AFTER_END)",
             after.threads <= before.threads + THREADS_AFTER_END,
         )
     }
@@ -366,7 +377,8 @@ class SoakE2eTest {
         const val BACKGROUND_SETTLE_MS = 30_000L
         const val POLL_MS = 200L
         const val MINUTE_MS = 60_000L
-        const val EVENT_EVERY_MS = 5 * MINUTE_MS
+        const val DEFAULT_EVENT_MINUTES = 5L
+        const val WARM_UP_SESSION_MS = 20_000L
         const val LONG_OUTAGE_MS = 50_000L
         const val SHORT_OUTAGE_MS = 5_000L
 

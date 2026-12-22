@@ -214,7 +214,8 @@ def plan(arguments, root=HERE.parent.parent):
         else:
             extra = []
             if name == "soak":
-                extra = [f"{RUNNER_ARGUMENT}.soakMinutes={arguments.soak_minutes}"]
+                extra = [f"{RUNNER_ARGUMENT}.soakMinutes={arguments.soak_minutes}",
+                         f"{RUNNER_ARGUMENT}.soakEventMinutes={getattr(arguments, 'soak_event_minutes', 5)}"]
             jobs += [dict(item, arguments=(item["arguments"] + " " + " ".join(extra)).strip())
                      for item in suite_jobs(block, apis, shards, runs, root)]
 
@@ -231,7 +232,7 @@ def plan(arguments, root=HERE.parent.parent):
                     jobs += suite_jobs(suite, [NEWEST], shards, 1, root, fault)
                 elif target == "soak":
                     soak = by_name["soak"]
-                    jobs.append(job(soak, NEWEST, "", soak.arguments + [f"{RUNNER_ARGUMENT}.soakMinutes=6"], 1, fault, "short soak"))
+                    jobs.append(job(soak, NEWEST, "", soak.arguments + [f"{RUNNER_ARGUMENT}.soakMinutes=10", f"{RUNNER_ARGUMENT}.soakEventMinutes=1"], 1, fault, "short soak"))
                 elif target == "lifecycle":
                     lifecycle = by_name["lifecycle"]
                     jobs.append(job(lifecycle, NEWEST, "", [], 1, fault))
@@ -253,6 +254,7 @@ def main(argv=None):
     parser.add_argument("--shards", default="")
     parser.add_argument("--faults", default="")
     parser.add_argument("--soak-minutes", type=int, default=120)
+    parser.add_argument("--soak-event-minutes", type=int, default=5)
     arguments = parser.parse_args(argv)
     if arguments.repeats < 1:
         raise SystemExit("--repeats must be 1 or more")

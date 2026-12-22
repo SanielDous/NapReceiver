@@ -79,10 +79,11 @@ jobs:
           SHARDS: ${{ inputs.shards }}
           FAULTS: ${{ inputs.faults }}
           SOAK_MINUTES: ${{ inputs.soak_minutes || 120 }}
+          SOAK_EVENT_MINUTES: 5
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then set -a; source .github/big-run-trial.env; set +a; fi
           python3 -I e2e/big-run/plan.py --blocks "$BLOCKS" --repeats "$REPEATS" --apis "$APIS" \
-            --shards "$SHARDS" --faults "$FAULTS" --soak-minutes "$SOAK_MINUTES" > "$RUNNER_TEMP/plan.txt"
+            --shards "$SHARDS" --faults "$FAULTS" --soak-minutes "$SOAK_MINUTES" --soak-event-minutes "$SOAK_EVENT_MINUTES" > "$RUNNER_TEMP/plan.txt"
           cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
           count=$(sed -n 's/^matrix=//p' "$RUNNER_TEMP/plan.txt" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)["include"]))')
           echo "count=$count" >> "$GITHUB_OUTPUT"
