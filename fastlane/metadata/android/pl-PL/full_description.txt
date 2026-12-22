@@ -25,4 +25,4 @@ Ważne:
 - Po konfiguracji raz wypróbuj alarm: wyjmij wtyczkę kamery z gniazdka i poczekaj, aż alarm zabrzmi.
 
 Cena:
-Jednorazowy zakup w Google Play, bez okresu próbnego. Jeśli aplikacja u ciebie nie działa, w ciągu tygodnia od zakupu poproś o zwrot pieniędzy, pisząc na adres kontaktowy dewelopera podany na tej stronie i podając numer zamówienia z potwierdzenia od Google, a deweloper zwróci ci pieniądze.
+Jednorazowy zakup w Google Play, bez okresu próbnego. Jeśli aplikacja ci nie odpowiada, w ciągu tygodnia od zakupu poproś o zwrot pieniędzy, pisząc na adres kontaktowy dewelopera podany na tej stronie i podając numer zamówienia z potwierdzenia od Google, a deweloper zwróci ci pieniądze.
