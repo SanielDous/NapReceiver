@@ -14,6 +14,7 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import androidx.annotation.VisibleForTesting
+import io.github.sanieldous.napreceiver.Faults
 import io.github.sanieldous.napreceiver.core.alarm.AlarmRamp
 import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
 import io.github.sanieldous.napreceiver.core.alarm.AlarmToneCheck
@@ -198,7 +199,7 @@ class AlarmPlayer(private val context: Context) {
             // Section 14.3: the alarm grows to its full volume. A phone that does not let the
             // volume of the tone be set plays it at full volume, as it would without the ramp.
             ramping = rampSeconds != null && runCatching { tone.volume = AlarmRamp.volumeAt(0, rampSeconds) }.isSuccess
-            tone.play()
+            if (!Faults.alarmSilent) tone.play()
             tone
         }.getOrNull()
     }

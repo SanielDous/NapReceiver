@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Runs instrumented tests of the big run (e2e/big-run/README.md) several times in a row on the
+# running emulator, and keeps the evidence of each run:
+#
+#   <out>/rep-<k>/results/       JUnit XML with a logcat per test (Android Gradle plugin)
+#   <out>/rep-<k>/report/        the HTML report
+#   <out>/rep-<k>/status         the exit code of Gradle for this run
+#   <out>/rep-<k>/evidence/      per failed test the app's diagnostic log and a screenshot
+#                                (EvidenceListener); the soak's samples
+#   <out>/rep-<k>/logcat.txt.gz  the whole logcat of the device during the run
+#   <out>/rep-<k>/recordings/    the screen, in pieces of 3 minutes, only of a run with a failure
+#
+# Usage: suite.sh <runs> <out> <Gradle task> [Gradle argument ...]
+# APP_ID names the package of the app under test (for its media folder), default the debug build.
+# Every run is started, also after a failed one; the exit code is 1 if any run failed.
+set -uo pipefail
+
+runs=$1
+out=$2
+task=$3
+shift 3
+app_id=${APP_ID:-io.github.sanieldous.napreceiver.debug}
+evidence_dir="/sdcard/Android/media/$app_id/bigrun-evidence"
+results=app/build/outputs/androidTest-results
+reports=app/build/reports/androidTests
+additional=app/build/outputs/connected_android_test_additional_output
+recording_flag=$(mktemp)
+status=0
+mkdir -p "$out"
+
+# The screen recorder of Android stops after 3 minutes at most; a loop starts the next piece and
+# keeps the last eight (24 minutes, a whole run of a shard) on the device. Small and slow, so that it
+# takes little from the emulator's processors.
+record() {
+  local piece=0
+  while [[ -s "$recording_flag" ]]; do
+    adb shell screenrecord --bit-rate 400000 --time-limit 180 "/sdcard/bigrun-rec-$(printf %04d "$piece").mp4" > /dev/null 2>&1 || sleep 5
+    adb shell rm -f "/sdcard/bigrun-rec-$(printf %04d $((piece - 8))).mp4" > /dev/null 2>&1 || true
+    piece=$((piece + 1))
+  done
+}
+
+bash "$(dirname "$0")/../quiet-emulator.sh"
+for k in $(seq 1 "$runs"); do
+  echo "::group::Run $k of $runs"
+  run="$out/rep-$k"
+  mkdir -p "$run"
+  rm -rf "$results" "$reports" "$additional"
+  adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
+  adb shell rm -rf /sdcard/bigrun-rec-\*.mp4 "$evidence_dir" > /dev/null 2>&1 || true
+  adb logcat -c || true
+  echo on > "$recording_flag"
+  record &
+  recorder=$!
+  # --rerun: the task would otherwise count as up to date after the first run. The APKs stay
+  # installed after the run, so that their media folder with the evidence is still there.
+  ./gradlew "$task" --rerun --console=plain \
+    -PbigRun=true \
+    -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true \
+    -Pandroid.testInstrumentationRunnerArguments.listener=io.github.sanieldous.napreceiver.EvidenceListener \
+    "$@"
+  code=$?
+  echo "$code" > "$run/status"
+  : > "$recording_flag"
+  adb shell pkill -INT screenrecord > /dev/null 2>&1 || true
+  wait "$recorder" 2> /dev/null || true
+  [[ -d "$results" ]] && mv "$results" "$run/results"
+  [[ -d "$reports" ]] && mv "$reports" "$run/report"
+  [[ -d "$additional" ]] && mv "$additional" "$run/additional"
+  adb logcat -d 2> /dev/null | gzip > "$run/logcat.txt.gz" || true
+  adb pull "$evidence_dir" "$run/evidence" > /dev/null 2>&1 || true
+  if [[ "$code" != 0 ]]; then
+    echo "Run $k of $runs failed (Gradle exit code $code)."
+    status=1
+    mkdir -p "$run/recordings"
+    for piece in $(adb shell ls /sdcard/ 2> /dev/null | tr -d '\r' | grep '^bigrun-rec-.*\.mp4$'); do
+      adb pull "/sdcard/$piece" "$run/recordings/" > /dev/null 2>&1 || true
+    done
+  fi
+  adb shell rm -f /sdcard/bigrun-rec-\*.mp4 > /dev/null 2>&1 || true
+  echo "::endgroup::"
+done
+rm -f "$recording_flag"
+exit "$status"

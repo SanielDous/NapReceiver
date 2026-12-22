@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""The verdict of the big run (e2e/big-run/README.md): strict, so that a green run can be trusted.
+
+  verdict.py job <results directory> --name N --scope block@api [--fault F] --runs K --out DIR
+      Reads the runs rep-1 .. rep-K of one job (JUnit XML, the exit code of Gradle in rep-k/status),
+      writes DIR/verdict.json and DIR/summary.md, prints the summary and exits with 1 when the job
+      is red. A counter-proof job (--fault) never exits with 1: the report judges it.
+
+  verdict.py report <directory with the verdict.json of every job> --out FILE [--run-url URL]
+      Joins all jobs: a table per block, the failed, flaky and skipped tests, the known failures,
+      and the table of the counter-proof. Exits with 1 when the run is red.
+
+A test is
+  failed      when it failed in every run it ran in (and is not a known failure of its scope),
+  flaky       when it failed in some runs and passed in others: a finding to fix, never retried away,
+  skipped     unexpectedly, when it was skipped and allowed-skips.txt does not allow it,
+  incomplete  when it is missing in a run in which other tests ran: the run broke off.
+A run whose Gradle failed without any failed test (the instrumentation crashed), or that has no
+results at all, makes the job red as well. Entries of known-failures.txt past their date make the
+run red when a job of their scope ran.
+"""
+
+import argparse
+import datetime
+import fnmatch
+import importlib.util
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUN_DIRECTORY = re.compile(r"rep-(\d+)")
+
+
+def load_summary_module():
+    # junit-summary.py has a hyphen in its name; its reader of the JUnit XML is the one of the pull
+    # requests, so both read the results alike.
+    spec = importlib.util.spec_from_file_location("junit_summary", HERE.parent / "junit-summary.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+SUMMARY = load_summary_module()
+
+
+# --- the lists ---------------------------------------------------------------------------------
+
+def read_list(path, columns):
+    """Lines of a list file, split into at most `columns` fields (the last takes the rest)."""
+    entries = []
+    if not path.is_file():
+        return entries
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        text = "" if line.lstrip().startswith("#") else line.strip()
+        if not text:
+            continue
+        fields = text.split(None, columns - 1)
+        if len(fields) < columns:
+            raise SystemExit(f"{path.name}, line {number}: needs {columns} fields: {line!r}")
+        entries.append(fields)
+    return entries
+
+
+def known_failures(path=HERE / "known-failures.txt"):
+    result = []
+    for scope, test, expires, reason in read_list(path, 4):
+        try:
+            date = datetime.date.fromisoformat(expires)
+        except ValueError:
+            raise SystemExit(f"{path.name}: {expires!r} is no date (YYYY-MM-DD)")
+        result.append({"scope": scope, "test": test, "expires": date, "reason": reason})
+    return result
+
+
+def allowed_skips(path=HERE / "allowed-skips.txt", pull_requests=HERE.parent / "expected-skips.txt"):
+    result = [{"scope": scope, "test": test, "reason": reason} for scope, test, reason in read_list(path, 3)]
+    # The list of the pull request runs (e2e/expected-skips.txt), one test per line, for every scope.
+    if pull_requests.is_file():
+        for line in pull_requests.read_text(encoding="utf-8").splitlines():
+            text = "" if line.lstrip().startswith("#") else line.strip()
+            if text:
+                result.append({"scope": "*@*", "test": text.split()[0], "reason": "e2e/expected-skips.txt"})
+    return result
+
+
+def matches(entry, scope, test):
+    return fnmatch.fnmatchcase(scope, entry["scope"]) and fnmatch.fnmatchcase(test, entry["test"])
+
+
+# --- one job -----------------------------------------------------------------------------------
+
+def read_runs(directory, runs):
+    """Per run k (1..runs): {"status": exit code or None, "cases": {test: (outcome, lines)}}."""
+    result = {}
+    for k in range(1, runs + 1):
+        run = directory / f"rep-{k}"
+        status = None
+        if (run / "status").is_file():
+            text = (run / "status").read_text(encoding="utf-8").strip()
+            status = int(text) if text.lstrip("-").isdigit() else None
+        cases = {}
+        unreadable = []
+        files = sorted(run.rglob("TEST-*.xml")) if run.is_dir() else []
+        for classname, method, outcome, lines in SUMMARY.read_cases(files, unreadable):
+            name = SUMMARY.short_name(classname, method)
+            # A test that ran twice in one run (two devices, or a retry) counts by its worst result.
+            previous = cases.get(name)
+            if previous is None or previous[0] != "failed":
+                cases[name] = (outcome, lines)
+        result[k] = {"status": status, "cases": cases, "unreadable": unreadable, "present": run.is_dir()}
+    return result
+
+
+def judge_job(runs, scope, known, allowed, fault=""):
+    tests = sorted({name for run in runs.values() for name in run["cases"]})
+    report = {"failed": [], "flaky": [], "skipped": [], "incomplete": [], "known": [], "known_passing": [],
+              "allowed_skips": [], "problems": [], "tests": {}}
+    for k, run in sorted(runs.items()):
+        if not run["present"]:
+            report["problems"].append(f"run {k}: no results at all (the job broke off before it)")
+        elif not run["cases"]:
+            report["problems"].append(f"run {k}: no test ran (Gradle exit code {run['status']})")
+        for item in run["unreadable"]:
+            report["problems"].append(f"run {k}: unreadable result file {item}")
+        failures = [name for name, (outcome, _) in run["cases"].items() if outcome == "failed"]
+        if run["cases"] and run["status"] not in (0, None) and not failures:
+            report["problems"].append(
+                f"run {k}: Gradle failed (exit code {run['status']}) though no test failed: the instrumentation may have crashed")
+    for name in tests:
+        outcomes = []
+        message = []
+        for k, run in sorted(runs.items()):
+            outcome, lines = run["cases"].get(name, ("missing", []))
+            if not run["cases"]:
+                outcome = "missing"
+            outcomes.append(outcome)
+            if outcome == "failed" and not message:
+                message = lines
+        report["tests"][name] = {"outcomes": outcomes, "message": message}
+        ran = [o for o in outcomes if o in ("passed", "failed")]
+        failed = outcomes.count("failed")
+        skipped = outcomes.count("skipped")
+        known_entry = next((entry for entry in known if matches(entry, scope, name)), None)
+        if "missing" in outcomes and any(run["cases"] for run in runs.values()):
+            if any(o != "missing" for o in outcomes):
+                report["incomplete"].append(name)
+        if skipped:
+            allowed_entry = next((entry for entry in allowed if matches(entry, scope, name)), None)
+            if allowed_entry and not ran:
+                report["allowed_skips"].append(name)
+            else:
+                report["skipped"].append(name)
+        if failed and failed < len(ran):
+            report["flaky"].append(name)
+        elif failed and failed == len(ran):
+            (report["known"] if known_entry and not fault else report["failed"]).append(name)
+        elif ran and known_entry and not fault:
+            report["known_passing"].append(name)
+    red = any(report[key] for key in ("failed", "flaky", "skipped", "incomplete", "problems"))
+    report["verdict"] = "red" if red else "green"
+    return report
+
+
+def job_markdown(meta, report):
+    lines = [f"### {meta['name']}: {report['verdict']}", ""]
+    counts = {key: len(report[key]) for key in ("failed", "flaky", "skipped", "incomplete", "known", "known_passing")}
+    lines.append(f"{len(report['tests'])} tests, {meta['runs']} run(s) each. Failed {counts['failed']}, flaky "
+                 f"{counts['flaky']}, skipped unexpectedly {counts['skipped']}, incomplete {counts['incomplete']}, "
+                 f"known failures {counts['known']}.")
+    lines.append("")
+    lines += [f"- Problem: {problem}" for problem in report["problems"]]
+    for key, heading in (("failed", "Failed"), ("flaky", "Flaky"), ("skipped", "Skipped unexpectedly"),
+                         ("incomplete", "Missing in a run"), ("known", "Known failure"),
+                         ("known_passing", "Known failure that passes now, remove its line"),
+                         ("allowed_skips", "Skipped as allowed")):
+        for name in report[key]:
+            outcomes = " ".join(report["tests"][name]["outcomes"])
+            lines.append(f"- {heading}: `{name}` ({outcomes})")
+    lines.append("")
+    for name in report["failed"] + report["flaky"]:
+        lines.append(f"<details><summary><code>{name}</code></summary>")
+        lines.append("")
+        lines += SUMMARY.message_block(report["tests"][name]["message"])
+        lines.append("</details>")
+        lines.append("")
+    return lines
+
+
+def command_job(arguments):
+    runs = read_runs(arguments.directory, arguments.runs)
+    meta = {"name": arguments.name, "scope": arguments.scope, "fault": arguments.fault or "", "runs": arguments.runs,
+            "url": arguments.job_url or ""}
+    report = judge_job(runs, arguments.scope, known_failures(), allowed_skips(), arguments.fault or "")
+    out = Path(arguments.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "verdict.json").write_text(json.dumps({"meta": meta, "report": report}, indent=1), encoding="utf-8")
+    text = "\n".join(job_markdown(meta, report))
+    (out / "summary.md").write_text(text + "\n", encoding="utf-8")
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            summary.write(text + "\n")
+    if os.environ.get("GITHUB_ACTIONS") == "true" and not meta["fault"]:
+        for key in ("failed", "flaky", "skipped", "incomplete"):
+            for name in report[key]:
+                message = "\n".join(report["tests"][name]["message"]) or key
+                print(f"::error title={SUMMARY.annotation(key + ': ' + name).replace(',', '%2C').replace(':', '%3A')}::"
+                      f"{SUMMARY.annotation(message)}")
+    return 1 if report["verdict"] == "red" and not meta["fault"] else 0
+
+
+# --- the whole run -----------------------------------------------------------------------------
+
+def counter_proof(jobs, fault_list):
+    """Per fault of faults.txt: the tests that caught it, and whether the expected ones did."""
+    rows = []
+    for fault, (targets, expected) in fault_list.items():
+        own = [job for job in jobs if job["meta"]["fault"] == fault]
+        if not own:
+            continue
+        caught = sorted({name for job in own for name, test in job["report"]["tests"].items() if "failed" in test["outcomes"]})
+        caught += [f"(problem) {problem}" for job in own for problem in job["report"]["problems"]]
+        missing = [pattern for pattern in expected if not any(fnmatch.fnmatchcase(name, pattern) for name in caught)]
+        real = [name for name in caught if not name.startswith("(problem)")]
+        if not real:
+            verdict = "NOT CAUGHT"
+        elif missing:
+            verdict = "caught, but not by the expected tests"
+        else:
+            verdict = "caught"
+        rows.append({"fault": fault, "targets": targets, "expected": expected, "caught": caught,
+                     "missing": missing, "verdict": verdict})
+    return rows
+
+
+def command_report(arguments):
+    jobs = []
+    for path in sorted(Path(arguments.directory).rglob("verdict.json")):
+        jobs.append(json.loads(path.read_text(encoding="utf-8")))
+    today = datetime.date.fromisoformat(arguments.today) if arguments.today else datetime.date.today()
+    lines = [f"## Big run: {{verdict}}", ""]
+    if arguments.run_url:
+        lines += [f"Run: {arguments.run_url}. Evidence (JUnit XML, logcat, diagnostic logs, screenshots, screen "
+                  "recordings of failed runs) in the artifacts `big-run-<job>`.", ""]
+    red = False
+    if arguments.expected_jobs is not None and len(jobs) < arguments.expected_jobs:
+        lines += [f"- **{arguments.expected_jobs - len(jobs)} of {arguments.expected_jobs} jobs left no verdict** "
+                  "(cancelled, timed out or broke off before the summary).", ""]
+        red = True
+
+    # Per block.
+    normal = [job for job in jobs if not job["meta"]["fault"]]
+    lines += ["| Job | Verdict | Tests | Failed | Flaky | Skipped | Incomplete | Known failures |",
+              "|---|---|---|---|---|---|---|---|"]
+    for job in sorted(normal, key=lambda j: j["meta"]["name"]):
+        report = job["report"]
+        name = job["meta"]["name"]
+        if job["meta"].get("url"):
+            name = f"[{name}]({job['meta']['url']})"
+        lines.append(f"| {name} | {report['verdict']} | {len(report['tests'])} | {len(report['failed'])} | "
+                     f"{len(report['flaky'])} | {len(report['skipped'])} | {len(report['incomplete'])} | {len(report['known'])} |")
+        red = red or report["verdict"] == "red"
+    lines.append("")
+    for job in sorted(normal, key=lambda j: j["meta"]["name"]):
+        if job["report"]["verdict"] == "red" or job["report"]["known_passing"]:
+            lines += job_markdown(job["meta"], job["report"])
+
+    # Known failures past their date, for the scopes that ran.
+    scopes = {job["meta"]["scope"] for job in jobs}
+    for entry in known_failures():
+        if entry["expires"] < today and any(fnmatch.fnmatchcase(scope, entry["scope"]) for scope in scopes):
+            lines.append(f"- **Known failure past its date** ({entry['expires']}): `{entry['scope']} {entry['test']}`, "
+                         f"{entry['reason']}. Look again, then remove the line or give it a new date.")
+            red = True
+    lines.append("")
+
+    # The counter-proof.
+    rows = counter_proof(jobs, read_faults())
+    if rows:
+        lines += ["### Counter-proof", "",
+                  "Each fault is a debug build broken on purpose (Faults.kt). It must turn tests red.", "",
+                  "| Fault | Verdict | Caught by | Expected |", "|---|---|---|---|"]
+        for row in rows:
+            caught = "<br>".join(f"`{name}`" for name in row["caught"][:25]) or "nothing"
+            if len(row["caught"]) > 25:
+                caught += f"<br>and {len(row['caught']) - 25} more"
+            verdict = row["verdict"] if row["verdict"] == "caught" else f"**{row['verdict']}**"
+            lines.append(f"| {row['fault']} | {verdict} | {caught} | {', '.join(f'`{e}`' for e in row['expected'])} |")
+            red = red or row["verdict"] != "caught"
+        lines.append("")
+        for row in rows:
+            if row["verdict"] == "NOT CAUGHT":
+                lines.append(f"- **Finding: no test notices the fault `{row['fault']}`.**")
+        lines.append("")
+
+    verdict = "red" if red else "green"
+    text = "\n".join(lines).replace("{verdict}", verdict)
+    Path(arguments.out).write_text(text + "\n", encoding="utf-8")
+    print(text)
+    return 1 if red else 0
+
+
+def read_faults(path=HERE / "faults.txt"):
+    result = {}
+    for fields in read_list(path, 2):
+        name, rest = fields
+        targets, *expected = rest.split()
+        result[name] = (targets.split(","), expected)
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    job = commands.add_parser("job")
+    job.add_argument("directory", type=Path)
+    job.add_argument("--name", required=True)
+    job.add_argument("--scope", required=True)
+    job.add_argument("--fault", default="")
+    job.add_argument("--runs", type=int, required=True)
+    job.add_argument("--out", required=True)
+    job.add_argument("--job-url", default="")
+    report = commands.add_parser("report")
+    report.add_argument("directory", type=Path)
+    report.add_argument("--out", required=True)
+    report.add_argument("--run-url", default="")
+    report.add_argument("--expected-jobs", type=int)
+    report.add_argument("--today", default="")
+    arguments = parser.parse_args(argv)
+    return command_job(arguments) if arguments.command == "job" else command_report(arguments)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

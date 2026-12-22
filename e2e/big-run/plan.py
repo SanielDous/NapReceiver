@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Plans the jobs of the big run (.github/workflows/big-run.yml, e2e/big-run/README.md).
+
+Usage: plan.py --blocks <list> --repeats <n> [--apis <list>] [--shards <list>] [--faults <list>]
+               [--soak-minutes <n>]
+
+Prints lines for $GITHUB_OUTPUT: `matrix=<JSON>` with one entry per job, `blocks=<names>` and
+`summary=<one line>`. Every job of the big run is an entry of the same matrix; the workflow runs each
+with e2e/big-run/job.sh, which reads the entry.
+
+A block is an entry of BLOCKS below. To add one (README, "Adding a block"):
+- write its test class in app/src/androidTestBigRun (built only for the big run, so the pull request
+  runs neither run nor skip it), or name existing classes;
+- add a Block here with the Gradle arguments that pick its classes, and the Android versions.
+That is all; the workflow, the summary and the issue take it from here.
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PACKAGE = "io.github.sanieldous.napreceiver"
+RUNNER_ARGUMENT = "-Pandroid.testInstrumentationRunnerArguments"
+
+# The Android versions of the big run: the minimum (API 33, Android 13), the two before the target
+# and the target (37.0, Android 17). The pull requests run API 36 (ci.yml).
+APIS = ["33", "35", "36", "37.0"]
+NEWEST = "36"
+
+
+@dataclass
+class Block:
+    name: str  # used in the input "blocks" and in the known failures
+    number: str  # the number of the owner's list of 22 Dec 2026 (issue #264)
+    title: str
+    kind: str  # suite: instrumented tests; lifecycle: e2e/big-run/lifecycle.sh
+    apis: list = field(default_factory=lambda: [NEWEST])
+    sharded: bool = False  # the whole suite in the shards of e2e/shard-args.sh
+    arguments: list = field(default_factory=list)  # Gradle arguments that pick the tests
+    build: str = "debug"  # debug or release
+    repeats: bool = True  # each test runs --repeats times; False for the long ones
+    timeout: int = 150  # minutes for the job
+
+
+BLOCKS = [
+    Block("versions", "1", "Android versions", "suite", apis=APIS, sharded=True),
+    Block(
+        "soak", "2", "Soak, two hours", "suite",
+        arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.SoakE2eTest"],
+        repeats=False, timeout=200,
+    ),
+    Block("lifecycle", "3", "Real lifecycle", "lifecycle", timeout=90),
+    Block(
+        "release", "8", "Release build", "suite", sharded=True, build="release",
+        arguments=[f"{RUNNER_ARGUMENT}.releaseSmoke=true"],
+    ),
+]
+
+# Classes that cannot run against the release build: it is not debuggable, so the switches for tests
+# (`…ForTests`) are off, and it has no empty activity for createComposeRule (ui-test-manifest is a
+# debug dependency). release_classes() finds them in the sources.
+NEEDS_DEBUG = re.compile(r"ForTests\b|createComposeRule\(|\bStoreScreenshotsTest\b")
+
+
+def shard_count():
+    count = 0
+    while subprocess.run(["bash", "shard-args.sh", str(count + 1)],
+                         capture_output=True, cwd=HERE.parent).returncode == 0:
+        count += 1
+    return count
+
+
+def shard_argument(shard):
+    return subprocess.run(["bash", "shard-args.sh", str(shard)],
+                          capture_output=True, text=True, check=True, cwd=HERE.parent).stdout.strip()
+
+
+def test_classes(source_root):
+    """The test classes (files with @Test) of a source folder, by simple name."""
+    classes = {}
+    for path in sorted(source_root.rglob("*.kt")):
+        text = path.read_text(encoding="utf-8")
+        if "@Test" in text:
+            classes[path.stem] = text
+    return classes
+
+
+def code_of(text):
+    """Kotlin source without its comments, so that a comment naming a switch does not count."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def release_classes(root):
+    """The classes of app/src/androidTest that can run against the release build, and the others."""
+    classes = test_classes(root / "app/src/androidTest")
+    runnable = sorted(name for name, text in classes.items() if not NEEDS_DEBUG.search(code_of(text)))
+    left_out = sorted(set(classes) - set(runnable))
+    return runnable, left_out
+
+
+def faults(root):
+    """The faults of the counter-proof: name -> (targets, expected catchers)."""
+    result = {}
+    for line in (root / "e2e/big-run/faults.txt").read_text(encoding="utf-8").splitlines():
+        line = "" if line.lstrip().startswith("#") else line.strip()
+        if not line:
+            continue
+        name, targets, *expected = line.split()
+        result[name] = (targets.split(","), expected)
+    return result
+
+
+def split(value):
+    return [item for item in re.split(r"[\s,]+", value or "") if item]
+
+
+def job(block, api, shard, arguments, runs, fault="", label=""):
+    name = f"{block.number} {block.title}"
+    if fault:
+        name = f"Counter-proof {fault}"
+    name += f", API {api}"
+    if shard:
+        name += f", shard {shard}"
+    if label:
+        name += f", {label}"
+    return {
+        "name": name,
+        "block": block.name if not fault else "counter-proof",
+        "kind": block.kind,
+        "api": api,
+        "shard": str(shard or ""),
+        "build": block.build,
+        "fault": fault,
+        "runs": runs,
+        "arguments": " ".join(arguments),
+        "timeout": block.timeout,
+        "scope": f"{block.name if not fault else 'counter-proof'}@{api}",
+    }
+
+
+def suite_jobs(block, apis, shards, runs, root, fault=""):
+    jobs = []
+    for api in apis:
+        if block.sharded:
+            for shard in shards:
+                arguments = [without_big_run_classes(shard_argument(shard), root)]
+                if block.build == "release":
+                    runnable, _ = release_classes(root)
+                    picked = set(runnable) & set(shard_classes(shard, root))
+                    if not picked:
+                        continue
+                    arguments = [f"{RUNNER_ARGUMENT}.class=" + ",".join(f"{PACKAGE}.{name}" for name in sorted(picked))]
+                jobs.append(job(block, api, shard, arguments + block.arguments, runs, fault))
+        else:
+            jobs.append(job(block, api, "", block.arguments, runs, fault))
+    return jobs
+
+
+def without_big_run_classes(argument, root):
+    """The shard that runs "all others" (notClass) must not run the classes of the big run's own
+    blocks (app/src/androidTestBigRun): they come in their own block, with their own arguments."""
+    if ".notClass=" not in argument:
+        return argument
+    own = sorted(test_classes(root / "app/src/androidTestBigRun"))
+    return argument + "".join(f",{PACKAGE}.{name}" for name in own)
+
+
+def shard_classes(shard, root):
+    """The classes a shard of e2e/shard-args.sh runs, by simple name."""
+    argument = shard_argument(shard)
+    named = [name.rsplit(".", 1)[-1] for name in argument.split("=", 1)[1].split(",")]
+    if ".notClass=" in argument:
+        return sorted(set(test_classes(root / "app/src/androidTest")) - set(named))
+    return named
+
+
+def plan(arguments, root=HERE.parent.parent):
+    wanted = set(split(arguments.blocks)) or {"all"}
+    by_name = {block.name: block for block in BLOCKS}
+    by_number = {block.number: block for block in BLOCKS}
+    if "all" in wanted:
+        wanted = {block.name for block in BLOCKS} | {"counter-proof"}
+    chosen = []
+    for item in sorted(wanted):
+        if item in by_name or item == "counter-proof":
+            chosen.append(item)
+        elif item in by_number:
+            chosen.append(by_number[item].name)
+        else:
+            raise SystemExit(f"unknown block {item!r}; known: {', '.join(list(by_name) + ['counter-proof'])}")
+    chosen = sorted(set(chosen), key=lambda name: [b.name for b in BLOCKS].index(name) if name in by_name else 99)
+
+    count = shard_count()
+    shards = [int(item) for item in split(arguments.shards)] or list(range(1, count + 1))
+    for shard in shards:
+        if not 1 <= shard <= count:
+            raise SystemExit(f"shard {shard} does not exist; e2e/shard-args.sh has {count}")
+    apis_override = split(arguments.apis)
+    jobs = []
+    for name in chosen:
+        if name == "counter-proof":
+            continue
+        block = by_name[name]
+        apis = apis_override or block.apis
+        runs = arguments.repeats if block.repeats else 1
+        if block.kind == "lifecycle":
+            jobs += [job(block, api, "", [], runs) for api in apis]
+        else:
+            extra = []
+            if name == "soak":
+                extra = [f"{RUNNER_ARGUMENT}.soakMinutes={arguments.soak_minutes}"]
+            jobs += [dict(item, arguments=(item["arguments"] + " " + " ".join(extra)).strip())
+                     for item in suite_jobs(block, apis, shards, runs, root)]
+
+    if "counter-proof" in chosen:
+        known = faults(root)
+        picked = split(arguments.faults) or list(known)
+        for fault in picked:
+            if fault not in known:
+                raise SystemExit(f"unknown fault {fault!r}; known: {', '.join(known)}")
+            targets, _ = known[fault]
+            for target in targets:
+                if target == "suite":
+                    suite = Block("versions", "1", "Android versions", "suite", sharded=True, timeout=150)
+                    jobs += suite_jobs(suite, [NEWEST], shards, 1, root, fault)
+                elif target == "soak":
+                    soak = by_name["soak"]
+                    jobs.append(job(soak, NEWEST, "", soak.arguments + [f"{RUNNER_ARGUMENT}.soakMinutes=6"], 1, fault, "short soak"))
+                elif target == "lifecycle":
+                    lifecycle = by_name["lifecycle"]
+                    jobs.append(job(lifecycle, NEWEST, "", [], 1, fault))
+                else:
+                    raise SystemExit(f"fault {fault}: unknown target {target!r}")
+    for item in jobs:
+        if item["fault"]:
+            item["timeout"] = min(item["timeout"], 120)
+        # The tests get less than the job, so that it still judges and uploads what it has.
+        item["test_timeout"] = item["timeout"] - 25
+    return chosen, jobs
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--blocks", default="all")
+    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--apis", default="")
+    parser.add_argument("--shards", default="")
+    parser.add_argument("--faults", default="")
+    parser.add_argument("--soak-minutes", type=int, default=120)
+    arguments = parser.parse_args(argv)
+    if arguments.repeats < 1:
+        raise SystemExit("--repeats must be 1 or more")
+    chosen, jobs = plan(arguments)
+    if not jobs:
+        raise SystemExit("the choice leaves no job to run")
+    print(f"blocks={' '.join(chosen)}")
+    print("matrix=" + json.dumps({"include": jobs}, separators=(",", ":")))
+    print(f"summary=Blocks: {', '.join(chosen)}; {len(jobs)} jobs; each test {arguments.repeats} times "
+          "(the soak and the counter-proof once).")
+    _, left_out = release_classes(HERE.parent.parent)
+    print("release_left_out=" + " ".join(left_out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,252 @@
+name: Big run
+
+# The big emulator run (owner's decision of 22 Dec 2026, issue #264; spec 13.4; e2e/big-run/README.md):
+# blocks of long and wide tests that would slow every pull request down. Weekly on main, and by
+# hand on any branch, so that a risky change can run it before its merge:
+#
+#   gh workflow run big-run.yml --ref <branch> -f blocks=versions,soak -f repeats=3
+#
+# Every job is an entry of one matrix that e2e/big-run/plan.py writes from its list of blocks.
+# Robustness before breadth: each test runs `repeats` times, a test with mixed results is flaky
+# and turns the run red, an unexpected skip turns it red, nothing is retried. A red scheduled run
+# opens or updates the issue "Big run failing"; the next green one closes it. Runs started by hand
+# never touch the issue; they only say what they would write.
+on:
+  schedule:
+    # Sunday 03:17 UTC, after the nightly run of Saturday night, off the full hour.
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      blocks:
+        description: >-
+          Blocks, by name or number: versions (1), soak (2), lifecycle (3), release (8),
+          counter-proof; or all
+        type: string
+        default: all
+      repeats:
+        description: How often each test runs (not the soak and the counter-proof)
+        type: number
+        default: 3
+      apis:
+        description: Only these Android versions (for example "36" or "33 37.0"); empty for the block's own
+        type: string
+        default: ''
+      shards:
+        description: Only these shards of the suite (for example "1"); empty for all
+        type: string
+        default: ''
+      faults:
+        description: Only these faults of the counter-proof (e2e/big-run/faults.txt); empty for all
+        type: string
+        default: ''
+      soak_minutes:
+        description: Length of the soak in minutes
+        type: number
+        default: 120
+
+concurrency:
+  group: big-run-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the scripts of the big run
+        run: python3 -I e2e/big-run/test_verdict.py
+      - name: Plan the jobs
+        id: plan
+        env:
+          BLOCKS: ${{ inputs.blocks || 'all' }}
+          REPEATS: ${{ inputs.repeats || 3 }}
+          APIS: ${{ inputs.apis }}
+          SHARDS: ${{ inputs.shards }}
+          FAULTS: ${{ inputs.faults }}
+          SOAK_MINUTES: ${{ inputs.soak_minutes || 120 }}
+        run: |
+          python3 -I e2e/big-run/plan.py --blocks "$BLOCKS" --repeats "$REPEATS" --apis "$APIS" \
+            --shards "$SHARDS" --faults "$FAULTS" --soak-minutes "$SOAK_MINUTES" > "$RUNNER_TEMP/plan.txt"
+          cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
+          count=$(sed -n 's/^matrix=//p' "$RUNNER_TEMP/plan.txt" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)["include"]))')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Plan"
+            sed -n 's/^summary=//p' "$RUNNER_TEMP/plan.txt"
+            echo
+            echo "Not run against the release build (they need the switches of debug builds): $(sed -n 's/^release_left_out=//p' "$RUNNER_TEMP/plan.txt")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  run:
+    name: ${{ matrix.name }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      BIG_RUN_OUT: ${{ github.workspace }}/big-run-out
+      API: ${{ matrix.api }}
+      FAULT: ${{ matrix.fault }}
+      RUNS: ${{ matrix.runs }}
+      ARGUMENTS: ${{ matrix.arguments }}
+      NAPRECEIVER_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Block 3 builds the last release from its tag.
+          fetch-depth: ${{ matrix.kind == 'lifecycle' && '0' || '1' }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # The big run reads the cache of main and writes none.
+          cache-read-only: true
+      - name: Choose the build
+        run: |
+          args="-PbigRun=true --init-script .github/actions/e2e-prepare/resolve-test-platform.gradle"
+          if [[ -n "$FAULT" ]]; then args="$args -PcounterProof=$FAULT"; fi
+          if [[ "${{ matrix.build }}" == release ]]; then
+            # As the job "Release build smoke" of ci.yml: the release build of the play variant,
+            # signed with the public debug key, its test APK built against it. No secret.
+            args="$args --init-script e2e/release-smoke.gradle"
+            {
+              echo "NAPRECEIVER_KEYSTORE_FILE=$GITHUB_WORKSPACE/app/debug.keystore"
+              echo "NAPRECEIVER_KEYSTORE_PASSWORD=android"
+              echo "NAPRECEIVER_KEY_ALIAS=androiddebugkey"
+              echo "NAPRECEIVER_KEY_PASSWORD=android"
+              echo "APP_ID=io.github.sanieldous.napreceiver"
+              echo "VARIANT=PlayRelease"
+            } >> "$GITHUB_ENV"
+          else
+            echo "VARIANT=FossDebug" >> "$GITHUB_ENV"
+          fi
+          echo "GRADLE_ARGS=$args" >> "$GITHUB_ENV"
+      - name: Build the app and its tests
+        # GRADLE_ARGS is unquoted on purpose: it holds several arguments.
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew ":app:assemble$VARIANT" ":app:assemble${VARIANT}AndroidTest" :app:resolveTestPlatform \
+                $GRADLE_ARGS --console=plain 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
+              exit 0
+            fi
+            if ! grep -q 'status code 429' "$RUNNER_TEMP/gradle.log" || [[ $attempt == 3 ]]; then exit 1; fi
+            echo "::warning::Maven Central answered 429 Too Many Requests; trying again in $((attempt * 60)) s."
+            sleep $((attempt * 60))
+          done
+      - name: Check that the release build carries no fault of the counter-proof
+        if: matrix.build == 'release'
+        run: bash e2e/big-run/check-no-faults.sh release app/build/outputs/apk/play/release/*.apk
+      - name: Check that the build carries its fault
+        if: matrix.fault != ''
+        run: bash e2e/big-run/check-no-faults.sh fault "$FAULT"
+      - name: Start the test camera
+        run: bash e2e/start-camera.sh
+      - name: Install the pinned emulator and system image
+        run: bash e2e/big-run/emulator.sh install "$API"
+      - name: Start the emulator
+        run: |
+          mkdir -p "$BIG_RUN_OUT"
+          bash e2e/big-run/emulator.sh start "$API" | tee "$BIG_RUN_OUT/device.txt"
+          { echo "### Device"; echo '```'; cat "$BIG_RUN_OUT/device.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Run the tests, ${{ matrix.runs }} time(s)
+        if: matrix.kind == 'suite'
+        timeout-minutes: ${{ matrix.test_timeout }}
+        # ARGUMENTS and GRADLE_ARGS are unquoted on purpose: they hold several arguments.
+        run: bash e2e/big-run/suite.sh "$RUNS" "$BIG_RUN_OUT" ":app:connected${VARIANT}AndroidTest" --offline $GRADLE_ARGS $ARGUMENTS
+      - name: Run the real lifecycle, ${{ matrix.runs }} time(s)
+        if: matrix.kind == 'lifecycle'
+        timeout-minutes: ${{ matrix.test_timeout }}
+        run: bash e2e/big-run/lifecycle.sh "$RUNS" "$BIG_RUN_OUT"
+      - name: Judge the job
+        if: always()
+        env:
+          NAME: ${{ matrix.name }}
+          SCOPE: ${{ matrix.scope }}
+          JOB_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          docker logs napreceiver-camera > "$BIG_RUN_OUT/camera.log" 2>&1 || true
+          python3 -I e2e/big-run/verdict.py job "$BIG_RUN_OUT" --name "$NAME" --scope "$SCOPE" \
+            --fault "$FAULT" --runs "$RUNS" --out "$BIG_RUN_OUT/verdict" --job-url "$JOB_URL"
+      - name: Stop the emulator
+        if: always()
+        run: bash e2e/big-run/emulator.sh stop
+      - name: Upload the verdict
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: big-run-verdict-${{ strategy.job-index }}
+          path: big-run-out/verdict/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: big-run-${{ strategy.job-index }}-${{ matrix.block }}-${{ matrix.api }}${{ matrix.shard && format('-shard-{0}', matrix.shard) || '' }}${{ matrix.fault && format('-{0}', matrix.fault) || '' }}
+          path: big-run-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+  report:
+    name: Report
+    needs: [plan, run]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the verdicts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: big-run-verdict-*
+          path: verdicts
+      - name: Judge the run
+        id: judge
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COUNT: ${{ needs.plan.outputs.count }}
+        run: |
+          mkdir -p verdicts
+          if python3 -I e2e/big-run/verdict.py report verdicts --out report.md --run-url "$RUN_URL" --expected-jobs "$COUNT"; then
+            echo "result=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=failure" >> "$GITHUB_OUTPUT"
+          fi
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      # Only the scheduled run on main writes to the issue; a run by hand, on any branch, only says
+      # what it would write. A cancelled run says nothing about the tests and leaves the issue.
+      - name: Open, update or close the issue about a red big run
+        if: needs.run.result != 'cancelled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ steps.judge.outputs.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ISSUE_TITLE: Big run failing
+          ISSUE_LABEL: big-run
+          ISSUE_WHAT: The big emulator run (e2e/big-run/README.md)
+          DRY_RUN: ${{ (github.event_name == 'schedule' && github.ref == 'refs/heads/main') && '' || '--dry-run' }}
+        run: bash e2e/nightly-issue.sh "$RESULT" report.md "$RUN_URL" $DRY_RUN
+      - name: Fail when the run is red
+        if: steps.judge.outputs.result != 'success'
+        run: exit 1

@@ -1,0 +1,6 @@
+# Tests of the big run that fail for a reason outside the app, by block and Android version
+# (e2e/big-run/README.md). A test listed here that fails in every run does not turn the run red; it
+# is listed in the summary. One that passes is listed too, so that its line can go. An entry past
+# its date turns the run red: look again, then remove it or give it a new date with the reason.
+#
+# scope (block@api, * for any)   test (Class.method or Class.*)   expires (YYYY-MM-DD)   reason

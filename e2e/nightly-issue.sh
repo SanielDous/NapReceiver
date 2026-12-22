@@ -8,11 +8,14 @@
 #
 # Usage: nightly-issue.sh failure|success <summary file> <run URL> [--dry-run]
 # Needs gh with GH_TOKEN and GH_REPO. --dry-run reads the issues but only prints what it would
-# write; the runs of the pull request that changes the nightly use it.
+# write; the runs of the pull request that changes the nightly use it. The big run
+# (big-run.yml) keeps its own issue with the same script: ISSUE_TITLE, ISSUE_LABEL and ISSUE_WHAT
+# name it.
 set -euo pipefail
 
-title="Nightly tests failing"
-label=nightly
+title=${ISSUE_TITLE:-Nightly tests failing}
+label=${ISSUE_LABEL:-nightly}
+what=${ISSUE_WHAT:-The nightly end-to-end tests}
 result=$1
 summary=$2
 run_url=$3
@@ -29,7 +32,7 @@ write() {
 # The issue body has a limit of 65536 characters; the summary of a very red night may be longer.
 body=$(mktemp)
 {
-  echo "The nightly end-to-end tests failed in $run_url (spec section 13.4)."
+  echo "$what failed in $run_url (spec section 13.4)."
   echo
   head -c 60000 "$summary"
 } > "$body"
@@ -41,21 +44,21 @@ number=$(gh issue list --state open --label "$label" --search "in:title \"$title
 case "$result" in
   failure)
     if [[ -n "$number" ]]; then
-      echo "Issue #$number is open; adding this night to it."
+      echo "Issue #$number is open; adding this run to it."
       write issue comment "$number" --body-file "$body"
     else
       echo "Opening the issue \"$title\"."
       write label create "$label" --color BFD4F2 \
-        --description "Failures of the nightly end-to-end tests" --force
+        --description "Failures of ${what,}" --force
       write issue create --title "$title" --label "$label" --body-file "$body"
     fi
     ;;
   success)
     if [[ -n "$number" ]]; then
-      echo "The night was green; closing issue #$number."
-      write issue close "$number" --comment "The nightly end-to-end tests passed again in $run_url."
+      echo "The run was green; closing issue #$number."
+      write issue close "$number" --comment "$what passed again in $run_url."
     else
-      echo "The night was green and no issue is open."
+      echo "The run was green and no issue is open."
     fi
     ;;
   *)
