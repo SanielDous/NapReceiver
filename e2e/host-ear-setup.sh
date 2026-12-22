@@ -30,7 +30,13 @@ pactl set-default-sink ear
 pactl set-default-source mic.monitor
 pactl list short sinks
 
-server="unix:$XDG_RUNTIME_DIR/pulse/native"
+# The emulator brings its own, older PulseAudio client, which failed on the default socket with
+# "Failed to initialize PA context" (no cookie on the runner). A socket of its own without
+# authentication: only the runner's own processes reach it.
+socket="$XDG_RUNTIME_DIR/napreceiver-ear.sock"
+pactl load-module module-native-protocol-unix auth-anonymous=1 socket="$socket"
+server="unix:$socket"
+PULSE_SERVER=$server pactl info | head -3
 if [[ -n "${GITHUB_ENV:-}" ]]; then
   {
     echo "PULSE_SERVER=$server"

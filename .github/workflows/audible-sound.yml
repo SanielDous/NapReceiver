@@ -58,6 +58,8 @@ jobs:
       # include -noaudio, so they are named here without it.
       - name: Run the audible-sound tests in the emulator, ${{ env.RUNS }} times
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          PULSE_LOG: 4
         with:
           api-level: 36
           arch: x86_64
@@ -65,7 +67,8 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
           script: |
-            pactl list short sink-inputs; pactl list short clients
+            find "$ANDROID_HOME/emulator" -name 'libpulse*' | head -5
+            pactl list short sink-inputs; pactl list clients | grep -E 'Client|application.name|process.binary' || true
             bash e2e/repeat-tests.sh "$RUNS" audible-results --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
       - name: List the failed and flaky tests
         if: always()
