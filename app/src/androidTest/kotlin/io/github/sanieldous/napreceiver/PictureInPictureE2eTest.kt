@@ -252,6 +252,27 @@ class PictureInPictureE2eTest {
     }
 
     /**
+     * Issue #267: on a fresh install, with nothing stored, the setting is on, and once monitoring
+     * runs on the home screen Android knows to open the window; the home key opens it.
+     */
+    @Test
+    fun aFreshInstallHasTheWindowOnAndArmedOnTheHomeScreen() {
+        scenario?.close()
+        Cleanup.clearStores(context)
+        SetupMarker(context).finished = true
+        assertTrue("nothing stored: the setting is on", SettingsStore(context).load().pictureInPicture)
+        DiagnosticLog.clear()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitUntil(UI_MS) { has("home_settings") }
+
+        startAndShowThePicture()
+        waitUntil("Android knows to open the window", UI_MS) { DiagnosticLog.text().endsWithWish(off = false) }
+        pressHome()
+        waitUntil("the window opens by itself", PIP_MS) { inWindow() }
+        assertEquals("no hint for the window", emptyList<LeaveHint>(), hints.toList())
+    }
+
+    /**
      * No window without monitoring, none from another screen than the home screen, none once the
      * setting is switched off: leaving is leaving as before, and with monitoring the background
      * stream follows after the delay.

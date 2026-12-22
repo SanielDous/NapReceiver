@@ -126,6 +126,7 @@ import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.core.view.PictureInPictureSupport
 import io.github.sanieldous.napreceiver.core.view.WindowShape
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import kotlinx.coroutines.delay
@@ -158,6 +159,7 @@ fun SetupScreen(
     testAlarmEnded: MonitorMode.TestAlarmEnded? = null,
     onTestAlarm: () -> Unit = {},
     onAcknowledgeTestAlarm: () -> Unit = {},
+    pictureInPictureSupport: PictureInPictureSupport = PictureInPictureSupport.AVAILABLE,
 ) {
     val context = LocalContext.current
     // The way out of a step often leads through Android; coming back, the page is current again,
@@ -596,6 +598,16 @@ private fun SetupPage(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.testTag("setup_media_card"),
                     )
+                    // F8a, issue #267: the window is on by default; nobody should first meet the
+                    // picture of the child above other apps, or in a shared screen, unwarned.
+                    if (settings.pictureInPicture && pictureInPictureSupport == PictureInPictureSupport.AVAILABLE) {
+                        Text(
+                            stringResource(R.string.setup_picture_in_picture),
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("setup_picture_in_picture"),
+                        )
+                    }
                 }
             }
         },

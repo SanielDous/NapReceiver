@@ -227,7 +227,7 @@
     <string name="setting_keep_screen_on_text">Zolang de bewaking loopt en het beeld op het scherm staat. Uit: het scherm gaat zoals gewoonlijk uit, en de bewaking loopt door. Geldt meteen.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
     <string name="setting_pip_title">Scherm-in-scherm bij het verlaten van de app</string>
-    <string name="setting_pip_text">Verlaat je de app vanaf het startscherm van de app terwijl de bewaking loopt, dan blijft het beeld in een klein venster boven andere apps. In het venster loopt de hoofdstream met beeld door; dat kost meer batterij dan alleen het geluid. Het venster houdt het scherm niet aan. Sluit je het, dan loopt zoals gewoonlijk alleen het geluid door. Geldt meteen.</string>
+    <string name="setting_pip_text">Ga je tijdens de bewaking van het startscherm van de app naar het startscherm van je telefoon of naar het overzicht van recente apps, dan blijft het beeld in een klein venster boven andere apps. Met “Terug” op het startscherm van de app sluit je de app zonder venster, en het geluid loopt door. In het venster loopt de hoofdstream met beeld door; dat kost meer batterij dan alleen het geluid. Het venster houdt het scherm niet aan. Sluit je het, dan loopt zoals gewoonlijk alleen het geluid door. Geldt meteen.</string>
     <string name="setting_pip_not_on_this_phone">Deze telefoon biedt geen scherm-in-scherm.</string>
     <string name="setting_pip_off_in_android">Scherm-in-scherm staat voor deze app uit in de instellingen van Android. Zolang het daar niet is toegestaan, werkt het verlaten van de app zoals voorheen.</string>
     <string name="setting_level_notification_title">Geluidsniveau in de melding</string>
@@ -479,6 +479,8 @@
     <string name="setting_vpn_mobile_confirm_text">Beeld, geluid en de inloggegevens van de camera gaan dan via de tunnel van de VPN-app over het mobiele netwerk. NapReceiver kan niet controleren wat de VPN-app ermee doet: gebruik alleen een VPN-app die je vertrouwt en die naar je thuisnetwerk leidt. Dat verbruikt mobiele data: gemeten met één camera ongeveer 0,5 tot 1,2 Mbit/s, dat is enkele honderden MB per uur. Zonder VPN-app maakt NapReceiver ook dan nooit verbinding via mobiele data.</string>
     <string name="setup_test_no_camera">Er is nog geen camera ingesteld, dus er is niets te testen. Stel er een in, of sla deze stap over.</string>
     <string name="setup_media_card">Tijdens de bewaking toont de mediakaart op het vergrendelscherm de status, en dempen of beëindigen kost daar twee tikken, zodat één aanraking in het donker niets verandert.</string>
+    <!-- F8a, issue #267: the small window is on by default; said once in the setup. -->
+    <string name="setup_picture_in_picture">Ga je tijdens de bewaking naar het startscherm van je telefoon, dan blijft het beeld van de camera in een klein venster boven andere apps, ook als je je scherm deelt. Je kunt dit uitzetten in de instellingen onder “Weergave”.</string>
     <string name="setup_without">Wat gebeurt er zonder dit?</string>
     <string name="setup_network_without">De app kan de camera niet bereiken, en de bewaking kan niet starten.</string>
     <string name="setup_camera_without">Zonder camera is er niets te bewaken en niets te testen. Je kunt er later een instellen met het camerasymbool bovenaan op het startscherm van de app.</string>

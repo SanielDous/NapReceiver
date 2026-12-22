@@ -228,7 +228,7 @@
     <string name="setting_keep_screen_on_text">Mentre il monitoraggio è attivo e l\'immagine è sullo schermo. Disattivato: lo schermo si spegne come al solito e il monitoraggio continua. Ha effetto subito.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
     <string name="setting_pip_title">Picture-in-picture quando esci dall\'app</string>
-    <string name="setting_pip_text">Se esci dall\'app dalla sua schermata principale mentre il monitoraggio è attivo, l\'immagine resta in una piccola finestra sopra le altre app. Nella finestra lo stream principale continua con l\'immagine, e questo consuma più batteria del solo audio. La finestra non tiene acceso lo schermo. Se la chiudi, continua solo l\'audio, come al solito. Ha effetto subito.</string>
+    <string name="setting_pip_text">Se, mentre il monitoraggio è attivo, passi dalla schermata principale dell\'app alla schermata Home del telefono o alla panoramica delle app recenti, l\'immagine resta in una piccola finestra sopra le altre app. Con «Indietro» nella schermata principale dell\'app la chiudi senza finestra, e l\'audio continua. Nella finestra lo stream principale continua con l\'immagine, e questo consuma più batteria del solo audio. La finestra non tiene acceso lo schermo. Se la chiudi, continua solo l\'audio, come al solito. Ha effetto subito.</string>
     <string name="setting_pip_not_on_this_phone">Questo telefono non offre il picture-in-picture.</string>
     <string name="setting_pip_off_in_android">Il picture-in-picture è disattivato per questa app nelle impostazioni di Android. Finché non viene consentito lì, uscire dall\'app funziona come prima.</string>
     <string name="setting_level_notification_title">Livello audio nella notifica</string>
@@ -484,6 +484,8 @@
     <string name="setting_vpn_mobile_confirm_text">Immagine, audio e dati di accesso alla telecamera passano allora nel tunnel dell\'app VPN attraverso la rete mobile. NapReceiver non può verificare che cosa ne fa l\'app VPN: usa solo un\'app VPN di cui ti fidi e che porta nella tua rete domestica. Consuma dati mobili: misurati con una telecamera, circa da 0,5 a 1,2 Mbit/s, cioè diverse centinaia di MB all\'ora. Senza un\'app VPN, NapReceiver continua a non collegarsi mai tramite dati mobili.</string>
     <string name="setup_test_no_camera">Non è ancora configurata nessuna telecamera, quindi non c\'è niente da provare. Configurane una o salta questo passaggio.</string>
     <string name="setup_media_card">Durante il monitoraggio, i controlli multimediali sulla schermata di blocco mostrano lo stato, e silenziare o terminare da lì richiede due tocchi, così un solo tocco al buio non cambia nulla.</string>
+    <!-- F8a, issue #267: the small window is on by default; said once in the setup. -->
+    <string name="setup_picture_in_picture">Se durante il monitoraggio vai alla schermata Home del telefono, l\'immagine della telecamera resta in una piccola finestra sopra le altre app, anche mentre condividi lo schermo. Puoi disattivarlo nelle impostazioni, in «Schermo».</string>
     <string name="setup_without">Che cosa succede senza?</string>
     <string name="setup_network_without">L\'app non può raggiungere la telecamera e il monitoraggio non può partire.</string>
     <string name="setup_camera_without">Senza telecamera non c\'è niente da monitorare né da provare. Puoi configurarne una più tardi con il simbolo della telecamera in alto nella schermata principale dell\'app.</string>

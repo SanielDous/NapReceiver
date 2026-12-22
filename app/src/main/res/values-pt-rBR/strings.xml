@@ -229,7 +229,7 @@
     <string name="setting_keep_screen_on_text">Enquanto o monitoramento está ativo e a imagem está na tela. Desativado: a tela desliga como de costume, e o monitoramento continua. Vale imediatamente.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
     <string name="setting_pip_title">Picture-in-picture ao sair do app</string>
-    <string name="setting_pip_text">Se você sair do app a partir da tela principal do app enquanto o monitoramento está ativo, a imagem fica em uma janela pequena sobre outros apps. Na janela, o stream principal continua com a imagem, o que gasta mais bateria do que só o som. A janela não mantém a tela ligada. Se você fechá-la, só o som continua, como de costume. Vale imediatamente.</string>
+    <string name="setting_pip_text">Se, com o monitoramento ativo, você passar da tela principal do app para a tela inicial do celular ou para a visão geral dos apps recentes, a imagem fica em uma janela pequena sobre outros apps. Com “Voltar” na tela principal do app, você fecha o app sem janela, e o som continua. Na janela, o stream principal continua com a imagem, o que gasta mais bateria do que só o som. A janela não mantém a tela ligada. Se você fechá-la, só o som continua, como de costume. Vale imediatamente.</string>
     <string name="setting_pip_not_on_this_phone">Este celular não oferece picture-in-picture.</string>
     <string name="setting_pip_off_in_android">O picture-in-picture está desativado para este app nas configurações do Android. Até que seja permitido lá, sair do app funciona como antes.</string>
     <string name="setting_level_notification_title">Nível de som na notificação</string>
@@ -486,6 +486,8 @@
     <string name="setting_vpn_mobile_confirm_text">A imagem, o som e os dados de login da câmera passam então pelo túnel do app de VPN através da rede móvel. O NapReceiver não consegue verificar o que o app de VPN faz com eles: use só um app de VPN em que você confie e que leve à sua rede doméstica. Isso usa dados móveis: medido com uma câmera, cerca de 0,5 a 1,2 Mbit/s, ou seja, várias centenas de MB por hora. Mesmo assim, sem um app de VPN o NapReceiver nunca se conecta por dados móveis.</string>
     <string name="setup_test_no_camera">Nenhuma câmera configurada ainda, então não há nada para testar. Configure uma ou pule esta etapa.</string>
     <string name="setup_media_card">Durante o monitoramento, o cartão de mídia na tela de bloqueio mostra o estado, e silenciar ou encerrar ali exige dois toques, para que um único toque no escuro não mude nada.</string>
+    <!-- F8a, issue #267: the small window is on by default; said once in the setup. -->
+    <string name="setup_picture_in_picture">Se você for para a tela inicial do celular durante o monitoramento, a imagem da câmera fica em uma janela pequena sobre outros apps, também enquanto você compartilha a tela. Você pode desativar isso nas configurações, em “Tela”.</string>
     <string name="setup_without">O que acontece sem isso?</string>
     <string name="setup_network_without">O app não consegue chegar à câmera, e o monitoramento não pode começar.</string>
     <string name="setup_camera_without">Sem uma câmera, não há nada para monitorar nem para testar. Você pode configurar uma mais tarde com o símbolo da câmera no alto da tela principal do app.</string>

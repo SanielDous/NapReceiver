@@ -35,7 +35,7 @@ class SettingsCodecTest {
         notificationPicture = true,
         pictureOnLockScreen = true,
         pictureFollowsZoom = false,
-        pictureInPicture = true,
+        pictureInPicture = false,
         vpnOverMobileData = true,
     )
 
@@ -127,11 +127,11 @@ class SettingsCodecTest {
     }
 
     @Test
-    fun `picture-in-picture is off unless stored as on`() {
-        // F8a: a file or a store from before the setting existed opens no window.
-        assertFalse(SettingsCodec.fromMap(SettingsCodec.toMap(AppSettings()) - "pictureInPicture").pictureInPicture)
-        assertFalse(SettingsCodec.fromMap(mapOf("pictureInPicture" to "yes")).pictureInPicture)
-        assertEquals(AppSettings(pictureInPicture = true), SettingsCodec.fromMap(mapOf("pictureInPicture" to "true")))
+    fun `picture-in-picture is on unless stored as off`() {
+        // F8a, issue #267: a file or a store from before the setting existed takes the default, on.
+        assertTrue(SettingsCodec.fromMap(SettingsCodec.toMap(AppSettings()) - "pictureInPicture").pictureInPicture)
+        assertTrue(SettingsCodec.fromMap(mapOf("pictureInPicture" to "yes")).pictureInPicture)
+        assertEquals(AppSettings(pictureInPicture = false), SettingsCodec.fromMap(mapOf("pictureInPicture" to "false")))
     }
 
     @Test

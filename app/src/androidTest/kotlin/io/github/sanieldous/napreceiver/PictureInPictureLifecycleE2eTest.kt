@@ -62,8 +62,9 @@ class PictureInPictureLifecycleE2eTest {
         }
         Cleanup.clearStores(context)
         SetupMarker(context).finished = true
-        // The setting stays off: with it on, Android could open the real window when the
-        // transparent activity comes in front, and this test is about the state, the same everywhere.
+        // The setting is off (on by default since issue #267): with it on, Android could open the
+        // real window when the transparent activity comes in front, and this test is about the
+        // state, the same everywhere.
         SettingsStore(context).save(QUICK)
         val camera = Uri.parse(cameraUrl)
         relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT)
@@ -244,7 +245,13 @@ class PictureInPictureLifecycleE2eTest {
          * A short detection time, the picture in the notification on, to see that none comes while
          * paused, and the detailed log, which says when the sound output runs dry.
          */
-        val QUICK = AppSettings(detectionTimeSeconds = 3, maxReconnectDelaySeconds = 5, notificationPicture = true, diagnosticLog = true)
+        val QUICK = AppSettings(
+            detectionTimeSeconds = 3,
+            maxReconnectDelaySeconds = 5,
+            notificationPicture = true,
+            diagnosticLog = true,
+            pictureInPicture = false,
+        )
 
         /** Long enough to tell "within the delay" from "after it" by polling. */
         const val BACKGROUND_DELAY_MS = 4_000L

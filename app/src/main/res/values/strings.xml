@@ -225,7 +225,7 @@
     <string name="setting_keep_screen_on_text">While monitoring runs and the picture is on screen. Off: the screen switches off as usual, and monitoring continues. Applies at once.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
     <string name="setting_pip_title">Picture-in-picture when leaving the app</string>
-    <string name="setting_pip_text">If you leave the app from its home screen while monitoring runs, the picture stays in a small window above other apps. In the window the main stream keeps running with its picture, which uses more battery than sound alone. The window does not keep the screen on. Close it and only the sound plays on, as usual. Applies at once.</string>
+    <string name="setting_pip_text">If you go from the home screen of the app to your phone\'s home screen or to the overview of recent apps while monitoring runs, the picture stays in a small window above other apps. With \"Back\" on the home screen of the app, you close the app without a window, and the sound plays on. In the window the main stream keeps running with its picture, which uses more battery than sound alone. The window does not keep the screen on. Close it and only the sound plays on, as usual. Applies at once.</string>
     <string name="setting_pip_not_on_this_phone">This phone does not offer picture-in-picture.</string>
     <string name="setting_pip_off_in_android">Picture-in-picture is switched off for this app in Android\'s settings. Until it is allowed there, leaving the app works as before.</string>
     <string name="setting_level_notification_title">Sound level in the notification</string>
@@ -476,6 +476,8 @@
     <string name="setting_vpn_mobile_confirm_text">Picture, sound and the sign-in to the camera then travel through the tunnel of the VPN app over the mobile network. NapReceiver cannot check what the VPN app does with them: use only a VPN app you trust and that leads into your home network. It uses mobile data: measured with one camera, about 0.5 to 1.2 Mbit/s, that is several hundred MB per hour. Without a VPN app NapReceiver still never connects over mobile data.</string>
     <string name="setup_test_no_camera">No camera is set up yet, so there is nothing to test. Set one up, or skip this step.</string>
     <string name="setup_media_card">During monitoring the media card on the lock screen shows the state, and muting or stopping there takes two taps, so that a single touch in the dark changes nothing.</string>
+    <!-- F8a, issue #267: the small window is on by default; said once in the setup. -->
+    <string name="setup_picture_in_picture">If you go to your phone\'s home screen while monitoring runs, the picture of the camera stays in a small window above other apps, also while you share your screen. You can switch this off in the settings under \"Display\".</string>
     <string name="setup_without">What happens without it?</string>
     <string name="setup_network_without">The app cannot reach the camera, and monitoring cannot start.</string>
     <string name="setup_camera_without">Without a camera there is nothing to monitor and nothing to test. You can set one up later with the camera symbol at the top of the home screen.</string>

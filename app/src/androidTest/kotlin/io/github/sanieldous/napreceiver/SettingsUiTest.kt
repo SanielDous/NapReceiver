@@ -442,6 +442,7 @@ class SettingsUiTest {
             "settings_ramp",
             "settings_silence_hint",
             "settings_picture_zoom",
+            "settings_picture_in_picture",
         )
 
         /** Every switch the other way round, and the noise vibration set to "always". */
@@ -465,7 +466,7 @@ class SettingsUiTest {
             notificationPicture = true,
             pictureOnLockScreen = true,
             pictureFollowsZoom = false,
-            pictureInPicture = true,
+            pictureInPicture = false,
         )
 
         /** Every slider of the settings, each moved to a value within its limits but its default. */

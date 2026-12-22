@@ -62,6 +62,29 @@ class SettingsTransferTest {
     private fun cameras() = CameraStore(context, CAMERAS, cipher)
     private fun transfer() = SettingsTransfer(settings(), cameras())
 
+    /**
+     * Issue #267: picture-in-picture is on by default. A fresh install has it on. A store written
+     * before (no version) holds "false" after any save, chosen or not: it gets the new default, and
+     * only a stored "on" stays. A choice saved from now on stays, off as well as on.
+     */
+    @Test
+    fun pictureInPictureIsOnForAFreshInstallAndAfterAnOlderStoreUnlessChosenSinceThen() {
+        assertTrue("a fresh install", settings().load().pictureInPicture)
+
+        val preferences = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
+        preferences.edit().putString("gracePeriodSeconds", "45").putString("pictureInPicture", "false").commit()
+        val older = settings().load()
+        assertTrue("an older store gets the new default", older.pictureInPicture)
+        assertEquals("the other values stay", 45, older.gracePeriodSeconds)
+        preferences.edit().putString("pictureInPicture", "true").commit()
+        assertTrue("an older store that holds on", settings().load().pictureInPicture)
+
+        settings().save(AppSettings(pictureInPicture = false))
+        assertFalse("switched off since then", settings().load().pictureInPicture)
+        settings().save(AppSettings(gracePeriodSeconds = 45))
+        assertEquals(AppSettings(gracePeriodSeconds = 45), settings().load())
+    }
+
     @Test
     fun theFileHoldsNoPasswordAndRestoresTheSamePhone() {
         settings().save(AppSettings(gracePeriodSeconds = 45, alarmVibration = false))
@@ -119,7 +142,7 @@ class SettingsTransferTest {
             notificationPicture = true,
             pictureOnLockScreen = true,
             pictureFollowsZoom = false,
-            pictureInPicture = true,
+            pictureInPicture = false,
         )
         val gated = camera.copy(settings = camera.settings.copy(noiseGateDbfs = -35))
         settings().save(changed)

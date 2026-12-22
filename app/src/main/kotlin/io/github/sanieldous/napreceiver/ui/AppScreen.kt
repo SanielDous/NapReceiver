@@ -818,6 +818,7 @@ fun AppScreen(
                                 onBack = setupBack,
                                 testAlarmSounding = ui.testAlarmSounding,
                                 testAlarmEnded = ui.testAlarmEnded,
+                                pictureInPictureSupport = pictureInPictureSupport,
                                 onTestAlarm = ::startTestAlarm,
                                 onAcknowledgeTestAlarm = ::acknowledgeTestAlarm,
                             )

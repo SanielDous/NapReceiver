@@ -3,11 +3,12 @@ package io.github.sanieldous.napreceiver.data
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
-import io.github.sanieldous.napreceiver.core.settings.SettingsCodec
+import io.github.sanieldous.napreceiver.core.settings.StoredSettings
 
 /**
  * The settings of the app (spec section 14), kept on the device. Reading never fails: whatever
- * cannot be read becomes the default, and numbers are forced into their limits (S2, S5).
+ * cannot be read becomes the default, and numbers are forced into their limits (S2, S5). Each save
+ * writes every value and the version of the store ([StoredSettings], issue #267).
  */
 class SettingsStore(context: Context, preferencesName: String = DEFAULT_PREFERENCES) {
 
@@ -15,12 +16,12 @@ class SettingsStore(context: Context, preferencesName: String = DEFAULT_PREFEREN
         context.applicationContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
 
     fun load(): AppSettings =
-        SettingsCodec.fromMap(preferences.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap())
+        StoredSettings.read(preferences.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap())
 
     fun save(settings: AppSettings) {
         preferences.edit().apply {
             clear()
-            SettingsCodec.toMap(settings.coerced()).forEach { (key, value) -> putString(key, value) }
+            StoredSettings.write(settings).forEach { (key, value) -> putString(key, value) }
         }.apply()
     }
 

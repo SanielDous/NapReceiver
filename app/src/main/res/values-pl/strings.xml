@@ -228,7 +228,7 @@
     <string name="setting_keep_screen_on_text">Gdy monitorowanie działa, a obraz jest na ekranie. Wyłączone: ekran wyłącza się jak zwykle, a monitorowanie trwa dalej. Działa od razu.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
     <string name="setting_pip_title">Obraz w obrazie po wyjściu z aplikacji</string>
-    <string name="setting_pip_text">Jeśli wyjdziesz z aplikacji z jej ekranu głównego, gdy monitorowanie działa, obraz zostaje w małym oknie nad innymi aplikacjami. W oknie strumień główny działa dalej z obrazem, co zużywa więcej baterii niż sam dźwięk. Okno nie utrzymuje włączonego ekranu. Gdy je zamkniesz, jak zwykle gra dalej tylko dźwięk. Działa od razu.</string>
+    <string name="setting_pip_text">Jeśli podczas monitorowania przejdziesz z ekranu głównego aplikacji na ekran główny telefonu lub do przeglądu ostatnich aplikacji, obraz zostaje w małym oknie nad innymi aplikacjami. Gdy na ekranie głównym aplikacji użyjesz „Wstecz”, zamkniesz aplikację bez okna, a dźwięk gra dalej. W oknie strumień główny działa dalej z obrazem, co zużywa więcej baterii niż sam dźwięk. Okno nie utrzymuje włączonego ekranu. Gdy je zamkniesz, jak zwykle gra dalej tylko dźwięk. Działa od razu.</string>
     <string name="setting_pip_not_on_this_phone">Ten telefon nie oferuje trybu obraz w obrazie.</string>
     <string name="setting_pip_off_in_android">Obraz w obrazie jest wyłączony dla tej aplikacji w ustawieniach Androida. Dopóki nie zostanie tam dozwolony, wyjście z aplikacji działa jak dotąd.</string>
     <string name="setting_level_notification_title">Poziom dźwięku w powiadomieniu</string>
@@ -488,6 +488,8 @@
     <string name="setting_vpn_mobile_confirm_text">Obraz, dźwięk oraz dane logowania do kamery przechodzą wtedy przez tunel aplikacji VPN w sieci komórkowej. NapReceiver nie może sprawdzić, co aplikacja VPN z nimi robi: używaj tylko aplikacji VPN, której ufasz i która prowadzi do twojej sieci domowej. To zużywa dane mobilne: zmierzone z jedną kamerą około 0,5–1,2 Mbit/s, czyli kilkaset MB na godzinę. Bez aplikacji VPN NapReceiver także wtedy nigdy nie łączy się przez dane mobilne.</string>
     <string name="setup_test_no_camera">Nie skonfigurowano jeszcze żadnej kamery, więc nie ma czego testować. Skonfiguruj kamerę albo pomiń ten krok.</string>
     <string name="setup_media_card">Podczas monitorowania karta multimediów na ekranie blokady pokazuje stan, a wyciszenie lub zakończenie wymaga tam dwóch dotknięć, aby pojedyncze dotknięcie w ciemności niczego nie zmieniło.</string>
+    <!-- F8a, issue #267: the small window is on by default; said once in the setup. -->
+    <string name="setup_picture_in_picture">Jeśli podczas monitorowania przejdziesz na ekran główny telefonu, obraz z kamery zostaje w małym oknie nad innymi aplikacjami, także gdy udostępniasz ekran. Możesz to wyłączyć w ustawieniach w sekcji „Wyświetlanie”.</string>
     <string name="setup_without">Co się stanie bez tego?</string>
     <string name="setup_network_without">Aplikacja nie może połączyć się z kamerą, a monitorowania nie da się włączyć.</string>
     <string name="setup_camera_without">Bez kamery nie ma czego monitorować ani testować. Kamerę możesz skonfigurować później za pomocą ikony kamery u góry ekranu głównego aplikacji.</string>

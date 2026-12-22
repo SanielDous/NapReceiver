@@ -569,8 +569,11 @@ class VideoRepairE2eTest {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
 
-        /** A short detection time, so that a wait of the player would be seen. */
-        val QUICK = AppSettings(detectionTimeSeconds = 3, maxReconnectDelaySeconds = 5)
+        /**
+         * A short detection time, so that a wait of the player would be seen. Without the small
+         * window (F8a, on by default since issue #267): leaving here is leaving as before.
+         */
+        val QUICK = AppSettings(detectionTimeSeconds = 3, maxReconnectDelaySeconds = 5, pictureInPicture = false)
 
         const val TAG = "VideoRepairE2eTest"
         const val SEQUENCES = 65_536
