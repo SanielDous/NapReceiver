@@ -4,7 +4,7 @@ Senti che cosa succede nella cameretta mentre cucini, ti riposi o dormi anche tu
 - L'audio continua anche a schermo spento e mentre usi altre app.
 - Un allarme quando la connessione con la telecamera si perde. Dopo un tempo di attesa che scegli tu (30 secondi per impostazione predefinita), una connessione persa diventa un allarme invece che silenzio.
 - Immagine e audio mentre l'app è aperta, con zoom e schermo intero.
-- Se vuoi, l'immagine resta in una piccola finestra (Picture-in-picture) mentre usi altre app.
+- Picture-in-picture: l'immagine resta in una piccola finestra mentre usi altre app; puoi disattivarlo nelle impostazioni.
 - Pensata per la notte: scura per impostazione predefinita, utilizzabile con una mano; puoi silenziare l'audio e terminare il monitoraggio anche dalla notifica.
 - Acquisto una tantum: nessun abbonamento, niente da comprare nell'app.
 
