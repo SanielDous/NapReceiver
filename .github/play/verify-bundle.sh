@@ -6,11 +6,13 @@
 # - package name io.github.sanieldous.napreceiver (no .debug suffix),
 # - versionName and versionCode match the version (spec R3: 1.4.2 -> 10402),
 # - not debuggable,
+# - permissions, exported components, start-up initializers and backup rules as the spec has them
+#   (N4, N5, S7; check_manifest.py),
 # - signed (JAR signature, as Gradle signs bundles), every entry, by exactly one signer,
 # - that signer's certificate has the expected SHA-256 fingerprint (the variable
 #   PLAY_UPLOAD_CERT_SHA256) and is not a debug certificate.
 #
-# Needs java, jarsigner and keytool on the PATH and bundletool as $BUNDLETOOL_JAR.
+# Needs java, jarsigner, keytool and python3 on the PATH and bundletool as $BUNDLETOOL_JAR.
 # The cases are in .github/play/test-verify-bundle.sh.
 set -euo pipefail
 
@@ -46,6 +48,12 @@ echo "Manifest: package=$got_package versionCode=$got_code versionName=$got_name
 if grep -Eq 'android:debuggable="(true|-1)"' <<< "$manifest"; then
   fail "the bundle is debuggable"
 fi
+manifest_file=$(mktemp)
+trap 'rm -f "$manifest_file"' EXIT
+printf '%s\n' "$manifest" > "$manifest_file"
+differences=$(python3 -I "$(dirname "$0")/check_manifest.py" "$manifest_file") ||
+  fail "the manifest differs from the spec: $(tr '\n' ';' <<< "$differences")"
+echo "Manifest: permissions, exported components, initializers and backup rules as in the spec."
 
 # The signature. jarsigner -verify fails on a broken signature; an unsigned bundle passes it with
 # "jar is unsigned", so the output is checked as well.

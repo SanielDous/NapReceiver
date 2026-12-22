@@ -13,9 +13,10 @@ import java.util.UUID
  * encrypted, everything else as plain preference values. Credentials typed into an address are
  * moved out of it before saving, so the addresses hold no password.
  *
- * The app has no cloud backup (`allowBackup="false"`). Some phones still copy app data when the
- * user moves to a new device; names and addresses can arrive there, the credentials cannot be read
- * without the key and have to be entered again ([credentialsLost]).
+ * The app has no cloud backup (`allowBackup="false"`), and its data extraction rules exclude
+ * everything from the transfer to a new phone (S7). Should a phone copy app data anyway, names and
+ * addresses can arrive there; the credentials cannot be read without the key and have to be
+ * entered again ([credentialsLost]).
  */
 class CameraStore(
     context: Context,

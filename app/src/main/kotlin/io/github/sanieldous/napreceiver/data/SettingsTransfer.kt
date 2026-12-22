@@ -2,8 +2,8 @@ package io.github.sanieldous.napreceiver.data
 
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
-import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.settings.FileCamera
+import io.github.sanieldous.napreceiver.core.settings.ImportedPassword
 import io.github.sanieldous.napreceiver.core.settings.SettingsFile
 import io.github.sanieldous.napreceiver.core.settings.SettingsFileContent
 
@@ -57,9 +57,10 @@ class SettingsTransfer(private val settings: SettingsStore, private val cameras:
                 // A file written by hand may name no id; the same camera must not arrive twice.
                 ?: all.firstOrNull { it.settings.name == fromFile.settings.name && it.settings.mainUrl == fromFile.settings.mainUrl }
             // The password stays on the phone, and only for the user name and the device it was
-            // entered for: a file must not send it to another address.
+            // entered for: a file must not send it to another address, neither through the main
+            // nor through the background address (F4).
             val password = if (known != null && !cameras.credentialsLost(known.id) && known.credentials.user == fromFile.user &&
-                PickedAddress.hostOf(known.settings.mainUrl) == PickedAddress.hostOf(fromFile.settings.mainUrl)
+                ImportedPassword.mayStay(known.settings.mainUrl, fromFile.settings.mainUrl, fromFile.settings.backgroundUrl)
             ) {
                 known.credentials.password
             } else {
