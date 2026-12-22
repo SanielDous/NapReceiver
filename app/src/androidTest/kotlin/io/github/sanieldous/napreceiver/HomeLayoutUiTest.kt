@@ -42,14 +42,17 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -119,6 +122,65 @@ class HomeLayoutUiTest {
 
     private var acknowledged = 0
     private var noticesDismissed = 0
+
+    /** F8a: the screen is shown in the small window of picture-in-picture. */
+    private var pictureInPicture = false
+
+    /**
+     * F8a, issue #242: the small window of picture-in-picture, 240 x 135 dp, at twice the font size
+     * in German: the picture fills it and nothing else is there, nothing can be tapped. A calm state
+     * has no badge; a state that is not calm has a badge with its short word, whole and inside the
+     * window; an alarm has a red border round the window and says "Alarm".
+     */
+    @Test
+    fun theSmallWindowShowsThePictureAndABadgeOnly() {
+        pictureInPicture = true
+        val words = resources(Locale.GERMAN)
+        var ui by mutableStateOf(connected)
+        screen(Look(PIP_WIDTH_DP, PIP_HEIGHT_DP, fontScale = 2f, locale = Locale.GERMAN)) { ui }
+        val window = bounds(SCREEN_TAG)
+        val picture = bounds("home_picture")
+        assertEquals("the picture fills the width of the window", window.width, picture.width, PIXEL_SLACK)
+        assertEquals("the picture fills the height of the window", window.height, picture.height, PIXEL_SLACK)
+        fun nothingButThePicture(case: String) {
+            assertEquals("$case: nothing to tap", emptyList<SemanticsNode>(), compose.onAllNodes(hasClickAction()).fetchSemanticsNodes())
+            for (tag in NOT_IN_THE_WINDOW) {
+                compose.onAllNodesWithTag(tag, useUnmergedTree = true).assertCountEquals(0)
+            }
+        }
+        nothingButThePicture("connected")
+        compose.onAllNodesWithTag("home_pip_badge").assertCountEquals(0)
+        compose.onAllNodesWithTag("home_pip_alarm").assertCountEquals(0)
+        save("pip-connected-font2-de")
+
+        val cases = listOf(
+            Triple("muted", connected.copy(silent = true, hearingInState = true, stateText = context.getString(R.string.watchdog_connected_muted)), R.string.home_icon_not_heard),
+            Triple("interrupted", interrupted, R.string.home_icon_interrupted),
+            Triple(
+                "connecting",
+                MonitorUi(state = WatchdogState.INTERRUPTED, starting = true, stateText = context.getString(R.string.watchdog_connecting)),
+                R.string.home_icon_connecting,
+            ),
+            Triple("off", MonitorUi(), R.string.home_icon_off),
+        )
+        for ((name, state, word) in cases) {
+            compose.runOnIdle { ui = state }
+            compose.onNodeWithTag("home_pip_state", useUnmergedTree = true).assertTextEquals(words.getString(word))
+            val badge = bounds("home_pip_badge")
+            assertTrue("$name: the badge stands in the window, $badge in $window", badge.left >= window.left && badge.top >= window.top && badge.right <= window.right && badge.bottom <= window.bottom)
+            val text = layout(compose.onNodeWithTag("home_pip_state", useUnmergedTree = true).fetchSemanticsNode())
+            assertFalse("$name: the word is whole", text.hasVisualOverflow)
+            compose.onAllNodesWithTag("home_pip_alarm").assertCountEquals(0)
+            nothingButThePicture(name)
+            save("pip-$name-font2-de")
+        }
+
+        compose.runOnIdle { ui = alarm }
+        compose.onNodeWithTag("home_pip_alarm").assertExists()
+        compose.onNodeWithTag("home_pip_state", useUnmergedTree = true).assertTextEquals(words.getString(R.string.home_icon_alarm))
+        nothingButThePicture("alarm")
+        save("pip-alarm-font2-de")
+    }
 
     /** Each kind of state has its tone, its symbol and its words, and a picture says why it is missing. */
     @Test
@@ -1364,6 +1426,7 @@ class HomeLayoutUiTest {
             credentialsLost = false,
             ui = ui,
             keepScreenOn = false,
+            pictureInPicture = pictureInPicture,
             onStart = { },
             onStop = { },
             onAcknowledge = { acknowledged++ },
@@ -1522,6 +1585,16 @@ class HomeLayoutUiTest {
 
         /** Well past the rest of the zoom before it is stored (0.3 s). */
         const val SETTLE_MS = 1_000L
+
+        /** F8a: a small window of picture-in-picture, 16:9, and what it must not show. */
+        const val PIP_WIDTH_DP = 240
+        const val PIP_HEIGHT_DP = 135
+        const val PIXEL_SLACK = 2f
+        val NOT_IN_THE_WINDOW = listOf(
+            "home_mute", "home_stop", "home_start", "home_setup_camera", "home_acknowledge", "home_fullscreen",
+            "home_top_bar", "home_bar_actions", "home_state", "home_state_tone", "home_chip_battery", "home_chip_quiet",
+            "home_fullscreen_state_line", "home_fullscreen_controls", "video_zoom_reset",
+        )
         const val PHONE_WIDTH_DP = 411
         const val PHONE_HEIGHT_DP = 891
         const val MEDIUM_WIDTH_DP = 360
