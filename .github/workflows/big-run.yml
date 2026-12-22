@@ -142,6 +142,10 @@ jobs:
           else
             echo "VARIANT=FossDebug" >> "$GITHUB_ENV"
           fi
+          if [[ "${{ matrix.kind }}" == lifecycle ]]; then
+            # Block 3 installs this build over the last release: it needs the higher versionCode.
+            args="$args -PappVersion=99.0.0"
+          fi
           echo "GRADLE_ARGS=$args" >> "$GITHUB_ENV"
       - name: Build the app and its tests
         # GRADLE_ARGS is unquoted on purpose: it holds several arguments.
@@ -155,6 +159,25 @@ jobs:
             echo "::warning::Maven Central answered 429 Too Many Requests; trying again in $((attempt * 60)) s."
             sleep $((attempt * 60))
           done
+      - name: Build the last release for the update case
+        if: matrix.kind == 'lifecycle'
+        # Block 3, case update-from-release: the debug build of the newest release tag, from its own
+        # worktree, with the version of that release (e2e/big-run/lifecycle.sh installs it first).
+        run: |
+          tag=$(bash .github/release/last-tag.sh)
+          [[ -n "$tag" ]] || { echo "::error::No release tag found."; exit 1; }
+          git worktree add --detach "$RUNNER_TEMP/last-release" "$tag"
+          cd "$RUNNER_TEMP/last-release"
+          for attempt in 1 2 3; do
+            if NAPRECEIVER_COMMIT="$tag" ./gradlew :app:assembleFossDebug "-PappVersion=${tag#v}" --console=plain 2>&1 | tee "$RUNNER_TEMP/gradle-last.log"; then
+              break
+            fi
+            if ! grep -q 'status code 429' "$RUNNER_TEMP/gradle-last.log" || [[ $attempt == 3 ]]; then exit 1; fi
+            sleep $((attempt * 60))
+          done
+          cp app/build/outputs/apk/foss/debug/app-foss-debug.apk "$RUNNER_TEMP/last-release.apk"
+          ./gradlew --stop || true
+          { echo "LAST_RELEASE_APK=$RUNNER_TEMP/last-release.apk"; echo "LAST_RELEASE_TAG=$tag"; } >> "$GITHUB_ENV"
       - name: Check that the release build carries no fault of the counter-proof
         if: matrix.build == 'release'
         run: bash e2e/big-run/check-no-faults.sh release app/build/outputs/apk/play/release/*.apk
