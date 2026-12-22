@@ -1558,7 +1558,7 @@ class RepositoryPicturesTest(unittest.TestCase):
         self.assertEqual(sorted(local), sorted(self.LANGUAGES))
         for language in self.LANGUAGES:
             for kind in ("phoneScreenshots", "tenInchScreenshots"):
-                self.assertEqual([p.name for p in local[language][kind]], [f"{n}.png" for n in range(1, 8)], (language, kind))
+                self.assertEqual([p.name for p in local[language].get(kind, [])], [f"{n}.png" for n in range(1, 8)], (language, kind))
         for copy, original in (("es-419", "es-ES"), ("fr-CA", "fr-FR")):
             for kind in ("phoneScreenshots", "tenInchScreenshots"):
                 self.assertEqual([play.sha256_of(p) for p in local[copy][kind]], [play.sha256_of(p) for p in local[original][kind]], (copy, kind))

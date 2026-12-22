@@ -57,8 +57,8 @@ public final class NeutralPageActivity extends Activity {
 
     private static final String[][] ITALIAN = {
         {"Note"},
-        {"Spesa", "Pane", "Mele", "Fiocchi d\u2019avena", "T\u00e8"},
-        {"Questa settimana", "Annaffiare le piante", "Chiamare l\u2019officina per un appuntamento", "Leggere il capitolo 4 per il club del libro"},
+        {"Spesa", "Pane", "Mele", "Fiocchi d'avena", "T\u00e8"},
+        {"Questa settimana", "Annaffiare le piante", "Chiamare l'officina per un appuntamento", "Leggere il capitolo 4 per il club del libro"},
     };
 
     private static final String[][] DUTCH = {
