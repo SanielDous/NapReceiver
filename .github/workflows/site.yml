@@ -23,6 +23,8 @@ on:
       - fastlane/metadata/android/*/images/phoneScreenshots/**
       - docs/design/glyphs.svg
       - .github/store/check_images.py
+      # The applicationId, from which the address of the store entry follows (spec W8).
+      - app/build.gradle.kts
   pull_request:
     paths:
       - site/**
@@ -33,6 +35,8 @@ on:
       - fastlane/metadata/android/*/images/phoneScreenshots/**
       - docs/design/glyphs.svg
       - .github/store/check_images.py
+      # The applicationId, from which the address of the store entry follows (spec W8).
+      - app/build.gradle.kts
   workflow_dispatch:
 
 # A new push to a pull request cancels the check of the older one; on main nothing is cancelled.
@@ -72,8 +76,12 @@ jobs:
       # Every page in the sitemap with its alternates and a lastmod that follows the page's
       # commits; the absolute links of the 404 page; the structured data; the pictures (SVG rules,
       # size budgets, width/height/alt, and that the app pictures are still the scaled-down
-      # copies of the store screenshots, spec W7).
-      - name: Check the sitemap, the 404 page, the structured data and the pictures
+      # copies of the store screenshots, spec W7); the link to Google Play, Google's badge, the
+      # trademark line and the offer of the start pages (W8).
+      # The Google Play rules of check_site.py against small made-up sites (spec W8).
+      - name: Test the site check
+        run: python3 -I .github/site/test_check_site.py
+      - name: Check the sitemap, the 404 page, the structured data, the pictures and the store link
         run: python3 -I .github/site/check_site.py
       # Only links inside the site, including #anchors; links to other sites are not fetched. A
       # link to a folder (./, ../) means its index.html. The 404 page has absolute links
