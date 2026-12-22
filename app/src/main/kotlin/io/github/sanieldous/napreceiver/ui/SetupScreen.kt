@@ -275,6 +275,7 @@ fun SetupScreen(
                             onTestAlarm()
                         },
                         onAcknowledgeTestAlarm = onAcknowledgeTestAlarm,
+                        pictureInPictureSupport = pictureInPictureSupport,
                     )
                 }
             }
@@ -368,6 +369,7 @@ private fun SetupPage(
     testAlarmEnded: MonitorMode.TestAlarmEnded?,
     onTestAlarm: () -> Unit,
     onAcknowledgeTestAlarm: () -> Unit,
+    pictureInPictureSupport: PictureInPictureSupport,
 ) {
     // A page that goes does nothing more, also for a tap that reaches it while it glides out, and
     // a page that comes nothing yet while it glides in (issue #114).
