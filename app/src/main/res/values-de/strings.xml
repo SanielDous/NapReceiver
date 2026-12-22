@@ -182,7 +182,7 @@
     <string name="setting_reconnect_delay_text">Die App wartet nach jedem Fehlversuch etwas länger, aber nie länger als diese Zeit, und sie gibt nie auf.</string>
     <string name="setting_reconnect_delay_warning">Länger als der Standard: Nach einem langen Ausfall kann der Ton später zurückkommen.</string>
     <string name="setting_silence_hint_title">Hinweis bei langer Stille</string>
-    <string name="setting_silence_hint_text">Ein leiser Hinweis, wenn lange kein Geräusch von der Kamera kam, etwa weil ihr Mikrofon oder der Privatmodus ausgeschaltet ist. Er ist kein Alarm.</string>
+    <string name="setting_silence_hint_text">Ein leiser Hinweis, wenn lange kein Geräusch von der Kamera kam, etwa weil ihr Mikrofon ausgeschaltet oder ihr Privatmodus eingeschaltet ist. Er ist kein Alarm.</string>
     <string name="setting_silence_hint_minutes_title">Hinweis nach</string>
     <string name="action_test_connection">Verbindung testen</string>
     <string name="camera_test_running">Test läuft …</string>

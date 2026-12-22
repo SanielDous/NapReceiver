@@ -185,7 +185,7 @@
     <string name="setting_reconnect_delay_text">The app waits a little longer after each failed attempt, but never longer than this, and it never gives up.</string>
     <string name="setting_reconnect_delay_warning">Longer than the default: after a long outage the sound can return later.</string>
     <string name="setting_silence_hint_title">Hint after long silence</string>
-    <string name="setting_silence_hint_text">A quiet hint when no sound came from the camera for a long time, for example because its microphone or privacy mode is switched off. It is not an alarm.</string>
+    <string name="setting_silence_hint_text">A quiet hint when no sound came from the camera for a long time, for example because its microphone is switched off or its privacy mode is switched on. It is not an alarm.</string>
     <string name="setting_silence_hint_minutes_title">Hint after</string>
     <string name="action_test_connection">Test connection</string>
     <string name="camera_test_running">Testing…</string>
