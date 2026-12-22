@@ -214,31 +214,40 @@
           <li>Installiere NapReceiver (siehe <a href="./#bezug">So bekommst du die App</a>).</li>
           <li>Öffne NapReceiver und erlaube den Zugriff auf Geräte im lokalen Netz, wenn Android
             fragt (ab Android 17).</li>
-          <li>Tippe auf „Kameras im Netz suchen“ und tippe deine Kamera an; die App trägt ihre
-            Adresse ein. Gib unter „Benutzername“ und „Passwort“ das Kamerakonto aus Schritt 2 ein
-            (nicht dein Konto der Hersteller-App). Danach bietet „Kamera nach ihren Streams fragen“
-            die Streams zur Auswahl an.</li>
+          <li>Tippe auf „<span class="app">Kamera einrichten</span>“. Die Suche startet von selbst:
+            Tippe unter „<span class="app">Bisher gefunden</span>“ deine Kamera an, dann
+            „<span class="app">Weiter</span>“. Gib unter „<span class="app">Benutzername der Kamera</span>“
+            und „<span class="app">Passwort</span>“ das Kamerakonto aus Schritt 2 ein (nicht dein
+            Konto der Hersteller-App) und tippe auf „<span class="app">Weiter</span>“. Die App fragt
+            die Kamera nach ihren Streams und prüft Bild und Ton von selbst; tippe dann auf
+            „<span class="app">Speichern</span>“.</li>
           <li>Starte die Überwachung. Du solltest das Bild sehen und den Raum hören.</li>
           <li>Nimm NapReceiver von der Akkuoptimierung aus, wenn die App danach fragt. Sonst kann
             Android sie in der Nacht beenden.</li>
         </ol>
         <figure class="app-shot">
           <img src="../img/de/app-setup.png" width="180" height="320" alt="Die Seite „Kamera einrichten“ der App, Schritt „Finden“: Unter „Bisher gefunden“ steht eine Kamera mit ihrer Adresse zur Auswahl, darunter „Sucht weiter …“." loading="lazy" decoding="async">
-          <figcaption>Nach „Kameras im Netz suchen“: die Suche, hier mit einer gefundenen Kamera.</figcaption>
+          <figcaption>Nach „<span class="app">Kamera einrichten</span>“: die Suche, hier mit einer gefundenen Kamera.</figcaption>
         </figure>
         <div class="example">
-          <p><strong>Tapo C110:</strong> Zeigt die Suche die Kamera nicht, gib die Adresse von Hand
-            als „Stream-Adresse (RTSP)“ ein. Sie besteht aus drei Teilen:</p>
+          <p><strong>Tapo C110:</strong> Zeigt die Suche die Kamera nicht, tippe auf
+            „<span class="app">Von Hand eintragen</span>“ und wähle unter
+            „<span class="app">Hersteller</span>“ „Tapo“. Die Stream-Adresse besteht aus drei Teilen:</p>
           <div class="url-parts">
             <p><code>rtsp://<span class="part" data-n="1">192.0.2.10</span>:<span class="part" data-n="2">554</span>/<span class="part" data-n="3">stream1</span></code></p>
             <ol>
-              <li>die Adresse deiner Kamera aus Schritt 3, statt 192.0.2.10;</li>
-              <li>der Port, er bleibt so;</li>
-              <li>der Stream: <code>stream1</code> ist die hohe Qualität, <code>stream2</code> die niedrige.</li>
+              <li>die Adresse deiner Kamera aus Schritt 3, statt 192.0.2.10, unter
+                „<span class="app">Adresse der Kamera</span>“;</li>
+              <li>der „<span class="app">Port</span>“, er bleibt so;</li>
+              <li>der Stream unter „<span class="app">Pfad</span>“: <code>stream1</code> ist die hohe
+                Qualität, <code>stream2</code> die niedrige. Mit „Tapo“ trägt die App
+                <code>/stream1</code> ein.</li>
             </ol>
           </div>
-          <p>Unter „Stream-Adresse für den Hintergrund (optional)“ trägst du dieselbe Adresse mit
-            <code>stream2</code> ein; das spart Akku.</p>
+          <p>Später trägst du auf der Seite der Kamera (das Kamerasymbol oben auf der Startseite der
+            App) unter „<span class="app">Adressen von Hand ändern</span>“ dieselbe Adresse mit
+            <code>stream2</code> als „<span class="app">Stream-Adresse für den Hintergrund (optional)</span>“
+            ein; das spart Akku.</p>
         </div>
       </li>
       <li>
@@ -250,7 +259,7 @@
       </li>
       <li>
         <h3 id="schritt-alarm">Den Alarm testen</h3>
-        <p>Zieh den Stecker der Kamera. Nach der Wartezeit (in der App: „Zeit bis zum Alarm“,
+        <p>Zieh den Stecker der Kamera. Nach der Wartezeit (in der App: „<span class="app">Zeit bis zum Alarm</span>“,
           standardmäßig 30 Sekunden) muss das Handy Alarm schlagen, auch wenn es lautlos gestellt
           ist. Steck die Kamera wieder ein: Der Ton kommt von selbst zurück.</p>
         <figure class="app-shot">

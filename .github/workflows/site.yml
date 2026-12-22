@@ -2,7 +2,8 @@ name: Site
 
 # The project site in site/ (spec W1 to W5): plain hand-written HTML and CSS, no generator, no
 # scripts. Pull requests that touch it check the HTML, all links inside the site and its pictures;
-# a change of the store screenshots runs the check too, because the site shows copies of them.
+# a change of the store screenshots runs the check too, because the site shows copies of them, and
+# so does a change of what the texts restate from the app (strings, manifest, settings, README).
 #
 # Publishing to GitHub Pages is switched OFF. Pages is not available for a private repository on
 # the free plan. To switch it on once the repository is public:
@@ -33,6 +34,17 @@ on:
       - fastlane/metadata/android/*/images/phoneScreenshots/**
       - docs/design/glyphs.svg
       - .github/store/check_images.py
+      # The sources check_facts.py compares the public texts with: the strings of the app, its
+      # manifest, its settings and minSdk, the list of permissions of the instrumented test, the
+      # README and the store listing. Only on pull requests: on main the site itself is unchanged.
+      - app/src/main/res/values*/strings.xml
+      - app/src/main/AndroidManifest.xml
+      - core/src/main/kotlin/io/github/sanieldous/napreceiver/core/settings/Settings.kt
+      - app/build.gradle.kts
+      - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/LegalPagesUiTest.kt
+      - README.md
+      - fastlane/metadata/android/*/full_description.txt
+      - fastlane/metadata/android/*/short_description.txt
   workflow_dispatch:
 
 # A new push to a pull request cancels the check of the older one; on main nothing is cancelled.
@@ -77,6 +89,13 @@ jobs:
       # commits; the absolute links of the 404 page; the structured data; the pictures (SVG rules,
       # size budgets, width/height/alt, and that the app pictures are still the scaled-down
       # copies of the store screenshots, spec W7).
+      # The public texts against the app (check_facts.py): every app label quoted on the site is a
+      # string of the app in that language, the tables of permissions equal the manifest, and the
+      # defaults, limits and minSdk the texts restate equal their source in the code.
+      - name: Check the texts against the app
+        run: |
+          python3 -I .github/site/test_check_facts.py
+          python3 -I .github/site/check_facts.py
       - name: Check the sitemap, the 404 page, the structured data and the pictures
         run: python3 -I .github/site/check_site.py
       # Only links inside the site, including #anchors; links to other sites are not fetched. A

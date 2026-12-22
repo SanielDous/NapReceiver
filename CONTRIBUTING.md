@@ -2,8 +2,8 @@
 
 Thank you for your interest in NapReceiver.
 
-The project is in early development and the architecture is still moving.
-Please open an issue before starting larger work.
+The app has releases, but its architecture can still change. Please open an
+issue before starting larger work.
 
 ## Ground rules
 
@@ -17,7 +17,14 @@ Please open an issue before starting larger work.
   from a real household, including in tests and examples. Use
   `rtsp://192.0.2.10:554/stream1` style documentation addresses.
 - **Credentials never appear in logs.**
-- **All user-visible text lives in resources**, in English and German.
+- **All user-visible text lives in resources**, in all eight languages of the
+  app: English (`values`), German (`values-de`), Spanish (`values-es`), French
+  (`values-fr`), Italian (`values-it`), Dutch (`values-nl`), Polish
+  (`values-pl`) and Portuguese for Brazil (`values-pt-rBR`). A new string needs
+  all eight: lint fails the build when one is missing. When you change the
+  meaning of a string, change it in all eight too; lint does not notice a
+  translation that says something else. If you cannot translate, say in the
+  pull request which languages still need it.
 
 ## Languages
 

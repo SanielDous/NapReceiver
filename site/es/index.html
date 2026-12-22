@@ -76,7 +76,7 @@
 
     <ul class="states">
       <li><img src="../img/en/app-open.png" width="180" height="320" alt="Captura de la app en inglés: el mensaje «Connected, receiving sound» (Conectado, llega sonido), el nivel de sonido de la cámara y su imagen." loading="lazy" decoding="async"><strong>App abierta</strong> Imagen y sonido.</li>
-      <li><img src="../img/en/app-notification.png" width="180" height="320" alt="Captura en inglés de la notificación de NapReceiver: «Connected, receiving sound» (Conectado, llega sonido), el nivel de sonido, silenciar y detener." loading="lazy" decoding="async"><strong>App en segundo plano o pantalla bloqueada</strong> Solo sonido, de forma continua. <small>En la imagen: la notificación.</small></li>
+      <li><img src="../img/en/app-notification.png" width="180" height="320" alt="Captura en inglés de la notificación de NapReceiver: «Connected, receiving sound» (Conectado, llega sonido), el nivel de sonido, silenciar y detener." loading="lazy" decoding="async"><strong>App en segundo plano o pantalla bloqueada</strong> Sonido, de forma continua. La imagen, solo si la activas. <small>En la imagen: la notificación.</small></li>
       <li><img src="../img/en/app-alarm.png" width="180" height="320" alt="Captura en inglés de la pantalla de alarma: la conexión con la cámara ha fallado; debajo, el botón para parar la alarma." loading="lazy" decoding="async"><strong>Conexión perdida</strong> Tras aproximadamente medio minuto (ajustable), el teléfono da la alarma.</li>
     </ul>
     <p><small>Las capturas de la app están en inglés; la app también está en español.</small></p>
@@ -119,6 +119,15 @@
       <li><strong>De noche:</strong> la app es oscura (por defecto) y se usa con una
         mano. Muestra la conexión, el nivel de sonido, el botón de silencio y el inicio o la
         detención. Mientras se ve la imagen, la pantalla sigue encendida (ajustable).</li>
+      <li><strong>Imagen mientras usas otras apps:</strong> si activas
+        «<span class="app">Imagen en imagen al salir de la app</span>»
+        (<span class="app">Ajustes</span> → <span class="app">Pantalla</span>; desactivado por
+        defecto) y sales de la app desde su pantalla principal mientras la vigilancia está activa,
+        la imagen se queda en una ventana pequeña sobre otras apps. El stream principal sigue
+        entonces, lo que gasta más batería que solo el sonido, y la ventana no mantiene la pantalla
+        encendida. También desactivada por defecto, «<span class="app">Imagen en la notificación</span>»
+        muestra una imagen fija de la cámara en la notificación, renovada aproximadamente una vez
+        por minuto.</li>
       <li><strong>Retardo:</strong> en la prueba con un teléfono Pixel y una Tapo C110 no se notaba
         de oído ningún retardo del sonido.</li>
       <li><strong>Batería:</strong> con la pantalla bloqueada, la vigilancia gastó alrededor de un
@@ -128,7 +137,7 @@
       <li><strong>Cuando no puedes oír el monitor de bebé:</strong> durante una llamada, si has silenciado el
         sonido del monitor de bebé o si el volumen multimedia está a cero, el teléfono vibra cuando la
         cámara oye un ruido. Si el ruido continúa, vibra tres veces y luego una vez
-        por minuto. En su lugar se puede elegir «Siempre» o «Nunca».</li>
+        por minuto. En su lugar se puede elegir «<span class="app">Siempre</span>» o «<span class="app">Nunca</span>».</li>
       <li><strong>Música y vídeos:</strong> si otra app reproduce sonido, el monitor de bebé sigue
         oyéndose a la vez (ajustable).</li>
       <li><strong>Antes de cada inicio:</strong> la app avisa si el volumen multimedia está bajo
@@ -161,7 +170,7 @@
     </figure>
     <ul>
       <li><strong>Cuándo:</strong> si la conexión falta durante más tiempo que el tiempo de espera (en la app:
-        «Tiempo hasta la alarma»; 30 segundos por defecto, ajustable de 10 a 120 segundos),
+        «<span class="app">Tiempo hasta la alarma</span>»; 30 segundos por defecto, ajustable de 10 a 120 segundos),
         empieza la alarma.</li>
       <li><strong>Con qué volumen:</strong> la alarma reproduce el sonido de alarma con el volumen de alarma del
         teléfono, sea cual sea el volumen multimedia, y vibra. Funciona como una alarma de despertador,
@@ -192,11 +201,13 @@
         batería. Desactiva la optimización de batería para ella cuando la app te lo pida. Casi siempre
         Android vuelve a iniciar la app al cabo de pocos segundos; la vigilancia sigue entonces, y si
         el hueco fue largo, la alarma suena enseguida. Durante el hueco no hay alarma, y tras fallos
-        repetidos de la app, Android espera 30 minutos o más. Después de «Forzar detención»,
-        de una actualización de la app o del ahorro de energía de algunos fabricantes, nada se vuelve a iniciar, y la
-        app no puede avisar.</li>
-      <li><strong>Reinicio del teléfono:</strong> después, la vigilancia no se inicia sola;
-        la app solo puede recordártelo cuando el teléfono esté desbloqueado.</li>
+        repetidos de la app, Android espera 30 minutos o más. Después de una actualización de la
+        app, la vigilancia sigue de la misma manera, y un aviso dice cuánto tiempo estuvo
+        interrumpida. Después de «Forzar detención» o del ahorro de energía de algunos fabricantes,
+        nada se vuelve a iniciar, y la app no puede avisar.</li>
+      <li><strong>Reinicio del teléfono:</strong> después, la vigilancia no se inicia sola. Si
+        activaste el recordatorio en los ajustes, la app puede recordártelo cuando el teléfono esté
+        desbloqueado.</li>
       <li><strong>Auriculares y Bluetooth:</strong> si hay auriculares o un dispositivo Bluetooth
         conectados, Android decide dónde se oye la alarma; la app aún no fuerza el
         altavoz del teléfono.</li>
@@ -226,8 +237,8 @@
     <ul>
       <li>La app no tiene servidor propio ni cuenta, y no incluye análisis de uso, ni
         informes de fallos, ni anuncios. Solo se conecta a la dirección de la cámara que tú
-        escribes y, cuando tocas la búsqueda de cámaras, pregunta a los dispositivos de tu Wi-Fi si son
-        una cámara.</li>
+        escribes y, cuando configuras una cámara o vuelves a buscarla, pregunta a los dispositivos de
+        tu Wi-Fi si son una cámara.</li>
       <li>El nombre de usuario y la contraseña de la cámara se guardan cifrados en el teléfono. El
         registro de diagnóstico solo sale del teléfono si tú lo compartes.</li>
       <li>Como el stream no está cifrado: dale a la cámara una contraseña propia y robusta, y

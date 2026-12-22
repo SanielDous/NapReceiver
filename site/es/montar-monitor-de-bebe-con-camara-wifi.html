@@ -217,10 +217,13 @@
           <li>Instala NapReceiver (ver <a href="./#obtener">Cómo conseguir la app</a>).</li>
           <li>Abre NapReceiver y permite el acceso a los dispositivos de la red local cuando Android
             lo pida (a partir de Android 17).</li>
-          <li>Busca las cámaras de la red y toca la tuya; la app rellena su
-            dirección. En «Nombre de usuario» y «Contraseña», escribe la cuenta de la cámara del paso 2
-            (no tu cuenta de la app del fabricante). Después, la app pregunta a la cámara por sus
-            streams y te los ofrece para elegir.</li>
+          <li>Toca «<span class="app">Configurar cámara</span>». La búsqueda empieza sola: en
+            «<span class="app">Encontradas hasta ahora</span>» toca tu cámara y luego
+            «<span class="app">Continuar</span>». En «<span class="app">Nombre de usuario de la cámara</span>»
+            y «<span class="app">Contraseña</span>», escribe la cuenta de la cámara del paso 2 (no tu
+            cuenta de la app del fabricante) y toca «<span class="app">Continuar</span>». La app
+            pregunta a la cámara por sus streams y comprueba la imagen y el sonido por sí sola;
+            después toca «<span class="app">Guardar</span>».</li>
           <li>Inicia la vigilancia. Deberías ver la imagen y oír la habitación.</li>
           <li>Desactiva la optimización de batería para NapReceiver cuando la app te lo pida. Si no,
             Android puede cerrarla durante la noche.</li>
@@ -230,18 +233,25 @@
           <figcaption>La búsqueda de cámaras, aquí con una cámara encontrada (captura en inglés).</figcaption>
         </figure>
         <div class="example">
-          <p><strong>Tapo C110:</strong> si la búsqueda no muestra la cámara, escribe la dirección a mano
-            como «Dirección del stream (RTSP)». Tiene tres partes:</p>
+          <p><strong>Tapo C110:</strong> si la búsqueda no muestra la cámara, toca
+            «<span class="app">Escribir a mano</span>» y elige «Tapo» en
+            «<span class="app">Fabricante</span>». La dirección del stream tiene tres partes:</p>
           <div class="url-parts">
             <p><code>rtsp://<span class="part" data-n="1">192.0.2.10</span>:<span class="part" data-n="2">554</span>/<span class="part" data-n="3">stream1</span></code></p>
             <ol>
-              <li>la dirección de tu cámara del paso 3, en lugar de 192.0.2.10;</li>
-              <li>el puerto, se queda así;</li>
-              <li>el stream: <code>stream1</code> es la calidad alta, <code>stream2</code> la baja.</li>
+              <li>la dirección de tu cámara del paso 3, en lugar de 192.0.2.10, en
+                «<span class="app">Dirección de la cámara</span>»;</li>
+              <li>el «<span class="app">Puerto</span>», se queda así;</li>
+              <li>el stream en «<span class="app">Ruta</span>»: <code>stream1</code> es la calidad
+                alta, <code>stream2</code> la baja. Con «Tapo», la app escribe
+                <code>/stream1</code>.</li>
             </ol>
           </div>
-          <p>En «Dirección del stream de segundo plano (opcional)» escribe la misma dirección con
-            <code>stream2</code>; así se ahorra batería.</p>
+          <p>Más tarde, en la página de la cámara (el símbolo de la cámara arriba en la pantalla
+            principal de la app), en «<span class="app">Cambiar las direcciones a mano</span>»,
+            escribe la misma dirección con <code>stream2</code> como
+            «<span class="app">Dirección del stream de segundo plano (opcional)</span>»; así se ahorra
+            batería.</p>
         </div>
       </li>
       <li>
@@ -253,7 +263,7 @@
       </li>
       <li>
         <h3 id="paso-alarma">Prueba la alarma</h3>
-        <p>Desenchufa la cámara. Tras el tiempo de espera (en la app: «Tiempo hasta la alarma»,
+        <p>Desenchufa la cámara. Tras el tiempo de espera (en la app: «<span class="app">Tiempo hasta la alarma</span>»,
           30 segundos por defecto), el teléfono tiene que dar la alarma, aunque esté en
           silencio. Vuelve a enchufar la cámara: el sonido vuelve solo.</p>
         <figure class="app-shot">
