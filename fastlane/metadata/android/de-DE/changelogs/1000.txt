@@ -1,0 +1,4 @@
+Neu in dieser Version:
+• Bild im Bild: Auf Wunsch bleibt das Bild in einem kleinen Fenster, wenn du die App verlässt (Einstellungen → Anzeige)
+• Das Bild in der Benachrichtigung zeigt den Ausschnitt, den du in der App gezoomt hast
+• Sechs neue Sprachen: Spanisch, Französisch, Italienisch, Niederländisch, Polnisch und Portugiesisch (Brasilien)

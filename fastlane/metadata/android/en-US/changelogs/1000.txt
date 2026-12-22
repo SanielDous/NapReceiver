@@ -1,0 +1,4 @@
+New in this version:
+• Picture-in-picture: if you turn it on, the picture stays in a small window when you leave the app (Settings → Display)
+• The picture in the notification shows the part you zoomed in on in the app
+• Six new languages: Spanish, French, Italian, Dutch, Polish and Portuguese (Brazil)

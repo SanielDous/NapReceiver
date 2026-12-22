@@ -1,0 +1,4 @@
+Novità di questa versione:
+• Picture-in-picture: se lo attivi, l'immagine resta in una piccola finestra quando esci dall'app (Impostazioni → Schermo)
+• L'immagine nella notifica mostra la parte su cui hai fatto zoom nell'app
+• Sei nuove lingue: spagnolo, francese, italiano, olandese, polacco e portoghese (Brasile)
