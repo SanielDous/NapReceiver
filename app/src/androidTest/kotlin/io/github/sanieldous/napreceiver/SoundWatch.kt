@@ -9,12 +9,14 @@ import io.github.sanieldous.napreceiver.playback.LevelMeter
  * tests of picture-in-picture. [check] is called at every poll of a test: the tone must be at its
  * level, and sound must have arrived within every second. [assertNeverRanDry] says whether the
  * sound output ran dry since the watch began; the line comes only with the detailed log (the
- * tests switch it on with the setting).
+ * tests switch it on with the setting). It compares the newest such line, which carries the time
+ * to the millisecond, not their number: the details of the log live in a ring of 1000 lines, so old
+ * lines can go while new ones come.
  */
 internal class SoundWatch(private val meter: LevelMeter) {
     private var buffers = meter.totalBuffers
     private var checkedAt = SystemClock.elapsedRealtime()
-    private val dryBefore = dryLines()
+    private val dryBefore = lastDryLine()
 
     init {
         meter.probeHz = TONE_HZ
@@ -33,8 +35,8 @@ internal class SoundWatch(private val meter: LevelMeter) {
     }
 
     fun assertNeverRanDry(what: String) {
-        val dry = dryLines()
-        if (dry > dryBefore) throw AssertionError("$what: the sound output ran dry\n${DiagnosticLog.text()}")
+        val dry = lastDryLine()
+        if (dry != null && dry != dryBefore) throw AssertionError("$what: the sound output ran dry\n${DiagnosticLog.text()}")
     }
 
     private companion object {
@@ -44,6 +46,6 @@ internal class SoundWatch(private val meter: LevelMeter) {
         val TONE_LEVEL_DBFS = -24.0..-12.0
         const val SECOND_MS = 1_000L
 
-        fun dryLines(): Int = DiagnosticLog.text().lines().count { "sound output ran dry" in it }
+        fun lastDryLine(): String? = DiagnosticLog.text().lines().lastOrNull { "sound output ran dry" in it }
     }
 }

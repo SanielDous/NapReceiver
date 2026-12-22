@@ -197,8 +197,23 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPictureInPicture = isInPictureInPictureMode
-        DiagnosticLog.add("App", if (isInPictureInPictureMode) "picture-in-picture on" else "picture-in-picture off")
+        logPictureInPicture(isInPictureInPictureMode)
         if (!isInPictureInPictureMode) updatePictureInPicture()
+    }
+
+    /**
+     * F8a: takes whether the activity is in the window from Android, where the callback may have
+     * come late or not at all. A change found here is written to the log as the callback writes it.
+     */
+    private fun followPictureInPicture() {
+        val now = isInPictureInPictureMode
+        if (now == inPictureInPicture) return
+        inPictureInPicture = now
+        logPictureInPicture(now)
+    }
+
+    private fun logPictureInPicture(on: Boolean) {
+        DiagnosticLog.add("App", if (on) "picture-in-picture on" else "picture-in-picture off")
     }
 
     override fun onStart() {
@@ -207,7 +222,7 @@ class MainActivity : ComponentActivity() {
         applyVideoSelection()
         // F8a: the end of the window may reach a stopped activity late or not at all (closed while
         // it was stopped); in sight again, the activity asks Android itself.
-        inPictureInPicture = isInPictureInPictureMode
+        followPictureInPicture()
         // 14.3: whoever has the app in front of them sees that monitoring is off. The hint after a
         // restart has done its job. F42: a run of this start of the phone that nobody ended is
         // said on the home screen; a marker of an earlier start goes.
@@ -222,7 +237,7 @@ class MainActivity : ComponentActivity() {
         openedByApp = false
         // F8a: the user may have allowed or forbidden picture-in-picture in Android's settings meanwhile.
         pictureInPictureSupport = readPictureInPictureSupport()
-        inPictureInPicture = isInPictureInPictureMode
+        followPictureInPicture()
         updatePictureInPicture()
         // Only now the app is in front, which Android wants for the start of the service.
         if (restartTapWaiting) {
