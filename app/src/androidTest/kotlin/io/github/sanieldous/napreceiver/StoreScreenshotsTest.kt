@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver
 import android.Manifest
 import android.app.LocaleManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Resources
 import android.graphics.Bitmap
@@ -28,6 +29,7 @@ import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
+import io.github.sanieldous.napreceiver.core.theme.NapPalette
 import io.github.sanieldous.napreceiver.core.view.WindowShape
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
@@ -146,17 +148,19 @@ class StoreScreenshotsTest {
     }
 
     /**
-     * The six pictures, in the order of the store: the home screen while monitoring, the alarm
+     * The seven pictures, in the order of the store: the home screen while monitoring, the alarm
      * when the camera is gone, the full screen in landscape, the notification with its picture,
-     * the settings and the setup of a camera. Taken in another order, so that one monitoring run
-     * serves them all: the setup first, before any camera exists, the settings before the start
-     * (while monitoring runs they say that changes apply at the next start), and the alarm last.
+     * the settings, the setup of a camera and the small window of picture-in-picture above another
+     * page. Taken in another order, so that one monitoring run serves them all: the setup first,
+     * before any camera exists, the settings before the start (while monitoring runs they say that
+     * changes apply at the next start), and the alarm last.
      */
     @Test
     fun theStorePictures() {
         // 6: the setup of a camera, at its page "find": the search runs and has found one camera.
         // The arcs and the spinner of the search move while animations are on; with them off (as
         // the workflow starts the emulator) they stand still, so the picture is the same each run.
+        checkPageColours()
         val animations = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         check(animations == 0f) { "animations are on (animator duration scale $animations); the search would be caught half way" }
         open()
@@ -169,9 +173,10 @@ class StoreScreenshotsTest {
         close()
 
         // The camera that streams, stored as the setup would store it, and the picture in the
-        // notification switched on, as in the settings.
+        // notification and picture-in-picture switched on, as in the settings (picture 5 names
+        // both under "Display").
         storeCamera()
-        SettingsStore(context).save(AppSettings(notificationPicture = true))
+        SettingsStore(context).save(AppSettings(notificationPicture = true, pictureInPicture = true))
 
         // 5: the list of the settings.
         open()
@@ -224,8 +229,37 @@ class StoreScreenshotsTest {
             SystemClock.sleep(SHADE_MS)
         }
 
-        // 2: the camera is gone: after the detection time and the grace period, the alarm.
+        // 7: the small window of picture-in-picture above a plain page of notes, in its usual
+        // corner: the app opened again from the home screen, left with the home key as a user
+        // leaves it, and the page brought to the front over the launcher.
+        DiagnosticLog.clear()
         open()
+        waitForTag("home_state")
+        waitUntil("monitoring is connected again", CONNECT_MS) { MonitorMode.foreground && MonitorMode.state == WatchdogState.CONNECTED }
+        waitUntil("Android knows to open the window", UI_WAIT_MS) { PIP_WISH_ON in DiagnosticLog.text() }
+        val frames = MonitorService.shownVideoFrames
+        waitUntil("the picture is on the screen again", FRAME_MS) { MonitorService.shownVideoFrames > frames + MIN_FRAMES }
+        settle(CALM_MS)
+        shell("input keyevent KEYCODE_HOME")
+        waitUntil("the window of picture-in-picture is open", PIP_MS) { inWindow() }
+        shell(
+            "am start -n ${instrumentation.context.packageName}/${NeutralPageActivity::class.java.name} " +
+                "--es ${NeutralPageActivity.EXTRA_LANGUAGE} $languageTag",
+        )
+        waitUntil("the page of notes is in front", PIP_MS) { NeutralPageActivity::class.java.name in focusedWindow() }
+        val inWindowFrames = MonitorService.shownVideoFrames
+        waitUntil("the picture goes on in the window", FRAME_MS) { MonitorService.shownVideoFrames > inWindowFrames + MIN_FRAMES }
+        check(inWindow() && MonitorMode.foreground && MonitorMode.state == WatchdogState.CONNECTED) {
+            "the window shows the monitoring: in the window ${inWindow()}, state ${MonitorMode.state}"
+        }
+        demo("notifications -e visible false")
+        settle(SYSTEM_UI_MS)
+        shoot(7, "picture-in-picture", waitForCompose = false)
+        // Back into the app from the window, as a tap on the app's icon brings it.
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        waitUntil("the window is closed into the app", PIP_MS) { !inWindow() && MonitorMode.foreground }
+
+        // 2: the camera is gone: after the detection time and the grace period, the alarm.
         waitForTag("home_state")
         checkNotNull(relay).cut()
         waitUntil("the alarm", ALARM_MS) { MonitorMode.state == WatchdogState.ALARM }
@@ -253,6 +287,15 @@ class StoreScreenshotsTest {
         }
     }
 
+    /** The page behind picture 7 has the colours of the app's dark scheme. */
+    private fun checkPageColours() {
+        val dark = NapPalette.dark
+        check(NeutralPageActivity.BACKGROUND == dark.background.toInt()) { "the page's background is not NapPalette.dark.background" }
+        check(NeutralPageActivity.ON_BACKGROUND == dark.onBackground.toInt()) { "the page's text is not NapPalette.dark.onBackground" }
+        check(NeutralPageActivity.SURFACE_CONTAINER == dark.surfaceContainer.toInt()) { "the page's cards are not NapPalette.dark.surfaceContainer" }
+        check(NeutralPageActivity.TERTIARY == dark.tertiary.toInt()) { "the page's headings are not NapPalette.dark.tertiary" }
+    }
+
     private fun german(): Boolean = context.resources.configuration.locales[0].language == "de"
 
     /** A camera name as anybody might give it; not a household's. */
@@ -270,6 +313,16 @@ class StoreScreenshotsTest {
         store.save(camera)
         store.selectedId = camera.id
     }
+
+    /** Whether the app's activity is in the small window of picture-in-picture. */
+    private fun inWindow(): Boolean {
+        var shown = false
+        runCatching { checkNotNull(scenario).onActivity { shown = it.isInPictureInPictureMode } }
+        return shown
+    }
+
+    /** The window that has the focus, as Android names it ("mCurrentFocus=Window{... package/class}"). */
+    private fun focusedWindow(): String = shell("dumpsys window").lines().firstOrNull { "mCurrentFocus=" in it }.orEmpty()
 
     private fun open() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -306,11 +359,13 @@ class StoreScreenshotsTest {
      * Saves the whole screen, as Android composes it, without an alpha channel (Play wants none).
      * The clock is set first, so that a time Android or the app writes is that of the status bar.
      */
-    private fun shoot(number: Int, name: String, statusBar: Boolean = true) {
+    private fun shoot(number: Int, name: String, statusBar: Boolean = true, waitForCompose: Boolean = true) {
         fixClock()
         for (attempt in 1..STATUS_BAR_TRIES) {
             if (scenario != null) settle(POLL_MS)
-            compose.waitForIdle()
+            // In the window of picture-in-picture the activity is not resumed, which the rule of
+            // Compose waits for in vain.
+            if (waitForCompose) compose.waitForIdle()
             val opaque = save("store/$number-$name.png")
             Log.i(LOG_TAG, "store picture $number ($name): ${opaque.width}x${opaque.height}")
             if (!statusBar || wifiShown(opaque)) return
@@ -468,6 +523,13 @@ class StoreScreenshotsTest {
 
         /** What the service writes once the picture is on the screen (MonitorService). */
         const val FIRST_FRAME_ON_SCREEN = "first video frame on the screen"
+
+        /** What the activity writes once Android knows to open the window when the user leaves (MainActivity). */
+        const val PIP_WISH_ON = "picture-in-picture when leaving the app: on"
+
+        /** Frames shown before a picture counts as running (the camera sends a still). */
+        const val MIN_FRAMES = 10L
+        const val PIP_MS = 10_000L
         const val BACKGROUND_DELAY_MS = 500L
         const val PICTURE_INTERVAL_MS = 2_000L
         const val LANGUAGE_MS = 10_000L
