@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.PermissionInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -237,6 +239,29 @@ class LegalPagesUiTest {
         )
     }
 
+    /**
+     * The privacy policy names every permission the app asks for. `.github/site/check_facts.py`
+     * compares its table, the README and this list with the manifest of the app; this test compares
+     * the list with what Android reports for the built app, so a permission that a library merges
+     * into the app fails here. The only others allowed are the app's own signature permissions
+     * (androidx.core declares one to keep its receivers to the app).
+     */
+    @Test
+    fun theAppAsksForThePermissionsOfThePrivacyPolicyAndNoOthers() {
+        val context = instrumentation.targetContext
+        val manager = context.packageManager
+        val requested = manager
+            .getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()))
+            .requestedPermissions.orEmpty().toSet()
+        val own = requested.filter { it.startsWith("${context.packageName}.") }
+        assertEquals(PERMISSIONS_OF_THE_PRIVACY_POLICY, requested - own.toSet())
+        own.forEach { name ->
+            val info = manager.getPermissionInfo(name, 0)
+            assertEquals("$name is declared by the app", context.packageName, info.packageName)
+            assertEquals("$name is a signature permission", PermissionInfo.PROTECTION_SIGNATURE, info.protection)
+        }
+    }
+
     private data class Words(val privacy: String, val legal: String, val opens: String, val action: String)
 
     /**
@@ -314,5 +339,21 @@ class LegalPagesUiTest {
 
     private companion object {
         const val SITE = "https://sanieldous.github.io/NapReceiver"
+
+        /** The table of the privacy policy and of the README; `check_facts.py` compares it with the manifest. */
+        val PERMISSIONS_OF_THE_PRIVACY_POLICY = setOf(
+            "android.permission.INTERNET",
+            "android.permission.ACCESS_LOCAL_NETWORK",
+            "android.permission.ACCESS_NETWORK_STATE",
+            "android.permission.ACCESS_WIFI_STATE",
+            "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+            "android.permission.POST_NOTIFICATIONS",
+            "android.permission.WAKE_LOCK",
+            "android.permission.VIBRATE",
+            "android.permission.USE_FULL_SCREEN_INTENT",
+            "android.permission.RECEIVE_BOOT_COMPLETED",
+        )
     }
 }

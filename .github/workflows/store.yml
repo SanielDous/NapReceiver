@@ -23,6 +23,8 @@ on:
       - e2e/store/scene.png
       - .github/store/**
       - .github/workflows/store.yml
+      # The addresses of the site in the store texts must lead to a page and its #id.
+      - site/**/*.html
 
 concurrency:
   group: store-${{ github.ref }}
@@ -45,8 +47,10 @@ jobs:
         run: |
           python3 -I .github/store/test_check_texts.py
           python3 -I .github/store/test_check_images.py
-      - name: Check the lengths of the texts
-        run: python3 -I .github/store/check_texts.py fastlane/metadata/android
+      # The lengths, the ten languages against the English listing (lines, bullets, numbers,
+      # names) and the addresses of the site in the texts.
+      - name: Check the lengths of the texts and the languages against each other
+        run: python3 -I .github/store/check_texts.py fastlane/metadata/android site
       - name: Check the pictures and the icon
         run: python3 -I .github/store/check_images.py check fastlane/metadata/android --icon site/icon-512.png
       # The icon of the store and the camera scene of the screenshots are exported from their
