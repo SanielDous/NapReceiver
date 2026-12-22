@@ -204,7 +204,8 @@ internal fun VideoView(
                     lockRotationOnZoomPan = true,
                 )
                 // Without a single tap the detector reports none, and nothing waits for one.
-                .pointerInput(onTap != null) {
+                // Keyed on the holder too: a new one (another camera) must get the double taps.
+                .pointerInput(onTap != null, state) {
                     detectTapGestures(
                         onDoubleTap = { point ->
                             val width = size.width.toFloat()
@@ -253,7 +254,9 @@ internal fun VideoView(
 @Stable
 class PictureZoom {
     var zoom: Zoom by mutableStateOf(Zoom())
+        internal set
     var size: IntSize by mutableStateOf(IntSize.Zero)
+        internal set
 }
 
 /** Issue #241: how long the zoom rests before the section is told (see VideoView). */

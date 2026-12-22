@@ -134,6 +134,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -1266,8 +1267,18 @@ private fun rememberVideoSize(player: Player?): IntSize {
                 }
             }
         }
+        // Back in front without a change of stream there is no event: the size is read then.
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) {
+                player?.videoSize?.takeIf { it.width > 0 && it.height > 0 }?.let { known = IntSize(it.width, it.height) }
+            }
+        }
         player?.addListener(listener)
-        onDispose { player?.removeListener(listener) }
+        lifecycle.addObserver(observer)
+        onDispose {
+            player?.removeListener(listener)
+            lifecycle.removeObserver(observer)
+        }
     }
     return known
 }

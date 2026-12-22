@@ -734,6 +734,31 @@ class HomeLayoutUiTest {
     }
 
     /**
+     * Issue #241: the holder of the zoom is replaced while the home screen stays (AppScreen does so
+     * at every cold start, when the stored camera is loaded, and for another camera). A double tap
+     * then zooms in the new holder, where it was tapped, and the section is stored.
+     */
+    @Test
+    fun aNewHolderOfTheZoomTakesTheDoubleTap() {
+        val zoomStore = PictureZoomStore(context)
+        zoomStore.clear()
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected }
+        compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section == ZoomSection() }
+        // Touched once before, so that the gesture handling has started with the first holder.
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
+        assertGone("video_zoom_reset")
+        compose.runOnIdle { zoomHolder++ }
+        compose.waitForIdle()
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(Offset(width / 4f, height / 2f)) }
+        compose.onNodeWithTag("video_zoom_reset").assertExists()
+        compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section?.scale == Zoom.DOUBLE_TAP_SCALE }
+        val section = checkNotNull(zoomStore.load()).section
+        assertTrue("zoomed left of the middle: $section", section.centerX < 0.5f - OFF_MIDDLE)
+        assertEquals("at the height of the middle: $section", 0.5f, section.centerY, CENTER_SLACK)
+    }
+
+    /**
      * Issue #141: the controls of the full screen go after 5 seconds without a touch; the state line
      * stays. A single tap on the picture or beside it brings them back. With an accessibility
      * service on nothing goes, and during an outage they stay, with the state line in amber.
@@ -1318,6 +1343,9 @@ class HomeLayoutUiTest {
     private var testPlayer: Player? = null
     private var homeShown by mutableStateOf(true)
 
+    /** Issue #241: a new value gives the home screen a new holder of the zoom, as another camera does in AppScreen. */
+    private var zoomHolder by mutableStateOf(0)
+
     @Composable
     private fun home(ui: MonitorUi) {
         backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -1327,7 +1355,7 @@ class HomeLayoutUiTest {
         DisposableEffect(exo) { onDispose { exo.release() } }
         player = exo
         // Kept above the home screen, as AppScreen keeps it while another screen is open.
-        val kept = remember { PictureZoom() }
+        val kept = remember(zoomHolder) { PictureZoom() }
         if (!homeShown) return
         HomeScreen(
             controller = testPlayer ?: exo,
@@ -1487,6 +1515,9 @@ class HomeLayoutUiTest {
         /** A double tap in the middle hits it within a pixel. */
         const val CENTER_SLACK = 0.01f
         const val VIDEO_WIDTH = 640
+
+        /** A double tap at a quarter of the width zooms clearly off the middle (to about 0.35). */
+        const val OFF_MIDDLE = 0.05f
         const val VIDEO_HEIGHT = 360
 
         /** Well past the rest of the zoom before it is stored (0.3 s). */
