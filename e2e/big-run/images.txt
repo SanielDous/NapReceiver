@@ -11,3 +11,4 @@ image       33     17        x86_64-33_r17.zip                   2b96f5bd5c79bfe
 image       35     9         x86_64-35_r09.zip                   0103e6dab21290c4b9d16550a3ce99476f884eef
 image       36     7         x86_64-36_r07.zip                   c6bf44bdcd885bb902b4ba752d111a073ad7a817
 image       37.0   8         x86_64-37.0_r08.zip                 a266cfbcf4d6c769b166c0af4d68eff0e4f4a5e3
+image       37.2   8         x86_64-37.2_r08.zip                 3bb0633af633263a067acfcb31ddc957bdea7656
