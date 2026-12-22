@@ -125,6 +125,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
+          package-manager-cache: false
           cache: ${{ github.event_name == 'pull_request' && 'npm' || '' }}
           cache-dependency-path: .github/release/package-lock.json
       - name: Install semantic-release
@@ -173,7 +174,9 @@ jobs:
   build:
     name: Build and check the ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && 'signed' || 'unsigned' }} APK
     needs: version
-    if: needs.version.outputs.build == 'true'
+    # The switch is evaluated by GitHub here as well, not only by the version job, which runs npm:
+    # code planted there cannot start a signed build while releases are switched off.
+    if: needs.version.outputs.build == 'true' && (github.event_name != 'push' || vars.RELEASES_ENABLED == 'true')
     # The signing secrets: on a push to main, and in a manual run on main to test the key. For pull
     # requests and other branches the name is empty: no environment, no secrets.
     environment: >-
@@ -273,8 +276,13 @@ jobs:
         id: done
         if: steps.check.outcome == 'success'
         env:
+          EVENT: ${{ github.event_name }}
           SIGNED: ${{ steps.key.outputs.file != '' }}
-        run: echo "signed=$SIGNED" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "signed=$SIGNED" >> "$GITHUB_OUTPUT"
+          if [[ "$EVENT" == push && "$SIGNED" != true ]]; then
+            echo "::warning title=Not signed::The APK passed its checks but was not signed, so nothing is published."
+          fi
 
   # PLAY STORE (issue #33, spec R4 and R6): no App Bundle here. play-bundle.yml builds the bundle of
   # the play variant again from the release tag, by hand only. It is not attached to the GitHub
@@ -286,7 +294,9 @@ jobs:
   publish:
     name: Publish the release
     needs: [version, build]
-    if: github.event_name == 'push' && needs.build.outputs.signed == 'true'
+    if: >-
+      github.event_name == 'push' && vars.RELEASES_ENABLED == 'true' &&
+      needs.build.outputs.signed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -300,6 +310,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
+          package-manager-cache: false
       - name: Install semantic-release
         run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
       - name: Publish the release
@@ -308,15 +319,20 @@ jobs:
           EXPECTED_VERSION: ${{ needs.version.outputs.version }}
         run: .github/release/node_modules/.bin/semantic-release
       # semantic-release ends green without a release when main has moved on in the meantime: the
-      # run of the newer commit releases then.
-      - name: Check the tag
+      # run of the newer commit releases then. After a failure past the tag, a re-run finds the tag
+      # but semantic-release does nothing, so the GitHub release is asked for as well.
+      - name: Check the tag and the release
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if git tag --points-at HEAD | grep -qx "v$VERSION"; then
-            echo "Released v$VERSION."
-          else
+          if ! git tag --points-at HEAD | grep -qx "v$VERSION"; then
             echo "::notice title=Not released here::semantic-release created no tag v$VERSION in this run (see its log above, for example main has moved on). The run of the newer commit releases."
+          elif ! gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json tagName > /dev/null; then
+            echo "::error title=Release missing::The tag v$VERSION exists, but there is no GitHub release for it. Create it by hand as docs/releasing.md says (When a release fails half way)."
+            exit 1
+          else
+            echo "Released v$VERSION: tag and GitHub release exist."
           fi
 
   # The dry run of the publish job: the same fresh install and the same check of the version that
@@ -340,6 +356,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
+          package-manager-cache: false
       - name: Install semantic-release
         run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
       - name: Stand in for a release

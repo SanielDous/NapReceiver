@@ -44,7 +44,7 @@ whole copy of the npm CLI (about 150 bundled packages, among them `tar`, `glob`,
 plugin, so nothing ever runs it. `.github/release/package.json` therefore replaces it with the
 empty package `.github/release/unused-npm` (`overrides`), so that this unused code is neither
 installed next to the release jobs nor reported by Dependabot. If the npm plugin is ever added to
-`.releaserc.json`, remove the override first; with it the plugin would fail at once.
+`.releaserc.json`, remove the override first.
 
 Pushes without a release-relevant commit end after about half a minute and build nothing. The
 debug build of every push to `main` stays in `ci.yml`. It is kept as the run artifact
@@ -188,8 +188,10 @@ outside the environment. Delete it with `gh secret delete NAME`.
 
 Every run of the build job on `main` is recorded as a deployment to `release` (Settings →
 Environments, and on the start page of the repository), also when it only writes a notice and
-releases nothing. The build job runs only when a release is due and switched on (or in a manual
-run), so pushes without a release-relevant commit no longer show up there.
+releases nothing. After a push the build job runs only when a release is due and
+`RELEASES_ENABLED` is `true` (GitHub checks the switch itself, not only the version job); a manual
+run on `main` builds whenever a release is due, whatever the switch says. Pushes without a
+release-relevant commit no longer show up there.
 
 ### 4. Test the key with a manual dry run
 
@@ -426,9 +428,11 @@ Workload Identity Federation and says that the key should be deleted.
   Environments → `play` → Required reviewers → you (self-review is allowed by default).
 - **A tag ruleset** (Settings → Rules → Rulesets → New tag ruleset): target `refs/tags/v*`, rules
   "Restrict updates" and "Restrict deletions" (not "Restrict creations", which semantic-release
-  needs), bypass for repository admins. A release tag then always names the same commit, which the
-  bundle of a version is built from. Deleting a half-made tag (see
-  [When a release fails half way](#when-a-release-fails-half-way)) then needs your admin bypass.
+  needs). A release tag then always names the same commit, which the bundle of a version is built
+  from. The ruleset "release tags" is set up (checked 22 Dec 2026), **without bypass actors**: nobody,
+  you included, can delete or move a `v*` tag while it is active. A half-made release is therefore
+  finished by hand rather than by deleting its tag (see
+  [When a release fails half way](#when-a-release-fails-half-way)).
 - **Optional: require actions pinned to a full commit SHA** (Settings → Actions → General, if
   offered). All workflows already pin by SHA.
 - **Delete the bundle artifact after the first manual upload** (P4).
@@ -938,7 +942,8 @@ behind, by job:
 - **Publish fails after the tag** (semantic-release pushes the tag before it creates the GitHub
   release, so for example GitHub does not accept the release): the tag exists without a release.
   A re-run or a new run sees the tag and releases nothing, because for semantic-release the
-  version is already out. Keep the tag (it names the commit whose signed build passed) and create
+  version is already out; its step "Check the tag and the release" then fails with "Release
+  missing". Keep the tag (it names the commit whose signed build passed) and create
   the release by hand, with the notes the version job printed (its step "Work out the next
   version" shows them; their links point to the runner's local copy of the repository, so
   replace `https:/home/runner/work/_temp/origin` with
@@ -946,21 +951,23 @@ behind, by job:
   ```powershell
   gh release create v0.4.1 --verify-tag --title v0.4.1 --notes-file notes.md
   ```
-  Delete the tag instead only if the commit should not be that version; with the tag ruleset of
-  [Owner settings on GitHub](#owner-settings-on-github) that needs your admin bypass:
-  ```powershell
-  git push origin --delete v0.4.1
-  git tag -d v0.4.1
-  ```
-  and then **Re-run failed jobs**, which runs the publish job again and creates tag and release
-  with the same version.
+  The tag cannot simply be deleted instead: the tag ruleset of
+  [Owner settings on GitHub](#owner-settings-on-github) has no bypass, so `git push origin
+  --delete v0.4.1` is refused for everybody. Only if the commit really must not be that version,
+  switch the ruleset off (Settings → Rules → Rulesets → "release tags" → Enforcement: Disabled),
+  delete the tag (`git push origin --delete v0.4.1`, `git tag -d v0.4.1`), switch it on again and
+  **Re-run failed jobs**, which creates tag and release again with the same version.
+- **A manual run while a release waits**: GitHub keeps only one waiting run per branch. A manual
+  run on `main` started while a release run is running and a newer push is already waiting
+  replaces the waiting push run; that release then comes with the next push, or re-run the
+  cancelled run.
 - **`main` moved on meanwhile**: a re-run of an older run builds its commit but semantic-release
   does not publish from a commit that is behind `main` (the publish job ends green with the notice
   "Not released here"). The run of the newest commit releases everything in one version.
 
 Do not move a tag once a version built from it has gone anywhere else, for example to Google
 Play: a version number must always stand for the same code. A tag whose release was only
-half created and never reached anyone may be deleted as above.
+half created and never reached anyone may be deleted as above, with the ruleset switched off for it.
 
 ## Not covered yet
 

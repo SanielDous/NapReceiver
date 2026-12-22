@@ -7,6 +7,7 @@
 #   of docs/releasing.md and docs/Spezifikation.md. app/build.gradle.kts is checked by the job
 #   "Release build smoke" of ci.yml, which builds with -PappVersion=0.99.99 and with 0.100.0.
 # - last-tag.sh picks the newest strict release tag in the history of HEAD.
+# - package-lock.json still replaces the npm CLI by the empty stub unused-npm.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -74,6 +75,18 @@ check "the docs give examples" true "$(grep -qx '1.4.2:10402' <<< "$examples" &&
 while IFS=: read -r version code; do
   [[ -n "$version" ]] && check "docs: $version → $code" "$code" "$(shell_code "$version")"
 done <<< "$examples"
+
+# The npm CLI of the unused npm plugin stays replaced by the empty stub (docs/releasing.md, "The
+# tooling has no npm CLI inside"): a regenerated lockfile that brings npm back would install its
+# 147 bundled packages and their Dependabot alerts again.
+stub=$("$python" -I -B -c '
+import json, sys
+lock = json.load(open(sys.argv[1], encoding="utf-8"))["packages"]
+npm = lock.get("node_modules/npm", {})
+bundled = [k for k in lock if k.startswith("node_modules/npm/")]
+print("stub" if npm.get("link") and npm.get("resolved") == "unused-npm" and not bundled else "npm is back")
+' "$here/package-lock.json" | tr -d '\r')
+check "package-lock.json keeps the npm stub" stub "$stub"
 
 # last-tag.sh in a throw-away repository.
 work=$(mktemp -d)
