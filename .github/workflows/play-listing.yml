@@ -21,9 +21,10 @@ name: "Play: store listing"
 #   run). Before the commit every image type written is read back and must match the files.
 #   Texts and pictures go into one edit, committed once. The change is held back from review
 #   (changesNotSentForReview): it waits in the Play Console until it is sent there. Google refuses
-#   that for apps whose changes are always sent for review; then the edit is committed without it
-#   only if allow_send_for_review is on, otherwise nothing is committed. An error before the
-#   commit leaves nothing behind (the edit is deleted); nothing is retried.
+#   that for apps whose changes are always sent for review, as it does for this app; then the edit
+#   is committed without it and sent for review, because allow_send_for_review is on by default
+#   (decided on 22 Dec 2026); switched off, nothing is committed. An error before the commit
+#   leaves nothing behind (the edit is deleted); nothing is retried.
 # - A review that is running is never cancelled: the commit asks Google to refuse while changes are
 #   in review (changesInReviewBehavior ERROR_IF_IN_REVIEW); then nothing is committed, the edit is
 #   deleted and the run fails and says so. replace_review cancels the review on purpose and sends
@@ -55,10 +56,10 @@ on:
         default: ''
       allow_send_for_review:
         description: >-
-          If Google refuses to hold the change back from review, commit it anyway and send it for
-          review (off: then nothing is committed)
+          If Google refuses to hold the change back from review (it does for this app), commit it
+          anyway and send it for review (off: then nothing is committed)
         type: boolean
-        default: false
+        default: true
       replace_review:
         description: >-
           Cancel a review that is running and send everything again (off: if changes are in

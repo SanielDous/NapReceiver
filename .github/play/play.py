@@ -8,7 +8,8 @@ Run: python3 -I .github/play/play.py <command> [options]
                     and a version; it knows nothing of the Google Play credential
   preflight-api     checks the Google Play settings (environment play) for play-check.yml,
                     play-listing.yml and play-bundle.yml
-  notes             picks the release notes ("What's new") for a version code
+  notes             picks the release notes ("What's new") for a version code; a real upload
+                    needs them in every store language (else only with notes_from_github)
   check             read-only: prints the tracks, releases, bundles and listings of the app
   upload            uploads a bundle into an edit and assigns it to a track (or, in a dry run,
                     only shows what it would do)
@@ -57,6 +58,8 @@ UPLOAD_API = "https://androidpublisher.googleapis.com/upload/androidpublisher/v3
 TRACKS = ("internal", "alpha", "production")
 STATUSES = ("draft", "completed")
 NOTES_LIMIT = 500
+# The store listing in the repository, relative to the checkout of main.
+METADATA = "fastlane/metadata/android"
 # Field of the API, file in fastlane/metadata/android/<language>/, limit in characters.
 LISTING_FIELDS = (
     ("title", "title.txt", 30),
@@ -339,7 +342,7 @@ def auth_from_env():
     return auth
 
 
-def cmd_preflight_bundle(args, run=git):
+def cmd_preflight_bundle(args, run=git, metadata=METADATA):
     kind, commit, version, tag = resolve_ref(os.environ.get("INPUT_REF"), run)
     track = os.environ.get("INPUT_TRACK", "")
     status = os.environ.get("INPUT_STATUS", "")
@@ -347,8 +350,12 @@ def cmd_preflight_bundle(args, run=git):
     keep_bundle = flag("INPUT_KEEP_BUNDLE")
     check_bundle_request(kind, track, status, dry_run, keep_bundle)
     if version:
-        version_code(version)
+        code = version_code(version)
         check_production(track, version, os.environ.get("INPUT_CONFIRM"), dry_run, keep_bundle)
+        # A real upload without "What's new" in every store language stops here, before the build.
+        # The dry run and keep_bundle leave the warning to the notes step of the upload job.
+        if not dry_run and not keep_bundle:
+            check_notes(metadata, version, code, dry_run=False, notes_from_github=flag("INPUT_NOTES_FROM_GITHUB"))
     signing = choose_signing({name: flag(f"HAS_{name}") for names in SIGNING_SETS.values() for name in names})
     normalize_fingerprint(os.environ.get("PLAY_UPLOAD_CERT_SHA256"))
     # The signed bundle leaves the build runner (as a run artifact) only for a real upload or with
@@ -449,8 +456,57 @@ def select_notes(metadata_root, code, github_notes=None):
     return {}, "none"
 
 
+def missing_notes(metadata_root, code):
+    """The changelog files that a release of this version code still needs: changelogs/<code>.txt
+    of every language folder of the store listing (repo_languages) that has none, or one with
+    only white space. Sorted by language."""
+    missing = []
+    for language in repo_languages(metadata_root):
+        path = Path(metadata_root) / language / "changelogs" / f"{code}.txt"
+        if not path.is_file() or blank(store_text(path)):
+            missing.append(path)
+    return missing
+
+
+def check_notes(metadata_root, version, code, dry_run, notes_from_github):
+    """Every store language needs its "What's new" (version 0.10.0 went out with only the English
+    GitHub notes, and ten languages had to be pasted by hand). Returns the missing files.
+
+    A real upload is refused before anything is built or sent to Google Play; a dry run only
+    warns. With notes_from_github the old fallback stays allowed on purpose: the files that exist
+    are used, and only if there is none, the English GitHub release notes."""
+    missing = missing_notes(metadata_root, code)
+    if not missing:
+        return missing
+    languages = ", ".join(path.parent.parent.name for path in missing)
+    files = " ".join(path.as_posix() for path in missing)
+    if notes_from_github:
+        annotate(
+            "notice",
+            f"notes_from_github is on: version {version} goes out without \"What's new\" of its own in {languages}. "
+            "The changelog files that exist are used; if there is none, the English GitHub release notes.",
+            "Notes from GitHub",
+        )
+        return missing
+    if dry_run:
+        annotate(
+            "warning",
+            f"\"What's new\" of version {version} (version code {code}) is missing or empty in {len(missing)} "
+            f"language(s): {languages}. A real upload would stop. Add on main: {files}",
+            "Release notes missing",
+        )
+        return missing
+    raise Refusal(
+        f"\"What's new\" of version {version} (version code {code}) is missing or empty in {len(missing)} store "
+        f"language(s): {languages}. Nothing was sent to Google Play. Add these files on main (at most "
+        f"{NOTES_LIMIT} characters each) and run again: {files}. See docs/releasing.md, \"Release notes\". "
+        "To upload with the English GitHub release notes instead, run with notes_from_github on."
+    )
+
+
 def cmd_notes(args):
     code = version_code(args.version)
+    check_notes(args.metadata, args.version, code, args.dry_run == "true", args.notes_from_github == "true")
     github_notes = Path(args.github_notes).read_text(encoding="utf-8") if args.github_notes and Path(args.github_notes).is_file() else ""
     notes, source = select_notes(args.metadata, code, github_notes)
     Path(args.out).write_text(json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1356,8 +1412,11 @@ def main(argv):
     api.add_argument("--listing", action="store_true")
     notes = sub.add_parser("notes")
     notes.add_argument("--version", required=True)
-    notes.add_argument("--metadata", default="fastlane/metadata/android")
+    notes.add_argument("--metadata", default=METADATA)
     notes.add_argument("--github-notes")
+    # Off unless the workflow says so: a forgotten argument makes the check strict, not lax.
+    notes.add_argument("--dry-run", choices=("true", "false"), default="false")
+    notes.add_argument("--notes-from-github", choices=("true", "false"), default="false")
     notes.add_argument("--out", required=True)
     sub.add_parser("check")
     upload = sub.add_parser("upload")
@@ -1372,7 +1431,7 @@ def main(argv):
     upload.add_argument("--replace-review", choices=("true", "false"), default="false")
     listing = sub.add_parser("listing")
     listing.add_argument("--mode", required=True, choices=("diff", "apply"))
-    listing.add_argument("--metadata", default="fastlane/metadata/android")
+    listing.add_argument("--metadata", default=METADATA)
     listing.add_argument("--allow-send-for-review", choices=("true", "false"), required=True)
     listing.add_argument("--what", choices=WHAT, default=WHAT[0])
     listing.add_argument("--icon", default=SHARED_ICON)
