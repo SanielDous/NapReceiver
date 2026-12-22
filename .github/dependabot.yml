@@ -1,12 +1,19 @@
 # Keeps the pinned actions and the build dependencies current. Every update comes as a
 # pull request with a Conventional Commits title and runs the same checks as any other.
+#
+# Cooldown: a version update is proposed only once the new version is a week old, so that a
+# compromised release is more likely to be found and pulled before it reaches the jobs that hold
+# the signing key. Security updates are not delayed by it.
 version: 2
 updates:
   - package-ecosystem: github-actions
-    # The workflows, and the composite action they share for the end-to-end tests.
-    directories: [/, /.github/actions/*]
+    # The workflows, the composite action they share for the end-to-end tests, and the action
+    # that signs in to Google Play.
+    directories: [/, /.github/actions/*, /.github/play/auth]
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: ci
     groups:
@@ -17,6 +24,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: build
     groups:
@@ -28,8 +37,22 @@ updates:
     directory: /.github/release
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: ci
     groups:
       release-tools:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /.github/site
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      site-tools:
         patterns: ["*"]

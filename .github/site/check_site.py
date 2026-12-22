@@ -22,6 +22,11 @@ checkers that resolve relative links do not understand these, so this script che
 
 Active content: no page has an <iframe>, an on...= event attribute or a javascript: URL.
 
+Nothing from elsewhere (outside.py): every address a browser would load (src, srcset, the href of
+anything but <a>, url() and @import in pages, style attributes and site/**/*.css) and every form
+target is a file of the site; <base>, media and plugin tags and <meta http-equiv="refresh"> are
+refused. Canonical and alternate links may name the site's own absolute address.
+
 Languages (W9): languages.py holds the languages and the table of pages; its check() wants every
 page in that table, with html lang, hreflang alternates, og:locale and language switch as the
 table says, and the same numbers and safety notes as the German page. It runs first.
@@ -62,6 +67,7 @@ sys.dont_write_bytecode = True  # imports from .github/ leave no __pycache__ beh
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_pictures  # noqa: E402
 import languages  # noqa: E402
+import outside  # noqa: E402
 from check_images import Picture  # noqa: E402  (app_pictures put .github/store on the path)
 
 BASE = "https://sanieldous.github.io/NapReceiver/"
@@ -376,6 +382,7 @@ def main():
     languages.check(site, html_pages(site), errors)
     check_sitemap(site, errors)
     check_404(site, errors)
+    outside.check(site, html_pages(site), errors)
     check_structured_data(site, errors)
     check_verification_files(site, errors)
     check_pictures(site, errors)
@@ -383,7 +390,7 @@ def main():
         print(f"::error::{e}")
     if errors:
         sys.exit(1)
-    print("Sitemap, 404 page, structured data and pictures are fine.")
+    print("Sitemap, 404 page, structured data, pictures and outside addresses are fine.")
 
 
 if __name__ == "__main__":

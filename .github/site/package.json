@@ -1,0 +1,9 @@
+{
+  "name": "napreceiver-site-check",
+  "private": true,
+  "description": "HTML validation of the project site (site.yml). Not part of the app.",
+  "license": "GPL-3.0-or-later",
+  "devDependencies": {
+    "html-validate": "11.28.0"
+  }
+}
