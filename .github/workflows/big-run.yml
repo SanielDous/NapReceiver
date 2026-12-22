@@ -163,9 +163,12 @@ jobs:
       - name: Start the test camera
         run: bash e2e/start-camera.sh
       - name: Install the pinned emulator and system image
-        run: bash e2e/big-run/emulator.sh install "$API"
+        run: |
+          bash e2e/big-run/emulator.sh install "$API"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Start the emulator
         run: |
+          set -o pipefail
           mkdir -p "$BIG_RUN_OUT"
           bash e2e/big-run/emulator.sh start "$API" | tee "$BIG_RUN_OUT/device.txt"
           { echo "### Device"; echo '```'; cat "$BIG_RUN_OUT/device.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

@@ -21,6 +21,9 @@ tools="$sdk/cmdline-tools/latest/bin"
 repository=https://dl.google.com/android/repository
 port=5554
 avd=bigrun
+# As the action: the AVDs in ~/.android/avd, and adb of the SDK first on the path.
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+export PATH="$sdk/platform-tools:$PATH"
 
 pinned() { # pinned <kind> <api> -> "revision file sha1"
   awk -v kind="$1" -v api="$2" '$1 == kind && $2 == api { print $3, $4, $5 }' "$here/images.txt"
@@ -46,7 +49,7 @@ install() {
   yes | "$tools/sdkmanager" --licenses > /dev/null || true
 
   read -r revision file sha1 <<< "$(pinned emulator -)"
-  "$tools/sdkmanager" --install emulator > /dev/null
+  "$tools/sdkmanager" --install emulator platform-tools > /dev/null
   if [[ "$(installed_revision "$sdk/emulator/package.xml")" != "$revision" ]]; then
     echo "Installing the pinned emulator $revision ($file)."
     fetch "$repository/$file" "$sha1" "$work/emulator.zip"
@@ -99,6 +102,7 @@ start() {
   echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
   sudo udevadm control --reload-rules
   sudo udevadm trigger --name-match=kvm
+  mkdir -p "$ANDROID_AVD_HOME"
   echo no | "$tools/avdmanager" create avd --force -n "$avd" --package "system-images;android-$api;google_apis;x86_64" > /dev/null
   printf 'hw.cpu.ncore=2\n' >> "$HOME/.android/avd/$avd.avd/config.ini"
   mkdir -p "${BIG_RUN_OUT:-big-run-out}"
