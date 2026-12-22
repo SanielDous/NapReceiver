@@ -140,7 +140,7 @@
     <string name="setting_vibration_warning">Sin vibración, la alarma depende solo del volumen de alarma del teléfono.</string>
     <string name="setting_detection_title">Tiempo de detección</string>
     <string name="setting_detection_text">Cuánto tiempo puede pasar sin que llegue nada de la cámara antes de que la conexión se considere interrumpida. Después empieza el tiempo hasta la alarma.</string>
-    <string name="setting_detection_warning">Más largo que el valor por defecto: un corte se detecta más tarde.</string>
+    <string name="setting_detection_warning">Más largo que el valor por defecto: un corte de conexión se detecta más tarde.</string>
     <string name="setting_silence_on_reconnect_title">La alarma deja de sonar cuando vuelve la conexión</string>
     <string name="setting_silence_on_reconnect_text">Desactivado: la alarma suena hasta que la pares, aunque la cámara haya vuelto.</string>
     <string name="setting_alarm_maximum_title">Alarma siempre a todo volumen</string>
@@ -176,16 +176,16 @@
     <string name="setting_noise_vibration_title">Vibrar con un ruido de la cámara</string>
     <string name="setting_noise_vibration_text">Una vibración doble y corta cuando la cámara oye un ruido. Si el ruido continúa, el teléfono vibra tres veces y luego una vez por minuto.</string>
     <string name="setting_noise_vibration_always">Siempre</string>
-    <string name="setting_noise_vibration_inaudible">Cuando quizá no oigas el monitor de bebé: durante una llamada, en silencio o con el volumen multimedia a cero</string>
+    <string name="setting_noise_vibration_inaudible">Cuando quizá no oigas el monitor de bebé: durante una llamada, con el sonido silenciado o con el volumen multimedia a cero</string>
     <string name="setting_noise_vibration_never">Nunca</string>
     <string name="setting_noise_vibration_default">cuando quizá no oigas el monitor de bebé</string>
     <string name="setting_noise_vibration_warning">Nunca: mientras no oigas el monitor de bebé, por ejemplo durante una llamada, nada te avisa de un ruido de la cámara.</string>
     <string name="setting_repeat_title">La alarma vuelve a sonar tras</string>
     <string name="setting_repeat_text">Si la conexión no ha vuelto después de parar la alarma, esta vuelve a sonar pasado este tiempo.</string>
-    <string name="setting_repeat_warning">Más largo que el valor por defecto: tras parar la alarma, un corte prolongado queda en silencio durante más tiempo.</string>
+    <string name="setting_repeat_warning">Más largo que el valor por defecto: tras parar la alarma, un corte de conexión prolongado queda en silencio durante más tiempo.</string>
     <string name="setting_reconnect_delay_title">Espera máxima entre intentos de conexión</string>
     <string name="setting_reconnect_delay_text">La app espera un poco más tras cada intento fallido, pero nunca más que esto, y nunca se rinde.</string>
-    <string name="setting_reconnect_delay_warning">Más largo que el valor por defecto: tras un corte largo, el sonido puede volver más tarde.</string>
+    <string name="setting_reconnect_delay_warning">Más largo que el valor por defecto: tras un corte de conexión largo, el sonido puede volver más tarde.</string>
     <string name="setting_silence_hint_title">Aviso tras un silencio largo</string>
     <string name="setting_silence_hint_text">Un aviso discreto cuando no llega ningún sonido de la cámara durante mucho tiempo, por ejemplo porque su micrófono está desactivado o su modo de privacidad está activado. No es una alarma.</string>
     <string name="setting_silence_hint_minutes_title">Aviso tras</string>
@@ -216,8 +216,8 @@
     <string name="camera_section_behaviour">Para esta cámara</string>
     <string name="camera_audio_only_title">Pedir solo sonido en segundo plano</string>
     <string name="camera_audio_only_text">Ahorra datos y batería mientras la app no está en pantalla. No todas las cámaras pueden hacerlo, así que la app lo prueba cuando lo activas.</string>
-    <string name="camera_audio_only_testing">Probando si la cámara envía solo el sonido…</string>
-    <string name="camera_audio_only_passed">Prueba superada: la cámara envía solo el sonido. La app no repite la prueba por sí sola. Si la cámara cambia su comportamiento más adelante, por ejemplo tras una actualización de firmware, y no llega sonido, la alarma te avisa.</string>
+    <string name="camera_audio_only_testing">Probando si la cámara puede enviar el sonido sin la imagen…</string>
+    <string name="camera_audio_only_passed">Prueba superada: la cámara puede enviar el sonido sin la imagen. La app no repite la prueba por sí sola. Si la cámara cambia su comportamiento más adelante, por ejemplo tras una actualización de firmware, y no llega sonido, la alarma te avisa.</string>
     <string name="camera_audio_only_failed">Esta cámara no envía nada cuando solo se pide el sonido. El ajuste sigue desactivado.</string>
     <string name="camera_audio_only_address_changed">La dirección ha cambiado, así que esto vuelve a estar desactivado. Actívalo para probar la nueva dirección.</string>
     <string name="notification_level">Sonido %1$s</string>
@@ -229,7 +229,7 @@
     <string name="setting_level_notification_text">Muestra de un vistazo que llega sonido. Se actualiza cada pocos segundos.</string>
     <string name="setting_notification_picture_title">Imagen en la notificación</string>
     <string name="setting_notification_picture_text">Mientras la app está cerrada, la notificación muestra una imagen fija de la cámara con la hora en que se tomó, renovada aproximadamente una vez por minuto. Solo se muestra mientras la conexión funciona y nunca tiene más de dos minutos. Para ello, el teléfono sigue decodificando el video en segundo plano, lo que puede gastar algo más de batería. Se aplica al instante.</string>
-    <string name="setting_notification_picture_warning">La imagen llega a todos los lugares donde Android muestra lo que se está reproduciendo: a cualquiera que despliegue tus notificaciones, a las apps a las que hayas permitido leer notificaciones y a los dispositivos conectados al teléfono que muestran lo que se reproduce, como la pantalla del automóvil, un reloj o dispositivos Bluetooth con pantalla. La app no guarda la imagen ni la envía a ningún servidor.</string>
+    <string name="setting_notification_picture_warning">La imagen llega a todos los lugares donde Android muestra lo que se está reproduciendo: a cualquiera que despliegue tus notificaciones, a las apps a las que hayas permitido leer notificaciones y a los dispositivos conectados al teléfono que muestran lo que se reproduce, como la pantalla del automóvil, un reloj o dispositivos Bluetooth con pantalla. La app en sí no guarda la imagen ni la envía a ningún servidor.</string>
     <string name="setting_picture_lock_screen_title">Imagen también en la pantalla de bloqueo</string>
     <string name="setting_picture_lock_screen_text">Desactivado: la imagen solo se muestra mientras el teléfono está desbloqueado. Desaparece cuando se apaga la pantalla, y no se toma ninguna mientras el teléfono está bloqueado. Activado: también se muestra en la pantalla de bloqueo. Se aplica al instante.</string>
     <string name="setting_picture_lock_screen_warning">Quien tome el teléfono en la mano ve una imagen de la habitación en la pantalla de bloqueo, sin desbloquearlo.</string>
@@ -316,8 +316,8 @@
     <string name="notice_restart_title">Vigilancia desactivada desde el reinicio</string>
     <string name="notice_restart_text">Estaba activa antes de que el teléfono se reiniciara. Toca para volver a iniciarla.</string>
     <string name="notice_resumed_title">Vigilancia activa de nuevo</string>
-    <string name="notice_resumed_seconds">La vigilancia estuvo interrumpida unos %1$d s y vuelve a estar activa.</string>
-    <string name="notice_resumed_minutes">La vigilancia estuvo interrumpida unos %1$d min y vuelve a estar activa.</string>
+    <string name="notice_resumed_seconds">La vigilancia estuvo interrumpida aproximadamente %1$d s y vuelve a estar activa.</string>
+    <string name="notice_resumed_minutes">La vigilancia estuvo interrumpida aproximadamente %1$d min y vuelve a estar activa.</string>
     <string name="notice_after_error">La app se había detenido tras un error.</string>
     <string name="notice_ended_title">Vigilancia terminada inesperadamente</string>
     <string name="notice_ended_text">Ahora mismo no se vigila nada. Toca para volver a iniciarla.</string>
@@ -363,7 +363,7 @@
     <string name="setup_network_why">La cámara es un dispositivo de tu red doméstica. Sin este acceso, la app no puede llegar a ella. Nada va a internet.</string>
     <string name="setup_network_detail">La app se conecta a la dirección de cámara que escribas. Solo mientras configuras una cámara pregunta a los dispositivos de tu red doméstica si son una cámara: cuando se abre «Configurar cámara» y cuando tocas «Buscar de nuevo». Nada sale de tu red doméstica.</string>
     <string name="setup_camera_title">Tu cámara</string>
-    <string name="setup_camera_why">La app necesita la dirección de la cámara para escucharla. Casi siempre, su búsqueda encuentra la cámara sola.</string>
+    <string name="setup_camera_why">La app necesita la dirección de la cámara para escucharla. La mayoría de las veces, su búsqueda encuentra la cámara sola.</string>
     <string name="setup_camera_none">Aún no hay ninguna cámara configurada.</string>
     <string name="setup_camera_stored">Cámara: %1$s</string>
     <string name="setup_test_title">Probar la conexión</string>
@@ -477,7 +477,7 @@
     <string name="setup_media_card">Durante la vigilancia, la tarjeta multimedia de la pantalla de bloqueo muestra el estado, y silenciar o detener desde ahí requiere dos toques, para que un solo toque a oscuras no cambie nada.</string>
     <string name="setup_without">¿Qué pasa sin esto?</string>
     <string name="setup_network_without">La app no puede llegar a la cámara y la vigilancia no puede iniciarse.</string>
-    <string name="setup_camera_without">Sin cámara no hay nada que vigilar ni nada que probar. Puedes configurar una más tarde con el símbolo de la cámara en la parte superior de la pantalla principal.</string>
+    <string name="setup_camera_without">Sin cámara no hay nada que vigilar ni nada que probar. Puedes configurar una más tarde con el símbolo de la cámara en la parte superior de la pantalla principal de la app.</string>
     <string name="setup_test_without">Solo sabrás si llega sonido cuando empiece la vigilancia. Puedes probar más tarde en la pantalla de la cámara.</string>
     <string name="setup_notifications_without">La alarma suena igualmente, pero la pantalla de alarma no se abre y no ves que la vigilancia está activa.</string>
     <string name="setup_battery_without">Android podría terminar la vigilancia durante la noche sin alarma. La comprobación antes de cada inicio te avisa entonces.</string>
@@ -630,7 +630,7 @@
     <string name="camera_save_without_background_note">Sin stream de segundo plano propio, en segundo plano se usa el stream principal, que ha superado la comprobación.</string>
     <string name="action_save_unchecked">Guardar sin comprobar</string>
     <string name="camera_save_unchecked_note">La app aún no ha oído esta cámara. La vigilancia te avisa si no llega sonido; puedes probar la cámara más tarde en su página.</string>
-    <string name="camera_save_unchecked_background_note">El stream principal está comprobado; el stream de segundo plano se guarda sin comprobar. Si durante una vigilancia no llega sonido de él aunque la cámara responda, el stream principal se usa también en segundo plano hasta que termine esa vigilancia, y la notificación y la pantalla principal lo indican.</string>
+    <string name="camera_save_unchecked_background_note">El stream principal está comprobado; el stream de segundo plano se guarda sin comprobar. Si durante una vigilancia no llega sonido de él aunque la cámara responda, el stream principal se usa también en segundo plano hasta que termine esa vigilancia, y la notificación y la pantalla principal de la app lo indican.</string>
     <string name="camera_last_checked_both">Última comprobación: llegan imagen y sonido</string>
     <string name="camera_last_checked_sound">Última comprobación: llega sonido, sin imagen</string>
     <string name="camera_last_checked_never">Aún no comprobada en esta dirección</string>
