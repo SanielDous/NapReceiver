@@ -20,9 +20,13 @@ PAGES = [
 
 
 def page(row, code, main="<p>5 € and 30 seconds.</p>", notes=1, switch=None, alternates=None, lang=None,
-         title="Monitor for 5 €", label=None, og=True, status=0):
+         title="Monitor for 5 €", label=None, og=True, status=0, footer=None):
     """A minimal page as languages.py wants it, with parts to break."""
     file = row[code]
+    if footer is None:
+        footer = "" if code in ("en", "de") else (
+            f'<footer><ul><li><a href="{languages.link(file, "privacy.html")}" hreflang="en">Privacidad (en inglés)</a>'
+            f'</li></ul></footer>\n')
     order = [c for c, _, _, _ in LANGUAGES if c in row]
     if alternates is None:
         alternates = [(c, languages.url(row[c])) for c in order] + [("x-default", languages.url(row["en"]))]
@@ -43,22 +47,23 @@ def page(row, code, main="<p>5 € and 30 seconds.</p>", notes=1, switch=None, a
             f'<ul>\n{links}</ul>\n</details>\n</li>\n</ul></nav>\n</header>\n<main>\n'
             + '<p class="status">Not available yet.</p>\n' * status
             + '<div class="note" role="note"><p>Not a medical device.</p></div>\n' * notes
-            + f'{main}\n</main>\n</body>\n</html>\n')
+            + f'{main}\n</main>\n{footer}</body>\n</html>\n')
 
 
 class LanguagesTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.site = Path(self.dir.name)
-        self.saved = languages.LANGUAGES, languages.PAGES, languages.MULTILINGUAL
+        self.saved = languages.LANGUAGES, languages.PAGES, languages.MULTILINGUAL, languages.LEGAL_PAGES
         languages.LANGUAGES, languages.PAGES, languages.MULTILINGUAL = LANGUAGES, PAGES, {"404.html"}
+        languages.LEGAL_PAGES = {"privacy.html"}
         for row in PAGES:
             for code in row:
                 self.write(row[code], page(row, code))
         self.write("404.html", "<!DOCTYPE html>\n<html lang=\"en\"></html>\n")
 
     def tearDown(self):
-        languages.LANGUAGES, languages.PAGES, languages.MULTILINGUAL = self.saved
+        languages.LANGUAGES, languages.PAGES, languages.MULTILINGUAL, languages.LEGAL_PAGES = self.saved
         self.dir.cleanup()
 
     def write(self, rel, text):
@@ -167,8 +172,22 @@ class LanguagesTest(unittest.TestCase):
         self.write("es/guia.html", page(PAGES[1], "es", label="Language"))
         self.assertError("the <summary> of the language switch must be")
 
+    def test_spanish_page_without_the_english_legal_link_fails(self):
+        self.write("es/guia.html", page(PAGES[1], "es", footer="<footer><ul></ul></footer>\n"))
+        self.assertError("the <footer> must link ../privacy.html")
+
+    def test_spanish_legal_link_that_does_not_say_english_fails(self):
+        self.write("es/guia.html", page(PAGES[1], "es", footer=(
+            '<footer><ul><li><a href="../privacy.html" hreflang="en">Privacidad</a></li></ul></footer>\n')))
+        self.assertError("(en inglés)")
+
+    def test_translated_legal_page_fails(self):
+        languages.PAGES = PAGES[:2] + [{"en": "privacy.html", "de": "de/datenschutz.html", "es": "es/privacidad.html"}]
+        self.write("es/privacidad.html", page(languages.PAGES[2], "es"))
+        self.assertError("stays in de and en only")
+
     def test_the_real_site_passes(self):
-        languages.LANGUAGES, languages.PAGES, languages.MULTILINGUAL = self.saved
+        languages.LANGUAGES, languages.PAGES, languages.MULTILINGUAL, languages.LEGAL_PAGES = self.saved
         site = Path(__file__).resolve().parents[2] / "site"
         errors = []
         languages.check(site, check_site.html_pages(site), errors)

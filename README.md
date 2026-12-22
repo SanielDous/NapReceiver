@@ -149,7 +149,10 @@ What the app talks to:
 What the app does not do:
 
 - It contains no analytics, crash-reporting or advertising libraries, and it
-  sends nothing to the developers or anyone else.
+  sends nothing to the developers or anyone else. Google Play itself gives the
+  developer statistics and, from phones that share diagnostics data with Google,
+  crash reports with the phone model and the error text; Android and Google
+  collect those, not the app (see the privacy policy).
 - User name and password are stored encrypted (AES-GCM with a key that stays in
   the Android Keystore). The key needs no unlock, so that monitoring can
   reconnect while the phone is locked.
@@ -162,8 +165,11 @@ What the app does not do:
   text. A log shared as a file stays as a copy in the app's cache until the
   next share, until you clear the log or until the app starts again. The app
   removes credentials from it where it recognises them, but the addresses and
-  host names of your camera and the models of phone and camera stay in. Read
-  it before you pass it on.
+  host names of your camera, the models of phone and camera, the versions of
+  the app and of Android, the time zone of the phone and the package names of
+  other apps that connect to the app's media controls stay in; the detailed log
+  also holds every message the app and the camera exchange. Read it before you
+  pass it on.
 
 ## Important safety notice
 

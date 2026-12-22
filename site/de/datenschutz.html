@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Datenschutzerklärung | NapReceiver</title>
-  <meta name="description" content="Datenschutzerklärung der App NapReceiver und dieser Website: kein Konto, keine Nutzungsanalyse, keine Internetverbindung der App, keine Cookies.">
+  <meta name="description" content="Datenschutzerklärung der App NapReceiver und dieser Website: kein Konto, keine Nutzungsanalyse, die App kontaktiert von sich aus keinen Server, keine Cookies.">
   <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/de/datenschutz.html">
   <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/privacy.html">
   <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/datenschutz.html">
@@ -12,7 +12,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NapReceiver">
   <meta property="og:title" content="Datenschutzerklärung">
-  <meta property="og:description" content="Datenschutzerklärung der App NapReceiver und dieser Website: kein Konto, keine Nutzungsanalyse, keine Internetverbindung der App, keine Cookies.">
+  <meta property="og:description" content="Datenschutzerklärung der App NapReceiver und dieser Website: kein Konto, keine Nutzungsanalyse, die App kontaktiert von sich aus keinen Server, keine Cookies.">
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/de/datenschutz.html">
   <meta property="og:locale" content="de_DE">
   <meta property="og:locale:alternate" content="en_GB">
@@ -51,8 +51,12 @@
     <h1>Datenschutzerklärung</h1>
     <p class="status">Stand: 22. Dezember 2026</p>
     <p class="lead">Kurz gesagt: Was du in NapReceiver einträgst, bleibt auf deinem Handy. Die App
-      hat kein Konto, keine Nutzungsanalyse, keine Werbung und keinen eigenen Server, und sie
-      stellt keine Verbindung ins Internet her. Diese Website setzt keine Cookies und führt keine
+      hat kein Konto, keine Nutzungsanalyse, keine Werbung und keinen eigenen Server. Von sich aus
+      kontaktiert sie keinen Server im Internet: Sie verbindet sich nur mit der Kamera-Adresse,
+      die du einträgst. Mit einer Kamera bei dir zu Hause verlässt nichts, was die App sendet, dein
+      Heimnetz, bis auf die zwei Ausnahmen, die du selbst wählst, unter
+      <a href="#verbindungen">Womit sich die App verbindet</a> (eine VPN-App, eine Kamera, die du mit
+      ihrem Namen einträgst). Diese Website setzt keine Cookies und führt keine
       Skripte aus (einige Seiten tragen einen Datenblock für Suchmaschinen; er beschreibt die Seite
       und führt nichts aus).</p>
     <p class="jump"><a href="#verantwortlich">Verantwortlich</a>&nbsp;· <a href="#app">Die App</a>&nbsp;·
@@ -84,7 +88,12 @@
         Videos, kein Bild. Diese Dateien enthalten keine Adressen und keine Zugangsdaten.</li>
       <li><strong>Das Diagnose-Log:</strong> eine Liste der letzten Ereignisse, nur im
         Arbeitsspeicher des Handys, und weg, wenn die App endet. Es enthält Adressen und
-        Hostnamen deiner Kamera und die Modelle von Handy und Kamera. Benutzernamen und Passwörter entfernt die
+        Hostnamen deiner Kamera, die Modelle von Handy und Kamera, die Version der App und die
+        Paketnamen anderer Apps, die sich mit der Mediensteuerung von NapReceiver verbinden, etwa
+        einer Uhren- oder Auto-App. Eine geteilte oder gespeicherte Datei beginnt außerdem mit der
+        Version der App, der Android-Version, dem Modell des Handys und seiner Zeitzone. Ist
+        „<span class="app">Ausführliches Diagnose-Log</span>“ eingeschaltet, enthält das Log
+        zusätzlich jede Nachricht, die App und Kamera austauschen. Benutzernamen und Passwörter entfernt die
         App daraus überall, wo sie sie erkennt; eine Garantie ist das nicht, lies das Log deshalb,
         bevor du es weitergibst. Es verlässt das Handy nur, wenn du es in den Einstellungen teilst
         oder speicherst. Zum Teilen als Datei legt die App eine Kopie in ihren eigenen Cache, die
@@ -102,8 +111,10 @@
         auch „<span class="app">Bild auch auf dem Sperrbildschirm</span>“ einschaltest. Die App
         selbst speichert das Bild nicht und sendet es an keinen Server.</li>
     </ul>
-    <p>Die Android-Sicherung ist für die App abgeschaltet; nichts davon landet in einer Sicherung
-      des Handys. Wenn du die App deinstallierst, ist alles weg.</p>
+    <p>Die Android-Sicherung und die Übertragung auf ein neues Handy sind für die App
+      abgeschaltet; nichts davon landet in einer Sicherung des Handys oder auf einem neuen Handy.
+      Für den Umzug auf ein neues Handy nimm die <a href="#datei">Einstellungsdatei</a>. Wenn du
+      die App deinstallierst, ist alles weg.</p>
 
     <h3 id="verbindungen">Womit sich die App verbindet</h3>
     <ul>
@@ -132,9 +143,15 @@
         es keinen dieser Wege, können Bild, Ton und die Anmeldung bei der Kamera durch den Tunnel
         der VPN-App über das Mobilfunknetz gehen. Was die VPN-App damit macht, kann NapReceiver
         nicht prüfen.</li>
+      <li><strong>Mit einem Namensserver, nur wenn du die Kamera mit ihrem Namen einträgst</strong>
+        statt mit einer Nummer. Android fragt dann den Namensserver, den es für dieses Netz nutzt,
+        nach der Adresse der Kamera, meist deinen Router, der die Frage ins Internet weitergeben
+        kann. Der Name der Kamera kann so dein Heimnetz verlassen. Über eine VPN-App per mobile
+        Daten fragt die App nur, wenn die VPN-App einen eigenen Namensserver nennt.</li>
     </ul>
     <p>Sonst verbindet sich die App mit nichts: kein Server der Entwickler, keine Nutzungsanalyse,
-      keine Absturzberichte, keine Werbung.</p>
+      keine eigenen Absturzberichte (zu den Absturzberichten, die Google sammelt, siehe
+      <a href="#play">Google Play</a>), keine Werbung.</p>
 
     <h3 id="datei">Die Einstellungsdatei</h3>
     <p>In den Einstellungen kannst du die Einstellungen als Textdatei sichern und wieder einlesen,
@@ -177,8 +194,16 @@
         gilt die <a href="https://policies.google.com/privacy?hl=de">Datenschutzerklärung von
         Google</a>.</li>
       <li>Die App enthält keinen Code für Zahlungen und prüft nicht, ob sie gekauft wurde. Sie
-        nutzt keine Google-Play-Dienste; auch die App aus Google Play stellt also keine Verbindung
-        ins Internet her.</li>
+        nutzt keine Google-Play-Dienste; auch die App aus Google Play kontaktiert also von sich aus
+        keinen Server.</li>
+      <li><strong>Statistiken und Absturzberichte:</strong> Google Play gibt dem Entwickler
+        Statistiken über die App, etwa die Zahl der Installationen. Stürzt die App auf einem Handy
+        ab, das Nutzungs- und Diagnosedaten mit Google teilt, oder reagiert sie dort nicht mehr,
+        schickt Android einen Bericht an Google, und Google Play zeigt ihn dem Entwickler, mit dem Modell
+        des Handys, der Android-Version und dem Fehlertext; ein Fehlertext kann im Einzelfall die
+        Adresse einer Kamera enthalten. Das sammelt Google, nicht die App; sie enthält keinen Code
+        dafür. Ob dein Handy Diagnosedaten mit Google teilt, stellst du in seinen
+        Google-Einstellungen ein.</li>
       <li>Bittest du den Entwickler um eine Erstattung, nutzt er, was du ihm schickst, etwa deine
         E-Mail-Adresse und die Bestellnummer, nur für die Antwort und um den Kauf bei Google Play
         zu erstatten.</li>
@@ -200,7 +225,9 @@
     <h2 id="rechte">Deine Rechte</h2>
     <p>Weder die App noch diese Website senden Daten über dich an den Entwickler; es gibt deshalb
       nichts, was er dir zeigen oder löschen könnte, außer dem, was Google Play über einen Kauf
-      meldet (etwa die Bestellnummer), und einer Bitte um Erstattung, die du selbst geschickt hast.
+      meldet (etwa die Bestellnummer), den Statistiken und Absturzberichten, die Google Play zeigt
+      (siehe <a href="#play">Google Play</a>), und einer Bitte um Erstattung, die du selbst
+      geschickt hast.
       Für Daten, die GitHub oder Google
       verarbeiten, gelten deren Datenschutzerklärungen; dort kannst du auch deine Rechte geltend
       machen. Du kannst dich bei einer Aufsichtsbehörde für den Datenschutz beschweren.</p>

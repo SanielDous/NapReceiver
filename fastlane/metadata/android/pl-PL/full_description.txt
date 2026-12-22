@@ -8,11 +8,11 @@ Słuchaj, co dzieje się w pokoju dziecka, gdy gotujesz, odpoczywasz albo gdy i 
 - Stworzona na noc: domyślnie ciemna, obsługa jedną ręką, wyciszanie i kończenie monitorowania także z powiadomienia.
 - Jednorazowy zakup: bez subskrypcji, bez zakupów w aplikacji.
 
-* Sam NapReceiver nigdy nie łączy się z internetem. O tym, czy łączy się z nim twoja kamera, decydujesz w routerze: zablokuj tam kamerze dostęp do internetu, a obraz i dźwięk nie opuszczą twojego domu. Jak to zrobić, pokazuje poradnik (po angielsku): https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+* NapReceiver sam z siebie nie łączy się z żadnym serwerem: łączy się tylko z adresem kamery, który wpiszesz, więc gdy kamera jest w domu, nic, co wysyła aplikacja, nie opuszcza twojej sieci domowej. O tym, czy sama kamera łączy się z internetem, decydujesz w routerze: zablokuj tam kamerze dostęp do internetu, a obraz i dźwięk nie opuszczą twojego domu. Jak to zrobić, pokazuje poradnik (po angielsku): https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
 Czego potrzebujesz:
 - Telefonu z Androidem 13 lub nowszym.
-- Kamery Wi-Fi z zasilaniem sieciowym, która udostępnia w twojej sieci domowej lokalny strumień (RTSP) z dźwiękiem. Aplikacja wyszukuje kamery w twojej sieci Wi-Fi przez ONVIF i porty RTSP; adres możesz też wpisać samodzielnie. Przetestowana z aplikacją: TP-Link Tapo C110. Powinny działać, ale jeszcze niesprawdzone: inne kamery Tapo zasilane z sieci (np. C100, C200, C210 i C220) oraz kamery Reolink zasilane z sieci, takie jak E1 Pro. Kamery działające tylko przez chmurę (Ring, Blink, Arlo, Google Nest), kamery na baterie i gotowe nianie elektroniczne nie działają. Lista kamer (po angielsku): https://sanieldous.github.io/NapReceiver/
+- Kamery Wi-Fi z zasilaniem sieciowym, która udostępnia w twojej sieci domowej lokalny strumień (RTSP) z dźwiękiem. Aplikacja wyszukuje kamery w twojej sieci Wi-Fi przez ONVIF i porty RTSP; adres możesz też wpisać samodzielnie. Przetestowana z aplikacją: TP-Link Tapo C110. Powinny działać, ale jeszcze niesprawdzone: inne kamery Tapo zasilane z sieci (np. C100, C200, C210 i C220) oraz kamery Reolink zasilane z sieci, takie jak E1 Pro. Kamery działające tylko przez chmurę (Ring, Blink, Arlo, Google Nest), kamery na baterie i gotowe nianie elektroniczne nie działają. NapReceiver to niezależna aplikacja, niepowiązana z żadnym z tych producentów kamer. Lista kamer (po angielsku): https://sanieldous.github.io/NapReceiver/
 - Telefonu i kamery w tej samej sieci Wi-Fi.
 
 Aplikacja nie wykrywa płaczu ani ruchu, nie nagrywa, nie pozwala mówić przez kamerę i nie działa poza twoją siecią domową. Odtwarza obraz i dźwięk tylko z jednej kamery naraz.

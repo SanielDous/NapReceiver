@@ -8,11 +8,11 @@ Escucha lo que pasa en la habitación de tu bebé mientras cocinas, descansas o 
 - Pensada para la noche: oscura por defecto, se usa con una mano; silenciar y detener también desde la notificación.
 - Pago único: sin suscripción, sin compras dentro de la app.
 
-* NapReceiver en sí nunca se conecta a internet. Que tu cámara lo haga o no se decide en tu router: bloquea allí el acceso a internet de la cámara, y la imagen y el sonido no salen de tu casa. La guía (en inglés) explica cómo: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+* NapReceiver no se comunica con ningún servidor por su cuenta: solo se conecta a la dirección de la cámara que escribes, así que, con una cámara en casa, nada de lo que envía la app sale de tu red doméstica. Que la propia cámara se conecte o no a internet se decide en tu router: bloquea allí el acceso a internet de la cámara, y la imagen y el sonido no salen de tu casa. La guía (en inglés) explica cómo: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
 Qué necesitas:
 - Un teléfono con Android 13 o posterior.
-- Una cámara Wi-Fi conectada a la corriente que ofrezca en tu red doméstica un stream local (RTSP) con sonido. La app busca cámaras en tu Wi-Fi mediante ONVIF y los puertos RTSP; también puedes escribir la dirección tú. Probada con la app: TP-Link Tapo C110. Deberían funcionar, aún sin probar: otras cámaras Tapo conectadas a la corriente (como la C100, C200, C210 y C220) y cámaras Reolink conectadas a la corriente, como la E1 Pro. No funcionan las cámaras que solo usan la nube (Ring, Blink, Arlo, Google Nest), las cámaras con batería ni los vigilabebés tradicionales. Lista de cámaras (en inglés): https://sanieldous.github.io/NapReceiver/
+- Una cámara Wi-Fi conectada a la corriente que ofrezca en tu red doméstica un stream local (RTSP) con sonido. La app busca cámaras en tu Wi-Fi mediante ONVIF y los puertos RTSP; también puedes escribir la dirección tú. Probada con la app: TP-Link Tapo C110. Deberían funcionar, aún sin probar: otras cámaras Tapo conectadas a la corriente (como la C100, C200, C210 y C220) y cámaras Reolink conectadas a la corriente, como la E1 Pro. No funcionan las cámaras que solo usan la nube (Ring, Blink, Arlo, Google Nest), las cámaras con batería ni los vigilabebés tradicionales. NapReceiver es una app independiente, sin vínculo con ninguno de estos fabricantes de cámaras. Lista de cámaras (en inglés): https://sanieldous.github.io/NapReceiver/
 - El teléfono y la cámara en la misma red Wi-Fi.
 
 La app no detecta llanto ni movimiento, no graba, no permite hablar a través de la cámara y no funciona fuera de tu red doméstica. Reproduce una sola cámara a la vez.

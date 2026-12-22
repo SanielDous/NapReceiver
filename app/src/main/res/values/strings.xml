@@ -364,8 +364,8 @@
     <string name="setup_allowed">Allowed.</string>
     <string name="setup_not_allowed">Not allowed yet.</string>
     <string name="setup_network_title">Devices in the local network</string>
-    <string name="setup_network_why">The camera is a device in your home network. Without this access the app cannot reach it. Nothing goes to the internet.</string>
-    <string name="setup_network_detail">The app connects to the camera address you enter. Only while you set up a camera does it ask the devices in your home network whether they are a camera: when \"Set up camera\" opens and when you tap \"Search again\". Nothing leaves your home network.</string>
+    <string name="setup_network_why">The camera is a device in your home network. Without this access the app cannot reach it. The app contacts no server on its own.</string>
+    <string name="setup_network_detail">The app connects to the camera address you enter. Only while you set up a camera does it ask the devices in your home network whether they are a camera: when \"Set up camera\" opens and when you tap \"Search again\". With a camera at home, nothing the app sends leaves your home network.</string>
     <string name="setup_camera_title">Your camera</string>
     <string name="setup_camera_why">The app needs the address of the camera to listen to it. Most of the time its search finds the camera by itself.</string>
     <string name="setup_camera_none">No camera set up yet.</string>

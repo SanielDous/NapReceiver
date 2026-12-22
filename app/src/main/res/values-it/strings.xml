@@ -368,8 +368,8 @@
     <string name="setup_allowed">Consentito.</string>
     <string name="setup_not_allowed">Non ancora consentito.</string>
     <string name="setup_network_title">Dispositivi della rete locale</string>
-    <string name="setup_network_why">La telecamera è un dispositivo della tua rete domestica. Senza questo accesso l\'app non può raggiungerla. Nulla va su internet.</string>
-    <string name="setup_network_detail">L\'app si collega all\'indirizzo della telecamera che inserisci. Solo mentre configuri una telecamera chiede ai dispositivi della tua rete domestica se sono una telecamera: quando si apre «Configura telecamera» e quando tocchi «Cerca di nuovo». Nulla esce dalla tua rete domestica.</string>
+    <string name="setup_network_why">La telecamera è un dispositivo della tua rete domestica. Senza questo accesso l\'app non può raggiungerla. L\'app non contatta nessun server di sua iniziativa.</string>
+    <string name="setup_network_detail">L\'app si collega all\'indirizzo della telecamera che inserisci. Solo mentre configuri una telecamera chiede ai dispositivi della tua rete domestica se sono una telecamera: quando si apre «Configura telecamera» e quando tocchi «Cerca di nuovo». Con una telecamera in casa, nulla di ciò che l\'app invia esce dalla tua rete domestica.</string>
     <string name="setup_camera_title">La tua telecamera</string>
     <string name="setup_camera_why">L\'app ha bisogno dell\'indirizzo della telecamera per ascoltarla. Di solito la sua ricerca trova la telecamera da sola.</string>
     <string name="setup_camera_none">Ancora nessuna telecamera configurata.</string>
