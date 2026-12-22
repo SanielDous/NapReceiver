@@ -26,10 +26,12 @@ The owner decided on 16 December 2026 (marked "FIXED (owner, 16 Dec 2026)" below
   regularly.
 - **Upload key:** the existing release key is the upload key (spec R6, option A; section 2).
 - **Account age:** the developer account was created before 13 November 2023, so the closed test
-  with 12 testers over 14 days (spec 12.3, G1) does not apply. Track plan: internal testing first,
-  then production; no closed or open test is required (section 8).
+  with 12 testers over 14 days (spec 12.3, G1) does not apply. Track plan: a test track first
+  (internal, or the closed test `alpha`, which the owner has used since 0.10.0 on 22 Dec 2026),
+  then production by promoting the tested release in the Play Console (section 8). A closed test is
+  not required, only used.
 - **Countries:** all countries and regions Google Play offers. Listing languages at the start:
-  English (default) and German; more languages possibly later (section 6).
+  English (default) and German; since 22 Dec 2026 ten languages (section 6).
 - **Foreground service video:** recorded when the Play Console asks for it (section 3).
 - **Every other proposal** of this sheet is accepted as proposed: store names
   "NapReceiver: Cam Baby Monitor" and "NapReceiver: Kamera-Babyphone" (changed on 19 Dec 2026,
@@ -52,7 +54,8 @@ steps P4 and P5). The privacy policy link inside the app is done (PR #160).
 
 ## 0. Before you start
 
-These must be true before the app can be submitted for review. Several are not true today.
+These must be true before the app can be submitted for review. The rows marked OWNER are the
+owner's to confirm in the Play Console.
 
 | Item | State | Mark |
 |---|---|---|
@@ -67,7 +70,7 @@ These must be true before the app can be submitted for review. Several are not t
 | Privacy policy linked inside the app | Google's User Data policy asks for "a privacy policy link or text within the app itself", also for apps that access no personal data. Resolved by PR #160: Settings → "Privacy policy" / "Legal notice" ("Datenschutzerklärung" / "Impressum"), on the list under "Safety note", open `privacy.html` / `legal-notice.html` (German app: `de/datenschutz.html` / `de/impressum.html`) in the browser; the app itself makes no connection (N4). | FIXED (S3, G6; PR #160) |
 | Refund contact route | M7 and the site say refunds are asked for "through the developer contact in the Google Play listing". That is the public e-mail address below. Whether it should be an address used only for the project is open (M7, issue #137). | OWNER |
 | An App Bundle of the `play` variant, signed with the upload key | The workflow **Play: upload the app bundle** builds one from a release tag with "Build only: keep the bundle" (R6; [releasing.md](releasing.md), steps P3 and P4). The first upload is done by hand (P5). | OWNER |
-| Store graphics | None exist yet (see section 4). | Follow-up |
+| Store graphics | Icon, feature graphic, seven phone and seven tablet screenshots exist and are uploaded by **Play: store listing** (section 4). | FIXED (issue #161) |
 
 ### 0.1 Trader or non-trader
 
@@ -339,7 +342,7 @@ screenshots `e2e/store/scene.svg` (written by `e2e/store/scene.py`), the launche
 | Field | Value | Mark |
 |---|---|---|
 | Countries | **All countries and regions** Google Play offers. In the EEA and UK the trader rules of [0.1](#01-trader-or-non-trader) apply. | FIXED (owner, 16 Dec 2026) |
-| Listing languages | English (`en-US`, default) and German (`de-DE`) at the start; more languages possibly later. Spanish (issue #228): the same statements in `es-ES` (Spain) and `es-419` (Latin America), differing only in regional words, title `NapReceiver: Monitor de bebé` (28), no pictures of its own, so Play shows the default language's pictures. Dutch (issue #228): `nl-NL`, title `NapReceiver: Babyfoon & camera` (30), no pictures of its own. Polish (issue #228): `pl-PL`, the same statements, title `NapReceiver: Niania z kamerą` (28), no pictures of its own. Portuguese (issue #228): `pt-BR` (Brazil), title `NapReceiver: Babá eletrônica` (28), no pictures of its own; no `pt-PT` listing yet. French (issue #228): the same statements in `fr-FR` (France, also Belgium and Switzerland) and `fr-CA` (Canada), differing only in the word for the device, titles `NapReceiver : Babyphone vidéo` (29) and `NapReceiver : Moniteur de bébé` (30), no pictures of its own. Italian (issue #228): `it-IT`, title `NapReceiver: Baby monitor` (25), no pictures of its own either. | FIXED (owner, 16 Dec 2026); Spanish, Dutch, Polish, Portuguese, French and Italian PROPOSED (issue #228); in Google Play only once the owner runs `play-listing.yml` (`apply`) after the merge |
+| Listing languages | English (`en-US`, default) and German (`de-DE`) at the start; more languages possibly later. Spanish (issue #228): the same statements in `es-ES` (Spain) and `es-419` (Latin America), differing only in regional words, title `NapReceiver: Monitor de bebé` (28), no pictures of its own, so Play shows the default language's pictures. Dutch (issue #228): `nl-NL`, title `NapReceiver: Babyfoon & camera` (30), no pictures of its own. Polish (issue #228): `pl-PL`, the same statements, title `NapReceiver: Niania z kamerą` (28), no pictures of its own. Portuguese (issue #228): `pt-BR` (Brazil), title `NapReceiver: Babá eletrônica` (28), no pictures of its own; no `pt-PT` listing yet. French (issue #228): the same statements in `fr-FR` (France, also Belgium and Switzerland) and `fr-CA` (Canada), differing only in the word for the device, titles `NapReceiver : Babyphone vidéo` (29) and `NapReceiver : Moniteur de bébé` (30), no pictures of its own. Italian (issue #228): `it-IT`, title `NapReceiver: Baby monitor` (25), no pictures of its own either. | FIXED (owner, 16 Dec 2026); Spanish, Dutch, Polish, Portuguese, French and Italian added in issue #228 and written to Google Play by the owner's `play-listing.yml` `apply` of 22 Dec 2026 (the Play Console offers release notes in all ten languages) |
 
 ## 7. Pricing (Monetize with Play → Products → App pricing)
 
@@ -355,8 +358,8 @@ screenshots `e2e/store/scene.svg` (written by `e2e/store/scene.py`), the launche
 | Track | Use | Mark |
 |---|---|---|
 | Internal testing | Up to 100 testers; testers install a paid app **for free**. May skip the standard review. The first track: the first upload and checks of the bundle. | FIXED (owner, 16 Dec 2026) |
-| Closed testing (G1) | **Does not apply to this account** (created before 13 Nov 2023; owner's statement, the Play Console shows the requirement if it did apply), so not planned. Background: personal accounts created after 13 Nov 2023 need at least **12 testers opted in for 14 days in a row** before production access can be requested; testers who opt out before 14 days do not count. Testers of a paid app in closed and open tests **must buy it** (12 purchases of €5). Refund them only after production access is granted, in case a refund removes the app or ends their participation (UNVERIFIED). | FIXED (owner, 16 Dec 2026) |
-| Production | The track after internal testing. Without the closed-test rule no production access has to be applied for (UNVERIFIED for this account; the Dashboard would ask for it). | FIXED (owner, 16 Dec 2026) |
+| Closed testing (`alpha`) | The rule of G1 (personal accounts created after 13 Nov 2023 need at least **12 testers opted in for 14 days in a row** before production access can be requested) **does not apply to this account** (created before 13 Nov 2023; owner's statement, the Play Console shows the requirement if it did apply). The owner uses the closed test anyway as the last test before production: 0.10.0 went there on 22 Dec 2026, and the owner installed it from Google Play with a test purchase of €5. Testers of a paid app in closed and open tests **must buy it**. | Used since 22 Dec 2026 |
+| Production | **Promote release** of the tested release from its test track in the Play Console (same bundle, same version code, its notes), with a staged rollout percentage if wanted; step by step in [releasing.md](releasing.md), P12, also what to do if a production release is bad. The pipeline cannot move a version that is already uploaded to another track: Google Play takes each version code once. Uploading straight to production with **Play: upload the app bundle** is only for a version never uploaded before, and skips every test. Without the closed-test rule no production access has to be applied for (UNVERIFIED for this account; the Dashboard would ask for it). | FIXED (owner, 16 Dec 2026); way of P12 since 22 Dec 2026 |
 | Open testing | Not needed. | FIXED (owner, 16 Dec 2026) |
 
 ## 9. Pre-launch report
@@ -374,9 +377,11 @@ report's settings allow switching it off if it is no use.
    "Privacy policy" / "Legal notice", opening the browser; PR #160).
 2. App content complete (section 3), store listing and settings complete (sections 4 and 5).
 3. Price set (section 7) before the first upload to any track.
-4. Upload to internal testing, then to production (section 8); no closed test for this account.
-5. Then the Play workflows can take over uploads and the listing (R6, R7; set-up in
-   [releasing.md](releasing.md), section "Google Play").
+4. Upload the version to a test track with **Play: upload the app bundle** (internal or the
+   closed test `alpha`), test that build on the devices, then **Promote release** to production in
+   the Play Console, staged if wanted (section 8; [releasing.md](releasing.md), P12).
+5. If the production release turns out bad: halt the rollout in the Play Console and fix forward
+   with a new version ([releasing.md](releasing.md), "If a production release is bad").
 
 ## Sources
 

@@ -1,0 +1,15 @@
+// Init script of the job "Release build smoke" in ci.yml (review T2). The emulator tests build their
+// test APK against the debug build; this one builds it against the release build, so that
+// ReleaseSmokeTest runs in the release build of the app as it goes to Google Play. Android lets a
+// test instrument an app that is not debuggable when both carry the same signature: the job signs
+// the release build with the public debug key of the repository through the NAPRECEIVER_KEY*
+// variables, and the test APK is signed like the app it tests. No secret is involved, and nothing
+// built with this script leaves the runner. It never takes part in a real build.
+
+allprojects {
+    pluginManager.withPlugin('com.android.application') {
+        extensions.getByName('androidComponents').finalizeDsl { android ->
+            android.testBuildType = 'release'
+        }
+    }
+}

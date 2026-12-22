@@ -121,6 +121,11 @@ jobs:
         run: python3 -I e2e/test_junit_summary.py
       - name: Check the shell scripts
         run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh
+      # Review T3: the versionCode scheme in the scripts, play.py and the docs, and last-tag.sh.
+      - name: Check the release scripts
+        run: |
+          shellcheck .github/release/version-code.sh .github/release/test-scripts.sh .github/release/last-tag.sh
+          bash .github/release/test-scripts.sh
 
   fast:
     name: Unit tests
@@ -276,6 +281,102 @@ jobs:
             camera.log
           if-no-files-found: warn
 
+  # Review T2: every other emulator test runs the debug build. This job builds the release build of
+  # the play variant, as it goes to Google Play, and runs one user's way through it on the emulator
+  # (ReleaseSmokeTest): not debuggable, so the switches for tests are off and the real paths run.
+  # No secret: the release build is signed with the public debug key of the repository through the
+  # NAPRECEIVER_KEY* variables (the test APK must carry the app's signature), and nothing leaves the
+  # runner but test results. Needed whenever the end-to-end shards are, and so also on every change
+  # of the Gradle files (review O6). Runs beside the shards, apart from their matrix.
+  release-smoke:
+    name: Release build smoke
+    needs: changes
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+      (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # The highest version the scheme of spec R3 allows: the check of the APK below compares
+      # Gradle's versionCode with .github/release/version-code.sh (review T3).
+      SMOKE_VERSION: 0.99.99
+      NAPRECEIVER_KEYSTORE_FILE: ${{ github.workspace }}/app/debug.keystore
+      NAPRECEIVER_KEYSTORE_PASSWORD: android
+      NAPRECEIVER_KEY_ALIAS: androiddebugkey
+      NAPRECEIVER_KEY_PASSWORD: android
+      GRADLE_ARGS: >-
+        --init-script e2e/release-smoke.gradle
+        --init-script .github/actions/e2e-prepare/resolve-test-platform.gradle --console=plain
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Enable hardware acceleration for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the release app and its test
+        # GRADLE_ARGS is unquoted on purpose: it holds several arguments.
+        run: >-
+          ./gradlew :app:assemblePlayRelease :app:assemblePlayReleaseAndroidTest :app:resolveTestPlatform
+          -PappVersion="$SMOKE_VERSION" $GRADLE_ARGS
+      - name: Check the versionCode of the build and of the scripts agree
+        run: |
+          expected=$(bash .github/release/version-code.sh "$SMOKE_VERSION")
+          build_tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          badging=$("$build_tools/aapt2" dump badging app/build/outputs/apk/play/release/*.apk | head -n 1)
+          echo "$badging"
+          [[ "$badging" == *"package: name='io.github.sanieldous.napreceiver' versionCode='$expected' versionName='$SMOKE_VERSION'"* ]] || {
+            echo "::error::Gradle and .github/release/version-code.sh disagree on the versionCode of $SMOKE_VERSION ($expected)."
+            exit 1
+          }
+          # One step above the scheme: Gradle must refuse it, as the scripts do.
+          if ./gradlew help -PappVersion=0.100.0 --console=plain > "$RUNNER_TEMP/too-high.log" 2>&1; then
+            echo "::error::Gradle accepted version 0.100.0, which has no versionCode in the scheme of spec R3."
+            exit 1
+          fi
+          grep -q 'does not fit the versionCode scheme' "$RUNNER_TEMP/too-high.log" || {
+            cat "$RUNNER_TEMP/too-high.log"
+            echo "::error::Gradle failed on version 0.100.0 for another reason than the versionCode scheme."
+            exit 1
+          }
+          echo "Gradle and the scripts agree: $SMOKE_VERSION -> $expected, 0.100.0 refused."
+      - name: Start the test camera
+        run: bash e2e/start-camera.sh
+      - name: Run the smoke test in the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
+            bash e2e/quiet-emulator.sh
+            ./gradlew :app:connectedPlayReleaseAndroidTest --offline -PappVersion="$SMOKE_VERSION" $GRADLE_ARGS -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.ReleaseSmokeTest -Pandroid.testInstrumentationRunnerArguments.releaseSmoke=true
+      - name: List the failed tests
+        if: always()
+        run: python3 -I e2e/junit-summary.py "Release build smoke" app/build/outputs/androidTest-results/
+      - name: Save the camera log
+        if: always()
+        run: docker logs napreceiver-camera > camera.log 2>&1 || true
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-smoke-results
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            camera.log
+          if-no-files-found: warn
+
   # The required check. It passes when every shard passed, or when the shards were skipped because
   # the changes cannot affect them; a failed or cancelled shard fails it. It also covers the
   # sorting of the changed files and the self-test of the CI scripts, which are not required
@@ -311,7 +412,7 @@ jobs:
   result:
     name: CI result
     if: always() && github.event_name == 'pull_request'
-    needs: [changes, scripts, fast, app, e2e-shard, e2e]
+    needs: [changes, scripts, fast, app, e2e-shard, e2e, release-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -330,6 +431,8 @@ jobs:
           SHARDS: ${{ needs.e2e-shard.result }}
           SHARDS_NEEDED: ${{ needs.changes.outputs.e2e }}
           GATE: ${{ needs.e2e.result }}
+          SMOKE: ${{ needs.release-smoke.result }}
+          SMOKE_NEEDED: ${{ needs.changes.outputs.e2e }}
         run: >-
           bash .github/ci/gate.sh "$CHANGES"
           "CI scripts" "$SCRIPTS" "$SCRIPTS_NEEDED"
@@ -337,3 +440,4 @@ jobs:
           "Build and lint app" "$BUILD" "$BUILD_NEEDED"
           "End-to-end shards" "$SHARDS" "$SHARDS_NEEDED"
           "End-to-end tests" "$GATE" true
+          "Release build smoke" "$SMOKE" "$SMOKE_NEEDED"

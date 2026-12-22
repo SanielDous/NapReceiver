@@ -43,6 +43,14 @@ on:
       - .github/release/**
       - .releaserc.json
       - app/build.gradle.kts
+      # Review O6: a change of a dependency, a plugin or Gradle itself is built as a release
+      # before it is merged, not first by the release job after the merge.
+      - gradle/libs.versions.toml
+      - gradle/wrapper/**
+      - build.gradle.kts
+      - settings.gradle.kts
+      - gradle.properties
+      - core/build.gradle.kts
   workflow_dispatch:
     inputs:
       keep_signed_apk:
@@ -145,8 +153,8 @@ jobs:
           MODE: ${{ steps.key.outputs.file && 'signed' || 'unsigned' }}
         run: bash .github/release/verify-apk.sh "$VERSION" "$MODE"
       # Only on request: GitHub releases carry no app file (spec 12.3), and a run artifact of a
-      # public repository is open to anybody logged in to GitHub. The owner's way to try a signed
-      # build on a phone until the Play workflows exist.
+      # public repository is open to anybody logged in to GitHub. A way to try a signed build on a
+      # phone without Google Play; the usual way is a test track of Google Play (docs/releasing.md).
       - name: Keep the signed test APK for one day
         if: steps.key.outputs.file != '' && inputs.keep_signed_apk == true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

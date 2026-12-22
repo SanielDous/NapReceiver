@@ -29,8 +29,16 @@ updates:
     commit-message:
       prefix: build
     groups:
+      # Media3 comes in a pull request of its own, never inside the group below: the RTP wrap guard
+      # of core (RtpWrapGuard, InterleavedRtpGuard) and many comments in the app rely on how Media3
+      # 1.11.1 reads an RTSP connection (RtspMessageChannel, RtpPacketReorderingQueue). Each update
+      # needs the check by hand described at media3 in gradle/libs.versions.toml (issue #140), and
+      # the emulator tests never wrap a 16-bit RTP number, so a green run does not prove it.
+      media3:
+        patterns: ["androidx.media3:*"]
       gradle:
         patterns: ["*"]
+        exclude-patterns: ["androidx.media3:*"]
         update-types: [minor, patch]
 
   - package-ecosystem: npm

@@ -5,12 +5,11 @@ name: Site
 # a change of the store screenshots runs the check too, because the site shows copies of them, and
 # so does a change of what the texts restate from the app (strings, manifest, settings, README).
 #
-# Publishing to GitHub Pages is switched OFF. Pages is not available for a private repository on
-# the free plan. To switch it on once the repository is public:
-#   1. Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
-#   2. Settings -> Secrets and variables -> Actions -> Variables: add PAGES_ENABLED = true.
-#   3. Run this workflow by hand (Actions -> Site -> Run workflow) or merge a change under site/.
-# The site then lives at https://sanieldous.github.io/NapReceiver/.
+# Publishing to GitHub Pages is switched ON: the repository is public, Settings -> Pages -> Source
+# is "GitHub Actions", and the repository variable PAGES_ENABLED is true. Every push to main that
+# changes the paths below, and a run by hand (Actions -> Site -> Run workflow), publishes the site
+# at https://sanieldous.github.io/NapReceiver/. To stop publishing, delete PAGES_ENABLED or set it
+# to anything else; the checks of pull requests keep running.
 
 on:
   push:

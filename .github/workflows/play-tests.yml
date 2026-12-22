@@ -1,8 +1,8 @@
 name: Play scripts
 
 # Spec 12.7 R6 to R8: the tests of the Play workflows, without any secret and without Google Play.
-# Runs on pull requests that change the Play workflows or their scripts, or the app's Gradle file
-# that the bundle is built with. Not a required check, like the site and store checks.
+# Runs on pull requests that change the Play workflows or their scripts, or the Gradle files and
+# versions that the bundle is built with. Not a required check, like the site and store checks.
 #
 # - play.py against fake answers of the Play Developer API (test_play.py): guards of the inputs,
 #   choice of key and credential, release notes, text rules, the diff of the store listing (texts and pictures), which
@@ -18,8 +18,15 @@ on:
       - .github/store/check_images.py # play.py checks the pictures with its rules before an upload
       - fastlane/metadata/android/** # test_play.py checks the listing folders of this repository
       - .github/workflows/*.yml # test_play.py checks every workflow for Play settings and OIDC
+      - .github/release/version-code.sh # verify-bundle.sh computes the versionCode with it
       - app/build.gradle.kts
       - gradle/wrapper/**
+      # Review O6: the bundle of a dependency, plugin or Gradle update is built before the merge.
+      - gradle/libs.versions.toml
+      - build.gradle.kts
+      - settings.gradle.kts
+      - gradle.properties
+      - core/build.gradle.kts
 
 concurrency:
   group: play-tests-${{ github.ref }}
