@@ -67,8 +67,8 @@ jobs:
           disable-animations: true
           emulator-options: -qt-hide-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
           script: |
-            bash e2e/host-ear-probe.sh
-            pactl list short sink-inputs; pactl list clients | grep -E 'Client|application.name|process.binary' || true
+            HOST_EAR_THREADS="$EAR/qemu-threads.txt" bash e2e/host-ear-priority.sh
+            pactl list short sink-inputs
             bash e2e/repeat-tests.sh "$RUNS" audible-results --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
       - name: List the failed and flaky tests
         if: always()

@@ -75,6 +75,8 @@ class AudibleSoundE2eTest {
         alarmVolumeBefore = audio.getStreamVolume(AudioManager.STREAM_ALARM)
         setVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
         setVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM))
+        // The instrument first: the speaker must work right now, so that a silence below is the app's.
+        HostEar.waitUntilTheSpeakerIsSteady(context, seconds = SPEAKER_CHECK_S, settleMs = SPEAKER_CHECK_MS)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         DiagnosticLog.clear()
     }
@@ -251,8 +253,10 @@ class AudibleSoundE2eTest {
     private fun audioFlingerTracks(): String =
         instrumentation.uiAutomation.executeShellCommand("dumpsys media.audio_flinger").let { descriptor ->
             ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
-        }.lines().filter { "Track" in it || "track" in it || it.trimStart().startsWith("Type") || "STREAM" in it || "Output thread" in it }
-            .take(AUDIO_FLINGER_LINES).joinToString("\n")
+        }.lines().filter { line ->
+            "Output thread" in line || line.trimStart().startsWith("Type ") ||
+                ("removeTrack" !in line && Regex("\\d+/\\s*${android.os.Process.myUid()}\\s").containsMatchIn(line))
+        }.distinct().take(AUDIO_FLINGER_LINES).joinToString("\n")
 
     private fun setVolume(stream: Int, index: Int) {
         audio.setStreamVolume(stream, index, 0)
@@ -287,6 +291,8 @@ class AudibleSoundE2eTest {
         }
 
         private const val TAG = "AudibleSound"
+        private const val SPEAKER_CHECK_S = 3
+        private const val SPEAKER_CHECK_MS = 90_000L
         private const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         private const val RTSP_PORT = 554
 

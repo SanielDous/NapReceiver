@@ -121,34 +121,45 @@ internal object HostEar {
      * runs of #272 failed only then, in their first round. Measuring starts once the instrument
      * works; if it never does, the failure says so, and no test blames the app.
      */
-    fun waitUntilTheSpeakerIsSteady(context: Context) {
+    fun waitUntilTheSpeakerIsSteady(context: Context, seconds: Int = STEADY_SECONDS, settleMs: Long = SETTLE_MS) {
         val audio = context.getSystemService(AudioManager::class.java)
         val volumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
         val track = testTone()
-        val deadline = SystemClock.elapsedRealtime() + SETTLE_MS
+        val deadline = SystemClock.elapsedRealtime() + settleMs
         var steady = 0
+        var failures = 0
         var last: Heard? = null
         var errors = ""
         try {
-            mark("waiting until the speaker is steady")
+            mark("waiting until the speaker is steady for $seconds s")
             track.play()
-            while (steady < STEADY_SECONDS && SystemClock.elapsedRealtime() < deadline) {
+            while (steady < seconds && SystemClock.elapsedRealtime() < deadline) {
                 val since = System.currentTimeMillis()
                 last = listen()
                 errors = driverErrorsSince(since)
-                steady = if (last.toneHeard && "no write error" in errors) steady + 1 else 0
+                if (last.toneHeard && "no write error" in errors) {
+                    steady++
+                } else {
+                    // A failed driver stays failed while its stream is open: let Android close
+                    // the stream (standby after 3 s without sound), then try again.
+                    steady = 0
+                    failures++
+                    track.pause()
+                    SystemClock.sleep(STANDBY_MS)
+                    track.play()
+                }
             }
         } finally {
             track.stop()
             track.release()
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, volumeBefore, 0)
         }
-        check(steady >= STEADY_SECONDS) {
-            "The emulator's speaker did not play steadily within $SETTLE_MS ms, so nothing can be measured. " +
+        check(steady >= seconds) {
+            "The emulator's speaker did not play steadily within $settleMs ms, so nothing can be measured. " +
                 "Last heard: $last. $errors"
         }
-        mark("the speaker is steady")
+        mark("the speaker is steady after $failures failed seconds")
     }
 
     /** One second of the camera's test tone, 1000 Hz at amplitude 1/8, looping on the media stream. */
@@ -203,6 +214,9 @@ internal object HostEar {
 
     /** ... and has this long to get there after boot. */
     private const val SETTLE_MS = 360_000L
+
+    /** Android closes an output stream 3 s after its last sound; with room. */
+    private const val STANDBY_MS = 5_000L
 
     /**
      * The limits of "heard" and "silent". With nothing playing the emulator's speaker gives about
