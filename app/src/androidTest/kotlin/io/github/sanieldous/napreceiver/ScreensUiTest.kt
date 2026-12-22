@@ -943,6 +943,7 @@ class ScreensUiTest {
             "settings_level_in_notification",
             "settings_notification_picture",
             "settings_picture_lock_screen",
+            "settings_picture_zoom",
             "settings_start_after_restart",
             "settings_vpn_mobile",
             "settings_diagnostic_log",

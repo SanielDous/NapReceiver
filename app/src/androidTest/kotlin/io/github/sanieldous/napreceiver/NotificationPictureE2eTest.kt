@@ -19,7 +19,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.video.WaitBudget
+import io.github.sanieldous.napreceiver.core.view.SavedZoom
+import io.github.sanieldous.napreceiver.core.view.ZoomSection
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
@@ -184,6 +187,77 @@ class NotificationPictureE2eTest {
             waitUntil("the picture goes with the app in front", UI_MS) { card.artwork == null }
             waitUntil("the picture surface ends", UI_MS) { "ended after" in DiagnosticLog.text() }
             waitUntil("the screen shows the video again", PICTURE_MS) { "first video frame on the screen" in after("ended after") }
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        }
+    }
+
+    /**
+     * Issue #241: zoomed in the app, the notification shows the same section: the left half of the
+     * middle at twice the size, cut from the 640 x 360 frame of the test camera, so 320 x 180, and
+     * it is the left part of the picture. The section is read for every picture: once it belongs
+     * to another camera, the next picture is whole again. The screen is gone by then, as at night;
+     * the store is what the home screen writes (see HomeLayoutUiTest for that part).
+     */
+    @Test
+    fun aZoomInTheAppGivesTheSameSectionInTheNotification() {
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            closeTheApp()
+            // After the screen is gone, so that its picture, which starts whole, cannot write over it.
+            val zoomStore = PictureZoomStore(context)
+            zoomStore.save(SavedZoom(TEST_CAMERA, LEFT_MIDDLE, FRAME_WIDTH, FRAME_HEIGHT))
+            waitUntil("a picture of the section on the card", PICTURE_MS) { card.size() == SECTION_SIZE }
+            val section = checkNotNull(card.picture())
+
+            zoomStore.save(SavedZoom("another camera", LEFT_MIDDLE, FRAME_WIDTH, FRAME_HEIGHT))
+            waitUntil("the whole picture for another camera", PICTURE_MS) { card.size() == FRAME_WIDTH to FRAME_HEIGHT }
+            val whole = checkNotNull(card.picture())
+            try {
+                // The section is the left half of the middle of the whole picture, not the right one.
+                val sectionColour = meanColour(section, 0, 0, section.width, section.height)
+                val left = meanColour(whole, 0, FRAME_HEIGHT / 4, FRAME_WIDTH / 2, FRAME_HEIGHT / 2)
+                val right = meanColour(whole, FRAME_WIDTH / 2, FRAME_HEIGHT / 4, FRAME_WIDTH / 2, FRAME_HEIGHT / 2)
+                assertTrue(
+                    "the section looks like the left of the middle: ${sectionColour.toList()} against left " +
+                        "${left.toList()} and right ${right.toList()}",
+                    distance(sectionColour, left) < distance(sectionColour, right),
+                )
+            } finally {
+                section.recycle()
+                whole.recycle()
+            }
+            val log = DiagnosticLog.text()
+            assertTrue("the log names the section: $log", "picture section: the app's zoom, 320x180 of 640x360" in log)
+            assertTrue("and the whole picture for another camera: $log", "picture section: whole (zoomed for another camera" in log)
+            assertFalse("no picture failed: $log", PICTURE_OFF in log)
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        }
+    }
+
+    /**
+     * Issue #241: with "Use the zoom from the app" off, the picture is whole although the app was
+     * zoomed; switched on during the run, the next picture shows the section.
+     */
+    @Test
+    fun withTheZoomSwitchedOffThePictureIsWhole() {
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true, pictureFollowsZoom = false))
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            closeTheApp()
+            PictureZoomStore(context).save(SavedZoom(TEST_CAMERA, LEFT_MIDDLE, FRAME_WIDTH, FRAME_HEIGHT))
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+            // A few pictures, all whole.
+            repeat(2) {
+                val before = card.artwork
+                waitUntil("a newer picture", PICTURE_MS) { card.artwork.let { it != null && !it.contentEquals(before) } }
+                assertEquals("the picture is whole", FRAME_WIDTH to FRAME_HEIGHT, card.size())
+            }
+            assertTrue(DiagnosticLog.text(), "picture section: whole (the zoom is not followed)" in DiagnosticLog.text())
+
+            SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+            waitUntil("the section once switched on", PICTURE_MS) { card.size() == SECTION_SIZE }
+            assertFalse(DiagnosticLog.text(), PICTURE_OFF in DiagnosticLog.text())
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
     }
@@ -800,6 +874,34 @@ class NotificationPictureE2eTest {
         checkNotNull(scenario).moveToState(Lifecycle.State.DESTROYED)
     }
 
+    /** The picture on the card, decoded; null without one. */
+    private fun MediaCard.picture(): Bitmap? = artwork?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+
+    /** Width and height of the picture on the card, without decoding its pixels; null without one. */
+    private fun MediaCard.size(): Pair<Int, Int>? = artwork?.let { bytes ->
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        (options.outWidth to options.outHeight).takeIf { it.first > 0 && it.second > 0 }
+    }
+
+    /** The mean red, green and blue of a part of [bitmap], from every fourth pixel. */
+    private fun meanColour(bitmap: Bitmap, left: Int, top: Int, width: Int, height: Int): DoubleArray {
+        val sum = DoubleArray(3)
+        var count = 0
+        for (y in top until top + height step SAMPLE_STEP) {
+            for (x in left until left + width step SAMPLE_STEP) {
+                val pixel = bitmap.getPixel(x, y)
+                sum[0] += (pixel shr 16) and 0xFF
+                sum[1] += (pixel shr 8) and 0xFF
+                sum[2] += pixel and 0xFF
+                count++
+            }
+        }
+        return DoubleArray(3) { sum[it] / count }
+    }
+
+    private fun distance(a: DoubleArray, b: DoubleArray): Double = a.indices.sumOf { (a[it] - b[it]) * (a[it] - b[it]) }
+
     /** The ongoing notification of the service (its id 1). */
     private fun ongoing(): Notification? =
         notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ONGOING }?.notification
@@ -828,6 +930,16 @@ class NotificationPictureE2eTest {
         const val INTERVAL_MS = 2_000L
         const val MAX_WIDTH = 640
         const val NOTIFICATION_ONGOING = 1
+
+        /** Issue #241: the test camera's frame, the left of its middle at twice the size, and what that cuts. */
+        const val FRAME_WIDTH = 640
+        const val FRAME_HEIGHT = 360
+        val LEFT_MIDDLE = ZoomSection(scale = 2f, centerX = 0.25f, centerY = 0.5f)
+        val SECTION_SIZE = 320 to 180
+
+        /** The tests start the service without a stored camera. */
+        const val TEST_CAMERA = ""
+        const val SAMPLE_STEP = 4
 
         /** The change to the background, a tick, at most five seconds for a frame, and a slow runner. */
         const val PICTURE_MS = 20_000L

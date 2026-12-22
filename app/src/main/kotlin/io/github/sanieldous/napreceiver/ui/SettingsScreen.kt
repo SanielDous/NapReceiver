@@ -1303,6 +1303,18 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
                 onChange = { onChange { current -> current.copy(pictureOnLockScreen = it) } },
             )
         }
+        // Issue #241: likewise only with the picture on.
+        SettingsItem.PICTURE_ZOOM -> Padded {
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_picture_zoom_title,
+                description = R.string.setting_picture_zoom_text,
+                checked = settings.pictureFollowsZoom,
+                default = default.pictureFollowsZoom,
+                enabled = settings.notificationPicture,
+                onChange = { onChange { current -> current.copy(pictureFollowsZoom = it) } },
+            )
+        }
         SettingsItem.START_AFTER_RESTART -> Padded {
             SwitchSetting(
                 tag = item.tag,
@@ -1679,6 +1691,7 @@ val SettingsItem.title: Int
         SettingsItem.LEVEL_IN_NOTIFICATION -> R.string.setting_level_notification_title
         SettingsItem.NOTIFICATION_PICTURE -> R.string.setting_notification_picture_title
         SettingsItem.PICTURE_LOCK_SCREEN -> R.string.setting_picture_lock_screen_title
+        SettingsItem.PICTURE_ZOOM -> R.string.setting_picture_zoom_title
         SettingsItem.START_AFTER_RESTART -> R.string.setting_start_after_restart_title
         SettingsItem.VPN_OVER_MOBILE_DATA -> R.string.setting_vpn_mobile_title
         SettingsItem.LOG_VIEW -> R.string.action_show_log
@@ -1728,6 +1741,7 @@ val SettingsItem.texts: List<Int>
         SettingsItem.LEVEL_IN_NOTIFICATION -> listOf(R.string.setting_level_notification_text)
         SettingsItem.NOTIFICATION_PICTURE -> listOf(R.string.setting_notification_picture_text)
         SettingsItem.PICTURE_LOCK_SCREEN -> listOf(R.string.setting_picture_lock_screen_text)
+        SettingsItem.PICTURE_ZOOM -> listOf(R.string.setting_picture_zoom_text)
         SettingsItem.START_AFTER_RESTART -> listOf(R.string.setting_start_after_restart_text)
         SettingsItem.VPN_OVER_MOBILE_DATA -> listOf(R.string.setting_vpn_mobile_text, R.string.setting_vpn_mobile_confirm_title)
         SettingsItem.LOG_VIEW -> listOf(R.string.settings_log_hint)

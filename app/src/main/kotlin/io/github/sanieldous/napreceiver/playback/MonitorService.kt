@@ -129,6 +129,7 @@ import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.CrashNote
 import io.github.sanieldous.napreceiver.data.LogExport
 import io.github.sanieldous.napreceiver.data.MonitoringMarker
+import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.BatteryReader
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
@@ -1361,7 +1362,11 @@ class MonitorService : MediaSessionService() {
     private val settingsChanged = Runnable {
         if (!monitoring) return@Runnable
         val stored = SettingsStore(this).load()
-        settings = settings.copy(notificationPicture = stored.notificationPicture, pictureOnLockScreen = stored.pictureOnLockScreen)
+        settings = settings.copy(
+            notificationPicture = stored.notificationPicture,
+            pictureOnLockScreen = stored.pictureOnLockScreen,
+            pictureFollowsZoom = stored.pictureFollowsZoom,
+        )
         if (stored.notificationPicture == pictureOn && stored.pictureOnLockScreen == pictureOnLockScreen) return@Runnable
         setPictures(stored.notificationPicture, stored.pictureOnLockScreen)
         updateVideoDecoding()
@@ -1372,6 +1377,7 @@ class MonitorService : MediaSessionService() {
         picturesInPeriod = 0
         pictureOn = false
         pictureHeldBackBy = null
+        pictureSectionLogged = null
         pictureWaitsForSizeSinceMs = null
         pictureWaitsForSize = false
         backgroundWaitsLogged = 0
@@ -1478,7 +1484,9 @@ class MonitorService : MediaSessionService() {
         }
         when (pictureSchedule.next(now, conditions, video, pictureTaker.busy)) {
             PictureAction.TAKE ->
-                if (pictureTaker.take(PictureSchedule.CAPTURE_TIMEOUT.inWholeMilliseconds)) pictureSchedule.attempted(now)
+                if (pictureTaker.take(PictureSchedule.CAPTURE_TIMEOUT.inWholeMilliseconds, pictureSection())) {
+                    pictureSchedule.attempted(now)
+                }
             PictureAction.GIVE_UP -> {
                 // No video size: the decoder would run all night for nothing.
                 pictureFailed("no video for ${PictureSchedule.NO_VIDEO_LIMIT.inWholeSeconds} s")
@@ -1487,6 +1495,35 @@ class MonitorService : MediaSessionService() {
             PictureAction.NONE -> Unit
         }
         if (pictureSchedule.shows(now, conditions) != pictureShown) showState(watchdog.snapshot)
+    }
+
+    /** What the log last said about the section of the picture (issue #241). */
+    private var pictureSectionLogged: String? = null
+
+    /**
+     * Issue #241: the section the app's picture showed last, if the setting wants it; read for
+     * every picture, because the screen writes it whenever the zoom changes, also during a run.
+     * Another camera, or a frame of another shape than the video the user zoomed in, gets the
+     * whole picture (SavedZoom.cropFor). The log says which, whenever that changes.
+     */
+    private fun pictureSection(): Section? {
+        val saved = if (settings.pictureFollowsZoom) PictureZoomStore(this).load() else null
+        val camera = cameraId
+        val tap = frameTap
+        val said = when {
+            !settings.pictureFollowsZoom -> "whole (the zoom is not followed)"
+            saved == null || saved.section.isWhole -> "whole (the app's picture is not zoomed)"
+            tap == null || tap.width <= 0 -> null
+            else -> saved.cropFor(camera, tap.width, tap.height)
+                ?.let { "the app's zoom, ${it.width}x${it.height} of ${tap.width}x${tap.height}" }
+                ?: "whole (zoomed for another camera, a video of another shape or a frame too small)"
+        }
+        if (said != null && said != pictureSectionLogged) {
+            pictureSectionLogged = said
+            DiagnosticLog.add(LOG_TAG, "picture section: $said")
+        }
+        if (saved == null || saved.section.isWhole) return null
+        return { width, height -> saved.cropFor(camera, width, height) }
     }
 
     private fun pictureTaken(bytes: ByteArray) {

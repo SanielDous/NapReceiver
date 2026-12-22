@@ -73,6 +73,21 @@ public data class Zoom(
         }
     }
 
+    /**
+     * F11a, issue #241: the part of an area of [width] x [height] in view, independent of the
+     * area's size, for the picture in the notification. The picture is scaled about the middle of
+     * the area and then moved by the offset, so the middle of the area shows the point at
+     * -offset / scale from the middle of the picture.
+     */
+    public fun section(width: Float, height: Float): ZoomSection {
+        if (!isZoomed || !(width > 0f) || !(height > 0f) || !width.isFinite() || !height.isFinite()) return ZoomSection()
+        return ZoomSection(
+            scale = scale,
+            centerX = 0.5f - offsetX / (scale * width),
+            centerY = 0.5f - offsetY / (scale * height),
+        )
+    }
+
     private fun limited(offset: Float, extent: Float, atScale: Float): Float {
         val max = (extent * (atScale - 1f) / 2f).coerceAtLeast(0f)
         // Adding zero turns a negative zero into a plain one, so that equal zooms compare equal.
@@ -84,6 +99,9 @@ public data class Zoom(
     public companion object {
         public const val MAX_SCALE: Float = 5f
         public const val DOUBLE_TAP_SCALE: Float = 2.5f
+
+        /** The shape of the area the picture is shown in, width to height; the picture fits inside. */
+        public const val AREA_ASPECT: Float = 16f / 9f
         private const val MIN_VISIBLE_SCALE = 1.05f
     }
 }

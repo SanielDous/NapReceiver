@@ -34,6 +34,7 @@ class SettingsCodecTest {
         warnOnLowAlarmVolume = false,
         notificationPicture = true,
         pictureOnLockScreen = true,
+        pictureFollowsZoom = false,
         vpnOverMobileData = true,
     )
 
@@ -114,6 +115,14 @@ class SettingsCodecTest {
         assertFalse(unreadable.pictureOnLockScreen)
         val on = SettingsCodec.fromMap(mapOf("notificationPicture" to "true", "pictureOnLockScreen" to "true"))
         assertEquals(AppSettings(notificationPicture = true, pictureOnLockScreen = true), on)
+    }
+
+    @Test
+    fun `the zoomed picture is on unless stored as off`() {
+        // Issue #241: a file or a store from before the setting existed follows the zoom.
+        assertTrue(SettingsCodec.fromMap(mapOf("notificationPicture" to "true")).pictureFollowsZoom)
+        assertTrue(SettingsCodec.fromMap(mapOf("pictureFollowsZoom" to "no")).pictureFollowsZoom)
+        assertFalse(SettingsCodec.fromMap(mapOf("pictureFollowsZoom" to "false")).pictureFollowsZoom)
     }
 
     @Test

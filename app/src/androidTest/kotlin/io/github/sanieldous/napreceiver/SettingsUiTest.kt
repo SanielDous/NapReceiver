@@ -424,9 +424,10 @@ class SettingsUiTest {
             "settings_diagnostic_log",
             "settings_silence_hint",
             "settings_start_after_restart",
-            // The second is only open while the first is on.
+            // The others are only open while the first is on.
             "settings_notification_picture",
             "settings_picture_lock_screen",
+            "settings_picture_zoom",
         )
         val SWITCHES_ON_BY_DEFAULT = setOf(
             "settings_vibration",
@@ -439,6 +440,7 @@ class SettingsUiTest {
             "settings_silence_on_reconnect",
             "settings_ramp",
             "settings_silence_hint",
+            "settings_picture_zoom",
         )
 
         /** Every switch the other way round, and the noise vibration set to "always". */
@@ -461,6 +463,7 @@ class SettingsUiTest {
             noiseVibration = NoiseVibration.ALWAYS,
             notificationPicture = true,
             pictureOnLockScreen = true,
+            pictureFollowsZoom = false,
         )
 
         /** Every slider of the settings, each moved to a value within its limits but its default. */

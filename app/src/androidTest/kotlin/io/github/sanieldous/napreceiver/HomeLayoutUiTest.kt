@@ -69,7 +69,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.view.Zoom
+import io.github.sanieldous.napreceiver.core.view.ZoomSection
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.device.BatteryNow
 import io.github.sanieldous.napreceiver.ui.Accessibility
 import io.github.sanieldous.napreceiver.ui.HomeChipWarning
@@ -653,13 +656,22 @@ class HomeLayoutUiTest {
 
     /**
      * Issue #141, F6: the zoom stays when the full screen opens and closes, the same part of the
-     * same picture, only larger. A double tap still zooms there and is no single tap.
+     * same picture, only larger. A double tap still zooms there and is no single tap. Issue #241:
+     * the section in view is stored for the picture in the notification, whole when the picture
+     * appears and as it changes, in the full screen as well.
      */
     @Test
     fun theZoomStaysWhenTheFullScreenOpensAndCloses() {
+        val zoomStore = PictureZoomStore(context)
+        zoomStore.clear()
         screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected }
+        compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section == ZoomSection() }
         compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
         compose.onNodeWithTag("video_zoom_reset").assertExists()
+        compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section?.scale == Zoom.DOUBLE_TAP_SCALE }
+        val section = checkNotNull(zoomStore.load()).section
+        assertEquals("zoomed on the middle: $section", 0.5f, section.centerX, CENTER_SLACK)
+        assertEquals("zoomed on the middle: $section", 0.5f, section.centerY, CENTER_SLACK)
         compose.onNodeWithTag("home_fullscreen").performClick()
         compose.onNodeWithTag("home_fullscreen_state_line").assertExists()
         compose.onNodeWithTag("video_zoom_reset").assertExists()
@@ -667,6 +679,7 @@ class HomeLayoutUiTest {
         compose.onNodeWithTag("home_fullscreen_controls").assertExists()
         compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
         assertGone("video_zoom_reset")
+        compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section?.isWhole == true }
         compose.onNodeWithTag("home_fullscreen_controls").assertExists()
         compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
         compose.onNodeWithTag("video_zoom_reset").assertExists()
@@ -1399,6 +1412,12 @@ class HomeLayoutUiTest {
 
     private companion object {
         const val SCREEN_TAG = "test_screen"
+
+        /** Issue #241: the section is stored once the zoom rested a moment. */
+        const val UI_WAIT_MS = 5_000L
+
+        /** A double tap in the middle hits it within a pixel. */
+        const val CENTER_SLACK = 0.01f
         const val PHONE_WIDTH_DP = 411
         const val PHONE_HEIGHT_DP = 891
         const val MEDIUM_WIDTH_DP = 360

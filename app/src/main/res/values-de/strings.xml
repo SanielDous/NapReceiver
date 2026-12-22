@@ -228,6 +228,8 @@
     <string name="setting_picture_lock_screen_title">Bild auch auf dem Sperrbildschirm</string>
     <string name="setting_picture_lock_screen_text">Aus: Das Bild steht nur, solange das Handy entsperrt ist. Es verschwindet, wenn der Bildschirm ausgeht, und bei gesperrtem Handy wird keines aufgenommen. An: Es steht auch auf dem Sperrbildschirm. Gilt sofort.</string>
     <string name="setting_picture_lock_screen_warning">Wer das Handy in die Hand nimmt, sieht auf dem Sperrbildschirm ein Bild aus dem Zimmer, ohne es zu entsperren.</string>
+    <string name="setting_picture_zoom_title">Zoom aus der App übernehmen</string>
+    <string name="setting_picture_zoom_text">An: Die Benachrichtigung zeigt den Ausschnitt, auf den du das Bild in der App zuletzt gezoomt hast. Aus: immer das ganze Bild. Gilt ab dem nächsten Bild.</string>
     <string name="notification_picture_time">Bild von %1$s</string>
     <string name="action_confirm">Bestätigen</string>
     <string name="card_confirm_mute">Stumm schalten? Zum Bestätigen den Haken antippen</string>

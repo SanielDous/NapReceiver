@@ -139,9 +139,11 @@ import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.start.StartChecks
+import io.github.sanieldous.napreceiver.core.view.SavedZoom
 import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.view.WindowShape
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.delay
@@ -356,6 +358,7 @@ fun HomeScreen(
                     picture = {
                         Picture(
                             controller = controller,
+                            cameraId = camera?.id.orEmpty(),
                             ui = ui,
                             keepScreenOn = ui.running && keepScreenOn,
                             fullScreen = fullScreen,
@@ -1239,6 +1242,7 @@ private fun LevelBar(levelDbfs: Int, warning: Boolean, content: Color, modifier:
 @Composable
 private fun Picture(
     controller: Player?,
+    cameraId: String,
     ui: MonitorUi,
     keepScreenOn: Boolean,
     fullScreen: Boolean,
@@ -1256,6 +1260,10 @@ private fun Picture(
             .background(surface)
             .testTag("home_picture"),
     ) {
+        // Issue #241: the section in view, for the picture in the notification, with the camera and
+        // the size of the video it belongs to.
+        val context = LocalContext.current
+        val zoomStore = remember(context) { PictureZoomStore(context) }
         // The layout gives the picture its size, also in the full screen and in landscape.
         VideoView(
             controller,
@@ -1264,6 +1272,10 @@ private fun Picture(
             onTap = onTap,
             tapLabel = tapLabel,
             zoomResetTop = zoomResetTop,
+            onSection = { section ->
+                val video = controller?.videoSize
+                zoomStore.save(SavedZoom(cameraId, section, video?.width ?: 0, video?.height ?: 0))
+            },
         )
         val placeholder = when {
             !ui.running -> R.string.home_no_picture_off to R.drawable.ic_videocam

@@ -49,6 +49,7 @@ public enum class SettingsItem(
     LEVEL_IN_NOTIFICATION(SettingsCategory.DISPLAY, setOf("levelInNotification")),
     NOTIFICATION_PICTURE(SettingsCategory.DISPLAY, setOf("notificationPicture")),
     PICTURE_LOCK_SCREEN(SettingsCategory.DISPLAY, setOf("pictureOnLockScreen")),
+    PICTURE_ZOOM(SettingsCategory.DISPLAY, setOf("pictureFollowsZoom")),
     START_AFTER_RESTART(SettingsCategory.DISPLAY, setOf("startAfterBoot")),
 
     // N4a, issue #131: a page of its own, which nobody opens by chance; nothing else stands there,
