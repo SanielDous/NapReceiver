@@ -104,6 +104,11 @@ class CheckManifestTest(unittest.TestCase):
         self.assertEqual(["android:allowBackup is not false"], check_manifest.problems(manifest(application=on)))
         no_rules = APPLICATION.replace(' android:dataExtractionRules="@xml/data_extraction_rules"', "")
         self.assertEqual(["android:dataExtractionRules is missing"], check_manifest.problems(manifest(application=no_rules)))
+        other_rules = APPLICATION.replace("@xml/backup_rules", "@xml/other_rules")
+        self.assertEqual(
+            ["android:fullBackupContent names @xml/other_rules, expected @xml/backup_rules"],
+            check_manifest.problems(manifest(application=other_rules)),
+        )
 
     def test_no_xml_fails(self):
         self.assertTrue(check_manifest.problems("not xml")[0].startswith("the manifest is no XML"))

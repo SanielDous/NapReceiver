@@ -50,6 +50,34 @@ class ImportedPasswordTest {
     }
 
     @Test
+    fun `tricks that name another host in a background address drop the password`() {
+        listOf(
+            "rtsp://192.0.2.10@198.51.100.7/x",
+            "rtsp://192.0.2.10:554@198.51.100.7/x",
+            "rtsp://192.0.2.10\\@198.51.100.7/x",
+            "rtsp://192.0.2.10./x",
+            "rtsp://3221225994/x",
+            "rtsp://[::ffff:192.0.2.10]/x",
+            "rtsp://192.0.2.10:554:1/x",
+            "rtsp://192.0.2.10%2e/x",
+            "rtsp://192.0.2.10\\/x",
+        ).forEach { background -> assertFalse(ImportedPassword.mayStay(stored, stored, background), background) }
+        val v6 = "rtsp://[2001:db8::10]/stream1"
+        assertFalse(ImportedPassword.mayStay(v6, v6, "rtsp://[2001:db8::10]evil/x"))
+    }
+
+    @Test
+    fun `only ASCII counts, as other parsers read the address`() {
+        // The Kelvin sign lowercases to "k" in Unicode.
+        assertFalse(ImportedPassword.mayStay("rtsp://kamera.local/a", "rtsp://\u212Aamera.local/a", ""))
+        assertNull(ImportedPassword.hostOf("rtsp://\u212Aamera.local/a"))
+        assertNull(ImportedPassword.hostOf("rtsp://kämera.local/a"))
+        // Arabic-Indic digits are no port.
+        assertNull(ImportedPassword.hostOf("rtsp://192.0.2.10:\u0665\u0665\u0664/a"))
+        assertFalse(ImportedPassword.mayStay(stored, "rtsp://192.0.2.10:\u0665\u0665\u0664/stream1", ""))
+    }
+
+    @Test
     fun `case, port and a user name in the address do not count`() {
         val named = "rtsp://Camera.Local:554/stream1"
         assertTrue(ImportedPassword.mayStay(named, "RTSP://camera.local/stream1", "rtsp://CAMERA.local:8554/stream2"))

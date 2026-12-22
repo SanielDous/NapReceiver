@@ -80,9 +80,12 @@ def problems(text):
     # S7: no backup and no transfer to a new phone.
     if application.get(ANDROID + "allowBackup", "").strip().lower() not in ("false", "0"):
         found.append("android:allowBackup is not false")
-    for attribute in ("dataExtractionRules", "fullBackupContent"):
-        if not application.get(ANDROID + attribute, "").strip():
+    for attribute, rules in (("dataExtractionRules", "@xml/data_extraction_rules"), ("fullBackupContent", "@xml/backup_rules")):
+        value = application.get(ANDROID + attribute, "").strip()
+        if not value:
             found.append(f"android:{attribute} is missing")
+        elif value != rules:
+            found.append(f"android:{attribute} names {value}, expected {rules}")
     return found
 
 

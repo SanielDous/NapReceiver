@@ -41,9 +41,11 @@ public object ImportedPassword {
         } else {
             hostAndPort.substringBefore(':') to hostAndPort.substring(hostAndPort.substringBefore(':').length)
         }
-        if (port.isNotEmpty() && !(port.length > 1 && port[0] == ':' && port.drop(1).all(Char::isDigit))) return null
+        if (port.isNotEmpty() && !(port.length > 1 && port[0] == ':' && port.drop(1).all { it in '0'..'9' })) return null
         val bare = host.removePrefix("[").removeSuffix("]")
-        if (bare.isEmpty() || bare.any { it.isWhitespace() || it in "[]@" }) return null
-        return host.lowercase()
+        // Printable ASCII only, folded by hand: Unicode case folding and digits would let two
+        // hosts that other parsers tell apart count as one (the Kelvin sign lowercases to "k").
+        if (bare.isEmpty() || bare.any { it !in '!'..'~' || it in "[]@\\" }) return null
+        return host.map { if (it in 'A'..'Z') it + ('a' - 'A') else it }.joinToString("")
     }
 }

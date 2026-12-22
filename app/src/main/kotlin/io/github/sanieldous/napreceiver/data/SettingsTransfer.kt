@@ -59,14 +59,16 @@ class SettingsTransfer(private val settings: SettingsStore, private val cameras:
             // The password stays on the phone, and only for the user name and the device it was
             // entered for: a file must not send it to another address, neither through the main
             // nor through the background address (F4).
-            val password = if (known != null && !cameras.credentialsLost(known.id) && known.credentials.user == fromFile.user &&
-                ImportedPassword.mayStay(known.settings.mainUrl, fromFile.settings.mainUrl, fromFile.settings.backgroundUrl)
-            ) {
-                known.credentials.password
-            } else {
-                ""
+            val keptFrom = known?.takeIf {
+                !cameras.credentialsLost(it.id) && it.credentials.user == fromFile.user &&
+                    ImportedPassword.mayStay(it.settings.mainUrl, fromFile.settings.mainUrl, fromFile.settings.backgroundUrl)
             }
+            val password = keptFrom?.credentials?.password.orEmpty()
             val settingsOfCamera = fromFile.settings.copy(
+                // F38: with the password, the camera keeps the id it was found by on this phone. An id
+                // from the file could make "find the camera again" move the connection, sign-in
+                // included, to another device.
+                deviceId = if (keptFrom != null) keptFrom.settings.deviceId else fromFile.settings.deviceId,
                 // F10b: the passed test stays valid only for the addresses it was made with.
                 audioOnlyInBackground = known != null && known.settings.audioOnlyInBackground &&
                     known.settings.mainUrl == fromFile.settings.mainUrl &&

@@ -201,6 +201,32 @@ class SettingsTransferTest {
         assertEquals(camera.credentials, checkNotNull(cameras().get(camera.id)).credentials)
     }
 
+    /**
+     * F38: the id the camera is found again by belongs to this phone's camera while the password
+     * stays; an id from the file could move the connection, sign-in included, to another device.
+     * Without the password the file's id is taken as it is.
+     */
+    @Test
+    fun aFileCannotMoveTheStoredPasswordToAnotherDeviceThroughItsId() {
+        cameras().save(camera)
+        cameras().selectedId = camera.id
+        val text = transfer().export().text
+
+        val otherDevice = text.replace("deviceId=urn:uuid:test-device", "deviceId=urn:uuid:other-device")
+        assertTrue(otherDevice, "urn:uuid:other-device" in otherDevice)
+        assertFalse(checkNotNull(transfer().import(otherDevice)).passwordMissing)
+        val kept = checkNotNull(cameras().get(camera.id))
+        assertEquals(camera.credentials, kept.credentials)
+        assertEquals("urn:uuid:test-device", kept.settings.deviceId)
+
+        cameras().save(camera)
+        val elsewhere = otherDevice.replace("192.0.2.10", "192.0.2.99")
+        assertTrue(checkNotNull(transfer().import(elsewhere)).passwordMissing)
+        val moved = checkNotNull(cameras().get(camera.id))
+        assertEquals(Credentials("viewer-name", ""), moved.credentials)
+        assertEquals("urn:uuid:other-device", moved.settings.deviceId)
+    }
+
     /** A host the app's address pattern cannot read (an IPv6 literal) is no match for any other. */
     @Test
     fun twoDifferentIpv6LiteralsAreTwoHosts() {
