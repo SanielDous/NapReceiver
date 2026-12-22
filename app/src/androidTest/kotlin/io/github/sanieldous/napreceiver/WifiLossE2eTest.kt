@@ -23,7 +23,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -152,7 +151,7 @@ class WifiLossE2eTest {
     }
 
     private fun wifiOffReachesNothing(cause: String, way: String) {
-        assumeTrue("the emulator has mobile data beside the Wi-Fi", hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+        assumeOnPhonesRequireOnThePipeline("the emulator has mobile data beside the Wi-Fi", hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         var failure: Throwable? = null

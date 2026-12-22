@@ -49,7 +49,12 @@ class JunitSummaryTest(unittest.TestCase):
     def tearDown(self):
         self.directory.cleanup()
 
-    def run_summary(self, *arguments):
+    def run_summary(self, *arguments, expected=("SetupUiTest.onlyOn37",)):
+        """Runs the script with a list of expected skips that names [expected]; None: its own list."""
+        if expected is not None:
+            skips = self.root / "expected-skips.txt"
+            skips.write_text("# sample\n" + "".join(f"{name}  why\n" for name in expected), encoding="utf-8")
+            arguments = ("--expected-skips", str(skips)) + arguments
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             status = summary.main(list(arguments))
@@ -130,6 +135,62 @@ class JunitSummaryTest(unittest.TestCase):
         status, text = self.run_summary("--repeats", "API 36", str(self.root))
         self.assertEqual(0, status)
         self.assertIn("::error title=Flaky%3A OutageE2eTest.a::50%25 done: x", text)
+
+
+    def test_an_unexpected_skip_fails_a_single_run(self):
+        write(self.root / "a" / "TEST-x.xml", suite(
+            ("OutageE2eTest", "ok", "passed"),
+            ("SetupUiTest", "onlyOn37", "skipped"),
+            ("WifiLossE2eTest", "noMobileData", "skipped"),
+        ))
+        os.environ["GITHUB_ACTIONS"] = "true"
+        status, text = self.run_summary("Shard 1", str(self.root / "a"))
+        self.assertEqual(1, status)
+        self.assertIn("- Skipped: `WifiLossE2eTest.noMobileData`", text)
+        self.assertIn("#### Skipped, not expected: `WifiLossE2eTest.noMobileData`", text)
+        self.assertIn("::error title=Skipped%2C not expected%3A WifiLossE2eTest.noMobileData::", text)
+        self.assertNotIn("not expected: `SetupUiTest.onlyOn37`", text)
+
+    def test_a_whole_class_can_be_expected(self):
+        write(self.root / "a" / "TEST-x.xml", suite(
+            ("StoreScreenshotsTest", "one", "skipped"),
+            ("StoreScreenshotsTest", "two", "skipped"),
+            ("StoreScreenshotsTestOther", "three", "passed"),
+        ))
+        status, text = self.run_summary("Shard 1", str(self.root / "a"), expected=("StoreScreenshotsTest.*",))
+        self.assertEqual(0, status)
+        self.assertNotIn("not expected", text)
+
+    def test_a_class_named_alike_is_not_expected(self):
+        write(self.root / "a" / "TEST-x.xml", suite(("StoreScreenshotsTestOther", "three", "skipped")))
+        status, text = self.run_summary("Shard 1", str(self.root / "a"), expected=("StoreScreenshotsTest.*",))
+        self.assertEqual(1, status)
+        self.assertIn("not expected: `StoreScreenshotsTestOther.three`", text)
+
+    def test_an_unexpected_skip_fails_the_repeats(self):
+        for run in (1, 2):
+            write(self.root / f"rep-{run}" / "TEST-a.xml", suite(
+                ("OutageE2eTest", "fine", "passed"),
+                ("MonitoringE2eTest", "silent", "skipped" if run == 2 else "passed"),
+            ))
+        status, text = self.run_summary("--repeats", "API 36", str(self.root))
+        self.assertEqual(1, status)
+        self.assertIn("- Skipped: `MonitoringE2eTest.silent` (in run 2)", text)
+        self.assertIn("#### Skipped, not expected: `MonitoringE2eTest.silent`", text)
+
+    def test_the_own_list_names_the_two_skips_of_the_pipeline(self):
+        # Today exactly these two are skipped on API 36 (review of 22 Dec 2026); the list is read
+        # next to the script when no other is given.
+        write(self.root / "a" / "TEST-x.xml", suite(
+            ("SetupUiTest", "aRefusedLocalNetworkSaysSoAndCanBeSkipped", "skipped"),
+            ("StoreScreenshotsTest", "theStorePictures", "skipped"),
+            ("OutageE2eTest", "ok", "passed"),
+        ))
+        status, text = self.run_summary("Shard 1", str(self.root / "a"), expected=None)
+        self.assertEqual(0, status)
+        self.assertIn("3 tests: 1 passed, 0 failed, 2 skipped", text)
+        names = summary.read_expected_skips(summary.EXPECTED_SKIPS)
+        self.assertEqual({"SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped", "StoreScreenshotsTest.*"}, names)
 
 
 if __name__ == "__main__":

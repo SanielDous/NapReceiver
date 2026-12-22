@@ -46,6 +46,7 @@ expect_jobs "core code"                              "true true true"     core/s
 expect_jobs "core unit test only"                    "true false false"   core/src/test/kotlin/io/github/sanieldous/napreceiver/core/WatchdogTest.kt
 expect_jobs "e2e script"                             "false false true"   e2e/shard-args.sh
 expect_jobs "e2e summary script"                     "false false true"   e2e/junit-summary.py
+expect_jobs "list of expected skips"                 "false false true"   e2e/expected-skips.txt
 expect_jobs "mixed docs and app"                     "false true true"    docs/Spezifikation.md app/src/main/res/values/strings.xml site/index.html
 expect_jobs "mixed docs and core unit test"          "true false false"   README.md core/src/test/kotlin/X.kt
 expect_jobs "root Gradle file"                       "true true true"     build.gradle.kts

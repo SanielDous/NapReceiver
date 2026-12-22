@@ -60,7 +60,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -172,7 +171,7 @@ class MonitoringE2eTest {
     @Test
     fun aCameraThatSwallowsTheConnectDoesNotAnswer() {
         SilentPort().use { silent ->
-            assumeTrue("the kernel drops connects to a full queue", silent.silent)
+            assumeOnPhonesRequireOnThePipeline("the kernel drops connects to a full queue", silent.silent)
             DiagnosticLog.clear()
             start(silent.route(cameraUrl))
             waitUntil("the app reports the failed start", START_FAILURE_MS) { MonitorMode.notice.isNotEmpty() }

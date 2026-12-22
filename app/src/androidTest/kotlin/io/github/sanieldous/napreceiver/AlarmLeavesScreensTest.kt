@@ -36,7 +36,6 @@ import io.github.sanieldous.napreceiver.playback.MonitorService
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -341,7 +340,7 @@ class AlarmLeavesScreensTest {
         val before = audio.getStreamVolume(AudioManager.STREAM_ALARM)
         val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
         val low = audio.getStreamMinVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
-        assumeTrue("the emulator allows a low alarm volume", low * 100 / maximum < StartChecks.LOW_ALARM_VOLUME_PERCENT)
+        assumeOnPhonesRequireOnThePipeline("the emulator allows a low alarm volume", low * 100 / maximum < StartChecks.LOW_ALARM_VOLUME_PERCENT)
         storeCamera()
         // What the emulator really says about its volume; the rest as on a phone that is ready.
         DeviceChecks.fixedForTests = null
