@@ -67,7 +67,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
           script: |
-            find "$ANDROID_HOME/emulator" -name 'libpulse*' | head -5
+            bash e2e/host-ear-probe.sh
             pactl list short sink-inputs; pactl list clients | grep -E 'Client|application.name|process.binary' || true
             bash e2e/repeat-tests.sh "$RUNS" audible-results --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
       - name: List the failed and flaky tests

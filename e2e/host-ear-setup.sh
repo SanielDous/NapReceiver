@@ -18,7 +18,11 @@ if ! command -v pulseaudio >/dev/null || ! command -v parec >/dev/null; then
 fi
 
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-pulseaudio --check 2>/dev/null || pulseaudio --daemonize=yes --exit-idle-time=-1 --log-target=file:"$out/pulseaudio.log"
+# The cookie of the default authentication: without its folder the daemon writes none, and a
+# client that insists on one cannot connect.
+mkdir -p "$HOME/.config/pulse"
+pulseaudio --check 2>/dev/null || pulseaudio --daemonize=yes --exit-idle-time=-1 --log-level=debug \
+  --log-target=file:"$out/pulseaudio.log"
 for _ in $(seq 1 20); do pactl info >/dev/null 2>&1 && break; sleep 0.5; done
 pactl info
 
