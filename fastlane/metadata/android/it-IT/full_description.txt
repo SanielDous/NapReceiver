@@ -8,7 +8,7 @@ Senti che cosa succede nella cameretta mentre cucini, ti riposi o dormi anche tu
 - Pensata per la notte: scura per impostazione predefinita, utilizzabile con una mano; puoi silenziare l'audio e terminare il monitoraggio anche dalla notifica.
 - Acquisto una tantum: nessun abbonamento, niente da comprare nell'app.
 
-* NapReceiver non contatta nessun server di sua iniziativa: si collega solo all'indirizzo della telecamera che inserisci, quindi con una telecamera in casa nulla di ciò che l'app invia esce dalla tua rete domestica. Se la telecamera stessa va su internet o no, lo decidi tu nel router: blocca lì l'accesso a internet della telecamera, e immagine e audio non escono da casa tua. La guida (in inglese) spiega come: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+* NapReceiver non contatta di sua iniziativa nessun server su internet: si collega solo all'indirizzo della telecamera che inserisci. Se la telecamera stessa va su internet o no, lo decidi tu nel router: blocca lì l'accesso a internet della telecamera, e immagine e audio non escono da casa tua. La guida (in inglese) spiega come: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
 Che cosa ti serve:
 - Un telefono con Android 13 o versioni successive.

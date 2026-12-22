@@ -8,7 +8,7 @@ Słuchaj, co dzieje się w pokoju dziecka, gdy gotujesz, odpoczywasz albo gdy i 
 - Stworzona na noc: domyślnie ciemna, obsługa jedną ręką, wyciszanie i kończenie monitorowania także z powiadomienia.
 - Jednorazowy zakup: bez subskrypcji, bez zakupów w aplikacji.
 
-* NapReceiver sam z siebie nie łączy się z żadnym serwerem: łączy się tylko z adresem kamery, który wpiszesz, więc gdy kamera jest w domu, nic, co wysyła aplikacja, nie opuszcza twojej sieci domowej. O tym, czy sama kamera łączy się z internetem, decydujesz w routerze: zablokuj tam kamerze dostęp do internetu, a obraz i dźwięk nie opuszczą twojego domu. Jak to zrobić, pokazuje poradnik (po angielsku): https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+* NapReceiver sam z siebie nie kontaktuje się z żadnym serwerem w internecie: łączy się tylko z adresem kamery, który wpiszesz. O tym, czy sama kamera łączy się z internetem, decydujesz w routerze: zablokuj tam kamerze dostęp do internetu, a obraz i dźwięk nie opuszczą twojego domu. Jak to zrobić, pokazuje poradnik (po angielsku): https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
 Czego potrzebujesz:
 - Telefonu z Androidem 13 lub nowszym.

@@ -8,7 +8,7 @@ Ouça o quarto do seu bebê enquanto você cozinha, descansa ou também dorme. J
 - Feito para a noite: escuro por padrão, dá para usar com uma mão só; silenciar o som e encerrar o monitoramento também pela notificação.
 - Compra única: sem assinatura, nada para comprar dentro do app.
 
-* O NapReceiver não contata nenhum servidor por conta própria: ele se conecta só ao endereço de câmera que você insere. Com uma câmera em casa, nada do que o app envia sai da sua rede doméstica. Se a própria câmera se conecta à internet ou não, isso se decide no seu roteador: bloqueie lá o acesso da câmera à internet, e a imagem e o som não saem da sua casa. O guia (em inglês) mostra como: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+* O NapReceiver não contata por conta própria nenhum servidor na internet: ele se conecta só ao endereço de câmera que você insere. Se a própria câmera se conecta à internet ou não, isso se decide no seu roteador: bloqueie lá o acesso da câmera à internet, e a imagem e o som não saem da sua casa. O guia (em inglês) mostra como: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
 O que você precisa:
 - Um celular com Android 13 ou mais recente.

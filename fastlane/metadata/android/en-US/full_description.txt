@@ -8,7 +8,7 @@ Hear your child's room while you cook, relax or sleep yourself. NapReceiver turn
 - Made for the night: dark by default, usable with one hand, mute and stop also from the notification.
 - One-time purchase: no subscription, nothing to buy inside the app.
 
-* NapReceiver contacts no server on its own: it connects only to the camera address you enter, so with a camera at home, nothing the app sends leaves your home network. Whether the camera itself goes online is decided in your router: block the camera's internet access there, and picture and sound do not leave your home. The guide shows how: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+* NapReceiver contacts no server on the internet on its own: it connects only to the camera address you enter. Whether the camera itself goes online is decided in your router: block the camera's internet access there, and picture and sound do not leave your home. The guide shows how: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
 What you need:
 - A phone with Android 13 or newer.

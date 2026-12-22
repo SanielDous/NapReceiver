@@ -181,6 +181,19 @@ class LanguagesTest(unittest.TestCase):
             '<footer><ul><li><a href="../privacy.html" hreflang="en">Privacidad</a></li></ul></footer>\n')))
         self.assertError("(en inglés)")
 
+    def test_language_without_its_words_for_in_english_fails(self):
+        saved = languages.IN_ENGLISH
+        languages.IN_ENGLISH = {}
+        try:
+            self.assertError("IN_ENGLISH needs the words")
+        finally:
+            languages.IN_ENGLISH = saved
+
+    def test_spanish_legal_link_without_hreflang_fails(self):
+        self.write("es/guia.html", page(PAGES[1], "es", footer=(
+            '<footer><ul><li><a href="../privacy.html">Privacidad (en inglés)</a></li></ul></footer>\n')))
+        self.assertError("the <footer> must link ../privacy.html")
+
     def test_translated_legal_page_fails(self):
         languages.PAGES = PAGES[:2] + [{"en": "privacy.html", "de": "de/datenschutz.html", "es": "es/privacidad.html"}]
         self.write("es/privacidad.html", page(languages.PAGES[2], "es"))

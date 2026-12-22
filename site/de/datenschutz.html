@@ -49,14 +49,14 @@
 
   <main id="content" tabindex="-1">
     <h1>Datenschutzerklärung</h1>
-    <p class="status">Stand: 22. Dezember 2026</p>
+    <p class="status">Stand: 23. Dezember 2026</p>
     <p class="lead">Kurz gesagt: Was du in NapReceiver einträgst, bleibt auf deinem Handy. Die App
       hat kein Konto, keine Nutzungsanalyse, keine Werbung und keinen eigenen Server. Von sich aus
       kontaktiert sie keinen Server im Internet: Sie verbindet sich nur mit der Kamera-Adresse,
       die du einträgst. Mit einer Kamera bei dir zu Hause verlässt nichts, was die App sendet, dein
-      Heimnetz, bis auf die zwei Ausnahmen, die du selbst wählst, unter
-      <a href="#verbindungen">Womit sich die App verbindet</a> (eine VPN-App, eine Kamera, die du mit
-      ihrem Namen einträgst). Diese Website setzt keine Cookies und führt keine
+      Heimnetz, bis auf die Ausnahmen unter
+      <a href="#verbindungen">Womit sich die App verbindet</a> (eine VPN-App auf dem Handy, eine
+      Kamera, die du mit ihrem Namen einträgst). Diese Website setzt keine Cookies und führt keine
       Skripte aus (einige Seiten tragen einen Datenblock für Suchmaschinen; er beschreibt die Seite
       und führt nichts aus).</p>
     <p class="jump"><a href="#verantwortlich">Verantwortlich</a>&nbsp;· <a href="#app">Die App</a>&nbsp;·
@@ -111,8 +111,9 @@
         auch „<span class="app">Bild auch auf dem Sperrbildschirm</span>“ einschaltest. Die App
         selbst speichert das Bild nicht und sendet es an keinen Server.</li>
     </ul>
-    <p>Die Android-Sicherung und die Übertragung auf ein neues Handy sind für die App
-      abgeschaltet; nichts davon landet in einer Sicherung des Handys oder auf einem neuen Handy.
+    <p>Die Sicherung und die Übertragung auf ein neues Handy, die Android anbietet, sind für die
+      App abgeschaltet; auf diesem Weg landet nichts davon in einer Sicherung des Handys oder auf
+      einem neuen Handy.
       Für den Umzug auf ein neues Handy nimm die <a href="#datei">Einstellungsdatei</a>. Wenn du
       die App deinstallierst, ist alles weg.</p>
 
@@ -136,6 +137,11 @@
         und fragt den Router deines eigenen WLANs, ob er antwortet. Dabei öffnet sie jedes Mal
         eine Verbindung und schließt sie sofort wieder, ohne etwas zu senden; nichts geht über
         deinen Router hinaus. Die Antworten landen nur im Diagnose-Log auf dem Handy.</li>
+      <li><strong>Durch eine VPN-App auf dem Handy, wenn du eine nutzt.</strong> Die meisten
+        VPN-Apps lassen andere Apps nicht an sich vorbei. Die Verbindung zur Kamera und die Frage
+        nach dem Namen einer Kamera gehen dann den Weg, den die VPN-App vorgibt: direkt in dein
+        WLAN, wenn sie das lokale Netzwerk ausnimmt, sonst in ihren Tunnel, wo die Kamera nicht
+        ist. Welchen von beiden, kann NapReceiver nicht erkennen.</li>
       <li><strong>Mit einer VPN-App über mobile Daten, nur wenn du es erlaubst,</strong> mit
         „<span class="app">Kamera auch durch eine VPN-App über mobile Daten erreichen</span>“ (aus in
         der Voreinstellung). Sonst erreicht die App die Kamera nur über WLAN, ein Netzwerkkabel
@@ -146,7 +152,7 @@
       <li><strong>Mit einem Namensserver, nur wenn du die Kamera mit ihrem Namen einträgst</strong>
         statt mit einer Nummer. Android fragt dann den Namensserver, den es für dieses Netz nutzt,
         nach der Adresse der Kamera, meist deinen Router, der die Frage ins Internet weitergeben
-        kann. Der Name der Kamera kann so dein Heimnetz verlassen. Über eine VPN-App per mobile
+        kann. Der Name der Kamera kann so dein Heimnetz verlassen. Durch eine VPN-App über mobile
         Daten fragt die App nur, wenn die VPN-App einen eigenen Namensserver nennt.</li>
     </ul>
     <p>Sonst verbindet sich die App mit nichts: kein Server der Entwickler, keine Nutzungsanalyse,
@@ -200,7 +206,7 @@
         Statistiken über die App, etwa die Zahl der Installationen. Stürzt die App auf einem Handy
         ab, das Nutzungs- und Diagnosedaten mit Google teilt, oder reagiert sie dort nicht mehr,
         schickt Android einen Bericht an Google, und Google Play zeigt ihn dem Entwickler, mit dem Modell
-        des Handys, der Android-Version und dem Fehlertext; ein Fehlertext kann im Einzelfall die
+        des Handys und der Android-Version, vermutlich auch mit dem Fehlertext; ein Fehlertext kann im Einzelfall die
         Adresse einer Kamera enthalten. Das sammelt Google, nicht die App; sie enthält keinen Code
         dafür. Ob dein Handy Diagnosedaten mit Google teilt, stellst du in seinen
         Google-Einstellungen ein.</li>

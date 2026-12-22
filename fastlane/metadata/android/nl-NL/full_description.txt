@@ -8,7 +8,7 @@ Hoor wat er in de kinderkamer gebeurt terwijl je kookt, uitrust of zelf slaapt. 
 - Gemaakt voor de nacht: standaard donker, met één hand te bedienen; dempen en stoppen kan ook vanuit de melding.
 - Eenmalige aankoop: geen abonnement, niets te kopen in de app.
 
-* NapReceiver neemt uit zichzelf geen contact op met een server: de app maakt alleen verbinding met het camera-adres dat je invoert. Met een camera bij je thuis verlaat dus niets wat de app verstuurt je thuisnetwerk. Of de camera zelf online gaat, bepaal je in je router: blokkeer daar de internettoegang van de camera, dan verlaten beeld en geluid je huis niet. De handleiding (in het Engels) laat zien hoe: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+* NapReceiver neemt uit zichzelf geen contact op met een server op het internet: de app maakt alleen verbinding met het camera-adres dat je invoert. Of de camera zelf online gaat, bepaal je in je router: blokkeer daar de internettoegang van de camera, dan verlaten beeld en geluid je huis niet. De handleiding (in het Engels) laat zien hoe: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
 Wat je nodig hebt:
 - Een telefoon met Android 13 of nieuwer.

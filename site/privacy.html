@@ -49,13 +49,13 @@
 
   <main id="content" tabindex="-1">
     <h1>Privacy policy</h1>
-    <p class="status">As of 22 December 2026</p>
+    <p class="status">As of 23 December 2026</p>
     <p class="lead">In short: NapReceiver keeps what you enter on your phone. The app has no
       account, no analytics, no advertising and no server of its own. On its own it contacts no
       server on the internet: it connects only to the camera address you enter. With a camera at
-      home, nothing the app sends leaves your home network, apart from the two exceptions you
-      choose yourself under <a href="#connections">What the app connects to</a> (a VPN app, a
-      camera entered by its name). This website sets no cookies and runs no scripts (some pages carry a data block for
+      home, nothing the app sends leaves your home network, apart from the exceptions under
+      <a href="#connections">What the app connects to</a> (a VPN app on the phone, a camera
+      entered by its name). This website sets no cookies and runs no scripts (some pages carry a data block for
       search engines; it describes the page and executes nothing).</p>
     <p class="jump"><a href="#who">Who is responsible</a>&nbsp;· <a href="#app">The app</a>&nbsp;·
       <a href="#permissions">Permissions</a>&nbsp;· <a href="#play">Google Play</a>&nbsp;·
@@ -107,8 +107,8 @@
         appears only if you also switch on “<span class="app">Picture also on the lock screen</span>”.
         The app itself does not save the picture and sends it to no server.</li>
     </ul>
-    <p>Android backup and the transfer to a new phone are switched off for the app, so none of
-      this goes into a backup of the phone or onto a new phone. To move to a new phone, use the
+    <p>Android's backup and Android's transfer to a new phone are switched off for the app, so
+      none of this goes into a backup of the phone or onto a new phone that way. To move to a new phone, use the
       <a href="#file">settings file</a>. Uninstalling the app removes all of it.</p>
 
     <h3 id="connections">What the app connects to</h3>
@@ -131,6 +131,11 @@
         router of your own Wi-Fi whether it answers. Each time it opens a connection and closes
         it at once, without sending anything; nothing goes past your router. The answers only
         go into the diagnostic log on the phone.</li>
+      <li><strong>Through a VPN app on the phone, if you run one.</strong> Most VPN apps do not let
+        other apps go past them. The connection to the camera and the lookup of a camera's name
+        then go the way the VPN app decides: straight into your Wi-Fi if it leaves the local
+        network out, otherwise into its tunnel, where the camera is not. NapReceiver cannot tell
+        which.</li>
       <li><strong>A VPN app over mobile data, only if you allow it</strong> with
         “<span class="app">Also reach the camera through a VPN app over mobile data</span>” (off by
         default). Otherwise the app reaches the camera only over Wi-Fi, a network cable or the
@@ -193,8 +198,8 @@
       <li><strong>Statistics and crash reports:</strong> Google Play gives the developer
         statistics about the app, such as the number of installations. If the app crashes or stops
         responding on a phone that shares usage and diagnostics data with Google, Android sends a
-        report to Google, and Google Play shows it to the developer with the phone model, the
-        Android version and the error text; in rare cases an error text can contain the address
+        report to Google, and Google Play shows it to the developer with the phone model and the
+        Android version, and probably with the error text; in rare cases an error text can contain the address
         of a camera. Google collects this, not the app, which contains no code for it. Whether
         your phone shares diagnostics data with Google is set in its Google settings.</li>
       <li>If you ask the developer for a refund, the developer uses what you send, such as your

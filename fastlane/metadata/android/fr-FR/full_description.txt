@@ -8,7 +8,7 @@
 - Pensée pour la nuit : sombre par défaut, utilisable d’une main, avec les boutons pour couper le son et terminer la surveillance jusque dans la notification.
 - Achat unique : sans abonnement, rien à acheter dans l’appli.
 
-* NapReceiver ne contacte aucun serveur de lui-même : il se connecte uniquement à l’adresse de caméra que tu saisis. Avec une caméra à la maison, rien de ce que l’appli envoie ne quitte donc ton réseau domestique. Que la caméra elle-même aille sur Internet ou non se décide dans ton routeur : si tu y bloques l’accès à Internet de la caméra, l’image et le son ne quittent pas ta maison. Le guide (en anglais) explique comment : https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+* NapReceiver ne contacte de lui-même aucun serveur sur Internet : il se connecte uniquement à l’adresse de caméra que tu saisis. Que la caméra elle-même aille sur Internet ou non se décide dans ton routeur : si tu y bloques l’accès à Internet de la caméra, l’image et le son ne quittent pas ta maison. Le guide (en anglais) explique comment : https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
 Ce qu’il te faut :
 - Un téléphone sous Android 13 ou plus récent.
