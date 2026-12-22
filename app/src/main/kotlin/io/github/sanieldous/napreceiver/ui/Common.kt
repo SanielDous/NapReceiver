@@ -166,6 +166,9 @@ internal fun VideoView(
             .aspectRatio(Zoom.AREA_ASPECT, matchHeightConstraintsFirst = true)
             .clipToBounds()
             .onSizeChanged { new ->
+                // A size with a zero side shows nothing; taken, it would centre the zoom and that
+                // section would be stored. The next real size scales from the last real one.
+                if (new.width == 0 || new.height == 0) return@onSizeChanged
                 // Rotation and resizing keep the same part of the picture in view.
                 if (size != IntSize.Zero) {
                     zoom = zoom.resizedTo(

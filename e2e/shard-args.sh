@@ -9,15 +9,16 @@
 set -euo pipefail
 
 package=io.github.sanieldous.napreceiver
-# The lists are balanced by the run time of the classes in the JUnit XML of run 50153973775 of
-# #180 (December 2026), which added DecoderErrorE2eTest (about 120 s) to shard 3: about 47
-# minutes of tests in all, shard 3 a little less than the others at first would be best, because
-# new classes land there. SystemBarsE2eTest (66 s) moved from shard 3 to shard 1 for it.
-#   shard 1: about 893 s + 66 s                                      = about 959 s
-#   shard 2: 144 + 65 + 93 + 28 + 11 + 331 + 48 + 210 s              = about 935 s
-#   shard 3: all others (MonitoringE2eTest 252 s, BackgroundFallbackE2eTest 137 s,
-#            DecoderErrorE2eTest 119 s, VideoAfterHoursE2eTest 103 s,
-#            FullScreenControlsE2eTest 64 s and smaller)              = about 923 s
+# The lists are balanced by the run time of the classes in the JUnit XML of run 51086765260 of
+# #245 (December 2026), which added the two classes of picture-in-picture to shard 3. The shards
+# then took 22m17 / 17m42 / 25m12 on the clock, with tests of about 1068 / 872 / 1248 s.
+# PictureInPictureE2eTest (59 s), PictureInPictureLifecycleE2eTest (39 s) and
+# VideoAfterHoursE2eTest (105 s) moved from shard 3 to shard 2 for it. Shard 3 a little less than
+# the others is best, because new classes land there.
+#   shard 1: OutageE2eTest 341 s, NotificationPictureE2eTest 307 s and smaller = about 1068 s
+#   shard 2: about 872 s + 59 + 39 + 105 s                                    = about 1075 s
+#   shard 3: all others (MonitoringE2eTest 276 s, BackgroundFallbackE2eTest 145 s,
+#            DecoderErrorE2eTest 130 s, FullScreenControlsE2eTest 66 s and smaller) = about 1045 s
 shard1=(
   OutageE2eTest
   NotificationPictureE2eTest
@@ -43,6 +44,9 @@ shard2=(
   HomeScreenUiTest
   VideoRepairE2eTest
   ScreensUiTest
+  VideoAfterHoursE2eTest
+  PictureInPictureE2eTest
+  PictureInPictureLifecycleE2eTest
   ResumeAfterDeathTest
 )
 

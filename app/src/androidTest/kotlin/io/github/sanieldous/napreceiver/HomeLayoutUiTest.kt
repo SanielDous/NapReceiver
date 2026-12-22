@@ -820,6 +820,38 @@ class HomeLayoutUiTest {
     }
 
     /**
+     * F8a, issue #242, review of PR 245: the window shows the zoom of the app and keeps its section.
+     * Zoomed off the middle on the home screen, then shown in the window (240 x 135 dp), the same
+     * holder of the zoom as in AppScreen: longer than the zoom rests before it is stored, the store
+     * still has the same section (up to the rounding of the change of size), and the window has no
+     * button to reset the zoom.
+     */
+    @Test
+    fun theWindowKeepsTheStoredSectionOfTheZoom() {
+        val zoomStore = PictureZoomStore(context)
+        zoomStore.clear()
+        zoomAboveTheLook = true
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected }
+        compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section == ZoomSection() }
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(Offset(width / 4f, height / 3f)) }
+        compose.onNodeWithTag("video_zoom_reset").assertExists()
+        compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section?.scale == Zoom.DOUBLE_TAP_SCALE }
+        val before = checkNotNull(zoomStore.load()).section
+        assertTrue("zoomed off the middle: $before", before.centerX < 0.5f - OFF_MIDDLE)
+
+        compose.runOnIdle { pictureInPicture = true }
+        show(Look(PIP_WIDTH_DP, PIP_HEIGHT_DP))
+        compose.onNodeWithTag("video").assertExists()
+        compose.mainClock.advanceTimeBy(SETTLE_MS)
+        compose.waitForIdle()
+        val after = checkNotNull(zoomStore.load()).section
+        assertEquals("the same scale: $after", before.scale, after.scale, SECTION_SLACK)
+        assertEquals("the same middle across: $after", before.centerX, after.centerX, SECTION_SLACK)
+        assertEquals("the same middle down: $after", before.centerY, after.centerY, SECTION_SLACK)
+        compose.onAllNodesWithTag("video_zoom_reset", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    /**
      * Issue #141: the controls of the full screen go after 5 seconds without a touch; the state line
      * stays. A single tap on the picture or beside it brings them back. With an accessibility
      * service on nothing goes, and during an outage they stay, with the state line in amber.
@@ -1343,6 +1375,7 @@ class HomeLayoutUiTest {
         look = first
         density = densityOf(first)
         compose.setContent {
+            aboveTheLook = remember(zoomHolder) { PictureZoom() }
             val now = look
             // A new look starts a new screen, unscrolled, as a new window would.
             key(now) {
@@ -1407,6 +1440,13 @@ class HomeLayoutUiTest {
     /** Issue #241: a new value gives the home screen a new holder of the zoom, as another camera does in AppScreen. */
     private var zoomHolder by mutableStateOf(0)
 
+    /**
+     * F8a: the holder of the zoom lives above the look, so that another look (the small window)
+     * keeps it, as AppScreen keeps it when the activity goes into the window.
+     */
+    private var zoomAboveTheLook = false
+    private var aboveTheLook: PictureZoom? = null
+
     @Composable
     private fun home(ui: MonitorUi) {
         backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -1416,7 +1456,7 @@ class HomeLayoutUiTest {
         DisposableEffect(exo) { onDispose { exo.release() } }
         player = exo
         // Kept above the home screen, as AppScreen keeps it while another screen is open.
-        val kept = remember(zoomHolder) { PictureZoom() }
+        val kept = if (zoomAboveTheLook) checkNotNull(aboveTheLook) else remember(zoomHolder) { PictureZoom() }
         if (!homeShown) return
         HomeScreen(
             controller = testPlayer ?: exo,
@@ -1576,6 +1616,9 @@ class HomeLayoutUiTest {
 
         /** A double tap in the middle hits it within a pixel. */
         const val CENTER_SLACK = 0.01f
+
+        /** The section of the zoom after a change of size: the same up to the rounding of floats. */
+        const val SECTION_SLACK = 0.001f
         const val VIDEO_WIDTH = 640
 
         /** A double tap at a quarter of the width zooms clearly off the middle (to about 0.35). */

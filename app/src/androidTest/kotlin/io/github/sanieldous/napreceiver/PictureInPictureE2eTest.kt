@@ -35,7 +35,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -325,13 +324,50 @@ class PictureInPictureE2eTest {
         waitUntil("the window is open", PIP_MS) { inWindow() }
     }
 
-    /** Taps "Close" in the menu of the window, which [probeTheMenuOfTheWindow] opened. */
+    /**
+     * Taps "Close" in the menu of the window, which [probeTheMenuOfTheWindow] opened. System UI
+     * hides the menu again after a few seconds, so on a slow runner it may be gone by now: where no
+     * button to close is read, a tap on the window opens the menu again, until the window is closed.
+     */
     private fun closeThroughTheMenu() {
-        val close = systemUiNodes().firstOrNull { it.isClickable && it.isEnabled && (it.contentDescription ?: it.text)?.toString() == CLOSE }
-        assertNotNull("the menu of the window has its button to close", close)
-        val bounds = Rect().also { checkNotNull(close).getBoundsInScreen(it) }
-        instrumentation.uiAutomation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").close()
-        waitUntil("the window is closed", PIP_MS) { !MonitorMode.foreground }
+        val deadline = SystemClock.elapsedRealtime() + PIP_MS
+        var tries = 0
+        while (MonitorMode.foreground) {
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                throw AssertionError("the window is not closed through its menu after $tries taps on Close: ${menuButtons()}")
+            }
+            val close = systemUiNodes().firstOrNull { it.isClickable && it.isEnabled && it.name() == CLOSE }
+            if (close == null) {
+                if (!tapTheWindow()) {
+                    settle(POLL_MS)
+                    continue
+                }
+                waitUntil("the menu of the window is open again", PIP_MS) { CLOSE in menuButtons() || !MonitorMode.foreground }
+                continue
+            }
+            val bounds = Rect().also { close.getBoundsInScreen(it) }
+            instrumentation.uiAutomation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").close()
+            tries++
+            val closing = SystemClock.elapsedRealtime() + CLOSE_MS
+            while (MonitorMode.foreground && SystemClock.elapsedRealtime() < closing) settle(POLL_MS)
+        }
+    }
+
+    /** The names of the buttons of System UI that can be used now, where the menu of the window lives. */
+    private fun menuButtons(): List<String?> = systemUiNodes().filter { it.isClickable && it.isEnabled }.map { it.name() }
+
+    private fun AccessibilityNodeInfo.name(): String? = (contentDescription ?: text)?.toString()
+
+    /**
+     * Taps the middle of the app's window of picture-in-picture, which opens or hides its menu;
+     * false where Android names no such window.
+     */
+    private fun tapTheWindow(): Boolean {
+        val automation = instrumentation.uiAutomation
+        val window = automation.windows.firstOrNull { it.isInPictureInPictureMode } ?: return false
+        val bounds = Rect().also { window.getBoundsInScreen(it) }
+        automation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").close()
+        return true
     }
 
     /** Every node of the windows of System UI, where the menu of the window lives. */
@@ -372,24 +408,28 @@ class PictureInPictureE2eTest {
         automation.serviceInfo = automation.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
-        val window = automation.windows.firstOrNull { it.isInPictureInPictureMode }
-        assertNotNull("the window is among the windows Android names", window)
-        val bounds = Rect().also { checkNotNull(window).getBoundsInScreen(it) }
-        automation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").close()
-        settle(MENU_MS)
+        assertTrue("the window is among the windows Android names", tapTheWindow())
+        // One walk over every window, taken once the menu is read: what it offers then is what the
+        // assertions below look at, even if System UI hides the menu again right after.
         val found = mutableListOf<String>()
         val media = mutableListOf<AccessibilityNodeInfo>()
-        for (each in automation.windows) {
-            val root = each.root ?: continue
-            visit(root) { node ->
-                val name = (node.contentDescription ?: node.text)?.toString() ?: return@visit
-                if (node.isClickable) found += "$name (enabled ${node.isEnabled})"
-                if (MEDIA_NAMES.any { it.equals(name, ignoreCase = true) }) media += node
+        waitUntil("the menu of the window is open and read (Expand and Close)", PIP_MS) {
+            found.clear()
+            media.clear()
+            val menu = mutableListOf<String>()
+            for (each in automation.windows) {
+                val root = each.root ?: continue
+                val systemUi = root.packageName?.toString() == SYSTEM_UI
+                visit(root) { node ->
+                    val name = node.name() ?: return@visit
+                    if (node.isClickable) found += "$name (enabled ${node.isEnabled})"
+                    if (systemUi && node.isClickable && node.isEnabled) menu += name
+                    if (MEDIA_NAMES.any { it.equals(name, ignoreCase = true) }) media += node
+                }
             }
+            EXPAND in menu && CLOSE in menu
         }
         Log.i(LOG_TAG, "menu of the window offers: $found")
-        val menu = systemUiNodes().filter { it.isClickable && it.isEnabled }.map { (it.contentDescription ?: it.text)?.toString() }
-        assertTrue("the menu of the window is open and read (Expand and Close): $menu", EXPAND in menu && CLOSE in menu)
         Log.i(
             LOG_TAG,
             "media buttons in the menu of the window: " +
@@ -525,7 +565,8 @@ class PictureInPictureE2eTest {
         const val PIP_MS = 10_000L
         const val UI_MS = 15_000L
         const val SETTLE_MS = 1_500L
-        const val MENU_MS = 1_500L
+        /** How long a tap on Close may take to close the window before the menu is looked at again. */
+        const val CLOSE_MS = 2_000L
         const val POLL_MS = 100L
         const val LOG_LINES = 40
         const val ANDROID_17 = 37
