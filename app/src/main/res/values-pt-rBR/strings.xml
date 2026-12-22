@@ -227,6 +227,11 @@
     <string name="notification_volume_zero">volume zero</string>
     <string name="setting_keep_screen_on_title">Manter a tela ligada</string>
     <string name="setting_keep_screen_on_text">Enquanto o monitoramento está ativo e a imagem está na tela. Desativado: a tela desliga como de costume, e o monitoramento continua. Vale imediatamente.</string>
+    <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
+    <string name="setting_pip_title">Picture-in-picture ao sair do app</string>
+    <string name="setting_pip_text">Enquanto o monitoramento está ativo e a tela principal está aberta, sair do app mostra a imagem em uma janela pequena sobre outros apps. A imagem e o stream completo continuam nela, o que gasta mais bateria do que só o som, e a tela desliga como de costume. Se você fechar a janela, só o som continua, como de costume. Vale imediatamente.</string>
+    <string name="setting_pip_not_on_this_phone">Este celular não oferece picture-in-picture.</string>
+    <string name="setting_pip_off_in_android">O picture-in-picture está desativado para este app nas configurações do Android. Até que seja permitido lá, sair do app funciona como antes.</string>
     <string name="setting_level_notification_title">Nível de som na notificação</string>
     <string name="setting_level_notification_text">Mostra rapidamente que o som está chegando. É atualizado em intervalos de alguns segundos.</string>
     <string name="setting_notification_picture_title">Imagem na notificação</string>
@@ -458,6 +463,7 @@
     <string name="settings_summary_dark">Sempre escuro</string>
     <string name="settings_summary_follow_system">Claro ou escuro como o celular</string>
     <string name="settings_summary_screen_on">Tela sempre ligada</string>
+    <string name="settings_summary_pip">Picture-in-picture</string>
     <string name="settings_summary_picture">Imagem na notificação</string>
     <string name="settings_summary_restart">Lembrete após reiniciar</string>
     <string name="settings_summary_short_log">Registro curto</string>
