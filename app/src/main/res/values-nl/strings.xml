@@ -233,6 +233,8 @@
     <string name="setting_picture_lock_screen_title">Beeld ook op het vergrendelscherm</string>
     <string name="setting_picture_lock_screen_text">Uit: het beeld staat er alleen zolang de telefoon ontgrendeld is. Het verdwijnt als het scherm uitgaat, en zolang de telefoon vergrendeld is, wordt er geen nieuw beeld gemaakt. Aan: het staat ook op het vergrendelscherm. Geldt meteen.</string>
     <string name="setting_picture_lock_screen_warning">Wie de telefoon oppakt, ziet op het vergrendelscherm een beeld van de kamer, zonder hem te ontgrendelen.</string>
+    <string name="setting_picture_zoom_title">Zoom uit de app overnemen</string>
+    <string name="setting_picture_zoom_text">Aan: de melding toont het deel van het beeld waarop je in de app het laatst hebt ingezoomd. Uit: altijd het hele beeld. Geldt vanaf het volgende beeld.</string>
     <string name="notification_picture_time">beeld van %1$s</string>
     <string name="action_confirm">Bevestigen</string>
     <string name="card_confirm_mute">Dempen? Tik op het vinkje om te bevestigen</string>
