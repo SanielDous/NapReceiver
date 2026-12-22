@@ -86,6 +86,7 @@ class SettingsDefaultsTest {
         assertFalse(s.notificationPicture)
         assertFalse(s.pictureOnLockScreen)
         assertTrue(s.pictureFollowsZoom)
+        assertFalse(s.pictureInPicture)
         assertFalse(s.vpnOverMobileData)
     }
 

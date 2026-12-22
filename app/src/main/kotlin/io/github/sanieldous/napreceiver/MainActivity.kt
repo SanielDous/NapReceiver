@@ -1,15 +1,23 @@
 package io.github.sanieldous.napreceiver
 
 import android.Manifest
+import android.app.AppOpsManager
+import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,6 +37,8 @@ import io.github.sanieldous.napreceiver.core.gate.MonitoringGate
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.core.view.PictureInPicture
+import io.github.sanieldous.napreceiver.core.view.PictureInPictureSupport
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.CrashNote
@@ -42,6 +52,7 @@ import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import io.github.sanieldous.napreceiver.playback.RestartNotice
 import io.github.sanieldous.napreceiver.ui.AppScreen
+import io.github.sanieldous.napreceiver.ui.PictureInPictureWish
 import io.github.sanieldous.napreceiver.ui.appBarStyle
 
 /** The single activity (spec section 4, decision 1). It shows the picture; the service plays. */
@@ -91,6 +102,22 @@ class MainActivity : ComponentActivity() {
      */
     private var stopAskedAtMs: Long? = null
 
+    /** F8a, issue #242: the activity is shown in the small window of picture-in-picture. */
+    private var inPictureInPicture by mutableStateOf(false)
+
+    /** F8a: whether this phone, and Android for this app, offer picture-in-picture; read again on each return. */
+    private var pictureInPictureSupport by mutableStateOf(PictureInPictureSupport.AVAILABLE)
+
+    /** F8a: what the screens last said about the small window, and where the picture stands in the window. */
+    private var pictureInPictureWish = PictureInPictureWish()
+    private var pictureBounds: Rect? = null
+
+    /** F8a: what Android was last told, so that it is told only what changed; null before the first time. */
+    private var sentAutoEnter: Boolean? = null
+    private var sentBounds: Rect? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val sendBounds = Runnable { updatePictureInPicture() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Issue #114, edge to edge: every screen is drawn behind the system bars and keeps clear of
         // them, of a cutout and of the keyboard itself (window insets). The symbols of the bars
@@ -111,6 +138,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) takeRestartTap(intent)
         val cameras = CameraStore(this)
         migratePrototypeCamera(cameras)
+        pictureInPictureSupport = readPictureInPictureSupport()
+        inPictureInPicture = isInPictureInPictureMode
         setContent {
             AppScreen(
                 controller = controller,
@@ -124,6 +153,22 @@ class MainActivity : ComponentActivity() {
                 onStop = {
                     stopAskedAtMs = SystemClock.elapsedRealtime()
                     startService(MonitorService.stopIntent(this))
+                },
+                inPictureInPicture = inPictureInPicture,
+                pictureInPictureSupport = pictureInPictureSupport,
+                onPictureInPictureWish = { wish ->
+                    if (wish != pictureInPictureWish) {
+                        pictureInPictureWish = wish
+                        updatePictureInPicture()
+                    }
+                },
+                onPictureBounds = { bounds ->
+                    // Moves with every frame of a scroll; Android hears of it once the picture rests.
+                    if (bounds != pictureBounds) {
+                        pictureBounds = bounds
+                        handler.removeCallbacks(sendBounds)
+                        handler.postDelayed(sendBounds, BOUNDS_SETTLE_MS)
+                    }
                 },
             )
         }
@@ -144,6 +189,18 @@ class MainActivity : ComponentActivity() {
         NotificationChannels.followLanguage(this)
     }
 
+    /**
+     * F8a, issue #242: the small window opened or closed. Neither is a leaving of the app: the
+     * activity stays started, so the main stream, the picture and the sound go on as they are, and
+     * no hint comes (F9a). Closing the window stops the activity, which [onStop] handles as always.
+     */
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPictureInPicture = isInPictureInPictureMode
+        DiagnosticLog.add("App", if (isInPictureInPictureMode) "picture-in-picture on" else "picture-in-picture off")
+        if (!isInPictureInPictureMode) updatePictureInPicture()
+    }
+
     override fun onStart() {
         super.onStart()
         visible = true
@@ -160,6 +217,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         openedByApp = false
+        // F8a: the user may have allowed or forbidden picture-in-picture in Android's settings meanwhile.
+        pictureInPictureSupport = readPictureInPictureSupport()
+        updatePictureInPicture()
         // Only now the app is in front, which Android wants for the start of the service.
         if (restartTapWaiting) {
             restartTapWaiting = false
@@ -188,6 +248,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(sendBounds)
         controllerFuture?.let(MediaController::releaseFuture)
         controllerFuture = null
         controller = null
@@ -201,13 +262,60 @@ class MainActivity : ComponentActivity() {
     @Deprecated("Deprecated in ComponentActivity; overridden only to note that the app opened something.")
     override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
         openedByApp = true
+        // F8a: what the app opens itself does not shrink it into the small window. Android must
+        // know before the other activity comes.
+        updatePictureInPicture()
         try {
             super.startActivityForResult(intent, requestCode, options)
         } catch (failure: RuntimeException) {
             // Nothing opened: leaving the app later is a leaving again.
             openedByApp = false
+            updatePictureInPicture()
             throw failure
         }
+    }
+
+    /**
+     * F8a, issue #242: tells Android whether leaving the app now opens the small window (auto-enter,
+     * [PictureInPicture.opensWhenLeaving]), and where the picture stands, so that the window grows
+     * out of it. 16:9 like the picture; no actions of the app: Android's own buttons (expand,
+     * close) are all the window has. Only what changed, and not while the window is open.
+     */
+    private fun updatePictureInPicture() {
+        if (pictureInPictureSupport == PictureInPictureSupport.NOT_ON_THIS_PHONE || inPictureInPicture) return
+        val wish = pictureInPictureWish
+        val autoEnter = PictureInPicture.opensWhenLeaving(
+            setting = wish.setting,
+            support = pictureInPictureSupport,
+            homeScreen = wish.homeScreen,
+            monitoring = wish.monitoring,
+            openedByApp = openedByApp,
+        )
+        // The place only counts where the window may open; within the window, or none.
+        val area = Rect(0, 0, window.decorView.width, window.decorView.height)
+        val bounds = pictureBounds?.takeIf { autoEnter && !it.isEmpty && area.contains(it) }
+        if (autoEnter == sentAutoEnter && bounds == sentBounds) return
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(PICTURE_WIDTH, PICTURE_HEIGHT))
+            .setSourceRectHint(bounds)
+            .setAutoEnterEnabled(autoEnter)
+            .setSeamlessResizeEnabled(false)
+            .build()
+        runCatching { setPictureInPictureParams(params) }
+            .onSuccess {
+                if (autoEnter != sentAutoEnter) DiagnosticLog.add("App", "picture-in-picture when leaving the app: " + if (autoEnter) "on" else "off")
+                sentAutoEnter = autoEnter
+                sentBounds = bounds
+            }
+            .onFailure { DiagnosticLog.add("App", "picture-in-picture not set: ${it.javaClass.simpleName}") }
+    }
+
+    /** F8a: whether the phone has picture-in-picture, and whether the user left it on for this app. */
+    private fun readPictureInPictureSupport(): PictureInPictureSupport {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return PictureInPictureSupport.NOT_ON_THIS_PHONE
+        val mode = getSystemService(AppOpsManager::class.java)
+            ?.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE, Process.myUid(), packageName)
+        return if (mode == null || mode == AppOpsManager.MODE_ALLOWED) PictureInPictureSupport.AVAILABLE else PictureInPictureSupport.OFF_IN_ANDROID
     }
 
     /** F27, F29, N5a: opens the way out of a problem that the checks before a start found. */
@@ -330,6 +438,11 @@ class MainActivity : ComponentActivity() {
 
         /** F9a: how long after the user asked to end monitoring leaving the app gets no hint. */
         const val STOPPING_MS = 10_000L
+
+        /** F8a: the shape of the small window, that of the picture; and how long the picture rests before Android hears where it is. */
+        const val PICTURE_WIDTH = 16
+        const val PICTURE_HEIGHT = 9
+        const val BOUNDS_SETTLE_MS = 200L
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
 }

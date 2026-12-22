@@ -35,6 +35,7 @@ class SettingsCodecTest {
         notificationPicture = true,
         pictureOnLockScreen = true,
         pictureFollowsZoom = false,
+        pictureInPicture = true,
         vpnOverMobileData = true,
     )
 
@@ -123,6 +124,14 @@ class SettingsCodecTest {
         assertTrue(SettingsCodec.fromMap(mapOf("notificationPicture" to "true")).pictureFollowsZoom)
         assertTrue(SettingsCodec.fromMap(mapOf("pictureFollowsZoom" to "no")).pictureFollowsZoom)
         assertFalse(SettingsCodec.fromMap(mapOf("pictureFollowsZoom" to "false")).pictureFollowsZoom)
+    }
+
+    @Test
+    fun `picture-in-picture is off unless stored as on`() {
+        // F8a: a file or a store from before the setting existed opens no window.
+        assertFalse(SettingsCodec.fromMap(SettingsCodec.toMap(AppSettings()) - "pictureInPicture").pictureInPicture)
+        assertFalse(SettingsCodec.fromMap(mapOf("pictureInPicture" to "yes")).pictureInPicture)
+        assertEquals(AppSettings(pictureInPicture = true), SettingsCodec.fromMap(mapOf("pictureInPicture" to "true")))
     }
 
     @Test

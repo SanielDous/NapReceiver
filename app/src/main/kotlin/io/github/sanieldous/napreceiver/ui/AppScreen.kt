@@ -1,6 +1,7 @@
 package io.github.sanieldous.napreceiver.ui
 
 import android.content.Context
+import android.graphics.Rect
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.BackEventCompat
@@ -53,6 +54,7 @@ import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.core.view.PictureInPictureSupport
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.LastCheck
@@ -86,6 +88,13 @@ private val ScreenSaver: Saver<Screen, String> = Saver(
     restore = { name -> Screen.entries.firstOrNull { it.name == name } ?: Screen.HOME },
 )
 
+/**
+ * F8a, issue #242: what the screens know about the small window of picture-in-picture: whether it
+ * is switched on, whether the home screen is shown, and whether monitoring runs. The activity adds
+ * what only it knows ([PictureInPictureSupport], whether it opened something itself).
+ */
+data class PictureInPictureWish(val setting: Boolean = false, val homeScreen: Boolean = false, val monitoring: Boolean = false)
+
 /** The camera as it was read from the store. `loaded` is false until the first read is done. */
 private data class StoredCamera(
     val loaded: Boolean = false,
@@ -111,6 +120,11 @@ fun AppScreen(
     onStartRequestTaken: () -> Unit,
     onStart: (Camera) -> Unit,
     onStop: () -> Unit,
+    // F8a, issue #242: the activity is in the small window; what it may offer; what the screens wish.
+    inPictureInPicture: Boolean = false,
+    pictureInPictureSupport: PictureInPictureSupport = PictureInPictureSupport.AVAILABLE,
+    onPictureInPictureWish: (PictureInPictureWish) -> Unit = {},
+    onPictureBounds: (Rect?) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -314,6 +328,15 @@ fun AppScreen(
         pendingStart = null
     }
     val shown = if (alarmSounding && screen in ALARM_LEAVES) Screen.HOME else screen
+
+    // F8a, issue #242: the small window opens only from the home screen while monitoring runs, and
+    // not while the checks before a start ask something.
+    val pictureInPictureWish = PictureInPictureWish(
+        setting = settings?.pictureInPicture == true,
+        homeScreen = shown == Screen.HOME && pendingStart == null,
+        monitoring = ui.running,
+    )
+    SideEffect { onPictureInPictureWish(pictureInPictureWish) }
 
     // F42: that monitoring ended is said on the home screen. The camera screen stays, so that no
     // edit is lost; the notice stays as well until the home screen is shown.
@@ -546,6 +569,8 @@ fun AppScreen(
                         credentialsLost = stored.credentialsLost,
                         ui = ui,
                         keepScreenOn = settings?.keepScreenOnWithVideo ?: true,
+                        pictureInPicture = inPictureInPicture,
+                        onPictureBounds = onPictureBounds,
                         onStart = ::startChecked,
                         onStop = onStop,
                         // The home screen shows the same button for the test alarm (O12); a real alarm comes first.
@@ -568,6 +593,7 @@ fun AppScreen(
                         SettingsScreen(
                             settings = current,
                             monitoring = ui.running,
+                            pictureInPictureSupport = pictureInPictureSupport,
                             onChange = ::change,
                             fileNote = fileNote,
                             fileNoteNames = fileNoteNames,
