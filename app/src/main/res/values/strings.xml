@@ -223,6 +223,11 @@
     <string name="notification_volume_zero">volume zero</string>
     <string name="setting_keep_screen_on_title">Keep the screen on</string>
     <string name="setting_keep_screen_on_text">While monitoring runs and the picture is on screen. Off: the screen switches off as usual, and monitoring continues. Applies at once.</string>
+    <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
+    <string name="setting_pip_title">Picture-in-picture when leaving the app</string>
+    <string name="setting_pip_text">If you leave the app from its home screen while monitoring runs, the picture stays in a small window above other apps. In the window the main stream keeps running with its picture, which uses more battery than sound alone. The window does not keep the screen on. Close it and only the sound plays on, as usual. Applies at once.</string>
+    <string name="setting_pip_not_on_this_phone">This phone does not offer picture-in-picture.</string>
+    <string name="setting_pip_off_in_android">Picture-in-picture is switched off for this app in Android\'s settings. Until it is allowed there, leaving the app works as before.</string>
     <string name="setting_level_notification_title">Sound level in the notification</string>
     <string name="setting_level_notification_text">Shows at a glance that sound arrives. It is refreshed every few seconds.</string>
     <string name="setting_notification_picture_title">Picture in the notification</string>
@@ -448,6 +453,7 @@
     <string name="settings_summary_dark">Always dark</string>
     <string name="settings_summary_follow_system">Light or dark like the phone</string>
     <string name="settings_summary_screen_on">Screen stays on</string>
+    <string name="settings_summary_pip">Picture-in-picture</string>
     <string name="settings_summary_picture">Picture in the notification</string>
     <string name="settings_summary_restart">Reminder after a restart</string>
     <string name="settings_summary_short_log">Short log</string>

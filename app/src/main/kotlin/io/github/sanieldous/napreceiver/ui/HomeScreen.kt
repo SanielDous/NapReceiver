@@ -10,6 +10,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -96,6 +97,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -144,6 +146,7 @@ import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.start.StartChecks
+import io.github.sanieldous.napreceiver.core.view.PictureInPicture
 import io.github.sanieldous.napreceiver.core.view.SavedZoom
 import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.view.WindowShape
@@ -152,6 +155,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
@@ -160,6 +164,11 @@ import kotlinx.coroutines.delay
  * of the thumb, mute and start or stop. In landscape and on wide screens two columns: the picture
  * on the left, the rest on the right. Issue #141: a low window (a phone in landscape) gives the
  * picture its whole height, and a button on the picture opens it in full screen.
+ *
+ * F8a, issue #242: in the small window of picture-in-picture ([pictureInPicture]) the same layout
+ * shows the picture alone, with a small badge for a state that is not calm and a red border for an
+ * alarm; no button. [onPictureBounds] says where the picture stands in the window, for Android's
+ * animation into the small window.
  */
 @Composable
 fun HomeScreen(
@@ -183,6 +192,8 @@ fun HomeScreen(
     lowBatteryPercent: Int? = AppSettings().lowBatteryPercent,
     // F6: the zoom of the picture; one kept above the screen keeps it across a visit to another screen.
     pictureZoom: PictureZoom = remember { PictureZoom() },
+    pictureInPicture: Boolean = false,
+    onPictureBounds: (android.graphics.Rect?) -> Unit = {},
 ) {
     // What the service says, not what the controller believes: a call has a word in it (F33).
     val muted = ui.silent
@@ -199,7 +210,8 @@ fun HomeScreen(
     LaunchedEffect(ui.running, ui.alarmSounding) {
         if (!ui.running || ui.alarmSounding) askStop = false
     }
-    if (askStop) {
+    // F8a: no question in the small window, where nobody can answer it.
+    if (askStop && !pictureInPicture) {
         StopQuestion(
             onKeep = { askStop = false },
             onStop = {
@@ -214,7 +226,14 @@ fun HomeScreen(
     // ended afterwards: the home screen with "acknowledge alarm" stands there.
     var fullScreenAsked by rememberSaveable { mutableStateOf(false) }
     val fullScreenAllowed = ui.running && !ui.alarmSounding && !ui.testAlarmSounding
-    val fullScreen = fullScreenAsked && fullScreenAllowed
+    // F8a: the small window is no full screen; expanded again, the window is the home screen as usual.
+    val fullScreen = fullScreenAsked && fullScreenAllowed && !pictureInPicture
+    LaunchedEffect(pictureInPicture) {
+        if (pictureInPicture) {
+            fullScreenAsked = false
+            askStop = false
+        }
+    }
     // A request that is not allowed is dropped, not kept for later: a tap on the button in the very
     // frame an alarm arrives must not open the full screen after "acknowledge alarm" by itself.
     LaunchedEffect(fullScreen, fullScreenAsked) { if (fullScreenAsked && !fullScreen) fullScreenAsked = false }
@@ -290,6 +309,7 @@ fun HomeScreen(
             LocalConfiguration.current.smallestScreenWidthDp,
         ).dp
         val arrangement = when {
+            pictureInPicture -> HomeArrangement.PIP
             fullScreen -> HomeArrangement.FULL
             wide && maxHeight < LOW_WINDOW_DP.dp -> HomeArrangement.LOW
             wide -> HomeArrangement.SPLIT
@@ -309,7 +329,7 @@ fun HomeScreen(
                 }
             },
             // Issue #141: the full screen is black around the picture, also behind a cutout.
-            containerColor = if (fullScreen) Color.Black else MaterialTheme.colorScheme.background,
+            containerColor = if (fullScreen || pictureInPicture) Color.Black else MaterialTheme.colorScheme.background,
             // Edge to edge: the bar keeps clear of the system bars and of a cutout itself, the content
             // keeps clear of a cutout at the side through the padding of the scaffold. The bottom is
             // kept clear of the gesture bar by the layout below.
@@ -369,15 +389,28 @@ fun HomeScreen(
                             cameraId = camera?.id.orEmpty(),
                             zoom = pictureZoom,
                             ui = ui,
-                            keepScreenOn = ui.running && keepScreenOn,
+                            // F7, F8a: never in the small window.
+                            keepScreenOn = PictureInPicture.keepsScreenOn(keepScreenOn, ui.running, pictureInPicture),
                             fullScreen = fullScreen,
+                            pictureInPicture = pictureInPicture,
                             onFullScreen = { askFullScreen() },
                             onTap = if (fullScreen) ({ toggleControls() }) else null,
                             tapLabel = stringResource(
                                 if (controlsShown || controlsStay) R.string.action_hide_controls else R.string.action_show_controls,
                             ),
                             zoomResetTop = zoomResetTop,
-                            modifier = Modifier.onGloballyPositioned { pictureTop = it.boundsInRoot().top },
+                            modifier = Modifier.onGloballyPositioned {
+                                pictureTop = it.boundsInRoot().top
+                                val bounds = it.boundsInWindow()
+                                onPictureBounds(
+                                    android.graphics.Rect(
+                                        bounds.left.roundToInt(),
+                                        bounds.top.roundToInt(),
+                                        bounds.right.roundToInt(),
+                                        bounds.bottom.roundToInt(),
+                                    ).takeIf { !it.isEmpty },
+                                )
+                            },
                         )
                     },
                     rest = {
@@ -413,25 +446,29 @@ fun HomeScreen(
                         }
                     },
                     full = {
-                        FullScreenOverlay(
-                            ui = ui,
-                            levelWidth = fullLevelWidth,
-                            controlsShown = controlsShown || controlsStay,
-                            onTouched = { controlsTouched++ },
-                            onStateLineBottom = { stateLineBottom = it },
-                            onLeave = { fullScreenAsked = false },
-                        ) {
-                            MainButtons(
-                                controller = controller,
-                                camera = camera,
-                                cameraLoaded = cameraLoaded,
+                        if (arrangement == HomeArrangement.PIP) {
+                            PictureInPictureOverlay(ui)
+                        } else {
+                            FullScreenOverlay(
                                 ui = ui,
-                                muted = muted,
-                                compact = true,
-                                onStart = onStart,
-                                onAskStop = { askStop = true },
-                                onOpenCamera = onOpenCamera,
-                            )
+                                levelWidth = fullLevelWidth,
+                                controlsShown = controlsShown || controlsStay,
+                                onTouched = { controlsTouched++ },
+                                onStateLineBottom = { stateLineBottom = it },
+                                onLeave = { fullScreenAsked = false },
+                            ) {
+                                MainButtons(
+                                    controller = controller,
+                                    camera = camera,
+                                    cameraLoaded = cameraLoaded,
+                                    ui = ui,
+                                    muted = muted,
+                                    compact = true,
+                                    onStart = onStart,
+                                    onAskStop = { askStop = true },
+                                    onOpenCamera = onOpenCamera,
+                                )
+                            }
                         }
                     },
                 )
@@ -471,6 +508,9 @@ internal enum class HomeArrangement {
 
     /** The full screen: the picture alone, with the state line and the controls above it (1A). */
     FULL,
+
+    /** F8a, issue #242: the small window of picture-in-picture: the picture alone, a badge, no button. */
+    PIP,
 }
 
 /**
@@ -526,7 +566,7 @@ private fun HomeLayout(
     // Where the content leaves room for buttons that scroll with it, in its own coordinates. The
     // content writes it as it is measured, before the buttons are placed.
     val flowAt = remember { mutableIntStateOf(0) }
-    val whole = arrangement == HomeArrangement.FULL
+    val whole = arrangement == HomeArrangement.FULL || arrangement == HomeArrangement.PIP
     SubcomposeLayout(
         modifier
             .fillMaxSize()
@@ -654,7 +694,7 @@ private fun HomeContent(
     disclaimer: @Composable () -> Unit,
     bar: @Composable () -> Unit,
 ) {
-    val whole = arrangement == HomeArrangement.FULL
+    val whole = arrangement == HomeArrangement.FULL || arrangement == HomeArrangement.PIP
     val low = arrangement == HomeArrangement.LOW
     Layout(
         content = {
@@ -1296,12 +1336,14 @@ private fun Picture(
     tapLabel: String,
     zoomResetTop: Dp,
     modifier: Modifier = Modifier,
+    pictureInPicture: Boolean = false,
 ) {
-    val surface = if (fullScreen) Color.Black else MaterialTheme.colorScheme.surfaceContainerLow
+    val edgeToEdge = fullScreen || pictureInPicture
+    val surface = if (edgeToEdge) Color.Black else MaterialTheme.colorScheme.surfaceContainerLow
     Box(
         propagateMinConstraints = true,
         modifier = modifier
-            .clip(if (fullScreen) RectangleShape else RoundedCornerShape(CARD_RADIUS_DP.dp))
+            .clip(if (edgeToEdge) RectangleShape else RoundedCornerShape(CARD_RADIUS_DP.dp))
             .background(surface)
             .testTag("home_picture"),
     ) {
@@ -1323,6 +1365,8 @@ private fun Picture(
             onSection = { section -> zoomStore.save(SavedZoom(cameraId, section, video.width, video.height)) },
             sectionKey = cameraId to video,
             state = zoom,
+            // F8a: the zoom stays as it was in the app; the small window has no button to undo it.
+            zoomReset = !pictureInPicture,
         )
         val placeholder = when {
             !ui.running -> R.string.home_no_picture_off to R.drawable.ic_videocam
@@ -1351,16 +1395,19 @@ private fun Picture(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(32.dp),
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(placeholder.first),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
+                // F8a: in the small window the badge says the state in a word; no room for more.
+                if (!pictureInPicture) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(placeholder.first),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
-        if (ui.running && !fullScreen && !ui.alarmSounding && !ui.testAlarmSounding) {
+        if (ui.running && !edgeToEdge && !ui.alarmSounding && !ui.testAlarmSounding) {
             // As large as the picture, so that the button stands in its corner; it takes no tap
             // beside the button. During an alarm there is no full screen, so there is no button.
             Box(contentAlignment = Alignment.BottomEnd) {
@@ -1534,6 +1581,64 @@ private fun FullScreenStateLine(ui: MonitorUi, levelWidth: Dp, modifier: Modifie
         // F30: only while sound really arrives.
         if (ui.state == WatchdogState.CONNECTED) {
             LevelBar(ui.levelDbfs, warning = tone == StateTone.WARNING, content = content, modifier = Modifier.width(levelWidth))
+        }
+    }
+}
+
+/**
+ * F8a, issue #242: above the picture in the small window of picture-in-picture. While all is calm
+ * (connected and heard) nothing; else a small badge in the top corner with the symbol and the short
+ * word of the state (muted or not heard, connecting, no connection, alarm, off), in the colours of
+ * the state card. An alarm has a red border round the whole window as well, and the badge says
+ * "Alarm". Nothing to tap: the window has Android's own buttons only, and an alarm is acknowledged
+ * in the app, on the alarm screen or in its notification.
+ */
+@Composable
+private fun PictureInPictureOverlay(ui: MonitorUi) {
+    val colors = MaterialTheme.colorScheme
+    val extended = NapTheme.extended
+    val symbol = stateSymbol(ui)
+    val tone = stateTone(ui)
+    val alarm = ui.alarm || ui.alarmSounding
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (alarm) Modifier.border(PIP_ALARM_BORDER_DP.dp, colors.error).testTag("home_pip_alarm") else Modifier)
+            .testTag("home_pip"),
+    ) {
+        if (symbol != StateSymbol.CONNECTED) {
+            val (container, content) = when {
+                alarm -> colors.error to colors.onError
+                tone == StateTone.WARNING -> extended.warningContainer to extended.onWarningContainer
+                else -> Color.Black.copy(alpha = SCRIM_ALPHA) to Color.White
+            }
+            val style = MaterialTheme.typography.labelMedium
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(PIP_EDGE_DP.dp)
+                    .clip(RoundedCornerShape(PIP_BADGE_RADIUS_DP.dp))
+                    .background(container)
+                    .padding(horizontal = PIP_BADGE_PADDING_DP.dp, vertical = 2.dp)
+                    .semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                        homeStateTone = tone
+                    }
+                    .testTag("home_pip_badge"),
+            ) {
+                Icon(painterResource(symbol.icon), contentDescription = null, tint = content, modifier = Modifier.size(PIP_ICON_DP.dp))
+                Spacer(Modifier.width(4.dp))
+                // A short word, whole: with twice the font size it gets smaller rather than cut.
+                Text(
+                    stringResource(symbol.label),
+                    style = style,
+                    color = content,
+                    maxLines = 2,
+                    autoSize = TextAutoSize.StepBased(minFontSize = MIN_PIP_SP.sp, maxFontSize = style.fontSize),
+                    modifier = Modifier.testTag("home_pip_state"),
+                )
+            }
         }
     }
 }
@@ -2008,6 +2113,17 @@ private const val CONTROLS_SHOWN_MS = 5_000L
 private const val SCRIM_ALPHA = 0.6f
 private const val FULL_SYMBOL_DP = 32
 private const val FULL_CONTROLS_MAX_DP = 640
+
+/**
+ * F8a, issue #242: the small window: the red border of an alarm, the badge's distance from the edge,
+ * its corners, its padding, its symbol and the smallest size of its word.
+ */
+private const val PIP_ALARM_BORDER_DP = 4
+private const val PIP_EDGE_DP = 6
+private const val PIP_BADGE_RADIUS_DP = 8
+private const val PIP_BADGE_PADDING_DP = 6
+private const val PIP_ICON_DP = 14
+private const val MIN_PIP_SP = 8
 
 /** Issue #141: the buttons on the picture: 48 dp to tap, a little away from its edge. */
 private const val PICTURE_BUTTON_DP = 48

@@ -38,6 +38,7 @@ public object SettingsCodec {
         put(NOTIFICATION_PICTURE, settings.notificationPicture.toString())
         put(PICTURE_ON_LOCK_SCREEN, settings.pictureOnLockScreen.toString())
         put(PICTURE_FOLLOWS_ZOOM, settings.pictureFollowsZoom.toString())
+        put(PICTURE_IN_PICTURE, settings.pictureInPicture.toString())
         put(VPN_OVER_MOBILE_DATA, settings.vpnOverMobileData.toString())
     }
 
@@ -73,6 +74,7 @@ public object SettingsCodec {
             notificationPicture = map.boolean(NOTIFICATION_PICTURE, default.notificationPicture),
             pictureOnLockScreen = map.boolean(PICTURE_ON_LOCK_SCREEN, default.pictureOnLockScreen),
             pictureFollowsZoom = map.boolean(PICTURE_FOLLOWS_ZOOM, default.pictureFollowsZoom),
+            pictureInPicture = map.boolean(PICTURE_IN_PICTURE, default.pictureInPicture),
             // Only an explicit "true" switches it on; anything else, or nothing, leaves it off.
             vpnOverMobileData = map.boolean(VPN_OVER_MOBILE_DATA, default.vpnOverMobileData),
         ).coerced()
@@ -125,6 +127,7 @@ public object SettingsCodec {
     private const val NOTIFICATION_PICTURE = "notificationPicture"
     private const val PICTURE_ON_LOCK_SCREEN = "pictureOnLockScreen"
     private const val PICTURE_FOLLOWS_ZOOM = "pictureFollowsZoom"
+    private const val PICTURE_IN_PICTURE = "pictureInPicture"
 
     /** N4a: not in a settings file, in either direction (S7). */
     internal const val VPN_OVER_MOBILE_DATA: String = "vpnOverMobileData"

@@ -119,6 +119,9 @@ internal fun ScreenTopBar(title: String, onBack: (() -> Unit)?, backTag: String)
  * once when the picture appears, for the picture in the notification; also when [sectionKey]
  * changes (what else the section is stored with). [state] holds the zoom; one kept above a screen
  * that comes and goes keeps the zoom when the screen comes back.
+ *
+ * F8a: without [zoomReset] a zoomed picture stays zoomed and has no button "whole picture" (the
+ * small window of picture-in-picture, where nothing can be tapped).
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -133,6 +136,7 @@ internal fun VideoView(
     onSection: ((ZoomSection) -> Unit)? = null,
     sectionKey: Any? = null,
     state: PictureZoom = remember { PictureZoom() },
+    zoomReset: Boolean = true,
 ) {
     var zoom by state::zoom
     // The size the zoom was made for: a screen that comes back in another size keeps the same part.
@@ -231,7 +235,7 @@ internal fun VideoView(
                 )
                 .testTag("video"),
         )
-        if (zoom.isZoomed) {
+        if (zoomReset && zoom.isZoomed) {
             FilledTonalButton(
                 onClick = { zoom = Zoom() },
                 modifier = Modifier

@@ -414,6 +414,7 @@ class SettingsUiTest {
             "settings_theme_system",
             "settings_battery_warning",
             "settings_keep_screen_on",
+            "settings_picture_in_picture",
             "settings_volume_warning",
             "settings_alarm_volume_warning",
             "settings_bluetooth_warning",
@@ -464,6 +465,7 @@ class SettingsUiTest {
             notificationPicture = true,
             pictureOnLockScreen = true,
             pictureFollowsZoom = false,
+            pictureInPicture = true,
         )
 
         /** Every slider of the settings, each moved to a value within its limits but its default. */

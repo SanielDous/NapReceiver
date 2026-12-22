@@ -26,11 +26,15 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.NapReceiver">
 
+        <!-- F8a, issue #242: the picture in a small window when the user leaves the app, if switched on.
+             The window's changes of size come to the activity itself (configChanges), so that the
+             picture keeps its view and the player its surface. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|fontScale|density|locale|layoutDirection"
             android:exported="true"
             android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

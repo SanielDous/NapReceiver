@@ -118,6 +118,7 @@ class SettingsTransferTest {
             notificationPicture = true,
             pictureOnLockScreen = true,
             pictureFollowsZoom = false,
+            pictureInPicture = true,
         )
         val gated = camera.copy(settings = camera.settings.copy(noiseGateDbfs = -35))
         settings().save(changed)

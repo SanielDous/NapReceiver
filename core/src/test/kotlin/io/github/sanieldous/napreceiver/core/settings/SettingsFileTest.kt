@@ -137,6 +137,17 @@ class SettingsFileTest {
     }
 
     @Test
+    fun `picture-in-picture travels in the file both ways`() {
+        // F8a, S7: the setting is a preference like the others; a file switches it on and off.
+        val on = SettingsFile.write(SettingsFileContent(app.copy(pictureInPicture = true), listOf(camera)))
+        assertTrue("pictureInPicture=true" in on, on)
+        assertTrue(assertNotNull(SettingsFile.read(on)).app.pictureInPicture)
+        val off = SettingsFile.write(SettingsFileContent(app, listOf(camera)))
+        assertTrue("pictureInPicture=false" in off, off)
+        assertFalse(assertNotNull(SettingsFile.read(off)).app.pictureInPicture)
+    }
+
+    @Test
     fun `a settings file never switches on the way through a VPN over mobile data`() {
         val text = SettingsFile.write(SettingsFileContent(app.copy(vpnOverMobileData = true), listOf(camera)))
         assertFalse("vpnOverMobileData" in text, text)

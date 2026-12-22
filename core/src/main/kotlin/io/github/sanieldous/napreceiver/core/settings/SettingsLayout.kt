@@ -46,6 +46,8 @@ public enum class SettingsItem(
 
     THEME(SettingsCategory.DISPLAY, setOf("theme")),
     KEEP_SCREEN_ON(SettingsCategory.DISPLAY, setOf("keepScreenOnWithVideo")),
+    // F8a, issue #242: right under "keep the screen on", the other setting of the picture on screen.
+    PICTURE_IN_PICTURE(SettingsCategory.DISPLAY, setOf("pictureInPicture")),
     LEVEL_IN_NOTIFICATION(SettingsCategory.DISPLAY, setOf("levelInNotification")),
     NOTIFICATION_PICTURE(SettingsCategory.DISPLAY, setOf("notificationPicture")),
     PICTURE_LOCK_SCREEN(SettingsCategory.DISPLAY, setOf("pictureOnLockScreen")),

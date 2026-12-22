@@ -17,6 +17,7 @@ import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -57,6 +58,7 @@ import io.github.sanieldous.napreceiver.core.start.DeviceState
 import io.github.sanieldous.napreceiver.core.start.FirstStart
 import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
+import io.github.sanieldous.napreceiver.core.view.PictureInPictureSupport
 import io.github.sanieldous.napreceiver.discovery.SearchProblem
 import io.github.sanieldous.napreceiver.discovery.SearchState
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
@@ -529,6 +531,64 @@ class ScreensUiTest {
     }
 
     /**
+     * F8a, issue #242: picture-in-picture is off by default, named on the list once it is on, and
+     * says so where the phone has none (it cannot be switched on then) or Android switched it off
+     * for the app (it can, and the line says that nothing happens until Android allows it).
+     */
+    @Test
+    fun pictureInPictureIsOffByDefaultNamedOnTheListAndSaysWhatThePhoneAllows() {
+        var settings by mutableStateOf(AppSettings())
+        var support by mutableStateOf(PictureInPictureSupport.AVAILABLE)
+        compose.setContent {
+            SettingsScreen(
+                settings = settings,
+                monitoring = false,
+                onChange = { change -> settings = change(settings) },
+                fileNote = null,
+                fileNoteNames = "",
+                onExport = { },
+                onImport = { },
+                onShowSetup = { },
+                onBack = { },
+                pictureInPictureSupport = support,
+            )
+        }
+        val summary = context.getString(R.string.settings_summary_pip)
+        fun value() = compose.onNodeWithTag(SettingsCategory.DISPLAY.tag + "_value", useUnmergedTree = true)
+        assertTrue(
+            "not named while off",
+            value().fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text).orEmpty().none { summary in it.text },
+        )
+        val row = compose.openSetting("settings_picture_in_picture")
+        row.assertIsOff().assertIsEnabled()
+        compose.onNodeWithText(context.getString(R.string.setting_pip_text)).assertExists()
+        compose.onAllNodesWithText(context.getString(R.string.setting_pip_not_on_this_phone)).assertCountEquals(0)
+        compose.onAllNodesWithText(context.getString(R.string.setting_pip_off_in_android)).assertCountEquals(0)
+
+        row.performClick()
+        compose.runOnIdle { assertEquals(AppSettings(pictureInPicture = true), settings) }
+        row.assertIsOn()
+        compose.onNodeWithTag("settings_page_back").performClick()
+        value().assertTextContains(summary, substring = true)
+
+        // Switched off for the app in Android: it can still be switched, and the line says why nothing happens.
+        compose.runOnIdle { support = PictureInPictureSupport.OFF_IN_ANDROID }
+        compose.openSetting("settings_picture_in_picture").assertIsEnabled()
+        compose.onNodeWithText(context.getString(R.string.setting_pip_off_in_android)).assertExists()
+
+        // A phone without picture-in-picture: it cannot be switched on, and the line says so. Brought
+        // in as on by a file from another phone, it shows off and is not named on the list.
+        compose.runOnIdle { support = PictureInPictureSupport.NOT_ON_THIS_PHONE }
+        compose.onNodeWithTag("settings_picture_in_picture").assertIsNotEnabled().assertIsOff()
+        compose.onNodeWithText(context.getString(R.string.setting_pip_not_on_this_phone)).assertExists()
+        compose.onNodeWithTag("settings_page_back").performClick()
+        assertTrue(
+            "not named where the phone has none",
+            value().fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text).orEmpty().none { summary in it.text },
+        )
+    }
+
+    /**
      * Issue #114: the search finds a setting by the words it shows and opens its page there, with
      * "Advanced" open and the row in view. Back leads to the results, then to the list.
      */
@@ -940,6 +1000,8 @@ class ScreensUiTest {
             "settings_bluetooth_warning",
             "settings_theme_system",
             "settings_keep_screen_on",
+            // F8a, issue #242: came after the categories, and must be reachable all the same.
+            "settings_picture_in_picture",
             "settings_level_in_notification",
             "settings_notification_picture",
             "settings_picture_lock_screen",
