@@ -56,6 +56,9 @@ class AlarmScreenE2eTest {
     /** Set when the test allowed the full screen intent itself; taken back at the end. */
     private var fullScreenAllowedByTest = false
 
+    /** Set when the test switched the lock screen on (without a PIN); switched off again at the end. */
+    private var lockScreenOnByTest = false
+
     /** The test opens no activity through the rule; it finds the screens Android opened. */
     @get:Rule
     val compose = createEmptyComposeRule()
@@ -85,6 +88,7 @@ class AlarmScreenE2eTest {
         try {
             Phone.screenOnAndUnlocked()
         } finally {
+            if (lockScreenOnByTest) Phone.shell("locksettings set-disabled true")
             try {
                 if (MonitorMode.testAlarmSounding) context.startService(MonitorService.acknowledgeTestIntent(context))
                 Cleanup.stopMonitoring(context)
@@ -121,11 +125,12 @@ class AlarmScreenE2eTest {
     @Test
     fun theAlarmScreenOpensByItselfOverTheDarkLockedPhone() {
         allowFullScreen()
+        useLockScreen()
         startConnected()
         Phone.screenOff()
-        // The lock comes with the screen off, unless the emulator has no lock screen at all.
-        val locked = runCatching { Phone.waitFor("the lock screen", LOCK_MS) { Phone.keyguardLocked() } }.isSuccess
-        Log.i(TAG, "screen off, lock screen shown: $locked")
+        // The lock screen comes with the screen off: a swipe to unlock, no PIN, nothing to forget.
+        Phone.waitFor("the lock screen is shown", LOCK_MS) { Phone.keyguardLocked() }
+        Log.i(TAG, "screen off, lock screen shown")
         assertTrue("no alarm screen before the alarm", Phone.resumed<AlarmActivity>() == null)
 
         relay().cut()
@@ -133,7 +138,7 @@ class AlarmScreenE2eTest {
         waitUntil("Android turns the screen on and opens the alarm screen", UI_MS) {
             Phone.interactive() && Phone.resumed<AlarmActivity>() != null
         }
-        if (locked) assertTrue("the alarm screen stands over the lock screen", Phone.keyguardLocked())
+        assertTrue("the alarm screen stands over the lock screen", Phone.keyguardLocked())
         val log = DiagnosticLog.text()
         assertTrue("full screen allowed: $log", "full screen allowed=true" in log)
         waitUntil("the alarm sounds on the alarm stream", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
@@ -146,7 +151,7 @@ class AlarmScreenE2eTest {
         compose.onNodeWithTag("alarm_acknowledge").performClick()
         waitUntil("the alarm sound ends", UI_MS) { !Phone.alarmPlays() && !MonitorMode.alarmSounding }
         waitUntil("the alarm screen closes", UI_MS) { Phone.resumed<AlarmActivity>() == null }
-        if (locked) assertTrue("acknowledged without unlocking", Phone.keyguardLocked())
+        assertTrue("acknowledged without unlocking", Phone.keyguardLocked())
         // Acknowledged is not over: monitoring runs on and the camera is still away.
         assertEquals(WatchdogState.ALARM, MonitorMode.state)
 
@@ -255,6 +260,16 @@ class AlarmScreenE2eTest {
         Phone.shell("appops set ${context.packageName} $FULL_SCREEN_OP allow")
         fullScreenAllowedByTest = true
         waitUntil("the full screen intent is allowed", UI_MS) { notifications.canUseFullScreenIntent() }
+    }
+
+    /**
+     * The pipeline's emulator has the lock screen switched off (`locksettings get-disabled`); the
+     * test switches it on, without a PIN, and off again at the end.
+     */
+    private fun useLockScreen() {
+        if (Phone.shell("locksettings get-disabled").trim() != "true") return
+        Phone.shell("locksettings set-disabled false")
+        lockScreenOnByTest = true
     }
 
     private fun waitForTag(tag: String) {
