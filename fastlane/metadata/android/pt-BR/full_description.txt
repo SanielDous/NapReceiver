@@ -18,11 +18,11 @@ O app não detecta choro nem movimento, não grava, não permite falar pela câm
 
 Importante:
 - O NapReceiver não é um dispositivo médico e não substitui a supervisão.
-- O alarme avisa que a conexão com a câmera foi perdida. Ele não diz nada sobre o seu bebê.
+- O alarme avisa que a conexão com a câmera foi perdida. Ele não diz nada sobre a criança.
 - A imagem e o som passam sem criptografia pela sua rede doméstica (RTSP). Proteja seu Wi-Fi com uma boa senha e dê à câmera uma senha forte só dela.
 - Um microfone silenciado ou o modo de privacidade de uma câmera soam como um quarto em silêncio.
 - Se o Android encerrar o app, ou se o celular reiniciar ou desligar, não há alarme.
 - Teste o alarme uma vez depois da configuração: tire a câmera da tomada e espere até ele tocar.
 
 Preço:
-Compra única no Google Play, sem período de teste. Se o app não funcionar para você, peça o reembolso em até uma semana após a compra, pelo contato do desenvolvedor nesta página e com o número do pedido do recibo do Google, e o desenvolvedor reembolsa a compra.
+Compra única no Google Play, sem período de teste. Se o app não servir para você, peça o reembolso em até uma semana após a compra, pelo contato do desenvolvedor nesta página e com o número do pedido do recibo do Google, e o desenvolvedor reembolsa a compra.
