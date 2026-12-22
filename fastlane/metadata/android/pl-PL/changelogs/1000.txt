@@ -1,0 +1,4 @@
+Nowości w tej wersji:
+• Obraz w obrazie: jeśli włączysz tę opcję, obraz zostaje w małym oknie, gdy wychodzisz z aplikacji (Ustawienia → Wyświetlanie)
+• Obraz w powiadomieniu pokazuje fragment powiększony w aplikacji
+• Sześć nowych języków: hiszpański, francuski, włoski, niderlandzki, polski i portugalski (Brazylia)

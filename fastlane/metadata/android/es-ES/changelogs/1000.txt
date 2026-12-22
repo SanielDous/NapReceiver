@@ -1,0 +1,4 @@
+Novedades de esta versión:
+• Imagen en imagen: si lo activas, la imagen se queda en una ventana pequeña al salir de la app (Ajustes → Pantalla)
+• La imagen de la notificación muestra la parte que has ampliado en la app
+• Seis idiomas nuevos: español, francés, italiano, neerlandés, polaco y portugués (Brasil)
