@@ -1007,6 +1007,12 @@ class HomeLayoutUiTest {
         largeFontOnASmallPhone(DUTCH, "portrait-large-font-alarm-nl")
     }
 
+    /** The same in Polish (issue #228), whose words are often long ("Monitorowanie"). */
+    @Test
+    fun inPolishALargeFontOnASmallPhoneKeepsTheButtonsWholeAndInReach() {
+        largeFontOnASmallPhone(POLISH, "portrait-large-font-alarm-pl")
+    }
+
     private fun largeFontOnASmallPhone(locale: Locale, picture: String) {
         val localeResources = resources(locale)
         screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = locale)) {
@@ -1326,6 +1332,9 @@ class HomeLayoutUiTest {
         Window("200x190-font2-es", 200, 190, 2f, SPANISH, StateRoom.NONE),
         Window("300x300-font2-nl", 300, 300, 2f, DUTCH, StateRoom.NONE),
         Window("200x190-font2-nl", 200, 190, 2f, DUTCH, StateRoom.NONE),
+        // Issue #228: Polish in the same smallest windows.
+        Window("300x300-font2-pl", 300, 300, 2f, POLISH, StateRoom.NONE),
+        Window("200x190-font2-pl", 200, 190, 2f, POLISH, StateRoom.NONE),
     )
 
     /** Connected and heard, as the service writes it, with the battery and three quiet minutes. */
@@ -1411,6 +1420,8 @@ class HomeLayoutUiTest {
         val SPANISH: Locale = Locale.forLanguageTag("es")
         /** Issue #228: the app's texts in Dutch (values-nl). */
         val DUTCH: Locale = Locale.forLanguageTag("nl")
+        /** Issue #228: the app's texts in Polish (values-pl). */
+        val POLISH: Locale = Locale.forLanguageTag("pl")
         const val TAP_WIDTH_DP = 360
         const val FLING_WIDTH_DP = 360
         const val FLING_HEIGHT_DP = 480
