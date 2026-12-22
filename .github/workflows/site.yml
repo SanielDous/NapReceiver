@@ -70,16 +70,23 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
+      # html-validate and everything below it as the lockfile has them, with their hashes, from
+      # the public npm registry, and without install scripts.
+      - name: Install html-validate
+        run: npm ci --prefix .github/site --ignore-scripts --no-audit --no-fund
       - name: Validate the HTML
         # Not the proof file for Google Search Console (site/google<hex>.html): it is one line of
         # text, not a page; check_site.py checks that line.
         run: |
           find site -name '*.html' ! -regex 'site/google[0-9a-f]*\.html' -print0 \
-            | xargs -0 npx --yes html-validate@11.28.0 --config .github/site/htmlvalidate.json
+            | xargs -0 .github/site/node_modules/.bin/html-validate --config .github/site/htmlvalidate.json
       # The languages (spec W9): the self-test of languages.py, whose check runs in check_site.py
       # below (every page in its table, hreflang, language switch, same numbers as German).
       - name: Test the language checks
         run: python3 -I .github/site/test_languages.py
+      # The self-test of outside.py, whose check runs in check_site.py below.
+      - name: Test the check for addresses outside the site
+        run: python3 -I .github/site/test_outside.py
       - name: Validate the XML files
         run: |
           for f in site/sitemap.xml site/*.svg site/img/*.svg; do

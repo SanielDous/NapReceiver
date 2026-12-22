@@ -257,9 +257,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # No Gradle cache and no build cache next to the signing key: anything that runs on main
+      # could have written an entry, and the signed bundle would ship or run it beside the key.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-read-only: true
+          cache-disabled: true
       - name: Get bundletool
         run: bash .github/play/get-bundletool.sh
 
@@ -283,7 +285,7 @@ jobs:
             ${{ steps.pre.outputs.signing == 'upload' && secrets.PLAY_UPLOAD_KEY_ALIAS || secrets.RELEASE_KEY_ALIAS }}
           NAPRECEIVER_KEY_PASSWORD: >-
             ${{ steps.pre.outputs.signing == 'upload' && secrets.PLAY_UPLOAD_KEY_PASSWORD || secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew :app:bundlePlayRelease -PappVersion="$VERSION" --console=plain
+        run: ./gradlew :app:bundlePlayRelease -PappVersion="$VERSION" --no-build-cache --console=plain
       - name: Remove the upload key
         if: always()
         run: rm -f "$RUNNER_TEMP/upload.jks"
