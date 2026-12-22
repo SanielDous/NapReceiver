@@ -151,7 +151,7 @@ class PictureInPictureE2eTest {
         // A change of language: the same activity, still in the window.
         val language = AppLanguage.others().first()
         AppLanguage.use(language)
-        SystemClock.sleep(SETTLE_MS)
+        settle(SETTLE_MS)
         assertTrue("the same activity after the change of language", before === activity())
         assertTrue("still in the window after the change of language", inWindow())
 
@@ -204,7 +204,7 @@ class PictureInPictureE2eTest {
         assertEquals(listOf(LeaveHint.SOUND_PLAYS), hints.toList())
         while (SystemClock.elapsedRealtime() < closedAt + BACKGROUND_DELAY_MS - DELAY_SLACK_MS) {
             assertFalse("nothing changes within the delay: ${DiagnosticLog.text()}", "mode change" in DiagnosticLog.text())
-            SystemClock.sleep(POLL_MS)
+            settle(POLL_MS)
         }
         waitUntil("the background stream", MODE_CHANGE_MS) {
             "mode change to the background stream: " in DiagnosticLog.text() && MonitorMode.state == WatchdogState.CONNECTED
@@ -245,7 +245,7 @@ class PictureInPictureE2eTest {
         }
         compose.onNodeWithTag("settings_back").performClick()
         compose.waitUntil(UI_MS) { compose.onAllNodesWithTag("home_stop").fetchSemanticsNodes().isNotEmpty() }
-        SystemClock.sleep(SETTLE_MS)
+        settle(SETTLE_MS)
         assertTrue("the setting is off: ${DiagnosticLog.text()}", DiagnosticLog.text().endsWithWish(off = true))
         DiagnosticLog.clear()
         val leftAt = SystemClock.elapsedRealtime()
@@ -264,7 +264,7 @@ class PictureInPictureE2eTest {
     private fun leavesWithoutWindow(case: String) {
         pressHome()
         waitUntil("$case: the app is out of sight", PIP_MS) { !MonitorMode.foreground }
-        SystemClock.sleep(SETTLE_MS)
+        settle(SETTLE_MS)
         assertFalse("$case: no window", inWindow())
         assertFalse("$case: no window: ${DiagnosticLog.text()}", "picture-in-picture on" in DiagnosticLog.text())
     }
@@ -294,7 +294,7 @@ class PictureInPictureE2eTest {
         }
         val bounds = Rect().also(window::getBoundsInScreen)
         automation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").close()
-        SystemClock.sleep(MENU_MS)
+        settle(MENU_MS)
         val found = mutableListOf<String>()
         val media = mutableListOf<AccessibilityNodeInfo>()
         for (each in automation.windows) {
@@ -313,6 +313,18 @@ class PictureInPictureE2eTest {
     private fun visit(node: AccessibilityNodeInfo, action: (AccessibilityNodeInfo) -> Unit) {
         action(node)
         for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it, action) }
+    }
+
+    /**
+     * Lets time pass while the screens keep working: the test clock of Compose moves only while
+     * the rule waits, so a plain sleep would hold every recomposition (as FullScreenE2eTest does).
+     * Without a screen of Compose (the activity ended), it sleeps.
+     */
+    private fun settle(ms: Long) {
+        val end = SystemClock.elapsedRealtime() + ms
+        runCatching { compose.waitUntil(ms) { false } }
+        val left = end - SystemClock.elapsedRealtime()
+        if (left > 0) SystemClock.sleep(left)
     }
 
     private fun pressHome() {
@@ -350,7 +362,7 @@ class PictureInPictureE2eTest {
                         "foreground ${MonitorMode.foreground}\n${DiagnosticLog.text()}",
                 )
             }
-            SystemClock.sleep(POLL_MS)
+            settle(POLL_MS)
         }
     }
 
@@ -359,7 +371,7 @@ class PictureInPictureE2eTest {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             if (condition()) return
-            SystemClock.sleep(POLL_MS)
+            settle(POLL_MS)
         }
         throw AssertionError(
             "Timed out after $timeoutMs ms waiting until $what. In the window ${inWindow()}, state ${MonitorMode.state}, " +

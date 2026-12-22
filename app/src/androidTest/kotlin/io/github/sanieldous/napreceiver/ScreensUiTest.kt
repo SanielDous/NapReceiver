@@ -997,6 +997,8 @@ class ScreensUiTest {
             "settings_bluetooth_warning",
             "settings_theme_system",
             "settings_keep_screen_on",
+            // F8a, issue #242: came after the categories, and must be reachable all the same.
+            "settings_picture_in_picture",
             "settings_level_in_notification",
             "settings_notification_picture",
             "settings_picture_lock_screen",
