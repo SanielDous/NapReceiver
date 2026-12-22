@@ -12,6 +12,11 @@ name: Big run
 # opens or updates the issue "Big run failing"; the next green one closes it. Runs started by hand
 # never touch the issue; they only say what they would write.
 on:
+  # TEMPORARY, removed before the merge: a workflow can be started by hand only once it is on main,
+  # so the pull request that adds it starts its trial runs by changing .github/big-run-trial.env.
+  push:
+    branches: [ci/big-run]
+    paths: [.github/big-run-trial.env]
   schedule:
     # Sunday 03:17 UTC, after the nightly run of Saturday night, off the full hour.
     - cron: '17 3 * * 0'
@@ -75,6 +80,7 @@ jobs:
           FAULTS: ${{ inputs.faults }}
           SOAK_MINUTES: ${{ inputs.soak_minutes || 120 }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then set -a; source .github/big-run-trial.env; set +a; fi
           python3 -I e2e/big-run/plan.py --blocks "$BLOCKS" --repeats "$REPEATS" --apis "$APIS" \
             --shards "$SHARDS" --faults "$FAULTS" --soak-minutes "$SOAK_MINUTES" > "$RUNNER_TEMP/plan.txt"
           cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
