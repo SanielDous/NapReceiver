@@ -235,6 +235,8 @@
     <string name="setting_picture_lock_screen_title">Imagem também na tela de bloqueio</string>
     <string name="setting_picture_lock_screen_text">Desativado: a imagem só aparece enquanto o celular está desbloqueado. Ela some quando a tela desliga, e nenhuma é tirada enquanto o celular está bloqueado. Ativado: ela também aparece na tela de bloqueio. Vale imediatamente.</string>
     <string name="setting_picture_lock_screen_warning">Quem pegar o celular vê uma imagem do quarto na tela de bloqueio, sem desbloqueá-lo.</string>
+    <string name="setting_picture_zoom_title">Usar o zoom do app</string>
+    <string name="setting_picture_zoom_text">Ativado: a notificação mostra a parte da imagem em que você deu zoom por último no app. Desativado: sempre a imagem inteira. Vale a partir da próxima imagem.</string>
     <string name="notification_picture_time">imagem de %1$s</string>
     <string name="action_confirm">Confirmar</string>
     <string name="card_confirm_mute">Silenciar? Toque em ✓ para confirmar</string>
