@@ -191,6 +191,41 @@ h3 {
   padding-left: 1.25rem;
 }
 
+/* Google's badge with the price beside it (spec W8). The badge files are Google's, unchanged.
+   Clear space: Google asks for a quarter of the badge's height on every side. The English file
+   brings almost all of it (41 px around a badge 168 px high; at 72 px that is 11.8 px around a
+   badge 48.4 px high, 1 px padding makes up the rest); the German file has a transparent band of
+   29 px above and below a badge 192 px high, so it gets the rest as padding: at 62 px the badge
+   is 47.6 px high, its band 7.2 px, a quarter 11.9 px. */
+.get-app {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 1.5rem 0;
+}
+
+.get-app p {
+  margin: 0;
+}
+
+.play-badge {
+  display: inline-block;
+  line-height: 0;
+}
+
+.play-badge-en {
+  padding: 1px;
+}
+
+.play-badge-de {
+  padding: 5px 12px;
+}
+
+.play-badge img {
+  display: block;
+}
+
 /* The three states of the app as small tiles; one column on narrow screens. */
 ul.states {
   display: grid;
@@ -552,6 +587,11 @@ footer {
   border-top: 1px solid var(--border);
   color: var(--muted);
   font-size: 0.95rem;
+}
+
+footer .trademark {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
 }
 
 main:focus {

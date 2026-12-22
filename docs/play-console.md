@@ -377,6 +377,11 @@ report's settings allow switching it off if it is no use.
 4. Upload to internal testing, then to production (section 8); no closed test for this account.
 5. Then the Play workflows can take over uploads and the listing (R6, R7; set-up in
    [releasing.md](releasing.md), section "Google Play").
+6. Once the app can be found publicly on Google Play (open
+   `https://play.google.com/store/apps/details?id=io.github.sanieldous.napreceiver` in a browser
+   that is not signed in to the developer account), merge the website change of issue #227: it
+   adds Google's badge, the price and this store link to the site and drops "planned" and "not
+   available yet" (spec W8). Before that the link would lead nowhere.
 
 ## Sources
 

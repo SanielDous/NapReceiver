@@ -252,3 +252,10 @@ permissions. Neither build variant contains proprietary components.
 The name "NapReceiver", the app icon and the store listing texts are **not**
 covered by the GPL. If you distribute a modified version, please give it a
 different name and icon.
+
+### Google Play badge
+
+The Google Play badges of the website (`site/img/en/google-play-badge.png`,
+`site/img/de/google-play-badge.png`) are Google's artwork, used unchanged
+under Google's badge guidelines, and are **not** covered by the GPL. Google
+Play and the Google Play logo are trademarks of Google LLC.
