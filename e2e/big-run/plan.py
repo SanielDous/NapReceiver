@@ -62,9 +62,11 @@ BLOCKS = [
 ]
 
 # Classes that cannot run against the release build: it is not debuggable, so the switches for tests
-# (`…ForTests`) are off, and it has no empty activity for createComposeRule (ui-test-manifest is a
-# debug dependency). release_classes() finds them in the sources.
-NEEDS_DEBUG = re.compile(r"ForTests\b|createComposeRule\(|\bStoreScreenshotsTest\b")
+# (`…ForTests`) are off, and it has no empty ComponentActivity for createComposeRule or
+# createAndroidComposeRule<ComponentActivity> (ui-test-manifest is a debug dependency; trial run
+# 51197277843: "Unable to resolve activity ... androidx.activity.ComponentActivity").
+# release_classes() finds them in the sources.
+NEEDS_DEBUG = re.compile(r"ForTests\b|createComposeRule\(|\bComponentActivity\b|\bStoreScreenshotsTest\b")
 
 
 def shard_count():

@@ -39,8 +39,8 @@ Blocks 4 to 7 (network faults, camera variety, screens, audible sound) come late
 entry in the list.
 
 Block 8 runs only the classes that need no switch of debug builds: the release build is not
-debuggable, so every `…ForTests` switch of the app is off, and it has no empty activity for
-`createComposeRule`. `plan.py` finds the others in the sources (`NEEDS_DEBUG`) and names them in the
+debuggable, so every `…ForTests` switch of the app is off, and it has no empty `ComponentActivity`
+for `createComposeRule` or a test that launches one. `plan.py` finds the others in the sources (`NEEDS_DEBUG`) and names them in the
 summary of "Plan".
 
 ### Adding a block
