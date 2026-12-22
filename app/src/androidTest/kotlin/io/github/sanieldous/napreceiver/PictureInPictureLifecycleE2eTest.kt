@@ -88,6 +88,9 @@ class PictureInPictureLifecycleE2eTest {
             try {
                 relay?.close()
             } finally {
+                // Stopped behind another activity, the activity takes ActivityScenario its whole
+                // wait of 45 s to close; in front again, it closes at once.
+                runCatching { scenario?.moveToState(Lifecycle.State.RESUMED) }
                 scenario?.close()
                 instrumentation.runOnMainSync {
                     LeaveNotice.forTests = null

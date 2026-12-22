@@ -119,8 +119,11 @@ class PictureInPictureE2eTest {
 
     /**
      * Opened from the app itself: the same connection and decoder, the picture keeps coming past
-     * the delay of the change to the background, no hint. A change of language keeps the activity
-     * and the window; an alarm shows its border. Brought back, the home screen is whole again.
+     * the delay of the change to the background, no hint, nothing in the window to tap. A change
+     * of language keeps the activity and the window; an alarm shows its word in the window. Brought
+     * back, the home screen is whole again. The test rule of Compose sees only a resumed activity,
+     * so in the window the test reads what Android's accessibility reads of it; the layout inside
+     * the window, the red border with it, is HomeLayoutUiTest's.
      */
     @Test
     fun theWindowKeepsTheSessionShowsAnAlarmAndComesBackWhole() {
@@ -137,7 +140,6 @@ class PictureInPictureE2eTest {
             )
         }
         waitUntil("the window is open", PIP_MS) { inWindow() }
-        compose.waitUntil(UI_MS) { compose.onAllNodesWithTag("home_pip").fetchSemanticsNodes().isNotEmpty() }
         holdsFor("the app stays in front in the window", BACKGROUND_DELAY_MS + PAST_DELAY_MS) {
             inWindow() && MonitorMode.foreground && MonitorMode.state == WatchdogState.CONNECTED
         }
@@ -146,7 +148,11 @@ class PictureInPictureE2eTest {
         assertEquals("no new decoder: ${DiagnosticLog.text()}", decoders, firstFrames())
         assertFalse("no change of stream", "mode change" in DiagnosticLog.text())
         assertEquals("no hint for the window", emptyList<LeaveHint>(), hints.toList())
-        compose.onAllNodesWithTag("home_stop").assertCountIs(0)
+        val shown = windowNodes()
+        assertTrue("the window is among the windows Android names", shown != null)
+        assertEquals("nothing to tap in the window: $shown", emptyList<String>(), shown.orEmpty().filter { it.clickable }.map { it.name })
+        val stop = context.getString(R.string.action_stop)
+        assertFalse("no button to stop in the window: $shown", shown.orEmpty().any { it.name == stop })
 
         // A change of language: the same activity, still in the window.
         val language = AppLanguage.others().first()
@@ -158,19 +164,17 @@ class PictureInPictureE2eTest {
         // An alarm shows in the window: the red border and its word.
         relay().cut()
         waitUntil("the alarm", ALARM_MS) { MonitorMode.alarm }
-        compose.waitUntil(UI_MS) { compose.onAllNodesWithTag("home_pip_alarm").fetchSemanticsNodes().isNotEmpty() }
+        val alarmWord = AppLanguage.words(language).getString(R.string.home_icon_alarm)
+        waitUntil("the window says $alarmWord", UI_MS) { windowNodes().orEmpty().any { it.name == alarmWord } }
         assertTrue("the alarm does not open the window by itself", inWindow())
         relay().pass()
 
         // Brought back by the app's own icon: the home screen is whole, the button to acknowledge with it.
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         waitUntil("the window is closed into the app", PIP_MS) { !inWindow() }
-        compose.waitUntil(UI_MS) { compose.onAllNodesWithTag("home_pip").fetchSemanticsNodes().isEmpty() }
         assertTrue("the same activity back in the app", before === activity())
-        compose.waitUntil(UI_MS) {
-            compose.onAllNodesWithTag("home_acknowledge").fetchSemanticsNodes().isNotEmpty() ||
-                !MonitorMode.alarm && compose.onAllNodesWithTag("home_stop").fetchSemanticsNodes().isNotEmpty()
-        }
+        compose.waitUntil(UI_MS) { has("home_settings") && !has("home_pip") }
+        compose.waitUntil(UI_MS) { has("home_acknowledge") || !MonitorMode.alarm && has("home_stop") }
     }
 
     /**
@@ -306,9 +310,35 @@ class PictureInPictureE2eTest {
             }
         }
         Log.i(LOG_TAG, "menu of the window offers: $found")
+        if (found.any { it.startsWith("Close") || it.startsWith("Expand") }) {
+            assertEquals("no media buttons in the menu of the window: $found", emptyList<AccessibilityNodeInfo>(), media)
+        }
         val playing = media.filter { it.isEnabled && PLAY_PAUSE.any { name -> name.equals((it.contentDescription ?: it.text)?.toString(), ignoreCase = true) } }
         assertEquals("no enabled button to play or pause in the window: $found", emptyList<AccessibilityNodeInfo>(), playing)
     }
+
+    /** A node Android's accessibility reads in a window: its words, and whether it can be tapped. */
+    private data class Shown(val name: String, val clickable: Boolean)
+
+    /** What accessibility reads in the app's window of picture-in-picture; null without one. */
+    private fun windowNodes(): List<Shown>? {
+        val automation = instrumentation.uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        val window = automation.windows.firstOrNull { it.isInPictureInPictureMode } ?: return null
+        val root = window.root ?: return emptyList()
+        val nodes = mutableListOf<Shown>()
+        visit(root) { node ->
+            val name = (node.contentDescription ?: node.text)?.toString().orEmpty()
+            if (name.isNotEmpty() || node.isClickable) nodes += Shown(name, node.isClickable)
+        }
+        return nodes
+    }
+
+    /** Whether the screen of Compose shows [tag]; false while the rule cannot see it. */
+    private fun has(tag: String): Boolean =
+        runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
 
     private fun visit(node: AccessibilityNodeInfo, action: (AccessibilityNodeInfo) -> Unit) {
         action(node)
@@ -347,10 +377,6 @@ class PictureInPictureE2eTest {
     private fun String.endsWithWish(off: Boolean): Boolean {
         val last = lines().lastOrNull { WISH in it } ?: return false
         return last.endsWith(if (off) "off" else "on")
-    }
-
-    private fun androidx.compose.ui.test.SemanticsNodeInteractionCollection.assertCountIs(count: Int) {
-        assertEquals(count, fetchSemanticsNodes().size)
     }
 
     private fun holdsFor(what: String, durationMs: Long, condition: () -> Boolean) {
