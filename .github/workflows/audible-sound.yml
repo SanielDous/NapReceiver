@@ -1,0 +1,89 @@
+name: Audible sound
+
+# Block "audible sound" of the emulator tests (review of the tests, G1 and O4): the alarm and the
+# camera's sound really leave the phone. The emulator starts with a speaker (PulseAudio on the
+# runner, e2e/host-ear-setup.sh), an ear records what it plays (e2e/host-ear.py), and
+# AudibleSoundE2eTest asserts on that recording: camera tone heard while connected (G.711 and AAC),
+# silent when muted by the app, alarm heard until acknowledged, alarm heard at a media volume of
+# zero and following the alarm volume. The class runs three times in a row on one emulator, so a
+# flaky test shows; the recording and its marks are kept as an artifact.
+#
+# Started by hand on any branch (before merging a change of the sound or the alarm), called by
+# another workflow (the weekly big run), and on a pull request that changes this block itself.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: How many times the class runs in a row
+        default: "3"
+  workflow_call:
+    inputs:
+      runs:
+        type: string
+        default: "3"
+  pull_request:
+    paths:
+      - .github/workflows/audible-sound.yml
+      - e2e/host-ear.py
+      - e2e/host-ear-setup.sh
+      - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/AudibleSoundE2eTest.kt
+      - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/HostEar.kt
+
+concurrency:
+  group: audible-sound-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  audible:
+    name: Audible sound, API 36
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      RUNS: ${{ inputs.runs || '3' }}
+      EAR: ${{ github.workspace }}/audible-results/ear
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the tests
+        uses: ./.github/actions/e2e-prepare
+      - name: Give the emulator a speaker and start the ear
+        run: bash e2e/host-ear-setup.sh "$EAR"
+      # The same emulator as the pull requests, but with sound: the action's default options
+      # include -noaudio, so they are named here without it.
+      - name: Run the audible-sound tests in the emulator, ${{ env.RUNS }} times
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          script: |
+            pactl list short sink-inputs; pactl list short clients
+            bash e2e/repeat-tests.sh "$RUNS" audible-results --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
+      - name: List the failed and flaky tests
+        if: always()
+        run: python3 -I e2e/junit-summary.py --repeats "Audible sound, API 36" audible-results
+      - name: Keep the recording
+        if: always()
+        run: |
+          pactl list short sink-inputs || true
+          if [[ -f "$EAR/heard.raw" ]]; then
+            python3 -I e2e/host-ear.py --wav "$EAR/heard.raw" "$EAR/heard.wav" && rm "$EAR/heard.raw"
+          fi
+          cat "$EAR/marks.txt" 2>/dev/null | tail -n 200 || true
+          docker logs napreceiver-camera > audible-results/camera.log 2>&1 || true
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audible-results
+          path: audible-results/
+          if-no-files-found: warn
+          retention-days: 14
