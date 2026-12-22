@@ -19,24 +19,29 @@ PAGES = [
 ]
 
 
-def page(row, code, main="<p>5 € and 30 seconds.</p>", notes=1, switch=None, alternates=None, lang=None):
+def page(row, code, main="<p>5 € and 30 seconds.</p>", notes=1, switch=None, alternates=None, lang=None,
+         title="Monitor for 5 €", label=None, og=True, status=0):
     """A minimal page as languages.py wants it, with parts to break."""
     file = row[code]
     order = [c for c, _, _, _ in LANGUAGES if c in row]
     if alternates is None:
         alternates = [(c, languages.url(row[c])) for c in order] + [("x-default", languages.url(row["en"]))]
-    head = "".join(f'  <link rel="alternate" hreflang="{c}" href="{u}">\n' for c, u in alternates)
+    head = f"  <title>{title}</title>\n"
+    head += "".join(f'  <link rel="alternate" hreflang="{c}" href="{u}">\n' for c, u in alternates)
     locales = {c: loc for c, _, loc, _ in LANGUAGES}
-    head += f'  <meta property="og:locale" content="{locales[code]}">\n'
-    head += "".join(f'  <meta property="og:locale:alternate" content="{locales[c]}">\n' for c in order if c != code)
+    head += f'  <meta property="og:title" content="{title}">\n'
+    if og:
+        head += f'  <meta property="og:locale" content="{locales[code]}">\n'
+        head += "".join(f'  <meta property="og:locale:alternate" content="{locales[c]}">\n' for c in order if c != code)
     if switch is None:
         switch = [(languages.link(file, row.get(c, PAGES[0][c])), c, n) for c, _, _, n in LANGUAGES]
     links = "".join(f'<li><a href="{h}" hreflang="{c}" lang="{c}"{" aria-current=\"true\"" if c == code else ""}>'
                     f'{n}</a></li>\n' for h, c, n in switch)
     name = next(n for c, _, _, n in LANGUAGES if c == code)
     return (f'<!DOCTYPE html>\n<html lang="{lang or code}">\n<head>\n{head}</head>\n<body>\n<header>\n<nav><ul>\n'
-            f'<li class="lang">\n<details>\n<summary><span class="visually-hidden">Language: </span>{name}</summary>\n'
+            f'<li class="lang">\n<details>\n<summary><span class="visually-hidden">{label or languages.LABELS[code]}: </span>{name}</summary>\n'
             f'<ul>\n{links}</ul>\n</details>\n</li>\n</ul></nav>\n</header>\n<main>\n'
+            + '<p class="status">Not available yet.</p>\n' * status
             + '<div class="note" role="note"><p>Not a medical device.</p></div>\n' * notes
             + f'{main}\n</main>\n</body>\n</html>\n')
 
@@ -119,7 +124,7 @@ class LanguagesTest(unittest.TestCase):
 
     def test_other_numbers_than_german_fail(self):
         self.write("es/guia.html", page(PAGES[1], "es", main="<p>7 € y 30 segundos.</p>"))
-        self.assertError("the numbers differ from de/anleitung.html")
+        self.assertError("the numbers in <main> differ from de/anleitung.html")
 
     def test_numbers_in_attributes_do_not_count(self):
         self.write("es/guia.html", page(PAGES[1], "es", main='<p data-n="9">5 € y 30 segundos.</p>'))
@@ -128,6 +133,39 @@ class LanguagesTest(unittest.TestCase):
     def test_missing_safety_note_fails(self):
         self.write("es/guia.html", page(PAGES[1], "es", notes=0))
         self.assertError("safety note")
+
+    def test_a_number_moved_to_another_figure_fails(self):
+        # 30 occurs already, so only counting finds a price changed from 5 € to 30 €.
+        self.write("es/guia.html", page(PAGES[1], "es", main="<p>30 € y 30 segundos.</p>"))
+        self.assertError("5: 0 here, 1 there")
+
+    def test_ignored_strings_do_not_count(self):
+        self.write("es/guia.html", page(PAGES[1], "es", main="<p>5 € y 30 segundos (IPv4).</p>"))
+        self.assertEqual(self.errors(), [])
+
+    def test_other_price_in_the_title_fails(self):
+        self.write("es/guia.html", page(PAGES[1], "es", title="Monitor por 7 €"))
+        self.assertError("the numbers in the head and JSON-LD differ")
+
+    def test_missing_status_line_fails(self):
+        for code in ("en", "de"):
+            self.write(PAGES[1][code], page(PAGES[1], code, status=1))
+        self.assertError("status line")
+
+    def test_missing_og_locale_fails_when_there_is_og_title(self):
+        self.write("es/guia.html", page(PAGES[1], "es", og=False))
+        self.assertError("og:locale must be es_ES")
+
+    def test_hreflang_twice_fails(self):
+        row = PAGES[1]
+        alternates = [(c, languages.url(row[c])) for c in ("en", "de", "es")] + [
+            ("es", languages.url(row["es"])), ("x-default", languages.url(row["en"]))]
+        self.write("es/guia.html", page(row, "es", alternates=alternates))
+        self.assertError("an hreflang appears twice")
+
+    def test_summary_label_in_another_language_fails(self):
+        self.write("es/guia.html", page(PAGES[1], "es", label="Language"))
+        self.assertError("the <summary> of the language switch must be")
 
     def test_the_real_site_passes(self):
         languages.LANGUAGES, languages.PAGES, languages.MULTILINGUAL = self.saved

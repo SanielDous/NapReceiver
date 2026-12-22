@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cámara Wi-Fi como vigilabebés: Tapo C110, sin nube, unos 30 €</title>
-  <meta name="description" content="Cámara Wi-Fi como vigilabebés: monta tu propio monitor de bebé con vídeo sin nube por unos 30 €. Piezas, costes y configuración con el ejemplo de la Tapo C110 y una FRITZ!Box.">
+  <title>Cámara Wi-Fi como monitor de bebé: Tapo C110, sin nube, unos 30 €</title>
+  <meta name="description" content="Monta tu propio monitor de bebé con vídeo sin nube por unos 30 €: piezas, costes y configuración con la Tapo C110 y una FRITZ!Box.">
   <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/es/montar-monitor-de-bebe-con-camara-wifi.html">
   <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html">
@@ -12,8 +12,8 @@
   <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="NapReceiver">
-  <meta property="og:title" content="Cámara Wi-Fi como vigilabebés: Tapo C110, sin nube, unos 30 €">
-  <meta property="og:description" content="Cámara Wi-Fi como vigilabebés: monta tu propio monitor de bebé con vídeo sin nube por unos 30 €. Piezas, costes y configuración con el ejemplo de la Tapo C110 y una FRITZ!Box.">
+  <meta property="og:title" content="Cámara Wi-Fi como monitor de bebé: Tapo C110, sin nube, unos 30 €">
+  <meta property="og:description" content="Monta tu propio monitor de bebé con vídeo sin nube por unos 30 €: piezas, costes y configuración con la Tapo C110 y una FRITZ!Box.">
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/es/montar-monitor-de-bebe-con-camara-wifi.html">
   <meta property="og:locale" content="es_ES">
   <meta property="og:locale:alternate" content="en_GB">
@@ -108,9 +108,9 @@
       <a href="#ayuda">Si algo no funciona</a></p>
     <p>El ejemplo de esta página es la cámara con la que se probó NapReceiver: la
       TP-Link Tapo C110. Para el router, el ejemplo es una FRITZ!Box. Con otros aparatos los
-      pasos son los mismos; solo cambian los nombres de los ajustes. Los menús de la FRITZ!Box
-      aparecen traducidos, con el nombre de la interfaz alemana entre paréntesis, porque muchas
-      FRITZ!Box se usan en alemán.</p>
+      pasos son los mismos; solo cambian los nombres de los ajustes. Los nombres de los menús de la FRITZ!Box
+      están traducidos por nosotros y pueden ser otros en tu FRITZ!Box; entre paréntesis va el nombre
+      de la interfaz alemana, con la que se probó.</p>
 
     <div class="note" role="note">
       <p><strong>Antes de empezar:</strong></p>
@@ -175,7 +175,7 @@
       <li>
         <h3 id="paso-stream">Activa el stream local con una contraseña segura</h3>
         <p>La mayoría de las cámaras solo ofrecen el stream local cuando lo activas. Busca
-          en la app del fabricante «RTSP», «ONVIF», «cuenta de la cámara», «terceros» o
+          en la app del fabricante «RTSP», «ONVIF», «cuenta de cámara», «terceros» o
           «acceso local».</p>
         <ul>
           <li>Crea el nombre de usuario y la contraseña propios que pide la cámara. No es
@@ -188,8 +188,7 @@
           contraseña.</p>
         <div class="example">
           <p><strong>Tapo C110:</strong> crea la cuenta de la cámara en la app Tapo: toca la
-            cámara y después sus ajustes de dispositivo, los ajustes avanzados y la cuenta de la cámara
-            (los nombres en la app en español pueden ser algo distintos). Después la cámara
+            cámara y después sus ajustes de dispositivo, los ajustes avanzados y la cuenta de cámara (los nombres en la app en español pueden ser algo distintos). Después la cámara
             emite en dos calidades: <code>stream1</code> (alta) y
             <code>stream2</code> (baja).</p>
         </div>
@@ -205,10 +204,10 @@
           en el paso 4 si la búsqueda no encuentra la cámara.</p>
         <div class="example">
           <p><strong>FRITZ!Box:</strong> abre <code>fritz.box</code> en el navegador. Ve a Red
-            doméstica → Red → Conexiones de red („Heimnetz“ → „Netzwerk“ →
-            „Netzwerkverbindungen“) y edita la cámara (el lápiz). Activa la opción para
-            asignarle siempre la misma dirección IPv4 („IPv4-Adresse dauerhaft zuweisen“; en
-            versiones antiguas, „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“). De
+            doméstica → Red → Conexiones de red (<span lang="de">„Heimnetz“</span> → <span lang="de">„Netzwerk“</span> →
+            <span lang="de">„Netzwerkverbindungen“</span>) y edita la cámara (el lápiz). Activa la opción para
+            asignarle siempre la misma dirección IPv4 (<span lang="de">„IPv4-Adresse dauerhaft zuweisen“</span>; en
+            versiones antiguas, <span lang="de">„Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“</span>). De
             fábrica, la dirección empieza por 192.168.178.</p>
         </div>
       </li>
@@ -290,9 +289,9 @@
       </figcaption>
     </figure>
     <div class="example">
-      <p><strong>FRITZ!Box:</strong> ve a Internet → Filtros („Internet“ → „Filter“). En Control
-        parental („Kindersicherung“) aparecen los aparatos en una lista. Elige bloquear
-        („Sperren“) para la cámara; con desbloquear („Entsperren“) quitas el bloqueo. La cámara
+      <p><strong>FRITZ!Box:</strong> ve a Internet → Filtros (<span lang="de">„Internet“</span> → <span lang="de">„Filter“</span>). En Control
+        parental (<span lang="de">„Kindersicherung“</span>) aparecen los aparatos en una lista. Elige bloquear
+        (<span lang="de">„Sperren“</span>) para la cámara; con desbloquear (<span lang="de">„Entsperren“</span>) quitas el bloqueo. La cámara
         sigue accesible en la red doméstica. Para que su hora sea correcta, al bloquearla deja pasar la
         hora como excepción (<a href="camara-hora-sin-internet.html#excepcion">cómo
         se hace</a>).</p>
@@ -320,8 +319,8 @@
         se vuelva a activar ese ajuste.</li>
       <li><strong>La Tapo no responde aunque la cuenta de la cámara está creada:</strong> como
         último recurso, busca en la app Tapo, en tu perfil, el ajuste de compatibilidad con
-        terceros (en la app en alemán: „Profil“ → „Dienste von Drittanbietern“ →
-        „Kompatibilität mit Drittanbietern“) y desactívalo y actívalo una vez.
+        terceros (en la app en alemán: <span lang="de">„Profil“</span> → <span lang="de">„Dienste von Drittanbietern“</span> →
+        <span lang="de">„Kompatibilität mit Drittanbietern“</span>) y desactívalo y actívalo una vez.
         Probablemente NapReceiver no lo necesita; no está confirmado.</li>
       <li><strong>Imagen, pero sin sonido:</strong> activa el micrófono en la app del fabricante.
         Algunas cámaras no envían ningún sonido por el stream local; con ellas,

@@ -15,19 +15,29 @@ Search Console):
 - <html lang> is the language of its column;
 - its hreflang alternates are exactly the languages of its row plus x-default, which is the page
   of the first language;
-- og:locale is its language's, og:locale:alternate the other languages of its row (in order);
-- the language switch in the header (<li class="lang"><details>) links every language of
-  LANGUAGES, in order, each with hreflang and lang set to its code and its own name as text, to
-  the row's page in that language or, where the row has none, to that language's start page;
-  the link of the page's own language carries aria-current="true";
-- same facts as the German page: the numbers in <main> (every run of digits: prices, times,
-  limits, model names, steps) are the same set, and there are as many safety notes
-  (class="note"). Words are not compared: that is the review of each translation.
+- no hreflang twice;
+- a page with og:title has og:locale, its language's, and og:locale:alternate, the other
+  languages of its row (in order);
+- the language switch in the header (<li class="lang"><details>) has the summary
+  <span class="visually-hidden">LABEL: </span>NAME in the page's language and links every
+  language of LANGUAGES, in order, each with hreflang and lang set to its code and its own name
+  as text, to the row's page in that language or, where the row has none, to that language's
+  start page; the link of the page's own language carries aria-current="true";
+- same facts as the German page: every run of digits (prices, times, limits, model names,
+  steps) occurs as often in <main> as on the German page, and the head (title, description,
+  og:title, og:description and the name, headline, text and description of the JSON-LD) names
+  the same figures (how often may differ: titles are worded per language); there are as many safety notes (class="note") and status lines (class="status").
+  Before counting, the strings in IGNORED are removed, each a named exception. Not checked:
+  numbers written as words ("una semana", "sechs Schritte", "dreimal": the refund period is
+  one of them), numbers in alt texts and the wording itself. That is the review of each
+  translation.
 """
 
 import html
+import json
 import posixpath
 import re
+from collections import Counter
 
 # (code, folder under site/, og:locale, name in its own language)
 LANGUAGES = [
@@ -35,7 +45,13 @@ LANGUAGES = [
     ("de", "de/", "de_DE", "Deutsch"),
     ("es", "es/", "es_ES", "Español"),
 ]
+# The hidden word before the name in the switch's summary, in each language.
+LABELS = {"en": "Language", "de": "Sprache", "es": "Idioma"}
 SOURCE = "de"
+# Strings removed before the numbers are counted, with the reason.
+IGNORED = {
+    "IPv4": "a FRITZ!Box menu name; the en and es guides quote the German name besides their own",
+}
 BASE = "https://sanieldous.github.io/NapReceiver/"
 
 # One row per page: language code -> file under site/. The start pages come first.
@@ -67,7 +83,13 @@ SWITCH = re.compile(r"<header>.*?<li class=\"lang\">\s*<details>\s*<summary>(.*?
 SWITCH_LINK = re.compile(r"<a href=\"([^\"]*)\" hreflang=\"([^\"]*)\" lang=\"([^\"]*)\"( aria-current=\"true\")?>"
                          r"([^<]*)</a>")
 MAIN = re.compile(r"<main\b.*?</main>", re.DOTALL)
+HEAD_TEXT = re.compile(r"<title>(.*?)</title>|<meta (?:name=\"description\"|property=\"og:(?:title|description)\")"
+                       r" content=\"([^\"]*)\">", re.DOTALL)
+JSON_LD = re.compile(r"<script type=\"application/ld\+json\">(.*?)</script>", re.DOTALL)
+JSON_TEXT_KEYS = {"name", "headline", "text", "description"}
+OG_TITLE = re.compile(r"<meta property=\"og:title\"")
 NOTE = re.compile(r"class=\"note\"")
+STATUS = re.compile(r"class=\"status\"")
 DIGITS = re.compile(r"\d+")
 
 
@@ -93,11 +115,46 @@ def link(source, target):
     return posixpath.relpath(target, here)
 
 
+def numbers(text):
+    """How often each run of digits occurs in a text, without the IGNORED strings."""
+    for ignored in IGNORED:
+        text = text.replace(ignored, " ")
+    return Counter(DIGITS.findall(text))
+
+
 def main_numbers(text):
-    """The set of digit runs in the visible text of <main> (tags and their attributes removed)."""
+    """The digit runs in the visible text of <main> (tags and their attributes removed)."""
     found = MAIN.search(text)
     body = re.sub(r"<[^>]+>", " ", found.group(0)) if found else ""
-    return set(DIGITS.findall(html.unescape(body)))
+    return numbers(html.unescape(body))
+
+
+def json_texts(value, key=None):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from json_texts(v, k)
+    elif isinstance(value, list):
+        for v in value:
+            yield from json_texts(v, key)
+    elif isinstance(value, str) and key in JSON_TEXT_KEYS:
+        yield value
+
+
+def head_numbers(text):
+    """The digit runs in title, description, og:title, og:description and the JSON-LD texts."""
+    parts = [a or b for a, b in HEAD_TEXT.findall(text.split("<body", 1)[0])]
+    for block in JSON_LD.findall(text):
+        try:
+            parts.extend(json_texts(json.loads(block)))
+        except json.JSONDecodeError:
+            pass  # check_site.py reports it
+    return numbers(html.unescape(" ".join(parts)))
+
+
+def difference(mine, theirs):
+    """Readable difference of two counts: digit run -> (here, German)."""
+    return ", ".join(f"{n}: {mine[n]} here, {theirs[n]} there"
+                     for n in sorted(mine.keys() | theirs.keys(), key=lambda s: (len(s), s)) if mine[n] != theirs[n])
 
 
 def check_row(site, row, errors):
@@ -120,31 +177,39 @@ def check_row(site, row, errors):
         lang = HTML_LANG.search(text)
         if not lang or lang.group(1) != code:
             errors.append(f"{path}: <html lang> must be \"{code}\"")
-        found = dict(ALTERNATE.findall(text))
+        pairs = ALTERNATE.findall(text)
+        found = dict(pairs)
+        if len(found) != len(pairs):
+            errors.append(f"{path}: an hreflang appears twice")
         if found != alternates:
             wrong = sorted(k for k in found.keys() | alternates.keys() if found.get(k) != alternates.get(k))
             errors.append(f"{path}: hreflang alternates wrong or missing for {wrong};"
                           f" want {', '.join(f'{k} {v}' for k, v in alternates.items())}")
         og = OG_LOCALE.findall(text)
-        if og and og != [locales[code]]:
+        needs_og = bool(og) or bool(OG_TITLE.search(text))
+        if needs_og and og != [locales[code]]:
             errors.append(f"{path}: og:locale must be {locales[code]}, not {og}")
-        if og and OG_ALTERNATE.findall(text) != [locales[c] for c in order if c != code]:
+        if needs_og and OG_ALTERNATE.findall(text) != [locales[c] for c in order if c != code]:
             errors.append(f"{path}: og:locale:alternate must be {[locales[c] for c in order if c != code]}")
         check_switch(path, row[code], code, row, text, errors)
 
     if SOURCE in texts:
-        numbers = main_numbers(texts[SOURCE])
-        notes = len(NOTE.findall(texts[SOURCE]))
+        source = texts[SOURCE]
         for code, text in texts.items():
             if code == SOURCE:
                 continue
             path = site / row[code]
-            mine = main_numbers(text)
-            if mine != numbers:
-                errors.append(f"{path}: the numbers differ from {row[SOURCE]} (same facts):"
-                              f" only here {sorted(mine - numbers)}, only there {sorted(numbers - mine)}")
-            if len(NOTE.findall(text)) != notes:
-                errors.append(f"{path}: {notes} safety note(s) (class=\"note\") like {row[SOURCE]}")
+            for where, count in (("<main>", main_numbers), ("the head and JSON-LD", head_numbers)):
+                mine, theirs = count(text), count(source)
+                if where != "<main>":  # titles are worded per language: each figure, not how often
+                    mine, theirs = Counter(set(mine)), Counter(set(theirs))
+                if mine != theirs:
+                    errors.append(f"{path}: the numbers in {where} differ from {row[SOURCE]} (same facts):"
+                                  f" {difference(mine, theirs)}")
+            for what, pattern in (("safety note(s) (class=\"note\")", NOTE), ("status line(s) (class=\"status\")", STATUS)):
+                want = len(pattern.findall(source))
+                if len(pattern.findall(text)) != want:
+                    errors.append(f"{path}: {want} {what} like {row[SOURCE]}")
 
 
 def check_switch(path, file, code, row, text, errors):
@@ -154,8 +219,10 @@ def check_switch(path, file, code, row, text, errors):
                       f" <li class=\"lang\"><details><summary>…</summary>…</details>")
         return
     summary, body = found.groups()
-    if not summary.endswith(next(n for c, _, _, n in LANGUAGES if c == code)):
-        errors.append(f"{path}: the <summary> of the language switch ends with the name of the page's language")
+    name = next(n for c, _, _, n in LANGUAGES if c == code)
+    want_summary = f'<span class="visually-hidden">{LABELS[code]}: </span>{name}'
+    if summary != want_summary:
+        errors.append(f"{path}: the <summary> of the language switch must be {want_summary}")
     expected = [(link(file, row.get(c, start_page(c))), c, c, ' aria-current="true"' if c == code else "", name)
                 for c, _, _, name in LANGUAGES]
     got = SWITCH_LINK.findall(body)
@@ -177,6 +244,8 @@ def check(site, pages, errors):
                 errors.append(f"languages.py: {file} is in more than one row")
             in_rows[file] = code
     for code, _, _, _ in LANGUAGES:
+        if code not in LABELS:
+            errors.append(f"languages.py: LABELS needs the word for the switch in {code}")
         if code not in PAGES[0]:
             errors.append(f"languages.py: the first row (the start pages) needs a page in {code}")
     for page in pages:

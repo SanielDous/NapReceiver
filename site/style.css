@@ -145,6 +145,22 @@ nav .lang summary {
   cursor: pointer;
 }
 
+/* inline-block hides the browser's triangle, so the switch draws its own marker: it shows that the
+   word opens a list and is not a link. Screen readers skip it ("/ ''"); they hear the state. */
+nav .lang summary::after {
+  content: " ▾";
+  content: " ▾" / "";
+}
+
+nav .lang details[open] > summary::after {
+  content: " ▴";
+  content: " ▴" / "";
+}
+
+nav .lang summary::-webkit-details-marker {
+  display: none;
+}
+
 nav .lang summary:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;

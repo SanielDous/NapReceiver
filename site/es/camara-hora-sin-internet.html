@@ -66,9 +66,9 @@
     <p class="jump"><a href="#por-que">Por qué</a>&nbsp;· <a href="#excepcion">Excepción para la hora</a>&nbsp;·
       <a href="#desbloquear">Desbloquear un rato</a>&nbsp;·
       <a href="#servidor-hora">FRITZ!Box como servidor de hora</a></p>
-    <p>Los ejemplos son la cámara TP-Link Tapo C110 y una FRITZ!Box. Los menús de la FRITZ!Box
-      aparecen traducidos, con el nombre de la interfaz alemana entre paréntesis, porque muchas
-      FRITZ!Box se usan en alemán. Los nombres pueden variar un poco según el modelo y la versión de
+    <p>Los ejemplos son la cámara TP-Link Tapo C110 y una FRITZ!Box. Los nombres de los menús de la FRITZ!Box
+      están traducidos por nosotros y pueden ser otros en tu FRITZ!Box; entre paréntesis va el nombre
+      de la interfaz alemana, con la que se probó. Los nombres pueden variar un poco según el modelo y la versión de
       FRITZ!OS.</p>
 
     <h2 id="por-que">Por qué se desajusta el reloj</h2>
@@ -109,12 +109,12 @@
     </figure>
     <ol>
       <li>Abre la FRITZ!Box en el navegador en <code>fritz.box</code>.</li>
-      <li>Ve a Internet → Filtros → Listas („Internet“ → „Filter“ → „Listen“) y allí a
-        Aplicaciones de red („Netzwerkanwendungen“). Añade una aplicación de red
-        („Netzwerkanwendung hinzufügen“) y llámala «NTP».</li>
+      <li>Ve a Internet → Filtros → Listas (<span lang="de">„Internet“</span> → <span lang="de">„Filter“</span> → <span lang="de">„Listen“</span>) y allí a
+        Aplicaciones de red (<span lang="de">„Netzwerkanwendungen“</span>). Añade una aplicación de red
+        (<span lang="de">„Netzwerkanwendung hinzufügen“</span>) y llámala «NTP».</li>
       <li>Crea en ella una regla: protocolo UDP, puerto 123. No hace falta más, porque aquí
         se indica lo que está permitido.</li>
-      <li>Ve a Internet → Filtros → Control parental („Kindersicherung“). Bloquea allí internet a la cámara
+      <li>Ve a Internet → Filtros → Control parental (<span lang="de">„Kindersicherung“</span>). Bloquea allí internet a la cámara
         e indica la aplicación de red «NTP» como excepción.</li>
       <li>Reinicia la FRITZ!Box. Si no, la nueva regla no se aplica a las conexiones que ya
         están abiertas.</li>
@@ -128,12 +128,12 @@
       hasta que tenga la hora. Pero solo dura hasta la próxima vez que la cámara se quede sin
       corriente, por ejemplo tras un corte de luz. Entonces la hora vuelve a ser incorrecta.</p>
     <ol>
-      <li>Ve a Internet → Filtros → Control parental („Internet“ → „Filter“ →
-        „Kindersicherung“).</li>
-      <li>Desbloquea la cámara („Entsperren“).</li>
+      <li>Ve a Internet → Filtros → Control parental (<span lang="de">„Internet“</span> → <span lang="de">„Filter“</span> →
+        <span lang="de">„Kindersicherung“</span>).</li>
+      <li>Desbloquea la cámara (<span lang="de">„Entsperren“</span>).</li>
       <li>Espera unos minutos y mira si la hora de la imagen es correcta. Aprovecha para
         instalar también las actualizaciones de la cámara.</li>
-      <li>Vuelve a bloquear la cámara („Sperren“).</li>
+      <li>Vuelve a bloquear la cámara (<span lang="de">„Sperren“</span>).</li>
     </ol>
 
     <h2 id="servidor-hora">La FRITZ!Box como servidor de hora</h2>
@@ -141,11 +141,11 @@
       solo le quita a un aparato internet, no la red doméstica. Pero esto solo ayuda con cámaras en
       las que puedes indicar un servidor de hora.</p>
     <ol>
-      <li>Ve a Red doméstica → Red → Ajustes de red („Heimnetz“ → „Netzwerk“ →
-        „Netzwerkeinstellungen“). Si no aparece la sección Sincronización horaria
-        („Zeitsynchronisation“), abre antes los ajustes adicionales („weitere Einstellungen“).</li>
+      <li>Ve a Red doméstica → Red → Ajustes de red (<span lang="de">„Heimnetz“</span> → <span lang="de">„Netzwerk“</span> →
+        <span lang="de">„Netzwerkeinstellungen“</span>). Si no aparece la sección Sincronización horaria
+        (<span lang="de">„Zeitsynchronisation“</span>), abre antes los ajustes adicionales (<span lang="de">„weitere Einstellungen“</span>).</li>
       <li>En Sincronización horaria, activa la opción para usar la FRITZ!Box como servidor de hora en la
-        red doméstica („FRITZ!Box als Zeitserver im Heimnetz bereitstellen“) y aplica el cambio. Según AVM,
+        red doméstica (<span lang="de">„FRITZ!Box als Zeitserver im Heimnetz bereitstellen“</span>) y aplica el cambio. Según AVM,
         viene activada de fábrica.</li>
       <li>En la cámara, indica <code>fritz.box</code> como servidor de hora (servidor NTP). Si la
         cámara no acepta un nombre, indica la dirección de la FRITZ!Box; de fábrica es
