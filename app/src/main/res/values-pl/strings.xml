@@ -217,8 +217,8 @@
     <string name="camera_section_behaviour">Dla tej kamery</string>
     <string name="camera_audio_only_title">W tle pobieraj tylko dźwięk</string>
     <string name="camera_audio_only_text">Oszczędza dane i baterię, gdy aplikacji nie widać na ekranie. Nie każda kamera to potrafi, więc aplikacja sprawdza to przy włączaniu tej opcji.</string>
-    <string name="camera_audio_only_testing">Sprawdzanie, czy kamera wysyła sam dźwięk…</string>
-    <string name="camera_audio_only_passed">Test zaliczony, kamera wysyła sam dźwięk. Aplikacja nie powtarza testu samodzielnie. Jeśli kamera później zmieni działanie, na przykład po aktualizacji oprogramowania, i dźwięk przestanie docierać, alarm cię o tym powiadomi.</string>
+    <string name="camera_audio_only_testing">Sprawdzanie, czy kamera potrafi wysyłać sam dźwięk…</string>
+    <string name="camera_audio_only_passed">Test zaliczony, kamera potrafi wysyłać sam dźwięk. Aplikacja nie powtarza testu samodzielnie. Jeśli kamera później zmieni działanie, na przykład po aktualizacji oprogramowania, i dźwięk przestanie docierać, alarm cię o tym powiadomi.</string>
     <string name="camera_audio_only_failed">Ta kamera nic nie wysyła, gdy pobierany jest tylko dźwięk. Ustawienie pozostaje wyłączone.</string>
     <string name="camera_audio_only_address_changed">Adres się zmienił, więc to ustawienie jest znowu wyłączone. Włącz je, aby przetestować nowy adres.</string>
     <string name="notification_level">Dźwięk %1$s</string>
@@ -332,7 +332,7 @@
     <string name="alarm_title_ended">Monitorowanie zakończone</string>
     <string name="cause_ended_repeated">Aplikacja zatrzymała się kilka razy z rzędu. Teraz nic nie jest monitorowane. Zajrzyj do dziecka i ponownie włącz monitorowanie.</string>
     <string name="cause_ended_not_resumed">Nie udało się wznowić monitorowania. Teraz nic nie jest monitorowane. Zajrzyj do dziecka i ponownie włącz monitorowanie.</string>
-    <string name="alarm_title_interrupted">Monitorowanie zostało przerwane</string>
+    <string name="alarm_title_interrupted">Monitorowanie było przerwane</string>
     <string name="cause_monitoring_interrupted">Wznawianie po przerwie</string>
     <string name="setting_start_after_restart_title">Przypominaj o włączeniu po ponownym uruchomieniu telefonu</string>
     <string name="setting_start_after_restart_text">Jeśli monitorowanie działało, gdy telefon został ponownie uruchomiony, aplikacja pokaże potem powiadomienie. Dotknięcie go znowu włącza monitorowanie. Nic nie włącza się samo, Android na to nie pozwala: po ponownym uruchomieniu w nocy, na przykład z powodu aktualizacji systemu, telefon milczy, dopóki ktoś go nie odblokuje i nie dotknie powiadomienia. Wymaga uprawnienia do powiadomień. Przypomnienie nie pojawi się, jeśli wymuszono zatrzymanie aplikacji, jeśli jej wykorzystanie baterii ustawiono na „Z ograniczeniami” albo – na telefonach, które blokują samodzielne uruchamianie aplikacji (Xiaomi, Huawei i podobne) – dopóki aplikacja nie zostanie raz otwarta.</string>
