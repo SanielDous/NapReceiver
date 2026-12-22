@@ -47,6 +47,13 @@ import java.io.File
  * what that build has as well: no resource of the app (their numbers differ between builds), and
  * stores and intents that did not change since (checked with `git diff <tag> -- app/src/main core`).
  *
+ * Two things of androidx.test do not fit a process the steps only attach to, and the steps or the
+ * host undo them: the runner finishes the activities it saw when a step ends (the host passes
+ * `waitForActivitiesToComplete=false`), and it sets the default handler of uncaught exceptions to
+ * the one it found when the application was created, which under `--no-restart` it never saw, so
+ * to null: a crash afterwards would leave the process alive with a dead main thread and no crash
+ * note (see [keepCrashHandler]).
+ *
  * Arguments (`-e`): `case` names the case in the evidence; `reminder` (on/off) for `prepare`;
  * `after` (kill, crash, update) for `expectResumed`; `strict` (true/false) for `expectContinued`.
  */
@@ -151,14 +158,21 @@ class LifecycleSteps {
 
     /**
      * F42: the app was opened after its process was stopped from outside; nothing restarted it. The
-     * home screen says that monitoring does not run any more and was not stopped in the app.
+     * home screen says that monitoring does not run any more and was not stopped in the app (the
+     * host reads the screen itself, before this step). With `reminder=on`: no reminder of 14.3, the
+     * phone did not restart.
      */
     @Test
     fun expectEndedHint() = step("expectEndedHint") {
         assertEquals("nothing restarted monitoring", WatchdogState.OFF, MonitorMode.state)
         waitUntil("the app knows monitoring ended", NOTICE_MS) { MonitorMode.endedUnexpectedly }
-        val hint = context.getString(R.string.home_ended_hint)
-        waitUntil("the home screen shows the hint", NOTICE_MS) { onScreen(hint) }
+        DiagnosticLog.text().lines().filter { "phone restarted" in it }.forEach { report("log: $it") }
+        if (arguments.getString("reminder") == "on") {
+            assertFalse(
+                "14.3: no reminder of a restart, the phone did not restart",
+                notifications.activeNotifications.any { it.id == RestartNotice.NOTIFICATION_ID },
+            )
+        }
         assertTrue("F42: the marker stays until the hint is seen", MonitoringMarker(context).wasMonitoring)
         storedCamera()
         assertEquals("the stored setting survived", GRACE_S, SettingsStore(context).load().gracePeriodSeconds)
@@ -181,7 +195,6 @@ class LifecycleSteps {
         }
         SystemClock.sleep(SETTLE_MS)
         assertFalse("F42: no hint for a run of an earlier start of the phone", MonitorMode.endedUnexpectedly)
-        assertFalse(onScreen(context.getString(R.string.home_ended_hint)))
         DiagnosticLog.text().lines().filter { "phone restarted" in it }.forEach { report("log: $it") }
     }
 
@@ -241,14 +254,37 @@ class LifecycleSteps {
         return camera
     }
 
-    /** Whether a text is in the window in front, as an accessibility service reads it. */
-    private fun onScreen(text: String): Boolean =
-        runCatching { instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.isNotEmpty() == true }
-            .getOrDefault(false)
+    /**
+     * The runner sets the default handler of uncaught exceptions back to what it saw when the
+     * application was created; attached with `--no-restart` it saw nothing and sets null once the
+     * step has ended. A thread puts the app's handler (CrashNote, then Android's) back right after.
+     */
+    private fun keepCrashHandler() {
+        val app = Thread.getDefaultUncaughtExceptionHandler()
+        if (app == null) {
+            report("no default handler of uncaught exceptions at the start of the step")
+            return
+        }
+        Thread {
+            val deadline = SystemClock.elapsedRealtime() + HANDLER_WAIT_MS
+            while (SystemClock.elapsedRealtime() < deadline) {
+                val now = Thread.getDefaultUncaughtExceptionHandler()
+                if (now !== app) {
+                    if (now == null) Thread.setDefaultUncaughtExceptionHandler(app)
+                    return@Thread
+                }
+                SystemClock.sleep(HANDLER_POLL_MS)
+            }
+        }.apply {
+            name = "LifecycleSteps-handler"
+            isDaemon = true
+        }.start()
+    }
 
     /** Runs a step and keeps the app's log and the state for the host, whatever the outcome. */
     private fun step(name: String, body: () -> Unit) {
         report("step $name of case $case: state ${MonitorMode.state}, alarm ${MonitorMode.alarmSounding}")
+        keepCrashHandler()
         var failure: Throwable? = null
         try {
             body()
@@ -300,6 +336,8 @@ class LifecycleSteps {
         const val NOTICE_MS = 20_000L
         const val SETTLE_MS = 2_000L
         const val POLL_MS = 200L
+        const val HANDLER_WAIT_MS = 60_000L
+        const val HANDLER_POLL_MS = 10L
         const val LOG_LINES = 40
         const val MARK_TAG = "BigRun"
         const val MARK_LINE = "lifecycle mark"

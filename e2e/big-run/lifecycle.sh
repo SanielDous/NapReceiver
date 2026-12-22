@@ -13,6 +13,9 @@
 #   crash                `am crash`: restarted, resumed, the notice names the error, the log the
 #                        last crash (F41, F43)
 #   force-stop           `am force-stop`: nothing restarts; opening the app shows the hint (F42)
+#   force-stop-reminder  the same with the reminder of 14.3 On: opening the app after a forced stop
+#                        shows no reminder of a restart (Android 15+ sends BOOT_COMPLETED to an app
+#                        that leaves the stopped state, though the phone did not restart)
 #   reboot               reboot with the reminder setting On: the notification of 14.3 appears;
 #                        monitoring does not start by itself (section 7); opening the app takes the
 #                        notification away and shows no hint of F42
@@ -50,7 +53,7 @@ activity=$pkg/io.github.sanieldous.napreceiver.MainActivity
 app_apk=${APP_APK:-app/build/outputs/apk/foss/debug/app-foss-debug.apk}
 test_apk=${TEST_APK:-app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk}
 last_apk=${LAST_RELEASE_APK:-}
-read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash force-stop reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
+read -r -a cases <<< "${LIFECYCLE_CASES:-kill crash force-stop force-stop-reminder reboot reboot-off update-same update-from-release doze app-standby battery-saver}"
 hold=${HOLD_S:-90}
 media=/sdcard/Android/media/$pkg/bigrun-lifecycle
 mkdir -p "$out"
@@ -95,7 +98,9 @@ step() {
     fail "step $name: the app's process does not run (nothing to attach to)"
     return 1
   fi
-  output=$(timeout 300 adb shell am instrument -w -r --no-restart -e class "$steps#$name" -e case "$case" "$@" "$runner" 2>&1 | tr -d '\r')
+  # waitForActivitiesToComplete=false: the runner would finish the app's activities at the end.
+  output=$(timeout 300 adb shell am instrument -w -r --no-restart -e class "$steps#$name" -e case "$case" \
+    -e waitForActivitiesToComplete false "$@" "$runner" 2>&1 | tr -d '\r')
   echo "$output" > "$file"
   if grep -q '^OK (1 test)' <<< "$output"; then
     note "step $name: passed"
@@ -104,8 +109,32 @@ step() {
   local reason
   reason=$(awk '/INSTRUMENTATION_STATUS: stack=/ { found = 1; sub(/.*stack=/, "") } found && n < 30 { print; n++ }' <<< "$output")
   [[ -n "$reason" ]] || reason=$(tail -n 15 <<< "$output")
+  screen "step-$name"
   fail "step $name failed:
 $reason"
+}
+
+# The words of a string of the app in English, the language of the emulator.
+words() {
+  python3 -I - "$1" <<'EOF2'
+import sys
+import xml.etree.ElementTree as ET
+for item in ET.parse("app/src/main/res/values/strings.xml").getroot().iter("string"):
+    if item.get("name") == sys.argv[1]:
+        print("".join(item.itertext()).replace("\\'", "'").replace('\\"', '"'))
+EOF2
+}
+
+# The window in front, as uiautomator reads it, and a picture of it.
+screen() { # screen <label>
+  sh uiautomator dump /sdcard/bigrun-window.xml > /dev/null 2>&1
+  a pull /sdcard/bigrun-window.xml "$dir/window-$1.xml" > /dev/null 2>&1
+  a exec-out screencap -p > "$dir/screen-$1.png" 2> /dev/null
+}
+
+shows() { # shows <label> <text>: whether the window in front has the text
+  screen "$1"
+  grep -qF "text=\"$2\"" "$dir/window-$1.xml" 2> /dev/null
 }
 
 open_app() {
@@ -210,7 +239,25 @@ case_force-stop() {
   [[ -z "$(app_pid)" ]] || fail "F42, section 7: the process runs again after a forced stop (pid $(app_pid))"
   ! service_runs || fail "section 7: the service runs again after a forced stop"
   if has_notification 1; then fail "the notification of monitoring stands after a forced stop"; fi
-  open_app && step expectEndedHint
+  open_app || return 1
+  sleep 3
+  local hint
+  hint=$(words home_ended_hint)
+  shows "opened" "$hint" || fail "F42: the home screen does not show \"$hint\" (window-opened.xml)"
+  step expectEndedHint
+}
+
+case_force-stop-reminder() {
+  open_app && step prepare -e reminder on || return 1
+  to_background
+  sh am force-stop "$pkg"
+  note "force-stopped with the reminder On"
+  sleep 5
+  open_app || return 1
+  sleep 5
+  evidence "opened"
+  if has_notification 6; then fail "14.3: after a forced stop and opening the app, the reminder of a restart stands, though the phone did not restart"; fi
+  step expectEndedHint -e reminder on
 }
 
 case_reboot() { reboot_case on; }
@@ -245,10 +292,13 @@ reboot_case() { # reboot_case on|off
   fi
   evidence "after-boot"
   timeout 60 adb logcat -d -b all > "$dir/logcat-boot.txt" 2>&1
-  grep -i 'BootReceiver' "$dir/logcat-boot.txt" | head -n 5 > "$dir/boot-receiver.txt"
+  grep 'napreceiver.*BootReceiver\|BOOT_COMPLETED' "$dir/logcat-boot.txt" | head -n 5 > "$dir/boot-receiver.txt"
   if [[ -s "$dir/boot-receiver.txt" ]]; then note "logcat: $(head -n 1 "$dir/boot-receiver.txt")"; else note "logcat names no start for BootReceiver"; fi
   ! service_runs || fail "section 7: monitoring started by itself after the reboot"
-  open_app && step expectAfterReboot -e reminder "$reminder"
+  open_app || return 1
+  sleep 3
+  ! shows "opened" "$(words home_ended_hint)" || fail "F42: the home screen shows the hint for a run of an earlier start of the phone"
+  step expectAfterReboot -e reminder "$reminder"
 }
 
 case_update-same() {
