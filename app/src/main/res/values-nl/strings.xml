@@ -154,7 +154,7 @@
     <string name="action_share_log">Nieuwste regels als tekst delen</string>
     <string name="setting_rtp_wrap_guard_title">RTP-bescherming tegen het overlopen van de pakketnummers</string>
     <string name="setting_session_renewal_title">Verbinding na 12 uur vernieuwen</string>
-    <string name="setting_session_renewal_text">Laat dit aan: anders kan de app na ongeveer 13 uur met dezelfde verbinding een paar seconden beeld en geluid verliezen. Zet het alleen uit als een camera er problemen mee heeft; dat geldt meteen, en na een herstart van de app staat het weer aan.</string>
+    <string name="setting_session_renewal_text">Laat dit aan: anders zou de app na ongeveer 13 uur met dezelfde verbinding een paar seconden beeld en geluid kunnen verliezen. Zet het alleen uit als een camera er problemen mee heeft; dat geldt meteen, en na een herstart van de app staat het weer aan.</string>
     <string name="setting_rtp_wrap_guard_text">Laat dit aan. Zet het alleen uit als een camera er problemen mee heeft; dat geldt vanaf de volgende verbinding, en na een herstart van de app staat het weer aan.</string>
     <string name="setting_diagnostic_log_subject">NapReceiver-logboek</string>
     <string name="setting_diagnostic_log_empty">Het logboek is nog leeg.</string>
@@ -371,7 +371,7 @@
     <string name="setup_test_failed">Met “Terug” kun je de camera wijzigen. Of sla deze stap over en test later op de camerapagina.</string>
     <string name="setup_notifications_title">Meldingen</string>
     <string name="setup_battery_title">Batterijoptimalisatie</string>
-    <string name="setup_battery_why">Android kan apps in slaap brengen om batterij te besparen. Dan kan de bewaking \'s nachts eindigen zonder alarm.</string>
+    <string name="setup_battery_why">Android kan apps in slaap brengen om batterij te besparen. Dan zou de bewaking \'s nachts zonder alarm kunnen eindigen.</string>
     <string name="setup_battery_on">Batterijoptimalisatie staat aan voor deze app.</string>
     <string name="setup_battery_off">Batterijoptimalisatie staat uit voor deze app.</string>
     <string name="setup_alarm_title">Alarm uitproberen</string>
