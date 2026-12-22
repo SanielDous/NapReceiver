@@ -26,8 +26,8 @@ fail() {
 }
 
 [[ -f "$aab" ]] || fail "no such file"
-[[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$ ]] || fail "'$version' is not a version like 1.4.2 with minor and patch below 100"
-expected_code=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+expected_code=$(bash "$(dirname "$0")/../release/version-code.sh" "$version" 2> /dev/null) ||
+  fail "'$version' is not a version like 1.4.2 with minor and patch below 100"
 expected_fingerprint=$(tr -d ': \t\r\n' <<< "$expected" | tr '[:lower:]' '[:upper:]')
 [[ "$expected_fingerprint" =~ ^[0-9A-F]{64}$ ]] || fail "the expected fingerprint (PLAY_UPLOAD_CERT_SHA256) is not a SHA-256 fingerprint"
 

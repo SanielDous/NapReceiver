@@ -20,6 +20,14 @@ only when all three shards passed, or when they were skipped because the pull re
 nothing they test (only documentation, the site or the store texts, for example; the rules are in
 `.github/ci/changes.sh`, their cases in `.github/ci/test.sh`).
 
+Beside the shards, the job `Release build smoke` of `ci.yml` builds the release build of the
+`play` variant, as it goes to Google Play, and runs `ReleaseSmokeTest` in it: a camera entered by
+hand and checked, monitoring started, the test tone arrives, stop. `release-smoke.gradle` builds
+the test APK against the release build instead of the debug build; the job signs both with the
+public debug key of the repository through the `NAPRECEIVER_KEY*` variables, so no secret is
+involved. In every other run the class is skipped. It is needed whenever the shards are, and
+"CI result" fails with it.
+
 Pull requests and the nightly run share the steps before the emulator starts (Java, Gradle, the
 build and the test camera) in the composite action `.github/actions/e2e-prepare`.
 

@@ -42,7 +42,7 @@ Der dritte Punkt ist der Grund, die App selbst zu bauen. Er hat bei allen Abwäg
 3. **Kapselung:** Der Player liegt hinter einer eigenen Schnittstelle (`StreamPlayer`). So bleibt libVLC als Ersatz möglich, falls ein Format oder eine Kamera mit Media3 nicht läuft.
 4. **Hintergrundbetrieb:** Ein `MediaSessionService` als Foreground-Service vom Typ `mediaPlayback` besitzt den Player. Die Activity verbindet sich nur mit ihm und zeigt das Bild an.
 5. **Transport:** RTP immer über TCP (interleaved). UDP ist nicht wählbar (E23).
-6. **Android-Versionen:** Unterstützt und automatisch getestet werden immer die letzten drei Hauptversionen, derzeit Android 15, 16 und 17 (API 35, 36, 37). Die Ziel-API ist die jeweils aktuelle. Die technische Mindestversion liegt bei Android 13 (API 33): Dort ist die App installierbar und soll laufen, wird aber nicht automatisch geprüft. Mit jeder neuen Android-Version rückt die Matrix nach.
+6. **Android-Versionen:** Unterstützt werden immer die letzten drei Hauptversionen, derzeit Android 15, 16 und 17 (API 35, 36, 37). Die Ziel-API ist die jeweils aktuelle. Die technische Mindestversion liegt bei Android 13 (API 33): Dort ist die App installierbar und soll laufen. Automatisch getestet wird heute nur ein Teil davon (Review T1, Stand 22.12.2026): Pull-Requests und jede Nacht laufen die Emulator-Tests auf API 36 (Android 16), die Release-Probe (13.4) ebenfalls auf API 36; API 37.0 läuft nur in der Nacht zum Samstag und darf scheitern, weil der H.264-Decoder ihres Emulator-Images das Bild nicht dekodiert (`nightly.yml`). API 33 und 35 laufen nicht automatisch; Android 17 mit Bild prüfen die Referenzgeräte (Punkt 7), API 33 bis 35 nur der Pre-Launch-Bericht von Google Play. Mit jeder neuen Android-Version rücken die unterstützten Versionen nach.
 7. **Referenzgeräte:** Zwei Pixel 10 mit Android 17. Pixel-Geräte beenden Hintergrund-Apps vergleichsweise zurückhaltend. Die Hersteller-Hinweise (O9) lassen sich daran nicht prüfen und brauchen Rückmeldungen fremder Nutzer.
 
 ## 5. Funktionale Anforderungen
@@ -611,7 +611,8 @@ Der Emulator erreicht den Runner über die feste Adresse `10.0.2.2`.
 |---|---|---|
 | Schnell | Unit-Tests (Zustandsautomat des Watchdogs, Wartezeiten), Lint | Jeder Pull-Request, den sie betreffen können (T4d) |
 | Ende-zu-Ende | Szenarien 1 bis 13f und 17 bis 22 auf der neuesten Android-Version (Entscheidung in Issue #7, siehe T4b) | Jeder Pull-Request, den sie betreffen können (T4d) |
-| Breit | Alle Szenarien einschließlich Format-Matrix, über dieselben drei Versionen | Nächtlich und vor jedem Release |
+| Release-Probe | Der Release-Build der Variante `play`, wie er zu Google Play geht (nicht debugfähig, ohne Test-Schalter), mit dem öffentlichen Debug-Schlüssel signiert, ohne Secrets: Kamera von Hand eingeben und prüfen, Überwachung starten, der Testton kommt an, Benachrichtigung, Stopp (`ReleaseSmokeTest`, Job „Release build smoke“, API 36). Derselbe Job prüft, dass Gradle den `versionCode` nach R3 so berechnet wie die Skripte (Review T2, T3) | Wie Ende-zu-Ende |
+| Breit | Alle Szenarien; geplant auch die Format-Matrix und die drei Versionen aus Abschnitt 4. Heute API 36 jede Nacht und API 37.0 einmal in der Woche (T4c) | Nächtlich |
 | Dauerlauf | Szenario 14 auf der neuesten Version | Nächtlich |
 | Store-Bilder | Screenshots für den Store-Eintrag (12.7 R5a), `StoreScreenshotsTest` gegen die Test-Kamera aus `e2e/store/`; in den anderen Läufen übersprungen | Von Hand |
 

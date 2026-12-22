@@ -21,8 +21,10 @@ apk="${apks[0]}"
 
 build_tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
 
-IFS=. read -r major minor patch <<< "$version"
-expected_code=$(( major * 10000 + minor * 100 + patch ))
+expected_code=$(bash "$(dirname "$0")/version-code.sh" "$version") || {
+  echo "::error::Version $version has no versionCode (spec R3)"
+  exit 1
+}
 
 badging="$("$build_tools/aapt2" dump badging "$apk" | head -n 1)"
 echo "$badging"

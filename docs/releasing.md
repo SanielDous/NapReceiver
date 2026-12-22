@@ -6,8 +6,8 @@ sections 12.3 and 12.7, and issue #33.
 
 **A GitHub release contains no app file.** It is the tag, the source code GitHub packs for every
 tag, and the release notes. The finished app will be available only through Google Play
-(decision of 12 December 2026, spec 12.3). The workflows for Play are prepared but not switched on:
-they run only by hand and need the set-up in [Google Play](#google-play). Anybody can build the
+(decision of 12 December 2026, spec 12.3). The workflows for Play are in use since 17 December
+2026; they run only by hand, with the set-up in [Google Play](#google-play). Anybody can build the
 app from the source (see the [README](../README.md#building)).
 
 ## How it works
@@ -220,7 +220,7 @@ To switch publishing off again, delete the variable or set it to anything else.
 ## Google Play
 
 Three workflows connect the pipeline to the Play Console (spec 12.7, R6 to R9; issue #33). They
-are prepared, not switched on: each runs **only when you start it by hand** (Actions → the
+are in use since 17 December 2026, and each runs **only when you start it by hand** (Actions → the
 workflow → Run workflow, branch `main`), never on a push, a schedule or a pull request, and each
 stops before doing anything when a setting it needs is missing, naming that setting.
 
@@ -258,7 +258,8 @@ into the log.
 
 The split protects the credential, not the bundle: a build that was tampered with (say, through a
 compromised Gradle plugin) still decides what this one upload contains. That is why the bundle is
-checked twice, and why every release stays a draft until you roll it out.
+checked twice, and why a release is a draft by default, which waits until you roll it out
+(release status `completed` exists, but is chosen by hand).
 
 **Safe defaults of the bundle workflow.**
 
@@ -431,9 +432,9 @@ sections 1 and 7). *Irreversible:* an app that was once offered for free can nev
 Set Paid and the price before step P5, also before an internal test.
 
 **P3. A release tag.** The bundle is built from a release tag, so that its version code is the one
-of a real release and is never used twice. Until now no release exists: set the base tag and the
-switch (steps 5 and 6 above). The next push to `main` then creates `v0.1.0` (version code 100).
-The GitHub release contains only the tag and the notes.
+of a real release and is never used twice. Done: the base tag and the switch (steps 5 and 6
+above) are set, and the release workflow has tagged every release since `v0.1.0` (version code
+100). The GitHub release contains only the tag and the notes.
 
 **P4. Build the first bundle.** Google requires the first bundle of a new app to be uploaded by
 hand in the Play Console. `play-check` works before that: confirmed on 17 Dec 2026 by one green
@@ -731,11 +732,60 @@ at the commit:
 *Success:* the internal track shows a draft release `0.1.1`. *Irreversible:* the version code is
 used from the moment of the upload.
 
-**P12. Later: production.** The account was created before 13 November 2023 (owner, 16 Dec 2026),
-so the closed test with 12 testers over 14 days for new personal accounts (spec 12.3, item G1)
-does not apply; the Play Console would show it if it did. The track plan is internal testing
-first, then production; no closed or open test is required. Production needs the permission of the
-third row in P8 and confirm production `production <version>`.
+**P12. Production: promote the tested release in the Play Console.** The account was created
+before 13 November 2023 (owner, 16 Dec 2026), so the closed test with 12 testers over 14 days for
+new personal accounts (spec 12.3, item G1) does not apply; a test track is still where a version is
+tried before production. The owner uses the closed test (`alpha`, since 0.10.0 on 22 Dec 2026)
+and the internal track.
+
+**The pipeline cannot move a version from one track to another.** Each run of **Play: upload the
+app bundle** uploads a new bundle, and Google Play takes each version code only once: a version
+that is already in a test track is refused ("Version code … is already uploaded to Google Play").
+So there are two ways, and the first is the normal one:
+
+1. **Normal: promote the tested release (Play Console, by hand).** Production gets the very bundle
+   that was tested, with the same version code and its "What's new" in every language.
+   1. Upload the version to a test track with the pipeline (P11, track `alpha` or `internal`) and
+      test that build on the devices.
+   2. Play Console → the app → Test and release → Testing → Closed testing (or Internal testing)
+      → the track → Releases → the tested release → **Promote release** → **Production**.
+   3. On the page that opens, check the release name, the bundle (its version code) and the notes,
+      then **Next**.
+   4. Choose how many users get it: a **staged rollout** with a percentage (for example 20 % for the
+      first days; recommended for the first production release), or 100 %. Then **Save**.
+   5. Publishing overview → **Send changes for review** (if the console asks). After Google's
+      review the release reaches the chosen share of users; with "Managed publishing" switched on,
+      only once you publish it there.
+   6. Later: Production → Releases → **Update rollout** to raise the percentage, up to 100 %.
+
+   The menu names follow Google's help pages; the console may word them differently (UNVERIFIED for
+   the exact names). This way needs no workflow run and no Play API permission for production.
+2. **Only for a version that was never uploaded: straight to production with the pipeline.** Track
+   `production`, **confirm production** `production <version>`, and the permission "Release to
+   production" of the third row in P8. This skips every test track, so the bundle reaches users
+   without having been installed from Google Play before; use it only when there is a reason. The
+   pipeline knows release status `draft` and `completed` only: with `draft` the release waits in
+   the Play Console, where you choose a staged percentage and roll it out as in step 4 above; with
+   `completed` it goes to all users after Google's review. A production upload through the API
+   has not been tried against Google yet.
+
+#### If a production release is bad
+
+A version code that has reached users can never be taken back, and Google Play has no downgrade:
+the way out is always a new, higher version.
+
+1. **Stop it spreading (Play Console, by hand).** Production → Releases → the release → **Halt
+   rollout**. Users who have the version keep it; nobody else gets it. This works for a staged
+   rollout; whether Google lets you halt a release at 100 % is UNVERIFIED, so start the first
+   production releases staged. A halted rollout can be resumed later with **Resume rollout**.
+2. **Fix forward.** Merge the fix (or a revert of the bad change) as a pull request titled `fix:`:
+   the release workflow tags a new patch version. Add its "What's new" in every language
+   (`changelogs/<versionCode>.txt`), upload it with **Play: upload the app bundle** to a test track,
+   test it, and promote it as in P12. If waiting for a test is worse than the risk, the same new
+   version can go straight to production with the pipeline (way 2 above).
+3. **What the pipeline cannot do:** promote a release between tracks, set or change a rollout
+   percentage, halt or resume a rollout, or upload an older version again. All of that happens in
+   the Play Console. It can only upload a new version to a track, as a draft or completed.
 
 ### Why our own script
 
@@ -857,10 +907,10 @@ half created and never reached anyone may be deleted as above.
 
 ## Not covered yet
 
-- **Google Play is prepared, not switched on (spec R6 to R9).** The workflows of
-  [Google Play](#google-play) exist; nothing runs until the owner has done its set-up and starts
-  a workflow by hand. The App Bundle is built again from the tag by `play-bundle.yml`; it is not
-  attached to the GitHub release.
+- **Google Play runs by hand only (spec R6 to R9).** The workflows of [Google Play](#google-play)
+  are in use since 17 December 2026, each started by the owner. The App Bundle is built again from
+  the tag by `play-bundle.yml`; it is not attached to the GitHub release. Moving a release between
+  tracks, rollout percentages and halting a rollout stay in the Play Console (P12).
 - **Notice when the store listing drifts (spec R8, next step).** Not switched on. Planned: a
   read-only `play-listing` diff after every merge that touches `fastlane/` and once a day, which
   opens or updates an issue "Store listing differs" and closes it once both sides agree (issue
@@ -869,8 +919,9 @@ half created and never reached anyone may be deleted as above.
   with a read-only service account that has only "View app information").
 - **Pictures of the store listing, the rest.** `play-listing` compares and uploads icon, feature
   graphic and screenshots (see *Images* under [Set-up](#set-up-in-this-order)), but only when
-  started by hand: a merge of new screenshots does not upload them by itself. The upload has not
-  yet run against Google Play; what the reference does not say is marked UNVERIFIED there. TV and
+  started by hand: a merge of new screenshots does not upload them by itself. The upload has run
+  against Google Play (20 Dec 2026); what the reference does not say and that run did not show is
+  marked UNVERIFIED there. TV and
   Wear pictures, the TV banner and a promo video are not handled (the app has none).
 - **Price in the Play Console (spec 12.5 M7, issue #137).** The `play` variant is a paid app for
   €5, with no billing code in the app. Create the app as paid and set up the payments profile and

@@ -5,7 +5,7 @@ From the first release on, the changes of every version are listed in its
 workflow from the pull request titles ([docs/releasing.md](docs/releasing.md)). This file keeps
 only the time before the first release.
 
-## [Unreleased]
+## Before 0.1.0 (released on 17 December 2026)
 
 ### Added
 
