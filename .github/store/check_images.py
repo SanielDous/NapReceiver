@@ -26,6 +26,10 @@ until a tablet picture has been uploaded):
 - App icon (images/icon.png and every --icon): "32-bit PNG (with alpha)", 512 by 512 px, at most
   1024 KB.
 
+On top: es-419 and fr-CA hold copies of the screenshots of es-ES and fr-FR (the app has one
+Spanish and one French; e2e/store/take-changed.sh copies them). A screenshot folder of such a
+language must hold exactly the files of the same folder of its original, byte for byte.
+
 same-render: whether an exported PNG is the render of its source (the icon and its SVG, issue
 #161) within a small tolerance for anti-aliasing: renderers differ along edges, not in colours.
 
@@ -57,6 +61,8 @@ SCREENSHOT_FOLDERS = {
     "sevenInchScreenshots": (MIN_TABLET_SCREENSHOTS, MAX_SCREENSHOTS),
     "tenInchScreenshots": (MIN_TABLET_SCREENSHOTS, MAX_SCREENSHOTS),
 }
+# Listing languages whose screenshots are copies of another's: {copy: original}.
+SCREENSHOT_COPIES = {"es-419": "es-ES", "fr-CA": "fr-FR"}
 FEATURE_SIZE = (1024, 500)
 ICON_SIZE = (512, 512)
 MAX_ICON_BYTES = 1024 * 1024
@@ -320,6 +326,20 @@ def check_icon(path):
     return problems
 
 
+def check_copy(copy, original):
+    """Problems of a screenshot folder that must be a copy of another: other names or other bytes."""
+    if not original.is_dir():
+        return [f"{copy}: a copy of {original}, which does not exist"]
+    mine = {p.name: p for p in copy.iterdir()}
+    theirs = {p.name: p for p in original.iterdir()}
+    problems = [f"{copy}: {name} is missing; the folder is a copy of {original}" for name in sorted(theirs.keys() - mine.keys())]
+    problems += [f"{copy}: {name} is not in {original}; the folder is a copy of it" for name in sorted(mine.keys() - theirs.keys())]
+    for name in sorted(mine.keys() & theirs.keys()):
+        if not mine[name].is_file() or not theirs[name].is_file() or mine[name].read_bytes() != theirs[name].read_bytes():
+            problems.append(f"{copy / name}: differs from {theirs[name]}; the folder is a copy of {original}")
+    return problems
+
+
 def check(root, icons=()):
     """Returns the list of problems, one line each; empty when all pictures obey the rules."""
     problems = []
@@ -331,6 +351,8 @@ def check(root, icons=()):
             for name, (least, most) in SCREENSHOT_FOLDERS.items():
                 if (images / name).is_dir():
                     problems += check_screenshots(images / name, least, most)
+                    if language.name in SCREENSHOT_COPIES:
+                        problems += check_copy(images / name, root / SCREENSHOT_COPIES[language.name] / "images" / name)
             for name in ("featureGraphic.png", "featureGraphic.jpg", "featureGraphic.jpeg"):
                 if (images / name).is_file():
                     problems += check_feature_graphic(images / name)

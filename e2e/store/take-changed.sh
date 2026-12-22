@@ -9,6 +9,10 @@
 # changed=true|false to $GITHUB_OUTPUT and a list of the changed pictures to
 # $RUNNER_TEMP/changed.md.
 #
+# The app has one Spanish and one French, so the run takes es-ES and fr-FR only; es-419 and fr-CA
+# get byte-for-byte copies of them (check_images.py checks that they stay copies). Without pictures
+# of its own a listing language would show those of the default language, English.
+#
 # The artifacts are data from another job, so nothing in them is trusted: the tree may hold the
 # fixed languages, their fixed folders and pictures named 1.png to 8.png, regular files of at most 8 MB
 # (Play's limit), and nothing else. They pass Play's rules (check_images.py check) before any of
@@ -20,7 +24,9 @@ shots=$1
 metadata=$2
 here=$(dirname "$0")
 images="$here/../../.github/store/check_images.py"
-languages=(de-DE en-US)
+languages=(de-DE en-US es-ES fr-FR it-IT nl-NL pl-PL pt-BR)
+# Listing languages that show the pictures of another: copy:source.
+copies=(es-419:es-ES fr-CA:fr-FR)
 devices=(phoneScreenshots tenInchScreenshots)
 max_bytes=$((8 * 1024 * 1024))
 list=${RUNNER_TEMP:-/tmp}/changed.md
@@ -106,6 +112,22 @@ for language in "${languages[@]}"; do
         note removed "$old"
       fi
     done
+  done
+done
+
+for pair in "${copies[@]}"; do
+  copy=${pair%%:*}
+  original=${pair#*:}
+  for device in "${devices[@]}"; do
+    from=$metadata/$original/images/$device
+    target=$metadata/$copy/images/$device
+    if [[ -d "$target" ]] && diff -rq "$from" "$target" > /dev/null; then
+      continue
+    fi
+    rm -rf "$target"
+    mkdir -p "$target"
+    cp "$from"/*.png "$target/"
+    note "copied from $original" "$target"
   done
 done
 

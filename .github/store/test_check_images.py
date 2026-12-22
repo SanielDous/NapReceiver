@@ -250,6 +250,31 @@ class CheckTest(unittest.TestCase):
         self.put("de-DE/images/phoneScreenshots/3.png", b"not a png")
         self.assertEqual(len(self.problems()), 2)
 
+    def test_es_419_and_fr_ca_are_copies_of_es_es_and_fr_fr(self):
+        self.shots("es-ES", (1080, 1920), (1920, 1080))
+        self.shots("es-419", (1080, 1920), (1920, 1080))
+        self.shots("fr-FR", *[(2560, 1440)] * 4, folder="tenInchScreenshots")
+        self.shots("fr-CA", *[(2560, 1440)] * 4, folder="tenInchScreenshots")
+        # The originals alone are fine: the run of the workflow takes no copies.
+        self.shots("it-IT", (1080, 1920), (1080, 1920))
+        self.assertEqual(self.problems(), [])
+        self.put("es-419/images/phoneScreenshots/2.png", png(1080, 1920, pixels=bytes(1080 * 1920 * 3)))
+        self.put("es-419/images/phoneScreenshots/3.png", png(1080, 1920, pixels=bytes(1080 * 1920 * 3)))
+        (self.root / "fr-CA/images/tenInchScreenshots/4.png").unlink()
+        problems = self.problems()
+        # es-419: 2 differs, 3 is not in es-ES; fr-CA: 4 is missing (3 pictures, too few for a tablet).
+        self.assertEqual(len(problems), 4, problems)
+        self.assertTrue(any("es-419/images/phoneScreenshots/2.png: differs" in p.replace("\\", "/") for p in problems), problems)
+        self.assertTrue(any("3.png is not in" in p for p in problems), problems)
+        self.assertTrue(any("4.png is missing" in p for p in problems), problems)
+        self.assertTrue(any("3 screenshots, Play takes 4 to 8" in p for p in problems), problems)
+
+    def test_a_copy_without_its_original_fails(self):
+        self.shots("fr-CA", (1080, 1920), (1080, 1920))
+        problems = self.problems()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("which does not exist", problems[0])
+
     def test_feature_graphic(self):
         self.put("de-DE/images/featureGraphic.png", png(1024, 500, pixels=bytes(1024 * 500 * 3)))
         self.put("en-US/images/featureGraphic.jpg", jpeg(1024, 500))

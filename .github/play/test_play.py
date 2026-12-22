@@ -1538,22 +1538,30 @@ class RepositoryPicturesTest(unittest.TestCase):
     """The pictures of this repository pass the checks that play-listing runs before an upload."""
 
     REPO = Path(__file__).resolve().parents[2]
+    LANGUAGES = ("de-DE", "en-US", "es-419", "es-ES", "fr-CA", "fr-FR", "it-IT", "nl-NL", "pl-PL", "pt-BR")
 
     def test_the_repository_pictures_are_ready_to_upload(self):
         root = self.REPO / "fastlane" / "metadata" / "android"
         icon = self.REPO / play.SHARED_ICON
         local = play.read_repo_images(root, play.repo_languages(root))
         self.assertEqual(play.validate_images(root, local, icon), [])
-        # Every language but the default one shows the default language's icon. A language may come
-        # with texts only (as Spanish did, issue #228): it then has no pictures of its own.
+        # Every language but the default one shows the default language's icon.
         others = sorted(language for language in local if language != "en-US")
         self.assertIn("de-DE", others)
         self.assertEqual(play.shared_icon(local, icon, "en-US", {}), others)
         self.assertEqual(local["en-US"]["icon"], [icon])
         for language in ("de-DE", "en-US"):
             self.assertEqual(len(local[language]["featureGraphic"]), 1)
-            self.assertEqual([p.name for p in local[language]["phoneScreenshots"]], [f"{n}.png" for n in range(1, 8)])
-            self.assertEqual([p.name for p in local[language]["tenInchScreenshots"]], [f"{n}.png" for n in range(1, 8)])
+        # Every listing language has the seven phone and tablet screenshots of its own language
+        # (spec 12.7 R5a), so that none shows the English ones; es-419 and fr-CA those of es-ES and
+        # fr-FR, byte for byte, so that play-listing uploads the same pictures to both.
+        self.assertEqual(sorted(local), sorted(self.LANGUAGES))
+        for language in self.LANGUAGES:
+            for kind in ("phoneScreenshots", "tenInchScreenshots"):
+                self.assertEqual([p.name for p in local[language].get(kind, [])], [f"{n}.png" for n in range(1, 8)], (language, kind))
+        for copy, original in (("es-419", "es-ES"), ("fr-CA", "fr-FR")):
+            for kind in ("phoneScreenshots", "tenInchScreenshots"):
+                self.assertEqual([play.sha256_of(p) for p in local[copy][kind]], [play.sha256_of(p) for p in local[original][kind]], (copy, kind))
 
 
 class LogSafetyTest(unittest.TestCase):
