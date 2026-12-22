@@ -1418,8 +1418,8 @@ class RepositoryPicturesTest(unittest.TestCase):
         self.assertEqual(local["en-US"]["icon"], [icon])
         for language in ("de-DE", "en-US"):
             self.assertEqual(len(local[language]["featureGraphic"]), 1)
-            self.assertEqual([p.name for p in local[language]["phoneScreenshots"]], [f"{n}.png" for n in range(1, 7)])
-            self.assertEqual([p.name for p in local[language]["tenInchScreenshots"]], [f"{n}.png" for n in range(1, 7)])
+            self.assertEqual([p.name for p in local[language]["phoneScreenshots"]], [f"{n}.png" for n in range(1, 8)])
+            self.assertEqual([p.name for p in local[language]["tenInchScreenshots"]], [f"{n}.png" for n in range(1, 8)])
 
 
 class LogSafetyTest(unittest.TestCase):
