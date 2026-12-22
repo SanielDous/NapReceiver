@@ -19,7 +19,7 @@ spec.loader.exec_module(check_site)
 
 STORE = check_site.STORE_URL
 SITE = Path("site")
-TRADEMARK = f'<p class="trademark">{check_site.TRADEMARK}</p>'
+TRADEMARK = f'<p class="trademark">{check_site.TRADEMARK} {check_site.ANDROID_TRADEMARK}</p>'
 
 
 def badge(lang, prefix="", href=STORE, alt=None, size=None):
@@ -164,6 +164,18 @@ class GooglePlayTest(unittest.TestCase):
         self.write("camera-clock-without-internet.html",
                    page(f"<p>The app is on Google Play.</p>{TRADEMARK}", check_site.BASE, footer=""))
         self.assertError("trademark")
+
+    def test_missing_android_line_fails(self):
+        self.write("camera-clock-without-internet.html",
+                   page("<p>An app for Android.</p>", check_site.BASE,
+                        footer=f'<p class="trademark">{check_site.TRADEMARK}</p>'))
+        self.assertError("names Android")
+
+    def test_android_line_alone_passes_without_google_play(self):
+        self.write("camera-clock-without-internet.html",
+                   page("<p>An app for Android.</p>", check_site.BASE,
+                        footer=f'<p class="trademark" lang="en">{check_site.ANDROID_TRADEMARK}</p>'))
+        self.assertEqual(self.errors(), [])
 
     def test_missing_offer_fails(self):
         base = check_site.BASE

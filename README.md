@@ -16,7 +16,7 @@ to the camera address you enter and, when you ask it to, searches your own
 network for cameras. The details are under
 [Permissions and network behaviour](#permissions-and-network-behaviour).
 
-> **Status: in development, not available yet.** It is planned for Google Play.
+> **Get it on [Google Play](https://play.google.com/store/apps/details?id=io.github.sanieldous.napreceiver)** for a one-time price of €5.
 
 Project site with a set-up guide for parents, in English and German:
 [sanieldous.github.io/NapReceiver](https://sanieldous.github.io/NapReceiver/)
@@ -68,9 +68,10 @@ phones or cameras have been tried yet.
 
 ## Get it
 
-NapReceiver is not available yet. It is planned for Google Play, as a paid app
-for a one-time price of €5, with no trial and no in-app purchases. On request,
-the purchase is refunded up to one week after buying.
+NapReceiver is on [Google Play](https://play.google.com/store/apps/details?id=io.github.sanieldous.napreceiver),
+as a paid app for a one-time price of €5 (Google Play shows the price for your
+country), with no trial and no in-app purchases. On request, the purchase is
+refunded up to one week after buying.
 
 The releases on GitHub contain the source code and the release notes, no app
 file. To work on the app, build it from source (see [Building](#building)).
@@ -222,7 +223,7 @@ Build variants (identical in function):
 | Variant | Meant for |
 |---|---|
 | `foss` | Building from source and development. Free dependencies only. |
-| `play` | Google Play (planned). The price is set in the Play Console; the app contains no billing code. |
+| `play` | Google Play. The price is set in the Play Console; the app contains no billing code. |
 
 ## Project layout
 
@@ -258,4 +259,5 @@ different name and icon.
 The Google Play badges of the website (`site/img/en/google-play-badge.png`,
 `site/img/de/google-play-badge.png`) are Google's artwork, used unchanged
 under Google's badge guidelines, and are **not** covered by the GPL. Google
-Play and the Google Play logo are trademarks of Google LLC.
+Play and the Google Play logo are trademarks of Google LLC. Android is a
+trademark of Google LLC.

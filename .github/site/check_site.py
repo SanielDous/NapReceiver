@@ -40,7 +40,8 @@ is exactly that address; no link leads to another app store or to an app file (.
 start pages and the guides of both languages show Google's badge in their language, as the link
 to the store entry, with its alt text; the badge files are Google's files unchanged (SHA-256), and
 their width and height keep the file's proportions and a badge at least 28 px high. Every page
-that names Google Play carries the trademark line in its footer. The start pages carry "offers"
+that names Google Play carries Google's trademark line for it in its footer, and every page that
+names Android the line for Android. The start pages carry "offers"
 in their JSON-LD with the store address, the same on both languages, and the price is visible
 on the page.
 
@@ -136,6 +137,9 @@ APP_FILE = re.compile(r"\.(?:apk|aab|xapk|apks)(?:[?#].*)?$", re.IGNORECASE)
 LINKED_IMG = re.compile(r"<a\b([^>]*)>\s*(<img\b[^>]*>)\s*</a>", re.IGNORECASE)
 FOOTER = re.compile(r"<footer\b.*?</footer>", re.DOTALL | re.IGNORECASE)
 TRADEMARK = "Google Play and the Google Play logo are trademarks of Google LLC."
+ANDROID_TRADEMARK = "Android is a trademark of Google LLC."
+# Google's trademark lines: a page that names the mark carries the line in its footer (W8).
+TRADEMARKS = (("Google Play", TRADEMARK), ("Android", ANDROID_TRADEMARK))
 BADGE_NAME = "google-play-badge.png"
 
 
@@ -499,8 +503,11 @@ def check_google_play(site, errors, gradle=GRADLE):
         if rel in BADGE_PAGES and not badges:
             errors.append(f"{page}: the Google Play badge is missing")
         footer = FOOTER.search(text)
-        if ("Google Play" in visible_text(text) or badges) and not (footer and TRADEMARK in plain(footer.group(0))):
-            errors.append(f"{page}: names Google Play, so its footer needs the line \"{TRADEMARK}\"")
+        visible = visible_text(text)
+        footer_text = plain(footer.group(0)) if footer else ""
+        for mark, line in TRADEMARKS:
+            if (mark in visible or (badges and mark == "Google Play")) and line not in footer_text:
+                errors.append(f"{page}: names {mark}, so its footer needs the line \"{line}\"")
 
     offers = {}
     for rel in START_PAGES:
