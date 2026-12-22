@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.start.RestartOffer
@@ -44,16 +45,24 @@ object RestartNotice {
             return
         }
         val due = runCatching {
-            val wasMonitoring = MonitoringMarker(context).wasMonitoring
+            val marker = MonitoringMarker(context)
+            val record = marker.record()
+            val bootCount = marker.bootCount()
+            val nowMs = SystemClock.elapsedRealtime()
             val settings = SettingsStore(context).load()
             // Asks for the list alone; the keystore is not needed for it.
             val cameraStored = !CameraStore(context).isEmpty()
+            if (record.running && !RestartOffer.phoneRestarted(record, bootCount, nowMs)) {
+                // Since Android 15 the app gets this broadcast when it leaves the stopped state.
+                DiagnosticLog.add(LOG_TAG, "app left the stopped state, the phone did not restart: no notice")
+                return@runCatching false
+            }
             DiagnosticLog.add(
                 LOG_TAG,
-                "phone restarted, was monitoring=$wasMonitoring, " +
+                "phone restarted, was monitoring=${record.running}, " +
                     "setting=${settings.startAfterBoot}, camera stored=$cameraStored",
             )
-            RestartOffer.dueAfterBoot(wasMonitoring, settings, cameraStored)
+            RestartOffer.dueAfterBoot(record, bootCount, nowMs, settings, cameraStored)
         }.getOrElse {
             // The class alone: a message could name what is stored.
             DiagnosticLog.add(LOG_TAG, "phone restarted, stored state not read: ${it.javaClass.simpleName}")

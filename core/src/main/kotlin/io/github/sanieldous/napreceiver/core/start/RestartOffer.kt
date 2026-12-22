@@ -1,5 +1,7 @@
 package io.github.sanieldous.napreceiver.core.start
 
+import io.github.sanieldous.napreceiver.core.resume.ResumePolicy
+import io.github.sanieldous.napreceiver.core.resume.RunRecord
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 
 /**
@@ -9,11 +11,27 @@ import io.github.sanieldous.napreceiver.core.settings.AppSettings
 public object RestartOffer {
 
     /**
-     * Whether the notification is due once the phone has started again. [wasMonitoring] says that
-     * monitoring was switched on and nobody switched it off before the phone went down.
+     * Whether the notification is due once Android says the phone has started. [record] is the
+     * stored run: [RunRecord.running] says that monitoring was switched on and nobody switched it
+     * off before the phone went down.
+     *
+     * Since Android 15 an app that leaves the stopped state (after "Force stop") gets the same
+     * broadcast, although the phone did not restart. A run of this start of the phone is therefore
+     * no reason for the notification (F41: the count of the starts, else the clock since the start);
+     * see [phoneRestarted]. A flag without run data counts as a run of an earlier start.
      */
-    public fun dueAfterBoot(wasMonitoring: Boolean, settings: AppSettings, cameraStored: Boolean): Boolean =
-        wasMonitoring && settings.startAfterBoot && cameraStored
+    public fun dueAfterBoot(
+        record: RunRecord,
+        currentBootCount: Int?,
+        nowMs: Long,
+        settings: AppSettings,
+        cameraStored: Boolean,
+    ): Boolean =
+        record.running && phoneRestarted(record, currentBootCount, nowMs) && settings.startAfterBoot && cameraStored
+
+    /** Whether the phone has started since the stored run, rather than the app only leaving the stopped state. */
+    public fun phoneRestarted(record: RunRecord, currentBootCount: Int?, nowMs: Long): Boolean =
+        !ResumePolicy.sameBoot(record, currentBootCount, nowMs)
 
     /** What a tap on the notification leads to. */
     public enum class Tap {

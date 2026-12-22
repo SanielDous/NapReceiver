@@ -120,6 +120,26 @@ class RestartNoticeTest {
         assertEquals(WatchdogState.OFF, MonitorMode.state)
     }
 
+    /**
+     * Since Android 15 an app that leaves the stopped state (after "Force stop") gets the broadcast
+     * of a restart as well, although the phone did not restart (run 51191354763). A run of this
+     * start of the phone gives no notice; a flag without run data still does (above).
+     */
+    @Test
+    fun aRunOfThisStartOfThePhoneGivesNoNotice() {
+        storeCamera()
+        SettingsStore(context).save(AppSettings(startAfterBoot = true))
+        marker.startRun("", SystemClock.elapsedRealtime() - 3_000)
+        DiagnosticLog.clear()
+        instrumentation.runOnMainSync { boot() }
+
+        assertTrue(DiagnosticLog.text(), "the phone did not restart: no notice" in DiagnosticLog.text())
+        settle(1_500)
+        assertFalse("no notice without a restart", noticeShown())
+        // Only reads: the run is left for the hint of F42.
+        assertTrue(marker.wasMonitoring)
+    }
+
     /** A start sets the marker and takes the notification away, a stop by the user clears the marker. */
     @Test
     fun aStartSetsTheMarkerAndAStopClearsIt() {
