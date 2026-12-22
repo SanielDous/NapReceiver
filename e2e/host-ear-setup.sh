@@ -36,10 +36,14 @@ pactl list short sinks
 socket="$XDG_RUNTIME_DIR/napreceiver-ear.sock"
 pactl load-module module-native-protocol-unix auth-anonymous=1 socket="$socket"
 server="unix:$socket"
-PULSE_SERVER=$server pactl info | head -3
+pactl --server="$server" info >/dev/null && echo "PulseAudio answers on $server"
 if [[ -n "${GITHUB_ENV:-}" ]]; then
   {
     echo "PULSE_SERVER=$server"
+    # QEMU's PulseAudio driver takes its server from here.
+    echo "QEMU_PA_SERVER=$server"
+    echo "QEMU_PA_SINK=ear"
+    echo "QEMU_PA_SOURCE=mic.monitor"
     echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
     # The audio backend of the emulator's QEMU.
     echo "QEMU_AUDIO_DRV=pa"
