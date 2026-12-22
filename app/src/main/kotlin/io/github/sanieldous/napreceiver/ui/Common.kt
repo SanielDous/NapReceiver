@@ -251,7 +251,7 @@ internal fun VideoView(
  * layout). In memory only.
  */
 @Stable
-internal class PictureZoom {
+class PictureZoom {
     var zoom: Zoom by mutableStateOf(Zoom())
     var size: IntSize by mutableStateOf(IntSize.Zero)
 }
