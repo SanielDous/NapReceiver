@@ -227,6 +227,11 @@
     <string name="notification_volume_zero">volume à zéro</string>
     <string name="setting_keep_screen_on_title">Garder l’écran allumé</string>
     <string name="setting_keep_screen_on_text">Pendant la surveillance, tant que l’image est à l’écran. Désactivé : l’écran s’éteint comme d’habitude, et la surveillance continue. S’applique immédiatement.</string>
+    <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
+    <string name="setting_pip_title">Picture-in-picture en quittant l’appli</string>
+    <string name="setting_pip_text">Si tu quittes l’appli depuis son écran principal pendant la surveillance, l’image reste dans une petite fenêtre au-dessus des autres applis. Dans la fenêtre, le flux principal continue avec l’image, ce qui consomme plus de batterie que le son seul. La fenêtre ne garde pas l’écran allumé. Si tu la fermes, seul le son continue, comme d’habitude. S’applique immédiatement.</string>
+    <string name="setting_pip_not_on_this_phone">Ce téléphone ne propose pas le Picture-in-picture.</string>
+    <string name="setting_pip_off_in_android">Le Picture-in-picture est désactivé pour cette appli dans les paramètres d’Android. Tant qu’il n’y est pas autorisé, quitter l’appli fonctionne comme avant.</string>
     <string name="setting_level_notification_title">Niveau sonore dans la notification</string>
     <string name="setting_level_notification_text">Montre d’un coup d’œil que le son arrive. Il est actualisé à quelques secondes d’intervalle.</string>
     <string name="setting_notification_picture_title">Image dans la notification</string>
@@ -457,6 +462,7 @@
     <string name="settings_summary_dark">Toujours sombre</string>
     <string name="settings_summary_follow_system">Clair ou sombre comme le téléphone</string>
     <string name="settings_summary_screen_on">L’écran reste allumé</string>
+    <string name="settings_summary_pip">Picture-in-picture</string>
     <string name="settings_summary_picture">Image dans la notification</string>
     <string name="settings_summary_restart">Rappel après un redémarrage</string>
     <string name="settings_summary_short_log">Journal court</string>

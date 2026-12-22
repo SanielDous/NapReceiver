@@ -88,6 +88,11 @@ public data class AppSettings(
     /** F11a, issue #241: the picture shows the section the app's picture was zoomed to last. */
     val pictureFollowsZoom: Boolean = true,
     /**
+     * F8a, issue #242: leaving the app from the home screen while monitoring runs shows the picture
+     * in a small window above other apps (picture-in-picture). Off by default.
+     */
+    val pictureInPicture: Boolean = false,
+    /**
      * N4a, issue #131: the camera may also be reached through a VPN app over mobile data. Off by
      * default; switched on only after a confirmation, and never by a settings file (S7).
      */

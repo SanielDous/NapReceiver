@@ -112,6 +112,7 @@ import io.github.sanieldous.napreceiver.core.settings.SettingsItem
 import io.github.sanieldous.napreceiver.core.settings.SettingsSearch
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
 import io.github.sanieldous.napreceiver.core.settings.Theme
+import io.github.sanieldous.napreceiver.core.view.PictureInPictureSupport
 import io.github.sanieldous.napreceiver.data.LogExport
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -156,6 +157,8 @@ fun SettingsScreen(
     nav: SettingsNav = rememberSettingsNav(),
     page: SettingsPage = nav.page,
     leaving: Boolean = false,
+    // F8a, issue #242: whether the phone, and Android for this app, offer picture-in-picture.
+    pictureInPictureSupport: PictureInPictureSupport = PictureInPictureSupport.AVAILABLE,
 ) {
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) onExport(uri)
@@ -239,6 +242,7 @@ fun SettingsScreen(
         onTestAlarm = { go(onTestAlarm) },
         onAcknowledgeTestAlarm = { go(onAcknowledgeTestAlarm) },
         onAskVpnOverMobileData = { go { confirmVpnOverMobileData = true } },
+        pictureInPictureSupport = pictureInPictureSupport,
     )
 
     val category = page.category
@@ -514,6 +518,7 @@ private class Rows(
     val onAcknowledgeTestAlarm: () -> Unit,
     // N4a: switching the way through a VPN app over mobile data on asks first (S5).
     val onAskVpnOverMobileData: () -> Unit,
+    val pictureInPictureSupport: PictureInPictureSupport,
 )
 
 /** The first page: the categories with their values, then the setup and the safety note. */
@@ -551,7 +556,7 @@ private fun ListPage(
         ) {
             if (rows.monitoring) NextStartNote()
             for (category in SettingsCategory.entries) {
-                CategoryRow(category, summary(category, rows.settings), onClick = { onOpen(category) })
+                CategoryRow(category, summary(category, rows.settings, rows.pictureInPictureSupport), onClick = { onOpen(category) })
             }
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             // O8, O13: the guided first start and the safety note stay within reach; G6: so do the
@@ -1267,6 +1272,28 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
                 onChange = { onChange { current -> current.copy(keepScreenOnWithVideo = it) } },
             )
         }
+        // F8a, issue #242: what the window costs, before it is switched on. Where the phone has no
+        // picture-in-picture it cannot be switched on; where Android forbids it for the app, it can,
+        // and the line below says why nothing happens until Android allows it.
+        SettingsItem.PICTURE_IN_PICTURE -> Padded {
+            val support = rows.pictureInPictureSupport
+            SwitchSetting(
+                tag = item.tag,
+                title = R.string.setting_pip_title,
+                description = R.string.setting_pip_text,
+                // A phone without the window shows it off, also when a file from another phone
+                // brought it in as on: it does nothing here, and it could not be switched off.
+                checked = settings.pictureInPicture && support != PictureInPictureSupport.NOT_ON_THIS_PHONE,
+                default = default.pictureInPicture,
+                warning = when (support) {
+                    PictureInPictureSupport.NOT_ON_THIS_PHONE -> R.string.setting_pip_not_on_this_phone
+                    PictureInPictureSupport.OFF_IN_ANDROID -> R.string.setting_pip_off_in_android
+                    PictureInPictureSupport.AVAILABLE -> null
+                },
+                enabled = support != PictureInPictureSupport.NOT_ON_THIS_PHONE,
+                onChange = { onChange { current -> current.copy(pictureInPicture = it) } },
+            )
+        }
         SettingsItem.LEVEL_IN_NOTIFICATION -> Padded {
             SwitchSetting(
                 tag = item.tag,
@@ -1593,7 +1620,11 @@ private fun ShareLogRow(tag: String) {
 
 /** The values a category names under its title on the list, the most important first. */
 @Composable
-private fun summary(category: SettingsCategory, settings: AppSettings): String {
+private fun summary(
+    category: SettingsCategory,
+    settings: AppSettings,
+    pictureInPictureSupport: PictureInPictureSupport = PictureInPictureSupport.AVAILABLE,
+): String {
     val parts = when (category) {
         SettingsCategory.ALARM -> listOfNotNull(
             stringResource(R.string.settings_summary_grace, settings.gracePeriodSeconds),
@@ -1626,6 +1657,8 @@ private fun summary(category: SettingsCategory, settings: AppSettings): String {
         SettingsCategory.DISPLAY -> listOfNotNull(
             stringResource(if (settings.theme == Theme.FOLLOW_SYSTEM) R.string.settings_summary_follow_system else R.string.settings_summary_dark),
             stringResource(R.string.settings_summary_screen_on).takeIf { settings.keepScreenOnWithVideo },
+            stringResource(R.string.settings_summary_pip)
+                .takeIf { settings.pictureInPicture && pictureInPictureSupport != PictureInPictureSupport.NOT_ON_THIS_PHONE },
             stringResource(R.string.settings_summary_picture).takeIf { settings.notificationPicture },
             stringResource(R.string.settings_summary_restart).takeIf { settings.startAfterBoot },
         )
@@ -1688,6 +1721,7 @@ val SettingsItem.title: Int
         SettingsItem.BLUETOOTH_WARNING -> R.string.setting_bluetooth_warning_title
         SettingsItem.THEME -> R.string.setting_theme_title
         SettingsItem.KEEP_SCREEN_ON -> R.string.setting_keep_screen_on_title
+        SettingsItem.PICTURE_IN_PICTURE -> R.string.setting_pip_title
         SettingsItem.LEVEL_IN_NOTIFICATION -> R.string.setting_level_notification_title
         SettingsItem.NOTIFICATION_PICTURE -> R.string.setting_notification_picture_title
         SettingsItem.PICTURE_LOCK_SCREEN -> R.string.setting_picture_lock_screen_title
@@ -1738,6 +1772,7 @@ val SettingsItem.texts: List<Int>
         SettingsItem.BLUETOOTH_WARNING -> listOf(R.string.setting_bluetooth_warning_text)
         SettingsItem.THEME -> listOf(R.string.setting_theme_text)
         SettingsItem.KEEP_SCREEN_ON -> listOf(R.string.setting_keep_screen_on_text)
+        SettingsItem.PICTURE_IN_PICTURE -> listOf(R.string.setting_pip_text)
         SettingsItem.LEVEL_IN_NOTIFICATION -> listOf(R.string.setting_level_notification_text)
         SettingsItem.NOTIFICATION_PICTURE -> listOf(R.string.setting_notification_picture_text)
         SettingsItem.PICTURE_LOCK_SCREEN -> listOf(R.string.setting_picture_lock_screen_text)

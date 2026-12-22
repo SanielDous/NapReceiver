@@ -225,6 +225,11 @@
     <string name="notification_volume_zero">volume nul</string>
     <string name="setting_keep_screen_on_title">Scherm aanlaten</string>
     <string name="setting_keep_screen_on_text">Zolang de bewaking loopt en het beeld op het scherm staat. Uit: het scherm gaat zoals gewoonlijk uit, en de bewaking loopt door. Geldt meteen.</string>
+    <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
+    <string name="setting_pip_title">Scherm-in-scherm bij het verlaten van de app</string>
+    <string name="setting_pip_text">Verlaat je de app vanaf het startscherm van de app terwijl de bewaking loopt, dan blijft het beeld in een klein venster boven andere apps. In het venster loopt de hoofdstream met beeld door; dat kost meer batterij dan alleen het geluid. Het venster houdt het scherm niet aan. Sluit je het, dan loopt zoals gewoonlijk alleen het geluid door. Geldt meteen.</string>
+    <string name="setting_pip_not_on_this_phone">Deze telefoon biedt geen scherm-in-scherm.</string>
+    <string name="setting_pip_off_in_android">Scherm-in-scherm staat voor deze app uit in de instellingen van Android. Zolang het daar niet is toegestaan, werkt het verlaten van de app zoals voorheen.</string>
     <string name="setting_level_notification_title">Geluidsniveau in de melding</string>
     <string name="setting_level_notification_text">Laat in één oogopslag zien dat er geluid binnenkomt. Het wordt om de paar seconden vernieuwd.</string>
     <string name="setting_notification_picture_title">Beeld in de melding</string>
@@ -451,6 +456,7 @@
     <string name="settings_summary_dark">Altijd donker</string>
     <string name="settings_summary_follow_system">Licht of donker zoals de telefoon</string>
     <string name="settings_summary_screen_on">Scherm blijft aan</string>
+    <string name="settings_summary_pip">Scherm-in-scherm</string>
     <string name="settings_summary_picture">Beeld in de melding</string>
     <string name="settings_summary_restart">Herinnering na herstart</string>
     <string name="settings_summary_short_log">Kort logboek</string>
