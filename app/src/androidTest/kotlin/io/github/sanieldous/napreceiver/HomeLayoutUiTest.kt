@@ -1001,6 +1001,12 @@ class HomeLayoutUiTest {
         largeFontOnASmallPhone(SPANISH, "portrait-large-font-alarm-es")
     }
 
+    /** The same in Dutch (issue #228), whose compound words can be long. */
+    @Test
+    fun inDutchALargeFontOnASmallPhoneKeepsTheButtonsWholeAndInReach() {
+        largeFontOnASmallPhone(DUTCH, "portrait-large-font-alarm-nl")
+    }
+
     private fun largeFontOnASmallPhone(locale: Locale, picture: String) {
         val localeResources = resources(locale)
         screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = locale)) {
@@ -1318,6 +1324,8 @@ class HomeLayoutUiTest {
         // Issue #228: Spanish in the smallest windows, where only the acknowledge has to fit.
         Window("300x300-font2-es", 300, 300, 2f, SPANISH, StateRoom.NONE),
         Window("200x190-font2-es", 200, 190, 2f, SPANISH, StateRoom.NONE),
+        Window("300x300-font2-nl", 300, 300, 2f, DUTCH, StateRoom.NONE),
+        Window("200x190-font2-nl", 200, 190, 2f, DUTCH, StateRoom.NONE),
     )
 
     /** Connected and heard, as the service writes it, with the battery and three quiet minutes. */
@@ -1401,6 +1409,8 @@ class HomeLayoutUiTest {
         const val SMALL_HEIGHT_DP = 640
         /** Issue #228: the app's texts in Spanish (values-es). */
         val SPANISH: Locale = Locale.forLanguageTag("es")
+        /** Issue #228: the app's texts in Dutch (values-nl). */
+        val DUTCH: Locale = Locale.forLanguageTag("nl")
         const val TAP_WIDTH_DP = 360
         const val FLING_WIDTH_DP = 360
         const val FLING_HEIGHT_DP = 480
