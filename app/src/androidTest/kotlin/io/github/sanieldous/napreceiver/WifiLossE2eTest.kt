@@ -63,6 +63,7 @@ class WifiLossE2eTest {
         try {
             Cleanup.stopMonitoring(context)
         } finally {
+            Phone.finishAll(AlarmActivity::class.java)
             scenario.close()
             context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
         }
@@ -96,6 +97,57 @@ class WifiLossE2eTest {
             way = "way to the camera: none, no Wi-Fi, cable or usable VPN",
         )
     }
+
+    /**
+     * Scenario 9, acceptance test 3, F21 and F17, with the shortest detection time and grace
+     * period: the Wi-Fi goes off during monitoring. The outage is seen, the alarm comes after the
+     * grace period and not before, names the missing network and sounds on the alarm stream. The
+     * waits between attempts grow to the longest of the settings (60 s); then the Wi-Fi comes
+     * back, and the app tries at once ("network available, reconnecting at once") and is connected
+     * well before that wait is over.
+     */
+    @Test
+    fun withTheWifiOffTheAlarmComesAndWithItBackTheAppReconnectsAtOnce() {
+        SettingsStore(context).save(AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 60))
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        var failure: Throwable? = null
+        try {
+            DiagnosticLog.clear()
+            val cutAt = SystemClock.elapsedRealtime()
+            shell("cmd wifi set-wifi-enabled disabled")
+            waitUntil("the outage is seen", SHORT_DETECTION_MS + TICKS_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
+            assertFalse("no alarm before the grace period", MonitorMode.alarm)
+            waitUntil("the alarm", SHORT_GRACE_MS + SHORT_DETECTION_MS + ALARM_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
+            assertTrue("the alarm waited for the grace period", SystemClock.elapsedRealtime() - cutAt >= SHORT_GRACE_MS - CLOCK_TOLERANCE_MS)
+            assertEquals(DiagnosticLog.text(), context.getString(R.string.cause_network_lost), MonitorMode.causeText)
+            waitUntil("the alarm sounds on the alarm stream", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
+            // F16: the waits grow 1, 2, 4, 8 s and then the longest of the settings.
+            waitUntil("the next attempt waits the longest time", LONG_WAIT_REACHED_MS) { longWaitScheduled() }
+        } catch (e: Throwable) {
+            failure = e
+            throw e
+        } finally {
+            try {
+                switchWifiOn()
+            } catch (e: Throwable) {
+                val first = failure ?: throw e
+                first.addSuppressed(e)
+            }
+        }
+        val backAt = SystemClock.elapsedRealtime()
+        waitUntil("the app tries at once when the Wi-Fi is back", UI_MS) { "network available, reconnecting at once" in DiagnosticLog.text() }
+        waitUntil("monitoring is back over the Wi-Fi", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        val connectedAfterMs = SystemClock.elapsedRealtime() - backAt
+        assertTrue(
+            "connected $connectedAfterMs ms after the Wi-Fi was back, not after the wait of 60 s: ${DiagnosticLog.text()}",
+            connectedAfterMs < AT_ONCE_MS,
+        )
+        waitUntil("the alarm sound ends", UI_MS) { !Phone.alarmPlays() }
+    }
+
+    /** A line "reconnect attempt N in 60 s": the wait is the longest of the settings. */
+    private fun longWaitScheduled(): Boolean = DiagnosticLog.text().lines().any { "reconnect attempt " in it && it.endsWith(" in 60 s") }
 
     private fun wifiOffReachesNothing(cause: String, way: String) {
         assumeTrue("the emulator has mobile data beside the Wi-Fi", hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
@@ -168,6 +220,22 @@ class WifiLossE2eTest {
 
         /** Several attempts, all within the grace period. */
         const val WATCH_MS = 15_000L
+
+        /** T3: the shortest detection time and grace period the settings allow. */
+        const val SHORT_DETECTION_MS = 3_000L
+        const val SHORT_GRACE_MS = 10_000L
+        const val ALARM_MARGIN_MS = 15_000L
+        const val CLOCK_TOLERANCE_MS = 100L
+        const val UI_MS = 15_000L
+
+        /** The waits 1, 2, 4 and 8 s after the outage, and a slow runner. */
+        const val LONG_WAIT_REACHED_MS = 45_000L
+
+        /**
+         * From the Wi-Fi validated again to connected: the attempt at once and its first sound,
+         * for a slow runner, far below the wait of 60 s the attempts had reached.
+         */
+        const val AT_ONCE_MS = 20_000L
         const val WIFI_BACK_MS = 60_000L
         const val RECONNECT_MS = 60_000L
         const val ANDROID_17 = 37

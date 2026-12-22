@@ -46,10 +46,10 @@ esac
 
 if [[ "$with_37" == true ]]; then
   apis="36 37.0"
-  matrix='{"api":["36","37.0"],"shard":[1,2,3],"include":[{"api":"37.0","optional":true}]}'
+  matrix='{"api":["36","37.0"],"shard":[1,2,3,4],"include":[{"api":"37.0","optional":true}]}'
 else
   apis="36"
-  matrix='{"api":["36"],"shard":[1,2,3]}'
+  matrix='{"api":["36"],"shard":[1,2,3,4]}'
 fi
 
 echo "apis=$apis"

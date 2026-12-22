@@ -345,6 +345,8 @@ class SetupUiTest {
         compose.onNodeWithTag("setup_alarm_start").performClick()
         waitForTag("setup_alarm_sounding")
         assertTrue(MonitorMode.testAlarmSounding)
+        // The tone itself, on the alarm stream, as the real alarm (O12).
+        compose.waitUntil(10_000) { Phone.alarmAudibleProblem().isEmpty() }
         assertFalse("nothing may take it for an alarm of monitoring", MonitorMode.alarmSounding)
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         compose.waitUntil(10_000) { testAlarmNotification() != null }
@@ -362,6 +364,7 @@ class SetupUiTest {
         assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
         compose.waitUntil(10_000) { testAlarmNotification() == null }
         assertFalse(MonitorMode.testAlarmSounding)
+        compose.waitUntil(10_000) { !Phone.alarmPlays() }
         compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_done)).assert(filled)
         assertEquals(1, compose.onAllNodes(filled).fetchSemanticsNodes().size)
     }

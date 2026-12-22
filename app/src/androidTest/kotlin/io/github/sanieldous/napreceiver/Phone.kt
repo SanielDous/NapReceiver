@@ -1,0 +1,139 @@
+package io.github.sanieldous.napreceiver
+
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
+import android.os.ParcelFileDescriptor
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+
+/**
+ * What the phone itself says about the app, beyond the app's own state: the alarm on the audio
+ * output (N3, F23), the wake lock of the service (N6), the screen and its lock (F24). The tests of
+ * the alarm, the outages and the dark phone share it; everything is read from Android, not from a
+ * flag of the app, so that a test fails when the flag and the phone disagree.
+ */
+internal object Phone {
+
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val context: Context get() = instrumentation.targetContext
+
+    /** The tag of the service's own wake lock (`MonitorService`, N6). */
+    const val MONITOR_WAKE_LOCK = "napreceiver:monitor"
+
+    /** Runs a shell command as the shell user and returns its output, read to the end. */
+    fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use {
+            it.readBytes().toString(Charsets.UTF_8)
+        }
+
+    /** The active players with the usage of an alarm, from Android's list of active playbacks. */
+    fun alarmPlayers(): List<AudioPlaybackConfiguration> =
+        context.getSystemService(AudioManager::class.java).activePlaybackConfigurations
+            .filter { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
+
+    /** An alarm plays: a player with the usage of an alarm is active (`AudioPlaybackConfiguration`). */
+    fun alarmPlays(): Boolean = alarmPlayers().isNotEmpty()
+
+    /**
+     * F23, N3: the alarm sounds as far as the emulator can tell, its output is not recorded. An
+     * active player with the usage of an alarm, on the alarm stream, whose volume is above zero and
+     * not muted. Empty when it holds, else what is wrong, for the message of an assertion.
+     */
+    fun alarmAudibleProblem(): String {
+        val audio = context.getSystemService(AudioManager::class.java)
+        val players = alarmPlayers()
+        val problems = buildList {
+            if (players.isEmpty()) add("no active player with the usage of an alarm")
+            players.filter { it.audioAttributes.volumeControlStream != AudioManager.STREAM_ALARM }
+                .forEach { add("a player is not on the alarm stream: $it") }
+            if (audio.getStreamVolume(AudioManager.STREAM_ALARM) <= 0) add("the alarm stream is at volume 0")
+            if (audio.isStreamMute(AudioManager.STREAM_ALARM)) add("the alarm stream is muted")
+            // Android writes why a player is muted into its description (mutedState since
+            // Android 14); a player of the alarm muted by Do not disturb or an app op shows there.
+            players.map { it.toString() }.filter { MUTED.containsMatchIn(it) }.forEach { add("a player is muted: $it") }
+        }
+        return if (problems.isEmpty()) "" else problems.joinToString("; ") + "\nplayers: " + allPlayers()
+    }
+
+    /** Every active playback, as Android describes it, for messages. */
+    fun allPlayers(): String =
+        context.getSystemService(AudioManager::class.java).activePlaybackConfigurations.joinToString("\n") { it.toString() }
+
+    /**
+     * N6: whether the service holds its wake lock. Read from the list of wake locks held now in
+     * `dumpsys power` ("Wake Locks: size=N" and its lines), not from its history of acquired and
+     * released locks further down.
+     */
+    fun monitorWakeLockHeld(): Boolean = heldWakeLocks().any { "'$MONITOR_WAKE_LOCK'" in it }
+
+    /** The lines of the wake locks held now, from `dumpsys power`. */
+    fun heldWakeLocks(): List<String> {
+        val lines = shell("dumpsys power").lines()
+        val start = lines.indexOfFirst { it.trim().startsWith("Wake Locks: size=") }
+        if (start < 0) throw AssertionError("dumpsys power has no list of wake locks:\n${lines.take(40).joinToString("\n")}")
+        return lines.drop(start + 1).takeWhile { it.isNotBlank() }
+    }
+
+    fun interactive(): Boolean = context.getSystemService(PowerManager::class.java).isInteractive
+
+    fun keyguardLocked(): Boolean = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    /** Turns the screen off, as the power key does, and waits until Android says it is off. */
+    fun screenOff() {
+        shell("input keyevent KEYCODE_SLEEP")
+        waitFor("the screen is off", SCREEN_MS) { !interactive() }
+    }
+
+    /**
+     * Turns the screen on and takes away a lock screen without a PIN, so that the next test finds
+     * the phone as the pipeline left it. Fails if that does not work: every later test would run
+     * behind a lock.
+     */
+    fun screenOnAndUnlocked() {
+        if (!interactive()) shell("input keyevent KEYCODE_WAKEUP")
+        waitFor("the screen is on", SCREEN_MS) { interactive() }
+        if (keyguardLocked()) shell("wm dismiss-keyguard")
+        waitFor("the lock screen is gone", SCREEN_MS) { !keyguardLocked() }
+    }
+
+    /** The activities of the app in [stage], read on the main thread. */
+    fun activitiesIn(stage: Stage): List<Activity> {
+        var found = emptyList<Activity>()
+        instrumentation.runOnMainSync { found = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(stage).toList() }
+        return found
+    }
+
+    inline fun <reified T : Activity> resumed(): T? = activitiesIn(Stage.RESUMED).filterIsInstance<T>().firstOrNull()
+
+    /** Every activity of the app that still lives is finished, so that the next test begins without them. */
+    fun finishAll(type: Class<out Activity>) {
+        instrumentation.runOnMainSync {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            Stage.values().filter { it != Stage.DESTROYED }
+                .flatMap { monitor.getActivitiesInStage(it) }
+                .filter { type.isInstance(it) && !it.isFinishing }
+                .forEach { it.finish() }
+        }
+    }
+
+    fun waitFor(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return
+            SystemClock.sleep(POLL_MS)
+        }
+        throw AssertionError("Timed out after $timeoutMs ms waiting until $what.")
+    }
+
+    /** "mutedState:" or "muted:" followed by anything but nothing, none or 0. */
+    private val MUTED = Regex("""muted(State)?[:=]\s*(?!\[?\s*\]|none|0\b|false\b|unmuted)\S""", RegexOption.IGNORE_CASE)
+    private const val SCREEN_MS = 10_000L
+    private const val POLL_MS = 100L
+}

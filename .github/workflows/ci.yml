@@ -221,10 +221,10 @@ jobs:
           name: lint-report
           path: app/build/reports/lint-results-*.html
 
-  # Spec 13.4: the end-to-end tests run in three shards in parallel, each on its own runner with
+  # Spec 13.4: the end-to-end tests run in four shards in parallel, each on its own runner with
   # its own emulator and test camera. e2e/shard-args.sh says which classes each shard runs.
   e2e-shard:
-    name: End-to-end tests, shard ${{ matrix.shard }} of 3
+    name: End-to-end tests, shard ${{ matrix.shard }} of 4
     needs: changes
     if: >-
       ${{ !cancelled() && github.event_name == 'pull_request' &&
@@ -234,7 +234,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the test classes of this shard
@@ -249,7 +249,7 @@ jobs:
       # own apps from making the Wi-Fi search for networks while the tests stream.
       # --offline: everything was downloaded while preparing. A dependency that only the test run
       # asks for fails here at once and plainly, instead of as a download from Maven Central by
-      # three shards at the same time, which Maven Central answers with 429 Too Many Requests.
+      # four shards at the same time, which Maven Central answers with 429 Too Many Requests.
       - name: Run the tests in the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -265,7 +265,7 @@ jobs:
       # in the summary of the run.
       - name: List the failed tests
         if: always()
-        run: python3 -I e2e/junit-summary.py "End-to-end tests, shard ${{ matrix.shard }} of 3" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/junit-summary.py "End-to-end tests, shard ${{ matrix.shard }} of 4" app/build/outputs/androidTest-results/
       - name: Save the camera log
         if: always()
         run: docker logs napreceiver-camera > camera.log 2>&1 || true

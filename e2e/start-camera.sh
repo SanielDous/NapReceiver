@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts the test camera (MediaMTX with ffmpeg) on port 8554 of this machine.
 # The Android emulator reaches it as rtsp://tester:secret@10.0.2.2:8554/cam, and the same tone
-# as AAC at .../aac, and a picture without sound at .../silent.
+# as AAC at .../aac, a picture without sound at .../silent, and a picture with digital silence
+# at .../quiet.
 #
 # Usage: start-camera.sh [config [paths]]. Another MediaMTX configuration, relative to e2e/, plays
 # another camera; its folder is mounted at /camera, for the files its ffmpeg reads. The paths are
@@ -10,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 config=${1:-mediamtx.yml}
-read -r -a paths <<< "${2:-cam aac silent}"
+read -r -a paths <<< "${2:-cam aac silent quiet}"
 
 # Pinned by the digest of the multi-platform image as well as the tag, so that the tag cannot
 # change under the tests. Dependabot does not see this script: update both by hand.

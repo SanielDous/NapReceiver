@@ -159,6 +159,8 @@ class ResumeAfterDeathTest {
         val restartedAt = SystemClock.elapsedRealtime()
         restart()
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
+        // The tone itself, on the alarm stream, not only the flag of the app.
+        waitUntil("the alarm tone is audible: ${Phone.alarmAudibleProblem()}", 10_000) { Phone.alarmAudibleProblem().isEmpty() }
         assertEquals(context.getString(R.string.alarm_title_interrupted), MonitorMode.alarmTitle)
         assertEquals(context.getString(R.string.resume_alarm_cause), MonitorMode.causeText)
         assertTrue(MonitorMode.alarmOfInterruption)
@@ -317,8 +319,12 @@ class ResumeAfterDeathTest {
         restart()
         waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
         assertEquals(context.getString(R.string.cause_ended_not_resumed), MonitorMode.causeText)
+        // The alarm "monitoring ended" plays its tone on the alarm stream, and stops it when acknowledged.
+        assertTrue(DiagnosticLog.text(), "sound available=true" in DiagnosticLog.text())
+        waitUntil("the alarm tone is audible: ${Phone.alarmAudibleProblem()}", 10_000) { Phone.alarmAudibleProblem().isEmpty() }
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("the alarm is acknowledged", 10_000) { !MonitorMode.alarmSounding }
+        waitUntil("the alarm tone stops", 10_000) { !Phone.alarmPlays() }
         assertEquals(context.getString(R.string.notice_ended_title), notice().extras.getString(Notification.EXTRA_TITLE))
     }
 
