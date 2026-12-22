@@ -153,7 +153,8 @@ What the app does not do:
 - User name and password are stored encrypted (AES-GCM with a key that stays in
   the Android Keystore). The key needs no unlock, so that monitoring can
   reconnect while the phone is locked.
-- Android backup is switched off for the app (`allowBackup="false"`). To move to
+- Android backup and the transfer to a new phone are switched off for the app
+  (`allowBackup="false"` and data extraction rules that exclude everything). To move to
   another phone, save the settings to a file; it holds addresses and user names
   but no passwords.
 - The diagnostic log is kept in memory on the phone. It leaves the phone only

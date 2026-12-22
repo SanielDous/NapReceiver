@@ -172,6 +172,80 @@ class SettingsTransferTest {
     }
 
     /**
+     * F4, S7: the background stream gets the same sign-in as the main stream. A file that keeps the
+     * main address but moves the background stream to another host must not send it there.
+     */
+    @Test
+    fun aFileCannotSendTheStoredPasswordToAnotherHostThroughTheBackgroundAddress() {
+        cameras().save(camera)
+        cameras().selectedId = camera.id
+        val text = transfer().export().text
+
+        val elsewhere = text.replace("rtsp://192.0.2.10:554/stream2", "rtsp://198.51.100.7/x")
+        assertTrue(elsewhere, "rtsp://198.51.100.7/x" in elsewhere)
+        assertTrue(checkNotNull(transfer().import(elsewhere)).passwordMissing)
+        val moved = checkNotNull(cameras().get(camera.id))
+        assertEquals(Credentials("viewer-name", ""), moved.credentials)
+        assertEquals("rtsp://198.51.100.7/x", moved.settings.backgroundUrl)
+
+        // The same host, written in other case and with another port, is the same camera.
+        cameras().save(camera)
+        val sameHost = text.replace("rtsp://192.0.2.10:554/stream2", "RTSP://192.0.2.10:8554/stream2")
+        assertFalse(checkNotNull(transfer().import(sameHost)).passwordMissing)
+        assertEquals(camera.credentials, checkNotNull(cameras().get(camera.id)).credentials)
+
+        // Without a background address only the main address counts.
+        cameras().save(camera)
+        val noBackground = text.replace("rtsp://192.0.2.10:554/stream2", "")
+        assertFalse(checkNotNull(transfer().import(noBackground)).passwordMissing)
+        assertEquals(camera.credentials, checkNotNull(cameras().get(camera.id)).credentials)
+    }
+
+    /**
+     * F38: the id the camera is found again by belongs to this phone's camera while the password
+     * stays; an id from the file could move the connection, sign-in included, to another device.
+     * Without the password the file's id is taken as it is.
+     */
+    @Test
+    fun aFileCannotMoveTheStoredPasswordToAnotherDeviceThroughItsId() {
+        cameras().save(camera)
+        cameras().selectedId = camera.id
+        val text = transfer().export().text
+
+        val otherDevice = text.replace("deviceId=urn:uuid:test-device", "deviceId=urn:uuid:other-device")
+        assertTrue(otherDevice, "urn:uuid:other-device" in otherDevice)
+        assertFalse(checkNotNull(transfer().import(otherDevice)).passwordMissing)
+        val kept = checkNotNull(cameras().get(camera.id))
+        assertEquals(camera.credentials, kept.credentials)
+        assertEquals("urn:uuid:test-device", kept.settings.deviceId)
+
+        cameras().save(camera)
+        val elsewhere = otherDevice.replace("192.0.2.10", "192.0.2.99")
+        assertTrue(checkNotNull(transfer().import(elsewhere)).passwordMissing)
+        val moved = checkNotNull(cameras().get(camera.id))
+        assertEquals(Credentials("viewer-name", ""), moved.credentials)
+        assertEquals("urn:uuid:other-device", moved.settings.deviceId)
+    }
+
+    /** A host the app's address pattern cannot read (an IPv6 literal) is no match for any other. */
+    @Test
+    fun twoDifferentIpv6LiteralsAreTwoHosts() {
+        val v6 = camera.copy(settings = camera.settings.copy(mainUrl = "rtsp://[2001:db8::10]:554/stream1", backgroundUrl = ""))
+        cameras().save(v6)
+        cameras().selectedId = v6.id
+        val text = transfer().export().text
+        assertTrue(text, "[2001:db8::10]" in text)
+
+        val other = text.replace("[2001:db8::10]", "[2001:db8::99]")
+        assertTrue(checkNotNull(transfer().import(other)).passwordMissing)
+        assertEquals(Credentials("viewer-name", ""), checkNotNull(cameras().get(v6.id)).credentials)
+
+        cameras().save(v6)
+        assertFalse(checkNotNull(transfer().import(text)).passwordMissing)
+        assertEquals(v6.credentials, checkNotNull(cameras().get(v6.id)).credentials)
+    }
+
+    /**
      * Issue #114: "last checked" never claims a check the sign-in in the file did not pass. The same
      * address with another user takes it away; the file as exported keeps it.
      */
