@@ -58,6 +58,51 @@ instrumented tests (as block 3) gets a `kind` of its own and a step in the job `
 `big-run.yml`; its script writes JUnit XML into `<out>/rep-<k>/results/` and its exit code into
 `<out>/rep-<k>/status`, as `suite.sh` does, so that the verdict reads it alike.
 
+## Block 3, the real lifecycle
+
+What `ResumeAfterDeathTest` can only stand in for (it leaves behind what a dead run leaves and starts
+the service itself), `lifecycle.sh` does for real, from the runner with adb, on the debug build. Each
+case is a test case `Lifecycle.<case>` in `<out>/rep-<k>/results/TEST-lifecycle.xml`:
+
+| Case | What the runner does | What must happen |
+|---|---|---|
+| `kill` | `kill -9` of the process while monitoring, as the low-memory killer does | Android starts the sticky service again; monitoring of the same stored camera with the stored settings is connected again; "Monitoring runs again" names the gap, no error, no update; no alarm (F41) |
+| `crash` | `am crash` | the same, and the notice says "after an error", the log has the last crash (F41, F43) |
+| `force-stop` | `am force-stop`, 20 s, then the app is opened | nothing starts again; the home screen shows the hint of F42; the marker stays |
+| `force-stop-reminder` | the same with the reminder of 14.3 On | no reminder of a restart: the phone did not restart |
+| `reboot` | `adb reboot` with the reminder of 14.3 On | the reminder appears; monitoring does not start (section 7); opening the app takes it away and shows no hint of F42 |
+| `reboot-off` | the same with the reminder Off, its default | no reminder |
+| `update-same` | `adb install -r` of the same build while monitoring | resumed, the notice names the update and has no sound (F44) |
+| `update-from-release` | the debug build of the newest release tag monitors, the current build is installed over it | camera and settings survive, resumed, the notice names the update (F44) |
+| `doze` | screen off, unplugged, `deviceidle force-idle deep` for 90 s | still connected, no outage in the log (N6) |
+| `app-standby` | the standby bucket `restricted`, screen off, unplugged, 90 s | recorded only: the spec says nothing |
+| `battery-saver` | battery saver on, screen off, unplugged, 90 s | recorded only: the spec says nothing |
+
+The app is driven by the steps of `LifecycleSteps` (`app/src/androidTestBigRun`): `prepare` stores a
+camera of the test camera and a setting that is not the default, starts monitoring as the start
+button does and leaves it running; `expectResumed`, `expectEndedHint`, `expectAfterReboot`, `mark`
+and `expectContinued` look at what came of it. They are started with `am instrument --no-restart`,
+which attaches to the running process and leaves it running; a plain `am instrument` force-stops the
+app before and after. So the process must run: the script opens the app first, or it runs because
+Android started the service again. Two things of the test runner do not fit a process it only
+attaches to: it finishes the app's activities when a step ends (the script passes
+`waitForActivitiesToComplete=false`), and it leaves the default handler of uncaught exceptions at
+null, so that a crash would leave a process with a dead main thread and no crash note
+(`LifecycleSteps` puts the app's handler back). `prepare` also runs against the build of the last
+release, so it uses only what that build has too: no resource of the app, and stores and intents
+that did not change since the tag.
+
+Every case begins clean (`am force-stop`, `pm clear`, permissions granted again, the current build
+installed) and puts the device back in a trap (Doze, battery, standby bucket, battery saver, Wi-Fi,
+screen). A failed case does not stop the next. The evidence of each case is in
+`<out>/rep-<k>/evidence/<case>/`: the output of every step, the services and notifications of the app
+before and after, the window and a screenshot when a step failed, the logcat, and the app's log as
+each step saw it (`app-log/`).
+
+The workflow builds the current build with `-PappVersion=99.0.0` (it must have the higher
+versionCode to be installed over the release) and the debug build of the newest tag in a worktree.
+`LIFECYCLE_CASES` picks cases and `HOLD_S` sets the 90 s, for a run of the script by hand.
+
 ## The verdict
 
 `verdict.py job` judges each job over its runs `rep-1` … `rep-N`; `verdict.py report` joins all jobs
