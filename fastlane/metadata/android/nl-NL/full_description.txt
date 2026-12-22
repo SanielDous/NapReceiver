@@ -4,6 +4,7 @@ Hoor wat er in de kinderkamer gebeurt terwijl je kookt, uitrust of zelf slaapt. 
 - Het geluid blijft spelen als het scherm uit is en terwijl je andere apps gebruikt.
 - Een alarm als de verbinding met de camera wegvalt. Na een wachttijd die je zelf kiest (standaard 30 seconden) wordt een verbroken verbinding een alarm in plaats van stilte.
 - Beeld en geluid zolang de app open is, met zoomen en volledig scherm.
+- Als je wilt, blijft het beeld in een klein venster (Scherm-in-scherm) terwijl je andere apps gebruikt.
 - Gemaakt voor de nacht: standaard donker, met één hand te bedienen; dempen en stoppen kan ook vanuit de melding.
 - Eenmalige aankoop: geen abonnement, niets te kopen in de app.
 

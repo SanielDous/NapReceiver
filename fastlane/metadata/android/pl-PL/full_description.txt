@@ -4,6 +4,7 @@ Słuchaj, co dzieje się w pokoju dziecka, gdy gotujesz, odpoczywasz albo gdy i 
 - Dźwięk gra dalej przy wyłączonym ekranie i podczas korzystania z innych aplikacji.
 - Alarm po utracie połączenia z kamerą. Po wybranym przez ciebie czasie oczekiwania (domyślnie 30 sekund) utracone połączenie staje się alarmem, a nie ciszą.
 - Obraz i dźwięk, gdy aplikacja jest otwarta, z powiększeniem i pełnym ekranem.
+- Na życzenie obraz zostaje w małym okienku (Obraz w obrazie), gdy korzystasz z innych aplikacji.
 - Stworzona na noc: domyślnie ciemna, obsługa jedną ręką, wyciszanie i kończenie monitorowania także z powiadomienia.
 - Jednorazowy zakup: bez subskrypcji, bez zakupów w aplikacji.
 

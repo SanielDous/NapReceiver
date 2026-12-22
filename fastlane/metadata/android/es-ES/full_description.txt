@@ -4,6 +4,7 @@ Escucha lo que pasa en la habitación de tu bebé mientras cocinas, descansas o 
 - El sonido sigue con la pantalla apagada y mientras usas otras apps.
 - Una alarma cuando se pierde la conexión con la cámara. Tras un tiempo de espera que tú eliges (30 segundos por defecto), una conexión perdida se convierte en una alarma en lugar de en silencio.
 - Imagen y sonido mientras la app está abierta, con zoom y pantalla completa.
+- Si quieres, la imagen se queda en una pequeña ventana (Imagen en imagen) mientras usas otras apps.
 - Pensada para la noche: oscura por defecto, se usa con una mano; silenciar y detener también desde la notificación.
 - Pago único: sin suscripción, sin compras dentro de la app.
 
