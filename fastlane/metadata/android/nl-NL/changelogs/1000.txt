@@ -1,0 +1,4 @@
+Nieuw in deze versie:
+• Scherm-in-scherm: als je het aanzet, blijft het beeld in een klein venster wanneer je de app verlaat (Instellingen → Weergave)
+• Het beeld in de melding toont het deel waarop je in de app hebt ingezoomd
+• Zes nieuwe talen: Spaans, Frans, Italiaans, Nederlands, Pools en Portugees (Brazilië)
