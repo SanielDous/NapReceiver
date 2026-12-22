@@ -101,7 +101,10 @@ class AppManifestTest {
             when (parser.name) {
                 "include", "exclude" -> sections.getOrPut(section) { mutableListOf() }
                     .add("${parser.name} ${parser.getAttributeValue(null, "domain")} ${parser.getAttributeValue(null, "path")}")
-                else -> if (parser.depth > 1) section = parser.name.also { sections.getOrPut(it) { mutableListOf() } }
+                else -> if (parser.depth > 1) {
+                    section = parser.name
+                    if (section !in sections) sections[section] = mutableListOf()
+                }
             }
         }
         return sections
