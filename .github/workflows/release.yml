@@ -344,7 +344,8 @@ jobs:
         run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
       - name: Stand in for a release
         if: needs.version.outputs.stand_in == 'true'
-        run: git -c user.name="Release dry run" -c user.email=dry-run@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty -m "fix: stand-in for the release dry run"
+        run: |
+          git -c user.name="Release dry run" -c user.email=dry-run@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty -m "fix: stand-in for the release dry run"
       - name: Check the version that was built
         id: next
         env:
