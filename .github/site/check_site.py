@@ -22,6 +22,10 @@ checkers that resolve relative links do not understand these, so this script che
 
 Active content: no page has an <iframe>, an on...= event attribute or a javascript: URL.
 
+Languages (W9): languages.py holds the languages and the table of pages; its check() wants every
+page in that table, with html lang, hreflang alternates, og:locale and language switch as the
+table says, and the same numbers and safety notes as the German page. It runs first.
+
 Structured data (JSON-LD, W1e): the only <script> allowed anywhere is a data block
 <script type="application/ld+json">. Each one parses as JSON and uses the schema.org context.
 Every name, headline, text and description in it is found word for word in the text of the page
@@ -57,6 +61,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # imports from .github/ leave no __pycache__ behind
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_pictures  # noqa: E402
+import languages  # noqa: E402
 from check_images import Picture  # noqa: E402  (app_pictures put .github/store on the path)
 
 BASE = "https://sanieldous.github.io/NapReceiver/"
@@ -368,6 +373,7 @@ def check_pictures(site, errors):
 def main():
     site = Path("site")
     errors = []
+    languages.check(site, html_pages(site), errors)
     check_sitemap(site, errors)
     check_404(site, errors)
     check_structured_data(site, errors)

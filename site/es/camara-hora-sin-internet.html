@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cámara sin internet: que la hora sea correcta (Tapo C110, FRITZ!Box)</title>
+  <meta name="description" content="Por qué una cámara Wi-Fi sin internet muestra la hora equivocada y cómo darle la hora de todos modos. Con el ejemplo de la Tapo C110 y una FRITZ!Box.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/es/camara-hora-sin-internet.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/kamera-uhrzeit-ohne-internet.html">
+  <link rel="alternate" hreflang="es" href="https://sanieldous.github.io/NapReceiver/es/camara-hora-sin-internet.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/camera-clock-without-internet.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="Cámara sin internet: que la hora sea correcta">
+  <meta property="og:description" content="Por qué una cámara Wi-Fi sin internet muestra la hora equivocada y cómo darle la hora de todos modos. Con el ejemplo de la Tapo C110 y una FRITZ!Box.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/es/camara-hora-sin-internet.html">
+  <meta property="og:locale" content="es_ES">
+  <meta property="og:locale:alternate" content="en_GB">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-en.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, con el texto en inglés «baby monitor, no cloud» (monitor de bebé sin nube). Dibujo: una cuna dentro de una casa de noche; fuera, la luna y una nube tachada.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Cámara sin internet: que la hora sea correcta",
+    "inLanguage": "es",
+    "url": "https://sanieldous.github.io/NapReceiver/es/camara-hora-sin-internet.html"
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Saltar al contenido</a>
+  <header>
+    <a class="brand" href="./"><img src="../icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Sitio web">
+      <ul>
+        <li><a href="./">App</a></li>
+        <li><a href="montar-monitor-de-bebe-con-camara-wifi.html">Guía</a></li>
+        <li class="lang">
+          <details>
+            <summary><span class="visually-hidden">Idioma: </span>Español</summary>
+            <ul>
+              <li><a href="../camera-clock-without-internet.html" hreflang="en" lang="en">English</a></li>
+              <li><a href="../de/kamera-uhrzeit-ohne-internet.html" hreflang="de" lang="de">Deutsch</a></li>
+              <li><a href="camara-hora-sin-internet.html" hreflang="es" lang="es" aria-current="true">Español</a></li>
+            </ul>
+          </details>
+        </li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>Cámara sin internet: que la hora sea correcta</h1>
+    <p class="lead">Esta página forma parte de la <a href="montar-monitor-de-bebe-con-camara-wifi.html">guía</a>.
+      Es para ti si has bloqueado el acceso a internet de la cámara y la hora de la imagen
+      ya no es correcta.</p>
+    <p class="jump"><a href="#por-que">Por qué</a>&nbsp;· <a href="#excepcion">Excepción para la hora</a>&nbsp;·
+      <a href="#desbloquear">Desbloquear un rato</a>&nbsp;·
+      <a href="#servidor-hora">FRITZ!Box como servidor de hora</a></p>
+    <p>Los ejemplos son la cámara TP-Link Tapo C110 y una FRITZ!Box. Los nombres de los menús de la FRITZ!Box
+      están traducidos por nosotros y pueden ser otros en tu FRITZ!Box; entre paréntesis va el nombre
+      de la interfaz alemana, con la que se probó. Los nombres pueden variar un poco según el modelo y la versión de
+      FRITZ!OS.</p>
+
+    <h2 id="por-que">Por qué se desajusta el reloj</h2>
+    <p>La cámara pone en hora su reloj con un servidor de hora de internet. Lo hace mediante el
+      protocolo de red NTP. TP-Link indica que las cámaras Tapo necesitan para ello acceso a
+      internet. Si internet está bloqueado, el reloj de la cámara puede desajustarse.</p>
+    <p>Lo notas en una hora o una fecha equivocadas:</p>
+    <ul>
+      <li>en la hora que la cámara escribe en la imagen,</li>
+      <li>en las grabaciones y los eventos de la app del fabricante.</li>
+    </ul>
+    <p>Por la noche, la imagen muestra entonces una hora en la que no puedes confiar. En la prueba del
+      proyecto con la Tapo C110 se vio que una cámara bloqueada pierde la hora en cuanto
+      se queda una vez sin corriente. Por eso, para una cámara bloqueada se recomienda el primer
+      camino de abajo.</p>
+
+    <ul class="states ways">
+      <li><a href="#excepcion"><img src="../img/way-time.svg" width="48" height="48" alt=""><strong>Dejar pasar solo la hora</strong></a> Se configura una vez; la hora es correcta incluso después de un corte de luz. Recomendado.</li>
+      <li><a href="#desbloquear"><img src="../img/way-unblock.svg" width="48" height="48" alt=""><strong>Desbloquear un rato</strong></a> Sencillo, pero hay que repetirlo después de cada corte de luz.</li>
+      <li><a href="#servidor-hora"><img src="../img/way-time-server.svg" width="48" height="48" alt=""><strong>FRITZ!Box como servidor de hora</strong></a> Solo para cámaras con un campo para el servidor de hora; no la Tapo C110.</li>
+    </ul>
+
+    <h2 id="excepcion">Recomendado: bloquear, pero dejar pasar la hora</h2>
+    <p>La cámara sigue bloqueada. Solo la consulta de la hora puede salir a internet.
+      Los servidores de hora responden por UDP en el puerto 123. Para ello creas en la FRITZ!Box una
+      aplicación de red con exactamente ese puerto y la permites como excepción. Así está
+      configurado en el proyecto con una FRITZ!Box, y con ello la Tapo C110 tiene la hora
+      correcta.</p>
+    <figure class="scene">
+      <img src="../img/router-time-exception.svg" width="664" height="374" alt="Esquema: el router bloquea internet a la cámara y solo deja pasar la consulta de la hora. La conexión de la cámara con el teléfono dentro de casa se mantiene." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>El acceso a internet de la cámara: bloqueado.</li>
+          <li>La hora: permitida, con la aplicación de red «NTP» (puerto UDP 123) como excepción.</li>
+          <li>La imagen y el sonido hacia el teléfono: se mantienen, no necesitan internet.</li>
+        </ol>
+      </figcaption>
+    </figure>
+    <ol>
+      <li>Abre la FRITZ!Box en el navegador en <code>fritz.box</code>.</li>
+      <li>Ve a Internet → Filtros → Listas (<span lang="de">„Internet“</span> → <span lang="de">„Filter“</span> → <span lang="de">„Listen“</span>) y allí a
+        Aplicaciones de red (<span lang="de">„Netzwerkanwendungen“</span>). Añade una aplicación de red
+        (<span lang="de">„Netzwerkanwendung hinzufügen“</span>) y llámala «NTP».</li>
+      <li>Crea en ella una regla: protocolo UDP, puerto 123. No hace falta más, porque aquí
+        se indica lo que está permitido.</li>
+      <li>Ve a Internet → Filtros → Control parental (<span lang="de">„Kindersicherung“</span>). Bloquea allí internet a la cámara
+        e indica la aplicación de red «NTP» como excepción.</li>
+      <li>Reinicia la FRITZ!Box. Si no, la nueva regla no se aplica a las conexiones que ya
+        están abiertas.</li>
+      <li>Como prueba, desenchufa la cámara y vuelve a enchufarla. Al cabo de unos minutos,
+        la hora de la imagen tiene que ser correcta. Esto es a la vez la prueba de la alarma (paso 6 de la
+        guía).</li>
+    </ol>
+
+    <h2 id="desbloquear">De vez en cuando: desbloquear un rato</h2>
+    <p>Es lo que recomienda TP-Link para las cámaras Tapo: deja que la cámara use internet un rato,
+      hasta que tenga la hora. Pero solo dura hasta la próxima vez que la cámara se quede sin
+      corriente, por ejemplo tras un corte de luz. Entonces la hora vuelve a ser incorrecta.</p>
+    <ol>
+      <li>Ve a Internet → Filtros → Control parental (<span lang="de">„Internet“</span> → <span lang="de">„Filter“</span> →
+        <span lang="de">„Kindersicherung“</span>).</li>
+      <li>Desbloquea la cámara (<span lang="de">„Entsperren“</span>).</li>
+      <li>Espera unos minutos y mira si la hora de la imagen es correcta. Aprovecha para
+        instalar también las actualizaciones de la cámara.</li>
+      <li>Vuelve a bloquear la cámara (<span lang="de">„Sperren“</span>).</li>
+    </ol>
+
+    <h2 id="servidor-hora">La FRITZ!Box como servidor de hora</h2>
+    <p>La FRITZ!Box puede funcionar ella misma como servidor de hora para tu red doméstica. El bloqueo en los filtros
+      solo le quita a un aparato internet, no la red doméstica. Pero esto solo ayuda con cámaras en
+      las que puedes indicar un servidor de hora.</p>
+    <ol>
+      <li>Ve a Red doméstica → Red → Ajustes de red (<span lang="de">„Heimnetz“</span> → <span lang="de">„Netzwerk“</span> →
+        <span lang="de">„Netzwerkeinstellungen“</span>). Si no aparece la sección Sincronización horaria
+        (<span lang="de">„Zeitsynchronisation“</span>), abre antes los ajustes adicionales (<span lang="de">„weitere Einstellungen“</span>).</li>
+      <li>En Sincronización horaria, activa la opción para usar la FRITZ!Box como servidor de hora en la
+        red doméstica (<span lang="de">„FRITZ!Box als Zeitserver im Heimnetz bereitstellen“</span>) y aplica el cambio. Según AVM,
+        viene activada de fábrica.</li>
+      <li>En la cámara, indica <code>fritz.box</code> como servidor de hora (servidor NTP). Si la
+        cámara no acepta un nombre, indica la dirección de la FRITZ!Box; de fábrica es
+        <code>192.168.178.1</code>.</li>
+    </ol>
+    <div class="example">
+      <p><strong>Tapo C110:</strong> la app Tapo no tiene ningún campo para un servidor de hora. En el foro de
+        TP-Link se dice que las cámaras Tapo no admiten un servidor de hora en la red doméstica. No está
+        demostrado que la cámara lo encuentre por sí sola. Con la Tapo, usa el camino recomendado
+        de arriba.</p>
+    </div>
+
+    <h2 id="mas">Más</h2>
+    <ul>
+      <li><a href="montar-monitor-de-bebe-con-camara-wifi.html#internet">Volver a la guía: bloquear el acceso a internet de la cámara</a></li>
+      <li><a href="monitor-de-bebe-sin-nube.html">Monitor de bebé sin nube</a></li>
+      <li><a href="monitor-de-bebe-app-preguntas-frecuentes.html">Preguntas frecuentes</a></li>
+      <li>De AVM (en inglés): <a href="https://fritz.com/en/blogs/discover-fritz/security-complete-control-parental-controls-and-device-blocks-secure-your-home-network" rel="noopener" hreflang="en" lang="en">Parental controls and device blocks</a></li>
+      <li>Ayuda de TP-Link (en inglés): <a href="https://community.tp-link.com/en/smart-home/forum/topic/269202" rel="noopener" hreflang="en" lang="en">Tapo Camera Shows Wrong Date and Time</a></li>
+    </ul>
+
+    <p><small>NapReceiver es una app independiente y no tiene ninguna relación con TP-Link ni con
+      AVM.</small></p>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="../privacy.html" hreflang="en">Privacidad (en inglés)</a></li>
+      <li><a href="../legal-notice.html" hreflang="en">Aviso legal (en inglés)</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Código fuente</a></li>
+    </ul>
+  </footer>
+</body>
+</html>
