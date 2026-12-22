@@ -25,4 +25,4 @@ Important :
 - Teste l’alarme une fois, après la configuration : débranche la caméra et attends que l’alarme sonne.
 
 Prix :
-Achat unique sur Google Play, sans période d’essai. Si l’appli ne fonctionne pas chez toi, demande un remboursement dans la semaine qui suit l’achat, en écrivant au développeur à l’adresse de contact de cette fiche et en indiquant le numéro de commande du reçu de Google, et le développeur te rembourse l’achat.
+Achat unique sur Google Play, sans période d’essai. Si l’appli ne te convient pas, demande un remboursement dans la semaine qui suit l’achat, en écrivant au développeur à l’adresse de contact de cette fiche et en indiquant le numéro de commande du reçu de Google, et le développeur te rembourse l’achat.
