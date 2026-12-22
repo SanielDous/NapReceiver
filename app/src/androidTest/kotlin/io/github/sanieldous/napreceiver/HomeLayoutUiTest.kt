@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
+import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -61,7 +62,11 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import androidx.annotation.OptIn
 import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -69,7 +74,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.view.Zoom
+import io.github.sanieldous.napreceiver.core.view.ZoomSection
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.device.BatteryNow
 import io.github.sanieldous.napreceiver.ui.Accessibility
 import io.github.sanieldous.napreceiver.ui.HomeChipWarning
@@ -79,6 +87,7 @@ import io.github.sanieldous.napreceiver.ui.LocalHomeInsets
 import io.github.sanieldous.napreceiver.ui.MonitorUi
 import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
+import io.github.sanieldous.napreceiver.ui.PictureZoom
 import io.github.sanieldous.napreceiver.ui.StateTone
 import java.io.File
 import java.util.Locale
@@ -653,13 +662,22 @@ class HomeLayoutUiTest {
 
     /**
      * Issue #141, F6: the zoom stays when the full screen opens and closes, the same part of the
-     * same picture, only larger. A double tap still zooms there and is no single tap.
+     * same picture, only larger. A double tap still zooms there and is no single tap. Issue #241:
+     * the section in view is stored for the picture in the notification, whole when the picture
+     * appears and as it changes, in the full screen as well.
      */
     @Test
     fun theZoomStaysWhenTheFullScreenOpensAndCloses() {
+        val zoomStore = PictureZoomStore(context)
+        zoomStore.clear()
         screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected }
+        compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section == ZoomSection() }
         compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
         compose.onNodeWithTag("video_zoom_reset").assertExists()
+        compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section?.scale == Zoom.DOUBLE_TAP_SCALE }
+        val section = checkNotNull(zoomStore.load()).section
+        assertEquals("zoomed on the middle: $section", 0.5f, section.centerX, CENTER_SLACK)
+        assertEquals("zoomed on the middle: $section", 0.5f, section.centerY, CENTER_SLACK)
         compose.onNodeWithTag("home_fullscreen").performClick()
         compose.onNodeWithTag("home_fullscreen_state_line").assertExists()
         compose.onNodeWithTag("video_zoom_reset").assertExists()
@@ -667,12 +685,77 @@ class HomeLayoutUiTest {
         compose.onNodeWithTag("home_fullscreen_controls").assertExists()
         compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
         assertGone("video_zoom_reset")
+        compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section?.isWhole == true }
         compose.onNodeWithTag("home_fullscreen_controls").assertExists()
         compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
         compose.onNodeWithTag("video_zoom_reset").assertExists()
         compose.runOnIdle { checkNotNull(backDispatcher).onBackPressed() }
         compose.onNodeWithTag("home_state_tone").assertExists()
         compose.onNodeWithTag("video_zoom_reset").assertExists()
+    }
+
+    /**
+     * Issue #241: a zoom made before the video size is known is stored again once it is, so that
+     * the notification does not stay whole. And F6: the zoom outlives a visit to another screen
+     * (the settings, to switch the picture in the notification on): the home screen goes and comes
+     * back with the same zoom, and the store keeps the section.
+     */
+    @Test
+    fun theZoomOutlivesAnotherScreenAndLearnsTheVideoSize() {
+        val zoomStore = PictureZoomStore(context)
+        zoomStore.clear()
+        val sized = SizedPlayer()
+        testPlayer = sized
+        try {
+            screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected }
+            compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section == ZoomSection() }
+            compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
+            compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section?.scale == Zoom.DOUBLE_TAP_SCALE }
+            assertEquals("no video size yet", 0, checkNotNull(zoomStore.load()).videoWidth)
+
+            compose.runOnIdle { sized.size = VideoSize(VIDEO_WIDTH, VIDEO_HEIGHT) }
+            compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.videoWidth == VIDEO_WIDTH }
+            val stored = checkNotNull(zoomStore.load())
+            assertEquals(VIDEO_HEIGHT, stored.videoHeight)
+            assertEquals("still the zoom", Zoom.DOUBLE_TAP_SCALE, stored.section.scale)
+
+            compose.runOnIdle { homeShown = false }
+            assertGone("video")
+            compose.runOnIdle { homeShown = true }
+            compose.onNodeWithTag("video_zoom_reset").assertExists()
+            // Longer than the zoom rests before it is stored: nothing writes "whole".
+            compose.mainClock.advanceTimeBy(SETTLE_MS)
+            compose.waitForIdle()
+            assertEquals("the store keeps the section", stored, zoomStore.load())
+        } finally {
+            // Nothing to release: it holds nothing.
+            testPlayer = null
+        }
+    }
+
+    /**
+     * Issue #241: the holder of the zoom is replaced while the home screen stays (AppScreen does so
+     * at every cold start, when the stored camera is loaded, and for another camera). A double tap
+     * then zooms in the new holder, where it was tapped, and the section is stored.
+     */
+    @Test
+    fun aNewHolderOfTheZoomTakesTheDoubleTap() {
+        val zoomStore = PictureZoomStore(context)
+        zoomStore.clear()
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected }
+        compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section == ZoomSection() }
+        // Touched once before, so that the gesture handling has started with the first holder.
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
+        assertGone("video_zoom_reset")
+        compose.runOnIdle { zoomHolder++ }
+        compose.waitForIdle()
+        compose.onNodeWithTag("video").performTouchInput { doubleClick(Offset(width / 4f, height / 2f)) }
+        compose.onNodeWithTag("video_zoom_reset").assertExists()
+        compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section?.scale == Zoom.DOUBLE_TAP_SCALE }
+        val section = checkNotNull(zoomStore.load()).section
+        assertTrue("zoomed left of the middle: $section", section.centerX < 0.5f - OFF_MIDDLE)
+        assertEquals("at the height of the middle: $section", 0.5f, section.centerY, CENTER_SLACK)
     }
 
     /**
@@ -1256,6 +1339,13 @@ class HomeLayoutUiTest {
     private var hostView: View? = null
     private var player: Player? = null
 
+    /** Issue #241: a player of the test's own instead of the silent one, and whether the home screen is there. */
+    private var testPlayer: Player? = null
+    private var homeShown by mutableStateOf(true)
+
+    /** Issue #241: a new value gives the home screen a new holder of the zoom, as another camera does in AppScreen. */
+    private var zoomHolder by mutableStateOf(0)
+
     @Composable
     private fun home(ui: MonitorUi) {
         backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -1264,8 +1354,11 @@ class HomeLayoutUiTest {
         val exo: Player = remember { ExoPlayer.Builder(base).build() }
         DisposableEffect(exo) { onDispose { exo.release() } }
         player = exo
+        // Kept above the home screen, as AppScreen keeps it while another screen is open.
+        val kept = remember(zoomHolder) { PictureZoom() }
+        if (!homeShown) return
         HomeScreen(
-            controller = exo,
+            controller = testPlayer ?: exo,
             camera = camera,
             cameraLoaded = true,
             credentialsLost = false,
@@ -1278,6 +1371,7 @@ class HomeLayoutUiTest {
             onDismissEnded = { },
             onOpenCamera = { },
             onOpenSettings = { },
+            pictureZoom = kept,
         )
     }
 
@@ -1300,6 +1394,21 @@ class HomeLayoutUiTest {
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         return layouts.single()
+    }
+
+    /** Issue #241: a player that plays nothing and says the video size it is given. */
+    @OptIn(UnstableApi::class)
+    private class SizedPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
+        var size: VideoSize = VideoSize.UNKNOWN
+            set(value) {
+                field = value
+                invalidateState()
+            }
+
+        override fun getState(): State = State.Builder()
+            .setAvailableCommands(Player.Commands.Builder().add(Player.COMMAND_GET_TRACKS).build())
+            .setVideoSize(size)
+            .build()
     }
 
     private class Case(
@@ -1399,6 +1508,20 @@ class HomeLayoutUiTest {
 
     private companion object {
         const val SCREEN_TAG = "test_screen"
+
+        /** Issue #241: the section is stored once the zoom rested a moment. */
+        const val UI_WAIT_MS = 5_000L
+
+        /** A double tap in the middle hits it within a pixel. */
+        const val CENTER_SLACK = 0.01f
+        const val VIDEO_WIDTH = 640
+
+        /** A double tap at a quarter of the width zooms clearly off the middle (to about 0.35). */
+        const val OFF_MIDDLE = 0.05f
+        const val VIDEO_HEIGHT = 360
+
+        /** Well past the rest of the zoom before it is stored (0.3 s). */
+        const val SETTLE_MS = 1_000L
         const val PHONE_WIDTH_DP = 411
         const val PHONE_HEIGHT_DP = 891
         const val MEDIUM_WIDTH_DP = 360

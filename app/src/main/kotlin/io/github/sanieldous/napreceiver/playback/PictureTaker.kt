@@ -2,16 +2,19 @@ package io.github.sanieldous.napreceiver.playback
 
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
+import android.graphics.Rect
 import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
 import io.github.sanieldous.napreceiver.core.picture.PictureSchedule
+import io.github.sanieldous.napreceiver.core.view.Crop
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * F11a: takes one still picture of the stream that plays anyway, without a connection or a
@@ -74,14 +77,18 @@ internal class PictureTaker(
         tap = null
     }
 
-    /** Starts a picture. False if there is nothing to take one of right now; that is no failure. */
-    fun take(timeoutMs: Long): Boolean {
+    /**
+     * Starts a picture. False if there is nothing to take one of right now; that is no failure.
+     * [section] gives the part of a frame of the given width and height the picture shows, null for
+     * all of it (issue #241); it runs on the tap's thread.
+     */
+    fun take(timeoutMs: Long, section: Section? = null): Boolean {
         if (waiting) return true
         val current = tap ?: return false
         waiting = true
         startedIn = session()
         restartsAtStart = decoderRestarts()
-        current.request()
+        current.request(section)
         handler.postDelayed(timeout, timeoutMs)
         return true
     }
@@ -111,6 +118,9 @@ internal class PictureTaker(
     }
 }
 
+/** Issue #241: the part of a frame of a width and height that the picture shows; null for all of it. */
+internal typealias Section = (width: Int, height: Int) -> Crop?
+
 /**
  * F11a: the surface the video decoder draws into in the background, an [ImageReader]. Every frame
  * is taken off at once, so that the decoder never waits for it; the first one after [request] is
@@ -125,6 +135,7 @@ internal class FrameTap(private val onFrame: (Result<ByteArray>) -> Unit) {
     private val thread = HandlerThread("picture").apply { start() }
     private val handler = Handler(thread.looper)
     private val wanted = AtomicBoolean(false)
+    private val section = AtomicReference<Section?>(null)
 
     /** Frames that reached the surface, for the diagnostic log. */
     val framesSeen = AtomicInteger()
@@ -168,8 +179,11 @@ internal class FrameTap(private val onFrame: (Result<ByteArray>) -> Unit) {
         return next.surface
     }
 
-    /** The next frame becomes a picture. Any thread. */
-    fun request() = wanted.set(true)
+    /** The next frame becomes a picture, of its [part] (issue #241), or whole. Any thread. */
+    fun request(part: Section? = null) {
+        section.set(part)
+        wanted.set(true)
+    }
 
     /** No picture is wanted any more. Any thread. */
     fun cancel() = wanted.set(false)
@@ -201,7 +215,10 @@ internal class FrameTap(private val onFrame: (Result<ByteArray>) -> Unit) {
         }
         try {
             framesSeen.incrementAndGet()
-            if (wanted.getAndSet(false)) onFrame(runCatching { Jpeg.of(image) })
+            if (wanted.getAndSet(false)) {
+                val part = section.get()
+                onFrame(runCatching { Jpeg.of(image, part) })
+            }
         } finally {
             image.close()
         }
@@ -217,8 +234,17 @@ internal class FrameTap(private val onFrame: (Result<ByteArray>) -> Unit) {
 private object Jpeg {
     private const val QUALITY = 80
 
-    fun of(image: Image): ByteArray {
-        val crop = image.cropRect
+    /** [section] picks the part of the frame (issue #241); without it, or with an empty one, all of it. */
+    fun of(image: Image, section: Section? = null): ByteArray {
+        val frame = image.cropRect
+        val part = section?.invoke(frame.width(), frame.height())
+            ?.takeIf { it.width > 0 && it.height > 0 && it.left >= 0 && it.top >= 0 }
+            ?.takeIf { it.left + it.width <= frame.width() && it.top + it.height <= frame.height() }
+        val crop = if (part == null) {
+            frame
+        } else {
+            Rect(frame.left + part.left, frame.top + part.top, frame.left + part.left + part.width, frame.top + part.top + part.height)
+        }
         val step = PictureSchedule.scaleStep(crop.width())
         val width = crop.width() / step
         val height = crop.height() / step

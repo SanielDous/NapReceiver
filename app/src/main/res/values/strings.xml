@@ -231,6 +231,8 @@
     <string name="setting_picture_lock_screen_title">Picture also on the lock screen</string>
     <string name="setting_picture_lock_screen_text">Off: the picture only shows while the phone is unlocked. It goes when the screen goes off, and none is taken while the phone is locked. On: it also shows on the lock screen. Applies at once.</string>
     <string name="setting_picture_lock_screen_warning">Anyone who picks up the phone sees a picture of the room on the lock screen, without unlocking it.</string>
+    <string name="setting_picture_zoom_title">Use the zoom from the app</string>
+    <string name="setting_picture_zoom_text">On: the notification shows the part of the picture you last zoomed in on in the app. Off: always the whole picture. Applies from the next picture.</string>
     <string name="notification_picture_time">picture from %1$s</string>
     <string name="action_confirm">Confirm</string>
     <string name="card_confirm_mute">Mute? Tap the tick to confirm</string>

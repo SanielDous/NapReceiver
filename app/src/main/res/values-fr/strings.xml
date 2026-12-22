@@ -235,6 +235,8 @@
     <string name="setting_picture_lock_screen_title">Image aussi sur l’écran de verrouillage</string>
     <string name="setting_picture_lock_screen_text">Désactivé : l’image ne s’affiche que lorsque le téléphone est déverrouillé. Elle disparaît quand l’écran s’éteint, et aucune n’est prise tant que le téléphone est verrouillé. Activé : elle s’affiche aussi sur l’écran de verrouillage. S’applique immédiatement.</string>
     <string name="setting_picture_lock_screen_warning">Quiconque prend le téléphone en main voit une image de la pièce sur l’écran de verrouillage, sans le déverrouiller.</string>
+    <string name="setting_picture_zoom_title">Reprendre le zoom de l’appli</string>
+    <string name="setting_picture_zoom_text">Activé : la notification montre la partie de l’image sur laquelle tu as zoomé en dernier dans l’appli. Désactivé : toujours l’image entière. S’applique à partir de la prochaine image.</string>
     <string name="notification_picture_time">image de %1$s</string>
     <string name="action_confirm">Confirmer</string>
     <string name="card_confirm_mute">Couper le son ? Appuie sur la coche ✓ pour confirmer</string>

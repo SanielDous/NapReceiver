@@ -19,7 +19,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.video.WaitBudget
+import io.github.sanieldous.napreceiver.core.view.SavedZoom
+import io.github.sanieldous.napreceiver.core.view.ZoomSection
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
@@ -184,6 +187,72 @@ class NotificationPictureE2eTest {
             waitUntil("the picture goes with the app in front", UI_MS) { card.artwork == null }
             waitUntil("the picture surface ends", UI_MS) { "ended after" in DiagnosticLog.text() }
             waitUntil("the screen shows the video again", PICTURE_MS) { "first video frame on the screen" in after("ended after") }
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        }
+    }
+
+    /**
+     * Issue #241: zoomed in the app, the notification shows the same section: twice the size, off
+     * the middle on both axes and at no edge, cut from the 640 x 360 frame of the test camera, so
+     * 320 x 180 from (20, 30). At twice the size the section has the pixels of the whole picture
+     * one to one, so a grid of it is compared with the whole picture at that place and at places
+     * shifted, mirrored or with a wrong sign: that place must match best. The section is read for
+     * every picture: once it belongs to another camera, the next picture is whole again. The
+     * screen is gone by then, as at night; the store is what the home screen writes (see
+     * HomeLayoutUiTest for that part).
+     */
+    @Test
+    fun aZoomInTheAppGivesTheSameSectionInTheNotification() {
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            closeTheApp()
+            // After the screen is gone, so that its picture, which starts whole, cannot write over it.
+            val zoomStore = PictureZoomStore(context)
+            zoomStore.save(SavedZoom(TEST_CAMERA, ZOOMED, FRAME_WIDTH, FRAME_HEIGHT))
+            waitUntil("a picture of the section on the card", PICTURE_MS) { card.size() == SECTION_SIZE }
+            val section = checkNotNull(card.picture())
+
+            zoomStore.save(SavedZoom("another camera", ZOOMED, FRAME_WIDTH, FRAME_HEIGHT))
+            waitUntil("the whole picture for another camera", PICTURE_MS) { card.size() == FRAME_WIDTH to FRAME_HEIGHT }
+            val whole = checkNotNull(card.picture())
+            try {
+                assertSectionAt(section, whole, SECTION_LEFT, SECTION_TOP)
+            } finally {
+                section.recycle()
+                whole.recycle()
+            }
+            val log = DiagnosticLog.text()
+            assertTrue("the log names the section: $log", "picture section: the app's zoom, 320x180 of 640x360" in log)
+            assertTrue("and the whole picture for another camera: $log", "picture section: whole (zoomed for another camera" in log)
+            assertFalse("no picture failed: $log", PICTURE_OFF in log)
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        }
+    }
+
+    /**
+     * Issue #241: with "Use the zoom from the app" off, the picture is whole although the app was
+     * zoomed; switched on during the run, the next picture shows the section.
+     */
+    @Test
+    fun withTheZoomSwitchedOffThePictureIsWhole() {
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true, pictureFollowsZoom = false))
+        startConnected()
+        MediaCard(instrumentation).use { card ->
+            closeTheApp()
+            PictureZoomStore(context).save(SavedZoom(TEST_CAMERA, ZOOMED, FRAME_WIDTH, FRAME_HEIGHT))
+            waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
+            // A few pictures, all whole.
+            repeat(2) {
+                val before = card.artwork
+                waitUntil("a newer picture", PICTURE_MS) { card.artwork.let { it != null && !it.contentEquals(before) } }
+                assertEquals("the picture is whole", FRAME_WIDTH to FRAME_HEIGHT, card.size())
+            }
+            assertTrue(DiagnosticLog.text(), "picture section: whole (the zoom is not followed)" in DiagnosticLog.text())
+
+            SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+            waitUntil("the section once switched on", PICTURE_MS) { card.size() == SECTION_SIZE }
+            assertFalse(DiagnosticLog.text(), PICTURE_OFF in DiagnosticLog.text())
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
     }
@@ -800,6 +869,78 @@ class NotificationPictureE2eTest {
         checkNotNull(scenario).moveToState(Lifecycle.State.DESTROYED)
     }
 
+    /** The picture on the card, decoded; null without one. */
+    private fun MediaCard.picture(): Bitmap? = artwork?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+
+    /** Width and height of the picture on the card, without decoding its pixels; null without one. */
+    private fun MediaCard.size(): Pair<Int, Int>? = artwork?.let { bytes ->
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        (options.outWidth to options.outHeight).takeIf { it.first > 0 && it.second > 0 }
+    }
+
+    /**
+     * Issue #241: [section] shows [whole] from ([left], [top]) at the same scale. Compared is a grid
+     * of the section's upper part, above the counter of the test picture, which moves between the
+     * two pictures; the sliding line lies lower still. Every other place within the picture whose
+     * own grid differs clearly from that of the right place (in [whole] itself, so no time lies in
+     * between) must match the section worse. Among them are places a little and far to the sides,
+     * above and below, the mirrored ones and the one of a wrong sign of the middle.
+     */
+    private fun assertSectionAt(section: Bitmap, whole: Bitmap, left: Int, top: Int) {
+        val ownCells = cells(section, 0, 0)
+        val rightCells = cells(whole, left, top)
+        val atRight = cellDistance(ownCells, rightCells)
+        val report = StringBuilder("right place ($left, $top): $atRight")
+        var vertical = 0
+        var horizontal = 0
+        for (dx in SHIFTS_X) for (dy in SHIFTS_Y) {
+            if (dx == 0 && dy == 0) continue
+            val x = left + dx
+            val y = top + dy
+            if (x < 0 || y < 0 || x + GRID_WIDTH > whole.width || y + GRID_HEIGHT > whole.height) continue
+            val candidate = cells(whole, x, y)
+            // A place that looks the same as the right one in the whole picture cannot be told apart.
+            if (cellDistance(rightCells, candidate) < DIFFERENT_PLACE) continue
+            val there = cellDistance(ownCells, candidate)
+            report.append("; ($x, $y): $there")
+            if (dy != 0) vertical++
+            if (dx != 0) horizontal++
+            assertTrue("the section is from ($left, $top), not ($x, $y): $report", atRight < there)
+        }
+        assertTrue("places above and below could be told apart: $report", vertical > 0)
+        assertTrue("places to the sides could be told apart: $report", horizontal > 0)
+    }
+
+    /** Mean red, green and blue of each cell of the grid with its top left at ([left], [top]). */
+    private fun cells(bitmap: Bitmap, left: Int, top: Int): List<DoubleArray> =
+        (0 until GRID_HEIGHT / CELL).flatMap { row ->
+            (0 until GRID_WIDTH / CELL).map { column ->
+                meanColour(bitmap, left + column * CELL, top + row * CELL, CELL, CELL)
+            }
+        }
+
+    /** The mean squared difference of two grids, per cell. */
+    private fun cellDistance(a: List<DoubleArray>, b: List<DoubleArray>): Double = a.indices.sumOf { distance(a[it], b[it]) } / a.size
+
+    /** The mean red, green and blue of a part of [bitmap], from every fourth pixel. */
+    private fun meanColour(bitmap: Bitmap, left: Int, top: Int, width: Int, height: Int): DoubleArray {
+        val sum = DoubleArray(3)
+        var count = 0
+        for (y in top until top + height step SAMPLE_STEP) {
+            for (x in left until left + width step SAMPLE_STEP) {
+                val pixel = bitmap.getPixel(x, y)
+                sum[0] += (pixel shr 16) and 0xFF
+                sum[1] += (pixel shr 8) and 0xFF
+                sum[2] += pixel and 0xFF
+                count++
+            }
+        }
+        return DoubleArray(3) { sum[it] / count }
+    }
+
+    private fun distance(a: DoubleArray, b: DoubleArray): Double = a.indices.sumOf { (a[it] - b[it]) * (a[it] - b[it]) }
+
     /** The ongoing notification of the service (its id 1). */
     private fun ongoing(): Notification? =
         notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ONGOING }?.notification
@@ -828,6 +969,34 @@ class NotificationPictureE2eTest {
         const val INTERVAL_MS = 2_000L
         const val MAX_WIDTH = 640
         const val NOTIFICATION_ONGOING = 1
+
+        /**
+         * Issue #241: the test camera's frame, a section at twice the size off the middle on both
+         * axes and at no edge, and what that cuts: 320 x 180 from (20, 30) (see ZoomSectionTest).
+         */
+        const val FRAME_WIDTH = 640
+        const val FRAME_HEIGHT = 360
+        val ZOOMED = ZoomSection(scale = 2f, centerX = 0.28125f, centerY = 1f / 3f)
+        val SECTION_SIZE = 320 to 180
+        const val SECTION_LEFT = 20
+        const val SECTION_TOP = 30
+
+        /**
+         * The grid compared: the section's full width and its upper 96 rows, which lie above the
+         * counter of ffmpeg's test picture (it begins at row 128 of the frame), in cells of 16 pixels.
+         */
+        const val GRID_WIDTH = 320
+        const val GRID_HEIGHT = 96
+        const val CELL = 16
+        val SHIFTS_X = listOf(-20, 0, 16, 32, 64, 160, 280)
+        val SHIFTS_Y = listOf(-30, 0, 16, 32, 64, 120, 200)
+
+        /** Places of a picture whose grids differ less than this (squared, per cell) look the same. */
+        const val DIFFERENT_PLACE = 300.0
+
+        /** The tests start the service without a stored camera. */
+        const val TEST_CAMERA = ""
+        const val SAMPLE_STEP = 4
 
         /** The change to the background, a tick, at most five seconds for a frame, and a slow runner. */
         const val PICTURE_MS = 20_000L

@@ -234,6 +234,8 @@
     <string name="setting_picture_lock_screen_title">Immagine anche sulla schermata di blocco</string>
     <string name="setting_picture_lock_screen_text">Disattivato: l\'immagine viene mostrata solo mentre il telefono è sbloccato. Scompare quando lo schermo si spegne, e non ne viene scattata nessuna mentre il telefono è bloccato. Attivato: viene mostrata anche sulla schermata di blocco. Ha effetto subito.</string>
     <string name="setting_picture_lock_screen_warning">Chiunque prenda in mano il telefono vede un\'immagine della stanza sulla schermata di blocco, senza sbloccarlo.</string>
+    <string name="setting_picture_zoom_title">Usa lo zoom dell\'app</string>
+    <string name="setting_picture_zoom_text">Attivato: la notifica mostra la parte dell\'immagine su cui hai fatto zoom per ultimo nell\'app. Disattivato: sempre l\'immagine intera. Ha effetto dalla prossima immagine.</string>
     <string name="notification_picture_time">immagine, %1$s</string>
     <string name="action_confirm">Conferma</string>
     <string name="card_confirm_mute">Silenziare l\'audio? Tocca il segno di spunta ✓ per confermare</string>

@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.MonitoringMarker
+import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
@@ -47,6 +48,7 @@ internal object Cleanup {
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("cameras", Context.MODE_PRIVATE).edit().clear().commit()
         MonitoringMarker(context).wasMonitoring = false
+        PictureZoomStore(context).clear()
     }
 
     private fun waitFor(what: String, condition: () -> Boolean) {

@@ -27,6 +27,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +60,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.view.Zoom
+import io.github.sanieldous.napreceiver.core.view.ZoomSection
+import kotlinx.coroutines.delay
 
 /**
  * Issue #93: whether a button is the filled one of its screen. Only for tests, which check that
@@ -110,6 +114,11 @@ internal fun ScreenTopBar(title: String, onBack: (() -> Unit)?, backTag: String)
  * Issue #141: [onTap] is a single tap, where one is wanted (the controls of the full screen). It
  * comes only once no second tap followed, so it never takes the double tap. Where the layout gives
  * the picture its size ([capHeight] false), the picture does not limit its own height.
+ *
+ * Issue #241: [onSection] gets the part of the picture in view whenever it changed and rests, and
+ * once when the picture appears, for the picture in the notification; also when [sectionKey]
+ * changes (what else the section is stored with). [state] holds the zoom; one kept above a screen
+ * that comes and goes keeps the zoom when the screen comes back.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -121,9 +130,22 @@ internal fun VideoView(
     onTap: (() -> Unit)? = null,
     tapLabel: String? = null,
     zoomResetTop: Dp = 0.dp,
+    onSection: ((ZoomSection) -> Unit)? = null,
+    sectionKey: Any? = null,
+    state: PictureZoom = remember { PictureZoom() },
 ) {
-    var zoom by remember { mutableStateOf(Zoom()) }
-    var size by remember { mutableStateOf(IntSize.Zero) }
+    var zoom by state::zoom
+    // The size the zoom was made for: a screen that comes back in another size keeps the same part.
+    var size by state::size
+    val reportSection by rememberUpdatedState(onSection)
+    if (onSection != null) {
+        LaunchedEffect(zoom, size, sectionKey) {
+            if (size == IntSize.Zero) return@LaunchedEffect
+            // A gesture changes the zoom with every frame; the section is told once it rests.
+            delay(SECTION_REST_MS)
+            reportSection?.invoke(zoom.section(size.width.toFloat(), size.height.toFloat()))
+        }
+    }
     val gestures = rememberTransformableState { zoomBy, pan, _ ->
         zoom = zoom.changedBy(zoomBy, pan.x, pan.y, size.width.toFloat(), size.height.toFloat())
     }
@@ -137,7 +159,7 @@ internal fun VideoView(
             .fillMaxWidth()
             .wrapContentWidth()
             .heightIn(max = maxHeight)
-            .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
+            .aspectRatio(Zoom.AREA_ASPECT, matchHeightConstraintsFirst = true)
             .clipToBounds()
             .onSizeChanged { new ->
                 // Rotation and resizing keep the same part of the picture in view.
@@ -182,7 +204,8 @@ internal fun VideoView(
                     lockRotationOnZoomPan = true,
                 )
                 // Without a single tap the detector reports none, and nothing waits for one.
-                .pointerInput(onTap != null) {
+                // Keyed on the holder too: a new one (another camera) must get the double taps.
+                .pointerInput(onTap != null, state) {
                     detectTapGestures(
                         onDoubleTap = { point ->
                             val width = size.width.toFloat()
@@ -223,3 +246,18 @@ internal fun VideoView(
         }
     }
 }
+
+/**
+ * F6: the zoom of a picture, and the size of the area it was made for (zero before the first
+ * layout). In memory only.
+ */
+@Stable
+class PictureZoom {
+    var zoom: Zoom by mutableStateOf(Zoom())
+        internal set
+    var size: IntSize by mutableStateOf(IntSize.Zero)
+        internal set
+}
+
+/** Issue #241: how long the zoom rests before the section is told (see VideoView). */
+private const val SECTION_REST_MS = 300L
