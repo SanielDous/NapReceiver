@@ -1,0 +1,4 @@
+Eerste versie van NapReceiver.
+• Geluid en beeld van een camera in je eigen Wi-Fi, zonder cloud en zonder account
+• Het geluid blijft spelen als de telefoon vergrendeld is
+• Een alarm als de verbinding wegvalt
