@@ -371,15 +371,45 @@ class PreflightTest(unittest.TestCase):
         base.update(extra)
         return base
 
-    def run_preflight(self, env):
+    LANGUAGES = ("de-DE", "en-US", "fr-FR")
+
+    def run_preflight(self, env, notes=LANGUAGES):
+        """notes: the languages that have changelogs/401.txt; every one of LANGUAGES has a listing."""
         def run(*args):
             if args[0] == "rev-parse":
                 return (0, "a" * 40) if args[3] == "refs/tags/v0.4.1^{commit}" else (1, "")
             return (0, "")
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {**env, "GITHUB_OUTPUT": str(Path(tmp) / "out")}, clear=True):
-            quietly(play.cmd_preflight_bundle, None, run)
+            metadata = Path(tmp) / "android"
+            for language in self.LANGUAGES:
+                write(metadata / language / "title.txt", "NapReceiver\n")
+                if language in notes:
+                    write(metadata / language / "changelogs" / "401.txt", "Fixed the alarm.\n")
+            quietly(play.cmd_preflight_bundle, None, run, metadata)
             return dict(line.split("=", 1) for line in (Path(tmp) / "out").read_text().splitlines())
+
+    def test_a_real_upload_without_notes_in_every_language_stops_before_the_build(self):
+        with self.assertRaises(play.Refusal) as caught:
+            self.run_preflight(self.env(INPUT_DRY_RUN="false"), notes=("en-US",))
+        message = str(caught.exception)
+        self.assertIn("de-DE, fr-FR", message)
+        self.assertIn("de-DE/changelogs/401.txt", message)
+        self.assertIn("fr-FR/changelogs/401.txt", message)
+        self.assertNotIn("en-US/changelogs", message)
+        self.assertIn("notes_from_github", message)
+
+    def test_the_notes_are_not_required_in_a_dry_run_or_with_keep_bundle_or_on_purpose(self):
+        for name, env in {
+            "dry run": self.env(),
+            "keep bundle": self.env(INPUT_KEEP_BUNDLE="true"),
+            "notes from github": self.env(INPUT_DRY_RUN="false", INPUT_NOTES_FROM_GITHUB="true"),
+        }.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.run_preflight(env, notes=())["version"], "0.4.1")
+
+    def test_a_real_upload_with_notes_in_every_language_goes_on(self):
+        self.assertEqual(self.run_preflight(self.env(INPUT_DRY_RUN="false"))["handover"], "true")
 
     def test_outputs_with_the_normalised_tag(self):
         self.assertEqual(
@@ -504,6 +534,110 @@ class NotesTest(unittest.TestCase):
 
     def test_no_notes(self):
         self.assertEqual(play.select_notes(self.root, 200, ""), ({}, "none"))
+
+
+class NotesCheckTest(unittest.TestCase):
+    """Every language folder of the store listing needs changelogs/<versionCode>.txt for a real
+    upload; a dry run warns, notes_from_github allows the old fallback on purpose."""
+
+    LANGUAGES = ("de-DE", "en-US", "es-419", "pl-PL")
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name) / "android"
+        for language in self.LANGUAGES:
+            write(self.root / language / "title.txt", "NapReceiver\n")
+        (self.root / "not a language").mkdir()  # no store listing folder: never required
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def notes(self, languages, text="Picture in a small window.\n"):
+        for language in languages:
+            write(self.root / language / "changelogs" / "1000.txt", text)
+
+    def check(self, dry_run, notes_from_github=False):
+        return quietly(play.check_notes, self.root, "0.10.0", 1000, dry_run, notes_from_github)
+
+    def test_complete_notes_pass_in_every_mode(self):
+        self.notes(self.LANGUAGES)
+        for dry_run in (True, False):
+            for escape in (True, False):
+                self.assertEqual(self.check(dry_run, escape), ([], ""))
+
+    def test_missing_and_empty_notes_stop_a_real_upload(self):
+        self.notes(("en-US", "es-419"))
+        self.notes(("pl-PL",), " \n\t\n")  # only white space counts as missing
+        write(self.root / "de-DE" / "changelogs" / "999.txt", "Another version.\n")
+        with self.assertRaises(play.Refusal) as caught:
+            self.check(dry_run=False)
+        message = str(caught.exception)
+        self.assertIn("version 0.10.0 (version code 1000)", message)
+        self.assertIn("2 store language(s): de-DE, pl-PL", message)
+        for language in ("de-DE", "pl-PL"):
+            self.assertIn((self.root / language / "changelogs" / "1000.txt").as_posix(), message)
+        for language in ("en-US", "es-419"):
+            self.assertNotIn(f"{language}/changelogs", message)
+        self.assertIn("Nothing was sent to Google Play", message)
+        self.assertIn("notes_from_github", message)
+
+    def test_a_dry_run_only_warns_and_names_the_languages(self):
+        self.notes(("en-US",))
+        missing, out = self.check(dry_run=True)
+        self.assertEqual([path.parent.parent.name for path in missing], ["de-DE", "es-419", "pl-PL"])
+        self.assertTrue(out.startswith("::warning title=Release notes missing::"), out)
+        self.assertIn("de-DE, es-419, pl-PL", out)
+        self.assertIn("A real upload would stop", out)
+        self.assertEqual(out.count("\n"), 1)  # one workflow command on one line
+
+    def test_notes_from_github_lets_a_real_upload_go_on(self):
+        missing, out = self.check(dry_run=False, notes_from_github=True)
+        self.assertEqual(len(missing), 4)
+        self.assertIn("::notice title=Notes from GitHub::", out)
+        # Then the old fallback picks the notes: the English GitHub release notes.
+        notes, source = play.select_notes(self.root, 1000, NotesTest.GITHUB_NOTES)
+        self.assertEqual((sorted(notes), source), (["en-US"], "GitHub release notes"))
+
+    def run_notes(self, *extra):
+        out = Path(self.dir.name) / "notes.json"
+        github = Path(self.dir.name) / "github.md"
+        github.write_text(NotesTest.GITHUB_NOTES, encoding="utf-8")
+        argv = ["play.py", "notes", "--version", "0.10.0", "--metadata", str(self.root), "--github-notes", str(github), "--out", str(out), *extra]
+        with mock.patch.dict(os.environ, {}, clear=True):
+            result, log = quietly(play.main, argv)
+        return result, log, json.loads(out.read_text(encoding="utf-8")) if out.is_file() else None
+
+    def test_the_notes_command_is_strict_unless_told_otherwise(self):
+        self.notes(("en-US",))
+        for extra in ((), ("--dry-run", "false"), ("--dry-run", "false", "--notes-from-github", "false")):
+            with self.subTest(extra=extra):
+                result, log, written = self.run_notes(*extra)
+                self.assertEqual(result, 1)
+                self.assertIn("::error::", log)
+                self.assertIsNone(written)
+
+    def test_the_notes_command_in_a_dry_run_and_with_the_escape(self):
+        self.notes(("en-US",))
+        result, log, written = self.run_notes("--dry-run", "true")
+        self.assertEqual(result, 0)
+        self.assertIn("::warning title=Release notes missing::", log)
+        self.assertEqual(sorted(written), ["en-US"])
+        result, log, written = self.run_notes("--dry-run", "false", "--notes-from-github", "true")
+        self.assertEqual(result, 0)
+        self.assertEqual(sorted(written), ["en-US"])  # the file that exists, as before
+
+    def test_the_notes_command_with_complete_notes(self):
+        self.notes(self.LANGUAGES)
+        result, log, written = self.run_notes("--dry-run", "false")
+        self.assertEqual(result, 0)
+        self.assertEqual(sorted(written), sorted(self.LANGUAGES))
+        self.assertNotIn("::", log)
+
+    def test_the_store_listing_of_the_repository_has_notes_for_the_last_release(self):
+        # The ten languages of today; every one has the notes of 0.10.0.
+        root = Path(__file__).resolve().parents[2] / "fastlane" / "metadata" / "android"
+        self.assertGreaterEqual(len(play.repo_languages(root)), 10)
+        self.assertEqual(play.missing_notes(root, 1000), [])
 
 
 class ReadOnlyClientTest(unittest.TestCase):
@@ -1554,6 +1688,36 @@ class WorkflowSeparationTest(unittest.TestCase):
             body = self.jobs(name)[job]
             self.assertIn("REPLACE_REVIEW: ${{ inputs.replace_review }}", body, name)
             self.assertIn('--replace-review "$REPLACE_REVIEW"', body, name)
+
+    def input_block(self, name, key):
+        inputs = (self.WORKFLOWS / name).read_text(encoding="utf-8").split("\njobs:\n", 1)[0]
+        rest = inputs.split(f"\n      {key}:\n", 1)[1].split("\n\n", 1)[0]
+        return re.split(r"\n      [a-z_]+:\n", rest, maxsplit=1)[0]  # up to the next input
+
+    def test_allow_send_for_review_is_an_input_that_is_on_by_default(self):
+        # Decided on 22 Dec 2026: Google sends every change of this app for review and refuses to
+        # hold it back, so the switch is on unless a run turns it off.
+        for name, job in (("play-bundle.yml", "upload"), ("play-listing.yml", "listing")):
+            block = self.input_block(name, "allow_send_for_review")
+            self.assertIn("type: boolean", block, name)
+            self.assertIn("default: true", block, name)
+            body = self.jobs(name)[job]
+            self.assertIn("ALLOW_SEND_FOR_REVIEW: ${{ inputs.allow_send_for_review }}", body, name)
+            self.assertIn('--allow-send-for-review "$ALLOW_SEND_FOR_REVIEW"', body, name)
+
+    def test_notes_from_github_is_an_input_that_is_off_by_default(self):
+        block = self.input_block("play-bundle.yml", "notes_from_github")
+        self.assertIn("type: boolean", block)
+        self.assertIn("default: false", block)
+        jobs = self.jobs("play-bundle.yml")
+        # Checked before the build (build job) and again before the token is fetched (upload job).
+        build = jobs["build"]
+        self.assertIn("INPUT_NOTES_FROM_GITHUB: ${{ inputs.notes_from_github }}", build)
+        self.assertLess(build.index("preflight-bundle"), build.index("gradlew"))
+        upload = jobs["upload"]
+        self.assertIn("NOTES_FROM_GITHUB: ${{ inputs.notes_from_github }}", upload)
+        self.assertIn('--dry-run "$DRY_RUN" --notes-from-github "$NOTES_FROM_GITHUB"', upload)
+        self.assertLess(upload.index("play.py notes"), upload.index("./.github/play/auth"))
 
     def test_the_build_outputs_are_checked_before_the_download(self):
         upload = self.jobs("play-bundle.yml")["upload"]

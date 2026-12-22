@@ -264,18 +264,23 @@ checked twice, and why every release stays a draft until you roll it out.
 
 - **Dry run is on.** It builds, checks the bundle, reads Google Play, checks that the version code
   is free and higher than what the track serves, picks the release notes, and shows all of it in
-  the summary. It uploads nothing and commits nothing.
+  the summary. It uploads nothing and commits nothing. It warns and names the languages whose
+  "What's new" is missing, where a real upload would stop (see *Release notes* below).
 - **Draft release.** With release status `draft` (default) the release waits in the Play Console
   until you roll it out there. `completed` rolls out at once to the testers of the track (or to
   everybody in production). As long as the app has never been published, Google accepts only
   drafts; the error then says so.
-- **Held back from review where Google allows it.** The edit is committed with
-  `changesNotSentForReview`, so that the change waits under Publishing overview until you send it.
-  For an app whose changes Google always sends for review automatically, Google refuses that
-  parameter ("changesNotSentForReview must not be set"). Then the workflow commits the same edit
-  once more without it, but only if you started it with **allow send for review**; otherwise it
-  commits nothing and deletes the edit. Which case applies to this app cannot be read through the
-  API beforehand (see step P11).
+- **Held back from review where Google allows it, else sent for review.** The edit is committed
+  with `changesNotSentForReview`, so that the change waits under Publishing overview until you
+  send it. For an app whose changes Google always sends for review automatically, Google refuses
+  that parameter ("changesNotSentForReview must not be set"); this app is such a case (the owner's
+  runs since 20 Dec 2026). Then the workflow commits the same edit once more without it and
+  the change goes to review, because **allow send for review** is on by default in `play-bundle`
+  and `play-listing` (decided by the owner on 22 Dec 2026; before, it was off and every first run
+  failed). The log says so ("Sent for review"). Switch it off to make sure nothing goes to review:
+  then the run commits nothing and deletes the edit. Which case applies cannot be read through the
+  API beforehand (see step P11). The guard against a review that is running (next point) does not
+  depend on this switch.
 - **A review that is running is never cancelled.** Every commit asks Google to refuse while
   changes of the app are in review (`changesInReviewBehavior=ERROR_IF_IN_REVIEW`); left unset,
   Google would cancel that review and send everything again. Then nothing is committed, the edit is
@@ -312,10 +317,37 @@ checked twice, and why every release stays a draft until you roll it out.
 
 **Release notes ("What's new")** come from
 `fastlane/metadata/android/<language>/changelogs/<versionCode>.txt` on `main` (for example
-`changelogs/401.txt` for 0.4.1), for every language that has such a file with text; at most 500
-characters, counted like the store check of pull requests. If no language has one, the GitHub
-release notes of the tag are used for `en-US`, as plain text, shortened to 500 characters. German
-users then see the English text. Without either, the release has no notes (a warning says so).
+`changelogs/401.txt` for 0.4.1, `changelogs/1000.txt` for 0.10.0), at most 500 characters,
+counted like the store check of pull requests. The upload job reads them from its checkout of
+`main` when the run starts, not from the tag, so they can still be added after the release.
+
+**Every store language needs one.** A real upload stops before the build, and once more before
+it contacts Google Play, when the file for the tag's version code is missing or holds only white
+space in any language folder under `fastlane/metadata/android/` (today ten: de-DE, en-US, es-419,
+es-ES, fr-CA, fr-FR, it-IT, nl-NL, pl-PL, pt-BR). The error names every file to add. A dry run only
+warns and lists the languages. Why: 0.10.0 went out without these files, Google Play got only the
+English GitHub notes, and the Play Console showed placeholder texts in the other nine languages
+that had to be replaced by hand.
+
+The order of a release:
+
+1. Find the next version and its code. The table at the top gives the step from the last tag
+   (`git describe --tags --abbrev=0 origin/main`) and the titles of the pull requests merged
+   since: one `feat` makes 0.10.0 → 0.11.0 (code 1100), only `fix` or `perf` 0.10.0 → 0.10.1
+   (1001). To have the release logic work it out, run **Release** by hand on `main` (step 4, a dry
+   run) or the dry run of **Play: upload the app bundle** with a commit SHA of `main` as ref; both
+   use `.github/release/next-version.sh` and show the version in the log. The code is
+   `major * 10000 + minor * 100 + patch`.
+2. Best: put the notes for that code into every language folder in the pull request that brings
+   the release, or in a `docs:` pull request merged before it. If you merged first, add them
+   afterwards in a `docs:` pull request on `main` (it brings no release of its own).
+3. Then start **Play: upload the app bundle**. The dry run shows the texts in its summary.
+
+The escape: **notes from github** (off by default) lets a real upload go out without the files on
+purpose. Then the run behaves as before: the languages that have a file get it; if no language
+has one, the GitHub release notes of the tag go to `en-US`, as plain text, shortened to 500
+characters, and every other language shows the English text. Without either, the release has no
+notes (a warning says so).
 
 ### Settings: where each one lives
 
@@ -601,7 +633,8 @@ that. Once the first review was through (nothing left under "Changes in review" 
 overview), the same run committed at once. So a 403 at the commit before the first review is
 finished is expected and is no sign of a missing permission. For this app Google also refuses to
 hold changes back from review (`changesNotSentForReview must not be set`), so an `apply` commits
-only with **allow send for review** on, and every committed change goes to review.
+only with **allow send for review** on (the default since 22 Dec 2026), and every committed change
+goes to review.
 
 **Changes in review.** Google's reference for `edits.commit` says that a commit, unless told
 otherwise, cancels the changes that are in review and sends everything again. So `play-listing`
@@ -626,7 +659,8 @@ confirmed against the live API, which may be the cause; nothing was committed; r
 maintainers. When you see the first such
 refusal, tell the maintainers whether the run summary said "changes are in review".
 
-The first `apply`: keep **allow send for review** off. Afterwards run `diff` once more; it must
+To try an `apply` without anything going to review, switch **allow send for review** off: for
+this app it then commits nothing. After an `apply`, run `diff` once more; it must
 show `same` for every text and picture the repository has (and the states of the first diff for
 what it does not have).
 
@@ -673,15 +707,19 @@ listing has no own picture of that type does not change what other languages sho
 
 **P11. First upload through the API.** After the next release tag (for example `v0.1.1`): **Play:
 upload the app bundle** with ref `v0.1.1`, track `internal`, dry run on. Read the summary (version
-code, release notes, the track before). Then the same with dry run off. What to expect at the
-commit:
+code, release notes in every language, the track before; a warning "Release notes missing" means
+the real upload would stop, see *Release notes*). Then the same with dry run off. What to expect
+at the commit:
 
-- Usually Google holds the change back: the run ends green with "held", and the release waits as
+- Where Google holds the change back (not for this app): the run ends green with "held", and the release waits as
   a draft; roll it out in the Play Console (and send the change for review there if it asks).
-- If the run ends with "Google Play sends the changes of this app for review automatically and
-  refuses to hold them back", nothing was committed. Run again with **allow send for review** on.
-  With release status `draft` that sends the edit for review, but the draft itself still reaches
-  nobody until you roll it out. Whether the bundle uploaded into the deleted edit has used up its
+- For this app Google refuses to hold changes back, so with **allow send for review** on (the
+  default) the run commits the edit a second time without that parameter and ends green with "sent
+  for review"; the log has the notice "Sent for review". With release status `draft` the edit goes
+  to review, but the draft itself still reaches nobody until you roll it out.
+- If the run was started with **allow send for review** off and ends with "Google Play sends the
+  changes of this app for review automatically and refuses to hold them back", nothing was
+  committed. Run again with it on. Whether the bundle uploaded into the deleted edit has used up its
   version code is UNVERIFIED: if the next run says the version code is already uploaded, the
   version needs a new release (a `fix:` or `feat:` merge).
 - If it ends with "the commit may have gone through", look at the track in the Play Console before
@@ -846,8 +884,9 @@ half created and never reached anyone may be deleted as above.
   recipe would have to pass the version (`-PappVersion=…`, from the tag name), because the
   version is not written into `app/build.gradle.kts`.
 - **Store texts and "What's new"** under `fastlane/metadata/android/` (spec R5) are not
-  generated from the release notes. The bundle workflow falls back to the GitHub release notes
-  when no `changelogs/<versionCode>.txt` exists. What to enter by hand in the Play Console is in
+  generated from the release notes; they are written by hand for each version, in every
+  language (see *Release notes* under Google Play). The bundle workflow uses the GitHub release
+  notes only with **notes from github**. What to enter by hand in the Play Console is in
   [play-console.md](play-console.md).
 - **Follow-ups for the workflow:**
   - Split the release job into a build-and-sign job with `contents: read` and a publish job

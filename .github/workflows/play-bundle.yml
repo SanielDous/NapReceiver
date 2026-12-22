@@ -25,8 +25,14 @@ name: "Play: upload the app bundle"
 #   the edit. The summary says what would happen.
 # - The release is a draft by default: it waits in the Play Console, where the owner rolls it out.
 #   The edit is committed with changesNotSentForReview. Google refuses that for apps whose changes
-#   are always sent for review; then the edit is committed without it only if
-#   allow_send_for_review is on, otherwise nothing is committed.
+#   are always sent for review, as it does for this app; then the edit is committed without it
+#   and sent for review, because allow_send_for_review is on by default (decided on 22 Dec 2026).
+#   Switched off, nothing is committed in that case.
+# - "What's new" in every store language: a real upload stops before the build when
+#   fastlane/metadata/android/<language>/changelogs/<versionCode>.txt (read from main) is missing
+#   or empty for a language folder there; a dry run warns and lists them. notes_from_github lets a
+#   real upload go out without them on purpose (the files that exist, else the English GitHub
+#   release notes).
 # - A review that is running is never cancelled: every commit asks Google to refuse while changes
 #   are in review (changesInReviewBehavior ERROR_IF_IN_REVIEW); then nothing is committed and the
 #   run fails and says so. replace_review cancels the review on purpose and sends everything again
@@ -80,8 +86,14 @@ on:
         default: ''
       allow_send_for_review:
         description: >-
-          If Google refuses to hold the change back from review, commit it anyway and send it for
-          review (off: then nothing is committed)
+          If Google refuses to hold the change back from review (it does for this app), commit it
+          anyway and send it for review (off: then nothing is committed)
+        type: boolean
+        default: true
+      notes_from_github:
+        description: >-
+          Upload even if "What's new" is missing in some store languages; they get the English
+          GitHub release notes if no language has a file (off: a real upload stops)
         type: boolean
         default: false
       replace_review:
@@ -169,6 +181,7 @@ jobs:
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_KEEP_BUNDLE: ${{ inputs.keep_bundle }}
           INPUT_CONFIRM: ${{ inputs.confirm_production }}
+          INPUT_NOTES_FROM_GITHUB: ${{ inputs.notes_from_github }}
           HAS_PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 != '' }}
           HAS_PLAY_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD != '' }}
           HAS_PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS != '' }}
@@ -389,6 +402,8 @@ jobs:
           KIND: ${{ needs.build.outputs.kind }}
           TAG: ${{ needs.build.outputs.tag }}
           VERSION: ${{ needs.build.outputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          NOTES_FROM_GITHUB: ${{ inputs.notes_from_github }}
         run: |
           : > "$RUNNER_TEMP/github-notes.md"
           if [[ "$KIND" == tag ]]; then
@@ -396,7 +411,8 @@ jobs:
               || echo "::notice::No GitHub release for $TAG; only the changelog files count."
           fi
           python3 -I .github/play/play.py notes --version "$VERSION" \
-            --github-notes "$RUNNER_TEMP/github-notes.md" --out "$RUNNER_TEMP/notes.json"
+            --github-notes "$RUNNER_TEMP/github-notes.md" --out "$RUNNER_TEMP/notes.json" \
+            --dry-run "$DRY_RUN" --notes-from-github "$NOTES_FROM_GITHUB"
 
       - name: Get an access token
         id: auth
