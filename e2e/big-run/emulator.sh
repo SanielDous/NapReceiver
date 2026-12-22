@@ -114,7 +114,7 @@ start() {
 }
 
 describe() {
-  echo "emulator: $("$sdk/emulator/emulator" -version 2> /dev/null | head -n 1)"
+  echo "emulator: $("$sdk/emulator/emulator" -version 2>&1 | grep -m 1 -i 'version' || true)"
   echo "fingerprint: $(adb -s "emulator-$port" shell getprop ro.build.fingerprint | tr -d '\r')"
 }
 

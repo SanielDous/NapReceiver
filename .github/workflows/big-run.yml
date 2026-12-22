@@ -175,11 +175,14 @@ jobs:
       - name: Run the tests, ${{ matrix.runs }} time(s)
         if: matrix.kind == 'suite'
         timeout-minutes: ${{ matrix.test_timeout }}
+        # A counter-proof job is meant to fail its tests; the report judges it.
+        continue-on-error: ${{ matrix.fault != '' }}
         # ARGUMENTS and GRADLE_ARGS are unquoted on purpose: they hold several arguments.
         run: bash e2e/big-run/suite.sh "$RUNS" "$BIG_RUN_OUT" ":app:connected${VARIANT}AndroidTest" --offline $GRADLE_ARGS $ARGUMENTS
       - name: Run the real lifecycle, ${{ matrix.runs }} time(s)
         if: matrix.kind == 'lifecycle'
         timeout-minutes: ${{ matrix.test_timeout }}
+        continue-on-error: ${{ matrix.fault != '' }}
         run: bash e2e/big-run/lifecycle.sh "$RUNS" "$BIG_RUN_OUT"
       - name: Judge the job
         if: always()
