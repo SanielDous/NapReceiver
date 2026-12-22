@@ -222,7 +222,8 @@ nothing must still fill in the form and can state that no data is collected or s
 | Independent security review | No. | FIXED (owner, 16 Dec 2026) |
 
 On the phone, credentials are stored encrypted (AES-GCM, key in the Android Keystore, F4); Android
-backup is off (`allowBackup="false"`). The form asks only about data that leaves the phone, so
+backup and the transfer to a new phone are off (`allowBackup="false"` and data extraction rules
+that exclude everything). The form asks only about data that leaves the phone, so
 this is background for the privacy policy, not an answer.
 
 ### Advertising ID
@@ -301,8 +302,10 @@ may use it after the user grants it, must ask on new installs and must degrade g
 | `ACCESS_LOCAL_NETWORK` | Runtime permission on Android 17 (N5a, G5); no Play declaration was found (the permissions declaration page lists none for it: UNVERIFIED that none exists). | FIXED (N5a) |
 | `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `WAKE_LOCK`, `VIBRATE`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Normal permissions; no declaration apart from the foreground service above. The boot receiver only shows a reminder and starts no service (14.3). | FIXED (N5) |
 
-Libraries may add permissions to the merged manifest. After the first upload, look at the
-permissions of the bundle in the App bundle explorer and compare them with N5.
+Libraries may add permissions to the merged manifest. The bundle is checked for that before it
+leaves the runner: `verify-bundle.sh` compares the permissions and exported components of its
+merged manifest with N5 (`.github/play/check_manifest.py`), and `AppManifestTest` does the same on
+the installed debug build. The App bundle explorer shows the same list after an upload.
 
 ## 4. Main store listing (Grow users → Store presence → Main store listing)
 
