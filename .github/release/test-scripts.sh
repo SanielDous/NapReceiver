@@ -25,7 +25,7 @@ check() { # check <what> <expected> <got>
 
 # versionCode by play.py, or "refused".
 play_code() {
-  "$python" -I -c '
+  "$python" -I -B -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 import play
