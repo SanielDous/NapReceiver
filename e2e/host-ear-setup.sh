@@ -12,9 +12,23 @@ set -euo pipefail
 out=${1:?usage: host-ear-setup.sh <output folder>}
 mkdir -p "$out"
 
-if ! command -v pulseaudio >/dev/null || ! command -v parec >/dev/null; then
+if ! command -v pulseaudio >/dev/null || ! command -v parec >/dev/null || ! command -v Xvfb >/dev/null; then
   sudo apt-get update -q
-  sudo apt-get install -y -q --no-install-recommends pulseaudio pulseaudio-utils
+  # Xvfb and the X libraries of the emulator's window: only the emulator with a window has
+  # PulseAudio, its headless QEMU (-no-window) has none.
+  sudo apt-get install -y -q --no-install-recommends pulseaudio pulseaudio-utils xvfb
+  sudo apt-get install -y -q --no-install-recommends \
+    libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+    libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-xfixes0 \
+    libnss3 libxcomposite1 libxcursor1 libxdamage1 libxi6 libxtst6 libgl1 libegl1 ||
+    echo "::warning::Some X libraries of the emulator's window could not be installed."
+fi
+
+# A virtual display for the emulator's window.
+if [[ -z "${DISPLAY:-}" ]]; then
+  nohup Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp > "$out/xvfb.log" 2>&1 &
+  export DISPLAY=:99
+  [[ -n "${GITHUB_ENV:-}" ]] && echo "DISPLAY=:99" >> "$GITHUB_ENV"
 fi
 
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}

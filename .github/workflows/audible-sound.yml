@@ -55,7 +55,9 @@ jobs:
       - name: Give the emulator a speaker and start the ear
         run: bash e2e/host-ear-setup.sh "$EAR"
       # The same emulator as the pull requests, but with sound: the action's default options
-      # include -noaudio, so they are named here without it.
+      # include -noaudio, so they are named here without it. Also without -no-window: with it the
+      # emulator runs its headless QEMU, which has no PulseAudio (it fails with "Could not init
+      # `pa' audio driver"); the window goes to the virtual display of host-ear-setup.sh.
       - name: Run the audible-sound tests in the emulator, ${{ env.RUNS }} times
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
@@ -65,7 +67,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          emulator-options: -gpu swiftshader_indirect -no-snapshot -no-boot-anim
           script: |
             bash e2e/host-ear-probe.sh
             pactl list short sink-inputs; pactl list clients | grep -E 'Client|application.name|process.binary' || true
