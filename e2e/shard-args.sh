@@ -19,6 +19,8 @@ package=io.github.sanieldous.napreceiver
 #   shard 3: MonitoringE2eTest 280 s, BackgroundFallbackE2eTest 140 s,
 #            DecoderErrorE2eTest 130 s, WifiLossE2eTest 115 s and smaller     = about 870 s
 #   shard 4: all others, among them the new classes                             = about 900 s
+# The first green run with these lists (51167900071) had tests of 947 / 886 / 835 / 900 s and
+# took 20m / 19m50 / 17m35 / 18m40 on the clock.
 shard1=(
   OutageE2eTest
   NotificationPictureE2eTest

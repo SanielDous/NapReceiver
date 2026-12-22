@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -124,6 +125,7 @@ class AlarmScreenE2eTest {
         Phone.screenOff()
         // The lock comes with the screen off, unless the emulator has no lock screen at all.
         val locked = runCatching { Phone.waitFor("the lock screen", LOCK_MS) { Phone.keyguardLocked() } }.isSuccess
+        Log.i(TAG, "screen off, lock screen shown: $locked")
         assertTrue("no alarm screen before the alarm", Phone.resumed<AlarmActivity>() == null)
 
         relay().cut()
@@ -283,6 +285,7 @@ class AlarmScreenE2eTest {
         const val ANDROID_17 = 37
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
         const val FULL_SCREEN_OP = "USE_FULL_SCREEN_INTENT"
+        const val TAG = "AlarmScreenE2eTest"
 
         /** T3: the shortest detection time and grace period the settings allow. */
         val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5)
