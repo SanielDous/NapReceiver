@@ -85,6 +85,24 @@ class ZoomSectionTest {
         assertEquals(Crop(270, 0, 540, 960), ZoomSection(2f, 0.5f, 0.25f).cropOf(1080, 1920))
         // A very wide frame, with bars above and below.
         assertEquals(Crop(1000, 125, 2000, 250), ZoomSection(2f, 0.5f, 0.5f).cropOf(4000, 500))
+        // Off the middle and clamped on neither side: the bars stretch the way into the frame.
+        // 4:3, 0.4 of the area: 0.5 - 0.1 / 0.75 = 0.3667 of the frame.
+        assertEquals(Crop(149, 240, 640, 480), ZoomSection(2f, 0.4f, 0.5f).cropOf(1280, 960))
+        // 8:1, 0.46 of the area's height: 0.5 - 0.04 / (16 / 9 / 8) = 0.32 of the frame.
+        assertEquals(Crop(1000, 35, 2000, 250), ZoomSection(2f, 0.5f, 0.46f).cropOf(4000, 500))
+    }
+
+    @Test
+    fun `off the middle on both axes, the crop is clamped on neither`() {
+        assertEquals(Crop(96, 126, 320, 180), ZoomSection(2f, 0.4f, 0.6f).cropOf(640, 360))
+        // The section of the end-to-end test against the test camera.
+        assertEquals(Crop(20, 30, 320, 180), ZoomSection(2f, 0.28125f, 1f / 3f).cropOf(640, 360))
+        assertEquals(Crop(1037, 486, 1152, 648), ZoomSection(2f, 0.7f, 0.625f).cropOf(2304, 1296))
+    }
+
+    @Test
+    fun `the shape of the area is one number`() {
+        assertEquals(Zoom.AREA_WIDTH.toFloat() / Zoom.AREA_HEIGHT, Zoom.AREA_ASPECT)
     }
 
     @Test

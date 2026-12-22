@@ -101,6 +101,10 @@ public data class Zoom(
         public const val DOUBLE_TAP_SCALE: Float = 2.5f
 
         /** The shape of the area the picture is shown in, width to height; the picture fits inside. */
+        public const val AREA_WIDTH: Int = 16
+        public const val AREA_HEIGHT: Int = 9
+
+        /** [AREA_WIDTH] to [AREA_HEIGHT] as one number (a test holds them together). */
         public const val AREA_ASPECT: Float = 16f / 9f
         private const val MIN_VISIBLE_SCALE = 1.05f
     }

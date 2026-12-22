@@ -234,6 +234,8 @@
     <string name="setting_picture_lock_screen_title">Obraz także na ekranie blokady</string>
     <string name="setting_picture_lock_screen_text">Wyłączone: obraz jest widoczny tylko wtedy, gdy telefon jest odblokowany. Znika, gdy ekran się wyłącza, a gdy telefon jest zablokowany, nowy obraz nie jest pobierany. Włączone: jest widoczny także na ekranie blokady. Działa od razu.</string>
     <string name="setting_picture_lock_screen_warning">Każdy, kto weźmie telefon do ręki, zobaczy na ekranie blokady obraz pokoju, bez odblokowywania.</string>
+    <string name="setting_picture_zoom_title">Powiększenie z aplikacji</string>
+    <string name="setting_picture_zoom_text">Włączone: powiadomienie pokazuje fragment obrazu, który był ostatnio powiększony w aplikacji. Wyłączone: zawsze cały obraz. Działa od następnego obrazu.</string>
     <string name="notification_picture_time">obraz z godz. %1$s</string>
     <string name="action_confirm">Potwierdź</string>
     <string name="card_confirm_mute">Wyciszyć? Dotknij ✓, aby potwierdzić</string>

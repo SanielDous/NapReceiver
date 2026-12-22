@@ -127,12 +127,16 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.audio.NoiseAlert
 import io.github.sanieldous.napreceiver.core.audio.SilenceHint
@@ -142,6 +146,7 @@ import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.view.SavedZoom
 import io.github.sanieldous.napreceiver.core.view.StateWords
 import io.github.sanieldous.napreceiver.core.view.WindowShape
+import io.github.sanieldous.napreceiver.core.view.Zoom
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import kotlin.math.max
@@ -175,6 +180,8 @@ fun HomeScreen(
     onRaiseVolume: () -> Unit = {},
     // F28: the limit of the battery warning, the one the checks before a start use.
     lowBatteryPercent: Int? = AppSettings().lowBatteryPercent,
+    // F6: the zoom of the picture; one kept above the screen keeps it across a visit to another screen.
+    pictureZoom: PictureZoom = remember { PictureZoom() },
 ) {
     // What the service says, not what the controller believes: a call has a word in it (F33).
     val muted = ui.silent
@@ -359,6 +366,7 @@ fun HomeScreen(
                         Picture(
                             controller = controller,
                             cameraId = camera?.id.orEmpty(),
+                            zoom = pictureZoom,
                             ui = ui,
                             keepScreenOn = ui.running && keepScreenOn,
                             fullScreen = fullScreen,
@@ -1239,10 +1247,36 @@ private fun LevelBar(levelDbfs: Int, warning: Boolean, content: Color, modifier:
  * Issue #141: while monitoring runs, a button in its corner opens the full screen. There the
  * picture has square corners on black, and a single tap on it ([onTap]) shows or hides the controls.
  */
+/**
+ * Issue #241: the size of the video the screen shows, zero until one is known. Only while the
+ * screen is in front: in the background the service may play another stream, and between two
+ * sessions the player says zero; neither is what the user zoomed in.
+ */
+@Composable
+private fun rememberVideoSize(player: Player?): IntSize {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var known by remember(player) {
+        mutableStateOf(player?.videoSize?.takeIf { it.width > 0 && it.height > 0 }?.let { IntSize(it.width, it.height) } ?: IntSize.Zero)
+    }
+    DisposableEffect(player, lifecycle) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0 && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    known = IntSize(videoSize.width, videoSize.height)
+                }
+            }
+        }
+        player?.addListener(listener)
+        onDispose { player?.removeListener(listener) }
+    }
+    return known
+}
+
 @Composable
 private fun Picture(
     controller: Player?,
     cameraId: String,
+    zoom: PictureZoom,
     ui: MonitorUi,
     keepScreenOn: Boolean,
     fullScreen: Boolean,
@@ -1262,8 +1296,11 @@ private fun Picture(
     ) {
         // Issue #241: the section in view, for the picture in the notification, with the camera and
         // the size of the video it belongs to.
+        // Told again when either changes, so that a zoom made before the video size was known
+        // does not stay "whole" for the notification.
         val context = LocalContext.current
         val zoomStore = remember(context) { PictureZoomStore(context) }
+        val video = rememberVideoSize(controller)
         // The layout gives the picture its size, also in the full screen and in landscape.
         VideoView(
             controller,
@@ -1272,10 +1309,9 @@ private fun Picture(
             onTap = onTap,
             tapLabel = tapLabel,
             zoomResetTop = zoomResetTop,
-            onSection = { section ->
-                val video = controller?.videoSize
-                zoomStore.save(SavedZoom(cameraId, section, video?.width ?: 0, video?.height ?: 0))
-            },
+            onSection = { section -> zoomStore.save(SavedZoom(cameraId, section, video.width, video.height)) },
+            sectionKey = cameraId to video,
+            state = zoom,
         )
         val placeholder = when {
             !ui.running -> R.string.home_no_picture_off to R.drawable.ic_videocam
@@ -1966,9 +2002,9 @@ private const val FULL_CONTROLS_MAX_DP = 640
 private const val PICTURE_BUTTON_DP = 48
 private const val PICTURE_BUTTON_MARGIN_DP = 4
 
-/** The shape of the picture: 16:9. */
-private const val PICTURE_WIDTH = 16
-private const val PICTURE_HEIGHT = 9
+/** The shape of the picture: 16:9, the one the crop for the notification counts with (issue #241). */
+private const val PICTURE_WIDTH = Zoom.AREA_WIDTH
+private const val PICTURE_HEIGHT = Zoom.AREA_HEIGHT
 
 /** The state card of the mock-ups in issue #114. */
 private const val CARD_RADIUS_DP = 16

@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,7 +116,9 @@ internal fun ScreenTopBar(title: String, onBack: (() -> Unit)?, backTag: String)
  * the picture its size ([capHeight] false), the picture does not limit its own height.
  *
  * Issue #241: [onSection] gets the part of the picture in view whenever it changed and rests, and
- * once when the picture appears, for the picture in the notification.
+ * once when the picture appears, for the picture in the notification; also when [sectionKey]
+ * changes (what else the section is stored with). [state] holds the zoom; one kept above a screen
+ * that comes and goes keeps the zoom when the screen comes back.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -128,12 +131,15 @@ internal fun VideoView(
     tapLabel: String? = null,
     zoomResetTop: Dp = 0.dp,
     onSection: ((ZoomSection) -> Unit)? = null,
+    sectionKey: Any? = null,
+    state: PictureZoom = remember { PictureZoom() },
 ) {
-    var zoom by remember { mutableStateOf(Zoom()) }
-    var size by remember { mutableStateOf(IntSize.Zero) }
+    var zoom by state::zoom
+    // The size the zoom was made for: a screen that comes back in another size keeps the same part.
+    var size by state::size
     val reportSection by rememberUpdatedState(onSection)
     if (onSection != null) {
-        LaunchedEffect(zoom, size) {
+        LaunchedEffect(zoom, size, sectionKey) {
             if (size == IntSize.Zero) return@LaunchedEffect
             // A gesture changes the zoom with every frame; the section is told once it rests.
             delay(SECTION_REST_MS)
@@ -238,6 +244,16 @@ internal fun VideoView(
             }
         }
     }
+}
+
+/**
+ * F6: the zoom of a picture, and the size of the area it was made for (zero before the first
+ * layout). In memory only.
+ */
+@Stable
+internal class PictureZoom {
+    var zoom: Zoom by mutableStateOf(Zoom())
+    var size: IntSize by mutableStateOf(IntSize.Zero)
 }
 
 /** Issue #241: how long the zoom rests before the section is told (see VideoView). */

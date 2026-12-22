@@ -469,6 +469,9 @@ fun AppScreen(
                 alarmAlwaysMaximum = settings?.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
             )
         }
+        // F6, issue #241: the zoom of the home screen's picture, kept while another screen is open
+        // (the settings, the camera, the log), in memory only. Another camera starts whole.
+        val homeZoom = remember(stored.camera?.id) { PictureZoom() }
         // Issue #114: a screen that opens above another slides in a little from the side, and back
         // the other way. An alarm brings the home screen without any transition: nothing of the
         // screen it leaves may stand in front of the button to acknowledge it, not even for a moment.
@@ -558,6 +561,7 @@ fun AppScreen(
                         onOpenSettings = { screen = Screen.SETTINGS },
                         onRaiseVolume = { onFixStartProblem(StartProblem.MEDIA_VOLUME_LOW) },
                         lowBatteryPercent = (settings ?: AppSettings()).lowBatteryPercent,
+                        pictureZoom = homeZoom,
                     )
 
                     Screen.SETTINGS -> settings?.let { current ->

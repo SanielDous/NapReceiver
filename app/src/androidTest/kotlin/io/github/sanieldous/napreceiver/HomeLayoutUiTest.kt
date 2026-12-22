@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
+import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -61,7 +62,11 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import androidx.annotation.OptIn
 import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -82,6 +87,7 @@ import io.github.sanieldous.napreceiver.ui.LocalHomeInsets
 import io.github.sanieldous.napreceiver.ui.MonitorUi
 import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
+import io.github.sanieldous.napreceiver.ui.PictureZoom
 import io.github.sanieldous.napreceiver.ui.StateTone
 import java.io.File
 import java.util.Locale
@@ -689,6 +695,45 @@ class HomeLayoutUiTest {
     }
 
     /**
+     * Issue #241: a zoom made before the video size is known is stored again once it is, so that
+     * the notification does not stay whole. And F6: the zoom outlives a visit to another screen
+     * (the settings, to switch the picture in the notification on): the home screen goes and comes
+     * back with the same zoom, and the store keeps the section.
+     */
+    @Test
+    fun theZoomOutlivesAnotherScreenAndLearnsTheVideoSize() {
+        val zoomStore = PictureZoomStore(context)
+        zoomStore.clear()
+        val sized = SizedPlayer()
+        testPlayer = sized
+        try {
+            screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected }
+            compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section == ZoomSection() }
+            compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
+            compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.section?.scale == Zoom.DOUBLE_TAP_SCALE }
+            assertEquals("no video size yet", 0, checkNotNull(zoomStore.load()).videoWidth)
+
+            compose.runOnIdle { sized.size = VideoSize(VIDEO_WIDTH, VIDEO_HEIGHT) }
+            compose.waitUntil(UI_WAIT_MS) { zoomStore.load()?.videoWidth == VIDEO_WIDTH }
+            val stored = checkNotNull(zoomStore.load())
+            assertEquals(VIDEO_HEIGHT, stored.videoHeight)
+            assertEquals("still the zoom", Zoom.DOUBLE_TAP_SCALE, stored.section.scale)
+
+            compose.runOnIdle { homeShown = false }
+            assertGone("video")
+            compose.runOnIdle { homeShown = true }
+            compose.onNodeWithTag("video_zoom_reset").assertExists()
+            // Longer than the zoom rests before it is stored: nothing writes "whole".
+            compose.mainClock.advanceTimeBy(SETTLE_MS)
+            compose.waitForIdle()
+            assertEquals("the store keeps the section", stored, zoomStore.load())
+        } finally {
+            // Nothing to release: it holds nothing.
+            testPlayer = null
+        }
+    }
+
+    /**
      * Issue #141: the controls of the full screen go after 5 seconds without a touch; the state line
      * stays. A single tap on the picture or beside it brings them back. With an accessibility
      * service on nothing goes, and during an outage they stay, with the state line in amber.
@@ -1269,6 +1314,10 @@ class HomeLayoutUiTest {
     private var hostView: View? = null
     private var player: Player? = null
 
+    /** Issue #241: a player of the test's own instead of the silent one, and whether the home screen is there. */
+    private var testPlayer: Player? = null
+    private var homeShown by mutableStateOf(true)
+
     @Composable
     private fun home(ui: MonitorUi) {
         backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -1277,8 +1326,11 @@ class HomeLayoutUiTest {
         val exo: Player = remember { ExoPlayer.Builder(base).build() }
         DisposableEffect(exo) { onDispose { exo.release() } }
         player = exo
+        // Kept above the home screen, as AppScreen keeps it while another screen is open.
+        val kept = remember { PictureZoom() }
+        if (!homeShown) return
         HomeScreen(
-            controller = exo,
+            controller = testPlayer ?: exo,
             camera = camera,
             cameraLoaded = true,
             credentialsLost = false,
@@ -1291,6 +1343,7 @@ class HomeLayoutUiTest {
             onDismissEnded = { },
             onOpenCamera = { },
             onOpenSettings = { },
+            pictureZoom = kept,
         )
     }
 
@@ -1313,6 +1366,21 @@ class HomeLayoutUiTest {
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         return layouts.single()
+    }
+
+    /** Issue #241: a player that plays nothing and says the video size it is given. */
+    @OptIn(UnstableApi::class)
+    private class SizedPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
+        var size: VideoSize = VideoSize.UNKNOWN
+            set(value) {
+                field = value
+                invalidateState()
+            }
+
+        override fun getState(): State = State.Builder()
+            .setAvailableCommands(Player.Commands.Builder().add(Player.COMMAND_GET_TRACKS).build())
+            .setVideoSize(size)
+            .build()
     }
 
     private class Case(
@@ -1418,6 +1486,11 @@ class HomeLayoutUiTest {
 
         /** A double tap in the middle hits it within a pixel. */
         const val CENTER_SLACK = 0.01f
+        const val VIDEO_WIDTH = 640
+        const val VIDEO_HEIGHT = 360
+
+        /** Well past the rest of the zoom before it is stored (0.3 s). */
+        const val SETTLE_MS = 1_000L
         const val PHONE_WIDTH_DP = 411
         const val PHONE_HEIGHT_DP = 891
         const val MEDIUM_WIDTH_DP = 360
