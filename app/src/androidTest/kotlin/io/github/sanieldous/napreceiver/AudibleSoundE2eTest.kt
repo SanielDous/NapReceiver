@@ -2,10 +2,7 @@ package io.github.sanieldous.napreceiver
 
 import android.Manifest
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -27,10 +24,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.math.PI
-import kotlin.math.sin
 
 /**
  * Block "audible sound" (review of the tests, G1 and O4): the sound really leaves the phone. All
@@ -109,7 +105,7 @@ class AudibleSoundE2eTest {
     fun theEarHearsAToneOnTheMediaStreamAndFollowsItsVolume() {
         HostEar.mark("test tone of the test itself")
         HostEar.waitUntilHeard("the ear hears silence before the tone", QUIET_MS) { it.silent }
-        val track = testTone()
+        val track = HostEar.testTone()
         try {
             track.play()
             val heard = HostEar.waitUntilHeard("the ear hears the tone of the test", HEARD_MS) { it.toneHeard }
@@ -251,21 +247,6 @@ class AudibleSoundE2eTest {
         Log.i(TAG, "audio flinger during the alarm:\n${audioFlingerTracks()}")
     }
 
-    /** One second of the camera's test tone, 1000 Hz at amplitude 1/8, looping on the media stream. */
-    private fun testTone(): AudioTrack {
-        val samples = ShortArray(TONE_RATE) { i -> (sin(2 * PI * TEST_TONE_HZ * i / TONE_RATE) * Short.MAX_VALUE / 8).toInt().toShort() }
-        return AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(TONE_RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .setBufferSizeInBytes(samples.size * 2)
-            .build()
-            .apply {
-                write(samples, 0, samples.size)
-                setLoopPoints(0, samples.size, -1)
-            }
-    }
-
     /** The tracks of Android's mixer, for the log: stream type, volume and state of each. */
     private fun audioFlingerTracks(): String =
         instrumentation.uiAutomation.executeShellCommand("dumpsys media.audio_flinger").let { descriptor ->
@@ -290,15 +271,27 @@ class AudibleSoundE2eTest {
         )
     }
 
-    private companion object {
-        const val TAG = "AudibleSound"
-        const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
-        const val RTSP_PORT = 554
-        const val TEST_TONE_HZ = 1000.0
-        const val TONE_RATE = 16_000
+    companion object {
+        /**
+         * Before anything is measured, the emulator's speaker must play steadily ([HostEar]); in
+         * the first minutes after boot it does not always.
+         */
+        @JvmStatic
+        @BeforeClass
+        fun waitForASteadySpeaker() {
+            assumeTrue(
+                "the audible-sound tests run in audible-sound.yml only",
+                InstrumentationRegistry.getArguments().getString("audibleSound") == "true",
+            )
+            HostEar.waitUntilTheSpeakerIsSteady(InstrumentationRegistry.getInstrumentation().targetContext)
+        }
+
+        private const val TAG = "AudibleSound"
+        private const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+        private const val RTSP_PORT = 554
 
         /** Short times, as in OutageE2eTest; the alarm at once at its full volume, no ramp. */
-        val SETTINGS = AppSettings(
+        private val SETTINGS = AppSettings(
             detectionTimeSeconds = 3,
             gracePeriodSeconds = 10,
             maxReconnectDelaySeconds = 5,
@@ -306,31 +299,31 @@ class AudibleSoundE2eTest {
             lowMediaVolumePercent = null,
             warnOnLowAlarmVolume = false,
         )
-        const val DETECTION_MS = 3_000L
-        const val GRACE_MS = 10_000L
-        const val SLOW_MARGIN_MS = 15_000L
-        const val CONNECT_MS = 30_000L
-        const val UI_MS = 15_000L
-        const val POLL_MS = 100L
-        const val LOG_LINES = 30
+        private const val DETECTION_MS = 3_000L
+        private const val GRACE_MS = 10_000L
+        private const val SLOW_MARGIN_MS = 15_000L
+        private const val CONNECT_MS = 30_000L
+        private const val UI_MS = 15_000L
+        private const val POLL_MS = 100L
+        private const val LOG_LINES = 30
 
         /** From the start of a sound until the ear hears it, with room for a slow runner. */
-        const val HEARD_MS = 10_000L
+        private const val HEARD_MS = 10_000L
 
         /** From the end of a sound until the ear hears silence. */
-        const val QUIET_MS = 5_000L
-        const val STEADY_MS = 4_000L
-        const val STRETCH_MS = 2_000L
-        const val ALARM_STRETCHES = 4
+        private const val QUIET_MS = 5_000L
+        private const val STEADY_MS = 4_000L
+        private const val STRETCH_MS = 2_000L
+        private const val ALARM_STRETCHES = 4
 
         /** The alarm sound of the emulator at full alarm volume is far louder; silence is -120. */
-        const val ALARM_AUDIBLE_DBFS = -50.0
+        private const val ALARM_AUDIBLE_DBFS = -50.0
 
         /** The lowest alarm volume step is at least this much quieter than the highest. */
-        const val QUIETER_DB = 10.0
-        const val VOLUME_SETTLE_MS = 500L
-        const val AUDIO_FLINGER_LINES = 80
-        const val ANDROID_17 = 37
-        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+        private const val QUIETER_DB = 10.0
+        private const val VOLUME_SETTLE_MS = 500L
+        private const val AUDIO_FLINGER_LINES = 80
+        private const val ANDROID_17 = 37
+        private const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
 }

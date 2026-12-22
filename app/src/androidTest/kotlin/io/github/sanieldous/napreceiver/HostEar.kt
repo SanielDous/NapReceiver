@@ -1,11 +1,19 @@
 package io.github.sanieldous.napreceiver
 
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * The ear at the emulator's speaker (review of the tests, G1): `e2e/host-ear.py` on the runner
@@ -105,9 +113,69 @@ internal object HostEar {
         }
     }
 
+    /**
+     * Waits until the emulator's speaker plays steadily: a tone of the test itself on the media
+     * stream is heard in [STEADY_SECONDS] seconds in a row, without a write error of the audio
+     * driver. In the first minutes after boot the emulator is busy with itself, and its audio
+     * driver fails now and then for half a minute ("pcm_writei failed", the speaker silent): the
+     * runs of #272 failed only then, in their first round. Measuring starts once the instrument
+     * works; if it never does, the failure says so, and no test blames the app.
+     */
+    fun waitUntilTheSpeakerIsSteady(context: Context) {
+        val audio = context.getSystemService(AudioManager::class.java)
+        val volumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+        val track = testTone()
+        val deadline = SystemClock.elapsedRealtime() + SETTLE_MS
+        var steady = 0
+        var last: Heard? = null
+        var errors = ""
+        try {
+            mark("waiting until the speaker is steady")
+            track.play()
+            while (steady < STEADY_SECONDS && SystemClock.elapsedRealtime() < deadline) {
+                val since = System.currentTimeMillis()
+                last = listen()
+                errors = driverErrorsSince(since)
+                steady = if (last.toneHeard && "no write error" in errors) steady + 1 else 0
+            }
+        } finally {
+            track.stop()
+            track.release()
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, volumeBefore, 0)
+        }
+        check(steady >= STEADY_SECONDS) {
+            "The emulator's speaker did not play steadily within $SETTLE_MS ms, so nothing can be measured. " +
+                "Last heard: $last. $errors"
+        }
+        mark("the speaker is steady")
+    }
+
+    /** One second of the camera's test tone, 1000 Hz at amplitude 1/8, looping on the media stream. */
+    fun testTone(): AudioTrack {
+        val samples = ShortArray(TONE_RATE) { i ->
+            (sin(2 * PI * TONE_HZ * i / TONE_RATE) * Short.MAX_VALUE / 8).toInt().toShort()
+        }
+        return AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
+            )
+            .setAudioFormat(
+                AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(TONE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
+            )
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(samples.size * 2)
+            .build()
+            .apply {
+                write(samples, 0, samples.size)
+                setLoopPoints(0, samples.size, -1)
+            }
+    }
+
     private fun shell(command: String): String =
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).let { descriptor ->
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
         }
 
     private fun ask(request: String, timeoutMs: Long): String =
@@ -127,6 +195,14 @@ internal object HostEar {
     private const val CONNECT_TIMEOUT_MS = 5_000
     private const val ANSWER_MARGIN_MS = 15_000L
     const val LISTEN_MS = 1_000L
+    private const val TONE_RATE = 16_000
+    private const val TONE_HZ = 1000.0
+
+    /** The speaker counts as steady after this many good seconds in a row ... */
+    private const val STEADY_SECONDS = 20
+
+    /** ... and has this long to get there after boot. */
+    private const val SETTLE_MS = 360_000L
 
     /**
      * The limits of "heard" and "silent". With nothing playing the emulator's speaker gives about
