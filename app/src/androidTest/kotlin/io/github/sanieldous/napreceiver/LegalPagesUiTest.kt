@@ -96,6 +96,31 @@ class LegalPagesUiTest {
         )
     }
 
+    /** Issue #228: the same in Polish; the Polish rows lead to the English pages. */
+    @Test
+    fun theLegalPagesGoToTheEnglishPagesInPolish() {
+        compose.setContent { InLanguage("pl") }
+        checkRows(
+            Words(privacy = "Polityka prywatności", legal = "Nota prawna", opens = "Otwiera się w przeglądarce", action = "Otwórz stronę w przeglądarce"),
+            privacyUrl = "$SITE/privacy.html",
+            legalUrl = "$SITE/legal-notice.html",
+        )
+    }
+
+    /**
+     * Issue #228: the app speaks Brazilian Portuguese, but the legal pages exist in English and German
+     * only, so the Portuguese rows lead to the English pages.
+     */
+    @Test
+    fun theLegalPagesGoToTheEnglishPagesInPortuguese() {
+        compose.setContent { InLanguage("pt-BR") }
+        checkRows(
+            Words(privacy = "Política de privacidade", legal = "Informações legais", opens = "Abre no navegador", action = "Abrir página no navegador"),
+            privacyUrl = "$SITE/privacy.html",
+            legalUrl = "$SITE/legal-notice.html",
+        )
+    }
+
     /** Without an app for web pages, the address stands under the row as text, and nothing else happens. */
     @Test
     fun withoutABrowserTheAddressIsShownAsText() {
