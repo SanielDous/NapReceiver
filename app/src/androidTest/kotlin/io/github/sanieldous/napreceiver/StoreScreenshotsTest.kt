@@ -56,7 +56,8 @@ import org.junit.runner.RunWith
  * Issue #161: the phone and tablet screenshots of the store listing, taken of the real app against
  * the test camera of `e2e/store/` (a drawn nursery and a soft steady tone), in one language per
  * run. Run by `.github/workflows/store-screenshots.yml` only, with the instrumentation arguments
- * `storeScreenshots=true` and `storeLocale=de-DE|en-US`; in the normal test runs it is skipped.
+ * `storeScreenshots=true` and `storeLocale` (de-DE, en-US, es-ES, fr-FR, it-IT, nl-NL, pl-PL or
+ * pt-BR); in the normal test runs it is skipped.
  *
  * Each picture is the whole screen as Android shows it (status bar in demo mode, set by the
  * workflow), saved as `store/<n>-<name>.png` with the other extra output of the run. The workflow
@@ -296,10 +297,8 @@ class StoreScreenshotsTest {
         check(NeutralPageActivity.TERTIARY == dark.tertiary.toInt()) { "the page's headings are not NapPalette.dark.tertiary" }
     }
 
-    private fun german(): Boolean = context.resources.configuration.locales[0].language == "de"
-
-    /** A camera name as anybody might give it; not a household's. */
-    private fun cameraName(): String = if (german()) "Kinderzimmer" else "Nursery"
+    /** A camera name as anybody might give it, in the language of the app; not a household's. */
+    private fun cameraName(): String = CAMERA_NAMES[context.resources.configuration.locales[0].language] ?: CAMERA_NAMES.getValue("en")
 
     private fun storeCamera() {
         val route = checkNotNull(relay).route(cameraUrl)
@@ -513,12 +512,24 @@ class StoreScreenshotsTest {
          * with a name and model as such a camera reports them, at a documentation address
          * (RFC 5737), no real camera.
          */
+        /** The name of the camera per language of the app (the language of the tag, "pt" for pt-BR). */
+        val CAMERA_NAMES = mapOf(
+            "en" to "Nursery",
+            "de" to "Kinderzimmer",
+            "es" to "Cuarto del bebé",
+            "fr" to "Chambre de bébé",
+            "it" to "Cameretta",
+            "nl" to "Babykamer",
+            "pl" to "Pokój dziecka",
+            "pt" to "Quarto do bebê",
+        )
+
         val FOUND_CAMERA = FoundCamera(host = "192.0.2.10", name = "IPC", model = "HD Camera", rtspPorts = listOf(RTSP_PORT), onvif = true)
 
         /** 16 June 2026, 07:30:00, as MMDDhhmmCCYY.ss for toybox date; the status bar says 07:30 as well. */
         const val FIXED_DATE = "061607302026.00"
 
-        /** How the picture's time reads in both languages ("07:30", "7:30"). */
+        /** How the picture's time reads in every language ("07:30", "7:30"). */
         const val FIXED_TIME = "7:30"
 
         /** What the service writes once the picture is on the screen (MonitorService). */

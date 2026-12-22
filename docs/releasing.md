@@ -786,12 +786,17 @@ reading: the owner's first run read the app with no bundle, 17 Dec 2026),
 The phone and tablet screenshots of the store listing (spec 12.7 R5a, issue #161) are taken by
 the workflow **Store screenshots** (`.github/workflows/store-screenshots.yml`), never by hand.
 
-1. Actions → Store screenshots → Run workflow, on `main`. It takes about 20 minutes: for German
-   and English a phone emulator of 1080 × 1920 px and a 10-inch tablet emulator of 2560 × 1440 px
-   in landscape, each started in that language, with the test camera sending the drawn scene of
-   `e2e/store/`.
+1. Actions → Store screenshots → Run workflow, on `main`. It takes about 20 minutes: for each of
+   the eight languages of the app (`de-DE`, `en-US`, `es-ES`, `fr-FR`, `it-IT`, `nl-NL`, `pl-PL`,
+   `pt-BR`) a phone emulator of 1080 × 1920 px and a 10-inch tablet emulator of 2560 × 1440 px in
+   landscape, each started in that language, with the test camera sending the drawn scene of
+   `e2e/store/`: 16 jobs in parallel.
 2. The run keeps the pictures as the artifacts `store-screenshots-<device>-<locale>` (`phone` or
-   `tablet`, `de-DE` or `en-US`). If their pixels differ from those in
+   `tablet`, one of the eight languages). `es-419` and `fr-CA` get byte-for-byte copies of the
+   pictures of `es-ES` and `fr-FR`: the app has one Spanish and one French, and a listing
+   language without pictures of its own shows those of the default language, English
+   (`take-changed.sh` copies them; the store check `check_images.py` fails when a copy differs).
+   If their pixels differ from those in
    `fastlane/metadata/android/<locale>/images/phoneScreenshots/` and `tenInchScreenshots/`, it
    pushes them to the branch `store/screenshots`, started anew from `main`. Pictures that differ
    only by the noise of the video encoding count as the same. The summary of the run (and a notice on it) lists the changed
@@ -818,12 +823,15 @@ the app looks.
 
 Picture 7 shows the small window of picture-in-picture above a plain page of notes. That page is
 `NeutralPageActivity` of the test APK (`app/src/androidTest/java/`), never part of the app, so
-that no launcher, other app or brand gets into a store picture; its words are in the language of
-the picture.
+that no launcher, other app or brand gets into a store picture; its words (the same notes in each
+language) are in the language of the picture, and so is the name of the camera
+(`StoreScreenshotsTest`, `CAMERA_NAMES`).
 
 A run on another branch than `main` only keeps the artifacts; it proposes nothing. A pull request
 that changes what the pictures show together with the test (as the one that added picture 7,
-issue #242) runs the workflow on its own branch, downloads the four artifacts into one folder and
+issue #242) runs the workflow on its own branch, downloads the 16 artifacts
+(`gh run download <run id> --pattern 'store-screenshots-*' --dir <downloads>`, one folder per
+artifact), merges them into one folder (`cp -r <downloads>/store-screenshots-*/* <folder>/`) and
 takes them with `bash e2e/store/take-changed.sh <folder> fastlane/metadata/android`, then
 `python3 -I .github/site/app_pictures.py build` for the site copies, and commits both.
 

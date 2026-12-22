@@ -4,7 +4,9 @@ name: Store screenshots
 # never by hand. For each device and language an emulator (a phone of 1080 x 1920 px, Play's 9:16,
 # and a 10-inch tablet of 2560 x 1440 px in landscape, Play's 16:9) starts in that language, the
 # test camera sends a drawn nursery (e2e/store/), and StoreScreenshotsTest takes the pictures of the
-# real app. They are kept as an artifact of the run. Started by hand on main, the
+# real app. Eight languages: those of the app, each under the listing language it serves (es-ES,
+# fr-FR, ...); es-419 and fr-CA get copies of es-ES and fr-FR (see e2e/store/take-changed.sh).
+# They are kept as an artifact of the run. Started by hand on main, the
 # run then pushes the pictures whose pixels changed (a new encoding of the same picture is no
 # change; see .github/store/check_images.py, "changed") to the branch store/screenshots, and its
 # summary links the comparison with main. The owner opens the pull request from there himself: one
@@ -38,7 +40,10 @@ jobs:
       fail-fast: false
       matrix:
         device: [phone, tablet]
-        locale: [de-DE, en-US]
+        # The languages of the app, each in the listing language it serves. es-419 and fr-CA get
+        # copies of es-ES and fr-FR (take-changed.sh): the app has one Spanish and one French.
+        # 16 jobs in parallel, within the 20 that GitHub runs at once for a free account.
+        locale: [de-DE, en-US, es-ES, fr-FR, it-IT, nl-NL, pl-PL, pt-BR]
         include:
           # A phone of Play's 9:16 (Pixel 2 profile: 1080 x 1920, 420 dpi).
           - device: phone

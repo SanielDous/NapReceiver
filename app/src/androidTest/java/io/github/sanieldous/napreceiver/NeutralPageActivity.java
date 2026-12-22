@@ -18,7 +18,8 @@ import android.widget.TextView;
  * Written in Java with nothing but Android's own classes: it runs in the process of the test APK,
  * which holds none of the app's libraries (Kotlin's included). The colours are those of the app's
  * dark scheme ({@code NapPalette.dark}), which StoreScreenshotsTest checks; the words are in the
- * language of the picture (extra {@link #EXTRA_LANGUAGE}, "de-DE" or "en-US").
+ * language of the picture (extra {@link #EXTRA_LANGUAGE}, a tag such as "de-DE" or "pt-BR"), the
+ * same notes in each.
  */
 public final class NeutralPageActivity extends Activity {
 
@@ -42,6 +43,42 @@ public final class NeutralPageActivity extends Activity {
         {"This week", "Water the plants", "Ring the garage about an appointment", "Read chapter 4 for the book club"},
     };
 
+    private static final String[][] SPANISH = {
+        {"Notas"},
+        {"Compras", "Pan", "Manzanas", "Copos de avena", "T\u00e9"},
+        {"Esta semana", "Regar las plantas", "Llamar al taller para pedir cita", "Leer el cap\u00edtulo 4 para el club de lectura"},
+    };
+
+    private static final String[][] FRENCH = {
+        {"Notes"},
+        {"Courses", "Pain", "Pommes", "Flocons d\u2019avoine", "Th\u00e9"},
+        {"Cette semaine", "Arroser les plantes", "Appeler le garage pour un rendez-vous", "Lire le chapitre 4 pour le club de lecture"},
+    };
+
+    private static final String[][] ITALIAN = {
+        {"Note"},
+        {"Spesa", "Pane", "Mele", "Fiocchi d\u2019avena", "T\u00e8"},
+        {"Questa settimana", "Annaffiare le piante", "Chiamare l\u2019officina per un appuntamento", "Leggere il capitolo 4 per il club del libro"},
+    };
+
+    private static final String[][] DUTCH = {
+        {"Notities"},
+        {"Boodschappen", "Brood", "Appels", "Havermout", "Thee"},
+        {"Deze week", "Planten water geven", "Garage bellen voor een afspraak", "Hoofdstuk 4 lezen voor de leesclub"},
+    };
+
+    private static final String[][] POLISH = {
+        {"Notatki"},
+        {"Zakupy", "Chleb", "Jab\u0142ka", "P\u0142atki owsiane", "Herbata"},
+        {"W tym tygodniu", "Podla\u0107 kwiaty", "Zadzwoni\u0107 do warsztatu w sprawie wizyty", "Przeczyta\u0107 rozdzia\u0142 4 na klub ksi\u0105\u017cki"},
+    };
+
+    private static final String[][] PORTUGUESE = {
+        {"Notas"},
+        {"Compras", "P\u00e3o", "Ma\u00e7\u00e3s", "Aveia em flocos", "Ch\u00e1"},
+        {"Esta semana", "Regar as plantas", "Ligar para a oficina para marcar hor\u00e1rio", "Ler o cap\u00edtulo 4 para o clube do livro"},
+    };
+
     /** The column of notes is no wider than this, also on a tablet in landscape. */
     private static final int MAX_WIDTH_DP = 560;
 
@@ -49,7 +86,7 @@ public final class NeutralPageActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         String language = getIntent().getStringExtra(EXTRA_LANGUAGE);
-        String[][] texts = language != null && language.startsWith("de") ? GERMAN : ENGLISH;
+        String[][] texts = texts(language);
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BACKGROUND);
@@ -90,6 +127,21 @@ public final class NeutralPageActivity extends Activity {
         }
         setContentView(root);
         getWindow().getDecorView().setBackgroundColor(BACKGROUND);
+    }
+
+    /** The page in the language of a tag such as "pt-BR"; English for any other. */
+    private static String[][] texts(String language) {
+        String code = language == null ? "" : language.split("-")[0];
+        switch (code) {
+            case "de": return GERMAN;
+            case "es": return SPANISH;
+            case "fr": return FRENCH;
+            case "it": return ITALIAN;
+            case "nl": return DUTCH;
+            case "pl": return POLISH;
+            case "pt": return PORTUGUESE;
+            default: return ENGLISH;
+        }
     }
 
     private TextView text(String words, int sp, int color) {
