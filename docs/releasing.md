@@ -15,12 +15,36 @@ app from the source (see the [README](../README.md#building)).
 Pull requests are squash-merged, so their titles become the commits on `main`
 (see [CONTRIBUTING.md](../CONTRIBUTING.md)). After every push to `main` the workflow:
 
-1. Reads the commits since the last release tag and works out whether a new version is due.
+1. Reads the commits since the last release tag and works out whether a new version is due
+   (job **Work out the version**).
 2. If one is due, and only then: builds the `foss` release APK with that version, signs it with
-   the release key and checks it (version, valid signature, not the debug key). This build is a
-   gate: if it or its checks fail, no tag and no release are created. The APK is not uploaded,
-   neither to the release nor as a run artifact, and is deleted from the runner.
-3. Tags the commit (`v0.4.1`), and creates a GitHub release with the release notes.
+   the release key and checks it (version, valid signature, not the debug key) (job **Build and
+   check the signed APK**). This build is a gate: if it or its checks fail, no tag and no release
+   are created. The APK is not uploaded, neither to the release nor as a run artifact, and is
+   deleted from the runner.
+3. Tags the commit (`v0.4.1`), and creates a GitHub release with the release notes (job
+   **Publish the release**). It stops before the tag if semantic-release now works out another
+   version than the one that was built.
+
+**Who holds what.** The three steps are three jobs on fresh runners, so that the release tooling
+(semantic-release and its roughly 300 npm packages) and the signing key are never on the same
+runner (decided on 22 Dec 2026, issue #263):
+
+| Job | Runs | Environment and secrets | Token |
+|---|---|---|---|
+| Work out the version | npm tooling (semantic-release, dry run against a local copy) | none | read the code |
+| Build and check the signed APK | Gradle, the repository's shell scripts, pinned actions; **no npm package** | `release`: the four signing secrets | read the code |
+| Publish the release | npm tooling (semantic-release) | none | write: tag and GitHub release |
+
+No job on `main` restores a cache (Gradle, build or npm cache).
+
+**The tooling has no npm CLI inside.** semantic-release depends on its npm plugin, which brings a
+whole copy of the npm CLI (about 150 bundled packages, among them `tar`, `glob`, `minimatch` and
+`promzard`). This project does not publish to npm and `.releaserc.json` does not load that
+plugin, so nothing ever runs it. `.github/release/package.json` therefore replaces it with the
+empty package `.github/release/unused-npm` (`overrides`), so that this unused code is neither
+installed next to the release jobs nor reported by Dependabot. If the npm plugin is ever added to
+`.releaserc.json`, remove the override first; with it the plugin would fail at once.
 
 Pushes without a release-relevant commit end after about half a minute and build nothing. The
 debug build of every push to `main` stays in `ci.yml`. It is kept as the run artifact
@@ -69,12 +93,13 @@ debug key.
 
 ## Safety: three things must be in place
 
-The release job creates a tag and a release only when all three hold:
+The release workflow creates a tag and a release only when all three hold:
 
-1. The four signing secrets are set in the environment `release`.
+1. The four signing secrets are set in the environment `release` (checked by the build job).
 2. A release tag `vX.Y.Z` is in the history of `main`; at first the base tag `v0.0.0`. Tags
-   that are not a plain version, such as `v1test`, do not count.
-3. The repository variable `RELEASES_ENABLED` is `true`. This is the switch.
+   that are not a plain version, such as `v1test`, do not count (checked by the version job).
+3. The repository variable `RELEASES_ENABLED` is `true`. This is the switch (checked by the
+   version job; without it the build job does not start).
 
 If one of them is missing, it creates **no tag and no release**, writes a notice into the run
 that says which one, and ends green. So the secrets and the base tag can be set up and tested
@@ -108,7 +133,7 @@ keytool -list -v -keystore napreceiver-release.jks -alias napreceiver | Select-S
 
 ### 2. Back the key up
 
-The key signs the gate build of the release job, the manual dry run and, as the upload key, the
+The key signs the gate build of the release workflow, the manual dry run and, as the upload key, the
 bundles for Google Play ([Google Play](#google-play), step P0). An upload key that is lost or
 leaked has to be reset through Google. If it leaks, someone else can sign builds that look like yours.
 
@@ -122,8 +147,9 @@ leaked has to be reset through Google. If it leaks, someone else can sign builds
 
 The signing secrets are secrets of the GitHub environment `release`, not repository secrets.
 The environment admits only `main` (deployment branches: selected branch `main`) and needs no
-approval. So only the release job on `main` and a manual dry run on `main` can read them; pull
-requests and other branches cannot. Create the environment before the secrets: Settings →
+approval. So only the build job of the release workflow on `main` (after a push, or in a manual
+run) can read them; pull requests and other branches cannot, and neither can the two jobs that
+run semantic-release. Create the environment before the secrets: Settings →
 Environments → New environment `release` → Deployment branches and tags → Selected branches and
 tags → add `main`. Create it before the workflow first runs with it, because a job that names an
 environment that does not exist creates it, without the branch rule.
@@ -160,9 +186,10 @@ Check with `gh secret list --env release`. `gh secret list` (without `--env`) sh
 these four names: a repository secret of the same name would be visible to every job, also
 outside the environment. Delete it with `gh secret delete NAME`.
 
-Every run of the release job on `main` is recorded as a deployment to `release` (Settings →
+Every run of the build job on `main` is recorded as a deployment to `release` (Settings →
 Environments, and on the start page of the repository), also when it only writes a notice and
-releases nothing.
+releases nothing. The build job runs only when a release is due and switched on (or in a manual
+run), so pushes without a release-relevant commit no longer show up there.
 
 ### 4. Test the key with a manual dry run
 
@@ -182,6 +209,12 @@ it keeps nothing.
   code that was not reviewed is never signed with the release key.
 - Pull requests that change the release set-up run the same dry run, but outside the environment
   `release`: they see no signing secrets and never sign.
+- A dry run goes through the same jobs as a release: the version job as on `main`, the build job
+  (signed only in a manual run on `main`), and instead of the publish job **Publish (dry run)**,
+  which installs the tooling afresh and checks that semantic-release still arrives at the version
+  that was built. It has no right to write. What only a push to `main` does, and no dry run can
+  show: the publish job's real tag push and GitHub release, and the build job entering `release`
+  without a manual start.
 
 ### 5. Set the base tag
 
@@ -381,7 +414,7 @@ Workload Identity Federation and says that the key should be deleted.
   because such an environment holds no Play settings, but the empty environment stays
   unrestricted until you add the rule.
 - **Required reviewers on `release`: no.** They would make every run that uses the environment
-  wait for your approval, including the release job after every merge to `main`.
+  wait for your approval, including the build job of every release after a merge to `main`.
 - **Required reviewers on `play`: optional.** You as required reviewer would make every Play run
   (check, listing, and the settings and upload jobs of the bundle workflow) wait for your click in
   the run page; the release job is not affected. The Play workflows already run only when you
@@ -883,23 +916,44 @@ script's docstring says (the store check compares the two), and run the workflow
 
 ## When a release fails half way
 
-The signed build and its checks run before anything is published. If they fail, there is no tag
-and no release; fix the cause and push again or re-run the job.
+The jobs run in the order version → build → publish, and only the last one writes anything. So
+the tag never exists before the signed build of its commit has passed. What a failure leaves
+behind, by job:
 
-semantic-release pushes the tag before it creates the GitHub release. If the run fails after
-the tag (for example when GitHub does not accept the release), the tag exists without a
-release, and a new run sees the tag and releases nothing.
-
-1. Look at the failed run and fix the cause.
-2. If a GitHub release for the tag exists in a half state, delete it (Releases → the release →
-   Delete).
-3. Delete the tag on GitHub and locally:
-   ```powershell
-   git push origin --delete v0.4.1
-   git tag -d v0.4.1
-   ```
-4. Re-run the failed job (Actions → the run → Re-run failed jobs) or push the next commit to
-   `main`. The release is then created again with the same version.
+- **Work out the version fails** (for example npm cannot install the tooling): nothing was built
+  and nothing written. Re-run the failed jobs (Actions → the run → Re-run failed jobs) or push the
+  next commit.
+- **Build fails** (Gradle, signing, or the APK check): no tag and no release. A cause outside the
+  code (a hiccup of a download, the runner) is fixed by **Re-run failed jobs**: GitHub keeps the
+  version job's result, builds the same commit again, and the publish job follows. A cause in the
+  code needs a pull request; its merge brings a new run, which releases the fix together with
+  the earlier commits in one version.
+- **Publish fails before the tag** (npm install, or semantic-release refuses because it now works
+  out another version than the one built): no tag. **Re-run failed jobs** runs only the publish
+  job again, against the APK check that already passed for the same commit; the key is not needed
+  again.
+- **Publish fails after the tag** (semantic-release pushes the tag before it creates the GitHub
+  release, so for example GitHub does not accept the release): the tag exists without a release.
+  A re-run or a new run sees the tag and releases nothing, because for semantic-release the
+  version is already out. Keep the tag (it names the commit whose signed build passed) and create
+  the release by hand, with the notes the version job printed (its step "Work out the next
+  version" shows them; their links point to the runner's local copy of the repository, so
+  replace `https:/home/runner/work/_temp/origin` with
+  `https://github.com/SanielDous/NapReceiver` in `notes.md`):
+  ```powershell
+  gh release create v0.4.1 --verify-tag --title v0.4.1 --notes-file notes.md
+  ```
+  Delete the tag instead only if the commit should not be that version; with the tag ruleset of
+  [Owner settings on GitHub](#owner-settings-on-github) that needs your admin bypass:
+  ```powershell
+  git push origin --delete v0.4.1
+  git tag -d v0.4.1
+  ```
+  and then **Re-run failed jobs**, which runs the publish job again and creates tag and release
+  with the same version.
+- **`main` moved on meanwhile**: a re-run of an older run builds its commit but semantic-release
+  does not publish from a commit that is behind `main` (the publish job ends green with the notice
+  "Not released here"). The run of the newest commit releases everything in one version.
 
 Do not move a tag once a version built from it has gone anywhere else, for example to Google
 Play: a version number must always stand for the same code. A tag whose release was only
@@ -940,7 +994,10 @@ half created and never reached anyone may be deleted as above.
   notes only with **notes from github**. What to enter by hand in the Play Console is in
   [play-console.md](play-console.md).
 - **Follow-ups for the workflow:**
-  - Split the release job into a build-and-sign job with `contents: read` and a publish job
-    without the key, so that no job holds the key and the right to push tags together.
+  - `play-bundle.yml` still installs and runs semantic-release in its build job (environment
+    `release`) when a dry run is given a commit SHA instead of a release tag, to work out that
+    commit's version; the key is decoded only after that step, on the same runner. A real upload
+    builds only from a tag and runs no npm package. Moving that step into a job of its own, as in
+    the release workflow, would close it.
   - Check the SHA-256 fingerprint of the signing certificate of the APK against
     `PLAY_UPLOAD_CERT_SHA256`, as the bundle workflow does, instead of only refusing the debug key.
