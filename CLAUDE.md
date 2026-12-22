@@ -65,6 +65,10 @@ Rules for the tests themselves:
   also checks the change against the specification. Building and reviewing are done by different
   agents. Parallel work happens in git worktrees; one thread merges.
 - Translations are checked by back-translation against the German before they merge.
+- Marketing texts (website, store) lead with the two things that set the app apart from the
+  camera makers' apps and from other players, and that a baby monitor needs: the sound keeps
+  playing in the background and with the screen off, and an alarm sounds when the connection is
+  lost. Name both, not the alarm alone.
 - Public texts (store, website, README) promise only what the app does. No promise that a child
   is "safe"; the safety note stays.
 
