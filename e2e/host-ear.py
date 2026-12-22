@@ -51,19 +51,29 @@ def dbfs_of_power(power):
     return max(SILENCE_DBFS, 10 * math.log10(power / (FULL_SCALE * FULL_SCALE)))
 
 
+BLOCK = 512  # 32 ms: a band of about +-30 Hz around the frequency asked for
+WINDOW = [0.5 - 0.5 * math.cos(2 * math.pi * i / (BLOCK - 1)) for i in range(BLOCK)]
+WINDOW_SUM = sum(WINDOW)
+
+
 def tone_amplitude(samples, hz):
-    """Amplitude of the sine at hz in the samples (Goertzel), in sample units."""
-    n = len(samples)
-    if n == 0:
-        return 0.0
+    """Amplitude of the sine at hz in the samples, in sample units.
+
+    Goertzel over blocks of 32 ms with a Hann window, averaged by power: the emulator's clock and
+    the resampling on the way move the tone by a few Hz, which a single bin over a whole second
+    (1 Hz wide) would miss by tens of dB.
+    """
     coefficient = 2 * math.cos(2 * math.pi * hz / RATE)
-    s1 = s2 = 0.0
-    for x in samples:
-        s0 = x + coefficient * s1 - s2
-        s2 = s1
-        s1 = s0
-    power = s1 * s1 + s2 * s2 - coefficient * s1 * s2
-    return 2 * math.sqrt(max(power, 0.0)) / n
+    powers = []
+    for start in range(0, len(samples) - BLOCK + 1, BLOCK):
+        s1 = s2 = 0.0
+        for x, w in zip(samples[start:start + BLOCK], WINDOW):
+            s0 = x * w + coefficient * s1 - s2
+            s2 = s1
+            s1 = s0
+        power = max(s1 * s1 + s2 * s2 - coefficient * s1 * s2, 0.0)
+        powers.append((2 * math.sqrt(power) / WINDOW_SUM) ** 2)
+    return math.sqrt(sum(powers) / len(powers)) if powers else 0.0
 
 
 def measure(samples):

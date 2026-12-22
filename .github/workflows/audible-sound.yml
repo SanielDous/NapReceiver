@@ -60,14 +60,12 @@ jobs:
       # `pa' audio driver"); the window goes to the virtual display of host-ear-setup.sh.
       - name: Run the audible-sound tests in the emulator, ${{ env.RUNS }} times
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        env:
-          PULSE_LOG: 4
         with:
           api-level: 36
           arch: x86_64
           target: google_apis
           disable-animations: true
-          emulator-options: -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          emulator-options: -qt-hide-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
           script: |
             bash e2e/host-ear-probe.sh
             pactl list short sink-inputs; pactl list clients | grep -E 'Client|application.name|process.binary' || true

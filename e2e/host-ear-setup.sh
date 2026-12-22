@@ -35,15 +35,15 @@ export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 # The cookie of the default authentication: without its folder the daemon writes none, and a
 # client that insists on one cannot connect.
 mkdir -p "$HOME/.config/pulse"
-pulseaudio --check 2>/dev/null || pulseaudio --daemonize=yes --exit-idle-time=-1 --log-level=debug \
+pulseaudio --check 2>/dev/null || pulseaudio --daemonize=yes --exit-idle-time=-1 --high-priority=yes --log-level=info \
   --log-target=file:"$out/pulseaudio.log"
 for _ in $(seq 1 20); do pactl info >/dev/null 2>&1 && break; sleep 0.5; done
 pactl info
 
 # An idle sink is suspended and its monitor then delivers nothing: the ear never sleeps.
 pactl unload-module module-suspend-on-idle 2>/dev/null || true
-pactl load-module module-null-sink sink_name=ear rate=48000 sink_properties=device.description=ear
-pactl load-module module-null-sink sink_name=mic rate=48000 sink_properties=device.description=mic
+pactl load-module module-null-sink sink_name=ear rate=44100 sink_properties=device.description=ear
+pactl load-module module-null-sink sink_name=mic rate=44100 sink_properties=device.description=mic
 pactl set-default-sink ear
 pactl set-default-source mic.monitor
 pactl list short sinks
