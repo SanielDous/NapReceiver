@@ -82,6 +82,15 @@ class CameraSetupUiTest {
             DeviceChecks.fixedForTests = READY
             MonitorMode.notice = ""
         }
+
+        /**
+         * Issue #183: after the rule closed the activity, whose media controller keeps the service
+         * bound. The next class may start the service in its first second; it must not reach the
+         * instance that is still being destroyed.
+         */
+        override fun after() {
+            Cleanup.waitUntilServiceIsGone(context)
+        }
     }
 
     /**

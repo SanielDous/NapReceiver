@@ -93,6 +93,9 @@ class RestartNoticeTest {
             clear()
             DeviceChecks.fixedForTests = null
         }
+        // Issue #183: the next class may start the service in its first second; it must not reach
+        // the instance that is still being destroyed.
+        Cleanup.waitUntilServiceIsGone(context)
     }
 
     /** The receiver shows the notification only if monitoring was running, the setting is on and a camera is stored. */
