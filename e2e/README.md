@@ -174,6 +174,21 @@ workflow with `workflow_call`, or on a pull request that changes this block):
 - They run only with the instrumentation argument `audibleSound=true`; in the shards they are
   skipped. The artifact `audible-results` holds the recording (`ear/heard.wav`) and its marks.
 
+## Big run
+
+`big-run/` holds the big emulator run, `.github/workflows/big-run.yml`: weekly on `main` and by hand
+on any branch, in blocks (the whole suite on Android 13, 15, 16 and 17, a two-hour soak, the real
+lifecycle, the suite against the release build, and the counter-proof with builds broken on
+purpose). Each test runs three times; a flaky or unexpectedly skipped test fails it. To run it on a
+branch before a merge:
+
+```sh
+gh workflow run big-run.yml --ref <branch>                                # every block
+gh workflow run big-run.yml --ref <branch> -f blocks=versions -f apis=37.0 -f repeats=1
+```
+
+How it works, how to read its verdict and how to add a block: [big-run/README.md](big-run/README.md).
+
 ## Store screenshots
 
 `store/` holds the camera of the store screenshots (issue #161, spec 12.7 R5a): `mediamtx.yml`
