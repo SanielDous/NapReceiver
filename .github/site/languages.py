@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The languages of the project site and the checks that keep them in step (spec W8, issue #228).
+"""The languages of the project site and the checks that keep them in step (spec W9, issue #228).
 
 check_site.py runs check(); the self-test is test_languages.py. Only the standard library.
 

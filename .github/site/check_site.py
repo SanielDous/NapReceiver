@@ -22,6 +22,10 @@ checkers that resolve relative links do not understand these, so this script che
 
 Active content: no page has an <iframe>, an on...= event attribute or a javascript: URL.
 
+Languages (W9): languages.py holds the languages and the table of pages; its check() wants every
+page in that table, with html lang, hreflang alternates, og:locale and language switch as the
+table says, and the same numbers and safety notes as the German page. It runs first.
+
 Structured data (JSON-LD, W1e): the only <script> allowed anywhere is a data block
 <script type="application/ld+json">. Each one parses as JSON and uses the schema.org context.
 Every name, headline, text and description in it is found word for word in the text of the page
@@ -44,10 +48,6 @@ for a decorative one). The app pictures must be the scaled-down copies of the st
 (app_pictures.py check). The og:image of a page is a file of the site, with og:image:alt and with
 og:image:width and :height as the file has them; a link preview picture in site/ at most
 PREVIEW_BUDGET.
-
-Languages (W8): languages.py holds the languages and the table of pages, and checks that every
-page is in it, with its html lang, hreflang alternates, og:locale, language switch, and the same
-numbers and safety notes as the German page.
 """
 
 import html
@@ -373,17 +373,17 @@ def check_pictures(site, errors):
 def main():
     site = Path("site")
     errors = []
+    languages.check(site, html_pages(site), errors)
     check_sitemap(site, errors)
     check_404(site, errors)
     check_structured_data(site, errors)
     check_verification_files(site, errors)
     check_pictures(site, errors)
-    languages.check(site, html_pages(site), errors)
     for e in errors:
         print(f"::error::{e}")
     if errors:
         sys.exit(1)
-    print("Sitemap, 404 page, structured data, pictures and languages are fine.")
+    print("Sitemap, 404 page, structured data and pictures are fine.")
 
 
 if __name__ == "__main__":

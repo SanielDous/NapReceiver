@@ -64,20 +64,20 @@ jobs:
         run: |
           find site -name '*.html' ! -regex 'site/google[0-9a-f]*\.html' -print0 \
             | xargs -0 npx --yes html-validate@11.28.0 --config .github/site/htmlvalidate.json
+      # The languages (spec W9): the self-test of languages.py, whose check runs in check_site.py
+      # below (every page in its table, hreflang, language switch, same numbers as German).
+      - name: Test the language checks
+        run: python3 -I .github/site/test_languages.py
       - name: Validate the XML files
         run: |
           for f in site/sitemap.xml site/*.svg site/img/*.svg; do
             python3 -c 'import sys, xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])' "$f"
           done
-      # The self-test of the language checks in languages.py, which the next step runs.
-      - name: Test the language checks
-        run: python3 -I .github/site/test_languages.py
       # Every page in the sitemap with its alternates and a lastmod that follows the page's
       # commits; the absolute links of the 404 page; the structured data; the pictures (SVG rules,
       # size budgets, width/height/alt, and that the app pictures are still the scaled-down
-      # copies of the store screenshots, spec W7); the languages: every page in the table of
-      # languages.py with its hreflang, language switch and the same numbers as German (W8).
-      - name: Check the sitemap, the 404 page, the structured data, the pictures and the languages
+      # copies of the store screenshots, spec W7).
+      - name: Check the sitemap, the 404 page, the structured data and the pictures
         run: python3 -I .github/site/check_site.py
       # Only links inside the site, including #anchors; links to other sites are not fetched. A
       # link to a folder (./, ../) means its index.html. The 404 page has absolute links
