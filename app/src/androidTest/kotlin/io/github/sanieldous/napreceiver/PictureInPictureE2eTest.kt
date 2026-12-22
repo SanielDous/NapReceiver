@@ -21,6 +21,8 @@ import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.view.LeaveHint
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
@@ -33,6 +35,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -68,10 +71,14 @@ class PictureInPictureE2eTest {
 
     @Before
     fun setUp() {
-        assumeTrue(
-            "the emulator offers picture-in-picture",
-            context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE),
-        )
+        // The pipeline's emulator (API 36) has the window: there a missing one fails, so that the
+        // class is never skipped unseen. Elsewhere the class is skipped without it.
+        val offered = context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        if (Build.VERSION.SDK_INT == PIPELINE_API) {
+            assertTrue("the emulator of the pipeline offers picture-in-picture", offered)
+        } else {
+            assumeTrue("the emulator offers picture-in-picture", offered)
+        }
         val automation = instrumentation.uiAutomation
         automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         if (Build.VERSION.SDK_INT >= ANDROID_17) {
@@ -104,6 +111,11 @@ class PictureInPictureE2eTest {
             } finally {
                 runCatching { AppLanguage.reset() }
                 scenario?.close()
+                // An activity opened anew after the window was closed is not the scenario's.
+                instrumentation.runOnMainSync {
+                    val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+                    Stage.values().flatMap { monitor.getActivitiesInStage(it) }.filterIsInstance<MainActivity>().forEach { it.finish() }
+                }
                 instrumentation.runOnMainSync {
                     LeaveNotice.forTests = null
                     LeaveNotice.lastShownMs = null
@@ -112,6 +124,7 @@ class PictureInPictureE2eTest {
                 MonitorService.screenLockedForTests = null
                 Cleanup.clearStores(context)
                 MonitorMode.notice = ""
+                DiagnosticLog.verbose = false
             }
         }
         Cleanup.waitUntilServiceIsGone(context)
@@ -120,8 +133,9 @@ class PictureInPictureE2eTest {
     /**
      * Opened from the app itself: the same connection and decoder, the picture keeps coming past
      * the delay of the change to the background, no hint, nothing in the window to tap. A change
-     * of language keeps the activity and the window; an alarm shows its word in the window. Brought
-     * back, the home screen is whole again. The test rule of Compose sees only a resumed activity,
+     * of language keeps the activity and the window. Brought back, nothing connects anew and the
+     * tone goes on; opened again, an alarm shows its word in the window. Brought back, the home
+     * screen is whole again. The test rule of Compose sees only a resumed activity,
      * so in the window the test reads what Android's accessibility reads of it; the layout inside
      * the window, the red border with it, is HomeLayoutUiTest's.
      */
@@ -132,15 +146,11 @@ class PictureInPictureE2eTest {
         val decoders = firstFrames()
         val frames = MonitorService.shownVideoFrames
         val before = activity()
+        val sound = SoundWatch(checkNotNull(MonitorMode.levelMeter))
 
-        instrumentation.runOnMainSync {
-            assertTrue(
-                "Android takes the activity into the window",
-                before.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()),
-            )
-        }
-        waitUntil("the window is open", PIP_MS) { inWindow() }
+        enterTheWindow(before)
         holdsFor("the app stays in front in the window", BACKGROUND_DELAY_MS + PAST_DELAY_MS) {
+            sound.check("in the window")
             inWindow() && MonitorMode.foreground && MonitorMode.state == WatchdogState.CONNECTED
         }
         assertTrue("the picture goes on in the window", MonitorService.shownVideoFrames > frames + MIN_FRAMES)
@@ -150,6 +160,7 @@ class PictureInPictureE2eTest {
         assertEquals("no hint for the window", emptyList<LeaveHint>(), hints.toList())
         val shown = windowNodes()
         assertTrue("the window is among the windows Android names", shown != null)
+        assertTrue("accessibility reads something in the window", shown.orEmpty().isNotEmpty())
         // No button: nothing with words can be tapped. Media3's PlayerView marks itself clickable
         // without a name; Android does not pass a tap in the window to the app (it opens its menu).
         assertEquals("no button in the window: $shown", emptyList<String>(), shown.orEmpty().filter { it.clickable && it.name.isNotEmpty() }.map { it.name })
@@ -164,7 +175,21 @@ class PictureInPictureE2eTest {
         assertTrue("the same activity after the change of language", before === activity())
         assertTrue("still in the window after the change of language", inWindow())
 
+        // Brought back: the same session, the tone without a gap, the output never dry.
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        waitUntil("the window is closed into the app", PIP_MS) { !inWindow() }
+        holdsFor("the sound goes on back in the app", SETTLE_MS) {
+            sound.check("back in the app")
+            true
+        }
+        sound.assertNeverRanDry("into the window and back")
+        assertEquals("the same connection back in the app", connections, relay().openedConnections.get())
+        assertEquals("no new decoder back in the app: ${DiagnosticLog.text()}", decoders, firstFrames())
+        assertFalse("no change of stream back in the app", "mode change" in DiagnosticLog.text())
+        compose.waitUntil(UI_MS) { has("home_stop") && !has("home_pip") }
+
         // An alarm shows in the window: the red border and its word.
+        enterTheWindow(before)
         relay().cut()
         waitUntil("the alarm", ALARM_MS) { MonitorMode.alarm }
         val alarmWord = AppLanguage.words(language).getString(R.string.home_icon_alarm)
@@ -203,10 +228,10 @@ class PictureInPictureE2eTest {
         assertEquals("no hint for the window", emptyList<LeaveHint>(), hints.toList())
         probeTheMenuOfTheWindow()
 
-        // Closed, as when the window is swiped away: Android stops and ends the activity.
+        // Closed with the menu's own button, which the probe left open.
         DiagnosticLog.clear()
         val closedAt = SystemClock.elapsedRealtime()
-        instrumentation.runOnMainSync { activity().finish() }
+        closeThroughTheMenu()
         waitUntil("the hint", UI_MS) { hints.isNotEmpty() }
         assertEquals(listOf(LeaveHint.SOUND_PLAYS), hints.toList())
         while (SystemClock.elapsedRealtime() < closedAt + BACKGROUND_DELAY_MS - DELAY_SLACK_MS) {
@@ -221,6 +246,10 @@ class PictureInPictureE2eTest {
         val buffers = meter.totalBuffers
         waitUntil("the sound in the background", UI_MS) { meter.totalBuffers > buffers + FRESH_BUFFERS && meter.probeDbfs in TONE_LEVEL_DBFS }
         assertFalse("no alarm: ${DiagnosticLog.text()}", MonitorMode.alarm || "-> ALARM" in DiagnosticLog.text())
+
+        // Opened again from the app's icon: the home screen, not the layout of the window.
+        comeBack()
+        compose.waitUntil(UI_MS) { has("home_stop") && has("home_settings") && !has("home_pip") }
     }
 
     /**
@@ -242,6 +271,22 @@ class PictureInPictureE2eTest {
         waitUntil("Android knows not to open the window from the settings", UI_MS) { DiagnosticLog.text().endsWithWish(off = true) }
         leavesWithoutWindow("from the settings")
         comeBack()
+
+        // Back on the home screen; the app opens a page of Android's settings itself: no window
+        // for that, and on the home screen again Android knows to open it once more.
+        compose.onNodeWithTag("settings_back").performClick()
+        waitUntil("Android knows to open the window on the home screen", UI_MS) { DiagnosticLog.text().endsWithWish(off = false) }
+        instrumentation.runOnMainSync {
+            activity().startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        waitUntil("the app is out of sight behind Android's settings", PIP_MS) { !MonitorMode.foreground }
+        settle(SETTLE_MS)
+        assertFalse("no window when the app opened something itself", inWindow())
+        assertTrue("Android was told not to open it: ${DiagnosticLog.text()}", DiagnosticLog.text().endsWithWish(off = true))
+        comeBack()
+        waitUntil("Android knows to open the window again", UI_MS) { DiagnosticLog.text().endsWithWish(off = false) }
+        compose.onNodeWithTag("home_settings").performClick()
+        compose.waitUntil(UI_MS) { has("settings_back") }
 
         // Switched off, back on the home screen.
         compose.openSetting("settings_picture_in_picture").performClick()
@@ -265,6 +310,39 @@ class PictureInPictureE2eTest {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), relay().route(aacUrl)))
         waitUntil("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         waitUntil("the picture is on the screen", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
+        val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
+        meter.probeHz = TEST_TONE_HZ
+        waitUntil("the test tone arrives", UI_MS) { meter.probeDbfs in TONE_LEVEL_DBFS }
+    }
+
+    private fun enterTheWindow(activity: MainActivity) {
+        instrumentation.runOnMainSync {
+            assertTrue(
+                "Android takes the activity into the window",
+                activity.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()),
+            )
+        }
+        waitUntil("the window is open", PIP_MS) { inWindow() }
+    }
+
+    /** Taps "Close" in the menu of the window, which [probeTheMenuOfTheWindow] opened. */
+    private fun closeThroughTheMenu() {
+        val close = systemUiNodes().firstOrNull { it.isClickable && it.isEnabled && (it.contentDescription ?: it.text)?.toString() == CLOSE }
+        assertNotNull("the menu of the window has its button to close", close)
+        val bounds = Rect().also { checkNotNull(close).getBoundsInScreen(it) }
+        instrumentation.uiAutomation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").close()
+        waitUntil("the window is closed", PIP_MS) { !MonitorMode.foreground }
+    }
+
+    /** Every node of the windows of System UI, where the menu of the window lives. */
+    private fun systemUiNodes(): List<AccessibilityNodeInfo> {
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        for (each in instrumentation.uiAutomation.windows) {
+            val root = each.root ?: continue
+            if (root.packageName?.toString() != SYSTEM_UI) continue
+            visit(root) { nodes += it }
+        }
+        return nodes
     }
 
     /** Leaves with the home key and checks that the activity stops without a window. */
@@ -287,7 +365,7 @@ class PictureInPictureE2eTest {
      * Android takes play, pause and skip from the media session of the app when the app gives the
      * window no actions of its own (it gives none, by decision). The session allows neither pausing
      * nor skipping, so an enabled button to play or pause would be a fault; skip buttons Android may
-     * show greyed. Where the menu cannot be read, the test says so in the log and goes on.
+     * show greyed. The test fails where it cannot read the window or the menu.
      */
     private fun probeTheMenuOfTheWindow() {
         val automation = instrumentation.uiAutomation
@@ -295,11 +373,8 @@ class PictureInPictureE2eTest {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
         val window = automation.windows.firstOrNull { it.isInPictureInPictureMode }
-        if (window == null) {
-            Log.i(LOG_TAG, "menu of the window: the window is not among the windows Android names")
-            return
-        }
-        val bounds = Rect().also(window::getBoundsInScreen)
+        assertNotNull("the window is among the windows Android names", window)
+        val bounds = Rect().also { checkNotNull(window).getBoundsInScreen(it) }
         automation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}").close()
         settle(MENU_MS)
         val found = mutableListOf<String>()
@@ -313,6 +388,8 @@ class PictureInPictureE2eTest {
             }
         }
         Log.i(LOG_TAG, "menu of the window offers: $found")
+        val menu = systemUiNodes().filter { it.isClickable && it.isEnabled }.map { (it.contentDescription ?: it.text)?.toString() }
+        assertTrue("the menu of the window is open and read (Expand and Close): $menu", EXPAND in menu && CLOSE in menu)
         Log.i(
             LOG_TAG,
             "media buttons in the menu of the window: " +
@@ -335,7 +412,7 @@ class PictureInPictureE2eTest {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
         val window = automation.windows.firstOrNull { it.isInPictureInPictureMode } ?: return null
-        val root = window.root ?: return emptyList()
+        val root = window.root ?: return null
         val nodes = mutableListOf<Shown>()
         visit(root) { node ->
             val name = (node.contentDescription ?: node.text)?.toString().orEmpty()
@@ -417,9 +494,22 @@ class PictureInPictureE2eTest {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
         const val LOG_TAG = "PictureInPictureE2e"
+        const val PIPELINE_API = 36
+        const val SYSTEM_UI = "com.android.systemui"
+
+        /** The words of the menu's own buttons, as System UI of the English emulator has them. */
+        const val EXPAND = "Expand"
+        const val CLOSE = "Close"
 
         /** The window on, an alarm soon after the camera is cut. */
-        val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5, pictureInPicture = true)
+        val SHORT = AppSettings(
+            detectionTimeSeconds = 3,
+            gracePeriodSeconds = 10,
+            maxReconnectDelaySeconds = 5,
+            pictureInPicture = true,
+            // The detailed log says when the sound output runs dry.
+            diagnosticLog = true,
+        )
         const val WISH = "picture-in-picture when leaving the app: "
         const val WISH_ON = WISH + "on"
         const val BACKGROUND_DELAY_MS = 4_000L

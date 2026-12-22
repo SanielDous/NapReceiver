@@ -101,6 +101,7 @@ class PictureInPictureLifecycleE2eTest {
                 MonitorService.screenLockedForTests = null
                 Cleanup.clearStores(context)
                 MonitorMode.notice = ""
+                DiagnosticLog.verbose = false
             }
         }
         Cleanup.waitUntilServiceIsGone(context)
@@ -145,10 +146,12 @@ class PictureInPictureLifecycleE2eTest {
             val decoders = firstFrames()
             val buffers = meter.totalBuffers
             val frames = MonitorService.shownVideoFrames
+            val sound = SoundWatch(meter)
 
             // Paused, as in the small window, for longer than the delay of the change to the background.
             scenario().moveToState(Lifecycle.State.STARTED)
             holdsFor("the app stays in front while paused", BACKGROUND_DELAY_MS + PAST_DELAY_MS) {
+                sound.check("paused")
                 MonitorMode.foreground && MonitorMode.state == WatchdogState.CONNECTED && !MonitorMode.alarm
             }
             val paused = DiagnosticLog.text()
@@ -164,7 +167,11 @@ class PictureInPictureLifecycleE2eTest {
 
             // In front again: nothing connects anew, no new decoder.
             scenario().moveToState(Lifecycle.State.RESUMED)
-            SystemClock.sleep(SETTLE_MS)
+            holdsFor("the sound goes on back in front", SETTLE_MS) {
+                sound.check("back in front")
+                true
+            }
+            sound.assertNeverRanDry("paused and back in front")
             assertEquals("no new connection back in front", connections, relay().openedConnections.get())
             assertEquals("no new decoder back in front: ${DiagnosticLog.text()}", decoders, firstFrames())
             assertFalse("no change of stream back in front", "mode change" in DiagnosticLog.text())
@@ -233,8 +240,11 @@ class PictureInPictureLifecycleE2eTest {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
 
-        /** A short detection time, and the picture in the notification on, to see that none comes while paused. */
-        val QUICK = AppSettings(detectionTimeSeconds = 3, maxReconnectDelaySeconds = 5, notificationPicture = true)
+        /**
+         * A short detection time, the picture in the notification on, to see that none comes while
+         * paused, and the detailed log, which says when the sound output runs dry.
+         */
+        val QUICK = AppSettings(detectionTimeSeconds = 3, maxReconnectDelaySeconds = 5, notificationPicture = true, diagnosticLog = true)
 
         /** Long enough to tell "within the delay" from "after it" by polling. */
         const val BACKGROUND_DELAY_MS = 4_000L

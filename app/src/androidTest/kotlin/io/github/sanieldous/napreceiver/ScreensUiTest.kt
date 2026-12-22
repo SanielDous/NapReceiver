@@ -576,13 +576,16 @@ class ScreensUiTest {
         compose.openSetting("settings_picture_in_picture").assertIsEnabled()
         compose.onNodeWithText(context.getString(R.string.setting_pip_off_in_android)).assertExists()
 
-        // A phone without picture-in-picture: it cannot be switched on, and the line says so.
-        compose.runOnIdle {
-            support = PictureInPictureSupport.NOT_ON_THIS_PHONE
-            settings = AppSettings()
-        }
+        // A phone without picture-in-picture: it cannot be switched on, and the line says so. Brought
+        // in as on by a file from another phone, it shows off and is not named on the list.
+        compose.runOnIdle { support = PictureInPictureSupport.NOT_ON_THIS_PHONE }
         compose.onNodeWithTag("settings_picture_in_picture").assertIsNotEnabled().assertIsOff()
         compose.onNodeWithText(context.getString(R.string.setting_pip_not_on_this_phone)).assertExists()
+        compose.onNodeWithTag("settings_page_back").performClick()
+        assertTrue(
+            "not named where the phone has none",
+            value().fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text).orEmpty().none { summary in it.text },
+        )
     }
 
     /**

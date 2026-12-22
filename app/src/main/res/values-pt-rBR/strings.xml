@@ -229,7 +229,7 @@
     <string name="setting_keep_screen_on_text">Enquanto o monitoramento está ativo e a imagem está na tela. Desativado: a tela desliga como de costume, e o monitoramento continua. Vale imediatamente.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
     <string name="setting_pip_title">Picture-in-picture ao sair do app</string>
-    <string name="setting_pip_text">Enquanto o monitoramento está ativo e a tela principal está aberta, sair do app mostra a imagem em uma janela pequena sobre outros apps. A imagem e o stream completo continuam nela, o que gasta mais bateria do que só o som, e a tela desliga como de costume. Se você fechar a janela, só o som continua, como de costume. Vale imediatamente.</string>
+    <string name="setting_pip_text">Se você sair do app a partir da tela principal do app enquanto o monitoramento está ativo, a imagem fica em uma janela pequena sobre outros apps. Na janela, o stream principal continua com a imagem, o que gasta mais bateria do que só o som. A janela não mantém a tela ligada. Se você fechá-la, só o som continua, como de costume. Vale imediatamente.</string>
     <string name="setting_pip_not_on_this_phone">Este celular não oferece picture-in-picture.</string>
     <string name="setting_pip_off_in_android">O picture-in-picture está desativado para este app nas configurações do Android. Até que seja permitido lá, sair do app funciona como antes.</string>
     <string name="setting_level_notification_title">Nível de som na notificação</string>

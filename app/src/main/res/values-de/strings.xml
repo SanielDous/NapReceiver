@@ -222,7 +222,7 @@
     <string name="setting_keep_screen_on_text">Solange die Überwachung läuft und das Bild zu sehen ist. Aus: Der Bildschirm geht wie gewohnt aus, die Überwachung läuft weiter. Gilt sofort.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
     <string name="setting_pip_title">Bild im Bild beim Verlassen der App</string>
-    <string name="setting_pip_text">Solange die Überwachung läuft und die Startseite offen ist, zeigt das Verlassen der App das Bild in einem kleinen Fenster über anderen Apps. Bild und voller Stream laufen darin weiter, das braucht mehr Akku als der Ton allein, und der Bildschirm geht wie gewohnt aus. Schließt du das Fenster, läuft wie gewohnt nur der Ton weiter. Gilt sofort.</string>
+    <string name="setting_pip_text">Verlässt du die App von ihrer Startseite, während die Überwachung läuft, bleibt das Bild in einem kleinen Fenster über anderen Apps. Im Fenster läuft der Haupt-Stream mit Bild weiter; das braucht mehr Akku als der Ton allein. Das Fenster hält den Bildschirm nicht an. Schließt du es, läuft wie sonst nur der Ton weiter. Gilt sofort.</string>
     <string name="setting_pip_not_on_this_phone">Dieses Handy bietet kein Bild im Bild an.</string>
     <string name="setting_pip_off_in_android">Bild im Bild ist für diese App in den Einstellungen von Android ausgeschaltet. Bis es dort erlaubt ist, bleibt beim Verlassen der App alles wie bisher.</string>
     <string name="setting_level_notification_title">Tonpegel in der Benachrichtigung</string>

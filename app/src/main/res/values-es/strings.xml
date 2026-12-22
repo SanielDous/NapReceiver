@@ -227,7 +227,7 @@
     <string name="setting_keep_screen_on_text">Mientras la vigilancia está activa y la imagen está en pantalla. Desactivado: la pantalla se apaga como siempre y la vigilancia continúa. Se aplica al instante.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
     <string name="setting_pip_title">Imagen en imagen al salir de la app</string>
-    <string name="setting_pip_text">Mientras la vigilancia está activa y la pantalla principal está abierta, al salir de la app la imagen se muestra en una ventana pequeña sobre otras apps. La imagen y el stream completo siguen funcionando en ella, lo que gasta más batería que solo el sonido, y la pantalla se apaga como siempre. Si cierras la ventana, solo sigue el sonido, como siempre. Se aplica al instante.</string>
+    <string name="setting_pip_text">Si sales de la app desde su pantalla principal mientras la vigilancia está activa, la imagen se queda en una ventana pequeña sobre otras apps. En la ventana, el stream principal sigue con su imagen, lo que gasta más batería que solo el sonido. La ventana no mantiene la pantalla encendida. Si la cierras, solo sigue el sonido, como siempre. Se aplica al instante.</string>
     <string name="setting_pip_not_on_this_phone">Este teléfono no ofrece imagen en imagen.</string>
     <string name="setting_pip_off_in_android">Imagen en imagen está desactivada para esta app en los ajustes de Android. Hasta que se permita allí, salir de la app funciona como antes.</string>
     <string name="setting_level_notification_title">Nivel de sonido en la notificación</string>

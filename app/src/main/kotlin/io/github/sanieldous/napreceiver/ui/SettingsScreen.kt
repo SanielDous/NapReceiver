@@ -556,7 +556,7 @@ private fun ListPage(
         ) {
             if (rows.monitoring) NextStartNote()
             for (category in SettingsCategory.entries) {
-                CategoryRow(category, summary(category, rows.settings), onClick = { onOpen(category) })
+                CategoryRow(category, summary(category, rows.settings, rows.pictureInPictureSupport), onClick = { onOpen(category) })
             }
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             // O8, O13: the guided first start and the safety note stay within reach; G6: so do the
@@ -1281,7 +1281,9 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
                 tag = item.tag,
                 title = R.string.setting_pip_title,
                 description = R.string.setting_pip_text,
-                checked = settings.pictureInPicture,
+                // A phone without the window shows it off, also when a file from another phone
+                // brought it in as on: it does nothing here, and it could not be switched off.
+                checked = settings.pictureInPicture && support != PictureInPictureSupport.NOT_ON_THIS_PHONE,
                 default = default.pictureInPicture,
                 warning = when (support) {
                     PictureInPictureSupport.NOT_ON_THIS_PHONE -> R.string.setting_pip_not_on_this_phone
@@ -1618,7 +1620,11 @@ private fun ShareLogRow(tag: String) {
 
 /** The values a category names under its title on the list, the most important first. */
 @Composable
-private fun summary(category: SettingsCategory, settings: AppSettings): String {
+private fun summary(
+    category: SettingsCategory,
+    settings: AppSettings,
+    pictureInPictureSupport: PictureInPictureSupport = PictureInPictureSupport.AVAILABLE,
+): String {
     val parts = when (category) {
         SettingsCategory.ALARM -> listOfNotNull(
             stringResource(R.string.settings_summary_grace, settings.gracePeriodSeconds),
@@ -1651,7 +1657,8 @@ private fun summary(category: SettingsCategory, settings: AppSettings): String {
         SettingsCategory.DISPLAY -> listOfNotNull(
             stringResource(if (settings.theme == Theme.FOLLOW_SYSTEM) R.string.settings_summary_follow_system else R.string.settings_summary_dark),
             stringResource(R.string.settings_summary_screen_on).takeIf { settings.keepScreenOnWithVideo },
-            stringResource(R.string.settings_summary_pip).takeIf { settings.pictureInPicture },
+            stringResource(R.string.settings_summary_pip)
+                .takeIf { settings.pictureInPicture && pictureInPictureSupport != PictureInPictureSupport.NOT_ON_THIS_PHONE },
             stringResource(R.string.settings_summary_picture).takeIf { settings.notificationPicture },
             stringResource(R.string.settings_summary_restart).takeIf { settings.startAfterBoot },
         )

@@ -229,7 +229,7 @@
     <string name="setting_keep_screen_on_text">Pendant la surveillance, tant que l’image est à l’écran. Désactivé : l’écran s’éteint comme d’habitude, et la surveillance continue. S’applique immédiatement.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
     <string name="setting_pip_title">Picture-in-picture en quittant l’appli</string>
-    <string name="setting_pip_text">Pendant la surveillance, quand l’écran principal est ouvert, quitter l’appli affiche l’image dans une petite fenêtre au-dessus des autres applis. L’image et le flux complet continuent dans cette fenêtre, ce qui consomme plus de batterie que le son seul, et l’écran s’éteint comme d’habitude. Si tu fermes la fenêtre, seul le son continue, comme d’habitude. S’applique immédiatement.</string>
+    <string name="setting_pip_text">Si tu quittes l’appli depuis son écran principal pendant la surveillance, l’image reste dans une petite fenêtre au-dessus des autres applis. Dans la fenêtre, le flux principal continue avec l’image, ce qui consomme plus de batterie que le son seul. La fenêtre ne garde pas l’écran allumé. Si tu la fermes, seul le son continue, comme d’habitude. S’applique immédiatement.</string>
     <string name="setting_pip_not_on_this_phone">Ce téléphone ne propose pas le Picture-in-picture.</string>
     <string name="setting_pip_off_in_android">Le Picture-in-picture est désactivé pour cette appli dans les paramètres d’Android. Tant qu’il n’y est pas autorisé, quitter l’appli fonctionne comme avant.</string>
     <string name="setting_level_notification_title">Niveau sonore dans la notification</string>

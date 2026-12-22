@@ -327,7 +327,8 @@ fun AppScreen(
         if (screen in ALARM_LEAVES) screen = Screen.HOME
         pendingStart = null
     }
-    val shown = if (alarmSounding && screen in ALARM_LEAVES) Screen.HOME else screen
+    // F8a: the small window shows the home screen only, even should Android open it from another.
+    val shown = if (inPictureInPicture || alarmSounding && screen in ALARM_LEAVES) Screen.HOME else screen
 
     // F8a, issue #242: the small window opens only from the home screen while monitoring runs, and
     // not while the checks before a start ask something.
