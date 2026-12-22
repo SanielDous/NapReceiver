@@ -1,0 +1,143 @@
+# The big run
+
+`.github/workflows/big-run.yml` runs the tests that are too long or too wide for every pull request
+(owner's decision of 22 Dec 2026, issue #264; spec 13.4). It runs every Sunday on `main` and can be
+started by hand on any branch, for example before the merge of a risky change. The pull request
+checks stay as fast as they are. Before version 1.0.0 goes to production, the big run must be green
+once with all blocks.
+
+Robustness comes before breadth: each test runs several times, a test with mixed results is
+**flaky** and turns the run red, a test that is skipped without being allowed turns it red, and
+nothing is retried. A red run is a finding to fix, not to start again.
+
+## Start it on a branch
+
+```sh
+gh workflow run big-run.yml --ref <branch>                                # all blocks, each test 3 times
+gh workflow run big-run.yml --ref <branch> -f blocks=versions,lifecycle   # some blocks
+gh workflow run big-run.yml --ref <branch> -f blocks=1 -f apis=37.0 -f shards=2 -f repeats=1
+gh workflow run big-run.yml --ref <branch> -f blocks=counter-proof -f faults=alarm-silent
+gh run list --workflow big-run.yml --branch <branch>
+```
+
+Inputs: `blocks` (names or numbers, comma-separated, or `all`), `repeats` (default 3; the soak and
+the counter-proof run once), `apis` and `shards` (narrow a block down), `faults` (some faults of the
+counter-proof), `soak_minutes` (default 120). The plan of the run is in the summary of its job
+"Plan".
+
+## Blocks
+
+| Block | Name | What | Android | Jobs |
+|---|---|---|---|---|
+| 1 | `versions` | the whole suite of `app/src/androidTest`, in the shards of `e2e/shard-args.sh` | 33, 35, 36, 37.0 | one per version and shard |
+| 2 | `soak` | `SoakE2eTest`: two hours of monitoring in the background with the screen off, outages on a script, bounds on memory, threads, players, open files and wake locks | 36 | one |
+| 3 | `lifecycle` | `lifecycle.sh`: real process death, reboot, update from the last release, Doze, app standby, battery saver, driven by adb from the runner | 36 | one |
+| 8 | `release` | the suite against the release build of the `play` variant, as `ReleaseSmokeTest` of `ci.yml` (`e2e/release-smoke.gradle`) | 36 | one per shard |
+| – | `counter-proof` | builds broken on purpose; each must turn tests red | 36 | one per fault and target |
+
+Blocks 4 to 7 (network faults, camera variety, screens, audible sound) come later, each as a new
+entry in the list.
+
+Block 8 runs only the classes that need no switch of debug builds: the release build is not
+debuggable, so every `…ForTests` switch of the app is off, and it has no empty activity for
+`createComposeRule`. `plan.py` finds the others in the sources (`NEEDS_DEBUG`) and names them in the
+summary of "Plan".
+
+### Adding a block
+
+1. Write the test class in `app/src/androidTestBigRun/kotlin`. That folder is built only with
+   `-PbigRun=true` (`app/build.gradle.kts`), so the pull request runs neither run nor skip its
+   classes, and the shard of "all others" of the big run leaves them out by itself.
+2. Add one `Block(...)` to `BLOCKS` in `plan.py`: its name, number, title, the Android versions and
+   the Gradle arguments that pick its classes (`-Pandroid.testInstrumentationRunnerArguments.class=…`,
+   plus arguments the class reads).
+3. Add its line to the table above and to spec 13.4.
+
+The workflow, the verdict, the summary and the issue take it from there. A block that is not
+instrumented tests (as block 3) gets a `kind` of its own and a step in the job `run` of
+`big-run.yml`; its script writes JUnit XML into `<out>/rep-<k>/results/` and its exit code into
+`<out>/rep-<k>/status`, as `suite.sh` does, so that the verdict reads it alike.
+
+## The verdict
+
+`verdict.py job` judges each job over its runs `rep-1` … `rep-N`; `verdict.py report` joins all jobs
+into the summary of the run. A test is
+
+- **failed** when it failed in every run (unless `known-failures.txt` lists it for its scope),
+- **flaky** when it failed in some runs and passed in others,
+- **skipped unexpectedly** when it was skipped and `allowed-skips.txt` (or `e2e/expected-skips.txt`
+  of the pull requests) does not allow it for its scope,
+- **missing in a run** when it did not run in a run in which others did: the run broke off.
+
+A run whose Gradle failed without a failed test (the instrumentation crashed) or without any
+result is red as well. The scope of a job is `<block>@<api>`, for example `versions@37.0`.
+
+`known-failures.txt` lists tests that fail for a reason outside the app, with the scope, a reason
+and an expiry date. A listed test that passes is named in the summary so that its line can go; an
+entry past its date turns the run red when a job of its scope ran.
+
+`python3 -I e2e/big-run/test_verdict.py` checks the scripts on made-up results; "Plan" and the job
+"CI scripts" of `ci.yml` run it.
+
+## Evidence
+
+Each job keeps the artifact `big-run-<n>-<block>-<api>[-shard-<s>][-<fault>]` for 14 days:
+
+- `rep-<k>/results/`, `rep-<k>/report/`: JUnit XML with a logcat per test, the HTML report;
+- `rep-<k>/logcat.txt.gz`: the whole logcat of the device during the run;
+- `rep-<k>/evidence/`: per failed test the app's diagnostic log (it lives in memory and dies with
+  the process) and a screenshot of the moment, written by `EvidenceListener` inside the app's
+  process; the soak's samples (`soak-samples.csv`, `soak-events.txt`);
+- `rep-<k>/recordings/`: the screen in pieces of three minutes, only for a run with a failure
+  (`suite.sh` records all the time and keeps the last eight pieces on the device);
+- `camera.log`, `emulator.log`, `device.txt` (emulator version and build fingerprint).
+
+## Pinned emulator
+
+`emulator.sh` installs the emulator and the system images of `images.txt`, checked by their SHA-1,
+whatever Google publishes since, and creates the AVD as `reactivecircus/android-emulator-runner`
+does for the pull requests (no device profile, two cores, the same options). A newer image comes by
+changing its line in a pull request and starting the big run on it.
+
+## The counter-proof
+
+Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterProof=<fault>`:
+
+| Fault | What breaks |
+|---|---|
+| `alarm-silent` | the alarm says it sounds, but its tone never plays |
+| `no-reconnect` | no reconnect attempt after an outage |
+| `no-audio-watchdog` | the watchdog is told every second that sound arrived |
+| `no-wake-lock` | monitoring runs without its partial wake lock (N6) |
+| `no-grace-period` | every outage that is seen is an alarm at once |
+| `not-sticky` | the service does not ask Android to restart it after a process death (F41) |
+
+The job passes only when tests fail for each fault, and at least the tests `faults.txt` expects.
+The summary lists which tests caught which fault; a fault that no test catches is a finding.
+
+The switches live in `app/src/debug/kotlin/…/Faults.kt` and are read from `BuildConfig.FAULT`,
+which only debug builds have. The release build has its own `Faults.kt` in `app/src/release` with
+the same switches as constants that are always false. `check-no-faults.sh release` proves on every
+release APK of the big run and of the job "Release build smoke" of `ci.yml` that no fault name is in
+its code; `check-no-faults.sh fault` proves that a counter-proof build has its fault.
+
+A new fault: a switch in both `Faults.kt`, its use in the app, a line in `faults.txt` and in the
+table above. `test_verdict.py` checks that the three agree.
+
+## Soak bounds
+
+`SoakE2eTest` samples once a minute: PSS and the Java heap after a collection, threads, players
+(threads `ExoPlayer:Playback`), open files of the process, and the wake locks `dumpsys power` lists
+for the app. The baseline is the sample after the first ten minutes, once everything that is
+created once exists; the end is compared with it. While monitoring, the monitor's wake lock
+`napreceiver:monitor` must be held at every sample. After the end, no player and no wake lock of the
+app may be left, and threads and open files must be back near the sample before the start.
+
+The bounds (constants at the end of the class) are the growth measured over the first full runs,
+doubled and rounded up, so that a run that leaks shows while normal variation does not.
+
+## The issue
+
+A red scheduled run opens the issue "Big run failing" (label `big-run`) with the summary, or adds it
+to the open one as a comment; the next green scheduled run closes it (`e2e/nightly-issue.sh`). Runs
+started by hand never write to it; their log says what they would write.
