@@ -1019,6 +1019,12 @@ class HomeLayoutUiTest {
         largeFontOnASmallPhone(PORTUGUESE, "portrait-large-font-alarm-pt-BR")
     }
 
+    /** The same in French (issue #228), with "Arrêter l’alarme" and its no-break spaces. */
+    @Test
+    fun inFrenchALargeFontOnASmallPhoneKeepsTheButtonsWholeAndInReach() {
+        largeFontOnASmallPhone(Locale.FRENCH, "portrait-large-font-alarm-fr")
+    }
+
     private fun largeFontOnASmallPhone(locale: Locale, picture: String) {
         val localeResources = resources(locale)
         screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = locale)) {
@@ -1344,6 +1350,9 @@ class HomeLayoutUiTest {
         // Issue #228: Brazilian Portuguese in the same smallest windows.
         Window("300x300-font2-pt-BR", 300, 300, 2f, PORTUGUESE, StateRoom.NONE),
         Window("200x190-font2-pt-BR", 200, 190, 2f, PORTUGUESE, StateRoom.NONE),
+        // French in the same two windows.
+        Window("300x300-font2-fr", 300, 300, 2f, Locale.FRENCH, StateRoom.NONE),
+        Window("200x190-font2-fr", 200, 190, 2f, Locale.FRENCH, StateRoom.NONE),
     )
 
     /** Connected and heard, as the service writes it, with the battery and three quiet minutes. */
