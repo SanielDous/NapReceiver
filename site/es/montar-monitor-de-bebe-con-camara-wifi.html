@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cámara Wi-Fi como vigilabebés: Tapo C110, sin nube, unos 30 €</title>
+  <meta name="description" content="Cámara Wi-Fi como vigilabebés: monta tu propio monitor de bebé con vídeo sin nube por unos 30 €. Piezas, costes y configuración con el ejemplo de la Tapo C110 y una FRITZ!Box.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/es/montar-monitor-de-bebe-con-camara-wifi.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-selbst-zusammenstellen.html">
+  <link rel="alternate" hreflang="es" href="https://sanieldous.github.io/NapReceiver/es/montar-monitor-de-bebe-con-camara-wifi.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="Cámara Wi-Fi como vigilabebés: Tapo C110, sin nube, unos 30 €">
+  <meta property="og:description" content="Cámara Wi-Fi como vigilabebés: monta tu propio monitor de bebé con vídeo sin nube por unos 30 €. Piezas, costes y configuración con el ejemplo de la Tapo C110 y una FRITZ!Box.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/es/montar-monitor-de-bebe-con-camara-wifi.html">
+  <meta property="og:locale" content="es_ES">
+  <meta property="og:locale:alternate" content="en_GB">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-en.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, con el texto en inglés «baby monitor, no cloud» (monitor de bebé sin nube). Dibujo: una cuna dentro de una casa de noche; fuera, la luna y una nube tachada.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "HowTo",
+    "name": "Monta tu propio monitor de bebé con vídeo: local, sin nube, por unos 30 €",
+    "inLanguage": "es",
+    "url": "https://sanieldous.github.io/NapReceiver/es/montar-monitor-de-bebe-con-camara-wifi.html",
+    "step": [
+      {
+        "@type": "HowToStep",
+        "position": 1,
+        "name": "Configura la cámara y actualízala",
+        "url": "https://sanieldous.github.io/NapReceiver/es/montar-monitor-de-bebe-con-camara-wifi.html#paso-camara"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 2,
+        "name": "Activa el stream local con una contraseña segura",
+        "url": "https://sanieldous.github.io/NapReceiver/es/montar-monitor-de-bebe-con-camara-wifi.html#paso-stream"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 3,
+        "name": "Dale a la cámara una dirección fija",
+        "url": "https://sanieldous.github.io/NapReceiver/es/montar-monitor-de-bebe-con-camara-wifi.html#paso-direccion"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 4,
+        "name": "Añade la cámara en NapReceiver",
+        "url": "https://sanieldous.github.io/NapReceiver/es/montar-monitor-de-bebe-con-camara-wifi.html#paso-app"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 5,
+        "name": "Coloca la cámara junto a la cuna",
+        "url": "https://sanieldous.github.io/NapReceiver/es/montar-monitor-de-bebe-con-camara-wifi.html#paso-colocar"
+      },
+      {
+        "@type": "HowToStep",
+        "position": 6,
+        "name": "Prueba la alarma",
+        "url": "https://sanieldous.github.io/NapReceiver/es/montar-monitor-de-bebe-con-camara-wifi.html#paso-alarma"
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Saltar al contenido</a>
+  <header>
+    <a class="brand" href="./"><img src="../icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Sitio web">
+      <ul>
+        <li><a href="./">App</a></li>
+        <li><a href="montar-monitor-de-bebe-con-camara-wifi.html" aria-current="page">Guía</a></li>
+        <li class="lang">
+          <details>
+            <summary><span class="visually-hidden">Idioma: </span>Español</summary>
+            <ul>
+              <li><a href="../build-your-own-baby-monitor.html" hreflang="en" lang="en">English</a></li>
+              <li><a href="../de/babyphone-selbst-zusammenstellen.html" hreflang="de" lang="de">Deutsch</a></li>
+              <li><a href="montar-monitor-de-bebe-con-camara-wifi.html" hreflang="es" lang="es" aria-current="true">Español</a></li>
+            </ul>
+          </details>
+        </li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>Monta tu propio monitor de bebé con vídeo: local, sin nube, por unos 30&nbsp;€</h1>
+    <p class="status">Situación actual: la app aún está en desarrollo y todavía no está disponible. No compres
+      todavía una cámara para ella.</p>
+    <p class="lead">Una cámara Wi-Fi en la habitación del bebé y el teléfono Android que ya tienes
+      forman un monitor de bebé con vídeo. NapReceiver recibe la imagen y el sonido directamente de la cámara en tu
+      red doméstica, sin nube.</p>
+    <p class="jump"><a href="#necesitas">Qué necesitas</a>&nbsp;· <a href="#configuracion">Configuración</a>&nbsp;·
+      <a href="#internet">Bloquear internet</a>&nbsp;· <a href="#tapo">Tapo C110</a>&nbsp;·
+      <a href="#ayuda">Si algo no funciona</a></p>
+    <p>El ejemplo de esta página es la cámara con la que se probó NapReceiver: la
+      TP-Link Tapo C110. Para el router, el ejemplo es una FRITZ!Box. Con otros aparatos los
+      pasos son los mismos; solo cambian los nombres de los ajustes. Los menús de la FRITZ!Box
+      aparecen traducidos, con el nombre de la interfaz alemana entre paréntesis, porque muchas
+      FRITZ!Box se usan en alemán.</p>
+
+    <div class="note" role="note">
+      <p><strong>Antes de empezar:</strong></p>
+      <ul>
+        <li>No es un dispositivo médico y no sustituye la supervisión.</li>
+        <li>El stream de la cámara viaja sin cifrar por tu red doméstica y solo lo protegen tu
+          Wi-Fi y la contraseña de la cámara.</li>
+        <li>NapReceiver en sí no necesita cuenta. Pero la app de la cámara exige para la configuración
+          una cuenta con el fabricante, y la cámara sigue conectada con su fabricante
+          mientras no la bloquees (<a href="#internet">ver más abajo</a>).</li>
+      </ul>
+    </div>
+
+    <h2 id="necesitas">Qué necesitas</h2>
+    <ul class="needs">
+      <li><img src="../img/need-camera.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Cámara conectada a la corriente</span></li>
+      <li><img src="../img/need-wifi.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Wi-Fi en casa</span></li>
+      <li><img src="../img/need-phone.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Teléfono Android</span></li>
+    </ul>
+    <table>
+      <caption>Piezas y precios aproximados, diciembre de 2026</caption>
+      <thead>
+        <tr><th scope="col">Pieza</th><th scope="col">Precio</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Una cámara con stream local (RTSP) y sonido, conectada a la corriente (sin batería). Ejemplo: TP-Link Tapo C110</td><td>unos 25&nbsp;€</td></tr>
+        <tr><td>La app NapReceiver (prevista en Google Play: pago único, sin periodo de prueba; reembolso a petición hasta una semana después de la compra)</td><td>5&nbsp;€</td></tr>
+        <tr><td>Un teléfono con Android 13 o posterior como receptor</td><td>ya lo tienes</td></tr>
+        <tr><td>Wi-Fi en casa que llegue a la habitación del bebé y a los sitios donde estás tú</td><td>ya lo tienes</td></tr>
+      </tbody>
+      <tfoot>
+        <tr><th scope="row">En total, si ya tienes teléfono y Wi-Fi</th><td>unos 30&nbsp;€</td></tr>
+      </tfoot>
+    </table>
+    <p>Además necesitas un enchufe cerca de la cuna para la cámara.</p>
+    <p>Los precios cambian a menudo; las cifras son una referencia aproximada de diciembre de 2026, no una
+      promesa. Compra la cámara en una tienda que admita devoluciones, y comprueba la imagen, el sonido
+      y la alarma antes de confiar en ella.</p>
+
+    <h2 id="configuracion">Configuración en seis pasos</h2>
+    <ol class="strip" aria-label="Los seis pasos">
+      <li><a href="#paso-camara"><img src="../img/step-camera.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>1. Configurar y actualizar</span></a></li>
+      <li><a href="#paso-stream"><img src="../img/step-stream.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>2. Stream local</span></a></li>
+      <li><a href="#paso-direccion"><img src="../img/step-address.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>3. Dirección fija</span></a></li>
+      <li><a href="#paso-app"><img src="../img/step-app.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>4. Añadir en la app</span></a></li>
+      <li><a href="#paso-colocar"><img src="../img/step-place.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>5. Colocar</span></a></li>
+      <li><a href="#paso-alarma"><img src="../img/step-alarm.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>6. Probar la alarma</span></a></li>
+    </ol>
+    <ol class="steps">
+      <li>
+        <h3 id="paso-camara">Configura la cámara y actualízala</h3>
+        <p>Conecta la cámara a tu Wi-Fi con la app del fabricante e instala todas las
+          actualizaciones de firmware que ofrezca. Las actualizaciones cierran agujeros de seguridad, y algunas
+          cámaras solo ofrecen el stream local después de una actualización. Puedes hacerlo junto a
+          cualquier enchufe; la cámara no va junto a la cuna hasta el paso 5.</p>
+        <div class="example">
+          <p><strong>Tapo C110:</strong> la app Tapo exige iniciar sesión con una
+            cuenta de TP-Link. Deja desactivado el modo de privacidad de la cámara: NapReceiver no puede distinguirlo de
+            una habitación en silencio.</p>
+        </div>
+      </li>
+      <li>
+        <h3 id="paso-stream">Activa el stream local con una contraseña segura</h3>
+        <p>La mayoría de las cámaras solo ofrecen el stream local cuando lo activas. Busca
+          en la app del fabricante «RTSP», «ONVIF», «cuenta de la cámara», «terceros» o
+          «acceso local».</p>
+        <ul>
+          <li>Crea el nombre de usuario y la contraseña propios que pide la cámara. No es
+            la cuenta de la app del fabricante.</li>
+          <li>Usa una contraseña larga que no uses en ningún otro sitio; un gestor de contraseñas ayuda.
+            Si la cámara da problemas con ellos, evita los caracteres <code>@ : / ? #</code>.</li>
+        </ul>
+        <p>No abras nunca un puerto de la cámara en el router, y mantén la cámara fuera de las redes de invitados
+          que usan otras personas. El stream no está cifrado y solo lo protege esta
+          contraseña.</p>
+        <div class="example">
+          <p><strong>Tapo C110:</strong> crea la cuenta de la cámara en la app Tapo: toca la
+            cámara y después sus ajustes de dispositivo, los ajustes avanzados y la cuenta de la cámara
+            (los nombres en la app en español pueden ser algo distintos). Después la cámara
+            emite en dos calidades: <code>stream1</code> (alta) y
+            <code>stream2</code> (baja).</p>
+        </div>
+      </li>
+      <li>
+        <h3 id="paso-direccion">Dale a la cámara una dirección fija</h3>
+        <p>Los ajustes del router se abren en el navegador; la dirección que hay que escribir suele estar en
+          una etiqueta del router o en su manual.</p>
+        <p>Configura el router para que dé siempre a la cámara la misma dirección en tu red (a menudo
+          se llama «asignar siempre la misma dirección IP» o «reserva DHCP»). Si no, la
+          dirección puede cambiar cuando se reinicia el router.</p>
+        <p>Apunta esa dirección (se parece a 192.0.2.10, con otros números); la necesitas
+          en el paso 4 si la búsqueda no encuentra la cámara.</p>
+        <div class="example">
+          <p><strong>FRITZ!Box:</strong> abre <code>fritz.box</code> en el navegador. Ve a Red
+            doméstica → Red → Conexiones de red („Heimnetz“ → „Netzwerk“ →
+            „Netzwerkverbindungen“) y edita la cámara (el lápiz). Activa la opción para
+            asignarle siempre la misma dirección IPv4 („IPv4-Adresse dauerhaft zuweisen“; en
+            versiones antiguas, „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“). De
+            fábrica, la dirección empieza por 192.168.178.</p>
+        </div>
+      </li>
+      <li>
+        <h3 id="paso-app">Añade la cámara en NapReceiver</h3>
+        <ol>
+          <li>Instala NapReceiver (ver <a href="./#obtener">Cómo conseguir la app</a>).</li>
+          <li>Abre NapReceiver y permite el acceso a los dispositivos de la red local cuando Android
+            lo pida (a partir de Android 17).</li>
+          <li>Busca las cámaras de la red y toca la tuya; la app rellena su
+            dirección. En «Nombre de usuario» y «Contraseña», escribe la cuenta de la cámara del paso 2
+            (no tu cuenta de la app del fabricante). Después, la app pregunta a la cámara por sus
+            streams y te los ofrece para elegir.</li>
+          <li>Inicia la vigilancia. Deberías ver la imagen y oír la habitación.</li>
+          <li>Desactiva la optimización de batería para NapReceiver cuando la app te lo pida. Si no,
+            Android puede cerrarla durante la noche.</li>
+        </ol>
+        <figure class="app-shot">
+          <img src="../img/en/app-setup.png" width="180" height="320" alt="Captura en inglés de la pantalla de la app para configurar la cámara, paso de búsqueda: bajo las cámaras encontradas hasta ahora aparece una cámara con su dirección para elegirla y, debajo, que sigue buscando." loading="lazy" decoding="async">
+          <figcaption>La búsqueda de cámaras, aquí con una cámara encontrada (captura en inglés).</figcaption>
+        </figure>
+        <div class="example">
+          <p><strong>Tapo C110:</strong> si la búsqueda no muestra la cámara, escribe la dirección a mano
+            como «Dirección del stream (RTSP)». Tiene tres partes:</p>
+          <div class="url-parts">
+            <p><code>rtsp://<span class="part" data-n="1">192.0.2.10</span>:<span class="part" data-n="2">554</span>/<span class="part" data-n="3">stream1</span></code></p>
+            <ol>
+              <li>la dirección de tu cámara del paso 3, en lugar de 192.0.2.10;</li>
+              <li>el puerto, se queda así;</li>
+              <li>el stream: <code>stream1</code> es la calidad alta, <code>stream2</code> la baja.</li>
+            </ol>
+          </div>
+          <p>En «Dirección del stream de segundo plano (opcional)» escribe la misma dirección con
+            <code>stream2</code>; así se ahorra batería.</p>
+        </div>
+      </li>
+      <li>
+        <h3 id="paso-colocar">Coloca la cámara junto a la cuna</h3>
+        <p>Coloca la cámara de modo que su micrófono quede cerca de la cuna y nada lo tape.
+          La app vigila el sonido; por eso el micrófono importa más que la imagen.</p>
+        <p>Con la vigilancia en marcha, comprueba en el teléfono que ves la cuna y oyes la
+          habitación.</p>
+      </li>
+      <li>
+        <h3 id="paso-alarma">Prueba la alarma</h3>
+        <p>Desenchufa la cámara. Tras el tiempo de espera (en la app: «Tiempo hasta la alarma»,
+          30 segundos por defecto), el teléfono tiene que dar la alarma, aunque esté en
+          silencio. Vuelve a enchufar la cámara: el sonido vuelve solo.</p>
+        <figure class="app-shot">
+          <img src="../img/en/app-alarm.png" width="180" height="320" alt="Captura en inglés de la pantalla de alarma: la conexión con la cámara ha fallado; debajo, el botón para parar la alarma." loading="lazy" decoding="async">
+          <figcaption>Así es la alarma (captura en inglés).</figcaption>
+        </figure>
+      </li>
+    </ol>
+
+    <h2 id="internet">Opcional: bloquear el acceso a internet de la cámara</h2>
+    <p>Para NapReceiver, la cámara no necesita internet. Muchos routers pueden bloquear internet a
+      aparatos concretos sin que dejen de estar accesibles en casa. Eso tiene consecuencias que conviene
+      conocer antes:</p>
+    <ul>
+      <li>La app del fabricante deja de funcionar fuera de casa, y a menudo también en casa.</li>
+      <li>La cámara ya no recibe actualizaciones. Quita el bloqueo de vez en cuando y
+        actualízala.</li>
+      <li>Algunas cámaras necesitan internet para su reloj. Sin internet, la Tapo C110 pierde
+        la hora en cuanto se queda una vez sin corriente. Cómo darle la hora a pesar del bloqueo
+        se explica en la página <a href="camara-hora-sin-internet.html">Cámara sin internet: que la hora
+        sea correcta</a>.</li>
+      <li>Algunas cámaras dejan de emitir sin su nube. Observa la cámara durante un día después
+        del bloqueo, y vuelve a probar la alarma.</li>
+    </ul>
+    <figure class="scene">
+      <img src="../img/router-time-exception.svg" width="664" height="374" alt="Esquema: el router bloquea internet a la cámara y solo deja pasar la consulta de la hora. La conexión de la cámara con el teléfono dentro de casa se mantiene." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>El acceso a internet de la cámara: bloqueado.</li>
+          <li>Solo la hora puede salir, como excepción, si de lo contrario el reloj de la cámara se desajusta.</li>
+          <li>La imagen y el sonido hacia el teléfono: se mantienen, no necesitan internet.</li>
+        </ol>
+      </figcaption>
+    </figure>
+    <div class="example">
+      <p><strong>FRITZ!Box:</strong> ve a Internet → Filtros („Internet“ → „Filter“). En Control
+        parental („Kindersicherung“) aparecen los aparatos en una lista. Elige bloquear
+        („Sperren“) para la cámara; con desbloquear („Entsperren“) quitas el bloqueo. La cámara
+        sigue accesible en la red doméstica. Para que su hora sea correcta, al bloquearla deja pasar la
+        hora como excepción (<a href="camara-hora-sin-internet.html#excepcion">cómo
+        se hace</a>).</p>
+      <p><strong>Tapo C110:</strong> NapReceiver se probó con una Tapo C110 sin
+        internet, solo con el servidor de hora. Así, el stream sigue funcionando.</p>
+    </div>
+
+    <h2 id="tapo">La Tapo C110 como monitor de bebé: conviene saber</h2>
+    <ul>
+      <li>Solo admite pocos espectadores a la vez; se habla de dos. Si la
+        conexión se rechaza de vez en cuando, cierra otras apps que estén mirando la cámara.</li>
+      <li>Siempre envía también la imagen, incluso cuando la app en segundo plano solo reproduce el sonido.</li>
+      <li>Corta ella misma el sonido bajo, y su modo de privacidad no se distingue de una
+        habitación en silencio. NapReceiver muestra un aviso si durante 30 minutos no llegó ningún
+        ruido de la cámara.</li>
+    </ul>
+
+    <h2 id="ayuda">Si algo no funciona</h2>
+    <ul>
+      <li><strong>La búsqueda no encuentra la cámara:</strong> el teléfono y la cámara tienen que estar en la misma
+        red Wi-Fi. Escribe a mano la dirección del paso 3.</li>
+      <li><strong>No hay conexión:</strong> comprueba la dirección, y que escribiste la cuenta de la cámara del
+        paso 2, no la cuenta de la app del fabricante. Comprueba que el stream local
+        está activado; algunas cámaras necesitan que, tras una actualización de firmware, se desactive y
+        se vuelva a activar ese ajuste.</li>
+      <li><strong>La Tapo no responde aunque la cuenta de la cámara está creada:</strong> como
+        último recurso, busca en la app Tapo, en tu perfil, el ajuste de compatibilidad con
+        terceros (en la app en alemán: „Profil“ → „Dienste von Drittanbietern“ →
+        „Kompatibilität mit Drittanbietern“) y desactívalo y actívalo una vez.
+        Probablemente NapReceiver no lo necesita; no está confirmado.</li>
+      <li><strong>Imagen, pero sin sonido:</strong> activa el micrófono en la app del fabricante.
+        Algunas cámaras no envían ningún sonido por el stream local; con ellas,
+        NapReceiver no puede vigilar.</li>
+      <li><strong>La conexión se rechaza de vez en cuando:</strong> muchas cámaras solo admiten uno
+        o dos espectadores a la vez. Cierra otras apps y grabadores que estén mirando la misma
+        cámara.</li>
+      <li><strong>Tras reiniciar el router, la cámara ha desaparecido:</strong> probablemente
+        ha cambiado su dirección. Dale una dirección fija (paso 3).</li>
+      <li><strong>Hora incorrecta en la imagen:</strong> a la cámara le falta internet para su reloj;
+        ver <a href="camara-hora-sin-internet.html">Cámara sin internet: que la hora sea
+        correcta</a>.</li>
+    </ul>
+
+    <h2 id="mas">Más</h2>
+    <ul>
+      <li><a href="./#obtener">Cómo conseguir la app</a></li>
+      <li><a href="./#dia-a-dia">En el día a día</a></li>
+      <li><a href="./#alarma">Cómo funciona la alarma</a> y <a href="./#limites">lo que la app no puede hacer</a></li>
+      <li><a href="./#camaras">Qué cámaras funcionan</a></li>
+      <li><a href="tapo-sonido-con-telefono-bloqueado.html">Cámara Tapo: oír el sonido con el teléfono bloqueado</a></li>
+      <li><a href="monitor-de-bebe-sin-nube.html">Monitor de bebé sin nube</a></li>
+      <li><a href="monitor-de-bebe-app-preguntas-frecuentes.html">Preguntas frecuentes</a></li>
+    </ul>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="../privacy.html" hreflang="en">Privacidad (en inglés)</a></li>
+      <li><a href="../legal-notice.html" hreflang="en">Aviso legal (en inglés)</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Código fuente</a></li>
+    </ul>
+  </footer>
+</body>
+</html>

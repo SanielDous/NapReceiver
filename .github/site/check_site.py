@@ -44,6 +44,10 @@ for a decorative one). The app pictures must be the scaled-down copies of the st
 (app_pictures.py check). The og:image of a page is a file of the site, with og:image:alt and with
 og:image:width and :height as the file has them; a link preview picture in site/ at most
 PREVIEW_BUDGET.
+
+Languages (W8): languages.py holds the languages and the table of pages, and checks that every
+page is in it, with its html lang, hreflang alternates, og:locale, language switch, and the same
+numbers and safety notes as the German page.
 """
 
 import html
@@ -57,6 +61,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # imports from .github/ leave no __pycache__ behind
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_pictures  # noqa: E402
+import languages  # noqa: E402
 from check_images import Picture  # noqa: E402  (app_pictures put .github/store on the path)
 
 BASE = "https://sanieldous.github.io/NapReceiver/"
@@ -373,11 +378,12 @@ def main():
     check_structured_data(site, errors)
     check_verification_files(site, errors)
     check_pictures(site, errors)
+    languages.check(site, html_pages(site), errors)
     for e in errors:
         print(f"::error::{e}")
     if errors:
         sys.exit(1)
-    print("Sitemap, 404 page, structured data and pictures are fine.")
+    print("Sitemap, 404 page, structured data, pictures and languages are fine.")
 
 
 if __name__ == "__main__":

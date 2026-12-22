@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vigilabebés sin nube y sin cuenta | NapReceiver</title>
+  <meta name="description" content="Monitor de bebé con vídeo sin nube: tu cámara Wi-Fi y una app de Android que solo se conecta a ella. Cómo funciona, qué se queda en casa y sus límites.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/es/monitor-de-bebe-sin-nube.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/babyphone-ohne-cloud.html">
+  <link rel="alternate" hreflang="es" href="https://sanieldous.github.io/NapReceiver/es/monitor-de-bebe-sin-nube.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/baby-monitor-without-cloud.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="Monitor de bebé sin nube">
+  <meta property="og:description" content="Monitor de bebé con vídeo sin nube: tu cámara Wi-Fi y una app de Android que solo se conecta a ella. Cómo funciona, qué se queda en casa y sus límites.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/es/monitor-de-bebe-sin-nube.html">
+  <meta property="og:locale" content="es_ES">
+  <meta property="og:locale:alternate" content="en_GB">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-en.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, con el texto en inglés «baby monitor, no cloud» (monitor de bebé sin nube). Dibujo: una cuna dentro de una casa de noche; fuera, la luna y una nube tachada.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Monitor de bebé sin nube",
+    "inLanguage": "es",
+    "url": "https://sanieldous.github.io/NapReceiver/es/monitor-de-bebe-sin-nube.html"
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Saltar al contenido</a>
+  <header>
+    <a class="brand" href="./"><img src="../icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Sitio web">
+      <ul>
+        <li><a href="./">App</a></li>
+        <li><a href="montar-monitor-de-bebe-con-camara-wifi.html">Guía</a></li>
+        <li class="lang">
+          <details>
+            <summary><span class="visually-hidden">Idioma: </span>Español</summary>
+            <ul>
+              <li><a href="../baby-monitor-without-cloud.html" hreflang="en" lang="en">English</a></li>
+              <li><a href="../de/babyphone-ohne-cloud.html" hreflang="de" lang="de">Deutsch</a></li>
+              <li><a href="monitor-de-bebe-sin-nube.html" hreflang="es" lang="es" aria-current="true">Español</a></li>
+            </ul>
+          </details>
+        </li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>Monitor de bebé sin nube</h1>
+    <p class="status">Situación actual: la app aún está en desarrollo y todavía no está disponible. No compres
+      todavía una cámara para ella.</p>
+    <p class="lead">Con NapReceiver, la imagen y el sonido van directamente de la cámara de la habitación del bebé a
+      tu teléfono Android, dentro de tu Wi-Fi. No hay ningún servidor de por medio, no necesitas
+      cuenta, y la app solo se conecta a la dirección de la cámara que tú escribes.</p>
+    <p class="jump"><a href="#como">Cómo funciona</a>&nbsp;· <a href="#en-casa">Qué se queda en casa</a>&nbsp;·
+      <a href="#limites">Los límites</a></p>
+
+    <div class="note" role="note">
+      <p><strong>Importante:</strong> NapReceiver no es un dispositivo médico y no sustituye la supervisión.
+        El stream de la cámara viaja sin cifrar por tu red doméstica. Android puede cerrar cualquier app sin
+        previo aviso, y una app cerrada ya no puede avisarte.</p>
+    </div>
+
+    <h2 id="como">Cómo funciona</h2>
+    <figure class="scene">
+      <img src="../img/home-network.svg" width="664" height="374" alt="Esquema: la imagen y el sonido van de la cámara al teléfono a través del Wi-Fi y se quedan en casa. Del teléfono no sale ninguna conexión hacia fuera. La cámara tiene, a través del router, su propia conexión con su fabricante, que se puede cortar en el router." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>Cámara: ofrece el stream en tu red doméstica.</li>
+          <li>Tu Wi-Fi: la imagen y el sonido pasan por aquí, sin cifrar.</li>
+          <li>Teléfono con NapReceiver: reproduce y vigila la conexión.</li>
+          <li>La propia cámara mantiene, a través de tu router, una conexión con su fabricante; allí puedes cortarla.</li>
+        </ol>
+      </figcaption>
+    </figure>
+    <ul>
+      <li><strong>La cámara</strong> ofrece un stream local (RTSP) en tu red doméstica
+        en cuanto lo activas en la app del fabricante. La Tapo C110, con la que se probó NapReceiver,
+        puede hacerlo; ver <a href="./#camaras">qué cámaras funcionan</a>.</li>
+      <li><strong>La app</strong> se conecta a la dirección de la cámara en tu red y
+        reproduce el stream: imagen y sonido mientras está abierta, solo sonido en segundo plano o con la
+        pantalla bloqueada.</li>
+      <li><strong>La vigilancia</strong> de la app comprueba sin parar si llegan datos y sonido de la
+        cámara. Si la conexión falta durante más tiempo que el tiempo de espera (30
+        segundos por defecto), el teléfono da la alarma. También esto ocurre solo en el teléfono.</li>
+    </ul>
+    <p>La app no tiene servidor propio ni cuenta, y no incluye análisis de uso, ni
+      informes de fallos, ni anuncios. No usa los servicios de Google Play; por eso tampoco la app
+      de Google Play se conecta con nada más.</p>
+
+    <h2 id="en-casa">Qué se queda en casa</h2>
+    <ul>
+      <li><strong>La imagen y el sonido</strong> de la cámara se reproducen; nunca se graban ni
+        se guardan.</li>
+      <li><strong>Los datos de tu cámara</strong> (nombre, dirección, nombre de usuario y contraseña)
+        se quedan en el teléfono. El nombre de usuario y la contraseña se guardan allí cifrados.</li>
+      <li><strong>El registro de diagnóstico</strong> solo sale del teléfono si tú mismo lo
+        compartes.</li>
+    </ul>
+    <p>Los detalles, incluido cada permiso de Android que pide la app, están en la
+      <a href="../privacy.html" hreflang="en">política de privacidad (en inglés)</a>.</p>
+
+    <h2 id="limites">Los límites, con sinceridad</h2>
+    <figure class="scene">
+      <img src="../img/only-at-home.svg" width="664" height="374" alt="Dibujo: dentro de casa, el teléfono reproduce el sonido. Fuera del alcance del Wi-Fi, da la alarma tras el tiempo de espera." loading="lazy" decoding="async">
+      <figcaption>
+        <ol class="legend">
+          <li>Al alcance de tu Wi-Fi: el teléfono reproduce el sonido.</li>
+          <li>Fuera, sin VPN propia: tras el tiempo de espera, el teléfono da la alarma.</li>
+        </ol>
+      </figcaption>
+    </figure>
+    <ul>
+      <li><strong>Solo en casa.</strong> Sin nube no hay nada que te haga llegar la imagen y el sonido
+        fuera de casa. Sin una VPN propia, la app solo funciona en tu red doméstica; si sales del Wi-Fi con el
+        teléfono, tras el tiempo de espera llega la alarma.</li>
+      <li><strong>Puede que la cámara siga hablando con su fabricante.</strong> NapReceiver
+        en sí no necesita cuenta. Pero la app de la cámara exige para la configuración una cuenta
+        con el fabricante, y la cámara sigue conectada con su fabricante mientras no la bloquees
+        en tu router. Cómo se hace y lo que implica está en la guía:
+        <a href="montar-monitor-de-bebe-con-camara-wifi.html#internet">bloquear el acceso a internet de la
+        cámara</a>.</li>
+      <li><strong>El reloj de la cámara.</strong> Algunas cámaras necesitan internet para su reloj.
+        Si lo bloqueas y la hora de la imagen no es correcta, deja que la cámara acceda a un
+        servidor de hora (NTP); cómo se hace está en <a href="camara-hora-sin-internet.html">Cámara
+        sin internet: que la hora sea correcta</a>.</li>
+      <li><strong>El stream no está cifrado.</strong> En tu red doméstica solo lo protegen tu
+        Wi-Fi y la contraseña de la cámara. Dale a la cámara una contraseña propia y robusta, y
+        no la hagas nunca accesible desde internet.</li>
+    </ul>
+
+    <h2 id="mas">Más</h2>
+    <ul>
+      <li><a href="montar-monitor-de-bebe-con-camara-wifi.html">Monta tu propio monitor de bebé con vídeo</a></li>
+      <li><a href="tapo-sonido-con-telefono-bloqueado.html">Cámara Tapo: oír el sonido con el teléfono bloqueado</a></li>
+      <li><a href="monitor-de-bebe-app-preguntas-frecuentes.html">Preguntas frecuentes</a></li>
+      <li><a href="./#obtener">Cómo conseguir la app</a></li>
+    </ul>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="../privacy.html" hreflang="en">Privacidad (en inglés)</a></li>
+      <li><a href="../legal-notice.html" hreflang="en">Aviso legal (en inglés)</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Código fuente</a></li>
+    </ul>
+  </footer>
+</body>
+</html>

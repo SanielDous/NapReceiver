@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Oír la cámara Tapo con el teléfono bloqueado | NapReceiver</title>
+  <meta name="description" content="Oye tu cámara Tapo aunque el teléfono esté bloqueado: NapReceiver reproduce su sonido en segundo plano y da la alarma si se corta la conexión.">
+  <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/es/tapo-sonido-con-telefono-bloqueado.html">
+  <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/tapo-sound-with-phone-locked.html">
+  <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/tapo-ton-bei-gesperrtem-handy.html">
+  <link rel="alternate" hreflang="es" href="https://sanieldous.github.io/NapReceiver/es/tapo-sonido-con-telefono-bloqueado.html">
+  <link rel="alternate" hreflang="x-default" href="https://sanieldous.github.io/NapReceiver/tapo-sound-with-phone-locked.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="NapReceiver">
+  <meta property="og:title" content="Cámara Tapo: oír el sonido con el teléfono bloqueado">
+  <meta property="og:description" content="Oye tu cámara Tapo aunque el teléfono esté bloqueado: NapReceiver reproduce su sonido en segundo plano y da la alarma si se corta la conexión.">
+  <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/es/tapo-sonido-con-telefono-bloqueado.html">
+  <meta property="og:locale" content="es_ES">
+  <meta property="og:locale:alternate" content="en_GB">
+  <meta property="og:locale:alternate" content="de_DE">
+  <meta property="og:image" content="https://sanieldous.github.io/NapReceiver/og-en.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="NapReceiver, con el texto en inglés «baby monitor, no cloud» (monitor de bebé sin nube). Dibujo: una cuna dentro de una casa de noche; fuera, la luna y una nube tachada.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Cámara Tapo: oír el sonido con el teléfono bloqueado",
+    "inLanguage": "es",
+    "url": "https://sanieldous.github.io/NapReceiver/es/tapo-sonido-con-telefono-bloqueado.html"
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Saltar al contenido</a>
+  <header>
+    <a class="brand" href="./"><img src="../icon.svg" alt="" width="48" height="48">NapReceiver</a>
+    <nav aria-label="Sitio web">
+      <ul>
+        <li><a href="./">App</a></li>
+        <li><a href="montar-monitor-de-bebe-con-camara-wifi.html">Guía</a></li>
+        <li class="lang">
+          <details>
+            <summary><span class="visually-hidden">Idioma: </span>Español</summary>
+            <ul>
+              <li><a href="../tapo-sound-with-phone-locked.html" hreflang="en" lang="en">English</a></li>
+              <li><a href="../de/tapo-ton-bei-gesperrtem-handy.html" hreflang="de" lang="de">Deutsch</a></li>
+              <li><a href="tapo-sonido-con-telefono-bloqueado.html" hreflang="es" lang="es" aria-current="true">Español</a></li>
+            </ul>
+          </details>
+        </li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <h1>Cámara Tapo: oír el sonido con el teléfono bloqueado</h1>
+    <p class="status">Situación actual: la app aún está en desarrollo y todavía no está disponible. No compres
+      todavía una cámara para ella.</p>
+    <p class="lead">Si tienes una cámara Tapo en la habitación del bebé, quizá quieras seguir oyendo
+      la habitación mientras el teléfono está bloqueado en el bolsillo. NapReceiver es una
+      app de Android pensada justo para eso: reproduce el sonido de la cámara en segundo plano y da la alarma
+      si se corta la conexión con la cámara.</p>
+    <figure class="scene">
+      <img src="../img/scene-locked.svg" width="664" height="374" alt="Dibujo: en la mesilla de noche hay un teléfono bloqueado y cargando que reproduce el sonido de la habitación del bebé. Allí la cámara está en una estantería, apartada de la cuna.">
+      <figcaption>El teléfono está bloqueado y el sonido de la habitación del bebé sigue sonando. La
+        conexión se queda en tu red doméstica.</figcaption>
+    </figure>
+    <p class="jump"><a href="#problema">El problema</a>&nbsp;· <a href="#en-su-lugar">Qué hace NapReceiver</a>&nbsp;·
+      <a href="#necesitas">Qué necesitas</a>&nbsp;· <a href="#tapo">Conviene saber</a></p>
+
+    <div class="note" role="note">
+      <p><strong>Importante:</strong> NapReceiver no es un dispositivo médico y no sustituye la supervisión.
+        El stream de la cámara viaja sin cifrar por tu red doméstica. Android puede cerrar cualquier app sin
+        previo aviso, y una app cerrada ya no puede avisarte.</p>
+    </div>
+
+    <h2 id="problema">El problema</h2>
+    <p>La app Tapo está hecha para ver y configurar la cámara. Cuando se planeó NapReceiver,
+      la app Tapo no reproducía sonido en segundo plano y se cerraba al cabo de un rato sin
+      usarla. Puede que eso haya cambiado desde entonces; comprueba cómo se comporta tu
+      versión.</p>
+
+    <h2 id="en-su-lugar">Qué hace NapReceiver en su lugar</h2>
+    <p>NapReceiver no pasa por la app Tapo ni por ninguna nube. La app recibe la imagen y el sonido
+      directamente del stream local (RTSP) de la cámara en tu Wi-Fi.</p>
+    <ul class="states">
+      <li><img src="../img/en/app-open.png" width="180" height="320" alt="Captura de la app en inglés: el mensaje «Connected, receiving sound» (Conectado, llega sonido), el nivel de sonido de la cámara y su imagen." loading="lazy" decoding="async"><strong>App abierta</strong> Imagen y sonido.</li>
+      <li><img src="../img/en/app-notification.png" width="180" height="320" alt="Captura en inglés de la notificación de NapReceiver: «Connected, receiving sound» (Conectado, llega sonido), el nivel de sonido, silenciar y detener." loading="lazy" decoding="async"><strong>App en segundo plano o pantalla bloqueada</strong> Solo sonido, sin interrupción. <small>En la imagen: la notificación.</small></li>
+      <li><img src="../img/en/app-alarm.png" width="180" height="320" alt="Captura en inglés de la pantalla de alarma: la conexión con la cámara ha fallado; debajo, el botón para parar la alarma." loading="lazy" decoding="async"><strong>Conexión perdida</strong> Tras aproximadamente medio minuto (ajustable), el teléfono da la alarma.</li>
+    </ul>
+    <p><small>Las capturas de la app están en inglés; la app también está en español.</small></p>
+    <p>Silenciar y detener también se pueden hacer desde la notificación. La alarma suena con el
+      volumen de alarma del teléfono, sea cual sea el volumen multimedia. Más información:
+      <a href="./#alarma">Cómo funciona la alarma</a> y <a href="./#limites">lo que la app no puede
+      hacer</a>.</p>
+
+    <h2 id="necesitas">Qué necesitas</h2>
+    <ul class="needs">
+      <li><img src="../img/need-camera.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Cámara conectada a la corriente</span></li>
+      <li><img src="../img/need-wifi.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Wi-Fi en casa</span></li>
+      <li><img src="../img/need-phone.svg" width="64" height="64" alt="" loading="lazy" decoding="async"><span>Teléfono Android</span></li>
+    </ul>
+    <ul>
+      <li><strong>Una cámara Tapo conectada a la corriente.</strong> Probada con la app: la Tapo C110.
+        Otras cámaras Tapo conectadas a la corriente (como la C100, C200, C210 y C220) deberían funcionar,
+        pero aún no se han probado. Las cámaras con batería no funcionan.</li>
+      <li><strong>La cuenta de la cámara, creada en la app Tapo.</strong> Son un nombre de usuario
+        y una contraseña propios para el stream local, no tu cuenta de TP-Link. En
+        la app Tapo: toca la cámara y después sus ajustes de dispositivo, los ajustes avanzados y la
+        cuenta de la cámara (los nombres en la app en español pueden ser algo distintos).</li>
+      <li><strong>Un teléfono con Android 13 o posterior</strong>, en la misma red Wi-Fi que la cámara.</li>
+    </ul>
+    <p>La guía <a href="montar-monitor-de-bebe-con-camara-wifi.html">Monta tu propio monitor de bebé
+      con vídeo</a> te lleva por la <a href="montar-monitor-de-bebe-con-camara-wifi.html#configuracion">configuración
+      en seis pasos</a>, con el ejemplo de la Tapo C110.</p>
+
+    <h2 id="tapo">Conviene saber sobre la Tapo C110</h2>
+    <ul>
+      <li>Solo admite pocos espectadores a la vez; se habla de dos. Si la
+        conexión se rechaza de vez en cuando, cierra otras apps que estén mirando la cámara.</li>
+      <li>Siempre envía también la imagen, incluso cuando NapReceiver en segundo plano solo reproduce el
+        sonido.</li>
+      <li>Su modo de privacidad no se distingue de una habitación en silencio. NapReceiver muestra
+        un aviso si durante 30 minutos no llegó ningún ruido de la cámara.</li>
+      <li>NapReceiver no configura la cámara ni la controla, no permite hablar a través de ella y
+        no graba nada. Para eso sigue estando la app Tapo.</li>
+    </ul>
+
+    <h2 id="mas">Más</h2>
+    <ul>
+      <li><a href="monitor-de-bebe-app-preguntas-frecuentes.html">Preguntas frecuentes</a></li>
+      <li><a href="monitor-de-bebe-sin-nube.html">Monitor de bebé sin nube</a></li>
+      <li><a href="./#obtener">Cómo conseguir la app</a></li>
+      <li><a href="./#camaras">Qué cámaras funcionan</a></li>
+    </ul>
+
+    <p><small>NapReceiver es una app independiente y no tiene ninguna relación con TP-Link, el
+      fabricante de Tapo.</small></p>
+  </main>
+
+  <footer>
+    <ul>
+      <li><a href="../privacy.html" hreflang="en">Privacidad (en inglés)</a></li>
+      <li><a href="../legal-notice.html" hreflang="en">Aviso legal (en inglés)</a></li>
+      <li><a href="https://github.com/SanielDous/NapReceiver">Código fuente</a></li>
+    </ul>
+  </footer>
+</body>
+</html>
