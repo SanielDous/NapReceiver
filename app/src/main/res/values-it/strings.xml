@@ -226,6 +226,11 @@
     <string name="notification_volume_zero">volume a zero</string>
     <string name="setting_keep_screen_on_title">Tieni lo schermo acceso</string>
     <string name="setting_keep_screen_on_text">Mentre il monitoraggio è attivo e l\'immagine è sullo schermo. Disattivato: lo schermo si spegne come al solito e il monitoraggio continua. Ha effetto subito.</string>
+    <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
+    <string name="setting_pip_title">Picture-in-picture quando esci dall\'app</string>
+    <string name="setting_pip_text">Mentre il monitoraggio è attivo e la schermata principale è aperta, uscire dall\'app mostra l\'immagine in una piccola finestra sopra le altre app. L\'immagine e lo stream completo continuano nella finestra, e questo consuma più batteria del solo audio; lo schermo si spegne come al solito. Se chiudi la finestra, continua solo l\'audio, come al solito. Ha effetto subito.</string>
+    <string name="setting_pip_not_on_this_phone">Questo telefono non offre il picture-in-picture.</string>
+    <string name="setting_pip_off_in_android">Il picture-in-picture è disattivato per questa app nelle impostazioni di Android. Finché non viene consentito lì, uscire dall\'app funziona come prima.</string>
     <string name="setting_level_notification_title">Livello audio nella notifica</string>
     <string name="setting_level_notification_text">Mostra a colpo d\'occhio che l\'audio arriva. Si aggiorna ogni pochi secondi.</string>
     <string name="setting_notification_picture_title">Immagine nella notifica</string>
@@ -456,6 +461,7 @@
     <string name="settings_summary_dark">Sempre scuro</string>
     <string name="settings_summary_follow_system">Chiaro o scuro come il telefono</string>
     <string name="settings_summary_screen_on">Lo schermo resta acceso</string>
+    <string name="settings_summary_pip">Picture-in-picture</string>
     <string name="settings_summary_picture">Immagine nella notifica</string>
     <string name="settings_summary_restart">Promemoria dopo un riavvio</string>
     <string name="settings_summary_short_log">Registro breve</string>
