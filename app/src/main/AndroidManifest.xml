@@ -97,11 +97,12 @@
         <!-- N4: the start-up initializer of androidx.emoji2 (brought by Compose) asks the font
              provider of Google Play services for an emoji font when the app starts, and that may
              download it. The app shows no emoji that need it; Compose uses EmojiCompat only when
-             it was set up. -->
+             it was set up. androidx.startup comes only at run time, hence MissingClass. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
             android:exported="false"
+            tools:ignore="MissingClass"
             tools:node="merge">
             <meta-data
                 android:name="androidx.emoji2.text.EmojiCompatInitializer"
