@@ -40,7 +40,9 @@ name: Release
 # three jobs: the version job as on main; the build job builds and checks the release APK with that
 # version; the publish job is replaced by "Publish (dry run)", which installs the tooling afresh
 # and checks that semantic-release still arrives at the version that was built, without any
-# right to write. Nothing is published. A manual run on main signs the APK and keeps it only if the
+# right to write. Nothing is published. A pull request that brings no release itself is given an
+# empty local commit "fix: ..." on top, never pushed, so that these jobs run on every such pull
+# request. A manual run on main signs the APK and keeps it only if the
 # input keep_signed_apk is switched on: then it is a run artifact for one day, so that the owner
 # can install it on a phone. Artifacts of a public repository can be downloaded by anybody logged
 # in to GitHub, so this is off by default.
@@ -94,7 +96,8 @@ jobs:
     permissions:
       contents: read
     outputs:
-      version: ${{ steps.next.outputs.version }}
+      version: ${{ steps.next.outputs.version || steps.stand_in.outputs.version }}
+      stand_in: ${{ steps.stand_in.outputs.version != '' }}
       build: ${{ steps.go.outputs.build }}
     steps:
       # The tested commit itself, also for pull requests from forks, on a local branch:
@@ -133,18 +136,30 @@ jobs:
       - name: Work out the next version
         id: next
         run: bash .github/release/next-version.sh
+      # A pull request that brings no release (most of them, such as this kind of ci: change) would
+      # test only this job. So the dry run then works out the version of an empty local commit
+      # "fix: ..." on top, never pushed, and builds and checks the code of the pull request with
+      # that version; Publish (dry run) repeats it. Not on main: there it would sign a version
+      # that is never released.
+      - name: Stand in for a release
+        id: stand_in
+        if: steps.next.outputs.version == '' && github.event_name == 'pull_request'
+        run: |
+          git -c user.name="Release dry run" -c user.email=dry-run@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty -m "fix: stand-in for the release dry run"
+          bash .github/release/next-version.sh
 
       - name: Decide
         id: go
-        if: steps.next.outputs.version != ''
+        if: steps.next.outputs.version != '' || steps.stand_in.outputs.version != ''
         env:
           EVENT: ${{ github.event_name }}
-          VERSION: ${{ steps.next.outputs.version }}
+          VERSION: ${{ steps.next.outputs.version || steps.stand_in.outputs.version }}
           BASE: ${{ steps.base.outputs.present }}
           ENABLED: ${{ vars.RELEASES_ENABLED }}
         run: |
           if [[ "$EVENT" != push ]]; then
             echo "Dry run: version $VERSION is built, nothing is published."
+            echo "::notice title=Dry run::Builds and checks version $VERSION. Nothing is published."
             echo "build=true" >> "$GITHUB_OUTPUT"
           elif [[ "$BASE" != true ]]; then
             echo "::notice title=No release::A release is due, but the base tag is missing: without it semantic-release would start at 1.0.0. No release and no tag were created. See docs/releasing.md."
@@ -327,6 +342,9 @@ jobs:
           node-version: 26
       - name: Install semantic-release
         run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
+      - name: Stand in for a release
+        if: needs.version.outputs.stand_in == 'true'
+        run: git -c user.name="Release dry run" -c user.email=dry-run@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty -m "fix: stand-in for the release dry run"
       - name: Check the version that was built
         id: next
         env:

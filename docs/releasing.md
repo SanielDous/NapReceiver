@@ -212,7 +212,10 @@ it keeps nothing.
 - A dry run goes through the same jobs as a release: the version job as on `main`, the build job
   (signed only in a manual run on `main`), and instead of the publish job **Publish (dry run)**,
   which installs the tooling afresh and checks that semantic-release still arrives at the version
-  that was built. It has no right to write. What only a push to `main` does, and no dry run can
+  that was built. It has no right to write. A pull request that brings no release itself (a
+  `ci:` or `docs:` change) puts an empty local commit `fix: stand-in for the release dry run` on
+  top, never pushed, so that the build and the publish check still run, with the next patch
+  version; a manual run builds only when a release is really due. What only a push to `main` does, and no dry run can
   show: the publish job's real tag push and GitHub release, and the build job entering `release`
   without a manual start.
 
