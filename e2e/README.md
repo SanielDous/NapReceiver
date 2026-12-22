@@ -14,15 +14,15 @@ The tests in `app/src/androidTest` run the real app in an Android emulator again
 - Another camera address can be passed with
   `-Pandroid.testInstrumentationRunnerArguments.cameraUrl=rtsp://...`.
 
-The pipeline runs both steps in five shards in parallel, each with its own emulator and test
-camera. `shard-args.sh` names the classes of shards 1 to 4; shard 5 runs all others, so a new
+The pipeline runs both steps in four shards in parallel, each with its own emulator and test
+camera. `shard-args.sh` names the classes of shards 1 to 3; shard 4 runs all others, so a new
 test class lands there. Each shard keeps its results as the artifact `e2e-results-1` to
-`e2e-results-5` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
+`e2e-results-4` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
 run lists the failed tests, written by `junit-summary.py`. A skipped test fails its shard unless
 `expected-skips.txt` names it with its reason (issue #183): an assumption that stops holding on the
 emulator must not switch a test off unseen. What the pipeline's emulator (API 36) must provide, a
 test asks with `assumeOnPhonesRequireOnThePipeline`: a failure there, a skip on other devices. The
-check `End-to-end tests` passes only when all five shards passed, or when they were skipped because
+check `End-to-end tests` passes only when all four shards passed, or when they were skipped because
 the pull request changes
 nothing they test (only documentation, the site or the store texts, for example; the rules are in
 `.github/ci/changes.sh`, their cases in `.github/ci/test.sh`).
@@ -203,18 +203,17 @@ on a phone and on a 10-inch tablet in landscape (where the test does not turn th
 
 `.github/workflows/nightly.yml` runs every night on `main`, and can be started by hand there. It
 runs the whole suite on API 36, the version of the pull requests, every night, also when `main` did
-not change: repeated nights are how flaky tests show. API 37.0, the `targetSdk`, runs in the night
-to Saturday (UTC) only, or in a manual run with the input `api37` (`nightly-plan.sh`). Each
-version runs in the same five shards. Each shard runs its tests three times in a row on one
-emulator (`repeat-tests.sh`); the results of run k land in `rep-k`, kept as the artifact
-`nightly-results-<api>-shard-<n>`. `junit-summary.py --repeats` lists the tests that failed in
-every run apart from the flaky ones that failed in some runs only, per shard and for the whole
+not change: repeated nights are how flaky tests show. It runs in the same shards as the pull
+requests (`nightly-plan.sh` counts those of `shard-args.sh`). Each shard runs its tests three times
+in a row on one emulator (`repeat-tests.sh`); the results of run k land in `rep-k`, kept as the
+artifact `nightly-results-<api>-shard-<n>`. `junit-summary.py --repeats` lists the tests that failed
+in every run apart from the flaky ones that failed in some runs only, per shard and for the whole
 night. A red night opens the issue "Nightly tests failing" (label `nightly`) or adds a comment to
 the open one; the next green night closes it (`nightly-issue.sh`, which with `--dry-run` only says
-what it would do). API 37.0 may fail without turning the night red: its emulator boots, but
-its H.264 decoder fails, so every test with a picture fails there (see the comment in
-`nightly.yml`). The summary also says whether Docker Hub has a newer test camera image
-(`camera-image-check.py`); the pinned image changes only by hand.
+what it would do). The other Android versions (33, 35 and 37.0, the `targetSdk`) run in block 1 of
+the weekly big run (see above), which replaced the weekly night with API 37.0. The summary also
+says whether Docker Hub has a newer test camera image (`camera-image-check.py`); the pinned image
+changes only by hand.
 
 `python3 -I e2e/test_junit_summary.py` checks the summary script on sample results; the nightly
 run starts with it. The nightly summary fails on an unexpected skip as well.

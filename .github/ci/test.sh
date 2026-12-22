@@ -181,33 +181,30 @@ expect_carry "no commit before"                     build "[$(run 3 $a push succ
 expect_carry "no runs at all"                       build "[]" ok "$a"
 rm -rf "$fake_bin"
 
-# expect_night "<case>" "<apis>" <event> <cron entry> <api37>  (e2e/nightly-plan.sh)
+# expect_night "<case>" <event>  (e2e/nightly-plan.sh): always API 36, in every shard
 expect_night() {
-  local name=$1 want=$2 out got
-  shift 2
-  out=$(bash "$here/../../e2e/nightly-plan.sh" "$@")
+  local name=$1 out got
+  out=$(bash "$here/../../e2e/nightly-plan.sh" "$2")
   got=$(sed -n 's/^apis=//p' <<< "$out")
-  if [[ "$got" == "$want" ]] && grep -q '^matrix={' <<< "$out" && grep -q '^reason=.' <<< "$out"; then
+  if [[ "$got" == 36 ]] && grep -q '^matrix={' <<< "$out" && grep -q '^reason=.' <<< "$out"; then
     echo "ok    night: $name"
   else
-    echo "FAIL  night: $name: '$got', expected '$want'"
+    echo "FAIL  night: $name: '$got', expected '36'"
     failures=$((failures + 1))
   fi
 }
 
-expect_night "daily entry"                      "36"      schedule '37 2 * * 0-5' false
-expect_night "weekly entry"                     "36 37.0" schedule '37 2 * * 6' false
-expect_night "unknown entry"                    "36"      schedule '0 0 * * *' false
-expect_night "schedule without an entry"        "36"      schedule "" false
-expect_night "by hand without 37.0"             "36"      workflow_dispatch "" false
-expect_night "by hand with 37.0"                "36 37.0" workflow_dispatch "" true
-expect_night "trial in a pull request"          "36"      pull_request "" ""
+expect_night "scheduled"                "schedule"
+expect_night "by hand"                  "workflow_dispatch"
+expect_night "trial in a pull request"  "pull_request"
 
-night_matrix=$(bash "$here/../../e2e/nightly-plan.sh" schedule '37 2 * * 6' false | sed -n 's/^matrix=//p')
-if python3 -c 'import json,sys; m=json.loads(sys.argv[1]); assert m["api"]==["36","37.0"] and m["shard"]==[1,2,3,4,5] and m["include"]==[{"api":"37.0","optional":True}]' "$night_matrix"; then
-  echo "ok    night: matrix of the weekly night"
+night_matrix=$(bash "$here/../../e2e/nightly-plan.sh" schedule | sed -n 's/^matrix=//p')
+shard_count=0
+while bash "$here/../../e2e/shard-args.sh" $((shard_count + 1)) > /dev/null 2>&1; do shard_count=$((shard_count + 1)); done
+if python3 -c 'import json,sys; m=json.loads(sys.argv[1]); assert m=={"api":["36"],"shard":list(range(1,int(sys.argv[2])+1))}' "$night_matrix" "$shard_count"; then
+  echo "ok    night: matrix, API 36 in all $shard_count shards"
 else
-  echo "FAIL  night: matrix of the weekly night: $night_matrix"
+  echo "FAIL  night: matrix: $night_matrix"
   failures=$((failures + 1))
 fi
 
