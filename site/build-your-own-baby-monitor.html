@@ -215,31 +215,40 @@
           <li>Install NapReceiver (see <a href="./#get">How to get the app</a>).</li>
           <li>Open NapReceiver and allow access to devices in your local network when Android asks
             (Android 17 and newer).</li>
-          <li>Tap “Search for cameras in the network” and tap your camera; the app fills in its
-            address. Enter “User name” and “Password” of the camera account from step 2 (not your
-            account for the manufacturer's app). Then “Ask the camera for its streams” offers the
-            streams to choose from.</li>
+          <li>Tap “<span class="app">Set up camera</span>”. The search starts by itself: under
+            “<span class="app">Found so far</span>” tap your camera, then
+            “<span class="app">Continue</span>”. Enter “<span class="app">User name of the camera</span>”
+            and “<span class="app">Password</span>” of the camera account from step 2 (not your
+            account for the manufacturer's app) and tap “<span class="app">Continue</span>”. The app
+            asks the camera for its streams and checks picture and sound by itself; then tap
+            “<span class="app">Save</span>”.</li>
           <li>Start monitoring. You should see the picture and hear the room.</li>
           <li>Exempt NapReceiver from battery optimisation when the app asks. Otherwise Android may
             stop it during the night.</li>
         </ol>
         <figure class="app-shot">
           <img src="img/en/app-setup.png" width="180" height="320" alt="The “Set up camera” screen of the app, step “Find”: under “Found so far” one camera with its address is listed to pick, below it “Still searching…”." loading="lazy" decoding="async">
-          <figcaption>After “Search for cameras in the network”: the search, here with one camera found.</figcaption>
+          <figcaption>After “<span class="app">Set up camera</span>”: the search, here with one camera found.</figcaption>
         </figure>
         <div class="example">
-          <p><strong>Tapo C110:</strong> if the search does not show the camera, enter the address
-            by hand as “Stream address (RTSP)”. It is made of three parts:</p>
+          <p><strong>Tapo C110:</strong> if the search does not show the camera, tap
+            “<span class="app">Enter by hand</span>” and pick “Tapo” under
+            “<span class="app">Manufacturer</span>”. The stream address is made of three parts:</p>
           <div class="url-parts">
             <p><code>rtsp://<span class="part" data-n="1">192.0.2.10</span>:<span class="part" data-n="2">554</span>/<span class="part" data-n="3">stream1</span></code></p>
             <ol>
-              <li>the address of your camera from step 3, instead of 192.0.2.10;</li>
-              <li>the port, leave it as it is;</li>
-              <li>the stream: <code>stream1</code> is the high quality, <code>stream2</code> the low one.</li>
+              <li>the address of your camera from step 3, instead of 192.0.2.10, as
+                “<span class="app">Address of the camera</span>”;</li>
+              <li>the “<span class="app">Port</span>”, leave it as it is;</li>
+              <li>the stream as “<span class="app">Path</span>”: <code>stream1</code> is the high
+                quality, <code>stream2</code> the low one. With “Tapo” the app fills in
+                <code>/stream1</code>.</li>
             </ol>
           </div>
-          <p>As “Background stream address (optional)”, enter the same address with
-            <code>stream2</code>; that saves battery.</p>
+          <p>Later, on the page of the camera (the camera symbol at the top of the app's home
+            screen), under “<span class="app">Change the addresses by hand</span>”, enter the same
+            address with <code>stream2</code> as
+            “<span class="app">Background stream address (optional)</span>”; that saves battery.</p>
         </div>
       </li>
       <li>
@@ -251,7 +260,7 @@
       </li>
       <li>
         <h3 id="step-alarm">Test the alarm</h3>
-        <p>Pull the camera's plug. After the waiting time (in the app: “Time until the alarm”,
+        <p>Pull the camera's plug. After the waiting time (in the app: “<span class="app">Time until the alarm</span>”,
           30 seconds by default) the phone must sound the alarm, also when it is set to silent.
           Plug the camera in again: the sound comes back by itself.</p>
         <figure class="app-shot">

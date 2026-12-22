@@ -92,6 +92,15 @@
         leerst oder bis die App das nächste Mal startet.</li>
       <li><strong>Bild und Ton</strong> der Kamera werden abgespielt, nie aufgenommen und nie
         gespeichert.</li>
+      <li><strong>Das Bild in der Benachrichtigung,</strong> nur wenn du
+        „<span class="app">Bild in der Benachrichtigung</span>“ einschaltest (aus in der
+        Voreinstellung): Die Benachrichtigung zeigt dann ein Standbild der Kamera, etwa einmal pro
+        Minute neu. Android zeigt es überall, wo es zeigt, was gerade läuft: allen, die deine
+        Benachrichtigungen herunterziehen, Apps, denen du das Lesen von Benachrichtigungen erlaubt
+        hast, und verbundenen Geräten, die anzeigen, was läuft, etwa einem Autodisplay, einer Uhr
+        oder Bluetooth-Geräten mit Bildschirm. Auf dem Sperrbildschirm erscheint es nur, wenn du
+        auch „<span class="app">Bild auch auf dem Sperrbildschirm</span>“ einschaltest. Die App
+        selbst speichert das Bild nicht und sendet es an keinen Server.</li>
     </ul>
     <p>Die Android-Sicherung ist für die App abgeschaltet; nichts davon landet in einer Sicherung
       des Handys. Wenn du die App deinstallierst, ist alles weg.</p>
@@ -101,9 +110,11 @@
       <li><strong>Mit der Adresse der Kamera, die du einträgst oder auswählst,</strong> für den
         Stream. Die App prüft nicht, ob diese Adresse in deinem Heimnetz liegt: Trägst du eine
         Adresse im Internet ein, verbindet sie sich dorthin.</li>
-      <li><strong>Mit deinem eigenen Netz, wenn du auf die Kamerasuche tippst.</strong> Die Suche
-        läuft über WLAN oder ein Netzwerkkabel, nie über mobile Daten, und höchstens zehn
-        Sekunden. Sie fragt die Geräte in deinem Netz, ob sie eine Kamera sind, und sendet dabei
+      <li><strong>Mit deinem eigenen Netz, wenn du eine Kamera einrichtest oder neu suchst</strong>
+        (wenn sich „<span class="app">Kamera einrichten</span>“ öffnet, wenn du auf
+        „<span class="app">Erneut suchen</span>“ tippst oder auf der Seite einer Kamera auf
+        „<span class="app">Kamera neu suchen</span>“). Die Suche läuft über WLAN oder ein
+        Netzwerkkabel, nie über mobile Daten, und höchstens zehn Sekunden. Sie fragt die Geräte in deinem Netz, ob sie eine Kamera sind, und sendet dabei
         keinen Benutzernamen und kein Passwort.</li>
       <li><strong>Mit der gewählten Kamera, wenn du sie nach ihren Streams fragst</strong> oder wenn
         sie unter ihrer Adresse nicht mehr antwortet und die App sie in deinem eigenen Netz neu
@@ -114,6 +125,13 @@
         und fragt den Router deines eigenen WLANs, ob er antwortet. Dabei öffnet sie jedes Mal
         eine Verbindung und schließt sie sofort wieder, ohne etwas zu senden; nichts geht über
         deinen Router hinaus. Die Antworten landen nur im Diagnose-Log auf dem Handy.</li>
+      <li><strong>Mit einer VPN-App über mobile Daten, nur wenn du es erlaubst,</strong> mit
+        „<span class="app">Kamera auch durch eine VPN-App über mobile Daten erreichen</span>“ (aus in
+        der Voreinstellung). Sonst erreicht die App die Kamera nur über WLAN, ein Netzwerkkabel
+        oder den eigenen Hotspot des Handys, nie über mobile Daten. Ist es eingeschaltet und gibt
+        es keinen dieser Wege, können Bild, Ton und die Anmeldung bei der Kamera durch den Tunnel
+        der VPN-App über das Mobilfunknetz gehen. Was die VPN-App damit macht, kann NapReceiver
+        nicht prüfen.</li>
     </ul>
     <p>Sonst verbindet sich die App mit nichts: kein Server der Entwickler, keine Nutzungsanalyse,
       keine Absturzberichte, keine Werbung.</p>

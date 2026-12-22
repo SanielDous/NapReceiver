@@ -76,7 +76,7 @@
 
     <ul class="states">
       <li><img src="img/en/app-open.png" width="180" height="320" alt="The app showing “Connected, receiving sound”, the sound from the camera as a level bar and the camera picture." loading="lazy" decoding="async"><strong>App open</strong> Picture and sound.</li>
-      <li><img src="img/en/app-notification.png" width="180" height="320" alt="The NapReceiver notification: “Connected, receiving sound”, the sound level, mute and stop." loading="lazy" decoding="async"><strong>App in the background or screen locked</strong> Sound only, continuously. <small>Picture: the notification.</small></li>
+      <li><img src="img/en/app-notification.png" width="180" height="320" alt="The NapReceiver notification: “Connected, receiving sound”, the sound level, mute and stop." loading="lazy" decoding="async"><strong>App in the background or screen locked</strong> Sound, continuously. The picture only if you switch it on. <small>Picture: the notification.</small></li>
       <li><img src="img/en/app-alarm.png" width="180" height="320" alt="The alarm screen: “Alarm. The connection to the camera failed”, with the button “Acknowledge alarm” below." loading="lazy" decoding="async"><strong>Connection lost</strong> After about half a minute (adjustable) the phone sounds an alarm.</li>
     </ul>
 
@@ -115,6 +115,14 @@
       <li><strong>At night:</strong> the app is dark (by default) and made to be used with one hand. It shows
         the connection, the sound level, mute and start or stop. While the picture is on screen,
         the screen stays on (adjustable).</li>
+      <li><strong>Picture while you use other apps:</strong> if you switch on
+        “<span class="app">Picture-in-picture when leaving the app</span>”
+        (<span class="app">Settings</span> → <span class="app">Display</span>; off by default) and
+        leave the app from its home screen while monitoring runs, the picture stays in a small
+        window above other apps. The main stream then keeps running, which uses more battery than
+        sound alone, and the window does not keep the screen on. Also off by default,
+        “<span class="app">Picture in the notification</span>” shows a still picture of the camera
+        in the notification, renewed about once a minute.</li>
       <li><strong>Delay:</strong> in the test on a Pixel phone with a Tapo C110, by ear, the sound
         had no noticeable delay.</li>
       <li><strong>Battery:</strong> with the screen locked, monitoring used about 3 percent of the
@@ -123,7 +131,7 @@
       <li><strong>When you cannot hear the monitor:</strong> during a call, while you muted it, or
         with the media volume at zero, a noise from the camera makes the phone vibrate. If the
         noise lasts, it vibrates three times and then once a minute. You can set this to
-        “Always” or “Never” instead.</li>
+        “<span class="app">Always</span>” or “<span class="app">Never</span>” instead.</li>
       <li><strong>Music and videos:</strong> if another app plays sound, the baby monitor keeps
         playing along (adjustable).</li>
       <li><strong>Before each start:</strong> the app warns you if the media volume is low or the
@@ -155,7 +163,7 @@
     </figure>
     <ul>
       <li><strong>When:</strong> if the connection stays down longer than the waiting time (in the
-        app: “Time until the alarm”; 30 seconds by default, adjustable from 10 to 120 seconds),
+        app: “<span class="app">Time until the alarm</span>”; 30 seconds by default, adjustable from 10 to 120 seconds),
         the alarm starts.</li>
       <li><strong>How loud:</strong> the alarm plays the alarm sound at the alarm volume of the
         phone, independent of the media volume, and vibrates. It is played as an alarm, so “Do
@@ -184,10 +192,12 @@
         battery. Exempt it from battery optimisation when the app asks. Android usually starts
         the app again within seconds; monitoring then resumes, and the alarm sounds at once if
         the gap was long. There is no alarm during the gap, and after repeated crashes Android
-        may wait 30 minutes or more. After “Force stop”, an app update, or the power saving of
+        may wait 30 minutes or more. After an update of the app, monitoring resumes the same way,
+        and a notice says how long it was interrupted. After “Force stop” or the power saving of
         some phone makers nothing starts again, and the app cannot warn you.</li>
       <li><strong>Phone restarted:</strong> after a restart of the phone monitoring does not start
-        by itself; the app can only remind you once the phone is unlocked.</li>
+        by itself. If you switched the reminder on in the settings, the app can remind you once
+        the phone is unlocked.</li>
       <li><strong>Headphones and Bluetooth:</strong> with headphones or a Bluetooth device
         connected, where the alarm sounds depends on Android; the app does not yet force it to
         the phone's speaker.</li>
@@ -216,7 +226,8 @@
     <ul>
       <li>The app has no server of its own, no account, and contains no analytics, crash
         reporting or advertising. It connects only to the camera address you enter and, when
-        you tap the camera search, asks the devices in your Wi-Fi whether they are a camera.</li>
+        you set up a camera or search for it again, asks the devices in your Wi-Fi whether they
+        are a camera.</li>
       <li>The camera's user name and password are stored encrypted on the phone. The diagnostic
         log leaves the phone only when you share it.</li>
       <li>Because the stream is unencrypted, use a strong password of its own for the camera and

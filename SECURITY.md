@@ -2,8 +2,7 @@
 
 ## Supported versions
 
-Only the latest release gets fixes. There is no release yet; until then, the code on `main` is
-what counts.
+Only the latest release on Google Play gets fixes.
 
 ## Reporting a vulnerability
 

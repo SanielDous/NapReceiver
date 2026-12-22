@@ -76,7 +76,7 @@
 
     <ul class="states">
       <li><img src="../img/de/app-open.png" width="180" height="320" alt="Die App mit der Meldung „Verbunden, Ton kommt an“, dem Tonpegel der Kamera und ihrem Bild." loading="lazy" decoding="async"><strong>App offen</strong> Bild und Ton.</li>
-      <li><img src="../img/de/app-notification.png" width="180" height="320" alt="Die Benachrichtigung von NapReceiver: „Verbunden, Ton kommt an“, Tonpegel, Stummschalter und Stopp." loading="lazy" decoding="async"><strong>App im Hintergrund oder Bildschirm gesperrt</strong> Nur Ton, dauerhaft. <small>Im Bild: die Benachrichtigung.</small></li>
+      <li><img src="../img/de/app-notification.png" width="180" height="320" alt="Die Benachrichtigung von NapReceiver: „Verbunden, Ton kommt an“, Tonpegel, Stummschalter und Stopp." loading="lazy" decoding="async"><strong>App im Hintergrund oder Bildschirm gesperrt</strong> Ton, dauerhaft. Das Bild nur, wenn du es einschaltest. <small>Im Bild: die Benachrichtigung.</small></li>
       <li><img src="../img/de/app-alarm.png" width="180" height="320" alt="Der Alarmbildschirm: „Alarm. Die Verbindung zur Kamera ist fehlgeschlagen“, darunter der Knopf „Alarm bestätigen“." loading="lazy" decoding="async"><strong>Verbindung weg</strong> Nach etwa einer halben Minute (einstellbar) schlägt das Handy Alarm.</li>
     </ul>
 
@@ -118,6 +118,14 @@
       <li><strong>Nachts:</strong> Die App ist (in der Voreinstellung) dunkel und mit einer Hand
         bedienbar. Sie zeigt die Verbindung, den Tonpegel, den Stummschalter und Start oder
         Stopp. Solange das Bild zu sehen ist, bleibt der Bildschirm an (einstellbar).</li>
+      <li><strong>Bild, während du andere Apps nutzt:</strong> Schaltest du
+        „<span class="app">Bild im Bild beim Verlassen der App</span>“ ein
+        (<span class="app">Einstellungen</span> → <span class="app">Anzeige</span>; aus in der
+        Voreinstellung) und verlässt die App von ihrer Startseite, während die Überwachung läuft,
+        bleibt das Bild in einem kleinen Fenster über anderen Apps. Dann läuft der Haupt-Stream
+        weiter; das braucht mehr Akku als der Ton allein, und das Fenster hält den Bildschirm nicht
+        an. Ebenfalls aus in der Voreinstellung zeigt „<span class="app">Bild in der Benachrichtigung</span>“
+        ein Standbild der Kamera in der Benachrichtigung, etwa einmal pro Minute neu.</li>
       <li><strong>Verzögerung:</strong> Im Test auf einem Pixel-Handy mit einer Tapo C110 war nach
         Gehör keine Verzögerung des Tons zu merken.</li>
       <li><strong>Akku:</strong> Bei gesperrtem Bildschirm brauchte die Überwachung rund
@@ -127,7 +135,7 @@
       <li><strong>Wenn du das Babyphone nicht hören kannst:</strong> Während eines Telefonats, wenn
         du stumm geschaltet hast oder die Medienlautstärke auf null steht, vibriert das Handy bei
         einem Geräusch von der Kamera. Hält das Geräusch an, vibriert es dreimal und dann einmal
-        pro Minute. Stattdessen lässt sich „Immer“ oder „Nie“ einstellen.</li>
+        pro Minute. Stattdessen lässt sich „<span class="app">Immer</span>“ oder „<span class="app">Nie</span>“ einstellen.</li>
       <li><strong>Musik und Videos:</strong> Spielt eine andere App Ton ab, läuft das Babyphone
         hörbar mit (einstellbar).</li>
       <li><strong>Vor jedem Start:</strong> Die App warnt, wenn die Medienlautstärke niedrig ist
@@ -160,7 +168,7 @@
     </figure>
     <ul>
       <li><strong>Wann:</strong> Bleibt die Verbindung länger weg als die Wartezeit (in der App:
-        „Zeit bis zum Alarm“; standardmäßig 30 Sekunden, einstellbar von 10 bis 120 Sekunden),
+        „<span class="app">Zeit bis zum Alarm</span>“; standardmäßig 30 Sekunden, einstellbar von 10 bis 120 Sekunden),
         beginnt der Alarm.</li>
       <li><strong>Wie laut:</strong> Der Alarm spielt den Alarmton in der Alarmlautstärke des
         Handys, unabhängig von der Medienlautstärke, und vibriert. Er läuft als Wecker-Alarm,
@@ -191,11 +199,13 @@
         sparen. Nimm sie von der Akkuoptimierung aus, wenn die App danach fragt. Meist startet
         Android die App nach wenigen Sekunden wieder; die Überwachung läuft dann weiter, und war
         die Lücke lang, ertönt sofort der Alarm. Während der Lücke gibt es keinen Alarm, und nach
-        wiederholten Abstürzen wartet Android 30 Minuten und länger. Nach „Beenden erzwingen“,
-        einem Update der App oder dem Stromsparen mancher Hersteller startet nichts neu, und die
+        wiederholten Abstürzen wartet Android 30 Minuten und länger. Nach einem Update der App läuft
+        die Überwachung genauso weiter, und ein Hinweis sagt, wie lange sie unterbrochen war. Nach
+        „Beenden erzwingen“ oder dem Stromsparen mancher Hersteller startet nichts neu, und die
         App kann nicht warnen.</li>
       <li><strong>Neustart des Handys:</strong> Danach startet die Überwachung nicht von selbst;
-        die App kann dich erst daran erinnern, wenn das Handy entsperrt ist.</li>
+        hast du die Erinnerung in den Einstellungen eingeschaltet, kann dich die App daran
+        erinnern, sobald das Handy entsperrt ist.</li>
       <li><strong>Kopfhörer und Bluetooth:</strong> Sind Kopfhörer oder ein Bluetooth-Gerät
         verbunden, entscheidet Android, wo der Alarm zu hören ist; die App erzwingt den
         Lautsprecher des Handys noch nicht.</li>
@@ -225,8 +235,8 @@
     <ul>
       <li>Die App hat keinen eigenen Server, kein Konto und enthält keine Nutzungsanalyse, keine
         Absturzberichte und keine Werbung. Sie verbindet sich nur mit der Adresse der Kamera, die du
-        einträgst, und fragt, wenn du auf die Kamerasuche tippst, die Geräte in deinem WLAN, ob sie
-        eine Kamera sind.</li>
+        einträgst, und fragt, wenn du eine Kamera einrichtest oder neu suchst, die
+        Geräte in deinem WLAN, ob sie eine Kamera sind.</li>
       <li>Benutzername und Passwort der Kamera liegen verschlüsselt auf dem Handy. Das
         Diagnose-Log verlässt das Handy nur, wenn du es teilst.</li>
       <li>Weil der Stream unverschlüsselt ist: Gib der Kamera ein eigenes, sicheres Passwort und

@@ -7,13 +7,15 @@
 A lean Android baby monitor for RTSP cameras on your local network.
 
 - **App open:** video and audio.
-- **App closed or screen locked:** audio only, continuously in the background.
+- **App closed or screen locked:** audio, continuously in the background. The
+  picture only if you switch it on: in a small window (picture-in-picture) or as
+  a still picture in the notification.
 - **Connection lost:** never silent. After a grace period the phone raises an alarm.
 
 NapReceiver is a pure receiver. It does not control the camera, does not analyse
 anything and does not depend on any cloud service or account. It connects only
-to the camera address you enter and, when you ask it to, searches your own
-network for cameras. The details are under
+to the camera address you enter and, when you set up a camera or search for it
+again, searches your own network for cameras. The details are under
 [Permissions and network behaviour](#permissions-and-network-behaviour).
 
 > **Status: in development, not available yet.** It is planned for Google Play.
@@ -28,14 +30,15 @@ Project site with a set-up guide for parents, in English and German:
 - A guided first start: the safety note, the permissions with a sentence on
   why, the camera, a connection test, battery optimisation and a test alarm. It
   can be opened again from the settings.
-- Setting up a camera: name, stream address, user name and password, an
-  optional smaller stream for the background, and a connection test that shows
-  the tracks of the stream.
-- A search for cameras in the Wi-Fi network (ONVIF and a look at the RTSP
-  ports), and asking a camera for its stream addresses.
-- Monitoring: picture and sound while the app is open, sound only while it is
+- Setting up a camera with an assistant (find, sign in, check): it searches the
+  Wi-Fi network for cameras (ONVIF and a look at the RTSP ports), asks the
+  camera for its streams, picks a smaller one for the background and checks
+  picture and sound before saving. By hand, with address, port and path or the
+  whole RTSP address.
+- Monitoring: picture and sound while the app is open, sound while it is
   closed or the screen is locked, with zoom, a sound level, mute and stop, also
-  from the notification.
+  from the notification. Optional, off by default: picture-in-picture when you
+  leave the app, and a still picture in the notification.
 - The watchdog: reconnects by itself, raises an alarm after the grace period
   (alarm sound on the alarm channel, vibration, a full-screen alarm screen) and
   repeats it while the camera stays away.
@@ -45,11 +48,13 @@ Project site with a set-up guide for parents, in English and German:
   vibration on a noise while you may not hear the monitor (during a call, for
   example).
 - Settings with defaults, saving and reading them as a file (without
-  passwords), a reminder after a restart of the phone, and a diagnostic log
-  you can share.
+  passwords), a test alarm, a reminder after a restart of the phone, and a
+  diagnostic log you can share.
+- Monitoring resumes by itself after an update of the app.
+- The app in eight languages: English, German, Spanish, French, Italian,
+  Dutch, Polish and Portuguese (Brazil).
 
-**Missing** before a first release, among others: hints for phone makers that
-stop background apps, picture-in-picture, a test alarm outside the guided setup,
+**Missing**, among others: hints for phone makers that stop background apps,
 and long tests through whole nights.
 
 **Tried on:** one Pixel 10 with Android 17 and a TP-Link Tapo C110 camera, and
@@ -118,8 +123,10 @@ What the app talks to:
   and nothing else for the stream. It does not check that the address is in your
   home network: if you enter an address on the internet, it connects there. A
   host name instead of a number is looked up by Android as usual.
-- **Your own network, when you ask.** The search runs only when you tap it, for
-  at most ten seconds, over Wi-Fi (or a network cable), never over mobile data.
+- **Your own network, when you set up a camera or search for it again.** The
+  search runs only when "Set up camera" opens, when you tap "Search again" or,
+  on the page of a camera, "Search for the camera again", for at most ten
+  seconds, over Wi-Fi (or a network cable), never over mobile data.
   It sends one ONVIF question to all devices (multicast) and tries the RTSP ports
   554 and 8554 on every address of the phone's own network, in larger networks
   only the 256 addresses around the phone. It sends no user name or password.
@@ -133,6 +140,11 @@ What the app talks to:
   when it is back (spec F16), and asks the router of your own Wi-Fi whether it
   answers, for the diagnostic log. Each time it opens a TCP connection and closes
   it at once, sending nothing; nothing goes past the router.
+- **A VPN app over mobile data, only if you allow it** in the settings (off by
+  default). Otherwise the app reaches the camera only over Wi-Fi, a network
+  cable or the phone's own hotspot. With it, picture, sound and the sign-in to
+  the camera may travel through the tunnel of the VPN app over the mobile
+  network.
 
 What the app does not do:
 
@@ -175,9 +187,10 @@ There are cases in which the phone gives **no alarm**:
   seconds. Monitoring then resumes by itself, and if the gap was longer than
   the time after which an outage alarms, the alarm sounds at once. There is
   no alarm during the gap itself, and Android does not always restart: after
-  repeated crashes it waits 30 minutes or more, after "Force stop" and an app
-  update it does not restart at all, and the power savers of some phone makers
-  end apps the same way. If the app keeps crashing soon after each resume, it
+  repeated crashes it waits 30 minutes or more, after "Force stop" it does not
+  restart at all, and the power savers of some phone makers end apps the same
+  way. After an update of the app, the app starts monitoring again by itself
+  and a notice says how long it was interrupted. If the app keeps crashing soon after each resume, it
   stops resuming and sounds an alarm that says monitoring ended. Exempting the
   app from battery optimisation makes an end by Android less likely.
 - **The camera is in privacy mode, or its microphone is muted or broken.** The

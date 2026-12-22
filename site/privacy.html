@@ -90,6 +90,14 @@
         starts again.</li>
       <li><strong>Picture and sound</strong> of the camera are played, never recorded and never
         stored.</li>
+      <li><strong>The picture in the notification,</strong> only if you switch on
+        “<span class="app">Picture in the notification</span>” (off by default): the notification
+        then shows a still picture of the camera, renewed about once a minute. Android shows it
+        wherever it shows what is playing: to anyone who pulls down your notifications, to apps
+        you allowed to read notifications, and to connected devices that show what is playing,
+        such as a car display, a watch or Bluetooth devices with a screen. On the lock screen it
+        appears only if you also switch on “<span class="app">Picture also on the lock screen</span>”.
+        The app itself does not save the picture and sends it to no server.</li>
     </ul>
     <p>Android backup is switched off for the app, so none of this goes into a backup of the
       phone. Uninstalling the app removes all of it.</p>
@@ -99,10 +107,12 @@
       <li><strong>The camera address you enter or pick,</strong> for the stream. The app does not
         check that this address is in your home network: if you enter an address on the
         internet, it connects there.</li>
-      <li><strong>Your own network, when you tap the camera search.</strong> The search runs over
-        Wi-Fi or a network cable, never over mobile data, for at most ten seconds. It asks the
-        devices in your network whether they are a camera and sends no user name or
-        password.</li>
+      <li><strong>Your own network, when you set up a camera or search for it again</strong> (when
+        “<span class="app">Set up camera</span>” opens, when you tap “<span class="app">Search again</span>”
+        or, on the page of a camera, “<span class="app">Search for the camera again</span>”).
+        The search runs over Wi-Fi or a network cable, never over mobile data, for at most ten
+        seconds. It asks the devices in your network whether they are a camera and sends no user
+        name or password.</li>
       <li><strong>The camera you picked, when you ask it for its streams</strong> or when it stops
         answering at its address and the app looks for it again in your own network. The
         sign-in goes only to that camera, and the password is sent as a digest, not as plain
@@ -112,6 +122,13 @@
         router of your own Wi-Fi whether it answers. Each time it opens a connection and closes
         it at once, without sending anything; nothing goes past your router. The answers only
         go into the diagnostic log on the phone.</li>
+      <li><strong>A VPN app over mobile data, only if you allow it</strong> with
+        “<span class="app">Also reach the camera through a VPN app over mobile data</span>” (off by
+        default). Otherwise the app reaches the camera only over Wi-Fi, a network cable or the
+        phone's own hotspot, never over mobile data. With it switched on, where none of these is
+        there, picture, sound and the sign-in to the camera may travel through the tunnel of the
+        VPN app over the mobile network. NapReceiver cannot check what the VPN app does with
+        them.</li>
     </ul>
     <p>Apart from that the app connects to nothing: no server of the developers, no analytics, no
       crash reporting, no advertising.</p>
