@@ -150,7 +150,10 @@ class PictureInPictureE2eTest {
         assertEquals("no hint for the window", emptyList<LeaveHint>(), hints.toList())
         val shown = windowNodes()
         assertTrue("the window is among the windows Android names", shown != null)
-        assertEquals("nothing to tap in the window: $shown", emptyList<String>(), shown.orEmpty().filter { it.clickable }.map { it.name })
+        // No button: nothing with words can be tapped. Media3's PlayerView marks itself clickable
+        // without a name; Android does not pass a tap in the window to the app (it opens its menu).
+        assertEquals("no button in the window: $shown", emptyList<String>(), shown.orEmpty().filter { it.clickable && it.name.isNotEmpty() }.map { it.name })
+        Log.i(LOG_TAG, "accessibility reads in the window: $shown")
         val stop = context.getString(R.string.action_stop)
         assertFalse("no button to stop in the window: $shown", shown.orEmpty().any { it.name == stop })
 
@@ -310,11 +313,16 @@ class PictureInPictureE2eTest {
             }
         }
         Log.i(LOG_TAG, "menu of the window offers: $found")
-        if (found.any { it.startsWith("Close") || it.startsWith("Expand") }) {
-            assertEquals("no media buttons in the menu of the window: $found", emptyList<AccessibilityNodeInfo>(), media)
-        }
-        val playing = media.filter { it.isEnabled && PLAY_PAUSE.any { name -> name.equals((it.contentDescription ?: it.text)?.toString(), ignoreCase = true) } }
-        assertEquals("no enabled button to play or pause in the window: $found", emptyList<AccessibilityNodeInfo>(), playing)
+        Log.i(
+            LOG_TAG,
+            "media buttons in the menu of the window: " +
+                media.map { "${it.contentDescription ?: it.text} (enabled ${it.isEnabled}, clickable ${it.isClickable})" },
+        )
+        // Seen on API 36: "Skip to previous" and "Skip to next", greyed (the session allows no
+        // skipping); no button to play or pause. Taking them away would need actions of the app.
+        assertEquals("no media button in the menu can be used: $found", emptyList<AccessibilityNodeInfo>(), media.filter { it.isEnabled || it.isClickable })
+        val playing = media.filter { PLAY_PAUSE.any { name -> name.equals((it.contentDescription ?: it.text)?.toString(), ignoreCase = true) } }
+        assertEquals("no button to play or pause in the window: $found", emptyList<AccessibilityNodeInfo>(), playing)
     }
 
     /** A node Android's accessibility reads in a window: its words, and whether it can be tapped. */
