@@ -776,7 +776,20 @@ the workflow **Store screenshots** (`.github/workflows/store-screenshots.yml`), 
    [Set-up](#set-up-in-this-order), P10).
 
 Run it after a change to a screen that the pictures show, and before a release that changes how
-the app looks. To change the camera scene, edit `e2e/store/scene.py`, which builds the room from 3D
+the app looks.
+
+Picture 7 shows the small window of picture-in-picture above a plain page of notes. That page is
+`NeutralPageActivity` of the test APK (`app/src/androidTest/java/`), never part of the app, so
+that no launcher, other app or brand gets into a store picture; its words are in the language of
+the picture.
+
+A run on another branch than `main` only keeps the artifacts; it proposes nothing. A pull request
+that changes what the pictures show together with the test (as the one that added picture 7,
+issue #242) runs the workflow on its own branch, downloads the four artifacts into one folder and
+takes them with `bash e2e/store/take-changed.sh <folder> fastlane/metadata/android`, then
+`python3 -I .github/site/app_pictures.py build` for the site copies, and commits both.
+
+To change the camera scene, edit `e2e/store/scene.py`, which builds the room from 3D
 coordinates and writes `scene.svg`; render `scene.png` (1280 × 720) from it with `rsvg-convert` as the
 script's docstring says (the store check compares the two), and run the workflow; nothing else changes.
 
