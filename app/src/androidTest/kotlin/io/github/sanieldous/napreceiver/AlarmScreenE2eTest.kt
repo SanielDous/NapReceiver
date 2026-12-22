@@ -177,7 +177,8 @@ class AlarmScreenE2eTest {
         relay().pass()
         waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         waitUntil("the alarm sound ends", UI_MS) { !Phone.alarmPlays() && !MonitorMode.alarmSounding }
-        waitUntil("the alarm screen closes by itself", UI_MS) { Phone.resumed<AlarmActivity>() == null }
+        // Through the rule: it lets the screen's own loop run, whose clock it drives.
+        compose.waitUntil(UI_MS) { Phone.resumed<AlarmActivity>() == null }
     }
 
     /**

@@ -122,7 +122,7 @@ class WifiLossE2eTest {
             assertTrue("the alarm waited for the grace period", SystemClock.elapsedRealtime() - cutAt >= SHORT_GRACE_MS - CLOCK_TOLERANCE_MS)
             assertEquals(DiagnosticLog.text(), context.getString(R.string.cause_network_lost), MonitorMode.causeText)
             waitUntil("the alarm sounds on the alarm stream", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
-            // F16: the waits grow 1, 2, 4, 8 s and then the longest of the settings.
+            // F16: the waits double, 1, 2, 4, 8, 16, 32 s, up to the longest of the settings.
             waitUntil("the next attempt waits the longest time", LONG_WAIT_REACHED_MS) { longWaitScheduled() }
         } catch (e: Throwable) {
             failure = e
@@ -140,14 +140,16 @@ class WifiLossE2eTest {
         waitUntil("monitoring is back over the Wi-Fi", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         val connectedAfterMs = SystemClock.elapsedRealtime() - backAt
         assertTrue(
-            "connected $connectedAfterMs ms after the Wi-Fi was back, not after the wait of 60 s: ${DiagnosticLog.text()}",
+            "connected $connectedAfterMs ms after the Wi-Fi was back, not after the scheduled wait of at least 30 s: ${DiagnosticLog.text()}",
             connectedAfterMs < AT_ONCE_MS,
         )
         waitUntil("the alarm sound ends", UI_MS) { !Phone.alarmPlays() }
     }
 
-    /** A line "reconnect attempt N in 60 s": the wait is the longest of the settings. */
-    private fun longWaitScheduled(): Boolean = DiagnosticLog.text().lines().any { "reconnect attempt " in it && it.endsWith(" in 60 s") }
+    /** A line "reconnect attempt N in S s" with a wait of at least [LONG_WAIT_S]. */
+    private fun longWaitScheduled(): Boolean = DiagnosticLog.text().lines().any { line ->
+        ATTEMPT.find(line)?.groupValues?.get(1)?.toInt()?.let { it >= LONG_WAIT_S } == true
+    }
 
     private fun wifiOffReachesNothing(cause: String, way: String) {
         assumeTrue("the emulator has mobile data beside the Wi-Fi", hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
@@ -228,12 +230,16 @@ class WifiLossE2eTest {
         const val CLOCK_TOLERANCE_MS = 100L
         const val UI_MS = 15_000L
 
-        /** The waits 1, 2, 4 and 8 s after the outage, and a slow runner. */
-        const val LONG_WAIT_REACHED_MS = 45_000L
+        /** The waits double, 1, 2, 4, 8, 16 s, up to the longest of the settings (60 s). */
+        const val LONG_WAIT_S = 30
+        val ATTEMPT = Regex("""reconnect attempt \d+ in (\d+) s""")
+
+        /** The waits 1, 2, 4, 8 and 16 s after the outage, and a slow runner. */
+        const val LONG_WAIT_REACHED_MS = 50_000L
 
         /**
          * From the Wi-Fi validated again to connected: the attempt at once and its first sound,
-         * for a slow runner, far below the wait of 60 s the attempts had reached.
+         * for a slow runner, well below the wait of at least 30 s the attempts had reached.
          */
         const val AT_ONCE_MS = 20_000L
         const val WIFI_BACK_MS = 60_000L

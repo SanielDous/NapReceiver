@@ -9,35 +9,34 @@
 set -euo pipefail
 
 package=io.github.sanieldous.napreceiver
-# The lists are balanced by the run time of the classes in the JUnit XML of run 51150651071 of
-# #252 (December 2026), when three shards took 21m / 21m40 / 20m on the clock with tests of about
-# 1030 / 1083 / 995 s, over the goal of 20 minutes. A fourth shard came with the tests of the
-# alarm, the Wi-Fi loss, the wake lock and the alarm screen (coverage review T1 to T8), whose new
-# classes land in shard 4 until they are on main; WifiLossE2eTest grew by about 60 s with them.
-#   shard 1: OutageE2eTest 329 s, NotificationPictureE2eTest 298 s and smaller = about 900 s
-#   shard 2: VideoRepairE2eTest 323 s, ResumeAfterDeathTest 205 s and smaller  = about 905 s
-#   shard 3: MonitoringE2eTest 263 s, BackgroundFallbackE2eTest 141 s,
-#            DecoderErrorE2eTest 128 s, WifiLossE2eTest about 110 s and smaller = about 900 s
-#   shard 4: all others, the new classes (about 410 s) and some 460 s of older ones = about 870 s
+# The lists are balanced by the run time of the classes in the JUnit XML of run 51162684109 of
+# #265 (December 2026). Before it, three shards took 21m / 21m40 / 20m on the clock with tests of
+# about 1030 / 1083 / 995 s (run 51150651071), over the goal of 20 minutes. #265 brought a fourth
+# shard with the tests of the alarm, the Wi-Fi loss, the wake lock and the alarm screen; their new
+# classes run in shard 4 until they are on main. The classes keep the order they had.
+#   shard 1: OutageE2eTest 329 s, NotificationPictureE2eTest 292 s and smaller = about 890 s
+#   shard 2: VideoRepairE2eTest 343 s, ResumeAfterDeathTest 213 s and smaller  = about 875 s
+#   shard 3: MonitoringE2eTest 280 s, BackgroundFallbackE2eTest 140 s,
+#            DecoderErrorE2eTest 130 s, WifiLossE2eTest 115 s and smaller     = about 870 s
+#   shard 4: all others, among them the new classes                             = about 900 s
 shard1=(
   OutageE2eTest
   NotificationPictureE2eTest
   CameraFlowUiTest
-  SystemBarsE2eTest
-  HomeLayoutUiTest
   ReturnSoonerE2eTest
+  HomeLayoutUiTest
   HearingAndChecksUiTest
   AlarmPlayerTest
+  SystemBarsE2eTest
 )
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
 # never have to.
 shard2=(
-  VideoRepairE2eTest
   CameraSetupUiTest
-  VideoAfterHoursE2eTest
   SettingsUiTest
-  RestartNoticeTest
+  VideoRepairE2eTest
+  VideoAfterHoursE2eTest
   ResumeAfterDeathTest
 )
 shard3=(
@@ -48,9 +47,7 @@ shard3=(
   PictureInPictureE2eTest
   NavigationUiTest
   ScreensUiTest
-  MediaCardTest
   PictureInPictureLifecycleE2eTest
-  ServiceNoticesE2eTest
 )
 
 classes() {
