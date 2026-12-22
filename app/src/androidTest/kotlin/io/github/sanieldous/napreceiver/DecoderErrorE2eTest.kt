@@ -551,15 +551,14 @@ class DecoderErrorE2eTest {
         /**
          * The longest time without a new buffer of sound, which must stay below it. N8 of the
          * specification (decision of 22 Dec 2026, issue #217): an interruption of the sound shorter
-         * than 1 s at the start and at a change of stream, with the set-up, release or try of a
-         * video decoder that belongs to it, is accepted and needs no fix. Until then this was 450 ms,
-         * derived from the design (waits for decoders at most 150 ms together, the camera's sound
-         * packets about 170 ms apart, this test's poll of 20 ms, a slow runner); the emulator broke
-         * it again and again with gaps of 454 to 616 ms around a decoder's set-up, release or try.
-         * The waits stay built as they are; gaps from [GAP_REPORT_MS] on still go to logcat with
-         * the log around them. The limit covers the cases in the middle of a session as well, where
-         * a gap is still a fault (N8): this test no longer catches one there below 1 s. Before
-         * issue #180 an error of the decoder cost 1.7 s of sound.
+         * than 1 s at the start, at a change of stream and whenever a video decoder is set up,
+         * released, fails or is tried again, also in the middle of a session, is accepted and needs
+         * no fix; that is every case of this class. Until then this was 450 ms, derived from the
+         * design (waits for decoders at most 150 ms together, the camera's sound packets about
+         * 170 ms apart, this test's poll of 20 ms, a slow runner); the emulator broke it again and
+         * again with gaps of 454 to 616 ms around a decoder's set-up, release or try. The waits stay
+         * built as they are; gaps from [GAP_REPORT_MS] on still go to logcat with the log around
+         * them. Before issue #180 an error of the decoder cost 1.7 s of sound.
          */
         const val SOUND_GAP_MS = 1_000L
 
