@@ -218,6 +218,43 @@ class AudibleSoundE2eTest {
         assertEquals(0, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
     }
 
+    /**
+     * Issue #292: the alarm loops without a pause. Android's own player stopped at the end of the
+     * file, rewound and started again at every loop, with pauses of up to 1.5 s in the emulator.
+     * The chosen alarm sound here is a steady tone without silence of its own
+     * ([ContinuousAlarmTone]), so over a minute of alarm no quarter second may fall below the
+     * tone's own level.
+     */
+    @Test
+    fun theAlarmLoopsItsSoundWithoutAPauseForAMinute() {
+        val tone = ContinuousAlarmTone.insert(context)
+        try {
+            SettingsStore(context).save(SETTINGS.copy(alarmSoundUri = tone.toString()))
+            startThroughTheRelay()
+            HostEar.waitUntilHeard("the camera's tone is heard", HEARD_MS) { it.toneHeard }
+            raiseTheAlarm()
+            val first = HostEar.waitUntilHeard("the alarm is heard", HEARD_MS) { it.rmsDbfs >= ALARM_AUDIBLE_DBFS && it.soundAllThrough }
+            assertTrue("the chosen steady tone plays, not the phone's sound: $first", first.toneHeard)
+            val level = first.loudestDbfs
+            HostEar.mark("a minute of alarm, steady at $level dBFS")
+            repeat(LOOP_STRETCHES) { stretch ->
+                val heard = HostEar.listen(LOOP_STRETCH_MS)
+                assertTrue(
+                    "stretch ${stretch + 1} of ${LOOP_STRETCHES}: no quarter second more than $LOOP_DIP_DB dB below the tone's " +
+                        "level of $level dBFS: $heard",
+                    heard.quietestDbfs >= level - LOOP_DIP_DB,
+                )
+            }
+            assertEquals(WatchdogState.ALARM, MonitorMode.state)
+            context.startService(MonitorService.acknowledgeIntent(context))
+            waitUntil("acknowledged", UI_MS) { !MonitorMode.alarmSounding }
+            HostEar.waitUntilHeard("the alarm is no longer heard after acknowledging", QUIET_MS) { it.silent }
+        } finally {
+            Cleanup.stopMonitoring(context)
+            ContinuousAlarmTone.remove(context, tone)
+        }
+    }
+
     private fun cameraToneIsHeard(url: String, what: String) {
         HostEar.mark("$what: start")
         start(url)
@@ -321,6 +358,16 @@ class AudibleSoundE2eTest {
         private const val STEADY_MS = 4_000L
         private const val STRETCH_MS = 2_000L
         private const val ALARM_STRETCHES = 4
+
+        /** Issue #292: six stretches of 10 s, a minute of alarm, about 30 loops of the 2 s tone. */
+        private const val LOOP_STRETCHES = 6
+        private const val LOOP_STRETCH_MS = 10_000L
+
+        /**
+         * A quarter second with a pause of about 190 ms or more in it falls this far below the
+         * steady tone; the pauses of issue #292 were 0.7 to 1.5 s long.
+         */
+        private const val LOOP_DIP_DB = 6.0
 
         /** The alarm sound of the emulator at full alarm volume is far louder; silence is -120. */
         private const val ALARM_AUDIBLE_DBFS = -50.0
