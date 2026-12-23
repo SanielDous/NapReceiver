@@ -164,8 +164,8 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         val ellipsized = (0 until layout.lineCount).filter { layout.isLineEllipsized(it) }
         if (ellipsized.isNotEmpty()) {
             add("cut off", "$name ends in an ellipsis in line ${ellipsized.first() + 1}")
-        } else if (layout.hasVisualOverflow) {
-            add("cut off", "$name does not fit its box: ${layout.lineCount} lines, ${layout.getLineBottom(layout.lineCount - 1).toInt()} px high in ${layout.size}")
+        } else if (layout.hasVisualOverflow && overflows(layout)) {
+            add("cut off", "$name does not fit its box: ${layout.lineCount} lines, ${layout.getLineBottom(layout.lineCount - 1).toInt()} px high, ${linesRight(layout).toInt()} px wide in ${layout.size}")
         }
         for (line in 0 until layout.lineCount) {
             val first = layout.getLineStart(line)
@@ -465,6 +465,16 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
 
         private fun isText(node: SemanticsNode): Boolean =
             SemanticsActions.GetTextLayoutResult in node.config && SemanticsProperties.EditableText !in node.config
+
+        /**
+         * Whether the lines really stand outside the box. The flag of the layout alone is not
+         * enough: under `DeviceConfigurationOverride` (CameraPicturesTest, run 51290904635) it is
+         * set for single lines that fit their box exactly, by a fraction of a pixel.
+         */
+        private fun overflows(layout: TextLayoutResult): Boolean =
+            layout.getLineBottom(layout.lineCount - 1) > layout.size.height + SLACK_PX || linesRight(layout) > layout.size.width + SLACK_PX
+
+        private fun linesRight(layout: TextLayoutResult): Float = (0 until layout.lineCount).maxOf { layout.getLineRight(it) }
 
         private fun layoutOf(node: SemanticsNode): TextLayoutResult? {
             val layouts = mutableListOf<TextLayoutResult>()
