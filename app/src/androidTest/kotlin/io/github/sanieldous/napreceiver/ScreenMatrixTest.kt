@@ -143,9 +143,12 @@ class ScreenMatrixTest(private val run: Run) {
         HOME_OFF("home-off"),
         HOME_CONNECTING("home-connecting"),
         HOME_CONNECTED("home-connected"),
-        /** #284: "Do not disturb" would silence the alarm, and the sound goes to Bluetooth. */
+        /**
+         * #284: "Do not disturb" would silence the alarm and mutes the camera, and the sound goes
+         * to Bluetooth; one way out, the button of the note about the alarm.
+         */
         HOME_DEVICE_NOTES("home-device-notes"),
-        /** #284: the media volume at zero because of "Do not disturb". */
+        /** #284: a mode of "Do not disturb" that lets alarms through mutes the camera; its own way out. */
         HOME_DND_VOLUME("home-dnd-volume"),
         HOME_INTERRUPTED("home-interrupted"),
         HOME_ALARM("home-alarm"),
@@ -269,6 +272,8 @@ class ScreenMatrixTest(private val run: Run) {
                     levelDbfs = LEVEL_DBFS,
                     battery = BATTERY,
                     quietMinutes = QUIET_MINUTES,
+                    volumeZero = true,
+                    volumeZeroByDnd = true,
                     alarmSilencedByDnd = true,
                     soundOnBluetooth = true,
                 ),
@@ -282,7 +287,6 @@ class ScreenMatrixTest(private val run: Run) {
                     quietMinutes = QUIET_MINUTES,
                     volumeZero = true,
                     volumeZeroByDnd = true,
-                    alarmSilencedByDnd = true,
                 ),
             )
             Case.HOME_INTERRUPTED -> Home(
@@ -413,6 +417,7 @@ class ScreenMatrixTest(private val run: Run) {
             ScreenRules(
                 covers = listOf(HOME_COVER),
                 musts = homeMusts() + listOf(
+                    Must.tag("the note on the volume under Do not disturb", "home_volume_zero_dnd_hint", Room.REACHABLE),
                     Must.tag("the note on Do not disturb", "home_dnd_hint", Room.REACHABLE),
                     Must.tag("the way to Do not disturb", "home_open_dnd", Room.REACHABLE),
                     Must.tag("the note on Bluetooth", "home_bluetooth_hint", Room.REACHABLE),
@@ -425,7 +430,6 @@ class ScreenMatrixTest(private val run: Run) {
                 musts = homeMusts() + listOf(
                     Must.tag("the note on the volume under Do not disturb", "home_volume_zero_dnd_hint", Room.REACHABLE),
                     Must.tag("the way to Do not disturb", "home_volume_zero_open_dnd", Room.REACHABLE),
-                    Must.tag("the note on Do not disturb", "home_dnd_hint", Room.REACHABLE),
                 ),
                 moreBelow = HOME_MORE_BELOW,
             )
