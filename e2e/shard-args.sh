@@ -64,6 +64,6 @@ case "${1:-}" in
   1) echo "$argument.class=$(classes "${shard1[@]}")" ;;
   2) echo "$argument.class=$(classes "${shard2[@]}")" ;;
   3) echo "$argument.class=$(classes "${shard3[@]}")" ;;
-  4) echo "$argument.notClass=$(classes "${shard1[@]}" "${shard2[@]}" "${shard3[@]}")" ;;
+  4) echo "$argument.class=$(classes VideoAfterHoursE2eTest)" ;;  # EXPERIMENT (issue #290)
   *) echo "usage: $0 1|2|3|4" >&2; exit 2 ;;
 esac
