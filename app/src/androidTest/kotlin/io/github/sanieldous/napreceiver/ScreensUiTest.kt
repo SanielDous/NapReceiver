@@ -1213,6 +1213,8 @@ class ScreensUiTest {
             // G6: added after the categories, on the list itself.
             "settings_privacy_policy",
             "settings_legal_notice",
+            // O2b, issue #262: added after the categories, on the list itself.
+            "settings_licences",
         )
         val READY = DeviceState(
             mediaVolumePercent = 80,

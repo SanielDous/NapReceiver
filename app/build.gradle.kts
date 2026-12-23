@@ -1,3 +1,8 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedComponentResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.artifacts.result.ResolvedVariantResult
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -199,3 +204,104 @@ dependencies {
     debugImplementation(platform(libs.androidx.compose.bom))
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// Issue #262 (question 4), spec O2b: the page "Licences" in the settings lists the libraries of the
+// release build from src/main/assets/licences/libraries.txt. This check keeps that list true: it
+// fails when a module of the runtime classpath of fossRelease or playRelease has no line there, or
+// a line names a module neither of them has any more. It runs before every build of the app
+// (preBuild), so every pull request runs it, and with `check`.
+abstract class CheckLicences : DefaultTask() {
+    @get:Input
+    abstract val fossRelease: Property<ResolvedComponentResult>
+
+    @get:Input
+    abstract val playRelease: Property<ResolvedComponentResult>
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val licences: DirectoryProperty
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val inBuild = modules(fossRelease.get()) + modules(playRelease.get())
+        val folder = licences.get().asFile
+        val listed = mutableMapOf<String, String>()
+        val problems = mutableListOf<String>()
+        folder.resolve("libraries.txt").readLines().forEachIndexed { index, raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
+            val parts = line.split("|").map(String::trim)
+            val module = parts[0]
+            // A work copied into the app (the Material icons), not a module: listed, but not compared.
+            val bundled = module.startsWith("bundled/")
+            when {
+                parts.size != 3 || parts.any(String::isEmpty) || (!bundled && module.count { it == ':' } != 1) ->
+                    problems += "line ${index + 1} is not 'group:name | name | licence': $raw"
+                module in listed -> problems += "line ${index + 1} lists $module a second time"
+                !folder.resolve(parts[2] + ".txt").isFile ->
+                    problems += "line ${index + 1}: no text for the licence ${parts[2]} (${parts[2]}.txt)"
+                bundled -> Unit
+                else -> listed[module] = parts[2]
+            }
+        }
+        val missing = (inBuild - listed.keys).sorted()
+        val extra = (listed.keys - inBuild).sorted()
+        if (missing.isNotEmpty()) {
+            problems += "modules of the release build without a line in libraries.txt (add them, with their licence):\n" +
+                missing.joinToString("\n") { "    $it | ? | ?" }
+        }
+        if (extra.isNotEmpty()) {
+            problems += "lines for modules the release build no longer has (remove them):\n" +
+                extra.joinToString("\n") { "    $it" }
+        }
+        if (problems.isNotEmpty()) {
+            throw GradleException(
+                "The list of licences (app/src/main/assets/licences/libraries.txt) does not match the release build " +
+                    "(fossRelease, playRelease).\n" + problems.joinToString("\n") +
+                    "\nAll ${inBuild.size} modules of the release build:\n" + inBuild.sorted().joinToString("\n") { "    $it" },
+            )
+        }
+        report.get().asFile.writeText(inBuild.sorted().joinToString("\n", postfix = "\n"))
+    }
+
+    /** group:name of every external module the graph reaches, without platforms (BOMs), which carry no code. */
+    private fun modules(root: ResolvedComponentResult): Set<String> {
+        val seen = mutableSetOf<ResolvedComponentResult>()
+        val queue = ArrayDeque(listOf(root))
+        while (queue.isNotEmpty()) {
+            val component = queue.removeFirst()
+            if (!seen.add(component)) continue
+            component.dependencies
+                .filterIsInstance<ResolvedDependencyResult>()
+                .filter { !it.isConstraint }
+                .forEach { queue.add(it.selected) }
+        }
+        return seen
+            .filter { component -> component.variants.none { it.category() in PLATFORMS } }
+            .mapNotNull { it.id as? ModuleComponentIdentifier }
+            .map { "${it.group}:${it.module}" }
+            .toSet()
+    }
+
+    private fun ResolvedVariantResult.category(): String? =
+        attributes.keySet().firstOrNull { it.name == "org.gradle.category" }?.let { attributes.getAttribute(it)?.toString() }
+
+    private companion object {
+        val PLATFORMS = setOf("platform", "enforced-platform")
+    }
+}
+
+val checkLicences = tasks.register<CheckLicences>("checkLicences") {
+    group = "verification"
+    description = "Checks that assets/licences/libraries.txt lists exactly the modules of the release build."
+    fossRelease.set(configurations.named("fossReleaseRuntimeClasspath").flatMap { it.incoming.resolutionResult.rootComponent })
+    playRelease.set(configurations.named("playReleaseRuntimeClasspath").flatMap { it.incoming.resolutionResult.rootComponent })
+    licences.set(layout.projectDirectory.dir("src/main/assets/licences"))
+    report.set(layout.buildDirectory.file("reports/licences/release-modules.txt"))
+}
+
+tasks.named("preBuild") { dependsOn(checkLicences) }
+tasks.named("check") { dependsOn(checkLicences) }

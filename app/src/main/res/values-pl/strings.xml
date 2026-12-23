@@ -761,4 +761,12 @@
     <string name="certificate_place">Adres: %1$s</string>
     <string name="camera_streams_unencrypted">Kamera podaje te strumienie bez szyfrowania (rtsp://). Jeśli wybierzesz jeden z nich, aplikacja połączy się bez szyfrowania, także przy logowaniu.</string>
     <string name="camera_url_unencrypted">Ten adres nie jest szyfrowany; hasło zostanie do niego wysłane.</string>
+    <!-- O2b, issue #262: the page of the licences. Licence texts and library names stay English. -->
+    <string name="action_licences">Licencje</string>
+    <string name="settings_licences_text">Biblioteki w aplikacji i ich licencje</string>
+    <string name="licences_app_text">NapReceiver to wolne oprogramowanie. Możesz udostępniać i zmieniać aplikację na warunkach tej licencji.</string>
+    <string name="licences_libraries_title">Biblioteki</string>
+    <string name="licences_libraries_text">Aplikacja zawiera te biblioteki. Dotknij jednej, aby przeczytać tekst jej licencji.</string>
+    <string name="licences_show_text">Pokaż tekst licencji</string>
+    <string name="licences_hide_text">Ukryj tekst licencji</string>
 </resources>

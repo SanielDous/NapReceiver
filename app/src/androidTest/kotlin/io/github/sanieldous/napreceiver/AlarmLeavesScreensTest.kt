@@ -126,6 +126,23 @@ class AlarmLeavesScreensTest {
         assertGone("log_screen")
     }
 
+    /** O2b, issue #262: the licences, opened from the list of the settings, give way as the log does. */
+    @Test
+    fun anAlarmLeavesTheLicences() {
+        open()
+        compose.openSetting("settings_licences").performClick()
+        waitForTag("licences_screen")
+
+        alarm(true)
+        waitForTag("home_acknowledge")
+        assertGone("licences_screen")
+        // Acknowledged: the home screen stays; nothing leads back to the licences by itself.
+        alarm(false)
+        settle(1_500)
+        compose.onNodeWithTag("home_state").assertIsDisplayed()
+        assertGone("licences_screen")
+    }
+
     /**
      * The camera screen stays, with its own button and what was typed, the password as well. An
      * open question about leaving does not stand in front of the alarm, and asks again on the next

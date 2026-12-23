@@ -82,7 +82,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { HOME, CAMERA, SETTINGS, LOG, SETUP, CAMERAS }
+enum class Screen { HOME, CAMERA, SETTINGS, LOG, SETUP, CAMERAS, LICENCES }
 
 /**
  * Kept by name: a screen an older version saved and this one no longer has (the debug screen,
@@ -504,6 +504,7 @@ fun AppScreen(
             Screen.CAMERA -> leaveCamera()
             Screen.CAMERAS -> screen = Screen.HOME
             Screen.LOG -> screen = Screen.SETTINGS
+            Screen.LICENCES -> screen = Screen.SETTINGS
             // Within the settings back leads one page back, from the list home.
             Screen.SETTINGS -> if (!settingsNav.back()) screen = Screen.HOME
             else -> screen = Screen.HOME
@@ -788,6 +789,7 @@ fun AppScreen(
                             },
                             onShowSetup = ::openSetup,
                             onOpenLog = { screen = Screen.LOG },
+                            onOpenLicences = { screen = Screen.LICENCES },
                             onBack = { screen = Screen.HOME },
                             testAlarmSounding = ui.testAlarmSounding,
                             testAlarmEnded = ui.testAlarmEnded,
@@ -954,6 +956,9 @@ fun AppScreen(
 
                     // Issue #142: the log, above the page "Diagnostics" of the settings.
                     Screen.LOG -> LogScreen(onBack = { screen = Screen.SETTINGS })
+
+                    // O2b, issue #262: the licences, above the list of the settings.
+                    Screen.LICENCES -> LicencesScreen(onBack = { screen = Screen.SETTINGS })
                 }
             }
         }
@@ -1001,7 +1006,7 @@ private fun CameraEntry.choice(): CameraChoice =
 private class Kept<T>(var value: T)
 
 /** The screens that give way to the home screen when an alarm sounds. */
-private val ALARM_LEAVES = setOf(Screen.SETUP, Screen.SETTINGS, Screen.LOG)
+private val ALARM_LEAVES = setOf(Screen.SETUP, Screen.SETTINGS, Screen.LOG, Screen.LICENCES)
 
 /** Issue #114: the ways that open a screen above another; back goes them the other way. */
 /**
@@ -1016,6 +1021,7 @@ private val OPENS_ABOVE = setOf(
     Screen.CAMERAS to Screen.CAMERA,
     Screen.HOME to Screen.SETTINGS,
     Screen.SETTINGS to Screen.LOG,
+    Screen.SETTINGS to Screen.LICENCES,
     Screen.SETTINGS to Screen.SETUP,
     Screen.SETUP to Screen.CAMERA,
 )

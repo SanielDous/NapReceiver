@@ -142,6 +142,28 @@ class NavigationUiTest {
     }
 
     /**
+     * O2b, issue #262: the licences open from the list of the settings, in the app, and lead back
+     * there with the arrow and with Android's back; from the list back leads home.
+     */
+    @Test
+    fun theLicencesOpenFromTheSettings() {
+        open()
+        compose.openSetting("settings_licences").performClick()
+        waitForTag("licences_screen")
+        compose.onNodeWithTag("licences_back").performClick()
+        waitForTag("settings_licences")
+        waitUntilGone("licences_screen")
+        compose.onNodeWithTag("settings_licences").performScrollTo().performClick()
+        waitForTag("licences_screen")
+        systemBack()
+        waitForTag("settings_licences")
+        waitUntilGone("licences_screen")
+        systemBack()
+        waitForTag("home_state")
+        waitUntilGone("settings_back")
+    }
+
+    /**
      * While a real alarm sounds the settings are locked, and TalkBack hears why; the camera screen
      * stays within reach. The test alarm locks nothing.
      */

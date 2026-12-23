@@ -746,4 +746,12 @@
     <string name="certificate_place">Op %1$s</string>
     <string name="camera_streams_unencrypted">De camera noemt deze streams zonder versleuteling (rtsp://). Kies je er een, dan maakt de app verbinding zonder versleuteling, ook voor het inloggen.</string>
     <string name="camera_url_unencrypted">Dit adres is niet versleuteld; het wachtwoord wordt ernaartoe gestuurd.</string>
+    <!-- O2b, issue #262: the page of the licences. Licence texts and library names stay English. -->
+    <string name="action_licences">Licenties</string>
+    <string name="settings_licences_text">Bibliotheken in de app en hun licenties</string>
+    <string name="licences_app_text">NapReceiver is vrije software. Je mag de app delen en aanpassen onder de voorwaarden van deze licentie.</string>
+    <string name="licences_libraries_title">Bibliotheken</string>
+    <string name="licences_libraries_text">De app bevat deze bibliotheken. Tik op een bibliotheek om de tekst van de licentie te lezen.</string>
+    <string name="licences_show_text">Licentietekst tonen</string>
+    <string name="licences_hide_text">Licentietekst verbergen</string>
 </resources>
