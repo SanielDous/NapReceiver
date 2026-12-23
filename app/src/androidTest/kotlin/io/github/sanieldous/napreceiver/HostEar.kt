@@ -244,14 +244,40 @@ internal object HostEar {
             }
     }
 
+    /**
+     * Connects to the ear. Only the connection is tried again, never a request: under load the
+     * emulator's network to the host once took more than 5 s to answer a connection (run
+     * 51283076681, the runner about 95 % busy while the camera started), and no request had been
+     * sent, so nothing was measured yet.
+     */
+    private fun connect(): Socket {
+        var failure: java.io.IOException? = null
+        repeat(CONNECT_TRIES) { attempt ->
+            val socket = Socket()
+            try {
+                socket.connect(address, CONNECT_TIMEOUT_MS)
+                if (attempt > 0) Log.w(TAG, "the ear answered the connection only in try ${attempt + 1}")
+                return socket
+            } catch (error: java.io.IOException) {
+                socket.close()
+                Log.w(TAG, "the ear did not answer the connection in try ${attempt + 1}: $error")
+                failure = error
+            }
+        }
+        throw java.io.IOException(
+            "the ear on the host ($address) did not answer a connection in $CONNECT_TRIES tries of $CONNECT_TIMEOUT_MS ms: " +
+                "the emulator's network to the host failed, nothing could be measured",
+            failure,
+        )
+    }
+
     private fun shell(command: String): String =
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).let { descriptor ->
             ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
         }
 
     private fun ask(request: String, timeoutMs: Long): String =
-        Socket().use { socket ->
-            socket.connect(address, CONNECT_TIMEOUT_MS)
+        connect().use { socket ->
             socket.soTimeout = timeoutMs.toInt()
             socket.getOutputStream().apply {
                 write("$request\n".toByteArray())
@@ -267,6 +293,7 @@ internal object HostEar {
     private const val DRIVER_TAG = "android.hardware.audio@7.1-impl.ranchu"
     private const val DEFAULT_ADDRESS = "10.0.2.2:8766"
     private const val CONNECT_TIMEOUT_MS = 5_000
+    private const val CONNECT_TRIES = 3
     private const val ANSWER_MARGIN_MS = 15_000L
     const val LISTEN_MS = 1_000L
     private const val TONE_RATE = 16_000
