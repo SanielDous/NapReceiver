@@ -12,7 +12,7 @@
 # by their SHA-1. sdkmanager installs the package first (it writes the package.xml avdmanager
 # needs); if what it installed is not the pinned revision, the pinned files replace it. The AVD is
 # the one the action creates (no device profile, two cores) with the action's emulator options, so
-# that both see the same phone.
+# that both see the same phone, but with the navigation bar of a phone (see start).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -104,24 +104,24 @@ start() {
   sudo udevadm trigger --name-match=kvm
   mkdir -p "$ANDROID_AVD_HOME"
   echo no | "$tools/avdmanager" create avd --force -n "$avd" --package "system-images;android-$api;google_apis;x86_64" > /dev/null
-  printf 'hw.cpu.ncore=2\n' >> "$HOME/.android/avd/$avd.avd/config.ini"
+  # hw.mainKeys=no: a phone without keys for back and home, so Android shows its navigation bar.
+  # An AVD without a device profile has the emulator's default, keys, and then the images of
+  # Android 13 and 17 have no navigation bar at all (no inset at the bottom, NavigationUiTest has
+  # nothing to check; big run 51206797252). Those of Android 15 and 16 showed one anyway, the
+  # launcher's, which is why the pull requests do not notice. The device profiles of Android Studio
+  # set it the same way.
+  printf 'hw.cpu.ncore=2\nhw.mainKeys=no\n' >> "$HOME/.android/avd/$avd.avd/config.ini"
   mkdir -p "${BIG_RUN_OUT:-big-run-out}"
   nohup "$sdk/emulator/emulator" -port "$port" -avd "$avd" \
     -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim \
     > "${BIG_RUN_OUT:-big-run-out}/emulator.log" 2>&1 &
   wait_boot
-  # The images of Android 17 hide the bar of gesture navigation: the window has no inset at the
-  # bottom, and NavigationUiTest, which checks that the buttons keep clear of that bar, has nothing
-  # to check (trial run 51196642933). Three buttons give them a bar, as on the older images.
-  if [[ "$api" == 37* ]]; then
-    adb -s "emulator-$port" shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton
-  fi
   describe
 }
 
 describe() {
   echo "emulator: $(installed_revision "$sdk/emulator/package.xml")"
-  echo "navigation: $(adb -s "emulator-$port" shell cmd overlay list | grep -E '^\[x\].*navbar' | tr -d '\r' | xargs)"
+  echo "navigation: $(adb -s "emulator-$port" shell cmd overlay list | grep -E '^\[x\].*navbar' | tr -d '\r' | xargs), keys $(adb -s "emulator-$port" shell getprop qemu.hw.mainkeys | tr -d '\r')"
   echo "fingerprint: $(adb -s "emulator-$port" shell getprop ro.build.fingerprint | tr -d '\r')"
 }
 

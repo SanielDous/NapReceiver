@@ -135,13 +135,17 @@ Each job keeps the artifact `big-run-<n>-<block>-<api>[-shard-<s>][-<fault>]` fo
   process; the soak's samples (`soak-samples.csv`, `soak-events.txt`);
 - `rep-<k>/recordings/`: the screen in pieces of three minutes, only for a run with a failure
   (`suite.sh` records all the time and keeps the last eight pieces on the device);
-- `camera.log`, `emulator.log`, `device.txt` (emulator version and build fingerprint).
+- `rep-<k>/connectivity.txt`: the networks of the device before the run (`dumpsys connectivity`);
+- `camera.log`, `emulator.log`, `device.txt` (emulator version, navigation and build fingerprint).
 
 ## Pinned emulator
 
 `emulator.sh` installs the emulator and the system images of `images.txt`, checked by their SHA-1,
 whatever Google publishes since, and creates the AVD as `reactivecircus/android-emulator-runner`
-does for the pull requests (no device profile, two cores, the same options). A newer image comes by
+does for the pull requests (no device profile, two cores, the same options), with one difference:
+`hw.mainKeys=no`, a phone without keys for back and home. Without it the images of Android 13 and 17
+show no navigation bar at all, and `NavigationUiTest` has no bar to keep clear of (big run
+51206797252); those of Android 15 and 16 show the launcher's bar either way. A newer image comes by
 changing its line in a pull request and starting the big run on it.
 
 ## The counter-proof
