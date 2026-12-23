@@ -51,6 +51,9 @@ class CameraTlsTest {
             .apply { protocols?.let { enabledProtocols = it } }
         val port: Int get() = server.localPort
         val received = AtomicReference<String?>(null)
+
+        /** The second line of the request, read up to its LF as a lenient camera does. */
+        val secondLine = AtomicReference<String?>(null)
         val errors = CopyOnWriteArrayList<Throwable>()
         private val worker = thread(isDaemon = true) {
             while (!server.isClosed) {
@@ -62,9 +65,11 @@ class CameraTlsTest {
                 client.use {
                     try {
                         it.soTimeout = 5_000
-                        val line = it.inputStream.bufferedReader().readLine()
+                        val reader = it.inputStream.bufferedReader()
+                        val line = reader.readLine()
                         received.set(line)
                         if (line != null) {
+                            secondLine.set(reader.readLine())
                             it.outputStream.write("RTSP/1.0 200 OK\r\nCSeq: 1\r\n\r\n".toByteArray())
                             it.outputStream.flush()
                         }
@@ -120,6 +125,21 @@ class CameraTlsTest {
             assertEquals(TestCertificates.camera.fingerprint, peer.fingerprint)
             assertFalse(peer.trustedBySystem)
             assertTrue(peer.protocol == "TLSv1.3" || peer.protocol == "TLSv1.2", peer.protocol)
+        }
+    }
+
+    @Test
+    fun `F1 over TLS too a Basic sign-in that Media3 broke into lines goes out on one line`() {
+        TlsCamera(TestCertificates.camera).use { camera ->
+            val base64 = java.util.Base64.getEncoder().encodeToString(("viewer:" + "p".repeat(70)).toByteArray())
+            // As Media3 1.11.1 sends it: Android's Base64.DEFAULT, the last line break trimmed.
+            val broken = base64.chunked(76).joinToString("\n")
+            factory(CameraTls(TestCertificates.camera.fingerprint)).createSocket("camera.local", camera.port).use { socket ->
+                socket.outputStream.write("OPTIONS rtsp://192.0.2.10:322/cam RTSP/1.0\r\nAuthorization: Basic $broken\r\n\r\n".toByteArray())
+                socket.outputStream.flush()
+                assertEquals("RTSP/1.0 200 OK", socket.inputStream.bufferedReader().readLine())
+            }
+            assertEquals("Authorization: Basic $base64", camera.secondLine.get())
         }
     }
 

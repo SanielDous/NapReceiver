@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.core.stream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -50,6 +51,9 @@ import javax.net.SocketFactory
  * least [MIN_ADDRESS_TIMEOUT_MS]; nothing is sent before. Counting and guard then read the
  * decrypted stream. A TLS failure ends the attempt at once, as the way does: no other address of
  * the name is tried with a certificate that was refused.
+ *
+ * F1: what the player sends goes through [OneLineHeaders], on a plain and on a TLS connection, so
+ * that Media3's Basic sign-in of a long `user:password` stays on one line.
  */
 public class TimedSocketFactory internal constructor(
     private val connectTimeoutMs: Int,
@@ -237,6 +241,9 @@ internal class CountingSocket(traffic: SessionTraffic?, guard: RtpWrapGuard? = n
     private val reading = ReadSide(traffic, guard) { closedHere }
 
     override fun getInputStream(): InputStream = reading.wrap(super.getInputStream())
+
+    /** F1: each header of a request on one line, also Media3's Basic sign-in ([OneLineHeaders]). */
+    override fun getOutputStream(): OutputStream = OneLineHeaders(super.getOutputStream())
 
     override fun close() {
         closedHere = true
