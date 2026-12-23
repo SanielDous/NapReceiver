@@ -537,7 +537,7 @@ class NetworkFaultsE2eTest(private val case: Case) {
         /** The cases the argument `networkFaults` asks for; see the class. An unknown id fails the class at once. */
         fun plan(arguments: Bundle): List<Case> {
             val wanted = arguments.getString("networkFaults")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
-            if (wanted == null || wanted.isEmpty()) return ALL.filter { it.id in SAMPLE }
+            if (wanted == null || wanted.isEmpty()) return ALL // TEMPORARY: measurement run of every case
             if (wanted == listOf("all")) return ALL
             return wanted.map { id -> ALL.firstOrNull { it.id == id } ?: throw IllegalArgumentException("networkFaults: unknown $id; known: ${ALL.map { it.id }}") }
         }
