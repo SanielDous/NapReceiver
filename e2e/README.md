@@ -88,6 +88,42 @@ action's default options without `-noaudio` and `-no-window`.
   1103 to 1335 s without (six CIs of other pull requests on the same day, 51284818588 to
   51305855715); the release smoke test 340 and 361 s against 261 to 367 s.
 
+## Screens: sizes, fonts, languages
+
+`ScreenMatrixTest` (issue #264) shows every screen of the app with made-up states (no camera, no
+network) and checks each with `ScreenChecks`: no text cut off, broken inside a word, overlapped or
+standing half behind a pinned button (the bottom of the home screen); the safety notes, the state
+and "Acknowledge alarm" in view or reachable by scrolling; touch targets of at least 48 x 48 dp;
+a label for TalkBack on whatever can be tapped. All findings of one configuration are listed
+together in one failure. `SetupPicturesTest` and `CameraPicturesTest` run the same checks on each
+picture they take.
+
+The screens: the home screen without a camera, off, connecting, connected, interrupted, during an
+alarm and a test alarm, with the notice that monitoring ended, and its choice of the camera; the
+checks before the start with every problem; the alarm screen (also of the test alarm); every page
+of the setup, also with the test alarm sounding; the list of cameras, also locked during an alarm;
+the assistant's pages find, sign in and check; the camera search and the choice of streams; the
+page of a stored camera, also locked while monitoring runs; the list of the settings, each of its
+pages with "Advanced" open, and its safety note; the log.
+
+The matrix is the eight languages, the font scales 1.0, 1.3 and 2.0, and seven windows:
+`phone-small` 320x640, `phone` 411x891, `store-phone` 411x731 (the phone of the store pictures),
+`foldable-outer` 360x800, `foldable-inner` 673x841, `tablet-landscape` 1280x800 and
+`tablet-upright` 800x1280 dp. The pipeline has one emulator, an upright phone: each window is
+simulated in a box of that size at a density that fits it on the emulator, with the bars of a
+phone (24 dp at the top, 48 dp at the bottom); dialogs keep the width of the emulator's window.
+
+- In every pull request (shard 3) the class runs a sample only, without arguments: the home
+  screen during an alarm on the store phone in Spanish and German at font scale 1.0, the alarm
+  screen and the safety note of the setup on the small phone in French at 2.0, a page of the
+  settings, a tablet.
+- `-Pandroid.testInstrumentationRunnerArguments.screens=all` runs the whole matrix: one test per
+  language, window and font scale (168), each with every screen. Block 6 of the big run runs it.
+- A slice, to prove a finding cheaply: `screensLanguages=es,it`, `screensSizes=store-phone`,
+  `screensFonts=1.0` and `screensCases=home-alarm` (ids in `ScreenMatrixTest.Case`), each a
+  comma-separated list; any of them alone runs the matrix narrowed to it. For example
+  `./gradlew :app:connectedFossDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.ScreenMatrixTest -Pandroid.testInstrumentationRunnerArguments.screensLanguages=es,it -Pandroid.testInstrumentationRunnerArguments.screensCases=home-alarm`.
+
 ## Audible sound
 
 Every other test reads the app's own level meter and flags, which sit in front of the player's

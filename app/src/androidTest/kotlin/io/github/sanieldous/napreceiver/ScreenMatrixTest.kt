@@ -1,0 +1,665 @@
+package io.github.sanieldous.napreceiver
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
+import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
+import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.camera.StreamTrack
+import io.github.sanieldous.napreceiver.core.camera.TrackKind
+import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
+import io.github.sanieldous.napreceiver.core.settings.SettingsCategory
+import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.core.start.SetupSituation
+import io.github.sanieldous.napreceiver.core.start.SetupStep
+import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.LastCheck
+import io.github.sanieldous.napreceiver.device.BatteryNow
+import io.github.sanieldous.napreceiver.discovery.FoundStream
+import io.github.sanieldous.napreceiver.discovery.SearchState
+import io.github.sanieldous.napreceiver.discovery.StreamsResult
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.LiveCheck
+import io.github.sanieldous.napreceiver.ui.CameraChoice
+import io.github.sanieldous.napreceiver.ui.CameraScreen
+import io.github.sanieldous.napreceiver.ui.CameraSearchDialog
+import io.github.sanieldous.napreceiver.ui.CamerasScreen
+import io.github.sanieldous.napreceiver.ui.HomeScreen
+import io.github.sanieldous.napreceiver.ui.LocalHomeInsets
+import io.github.sanieldous.napreceiver.ui.LogScreen
+import io.github.sanieldous.napreceiver.ui.MonitorUi
+import io.github.sanieldous.napreceiver.ui.NapTheme
+import io.github.sanieldous.napreceiver.ui.SettingsNav
+import io.github.sanieldous.napreceiver.ui.SettingsScreen
+import io.github.sanieldous.napreceiver.ui.SetupScreen
+import io.github.sanieldous.napreceiver.ui.StartCheckDialog
+import io.github.sanieldous.napreceiver.ui.StreamPickDialog
+import java.util.Locale
+import kotlinx.coroutines.flow.flowOf
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
+
+/**
+ * Issue #264, block 6 of the big run: every screen of the app in the eight languages, at three font
+ * scales and in the window sizes of small and usual phones, tablets and foldables, checked with
+ * [ScreenChecks]: no text cut off, overlapped or hidden behind a pinned button, the safety notes,
+ * the state and "Acknowledge alarm" in view, touch targets of 48 dp, a label on whatever can be
+ * tapped. One test per language, size and font scale; it shows the screens one after the other
+ * with made-up states (no camera, no network) and fails once with every finding of them.
+ *
+ * The pipeline has one emulator (an upright phone), so every size is simulated, as in
+ * [HomeLayoutUiTest]: the screen is drawn in a box of the size in dp at a density that fits it on
+ * the emulator, with that font scale, in that language ([LocalContext], [LocalResources],
+ * [LocalConfiguration] with the window's width, height and smallest width, which decides on a large
+ * screen), and with the bars of a phone: a status bar of 24 dp and a navigation bar of 48 dp, for
+ * the home screen through [LocalHomeInsets] (it draws behind the bottom bar), for the others as
+ * padding. The bars of the emulator itself are taken off. What the simulation cannot give: dialogs
+ * open in a window of the emulator's own width (only their density and font scale are those of the
+ * look), and the keyboard is never shown.
+ *
+ * Without arguments only [SMOKE] runs, in every pull request (shard 3), well under 90 s. With the
+ * instrumentation argument `screens=all` the whole matrix runs (block 6 of the big run). A slice of
+ * it runs with any of `screensLanguages` (for example `es,it`), `screensSizes` (names of [LOOKS]),
+ * `screensFonts` (`1.0,2.0`) and `screensCases` (ids of [Case]), each a comma-separated list.
+ */
+@RunWith(Parameterized::class)
+class ScreenMatrixTest(private val run: Run) {
+
+    /** A window: its name, its size in dp. */
+    class Look(val name: String, val widthDp: Int, val heightDp: Int)
+
+    /** One test: a language, a window and a font scale, and the screens shown in it. */
+    class Run(val language: String, val look: Look, val fontScale: Float, val cases: List<Case>, private val subset: Boolean) {
+        override fun toString(): String =
+            "$language-${look.name}-${look.widthDp}x${look.heightDp}-font$fontScale" + if (subset) "-" + cases.joinToString("+") { it.id } else ""
+    }
+
+    /** The screens and states shown, by the id the argument `screensCases` names them with. */
+    enum class Case(val id: String) {
+        HOME_NO_CAMERA("home-no-camera"),
+        HOME_OFF("home-off"),
+        HOME_CONNECTING("home-connecting"),
+        HOME_CONNECTED("home-connected"),
+        HOME_INTERRUPTED("home-interrupted"),
+        HOME_ALARM("home-alarm"),
+        HOME_TEST_ALARM("home-test-alarm"),
+        HOME_ENDED("home-ended"),
+        HOME_CAMERA_CHOICE("home-camera-choice"),
+        START_CHECK("start-check"),
+        ALARM_SCREEN("alarm-screen"),
+        ALARM_SCREEN_TEST("alarm-screen-test"),
+        SETUP_SAFETY_NOTE("setup-safety-note"),
+        SETUP_LOCAL_NETWORK("setup-local-network"),
+        SETUP_CAMERA("setup-camera"),
+        SETUP_CONNECTION_TEST("setup-connection-test"),
+        SETUP_NOTIFICATIONS("setup-notifications"),
+        SETUP_BATTERY("setup-battery"),
+        SETUP_TEST_ALARM("setup-test-alarm"),
+        SETUP_TEST_ALARM_SOUNDING("setup-test-alarm-sounding"),
+        CAMERAS("cameras"),
+        CAMERAS_LOCKED("cameras-locked-alarm"),
+        CAMERA_FIND("camera-find"),
+        CAMERA_SEARCH_DIALOG("camera-search-dialog"),
+        CAMERA_SIGN_IN("camera-sign-in"),
+        CAMERA_CHECK("camera-check"),
+        STREAM_PICK("stream-pick-dialog"),
+        CAMERA_EDIT("camera-edit"),
+        CAMERA_EDIT_LOCKED("camera-edit-locked"),
+        SETTINGS_LIST("settings-list"),
+        SETTINGS_ALARM("settings-alarm"),
+        SETTINGS_SOUND("settings-sound"),
+        SETTINGS_WARNINGS("settings-warnings"),
+        SETTINGS_DISPLAY("settings-display"),
+        SETTINGS_CONNECTION("settings-connection"),
+        SETTINGS_DIAGNOSTICS("settings-diagnostics"),
+        SETTINGS_FILE("settings-file"),
+        SETTINGS_SAFETY_NOTE("settings-safety-note"),
+        LOG("log"),
+    }
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+
+    /** The v2 rule, like the other UI tests: the old rules crash (see `CameraSetupUiTest`). */
+    @get:Rule
+    val compose = createComposeRule()
+
+    /** The app's texts in the language of the run. */
+    private val words: Resources = context.createConfigurationContext(
+        Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag(run.language)) },
+    ).resources
+
+    private var shown by mutableStateOf<Case?>(null)
+    private var focus: FocusManager? = null
+    private var hostView: View? = null
+
+    @Test
+    fun everyScreenIsWholeAndInReach() {
+        if (Case.LOG in run.cases) {
+            DiagnosticLog.add(LOG_TAG, "screens check: a line of the log")
+            DiagnosticLog.add(LOG_TAG, "screens check: a longer line of the log, which wraps on a narrow phone at a large font scale")
+        }
+        val checks = ScreenChecks(compose)
+        val findings = ScreenFindings()
+        compose.setContent { Frame { shown?.let { case -> key(case) { Screen(case) } } } }
+        for (case in run.cases) {
+            val where = "${case.id} in ${run.language}, ${run.look.name} ${run.look.widthDp}x${run.look.heightDp} dp, font ${run.fontScale}"
+            findings += runCatching {
+                compose.runOnIdle { shown = case }
+                compose.waitForIdle()
+                prepare(case)
+                checks.check(where, rules(case))
+            }.getOrElse { listOf("$where: not shown: ${it.javaClass.simpleName}: ${it.message?.lineSequence()?.firstOrNull()}") }
+        }
+        compose.runOnIdle { shown = null }
+        findings.assertNone(run.toString())
+    }
+
+    // ---- What each case shows ----
+
+    @Composable
+    private fun Screen(case: Case) {
+        when (case) {
+            Case.HOME_NO_CAMERA -> Home(MonitorUi(), camera = null)
+            Case.HOME_OFF -> Home(MonitorUi())
+            Case.HOME_CONNECTING -> Home(
+                MonitorUi(
+                    state = WatchdogState.INTERRUPTED,
+                    starting = true,
+                    stateText = words.getString(R.string.watchdog_connecting),
+                    stateCause = words.getString(R.string.cause_no_data),
+                    battery = BATTERY,
+                ),
+            )
+            Case.HOME_CONNECTED -> Home(
+                MonitorUi(
+                    state = WatchdogState.CONNECTED,
+                    stateText = words.getString(R.string.watchdog_connected),
+                    levelDbfs = LEVEL_DBFS,
+                    battery = BATTERY,
+                    quietMinutes = QUIET_MINUTES,
+                ),
+            )
+            Case.HOME_INTERRUPTED -> Home(
+                MonitorUi(
+                    state = WatchdogState.INTERRUPTED,
+                    stateText = words.getString(R.string.card_interrupted),
+                    stateCause = words.getString(R.string.cause_no_data),
+                    battery = BATTERY,
+                ),
+            )
+            Case.HOME_ALARM -> Home(
+                MonitorUi(
+                    state = WatchdogState.ALARM,
+                    stateText = words.getString(R.string.card_alarm),
+                    stateCause = words.getString(R.string.cause_no_data),
+                    alarm = true,
+                    alarmSounding = true,
+                    battery = BATTERY,
+                ),
+            )
+            Case.HOME_TEST_ALARM -> Home(MonitorUi(testAlarmSounding = true))
+            Case.HOME_ENDED -> Home(MonitorUi(endedUnexpectedly = true))
+            Case.HOME_CAMERA_CHOICE -> Home(MonitorUi(), choices = CHOICES)
+            Case.START_CHECK -> StartCheckDialog(problems = StartProblem.entries, onFix = { }, onStart = { }, onCancel = { })
+            Case.ALARM_SCREEN -> Bars { AlarmScreen(cause = words.getString(R.string.cause_no_data), seconds = ALARM_SECONDS, repeatMinutes = REPEAT_MINUTES, onAcknowledge = { }, onOpenApp = { }) }
+            Case.ALARM_SCREEN_TEST -> Bars {
+                AlarmScreen(
+                    cause = words.getString(R.string.cause_no_data),
+                    seconds = ALARM_SECONDS,
+                    repeatMinutes = REPEAT_MINUTES,
+                    onAcknowledge = { },
+                    onOpenApp = { },
+                    title = words.getString(R.string.test_alarm_title),
+                )
+            }
+            Case.SETUP_SAFETY_NOTE -> Setup(SetupStep.SAFETY_NOTE)
+            Case.SETUP_LOCAL_NETWORK -> Setup(SetupStep.LOCAL_NETWORK)
+            Case.SETUP_CAMERA -> Setup(SetupStep.CAMERA)
+            Case.SETUP_CONNECTION_TEST -> Setup(SetupStep.CONNECTION_TEST)
+            Case.SETUP_NOTIFICATIONS -> Setup(SetupStep.NOTIFICATIONS)
+            Case.SETUP_BATTERY -> Setup(SetupStep.BATTERY)
+            Case.SETUP_TEST_ALARM -> Setup(SetupStep.TEST_ALARM)
+            Case.SETUP_TEST_ALARM_SOUNDING -> Setup(SetupStep.TEST_ALARM, sounding = true)
+            Case.CAMERAS -> Bars { CamerasScreen(cameras = CHOICES, inUseId = CHOICES.first().id, monitoring = false, onOpen = { }, onAdd = { }, onBack = { }) }
+            Case.CAMERAS_LOCKED -> Bars {
+                CamerasScreen(cameras = CHOICES, inUseId = CHOICES.first().id, monitoring = true, onOpen = { }, onAdd = { }, onBack = { }, alarmSounding = true)
+            }
+            Case.CAMERA_FIND, Case.CAMERA_SIGN_IN, Case.CAMERA_CHECK -> CameraPage(stored = null)
+            Case.CAMERA_SEARCH_DIALOG -> CameraSearchDialog(
+                search = { flowOf(SearchState(cameras = FOUND, finished = true)) },
+                onPick = { },
+                onAllowLocalNetwork = { },
+                onClose = { },
+            )
+            Case.STREAM_PICK -> StreamPickDialog(
+                load = { StreamsResult.Found(STREAMS) },
+                currentMain = STREAMS.first().url,
+                currentBackground = STREAMS.last().url,
+                onApply = { _, _ -> },
+                onAllowLocalNetwork = { },
+                onClose = { },
+            )
+            Case.CAMERA_EDIT -> CameraPage(stored = CAMERA)
+            Case.CAMERA_EDIT_LOCKED -> CameraPage(stored = CAMERA, monitoring = true)
+            Case.SETTINGS_LIST, Case.SETTINGS_SAFETY_NOTE -> Settings(null)
+            Case.SETTINGS_ALARM -> Settings(SettingsCategory.ALARM)
+            Case.SETTINGS_SOUND -> Settings(SettingsCategory.SOUND)
+            Case.SETTINGS_WARNINGS -> Settings(SettingsCategory.WARNINGS)
+            Case.SETTINGS_DISPLAY -> Settings(SettingsCategory.DISPLAY)
+            Case.SETTINGS_CONNECTION -> Settings(SettingsCategory.CONNECTION)
+            Case.SETTINGS_DIAGNOSTICS -> Settings(SettingsCategory.DIAGNOSTICS)
+            Case.SETTINGS_FILE -> Settings(SettingsCategory.FILE)
+            Case.LOG -> Bars { LogScreen(onBack = { }) }
+        }
+    }
+
+    /** The way to the state a case shows, after it is on the screen. */
+    private fun prepare(case: Case) {
+        when (case) {
+            Case.HOME_CAMERA_CHOICE -> {
+                click("home_choose_camera")
+                waitFor("home_camera_chooser")
+            }
+            Case.START_CHECK -> waitFor("start_check")
+            Case.SETUP_SAFETY_NOTE, Case.SETUP_LOCAL_NETWORK, Case.SETUP_CAMERA, Case.SETUP_CONNECTION_TEST,
+            Case.SETUP_NOTIFICATIONS, Case.SETUP_BATTERY, Case.SETUP_TEST_ALARM,
+            -> waitFor("setup_page")
+            Case.SETUP_TEST_ALARM_SOUNDING -> waitFor("setup_alarm_acknowledge")
+            Case.CAMERAS_LOCKED -> waitFor("cameras_acknowledge")
+            Case.CAMERA_FIND -> waitFor("camera_find_again")
+            Case.CAMERA_SEARCH_DIALOG -> waitFor("camera_search_result_${TAPO.host}")
+            Case.CAMERA_SIGN_IN -> {
+                waitFor("camera_find_next")
+                click("camera_find_next")
+                waitFor("camera_signin_found")
+            }
+            Case.CAMERA_CHECK -> {
+                waitFor("camera_find_next")
+                click("camera_find_next")
+                waitFor("camera_signin_found")
+                type("camera_user", "tester")
+                type("camera_password", "secret")
+                click("camera_signin_next")
+                waitFor("camera_check_passed")
+                hideKeyboard()
+            }
+            Case.STREAM_PICK -> waitFor("camera_streams_apply")
+            Case.CAMERA_EDIT -> waitFor("camera_last_check")
+            Case.SETTINGS_SAFETY_NOTE -> {
+                compose.onNodeWithTag("settings_safety_note").performScrollTo()
+                click("settings_safety_note")
+                waitFor("safety_note")
+            }
+            Case.LOG -> waitFor("log_screen")
+            else -> Unit
+        }
+        compose.waitForIdle()
+    }
+
+    /** What each case must show besides what every screen must. */
+    private fun rules(case: Case): ScreenRules = when (case) {
+        Case.HOME_NO_CAMERA, Case.HOME_OFF, Case.HOME_CONNECTING, Case.HOME_CONNECTED, Case.HOME_INTERRUPTED, Case.HOME_ENDED ->
+            ScreenRules(covers = listOf(HOME_COVER), musts = homeMusts())
+        Case.HOME_ALARM, Case.HOME_TEST_ALARM ->
+            ScreenRules(covers = listOf(HOME_COVER), musts = homeMusts() + Must.tag("acknowledge alarm", "home_acknowledge", Room.WHOLE_AT_REST))
+        Case.HOME_CAMERA_CHOICE, Case.START_CHECK, Case.CAMERA_SEARCH_DIALOG, Case.STREAM_PICK -> ScreenRules(dialogOnly = true)
+        Case.ALARM_SCREEN, Case.ALARM_SCREEN_TEST -> ScreenRules(musts = listOf(Must.tag("acknowledge alarm", "alarm_acknowledge", Room.WHOLE_AT_REST)))
+        Case.SETUP_SAFETY_NOTE -> ScreenRules(musts = listOf(SAFETY_NOTE))
+        Case.SETUP_TEST_ALARM_SOUNDING -> ScreenRules(musts = listOf(Must.tag("acknowledge test alarm", "setup_alarm_acknowledge", Room.WHOLE_AT_REST)))
+        Case.CAMERAS_LOCKED -> ScreenRules(musts = listOf(Must.tag("acknowledge alarm", "cameras_acknowledge", Room.WHOLE_AT_REST)))
+        Case.SETTINGS_SAFETY_NOTE -> ScreenRules(dialogOnly = true, musts = listOf(SAFETY_NOTE))
+        Case.LOG -> ScreenRules(technicalTags = setOf("log_line"))
+        else -> ScreenRules()
+    }
+
+    /** O13, O11: the state with its first line at rest, and the safety note of the home screen reachable. */
+    private fun homeMusts(): List<Must> = listOf(
+        Must.tag("the state", "home_state", Room.FIRST_LINE_AT_REST),
+        Must.text("the safety note", words.getString(R.string.home_disclaimer), Room.REACHABLE),
+    )
+
+    @Composable
+    private fun Home(ui: MonitorUi, camera: Camera? = CAMERA, choices: List<CameraChoice> = emptyList()) {
+        // A player that plays nothing, so that the buttons look as in the app.
+        val player = remember { ExoPlayer.Builder(context).build() }
+        DisposableEffect(player) { onDispose { player.release() } }
+        HomeScreen(
+            controller = player,
+            camera = camera,
+            cameraLoaded = true,
+            credentialsLost = false,
+            ui = ui,
+            keepScreenOn = false,
+            onStart = { },
+            onStop = { },
+            onAcknowledge = { },
+            onDismissNotice = { },
+            onDismissEnded = { },
+            onOpenCamera = { },
+            onOpenSettings = { },
+            cameraChoices = choices,
+        )
+    }
+
+    @Composable
+    private fun Setup(step: SetupStep, sounding: Boolean = false) {
+        Bars {
+            SetupScreen(
+                step = step,
+                situation = SITUATION,
+                camera = if (step in WITH_CAMERA) CAMERA else null,
+                settings = AppSettings(),
+                monitoring = false,
+                deviceState = { NOTHING_YET },
+                onTest = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
+                onFixStartProblem = { },
+                onOpenCamera = { },
+                onNext = { },
+                onBack = if (step == SetupStep.SAFETY_NOTE) null else ({ }),
+                testAlarmSounding = sounding,
+                onTestAlarm = { },
+                onAcknowledgeTestAlarm = { },
+            )
+        }
+    }
+
+    @Composable
+    private fun CameraPage(stored: Camera?, monitoring: Boolean = false) {
+        Bars {
+            CameraScreen(
+                camera = stored,
+                newId = { "new" },
+                credentialsLost = false,
+                monitoring = monitoring,
+                busy = false,
+                saveFailed = false,
+                onTest = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
+                onTestAudioOnly = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
+                onAllowLocalNetwork = { },
+                onSearch = { flowOf(SearchState(cameras = FOUND, finished = true)) },
+                onFindStreams = { _, _, _, _, _ -> StreamsResult.Found(STREAMS) },
+                onSave = { },
+                onDelete = { },
+                onBack = { },
+                onCheck = { LiveCheck(PICTURE_AND_SOUND, soundArrived = true, preview = null) },
+                lastCheck = stored?.let { LastCheck(LAST_CHECK_AT, it.settings.mainUrl, picture = true) },
+            )
+        }
+    }
+
+    @Composable
+    private fun Settings(category: SettingsCategory?) {
+        // "Advanced" open on every page, so that its rows are checked too.
+        val nav = remember { SettingsNav(category = category, open = SettingsCategory.entries) }
+        Bars {
+            SettingsScreen(
+                settings = AppSettings(),
+                monitoring = false,
+                onChange = { },
+                fileNote = null,
+                fileNoteNames = "",
+                onExport = { },
+                onImport = { },
+                onShowSetup = { },
+                onBack = { },
+                nav = nav,
+            )
+        }
+    }
+
+    /** The bars of a phone, for the screens that keep clear of them themselves. */
+    @Composable
+    private fun Bars(content: @Composable () -> Unit) {
+        Box(Modifier.fillMaxSize().padding(top = STATUS_BAR_DP.dp, bottom = NAVIGATION_BAR_DP.dp)) { content() }
+    }
+
+    /** The window of the run, see the class. */
+    @Composable
+    private fun Frame(content: @Composable () -> Unit) {
+        val look = run.look
+        val base = LocalContext.current
+        val localized = remember(base) {
+            object : ContextWrapper(base) {
+                override fun getResources(): Resources = words
+            }
+        }
+        val configuration = remember {
+            Configuration(words.configuration).apply {
+                screenWidthDp = look.widthDp
+                screenHeightDp = look.heightDp
+                smallestScreenWidthDp = minOf(look.widthDp, look.heightDp)
+                orientation = if (look.widthDp > look.heightDp) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
+                fontScale = run.fontScale
+            }
+        }
+        focus = LocalFocusManager.current
+        hostView = LocalView.current
+        CompositionLocalProvider(
+            LocalDensity provides Density(density(look), run.fontScale),
+            LocalContext provides localized,
+            LocalConfiguration provides configuration,
+            LocalResources provides words,
+            LocalHomeInsets provides WindowInsets(top = STATUS_BAR_DP.dp, bottom = NAVIGATION_BAR_DP.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(look.widthDp.dp, look.heightDp.dp)
+                    // The bars of the emulator are not those of the look.
+                    .consumeWindowInsets(WindowInsets.safeDrawing)
+                    .testTag(ScreenRules.FRAME_TAG),
+            ) {
+                NapTheme { content() }
+            }
+        }
+    }
+
+    /** As many pixels per dp as fit the look on the emulator, at most its own. */
+    private fun density(look: Look): Float {
+        val metrics = context.resources.displayMetrics
+        return minOf(metrics.density, metrics.widthPixels / look.widthDp.toFloat(), metrics.heightPixels * FIT / look.heightDp)
+    }
+
+    // ---- Steps ----
+
+    private fun waitFor(tag: String) {
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+    }
+
+    /** By its action, not by a tap: at a large font the button may stand below the fold. */
+    private fun click(tag: String) {
+        compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    private fun type(tag: String, text: String) {
+        compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(text)) }
+        compose.waitForIdle()
+    }
+
+    /** The keyboard away, should typing have brought it: the window of the test must keep its size. */
+    private fun hideKeyboard() {
+        compose.runOnIdle { focus?.clearFocus(force = true) }
+        val until = SystemClock.elapsedRealtime() + KEYBOARD_MS
+        while (SystemClock.elapsedRealtime() < until && keyboardShown()) SystemClock.sleep(POLL_MS)
+        compose.waitForIdle()
+    }
+
+    private fun keyboardShown(): Boolean {
+        var shown = false
+        instrumentation.runOnMainSync {
+            val insets = hostView?.let(ViewCompat::getRootWindowInsets)
+            shown = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        return shown
+    }
+
+    companion object {
+        private const val LOG_TAG = "ScreenMatrixTest"
+        private const val UI_WAIT_MS = 10_000L
+        private const val KEYBOARD_MS = 3_000L
+        private const val POLL_MS = 100L
+
+        /** The bars of a phone: status bar, and the navigation bar (as [HomeLayoutUiTest] gives them). */
+        const val STATUS_BAR_DP = 24
+        const val NAVIGATION_BAR_DP = 48
+
+        /** The share of the emulator's height the screen may take: the window is a little smaller. */
+        private const val FIT = 0.85f
+
+        val LANGUAGES = listOf("en", "de", "es", "fr", "it", "nl", "pl", "pt-BR")
+        val FONTS = listOf(1f, 1.3f, 2f)
+
+        val SMALL_PHONE = Look("phone-small", 320, 640)
+        val PHONE = Look("phone", 411, 891)
+
+        /** The phone of the store pictures (spec 12.7 R5a). */
+        val STORE_PHONE = Look("store-phone", 411, 731)
+        val FOLDABLE_OUTER = Look("foldable-outer", 360, 800)
+        val FOLDABLE_INNER = Look("foldable-inner", 673, 841)
+        val TABLET_LANDSCAPE = Look("tablet-landscape", 1280, 800)
+        val TABLET_UPRIGHT = Look("tablet-upright", 800, 1280)
+        val LOOKS = listOf(SMALL_PHONE, PHONE, STORE_PHONE, FOLDABLE_OUTER, FOLDABLE_INNER, TABLET_LANDSCAPE, TABLET_UPRIGHT)
+
+        /**
+         * The pull requests' sample, well under 90 s: the safety note of the home screen during an
+         * alarm on the store phone in Spanish (half a line of it stood above "Acknowledge alarm" in
+         * the store pictures, at font scale 1.0) and in German; the alarm screen and the safety note
+         * of the setup at twice the font on a small phone in French; a page of the settings; a tablet.
+         */
+        val SMOKE = listOf(
+            Run("es", STORE_PHONE, 1f, listOf(Case.HOME_ALARM), subset = true),
+            Run("de", STORE_PHONE, 1f, listOf(Case.HOME_ALARM), subset = true),
+            Run("fr", SMALL_PHONE, 2f, listOf(Case.ALARM_SCREEN, Case.SETUP_SAFETY_NOTE), subset = true),
+            Run("pl", PHONE, 1.3f, listOf(Case.SETTINGS_ALARM), subset = true),
+            Run("it", TABLET_LANDSCAPE, 1f, listOf(Case.HOME_ALARM), subset = true),
+        )
+
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun runs(): List<Array<Any>> = plan(InstrumentationRegistry.getArguments()).map { arrayOf<Any>(it) }
+
+        /** The runs the arguments ask for; see the class. An unknown name fails the class at once. */
+        fun plan(arguments: Bundle): List<Run> {
+            fun list(name: String): List<String>? =
+                arguments.getString(name)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
+            val languages = list("screensLanguages")
+            val sizes = list("screensSizes")
+            val fonts = list("screensFonts")
+            val cases = list("screensCases")
+            val whole = arguments.getString("screens") == "all"
+            if (!whole && languages == null && sizes == null && fonts == null && cases == null) return SMOKE
+            languages?.forEach { require(it in LANGUAGES) { "screensLanguages: unknown $it; known: $LANGUAGES" } }
+            val looks = sizes?.map { name -> LOOKS.firstOrNull { it.name == name } ?: throw IllegalArgumentException("screensSizes: unknown $name; known: ${LOOKS.map { it.name }}") }
+            val scales = fonts?.map { it.toFloatOrNull() ?: throw IllegalArgumentException("screensFonts: not a number: $it") }
+            val picked = cases?.map { id -> Case.entries.firstOrNull { it.id == id } ?: throw IllegalArgumentException("screensCases: unknown $id; known: ${Case.entries.map { it.id }}") }
+            return (languages ?: LANGUAGES).flatMap { language ->
+                (looks ?: LOOKS).flatMap { look ->
+                    (scales ?: FONTS).map { scale -> Run(language, look, scale, picked ?: Case.entries, subset = picked != null) }
+                }
+            }
+        }
+
+        private val HOME_COVER = Cover(tag = "home_bottom_actions", behind = "home_content")
+
+        /** O13: every statement of the safety note of the setup and the settings, each whole in view once scrolled to. */
+        private val SAFETY_NOTE = Must.tag("the safety note", "safety_note", Room.REACHABLE, eachText = true)
+
+        private const val ALARM_SECONDS = 754L
+        private const val REPEAT_MINUTES = 5
+        private const val LEVEL_DBFS = -45
+        private const val QUIET_MINUTES = 3
+
+        /** 12 December 2026, 21:40 UTC: a made-up time of the last check. */
+        private const val LAST_CHECK_AT = 1_797_111_600_000L
+        private val BATTERY = BatteryNow(64, onCharger = false)
+
+        private val CAMERA = Camera(
+            "screen-matrix",
+            CameraSettings(name = "Nursery", mainUrl = "rtsp://192.0.2.10:554/stream1", backgroundUrl = "rtsp://192.0.2.10:554/stream2"),
+            Credentials("tester", "secret"),
+        )
+        private val CHOICES = listOf(
+            CameraChoice("screen-matrix", "Nursery", "192.0.2.10"),
+            CameraChoice("second", "Living room", "192.0.2.11"),
+            CameraChoice("third", "Bedroom upstairs", "192.0.2.12"),
+        )
+        private val TAPO = FoundCamera(host = "192.0.2.10", model = "Tapo C110", deviceId = "urn:uuid:tapo", rtspPorts = listOf(554), onvif = true)
+        private val FOUND = listOf(
+            TAPO,
+            FoundCamera(host = "192.0.2.11", name = "Reolink E1", rtspPorts = listOf(554)),
+            FoundCamera(host = "192.0.2.99"),
+        )
+        private val STREAMS = listOf(
+            FoundStream("mainStream", 2304, 1296, "rtsp://192.0.2.10:554/stream1"),
+            FoundStream("minorStream", 1280, 720, "rtsp://192.0.2.10:554/stream2"),
+            FoundStream("jpegStream", 640, 360, "rtsp://192.0.2.10:554/stream8"),
+        )
+        private val PICTURE_AND_SOUND = ConnectionTestResult.Reachable(
+            listOf(StreamTrack(TrackKind.VIDEO, "H.264", "1920x1080"), StreamTrack(TrackKind.AUDIO, "AAC", "16000 Hz")),
+        )
+        private val SITUATION = SetupSituation(localNetworkPermission = true)
+        private val WITH_CAMERA = setOf(SetupStep.CONNECTION_TEST, SetupStep.NOTIFICATIONS, SetupStep.BATTERY, SetupStep.TEST_ALARM)
+
+        /** A new phone: nothing allowed yet, battery optimisation on (as in `SetupPicturesTest`). */
+        private val NOTHING_YET = DeviceState(
+            mediaVolumePercent = 80,
+            alarmVolumePercent = 70,
+            bluetoothOutput = false,
+            batteryOptimized = true,
+            batteryPercent = 90,
+            charging = true,
+            localNetworkAllowed = false,
+            notificationsAllowed = false,
+        )
+    }
+}
