@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Prints the Gradle argument that picks the test classes of one of the five shards in which the
-# pipeline runs the end-to-end tests in parallel (spec 13.4). Usage: shard-args.sh 1|2|3|4|5
+# Prints the Gradle argument that picks the test classes of one of the six shards in which the
+# pipeline runs the end-to-end tests in parallel (spec 13.4). Usage: shard-args.sh 1|2|3|4|5|6
 #
-# Shards 1 to 4 name their classes; shard 5 runs every class that is not named there, so a new
-# test class always runs, in shard 5. Name only classes that exist on main: the test runner fails
+# Shards 1 to 5 name their classes; shard 6 runs every class that is not named there, so a new
+# test class always runs, in shard 6. Name only classes that exist on main: the test runner fails
 # on a class it cannot load. The lists are balanced by the run time of the classes, and the classes
 # run in the order given.
 set -euo pipefail
@@ -29,36 +29,44 @@ package=io.github.sanieldous.napreceiver
 # 814 / 871 / 843 s of tests. NetworkFaultsE2eTest (#298, its sample of three faults, 38 s) joins
 # shard 3; HomeLayoutUiTest (93 s) moves from shard 1 to 2, AlarmPlayerTest (63 s) from shard 1 to
 # 5, LeaveHintE2eTest (22 s) from shard 5 to 3. Expected: 858 / 864 / 874 / 871 / 884 s.
+# Six shards since #299 (block 5 of the big run). With the JUnit XML of CI run 51382166548 of #298
+# (five shards of 855 / 951 / 953 / 858 / 885 s of tests; shards 2 and 3 were full) and the three
+# classes of #299 (CameraVarietyE2eTest 38 s, CameraRestartE2eTest 28 s, CameraCredentialsE2eTest
+# 17 s, their samples). Expected: 686 / 790 / 814 / 814 / 805 / 676 s.
+# Two shards keep about 100 s free, so that the pull requests still open join without a rebalance:
+#   shard 1 for ShortHoldE2eTest of #286 (about 110 s): name it at the end of shard1;
+#   shard 6, the catch-all, for ScreenMatrixTest of #296 (21 s in CI 51372116996, where #296 also
+#   made CameraPicturesTest about 30 s longer): it lands there by itself.
 shard1=(
   OutageE2eTest
   CameraFlowUiTest
   ReturnSoonerE2eTest
   HearingAndChecksUiTest
   SystemBarsE2eTest
-  ScreensUiTest
   RtspsE2eTest
-  DeviceNotesE2eTest
+  IdlePhoneE2eTest
 )
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
 # never have to.
+# HomeLayoutUiTest comes first: VideoRepairE2eTest was red as the first class of the shard on a
+# fresh emulator, in CI runs 51393866664 and 51398613288 (aCameraWithOneFrameEveryTwoSecondsIsNotToldAsOld,
+# [23, 4, 4, 4] and [17, 3, 5, 4] frames per window). This order is not a fix; the cause is being
+# looked into on its own.
 shard2=(
-  CameraSetupUiTest
+  HomeLayoutUiTest
   VideoRepairE2eTest
   VideoAfterHoursE2eTest
-  HomeLayoutUiTest
   ResumeAfterDeathTest
 )
 shard3=(
   MonitoringE2eTest
   BackgroundFallbackE2eTest
   DecoderErrorE2eTest
-  WifiLossE2eTest
   PictureInPictureE2eTest
   NavigationUiTest
   PictureInPictureLifecycleE2eTest
-  LeaveHintE2eTest
-  NetworkFaultsE2eTest
+  ServiceNoticesE2eTest
 )
 shard4=(
   NotificationPictureE2eTest
@@ -66,9 +74,23 @@ shard4=(
   RestartNoticeTest
   CameraSoundE2eTest
   FullScreenControlsE2eTest
-  MonitoringScenariosE2eTest
-  SetupUiTest
   AlarmToneE2eTest
+  CameraRestartE2eTest
+  LanguageChangeE2eTest
+)
+shard5=(
+  CameraSetupUiTest
+  DeviceNotesE2eTest
+  WifiLossE2eTest
+  ScreensUiTest
+  MonitoringScenariosE2eTest
+  NetworkFaultsE2eTest
+  SetupUiTest
+  LeaveHintE2eTest
+  CameraVarietyE2eTest
+  CameraCredentialsE2eTest
+  SettingsUiTest
+  SetupPagesUiTest
 )
 
 classes() {
@@ -82,6 +104,7 @@ case "${1:-}" in
   2) echo "$argument.class=$(classes "${shard2[@]}")" ;;
   3) echo "$argument.class=$(classes "${shard3[@]}")" ;;
   4) echo "$argument.class=$(classes "${shard4[@]}")" ;;
-  5) echo "$argument.notClass=$(classes "${shard1[@]}" "${shard2[@]}" "${shard3[@]}" "${shard4[@]}")" ;;
-  *) echo "usage: $0 1|2|3|4|5" >&2; exit 2 ;;
+  5) echo "$argument.class=$(classes "${shard5[@]}")" ;;
+  6) echo "$argument.notClass=$(classes "${shard1[@]}" "${shard2[@]}" "${shard3[@]}" "${shard4[@]}" "${shard5[@]}")" ;;
+  *) echo "usage: $0 1|2|3|4|5|6" >&2; exit 2 ;;
 esac

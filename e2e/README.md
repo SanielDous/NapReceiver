@@ -14,15 +14,15 @@ The tests in `app/src/androidTest` run the real app in an Android emulator again
 - Another camera address can be passed with
   `-Pandroid.testInstrumentationRunnerArguments.cameraUrl=rtsp://...`.
 
-The pipeline runs both steps in five shards in parallel, each with its own emulator and test
-camera. `shard-args.sh` names the classes of shards 1 to 4; shard 5 runs all others, so a new
+The pipeline runs both steps in six shards in parallel, each with its own emulator and test
+camera. `shard-args.sh` names the classes of shards 1 to 5; shard 6 runs all others, so a new
 test class lands there. Each shard keeps its results as the artifact `e2e-results-1` to
-`e2e-results-5` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
+`e2e-results-6` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
 run lists the failed tests, written by `junit-summary.py`. A skipped test fails its shard unless
 `expected-skips.txt` names it with its reason (issue #183): an assumption that stops holding on the
 emulator must not switch a test off unseen. What the pipeline's emulator (API 36) must provide, a
 test asks with `assumeOnPhonesRequireOnThePipeline`: a failure there, a skip on other devices. The
-check `End-to-end tests` passes only when all five shards passed, or when they were skipped because
+check `End-to-end tests` passes only when all six shards passed, or when they were skipped because
 the pull request changes
 nothing they test (only documentation, the site or the store texts, for example; the rules are in
 `.github/ci/changes.sh`, their cases in `.github/ci/test.sh`).
@@ -175,6 +175,30 @@ workflow with `workflow_call`, or on a pull request that changes this block):
 - They run only with the instrumentation argument `audibleSound=true`; in the shards they are
   skipped. The artifact `audible-results` holds the recording (`ear/heard.wav`) and its marks.
 
+## Camera variety (block 5 of the big run)
+
+Three classes play the cameras of a real household on the user's way through the app (spec 13.3,
+scenario 31). Without an argument each runs a short sample in the pull request's shards; with the
+instrumentation argument `cameraVariety=all` the full set, in block 5 of the big run.
+
+- `CameraVarietyE2eTest`: the check of the setup, saving, monitoring with tone and picture (size
+  from the player, frame rate and bit rate counted in the relay), 10 s without an outage, then
+  the camera switched off and the alarm. Sample: 2K (2560x1440) at 15 fps. Full set: also Full HD
+  at 25 fps with about 6 Mbit/s, 718x404 at 10 fps, upright 360x640 at 30 fps, 320x240 at 5 fps
+  with a key frame every 4 s, sound only ("Save anyway"), picture only (no saving at all). The
+  pictures are the paths `variety-...` of `mediamtx.yml`, started when asked for.
+- `CameraRestartE2eTest`: the camera restarts and comes back with another session description;
+  `TrackRelay.servedPath` leads the app's requests to another path. Sample: from H.264 and G.711, AAC and H.264 change
+  places and payload types with another picture size, then H.264 and AAC. Full set: also a restart without
+  the sound track (alarm, cause "The stream has no sound") and back.
+- `CameraCredentialsE2eTest`: a long camera name with odd characters, and credentials with a space,
+  `+ & @ : / ? # %41` and letters outside ASCII; `TrackRelay.account` plays a camera that asks for
+  them (MediaMTX takes only a few characters in a password and its Basic sign-in refuses a colon).
+  Sample: Digest, typed into the fields. Full set: also the whole address pasted with Basic, and a
+  password of 64 characters (Media3 breaks its Basic header into two lines). The check passes, the
+  camera is saved as typed, monitoring connects again by itself, and neither name nor credentials
+  are in the detailed log.
+
 ## Store screenshots
 
 `store/` holds the camera of the store screenshots (issue #161, spec 12.7 R5a): `mediamtx.yml`
@@ -191,7 +215,7 @@ on a phone and on a 10-inch tablet in landscape (where the test does not turn th
 runs the whole suite on API 36, the version of the pull requests, every night, also when `main` did
 not change: repeated nights are how flaky tests show. API 37.0, the `targetSdk`, runs in the night
 to Saturday (UTC) only, or in a manual run with the input `api37` (`nightly-plan.sh`). Each
-version runs in the same five shards. Each shard runs its tests three times in a row on one
+version runs in the same six shards. Each shard runs its tests three times in a row on one
 emulator (`repeat-tests.sh`); the results of run k land in `rep-k`, kept as the artifact
 `nightly-results-<api>-shard-<n>`. `junit-summary.py --repeats` lists the tests that failed in
 every run apart from the flaky ones that failed in some runs only, per shard and for the whole

@@ -38,6 +38,10 @@ class MediaCard(private val instrumentation: Instrumentation) : AutoCloseable {
     val artwork: ByteArray?
         get() = onMainValue { controller.mediaMetadata.artworkData }
 
+    /** The size of the picture the player plays, as "widthxheight"; "0x0" before it knows one. */
+    val videoSize: String
+        get() = onMainValue { controller.videoSize.let { "${it.width}x${it.height}" } }
+
     /** The commands of the buttons, in the order the card shows them. */
     val buttons: List<String>
         get() = onMainValue { controller.mediaButtonPreferences.map { it.sessionCommand?.customAction.orEmpty() } }
