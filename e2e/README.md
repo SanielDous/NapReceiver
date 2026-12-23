@@ -83,8 +83,8 @@ workflow with `workflow_call`, or on a pull request that changes this block):
   virtio-snd device then plays nothing until the stream closes), the API 33 image none (runs
   51270493699 and 51273484357 of #285, December 2026). The app's own log showed no underrun at
   those breaks ("sound output ran dry"): the loss was below Android's mixer, not in the app's
-  player. API 33 is also the oldest version the app supports. API 37.2 can join as a second image
-  once it runs clean.
+  player. API 33 is also the oldest version the app supports. API 37.2 ran clean once (run
+  51278318087: no driver error, all 18 tests green) and can join as a second image.
 
 - `host-ear-setup.sh` sets up the audio path above, whose null sink `ear` is the emulator's
   speaker, and starts `host-ear.py`, which records the monitor of `ear` and answers
@@ -118,7 +118,11 @@ workflow with `workflow_call`, or on a pull request that changes this block):
   through (`AlarmGaps.MAX_GAP_MS`, checked by `AlarmGapsTest`). Once the alarm plays on the app's
   own track with a gapless loop (issue #292), set that constant to 0: no quarter second below the
   alarm's level. The job summary shows the longest gap of each alarm test and the player's loop
-  restarts from the logcat; the rest of a gap is the file's own silence.
+  restarts from the logcat; the rest of a gap is the file's own silence. "Quieter at the lowest
+  alarm volume" compares the loudest quarter seconds (the beeps), at least 10 dB apart.
+- Measured in the first green run with these rules (51278318087, API 37.2): longest alarm gap
+  1250 ms, loop restarts 0.50 to 0.61 s; at full alarm volume an 11 s rms of -26.9 dBFS and a
+  loudest quarter of -21.1 dBFS, at alarm volume 1 -56.6 and -50.8 dBFS: about 30 dB apart.
 - `host-ear-report.py` splits the driver's errors of each run by when they came (while the ear
   listened, at a stream's close, which is expected, or other) and gives the verdict. When every
   failure was marked "Host audio broken", the workflow boots a fresh emulator and runs the class
