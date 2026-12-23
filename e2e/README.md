@@ -175,6 +175,30 @@ workflow with `workflow_call`, or on a pull request that changes this block):
 - They run only with the instrumentation argument `audibleSound=true`; in the shards they are
   skipped. The artifact `audible-results` holds the recording (`ear/heard.wav`) and its marks.
 
+## Camera variety (block 5 of the big run)
+
+Three classes play the cameras of a real household on the user's way through the app (spec 13.3,
+scenario 31). Without an argument each runs a short sample in the pull request's shards; with the
+instrumentation argument `cameraVariety=all` the full set, in block 5 of the big run.
+
+- `CameraVarietyE2eTest`: the check of the setup, saving, monitoring with tone and picture (size
+  from the player, frame rate and bit rate counted in the relay), 10 s without an outage, then
+  the camera switched off and the alarm. Sample: 2K (2560x1440) at 15 fps. Full set: also Full HD
+  at 25 fps with about 6 Mbit/s, 718x404 at 10 fps, upright 360x640 at 30 fps, 320x240 at 5 fps
+  with a key frame every 4 s, sound only ("Save anyway"), picture only (no saving at all). The
+  pictures are the paths `variety-...` of `mediamtx.yml`, started when asked for.
+- `CameraRestartE2eTest`: the camera restarts and comes back with another session description;
+  `TrackRelay.servedPath` leads the app's requests to another path. Sample: AAC and H.264 change
+  places and payload types, another picture size, then G.711. Full set: also a restart without
+  the sound track (alarm, cause "The stream has no sound") and back.
+- `CameraCredentialsE2eTest`: a long camera name with odd characters, and credentials with a space,
+  `+ & @ : / ? # %41` and letters outside ASCII; `TrackRelay.account` plays a camera that asks for
+  them (MediaMTX takes only a few characters in a password and its Basic sign-in refuses a colon).
+  Sample: Digest, typed into the fields. Full set: also the whole address pasted with Basic, and a
+  password of 64 characters (Media3 breaks its Basic header into two lines). The check passes, the
+  camera is saved as typed, monitoring connects again by itself, and neither name nor credentials
+  are in the detailed log.
+
 ## Store screenshots
 
 `store/` holds the camera of the store screenshots (issue #161, spec 12.7 R5a): `mediamtx.yml`

@@ -4,6 +4,8 @@
 # picture format each, for StreamFormatsE2eTest (F19, F19a, issue #261). The path
 # "silent" plays a stream of a camera with a picture and no sound (issue #132). The path "quiet" plays
 # a camera in a quiet room: picture and a sound track that carries digital silence (coverage T8).
+# The paths "variety-..." play the cameras of block 5 of the big run, "camera variety"
+# (CameraVarietyE2eTest, CameraRestartE2eTest).
 # The credentials below exist only for this test server.
 
 # Only RTSP is needed.
@@ -51,6 +53,18 @@ authInternalUsers:
         path: aac
       - action: read
         path: quiet
+      - action: read
+        path: variety-2k
+      - action: read
+        path: variety-1080p-busy
+      - action: read
+        path: variety-odd
+      - action: read
+        path: variety-upright
+      - action: read
+        path: variety-slow
+      - action: read
+        path: variety-swapped
   - user: publisher
     pass: publish
     ips: ['127.0.0.1', '::1']
@@ -79,6 +93,18 @@ authInternalUsers:
         path: silent
       - action: publish
         path: quiet
+      - action: publish
+        path: variety-2k
+      - action: publish
+        path: variety-1080p-busy
+      - action: publish
+        path: variety-odd
+      - action: publish
+        path: variety-upright
+      - action: publish
+        path: variety-slow
+      - action: publish
+        path: variety-swapped
 
 paths:
   cam:
@@ -212,5 +238,77 @@ paths:
       -c:v libx265 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30 -x265-params log-level=error:open-gop=0
       -c:a pcm_alaw -ar 8000 -ac 1
       -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/format-h265-idr
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+
+  # The cameras of CameraVarietyE2eTest (block 5 of the big run, "camera variety"), each with the
+  # 1000 Hz tone; started when a test asks for them, like the formats above.
+  # 2K as the main stream of the Tapo C110 (section 3), 15 fps, G.711 A-law.
+  variety-2k:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=2560x1440:rate=15
+      -f lavfi -i sine=frequency=1000:sample_rate=8000
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30
+      -c:a pcm_alaw -ar 8000 -ac 1
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/variety-2k
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  # Full HD at 25 fps with a busy picture (noise), about 6 Mbit/s, AAC.
+  variety-1080p-busy:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc2=size=1920x1080:rate=25,noise=alls=20:allf=t
+      -f lavfi -i sine=frequency=1000:sample_rate=16000
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 50 -b:v 6M -maxrate 6M -bufsize 6M
+      -c:a aac -ar 16000 -ac 1 -b:a 32k
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/variety-1080p-busy
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  # An odd size, no multiple of 16 (the decoder crops), at 10 fps, G.711 mu-law.
+  variety-odd:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=718x404:rate=10
+      -f lavfi -i sine=frequency=1000:sample_rate=8000
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 20
+      -c:a pcm_mulaw -ar 8000 -ac 1
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/variety-odd
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  # An upright picture (a camera turned on its side) at 30 fps, G.711 A-law.
+  variety-upright:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=360x640:rate=30
+      -f lavfi -i sine=frequency=1000:sample_rate=8000
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 60
+      -c:a pcm_alaw -ar 8000 -ac 1
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/variety-upright
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  # A small picture at 5 fps with a key frame every 4 s, as in a camera's night mode, G.711.
+  variety-slow:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=320x240:rate=5
+      -f lavfi -i sine=frequency=1000:sample_rate=8000
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 20
+      -c:a pcm_alaw -ar 8000 -ac 1
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/variety-slow
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  # CameraRestartE2eTest: the camera after a restart, with another description than "format-aac":
+  # the sound first (AAC with 32 kHz, payload type 96), then the picture (H.264 1280x720, payload
+  # type 97, other sprop-parameter-sets). ffmpeg numbers the dynamic payload types by stream.
+  variety-swapped:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i sine=frequency=1000:sample_rate=32000
+      -f lavfi -i testsrc=size=1280x720:rate=15
+      -map 0:a -map 1:v
+      -c:a aac -ar 32000 -ac 1 -b:a 48k
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/variety-swapped
     runOnDemandRestart: yes
     runOnDemandCloseAfter: 20s
