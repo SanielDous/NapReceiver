@@ -58,7 +58,8 @@ class IdlePhoneE2eTest {
         SetupMarker(context).finished = true
         val camera = Uri.parse(cameraUrl)
         // The plain relay, as in trial 8: it counts the packets on the side, after passing them on (see [Probe]).
-        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT)
+        // TEMPORARY with the probe: the counting goes once the Doze sound gap is explained (see [Probe]).
+        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, countingPackets = true)
         notifications.cancelAll()
         // No change to the background stream during the test: the sound is watched without a gap.
         MonitorService.backgroundDelayForTestsMs = NO_BACKGROUND_CHANGE_MS
@@ -160,6 +161,13 @@ class IdlePhoneE2eTest {
      * once no buffer came for [STALL_SAMPLE_MS], what the playback thread is doing. It feeds the
      * audio and the video renderer alike, so a video renderer that hangs, for example on the screen's
      * surface that went with the screen, shows in its stack. Nothing here asserts.
+     *
+     * TEMPORARY, with the relay's packet counting and the detailed log in [SHORT]: diagnostics for
+     * the sound gap in Doze of big-run trial 8 (run 51256762381), whose cause is still open. They
+     * come out once that investigation has ended, with the cause found or the gap not seen again,
+     * so that the test runs as the app is shipped (detailed log off). The stack sampling suspends
+     * every thread once to find the playback thread, and that thread at each sample during a stall;
+     * it can lengthen a gap that is there, never hide one.
      */
     private inner class Probe(private val meter: LevelMeter) {
         private val startedAt = SystemClock.elapsedRealtime()
@@ -230,6 +238,8 @@ class IdlePhoneE2eTest {
         val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5)
             // The detailed log: what the player had at hand when it began to wait, and when the
             // sound output ran dry. The service takes it from the settings at the start.
+            // TEMPORARY: back to the shipped default (off) after the Doze sound-gap investigation;
+            // see [Probe].
             .copy(diagnosticLog = true)
         const val DETECTION_MS = 3_000L
         const val GRACE_MS = 10_000L

@@ -1,7 +1,10 @@
 package io.github.sanieldous.napreceiver
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -90,4 +93,72 @@ class PlayerWaitsTest {
 
         assertEquals(0, videoNotReadyReports(log))
     }
+
+    @After
+    fun tearDown() {
+        DiagnosticLog.clear()
+        DiagnosticLog.verbose = false
+    }
+
+    /**
+     * The one wait [WaitSpan.assertVideoNeverHeldTheSound] lets pass: a short one with the audio
+     * renderer named. Its report may come just before the span's marker and still counts.
+     */
+    @Test
+    fun aShortWaitOfTheAudioRendererPasses() {
+        startLog()
+        detail("audio renderer not ready")
+        val span = WaitSpan.begin()
+        detail("playback state 2")
+        detail("audio renderer ready")
+        detail("playback state 3")
+
+        span.assertVideoNeverHeldTheSound("an audio stall")
+        assertEquals(listOf(setOf("audio")), span.renderersBeforeWaits())
+    }
+
+    /** A wait without any renderer named, such as a seek or a new preparation, fails however short. */
+    @Test
+    fun aShortWaitWithNoRendererNamedFails() {
+        startLog()
+        val span = WaitSpan.begin()
+        detail("playback state 2")
+        detail("playback state 3")
+
+        assertThrows(AssertionError::class.java) { span.assertVideoNeverHeldTheSound("a wait of nobody's") }
+    }
+
+    /** A wait with the video named fails, also with the audio named beside it. */
+    @Test
+    fun aShortWaitWithTheVideoNamedFails() {
+        startLog()
+        val span = WaitSpan.begin()
+        detail("audio renderer not ready")
+        detail("video renderer not ready")
+        detail("playback state 2")
+        detail("playback state 3")
+
+        assertThrows(AssertionError::class.java) { span.assertVideoNeverHeldTheSound("a wait for the video") }
+    }
+
+    /** Waits before the span's marker are not the span's, and their renderers are not either. */
+    @Test
+    fun theWaitsBeforeTheMarkerAreLeftOut() {
+        startLog()
+        detail("video renderer not ready")
+        detail("playback state 2")
+        detail("video renderer ready")
+        detail("playback state 3")
+        val span = WaitSpan.begin()
+
+        span.assertVideoNeverHeldTheSound("no wait in the span")
+        assertEquals(emptyList<Set<String>>(), span.renderersBeforeWaits())
+    }
+
+    private fun startLog() {
+        DiagnosticLog.verbose = true
+        DiagnosticLog.clear()
+    }
+
+    private fun detail(line: String) = DiagnosticLog.add("Monitor", line, detail = true)
 }

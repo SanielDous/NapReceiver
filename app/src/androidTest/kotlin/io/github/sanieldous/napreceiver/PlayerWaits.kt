@@ -102,26 +102,44 @@ internal class WaitSpan private constructor(private val marker: String, private 
     }
 
     /**
-     * The video never held the sound in the span: no wait of the player of 1 s or more (N8, as
-     * [assertNoLongWait]), and Media3 never reported the video renderer as not ready, so that no
-     * wait, however short, was the video's. A shorter wait of the sound's own is allowed by N8;
-     * a failure names, for each wait, the renderers not ready before it and the stalls of the
-     * platform's audio device in the span.
+     * The video never held the sound in the span:
+     * - no wait of the player of 1 s or more (as [assertNoLongWait]);
+     * - Media3 never reported the video renderer as not ready;
+     * - each shorter wait has a renderer named as its cause, and it is not the video. A wait with
+     *   none named (a seek or a new preparation, or lines that went missing) fails as well.
+     *
+     * What is tolerated, then, is only a wait under 1 s whose named cause is the audio renderer.
+     * Where that rests on N8 and where only on a decision is for the caller to say. A failure
+     * names, for each wait, the renderers not ready before it and the stalls of the platform's
+     * audio device in the span.
      */
     fun assertVideoNeverHeldTheSound(what: String, log: String = DiagnosticLog.text()) {
+        assertTrue("the detailed log is still on, which holds the reports of the renderers", DiagnosticLog.verbose)
         val span = span(log)
         val waits = waitsMsIn(span)
         val limitMs = VideoStallWatch.SHORTEST_BUFFERING.inWholeMilliseconds
         val videoReports = videoNotReadyReports(span)
-        if (waits.all { it < limitMs } && videoReports == 0) return
+        val causes = renderersOf(log)
+        if (waits.all { it < limitMs } && videoReports == 0 && causes.all { it.isNotEmpty() && "video" !in it }) return
         throw AssertionError(
-            "$what: waits of $waits ms (N8: each under $limitMs ms), the video renderer reported not ready " +
-                "$videoReports times; ${diagnostics(span)}: $log",
+            "$what: waits of $waits ms (each under $limitMs ms, each with the audio renderer alone named), " +
+                "the video renderer reported not ready $videoReports times; ${diagnostics(span, causes)}: $log",
         )
     }
 
     /** For each wait in the span, the renderers reported not ready before it (see [waitRenderers]). */
-    fun renderersBeforeWaits(log: String = DiagnosticLog.text()): List<Set<String>> = waitRenderers(span(log))
+    fun renderersBeforeWaits(log: String = DiagnosticLog.text()): List<Set<String>> = renderersOf(log)
+
+    /**
+     * [waitRenderers] for the waits after the marker, read from the whole [log], so that a renderer
+     * reported not ready just before the marker still counts for a wait after it.
+     */
+    private fun renderersOf(log: String): List<Set<String>> {
+        val waitsBefore = playerWaits(log.substringBefore(marker))
+        return waitRenderers(log).drop(waitsBefore).also { causes ->
+            assertEquals("each wait in the span was given its renderers: $log", playerWaits(span(log)), causes.size)
+        }
+    }
 
     private fun span(log: String): String {
         assertTrue("the log still holds the start of the checked span ($marker); lines were let go: $log", marker in log)
@@ -135,8 +153,8 @@ internal class WaitSpan private constructor(private val marker: String, private 
     }
 
     /** What a failure names besides the waits; never itself the cause of a failure. */
-    private fun diagnostics(span: String): String {
-        val renderers = waitRenderers(span).map { it.ifEmpty { setOf("none named") } }
+    private fun diagnostics(span: String, causes: List<Set<String>> = waitRenderers(span)): String {
+        val renderers = causes.map { it.ifEmpty { setOf("none named") } }
         val platform = runCatching { audioDeviceStalls(beganAtMs) }.getOrElse { "logcat not read: $it" }
         return "renderers not ready before each wait $renderers, audio device in the span: $platform"
     }

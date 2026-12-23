@@ -73,7 +73,8 @@ import kotlin.concurrent.thread
  * With [recording], it keeps the RTSP messages of both sides ([rtsp]), as the server sees the
  * requests of the app: which tracks a session sets up (scenario 3). [listenPort] puts the relay on
  * a fixed port of the phone instead of a free one, for a camera whose address changes and whose
- * port stays (scenario 18).
+ * port stays (scenario 18). With [countingPackets] and without filtering, it counts the RTP
+ * packets it passed on ([audioPackets]); only IdlePhoneE2eTest asks for that.
  */
 class TcpRelay(
     private val upstreamHost: String,
@@ -83,6 +84,7 @@ class TcpRelay(
     filtering: Boolean = false,
     private val recording: Boolean = false,
     listenPort: Int = 0,
+    private val countingPackets: Boolean = false,
 ) : AutoCloseable {
 
     /** One RTSP message the relay passed on: of [connection], the n-th one it took, counted from 1. */
@@ -294,14 +296,21 @@ class TcpRelay(
     val port: Int = server.localPort
 
     /**
-     * Without filtering: the RTP packets of the sound and of the picture the camera sent the app,
-     * and when the last packet of the sound was, in [SystemClock.elapsedRealtime]. They are counted
-     * on the side, after each piece was passed on as it came, so the bytes go through with the same
-     * timing as without counting. Tests that watch the sound tell by them whether a gap came with
-     * the camera's data or behind it, in the app.
+     * With [countingPackets] and without filtering: the RTP packets of the sound and of the picture
+     * the camera sent the app, and when the last packet of the sound was, in
+     * [SystemClock.elapsedRealtime]. They are counted on the side, after each piece was passed on as
+     * it came, so the bytes go through with the same timing as without counting. Tests that watch
+     * the sound tell by them whether a gap came with the camera's data or behind it, in the app.
+     * Should the counting fail, it stops for that connection and [countingFailed] says so; the
+     * relay goes on.
      */
     val audioPackets = AtomicInteger()
     val videoPackets = AtomicInteger()
+
+    /** With [countingPackets]: the counting of a connection failed, so the counts above are short. */
+    @Volatile
+    var countingFailed: Boolean = false
+        private set
 
     @Volatile
     var lastAudioPacketAtMs: Long = 0
@@ -442,7 +451,8 @@ class TcpRelay(
             return
         }
         if (recording) pumpRequests(client, upstream, connection) else pump(client, upstream)
-        if (filtering) pumpFiltered(upstream, client, connection) else pump(upstream, client, PacketCounter())
+        val counter = if (countingPackets) PacketCounter() else null
+        if (filtering) pumpFiltered(upstream, client, connection) else pump(upstream, client, counter)
     }
 
     /**
@@ -663,6 +673,7 @@ class TcpRelay(
 
     private fun pump(from: Socket, to: Socket, counter: PacketCounter? = null) = start("relay-pump") {
         val buffer = ByteArray(BUFFER_BYTES)
+        var counterBroken = false
         try {
             val input = from.getInputStream()
             val output = to.getOutputStream()
@@ -673,7 +684,14 @@ class TcpRelay(
                 while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
                 if (from.isClosed || to.isClosed) break
                 output.write(buffer, 0, read)
-                counter?.take(buffer, read)
+                // Only counts: whatever it throws ends the counting, never the pump's thread, whose
+                // uncaught exception would end the whole instrumentation process.
+                if (counter != null && !counterBroken) {
+                    runCatching { counter.take(buffer, read) }.onFailure {
+                        counterBroken = true
+                        countingFailed = true
+                    }
+                }
             }
         } catch (_: IOException) {
             // The other side is gone or the relay dropped the connection.

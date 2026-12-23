@@ -286,10 +286,17 @@ class DecoderErrorE2eTest {
         // Taken by the decoder set up at the return, at its first render with a decoder. Armed only
         // now: "switched off" is written on the main thread before the playback thread releases the
         // decoder of before, which renders on for a moment and took the hook itself once (big run,
-        // trial 8). The decoder at the return is set up off the playback thread, which takes longer
-        // than this step; should it be quicker, it takes the hook at its next render.
+        // trial 8; plausible, not proven). By now the old decoder is released, unless the playback
+        // thread was held for more than about 30 ms before it handled the release. The decoder at
+        // the return is set up off the playback thread, which takes longer than this step; should
+        // it be quicker, it takes the hook at its next render.
         MonitorService.failVideoDecoderForTests = true
-        watch.until("the decoder at the return fails", UI_MS) { watch.offs.isNotEmpty() }
+        // The hook's flag in the message (S5 of the review of #287): still set means no decoder
+        // took the hook; cleared means one took it and the error did not reach the log (a flush
+        // that removed the bogus input). The detailed log names the decoder ("test hook: ...").
+        watch.until({ "the decoder at the return fails (hook still armed: ${MonitorService.failVideoDecoderForTests})" }, UI_MS) {
+            watch.offs.isNotEmpty()
+        }
         watch.until("the picture moves again", BACK_MS) { MOVES_AGAIN in after(OFF) }
         assertTrue("the hook was used: ${DiagnosticLog.text()}", !MonitorService.failVideoDecoderForTests)
 
@@ -443,7 +450,10 @@ class DecoderErrorE2eTest {
             }
         }
 
-        fun until(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        fun until(what: String, timeoutMs: Long, condition: () -> Boolean) = until({ what }, timeoutMs, condition)
+
+        /** As above; [what] is read at the timeout, so that it can name a state of that moment. */
+        fun until(what: () -> String, timeoutMs: Long, condition: () -> Boolean) {
             val deadline = SystemClock.elapsedRealtime() + timeoutMs
             while (true) {
                 poll()
@@ -454,7 +464,7 @@ class DecoderErrorE2eTest {
                 }
                 if (SystemClock.elapsedRealtime() > deadline) {
                     throw AssertionError(
-                        "Timed out after $timeoutMs ms waiting until $what. State ${MonitorMode.state}, " +
+                        "Timed out after $timeoutMs ms waiting until ${what()}. State ${MonitorMode.state}, " +
                             "log: ${DiagnosticLog.text().takeLast(LOG_TAIL)}",
                     )
                 }
