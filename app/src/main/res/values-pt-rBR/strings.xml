@@ -60,6 +60,7 @@
     <string name="alarm_since">Há %1$s</string>
     <string name="alarm_tone_missing">O som do alarme não está tocando agora. O celular vibra e o app inicia o som de novo.</string>
     <string name="alarm_tone_missing_volume_zero">O som do alarme não está tocando porque o volume do alarme está desligado. O celular vibra. Aumente o volume do alarme, e o som começa em poucos segundos.</string>
+    <string name="alarm_tone_missing_dnd">Um modo como o “Não perturbe” está silenciando os alarmes: este alarme não toca nem vibra. Desative o modo, e o alarme vai tocar em poucos segundos.</string>
     <string name="alarm_hint">O app continua tentando se reconectar. Se a conexão não voltar, o alarme volta a tocar após %1$d min.</string>
     <string name="action_open_app">Abrir app</string>
     <string name="action_dismiss">OK</string>
@@ -95,8 +96,8 @@
     <string name="home_call_noise_off">Agora nada avisa você sobre um ruído da câmera.</string>
     <string name="home_muted_hint">O som está silenciado neste celular. O alarme por perda de conexão continua ativo.</string>
     <string name="home_volume_zero_hint">O volume de mídia do celular está em zero. Você não consegue ouvir a câmera.</string>
-    <string name="home_dnd_hint">O “Não perturbe” não está deixando passar alarmes agora. Se a conexão cair, talvez você não ouça o alarme.</string>
-    <string name="home_volume_zero_dnd_hint">O “Não perturbe” também está silenciando o som da câmera agora. Você não consegue ouvir a câmera, e aumentar o volume não adianta.</string>
+    <string name="home_dnd_hint">Um modo como o “Não perturbe” está silenciando os alarmes agora. Se a conexão cair, o alarme não toca nem vibra.</string>
+    <string name="home_volume_zero_dnd_hint">Um modo como o “Não perturbe” está silenciando o som da câmera agora. Você não consegue ouvir a câmera, e aumentar o volume não adianta.</string>
     <string name="home_bluetooth_hint">O som da câmera vai para um dispositivo Bluetooth. Você só ouve lá.</string>
     <string name="home_disclaimer">O NapReceiver não é um dispositivo médico e não substitui a supervisão.</string>
     <string name="camera_title_new">Configurar câmera</string>
@@ -230,7 +231,7 @@
     <string name="notification_level">Som %1$s</string>
     <string name="notification_muted">silenciado</string>
     <string name="notification_volume_zero">volume zero</string>
-    <string name="notification_dnd">alarme silenciado (Não perturbe)</string>
+    <string name="notification_dnd">alarme silenciado por um modo</string>
     <string name="notification_bluetooth">som pelo Bluetooth</string>
     <string name="setting_keep_screen_on_title">Manter a tela ligada</string>
     <string name="setting_keep_screen_on_text">Enquanto o monitoramento está ativo e a imagem está na tela. Desativado: a tela desliga como de costume, e o monitoramento continua. Vale imediatamente.</string>
@@ -280,8 +281,8 @@
     <string name="start_problem_volume_text">Talvez você não ouça o bebê. O alarme por perda de conexão usa o volume do alarme do celular.</string>
     <string name="start_problem_bluetooth_title">O som vai para um dispositivo Bluetooth</string>
     <string name="start_problem_bluetooth_text">Você só ouve o bebê nesse dispositivo. Se ele desligar ou perder a conexão, o som volta para o celular, no volume definido para o alto-falante do celular, que pode ser mais baixo ou estar desligado. Se o dispositivo continuar conectado, mas você não estiver usando, você não ouve nada.</string>
-    <string name="start_problem_dnd_title">“Não perturbe” não deixa passar nenhum alarme</string>
-    <string name="start_problem_dnd_text">Do jeito que o “Não perturbe” está configurado agora, o celular silencia os alarmes. Se a conexão com a câmera cair, talvez você não ouça o alarme. Permita alarmes no “Não perturbe” ou desative-o.</string>
+    <string name="start_problem_dnd_title">O “Não perturbe” ou outro modo silencia os alarmes</string>
+    <string name="start_problem_dnd_text">Um modo como o “Não perturbe” está silenciando os alarmes agora. Enquanto ele estiver ativado, o alarme não toca nem vibra se a conexão com a câmera cair. Desative o modo ou permita os alarmes nele.</string>
     <string name="start_problem_battery_title">A bateria está baixa</string>
     <string name="start_problem_battery_text">O celular não está carregando e talvez não aguente a noite toda. Se ele desligar, não há alarme.</string>
     <string name="channel_warning">Alertas</string>

@@ -163,17 +163,19 @@ class StatusLineTest {
             notes = notes,
         )
         assertEquals(listOf("Do not disturb: alarm silent", "sound on Bluetooth", "Battery 12 %", "quiet for 30 min", "Sound ▮▯▯▯▯"), connected)
+        // A mode that silences the alarm drops the noise vibration too, so the service promises none
+        // beside this note (review of #284, M1).
         val zero = StatusLine.parts(
             cause = "",
             hearing = "volume zero",
-            vibrates = "vibrates on a noise",
+            vibrates = "",
             battery = "",
             silenceHint = "",
             level = "",
             hearingInTitle = true,
             notes = notes.take(1),
         )
-        assertEquals(listOf("vibrates on a noise", "Do not disturb: alarm silent"), zero)
+        assertEquals(listOf("Do not disturb: alarm silent"), zero)
         val outage = StatusLine.parts(
             cause = "No data from the camera",
             hearing = "muted",

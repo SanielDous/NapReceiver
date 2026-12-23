@@ -45,9 +45,10 @@ Project site with a set-up guide for parents, in English and German:
   (alarm sound on the alarm channel, vibration, a full-screen alarm screen) and
   repeats it while the camera stays away.
 - Checks before a start (access to the local network, notifications, alarm and
-  media volume, Do Not Disturb that silences alarms, Bluetooth output, battery
+  media volume, a mode such as Do Not Disturb that silences alarms, Bluetooth output, battery
   optimisation, battery level), a battery warning while monitoring, a note
-  while monitoring when Do Not Disturb would silence the alarm or the sound
+  while monitoring when such a mode would silence the alarm (its sound and its
+  vibration, which the app cannot override) or the sound
   moves to Bluetooth, a hint after a long silence, and a
   vibration on a noise while you may not hear the monitor (during a call, for
   example).

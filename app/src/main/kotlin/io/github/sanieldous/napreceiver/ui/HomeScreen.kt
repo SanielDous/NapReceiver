@@ -421,7 +421,7 @@ fun HomeScreen(
                         // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
                         // for. The reasons for not hearing the camera follow right below its card.
                         StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, aboveButtons, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true })
-                        HearingHints(ui, muted, onRaiseVolume)
+                        HearingHints(ui, muted, onRaiseVolume, onOpenDoNotDisturb)
                         DeviceNoteHints(ui, onOpenDoNotDisturb)
                     },
                     // F7: while the picture is on screen, unless switched off in the settings; in the
@@ -1347,16 +1347,30 @@ internal fun longestWordWidth(measurer: TextMeasurer, text: String, style: TextS
  * silence, for example once the user asked for the sound during a call.
  */
 @Composable
-private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Unit) {
+private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Unit, onOpenDoNotDisturb: () -> Unit) {
     if (ui.running && ui.volumeZero && ui.volumeZeroByDnd) {
-        // Owner decision of 23.12.2026 (issue #261): total silence of "Do not disturb" mutes the
-        // camera, and turning up the volume cannot help. The hint names the cause; the way out is
-        // the button of the note about "Do not disturb" right below (DeviceNoteHints).
+        // Owner decisions of 23.12.2026 (issue #261): a mode of "Do not disturb" mutes the camera
+        // (total silence, or priority mode without media), and turning up cannot help: Android
+        // refuses it. The hint names the cause. Its way out is the button of the note about the
+        // alarm right below (DeviceNoteHints); a mode that lets alarms through has no such note,
+        // so the hint brings its own then.
         Text(
             (stringResource(R.string.home_volume_zero_dnd_hint) + " " + ui.noiseHint).trim(),
             color = NapTheme.extended.warning,
-            modifier = Modifier.testTag("home_volume_zero_dnd_hint"),
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("home_volume_zero_dnd_hint"),
         )
+        if (!ui.alarmSilencedByDnd) {
+            OutlinedButton(
+                onClick = onOpenDoNotDisturb,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("home_volume_zero_open_dnd"),
+            ) {
+                Text(stringResource(R.string.action_open_setting))
+            }
+        }
     } else if (ui.running && ui.volumeZero) {
         // F11, F33: the media volume of the phone at zero is silence as well, and the app can help
         // with it: the same way out as in the checks before a start (F27).
@@ -1398,7 +1412,10 @@ private fun DeviceNoteHints(ui: MonitorUi, onOpenDoNotDisturb: () -> Unit) {
         Text(
             stringResource(R.string.home_dnd_hint),
             color = NapTheme.extended.warning,
-            modifier = Modifier.testTag("home_dnd_hint"),
+            // Review of #284, L4: the state's words do not change for a note, so TalkBack is told here.
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("home_dnd_hint"),
         )
         OutlinedButton(
             onClick = onOpenDoNotDisturb,
@@ -1413,7 +1430,9 @@ private fun DeviceNoteHints(ui: MonitorUi, onOpenDoNotDisturb: () -> Unit) {
         Text(
             stringResource(R.string.home_bluetooth_hint),
             color = NapTheme.extended.warning,
-            modifier = Modifier.testTag("home_bluetooth_hint"),
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("home_bluetooth_hint"),
         )
     }
 }

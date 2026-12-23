@@ -7,18 +7,22 @@ import android.content.ComponentName
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.alarm.AlarmToneCheck
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
@@ -123,6 +127,13 @@ class DeviceNotesE2eTest {
         val problems = StartChecks.problems(checks.state(), AppSettings())
         assertTrue(problems.toString(), StartProblem.ALARMS_SILENCED_BY_DND in problems)
         assertFalse("it does not block", StartProblem.ALARMS_SILENCED_BY_DND.blocking)
+        // Review of #284, S1: Android reports the silenced alarm stream as volume zero and refuses
+        // to raise it; "the alarm volume is off, the phone only vibrates" with "turn up" would be
+        // wrong twice. The mode stands alone.
+        Log.i(TAG, "total silence: alarm volume reads ${audio.getStreamVolume(AudioManager.STREAM_ALARM)}")
+        for (volume in listOf(StartProblem.ALARM_VOLUME_OFF, StartProblem.ALARM_VOLUME_LOW, StartProblem.ALARM_VOLUME_FIXED)) {
+            assertFalse(problems.toString(), volume in problems)
+        }
 
         setDnd("alarms", NotificationManager.INTERRUPTION_FILTER_ALARMS)
         waitUntil("alarms only lets the alarm through", UI_MS) { !checks.alarmsSilencedByDnd() }
@@ -133,6 +144,8 @@ class DeviceNotesE2eTest {
         val policy = notifications.consolidatedNotificationPolicy
         val allowsAlarms = (policy.priorityCategories and NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS) != 0
         Log.i(TAG, "priority mode: policy allows alarms=$allowsAlarms, alarm stream muted=${audio.isStreamMute(AudioManager.STREAM_ALARM)}")
+        // Review of #284, L6: the emulator's default; a changed default must not pass silently.
+        assertTrue("the default priority policy lets alarms through", allowsAlarms)
         waitUntil("priority mode follows its policy", UI_MS) { checks.alarmsSilencedByDnd() == !allowsAlarms }
 
         setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
@@ -167,6 +180,15 @@ class DeviceNotesE2eTest {
             assertGone("home_volume_zero_hint")
             assertGone("home_raise_volume")
             waitForTag("home_open_dnd")
+            // Review of #284, M1: such a mode drops every vibration with the usage of an alarm, the
+            // noise vibration among them. None is promised: not on the home screen, the card or
+            // the notification, which before said "vibrates on a noise" here.
+            val noNoise = context.getString(R.string.home_volume_zero_dnd_hint) + " " + context.getString(R.string.home_call_noise_off)
+            compose.waitUntil(UI_MS) { hintText("home_volume_zero_dnd_hint") == noNoise }
+            compose.onNodeWithTag("home_volume_zero_dnd_hint").assertTextEquals(noNoise)
+            val vibrates = context.getString(R.string.notification_noise_vibrates)
+            assertFalse(subtitleOf(card), vibrates in subtitleOf(card))
+            assertFalse(ongoingText(), vibrates in ongoingText())
             waitUntil("the notification says it", UI_MS) { note in ongoingText() }
             assertTrue(DiagnosticLog.text(), "notes about the phone: [ALARM_SILENCED_BY_DND]" in DiagnosticLog.text())
             assertQuietAndConnected()
@@ -236,6 +258,95 @@ class DeviceNotesE2eTest {
         assertQuietAndConnected()
     }
 
+    /**
+     * Review of #284, S2: the warning about Bluetooth applies during the run (14.3, "before the
+     * start and during monitoring"). Switched off in the settings while the note stands, the note
+     * goes at once; switched on again, it comes back. Before, the service read the setting only
+     * at the start, and the note stayed all night.
+     */
+    @Test
+    fun switchingTheBluetoothWarningOffDuringARunRemovesTheNote() {
+        MonitorService.bluetoothOutputForTests = true
+        start()
+        val note = context.getString(R.string.notification_bluetooth)
+        waitUntil("the note about Bluetooth comes", UI_MS) { MonitorMode.soundOnBluetooth && note in ongoingText() }
+
+        val store = SettingsStore(context)
+        store.save(store.load().copy(warnOnBluetoothOutput = false))
+        waitUntil("the note goes with the warning off", UI_MS) { !MonitorMode.soundOnBluetooth && note !in ongoingText() }
+        assertTrue(DiagnosticLog.text(), "notes about the phone: none" in DiagnosticLog.text())
+
+        store.save(store.load().copy(warnOnBluetoothOutput = true))
+        waitUntil("the note comes back with the warning on", UI_MS) { MonitorMode.soundOnBluetooth && note in ongoingText() }
+        assertQuietAndConnected()
+    }
+
+    /**
+     * Review of #284, S1 (and M1): a real outage while a mode silences alarms. The alarm comes,
+     * as state and screen, but Android starts no tone and drops the vibration. The alarm screen
+     * names the mode as the cause, with its way out, instead of "the alarm volume is off, the
+     * phone vibrates, turn it up"; the tone check of #281 keeps trying, three quick new starts and
+     * then once a minute, never more; and once the mode ends, the tone starts.
+     */
+    @Test
+    fun anAlarmUnderAModeThatSilencesAlarmsNamesTheModeAndStaysBounded() {
+        SettingsStore(context).save(SHORT)
+        val camera = Uri.parse(cameraUrl)
+        val relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT)
+        var alarmScreen: ActivityScenario<AlarmActivity>? = null
+        try {
+            ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
+            waitUntil("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+            setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
+            waitUntil("the note about the alarm", UI_MS) { MonitorMode.alarmSilencedByDnd }
+
+            relay.cut()
+            waitUntil("the alarm", ALARM_MS) { MonitorMode.state == WatchdogState.ALARM && MonitorMode.alarmSounding }
+            waitUntil("the tone is reported missing", UI_MS) { MonitorMode.alarmToneMissing }
+            assertFalse("Android plays no alarm tone under the mode", alarmPlays())
+            assertTrue("the note stands during the alarm", MonitorMode.alarmSilencedByDnd)
+
+            alarmScreen = ActivityScenario.launch(AlarmActivity::class.java)
+            // The screen polls in an effect that runs on the clock of the compose test.
+            compose.waitUntil(UI_MS) { present("alarm_open_dnd") }
+            compose.waitUntil(UI_MS) { hintText("alarm_tone_missing") == context.getString(R.string.alarm_tone_missing_dnd) }
+            compose.onNodeWithTag("alarm_tone_missing").assertTextEquals(context.getString(R.string.alarm_tone_missing_dnd))
+            compose.onNodeWithTag("alarm_open_dnd").assertTextEquals(context.getString(R.string.action_open_setting))
+
+            // #281's tone check stays bounded: the quick new starts, then nothing for most of a minute.
+            waitUntil("the quick new starts", UI_MS) { restarts() >= AlarmToneCheck.QUICK_ATTEMPTS }
+            val quickDone = SystemClock.elapsedRealtime()
+            assertEquals(log(), AlarmToneCheck.QUICK_ATTEMPTS, restarts())
+            settle(quickDone + AlarmToneCheck.SLOW_ATTEMPT_MS - QUIET_MARGIN_MS)
+            assertEquals("no new start for most of a minute: ${log()}", AlarmToneCheck.QUICK_ATTEMPTS, restarts())
+            settle(quickDone + AlarmToneCheck.SLOW_ATTEMPT_MS + AlarmToneCheck.INTERVAL_MS + QUIET_MARGIN_MS)
+            assertEquals("one slow new start after the minute: ${log()}", AlarmToneCheck.QUICK_ATTEMPTS + 1, restarts())
+            assertTrue("the alarm runs on", MonitorMode.alarmSounding && MonitorMode.state == WatchdogState.ALARM)
+
+            // The mode ends: the alarm volume reads above zero again, and the tone starts.
+            setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
+            waitUntil("the tone plays once the mode is off", AlarmToneCheck.INTERVAL_MS + UI_MS) { alarmPlays() }
+            compose.waitUntil(UI_MS) { !present("alarm_open_dnd") }
+        } finally {
+            alarmScreen?.close()
+            Cleanup.stopMonitoring(context)
+            relay.close()
+        }
+    }
+
+    private fun alarmPlays(): Boolean =
+        audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
+
+    private fun restarts(): Int = DiagnosticLog.text().lines().count { "starting it again" in it }
+
+    private fun log(): String = DiagnosticLog.text().lines().takeLast(LOG_LINES).joinToString("\n")
+
+    /** Lets the time pass until [untilMs], on the clock of the device; the screens keep working. */
+    private fun settle(untilMs: Long) {
+        val left = untilMs - SystemClock.elapsedRealtime()
+        if (left > 0) runCatching { compose.waitUntil(left) { false } }
+    }
+
     private fun assertQuietAndConnected() {
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         assertFalse("no alarm", MonitorMode.alarm)
@@ -260,9 +371,18 @@ class DeviceNotesE2eTest {
         // While a system window covers the app for a moment there is no screen to look at.
         runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
 
-    private fun waitForTag(tag: String) = waitUntil("$tag on the home screen", UI_MS) { present(tag) }
+    /** The text of the node with [tag], empty while there is none. */
+    private fun hintText(tag: String): String = runCatching {
+        compose.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()
+            ?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
+            ?.joinToString("") { it.text }.orEmpty()
+    }.getOrDefault("")
 
-    private fun waitForGone(tag: String) = waitUntil("$tag gone from the home screen", UI_MS) { !present(tag) }
+    // The home screen polls the state in an effect whose delays run on the clock of the compose
+    // test; only a wait of the compose rule lets that clock go on (see AlarmToneE2eTest).
+    private fun waitForTag(tag: String) = compose.waitUntil(UI_MS) { present(tag) }
+
+    private fun waitForGone(tag: String) = compose.waitUntil(UI_MS) { !present(tag) }
 
     private fun assertGone(tag: String) {
         assertTrue("$tag is not on the home screen", compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty())
@@ -323,6 +443,16 @@ class DeviceNotesE2eTest {
         const val POLL_MS = 100L
         const val LOG_LINES = 40
         const val ANDROID_17 = 37
+        const val RTSP_PORT = 554
+
+        /** T3: the shortest detection time and grace period the settings allow. */
+        val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5)
+
+        /** Detection time and grace period, with a generous margin for slow runners. */
+        const val ALARM_MS = 45_000L
+
+        /** Keeps the counts of the new starts away from the moments the checks run. */
+        const val QUIET_MARGIN_MS = 5_000L
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
 }

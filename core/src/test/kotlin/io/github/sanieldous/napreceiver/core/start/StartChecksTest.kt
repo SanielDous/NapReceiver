@@ -181,6 +181,20 @@ class StartChecksTest {
     }
 
     @Test
+    fun `do not disturb that silences alarms stands in place of the alarm volume`() {
+        // Android reports a silenced alarm stream as volume zero; the volume is not the cause then.
+        val silenced = fine.copy(alarmVolumePercent = 0, alarmsSilencedByDnd = true, localNetworkAllowed = false)
+        assertEquals(
+            listOf(StartProblem.LOCAL_NETWORK_DENIED, StartProblem.ALARMS_SILENCED_BY_DND),
+            StartChecks.problems(silenced, settings),
+        )
+        assertEquals(StartProblem.ALARMS_SILENCED_BY_DND, StartChecks.alarmProblem(silenced, settings))
+        assertEquals(StartProblem.ALARMS_SILENCED_BY_DND, StartChecks.alarmProblem(silenced.copy(volumeFixed = true), settings))
+        // Without it the alarm volume speaks for itself.
+        assertEquals(StartProblem.ALARM_VOLUME_OFF, StartChecks.alarmProblem(silenced.copy(alarmsSilencedByDnd = false), settings))
+    }
+
+    @Test
     fun `only the local network blocks`() {
         assertEquals(listOf(StartProblem.LOCAL_NETWORK_DENIED), StartProblem.entries.filter { it.blocking })
     }
@@ -224,13 +238,11 @@ class StartChecksTest {
             charging = false,
             localNetworkAllowed = false,
             notificationsAllowed = false,
-            alarmsSilencedByDnd = true,
         )
         assertEquals(
             listOf(
                 StartProblem.LOCAL_NETWORK_DENIED,
                 StartProblem.ALARM_VOLUME_OFF,
-                StartProblem.ALARMS_SILENCED_BY_DND,
                 StartProblem.NOTIFICATIONS_DENIED,
                 StartProblem.BATTERY_OPTIMIZED,
                 StartProblem.MEDIA_VOLUME_LOW,

@@ -581,7 +581,8 @@ private fun SetupPage(
                     }
                     AlarmVolumeWarning(
                         // The same rule as the check before a start, with the settings of the user.
-                        problem = StartChecks.alarmVolumeProblem(device, settings),
+                        // A mode that silences alarms stands in place of the volume (issue #261).
+                        problem = StartChecks.alarmProblem(device, settings),
                         settings = settings,
                         onRaise = { problem -> act { onFixStartProblem(problem) }() },
                     )
@@ -1273,6 +1274,16 @@ private fun AlarmVolumeWarning(problem: StartProblem?, settings: AppSettings, on
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.testTag("setup_alarm_volume_note"),
                 )
+            } else if (problem == StartProblem.ALARMS_SILENCED_BY_DND) {
+                // Issue #261: a test alarm under such a mode is silent; its way out is the mode.
+                OutlinedButton(
+                    onClick = { onRaise(problem) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("setup_open_dnd"),
+                ) {
+                    Text(stringResource(R.string.action_open_setting))
+                }
             }
         }
     }

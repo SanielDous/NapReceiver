@@ -59,6 +59,7 @@
     <string name="alarm_hint">La app sigue intentando reconectarse. Si la conexión no vuelve, la alarma volverá a sonar al cabo de %1$d min.</string>
     <string name="alarm_tone_missing">El sonido de alarma no está sonando ahora. El teléfono vibra y la app vuelve a iniciar el sonido.</string>
     <string name="alarm_tone_missing_volume_zero">El sonido de alarma no suena porque el volumen de alarma está desactivado. El teléfono vibra. Sube el volumen de alarma y el sonido empezará en pocos segundos.</string>
+    <string name="alarm_tone_missing_dnd">Un modo como «No molestar» está silenciando las alarmas: esta alarma no suena ni vibra. Desactiva el modo y la alarma sonará en pocos segundos.</string>
     <string name="action_open_app">Abrir app</string>
     <string name="action_dismiss">Aceptar</string>
     <string name="card_interrupted">Interrumpido</string>
@@ -93,8 +94,8 @@
     <string name="home_call_noise_off">Ahora nada te avisa de un ruido de la cámara.</string>
     <string name="home_muted_hint">El sonido está silenciado en este teléfono. La alarma por pérdida de conexión sigue activa.</string>
     <string name="home_volume_zero_hint">El volumen multimedia del teléfono está a cero. No puedes oír la cámara.</string>
-    <string name="home_dnd_hint">«No molestar» no deja pasar alarmas ahora mismo. Si se pierde la conexión, es posible que no oigas la alarma.</string>
-    <string name="home_volume_zero_dnd_hint">«No molestar» también está silenciando ahora el sonido de la cámara. No puedes oír la cámara, y subir el volumen no ayuda.</string>
+    <string name="home_dnd_hint">Un modo como «No molestar» está silenciando las alarmas ahora mismo. Si se pierde la conexión, la alarma no suena ni vibra.</string>
+    <string name="home_volume_zero_dnd_hint">Un modo como «No molestar» está silenciando ahora el sonido de la cámara. No puedes oír la cámara, y subir el volumen no ayuda.</string>
     <string name="home_bluetooth_hint">El sonido de la cámara va a un dispositivo Bluetooth. Solo lo oyes allí.</string>
     <string name="home_disclaimer">NapReceiver no es un dispositivo médico y no sustituye la supervisión.</string>
     <string name="camera_title_new">Configurar cámara</string>
@@ -228,7 +229,7 @@
     <string name="notification_level">Sonido %1$s</string>
     <string name="notification_muted">silenciado</string>
     <string name="notification_volume_zero">volumen a cero</string>
-    <string name="notification_dnd">alarma silenciada (No molestar)</string>
+    <string name="notification_dnd">alarma silenciada por un modo</string>
     <string name="notification_bluetooth">sonido por Bluetooth</string>
     <string name="setting_keep_screen_on_title">Mantener pantalla encendida</string>
     <string name="setting_keep_screen_on_text">Mientras la vigilancia está activa y la imagen está en pantalla. Desactivado: la pantalla se apaga como siempre y la vigilancia continúa. Se aplica al instante.</string>
@@ -278,8 +279,8 @@
     <string name="start_problem_volume_text">Podrías no oír al bebé. La alarma por pérdida de conexión usa el volumen de alarma del teléfono.</string>
     <string name="start_problem_bluetooth_title">El sonido va a un dispositivo Bluetooth</string>
     <string name="start_problem_bluetooth_text">Solo oyes al bebé en ese dispositivo. Si se apaga o pierde la conexión, el sonido vuelve al teléfono, con el volumen configurado para el altavoz del teléfono, que puede ser más bajo o estar desactivado. Si el dispositivo sigue conectado pero no lo llevas puesto, no oyes nada.</string>
-    <string name="start_problem_dnd_title">«No molestar» no deja pasar ninguna alarma</string>
-    <string name="start_problem_dnd_text">Tal como está configurado ahora «No molestar», el teléfono silencia las alarmas. Si se pierde la conexión con la cámara, es posible que no oigas la alarma. Permite las alarmas en «No molestar» o desactívalo.</string>
+    <string name="start_problem_dnd_title">«No molestar» u otro modo silencia las alarmas</string>
+    <string name="start_problem_dnd_text">Un modo como «No molestar» está silenciando las alarmas ahora mismo. Mientras esté activado, la alarma no suena ni vibra si se pierde la conexión con la cámara. Desactiva el modo o permite las alarmas en él.</string>
     <string name="start_problem_battery_title">La batería está baja</string>
     <string name="start_problem_battery_text">El teléfono no se está cargando y quizá no aguante toda la noche. Si se apaga, no hay alarma.</string>
     <string name="channel_warning">Advertencias</string>

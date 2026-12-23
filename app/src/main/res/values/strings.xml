@@ -56,6 +56,7 @@
     <string name="alarm_since">For %1$s</string>
     <string name="alarm_tone_missing">The alarm sound is not playing right now. The phone vibrates, and the app starts the sound again.</string>
     <string name="alarm_tone_missing_volume_zero">The alarm sound is not playing because the alarm volume is off. The phone vibrates. Turn up the alarm volume, and the sound starts within a few seconds.</string>
+    <string name="alarm_tone_missing_dnd">A mode such as Do Not Disturb is silencing alarms: this alarm neither rings nor vibrates. Switch the mode off, and the alarm rings within a few seconds.</string>
     <string name="alarm_hint">The app keeps trying to reconnect. If the connection does not come back, the alarm returns after %1$d min.</string>
     <string name="action_open_app">Open app</string>
     <string name="action_dismiss">OK</string>
@@ -91,8 +92,8 @@
     <string name="home_call_noise_off">Nothing tells you about a noise from the camera now.</string>
     <string name="home_muted_hint">Sound is muted on this phone. The alarm on connection loss stays on.</string>
     <string name="home_volume_zero_hint">The media volume of the phone is at zero. You cannot hear the camera.</string>
-    <string name="home_dnd_hint">Do Not Disturb lets no alarms through right now. If the connection is lost, you may not hear the alarm.</string>
-    <string name="home_volume_zero_dnd_hint">Do Not Disturb is muting the sound of the camera as well right now. You cannot hear the camera, and turning up the volume does not help.</string>
+    <string name="home_dnd_hint">A mode such as Do Not Disturb is silencing alarms right now. If the connection is lost, the alarm neither rings nor vibrates.</string>
+    <string name="home_volume_zero_dnd_hint">A mode such as Do Not Disturb is muting the sound of the camera right now. You cannot hear the camera, and turning up the volume does not help.</string>
     <string name="home_bluetooth_hint">The sound of the camera goes to a Bluetooth device. You only hear it there.</string>
     <string name="home_disclaimer">NapReceiver is not a medical device and does not replace supervision.</string>
     <string name="camera_title_new">Set up camera</string>
@@ -226,7 +227,7 @@
     <string name="notification_level">Sound %1$s</string>
     <string name="notification_muted">muted</string>
     <string name="notification_volume_zero">volume zero</string>
-    <string name="notification_dnd">alarm silent (Do Not Disturb)</string>
+    <string name="notification_dnd">alarm silenced by a mode</string>
     <string name="notification_bluetooth">sound on Bluetooth</string>
     <string name="setting_keep_screen_on_title">Keep the screen on</string>
     <string name="setting_keep_screen_on_text">While monitoring runs and the picture is on screen. Off: the screen switches off as usual, and monitoring continues. Applies at once.</string>
@@ -276,8 +277,8 @@
     <string name="start_problem_volume_text">You might not hear the baby. The alarm on connection loss uses the alarm volume of the phone.</string>
     <string name="start_problem_bluetooth_title">Sound goes to a Bluetooth device</string>
     <string name="start_problem_bluetooth_text">You only hear the baby on that device. If it switches off or loses its connection, the sound moves back to the phone, at the volume set for the phone speaker, which may be lower or off. If the device stays connected but you are not wearing it, you hear nothing.</string>
-    <string name="start_problem_dnd_title">Do Not Disturb lets no alarm through</string>
-    <string name="start_problem_dnd_text">The way Do Not Disturb is set right now, the phone silences alarms. If the connection to the camera is lost, you may not hear the alarm. Allow alarms in Do Not Disturb or switch it off.</string>
+    <string name="start_problem_dnd_title">Do Not Disturb or another mode silences alarms</string>
+    <string name="start_problem_dnd_text">A mode such as Do Not Disturb is silencing alarms right now. While it is on, the alarm neither rings nor vibrates if the connection to the camera is lost. Switch the mode off or allow alarms in it.</string>
     <string name="start_problem_battery_title">The battery is low</string>
     <string name="start_problem_battery_text">The phone is not charging and might not last the night. If it switches off, there is no alarm.</string>
     <string name="channel_warning">Warnings</string>

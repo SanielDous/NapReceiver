@@ -2,6 +2,7 @@ package io.github.sanieldous.napreceiver.device
 
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
@@ -9,11 +10,14 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
+import android.provider.Settings
 import androidx.annotation.VisibleForTesting
 import io.github.sanieldous.napreceiver.core.audio.DoNotDisturb
 import io.github.sanieldous.napreceiver.core.audio.InterruptionFilter
 import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
 
 /** Reads from Android what the checks before a start need to know (F27 to F29, N5a). */
@@ -65,7 +69,7 @@ class DeviceChecks(private val context: Context) {
      */
     fun alarmsSilencedByDnd(): Boolean {
         val filter = interruptionFilter()
-        if (filter == InterruptionFilter.ALL || filter == InterruptionFilter.UNKNOWN) return false
+        if (filter == InterruptionFilter.ALL) return false
         // A phone that refuses the policy is taken as one that lets alarms through: the muted
         // alarm stream still tells the effect.
         val allowsAlarms = runCatching {
@@ -75,19 +79,33 @@ class DeviceChecks(private val context: Context) {
     }
 
     /**
-     * Owner decision of 23.12.2026 (Issue #261): whether a media volume at zero is the work of
-     * "Do not disturb" (total silence), so that the hint names it instead of the volume.
+     * Owner decisions of 23.12.2026 (Issue #261): whether a media volume at zero is the work of
+     * "Do not disturb" (total silence, or priority mode without media), so that the hint names it
+     * instead of the volume.
      */
-    fun cameraSilencedByDnd(mediaVolumeZero: Boolean): Boolean =
-        DoNotDisturb.silencesTheCamera(interruptionFilter(), mediaVolumeZero)
+    fun cameraSilencedByDnd(mediaVolumeZero: Boolean): Boolean {
+        val filter = interruptionFilter()
+        val allowsMedia = filter != InterruptionFilter.PRIORITY || runCatching {
+            (notifications.consolidatedNotificationPolicy.priorityCategories and NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA) != 0
+        }.getOrDefault(true)
+        return DoNotDisturb.silencesTheCamera(filter, allowsMedia, mediaVolumeZero)
+    }
 
-    /** The filter of "Do not disturb" in effect; reading it needs no access to the policy. */
-    private fun interruptionFilter(): InterruptionFilter = when (notifications.currentInterruptionFilter) {
+    /**
+     * The filter of "Do not disturb" in effect; reading it needs no access to the policy. A value
+     * the app does not know is said once in the diagnostic log (review of #284, L1).
+     */
+    private fun interruptionFilter(): InterruptionFilter = when (val raw = notifications.currentInterruptionFilter) {
         NotificationManager.INTERRUPTION_FILTER_ALL -> InterruptionFilter.ALL
         NotificationManager.INTERRUPTION_FILTER_PRIORITY -> InterruptionFilter.PRIORITY
         NotificationManager.INTERRUPTION_FILTER_ALARMS -> InterruptionFilter.ALARMS
         NotificationManager.INTERRUPTION_FILTER_NONE -> InterruptionFilter.NONE
-        else -> InterruptionFilter.UNKNOWN
+        else -> {
+            if (unknownFilterLogged.compareAndSet(false, true)) {
+                DiagnosticLog.add("Checks", "do not disturb reports an unknown filter ($raw); the muted alarm stream decides")
+            }
+            InterruptionFilter.UNKNOWN
+        }
     }
 
     private val notifications = context.getSystemService(NotificationManager::class.java)
@@ -135,6 +153,17 @@ class DeviceChecks(private val context: Context) {
             .build()
 
         private const val ALARM_VOLUME_PERCENT = 70
+
+        /** An unknown filter is logged once per process, not once a second. */
+        private val unknownFilterLogged = AtomicBoolean(false)
+
+        /**
+         * Issue #261: where a mode that silences alarms is changed. The public action of the page
+         * of "Do not disturb"; with the modes of Android 15 and later (Settings flag `modes_ui`),
+         * the Settings app answers it with the list of all modes (AOSP, its manifest), which is
+         * what is needed when the active mode is not "Do not disturb" itself (review of #284, S3).
+         */
+        fun doNotDisturbSettings(): Intent = Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS)
 
         /** The emulator of the tests is not a phone on a bedside table; tests set what they need. */
         @Volatile

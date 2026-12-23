@@ -58,6 +58,7 @@
     <string name="alarm_since">Al %1$s</string>
     <string name="alarm_tone_missing">Het alarmgeluid speelt nu niet. De telefoon trilt en de app start het geluid opnieuw.</string>
     <string name="alarm_tone_missing_volume_zero">Het alarmgeluid speelt niet, omdat het alarmvolume uit staat. De telefoon trilt. Zet het alarmvolume hoger, dan start het geluid binnen enkele seconden.</string>
+    <string name="alarm_tone_missing_dnd">Een modus zoals “Niet storen” dempt alarmen: dit alarm gaat niet af en trilt niet. Zet de modus uit, dan gaat het alarm binnen een paar seconden af.</string>
     <string name="alarm_hint">De app blijft proberen opnieuw verbinding te maken. Komt de verbinding niet terug, dan gaat het alarm na %1$d min opnieuw af.</string>
     <string name="action_open_app">App openen</string>
     <string name="action_dismiss">OK</string>
@@ -93,8 +94,8 @@
     <string name="home_call_noise_off">Een geluid van de camera wordt je nu niet gemeld.</string>
     <string name="home_muted_hint">Het geluid is op deze telefoon gedempt. Het alarm bij verbindingsverlies blijft aan.</string>
     <string name="home_volume_zero_hint">Het mediavolume van de telefoon staat op nul. Je kunt de camera niet horen.</string>
-    <string name="home_dnd_hint">“Niet storen” laat nu geen alarmen door. Als de verbinding wegvalt, hoor je het alarm misschien niet.</string>
-    <string name="home_volume_zero_dnd_hint">“Niet storen” dempt nu ook het geluid van de camera. Je kunt de camera niet horen, en het volume hoger zetten helpt niet.</string>
+    <string name="home_dnd_hint">Een modus zoals “Niet storen” dempt nu alarmen. Als de verbinding wegvalt, gaat het alarm niet af en trilt het niet.</string>
+    <string name="home_volume_zero_dnd_hint">Een modus zoals “Niet storen” dempt nu het geluid van de camera. Je kunt de camera niet horen, en het volume hoger zetten helpt niet.</string>
     <string name="home_bluetooth_hint">Het geluid van de camera gaat naar een Bluetooth-apparaat. Je hoort het alleen daar.</string>
     <string name="home_disclaimer">NapReceiver is geen medisch hulpmiddel en vervangt geen toezicht.</string>
     <string name="camera_title_new">Camera instellen</string>
@@ -228,7 +229,7 @@
     <string name="notification_level">Geluid %1$s</string>
     <string name="notification_muted">gedempt</string>
     <string name="notification_volume_zero">volume nul</string>
-    <string name="notification_dnd">alarm stil (Niet storen)</string>
+    <string name="notification_dnd">alarm gedempt door een modus</string>
     <string name="notification_bluetooth">geluid via Bluetooth</string>
     <string name="setting_keep_screen_on_title">Scherm aanlaten</string>
     <string name="setting_keep_screen_on_text">Zolang de bewaking loopt en het beeld op het scherm staat. Uit: het scherm gaat zoals gewoonlijk uit, en de bewaking loopt door. Geldt meteen.</string>
@@ -278,8 +279,8 @@
     <string name="start_problem_volume_text">Je hoort de baby misschien niet. Het alarm bij verbindingsverlies gebruikt het alarmvolume van de telefoon.</string>
     <string name="start_problem_bluetooth_title">Het geluid gaat naar een Bluetooth-apparaat</string>
     <string name="start_problem_bluetooth_text">Je hoort de baby alleen op dat apparaat. Gaat het uit of verliest het de verbinding, dan komt het geluid weer uit de telefoon, op het volume dat voor de luidspreker van de telefoon is ingesteld. Dat kan zachter zijn of uitstaan. Blijft het apparaat verbonden terwijl je het niet draagt, dan hoor je niets.</string>
-    <string name="start_problem_dnd_title">“Niet storen” laat geen alarm door</string>
-    <string name="start_problem_dnd_text">Zoals “Niet storen” nu is ingesteld, zet de telefoon alarmen op stil. Als de verbinding met de camera wegvalt, hoor je het alarm misschien niet. Sta alarmen toe bij “Niet storen” of zet het uit.</string>
+    <string name="start_problem_dnd_title">“Niet storen” of een andere modus dempt alarmen</string>
+    <string name="start_problem_dnd_text">Een modus zoals “Niet storen” dempt nu alarmen. Zolang die aan staat, gaat het alarm niet af en trilt het niet als de verbinding met de camera wegvalt. Zet de modus uit of sta daarin “Wekkers” toe.</string>
     <string name="start_problem_battery_title">De batterij is bijna leeg</string>
     <string name="start_problem_battery_text">De telefoon laadt niet op en houdt het misschien niet de hele nacht vol. Gaat hij uit, dan is er geen alarm.</string>
     <string name="channel_warning">Waarschuwingen</string>

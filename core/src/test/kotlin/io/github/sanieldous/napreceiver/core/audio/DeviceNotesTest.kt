@@ -15,13 +15,21 @@ class DeviceNotesTest {
 
     @Test
     fun `a media volume at zero under total silence is the work of do not disturb`() {
-        assertTrue(DoNotDisturb.silencesTheCamera(InterruptionFilter.NONE, mediaVolumeZero = true))
+        assertTrue(DoNotDisturb.silencesTheCamera(InterruptionFilter.NONE, priorityAllowsMedia = true, mediaVolumeZero = true))
         // Nothing to explain without a volume at zero.
-        assertFalse(DoNotDisturb.silencesTheCamera(InterruptionFilter.NONE, mediaVolumeZero = false))
+        assertFalse(DoNotDisturb.silencesTheCamera(InterruptionFilter.NONE, priorityAllowsMedia = false, mediaVolumeZero = false))
         // Other modes leave media alone: a volume at zero beside them is the user's own.
-        for (filter in listOf(InterruptionFilter.ALL, InterruptionFilter.PRIORITY, InterruptionFilter.ALARMS, InterruptionFilter.UNKNOWN)) {
-            assertFalse(DoNotDisturb.silencesTheCamera(filter, mediaVolumeZero = true), filter.name)
+        for (filter in listOf(InterruptionFilter.ALL, InterruptionFilter.ALARMS, InterruptionFilter.UNKNOWN)) {
+            assertFalse(DoNotDisturb.silencesTheCamera(filter, priorityAllowsMedia = false, mediaVolumeZero = true), filter.name)
         }
+    }
+
+    @Test
+    fun `priority mode that leaves media out is the work of do not disturb as well`() {
+        assertTrue(DoNotDisturb.silencesTheCamera(InterruptionFilter.PRIORITY, priorityAllowsMedia = false, mediaVolumeZero = true))
+        // Media allowed, as Android sets it by default: the volume at zero is the user's own.
+        assertFalse(DoNotDisturb.silencesTheCamera(InterruptionFilter.PRIORITY, priorityAllowsMedia = true, mediaVolumeZero = true))
+        assertFalse(DoNotDisturb.silencesTheCamera(InterruptionFilter.PRIORITY, priorityAllowsMedia = false, mediaVolumeZero = false))
     }
 
     @Test
@@ -46,7 +54,12 @@ class DeviceNotesTest {
     fun `without do not disturb nothing is said, also with a muted alarm stream`() {
         assertFalse(DoNotDisturb.silencesAlarms(InterruptionFilter.ALL, priorityAllowsAlarms = false, alarmStreamMuted = false))
         assertFalse(DoNotDisturb.silencesAlarms(InterruptionFilter.ALL, priorityAllowsAlarms = false, alarmStreamMuted = true))
-        assertFalse(DoNotDisturb.silencesAlarms(InterruptionFilter.UNKNOWN, priorityAllowsAlarms = false, alarmStreamMuted = true))
+    }
+
+    @Test
+    fun `an unknown filter is not known, so the muted alarm stream decides`() {
+        assertTrue(DoNotDisturb.silencesAlarms(InterruptionFilter.UNKNOWN, priorityAllowsAlarms = true, alarmStreamMuted = true))
+        assertFalse(DoNotDisturb.silencesAlarms(InterruptionFilter.UNKNOWN, priorityAllowsAlarms = false, alarmStreamMuted = false))
     }
 
     @Test

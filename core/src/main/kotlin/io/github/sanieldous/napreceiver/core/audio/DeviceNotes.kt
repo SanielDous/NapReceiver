@@ -17,7 +17,10 @@ public enum class InterruptionFilter {
     /** Total silence: nothing gets through, alarms neither. */
     NONE,
 
-    /** The phone does not say. */
+    /**
+     * A value Android did not have when the app was written (review of #284, L1): not known, so
+     * only the muted alarm stream decides, as with "alarms only".
+     */
     UNKNOWN,
 }
 
@@ -37,19 +40,26 @@ public object DoNotDisturb {
         when (filter) {
             InterruptionFilter.NONE -> true
             InterruptionFilter.PRIORITY -> !priorityAllowsAlarms || alarmStreamMuted
-            InterruptionFilter.ALARMS -> alarmStreamMuted
-            InterruptionFilter.ALL, InterruptionFilter.UNKNOWN -> false
+            InterruptionFilter.ALARMS, InterruptionFilter.UNKNOWN -> alarmStreamMuted
+            InterruptionFilter.ALL -> false
         }
 
     /**
      * True when the media volume at zero is the work of "Do not disturb": total silence mutes the
-     * media stream as well (AOSP, `AudioService.updateZenModeAffectedStreams`), and the app reads a
-     * muted media stream as a volume of zero. Turning the volume up cannot help then, so the hint
-     * names "Do not disturb" instead (owner decision of 23.12.2026, Issue #261). Other modes leave
-     * media alone by default; a volume at zero beside them is the user's own.
+     * media stream (AOSP, `AudioService.updateZenModeAffectedStreams`), and so does priority mode
+     * whose policy leaves media out; the app reads a muted media stream as a volume of zero, and
+     * Android refuses to raise it. Turning the volume up cannot help then, so the hint names the
+     * mode instead (owner decisions of 23.12.2026, Issue #261; the priority case is an
+     * interpretation the owner still has to confirm). Alarms only leaves media alone; a volume at
+     * zero beside it is the user's own. [priorityAllowsMedia] is the media category of the policy
+     * in effect, consolidated over all active modes.
      */
-    public fun silencesTheCamera(filter: InterruptionFilter, mediaVolumeZero: Boolean): Boolean =
-        mediaVolumeZero && filter == InterruptionFilter.NONE
+    public fun silencesTheCamera(filter: InterruptionFilter, priorityAllowsMedia: Boolean, mediaVolumeZero: Boolean): Boolean =
+        mediaVolumeZero && when (filter) {
+            InterruptionFilter.NONE -> true
+            InterruptionFilter.PRIORITY -> !priorityAllowsMedia
+            InterruptionFilter.ALL, InterruptionFilter.ALARMS, InterruptionFilter.UNKNOWN -> false
+        }
 }
 
 /**
@@ -59,7 +69,11 @@ public object DoNotDisturb {
  * heard there. So they stand as notes of their own.
  */
 public enum class DeviceNote {
-    /** "Do not disturb" silences alarms: an outage would bring the alarm screen, maybe no sound. */
+    /**
+     * "Do not disturb" silences alarms: an outage brings neither the tone nor the vibration of the
+     * alarm (AOSP: the same restriction mutes `USAGE_ALARM` for audio and for vibration), at most
+     * the alarm screen.
+     */
     ALARM_SILENCED_BY_DND,
 
     /** The sound of the camera goes to a Bluetooth device and is heard only there. */

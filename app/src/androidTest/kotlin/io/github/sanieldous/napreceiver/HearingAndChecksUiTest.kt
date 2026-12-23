@@ -364,7 +364,9 @@ class HearingAndChecksUiTest {
         assertTrue(compose.onAllNodesWithTag("home_volume_zero_dnd_hint").fetchSemanticsNodes().isEmpty())
 
         // Owner decision of 23.12.2026: when total silence is what mutes the camera, the hint names
-        // "Do not disturb" and offers no "turn up"; the button of the note is the way out.
+        // "Do not disturb" and offers no "turn up"; the button of the note is the way out. Such a
+        // mode drops the noise vibration too, so the service says no noise is reported (M1).
+        val noNoise = context.getString(R.string.home_call_noise_off)
         compose.runOnIdle {
             ui = connected.copy(
                 volumeZero = true,
@@ -372,13 +374,35 @@ class HearingAndChecksUiTest {
                 hearingInState = true,
                 stateText = context.getString(R.string.watchdog_connected_volume_zero),
                 alarmSilencedByDnd = true,
+                noiseHint = noNoise,
             )
         }
         compose.onNodeWithTag("home_volume_zero_dnd_hint").performScrollTo()
-            .assertTextEquals(context.getString(R.string.home_volume_zero_dnd_hint) + " " + context.getString(R.string.home_call_noise_on))
+            .assertTextEquals(context.getString(R.string.home_volume_zero_dnd_hint) + " " + noNoise)
         assertTrue(compose.onAllNodesWithTag("home_volume_zero_hint").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithTag("home_raise_volume").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("home_open_dnd").performScrollTo().assertExists()
+        // One way out, not two: the hint brings no button of its own beside the note's.
+        assertTrue(compose.onAllNodesWithTag("home_volume_zero_open_dnd").fetchSemanticsNodes().isEmpty())
+
+        // Owner decision of 23.12.2026: a priority mode that leaves media out mutes the camera but
+        // lets alarms through. No note about the alarm then, so the hint brings its own way out.
+        compose.runOnIdle {
+            ui = connected.copy(
+                volumeZero = true,
+                volumeZeroByDnd = true,
+                hearingInState = true,
+                stateText = context.getString(R.string.watchdog_connected_volume_zero),
+            )
+        }
+        compose.onNodeWithTag("home_volume_zero_dnd_hint").performScrollTo().assertExists()
+        assertTrue(compose.onAllNodesWithTag("home_dnd_hint").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("home_raise_volume").fetchSemanticsNodes().isEmpty())
+        val before = opened
+        compose.onNodeWithTag("home_volume_zero_open_dnd").performScrollTo()
+            .assertTextEquals(context.getString(R.string.action_open_setting))
+            .performClick()
+        compose.runOnIdle { assertEquals(before + 1, opened) }
 
         // Nothing to note: no hint and the calm state.
         compose.runOnIdle { ui = connected }

@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
@@ -106,6 +108,9 @@ class AlarmActivity : ComponentActivity() {
             var toneMissing by remember { mutableStateOf(MonitorMode.alarmToneMissing) }
             // At an alarm volume of zero Android plays no tone; then the screen says what helps.
             var volumeZero by remember { mutableStateOf(false) }
+            // Review of #284, S1: a mode of "Do not disturb" that silences alarms is the cause then,
+            // not the alarm volume, which Android reports as zero under it.
+            var dnd by remember { mutableStateOf(false) }
             LaunchedEffect(endedNow) {
                 while (true) {
                     if (endedNow != null) {
@@ -130,6 +135,7 @@ class AlarmActivity : ComponentActivity() {
                         cause = MonitorMode.causeText
                         toneMissing = MonitorMode.alarmToneMissing
                         volumeZero = toneMissing && alarmVolumeIsZero()
+                        dnd = alarmsSilencedByDnd()
                         interruption = MonitorMode.alarmOfInterruption
                         seconds = (SystemClock.elapsedRealtime() - MonitorMode.outageSinceMs) / 1000
                     }
@@ -164,8 +170,18 @@ class AlarmActivity : ComponentActivity() {
                 // Without a service behind the screen (F41, "ended") the app plays no tone of its own.
                 toneMissing = endedNow == null && toneMissing,
                 volumeZero = volumeZero,
+                dnd = endedNow == null && dnd,
+                onOpenDoNotDisturb = { openDoNotDisturb() },
             )
         }
+    }
+
+    private fun alarmsSilencedByDnd(): Boolean = runCatching { DeviceChecks(this).alarmsSilencedByDnd() }.getOrDefault(false)
+
+    /** Issue #261: the page of the modes; the alarm screen stays, the alarm runs on. */
+    private fun openDoNotDisturb() {
+        runCatching { startActivity(DeviceChecks.doNotDisturbSettings()) }
+            .recoverCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
     }
 
     private fun alarmVolumeIsZero(): Boolean =
@@ -222,6 +238,10 @@ internal fun AlarmScreen(
     toneMissing: Boolean = false,
     // The tone is missing because the alarm volume is at zero: raising it helps.
     volumeZero: Boolean = false,
+    // Review of #284, S1: a mode of "Do not disturb" silences the alarm, its tone and its
+    // vibration; that is said instead, with the way to the mode.
+    dnd: Boolean = false,
+    onOpenDoNotDisturb: () -> Unit = {},
 ) {
     NapColors(dark = true) {
         // Issue #114: acknowledging is felt, unless touch feedback is off on the phone.
@@ -257,13 +277,31 @@ internal fun AlarmScreen(
                             .testTag("alarm_title"),
                     )
                     Text(text = cause, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-                    if (toneMissing) {
+                    if (toneMissing || dnd) {
                         Text(
-                            text = stringResource(if (volumeZero) R.string.alarm_tone_missing_volume_zero else R.string.alarm_tone_missing),
+                            text = stringResource(
+                                when {
+                                    dnd -> R.string.alarm_tone_missing_dnd
+                                    volumeZero -> R.string.alarm_tone_missing_volume_zero
+                                    else -> R.string.alarm_tone_missing
+                                },
+                            ),
                             style = MaterialTheme.typography.titleMedium,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.testTag("alarm_tone_missing"),
+                            modifier = Modifier.testTag(if (toneMissing) "alarm_tone_missing" else "alarm_dnd"),
                         )
+                    }
+                    if (dnd) {
+                        OutlinedButton(
+                            onClick = onOpenDoNotDisturb,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onErrorContainer),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("alarm_open_dnd"),
+                        ) {
+                            Text(stringResource(R.string.action_open_setting))
+                        }
                     }
                     if (!interruption) {
                         Text(
