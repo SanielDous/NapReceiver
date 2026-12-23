@@ -348,8 +348,21 @@ jobs:
           RUNS: ${{ needs.plan.outputs.repeats }}
         run: |
           mkdir -p audible-results verdicts/audible
-          python3 -I e2e/big-run/verdict.py job audible-results --name "7 Audible sound, API 37.2" --scope audible@37.2 \
-            --runs "$RUNS" --out verdicts/audible || true
+          # The artifact holds two folders (audible-sound.yml uploads audible-results/ and
+          # audible-retry/), so the runs sit one level down (trial 12, run 51376690700: judged as
+          # "no results at all" though all three runs passed).
+          results=audible-results
+          if [[ -d audible-results/audible-results ]]; then results=audible-results/audible-results; fi
+          runs=$RUNS
+          # The owner's rule for this block (#264): when every failure was the emulator's audio, the
+          # class runs once more on a fresh emulator, and that repeat decides.
+          if [[ -d audible-results/audible-retry ]]; then
+            results=audible-results/audible-retry
+            runs=1
+            echo "::notice title=Block 7::the emulator's audio broke; judged by the repeat on a fresh emulator"
+          fi
+          python3 -I e2e/big-run/verdict.py job "$results" --name "7 Audible sound, API 37.2" --scope audible@37.2 \
+            --runs "$runs" --out verdicts/audible || true
       - name: Judge the run
         id: judge
         env:

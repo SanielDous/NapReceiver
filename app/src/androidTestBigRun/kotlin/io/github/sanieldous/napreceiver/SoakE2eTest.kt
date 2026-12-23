@@ -111,6 +111,10 @@ class SoakE2eTest {
         // pools of the platform); the sample after it is what a monitoring that ended leaves.
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
         waitFor("the warm-up connects", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        // An alarm and its end belong to the warm-up: the first alarm of a process opens about 125
+        // files that stay (trial 12, run 51376690700: 167 -> 292 at the first alarm, then never
+        // above 295 in two hours), and "after the end" is compared with the sample below.
+        play(WARM_UP_ALARM, round = -1)
         SystemClock.sleep(WARM_UP_SESSION_MS)
         Cleanup.stopMonitoring(context)
         // The screen keeps a player of its own while it is open (trial run 51194999996: the warm-up's
@@ -140,12 +144,15 @@ class SoakE2eTest {
         var nextSampleAt = SystemClock.elapsedRealtime()
         var baseline: Sample? = null
         val taken = mutableListOf<Sample>()
+        // For each sample, how many rounds of the script were over when it was taken.
+        val roundsAt = mutableListOf<Int>()
         var round = 0
         while (SystemClock.elapsedRealtime() < endAt) {
             val now = SystemClock.elapsedRealtime()
             if (now >= nextSampleAt) {
                 val sample = sample()
                 taken += sample
+                roundsAt += round
                 if (baseline == null && now - startedAt >= WARM_UP_MS) baseline = sample
                 assertHeldWakeLock(sample)
                 nextSampleAt += MINUTE_MS
@@ -161,9 +168,10 @@ class SoakE2eTest {
         note("rounds of the script: $round")
         val end = sample()
         taken += end
+        roundsAt += round
         note("end of monitoring: $end")
         // Even a short run (the counter-proof) is held to the bounds against its first sample.
-        assertBounds(baseline ?: taken.first(), end)
+        assertBounds(baseline ?: taken.first(), end, fdsPerCycle(taken, roundsAt, round))
 
         // After the end: no player, no wake lock and no socket of the run is left.
         shell("input keyevent KEYCODE_WAKEUP")
@@ -328,13 +336,35 @@ class SoakE2eTest {
         }
     }
 
-    private fun assertBounds(baseline: Sample, end: Sample) {
-        note("bounds against the sample of minute ${baseline.minute}: $baseline")
+    /**
+     * The most open files in each full cycle of the script (every kind of outage once), first to
+     * last. The count swings with the kind of the last outage (trial 12: 246 to 295 within one
+     * cycle), so a single sample against another says nothing; the cycles' highest do. A cycle
+     * holds the samples taken after its first round and before the next cycle's first round.
+     */
+    private fun fdsPerCycle(taken: List<Sample>, roundsAt: List<Int>, rounds: Int): List<Int> {
+        val size = OUTAGES.size
+        return (0 until rounds / size).mapNotNull { cycle ->
+            taken.indices
+                .filter { roundsAt[it] in (cycle * size + 1)..((cycle + 1) * size) }
+                .maxOfOrNull { taken[it].fds }
+        }
+    }
+
+    private fun assertBounds(baseline: Sample, end: Sample, cycleFds: List<Int>) {
+        note("bounds against the sample of minute ${baseline.minute}: $baseline; open files, highest per cycle: $cycleFds")
         val problems = buildList {
             if (end.heapKb - baseline.heapKb > HEAP_GROWTH_KB) add("Java heap grew by ${end.heapKb - baseline.heapKb} KB (bound $HEAP_GROWTH_KB)")
             if (end.pssKb - baseline.pssKb > PSS_GROWTH_KB) add("PSS grew by ${end.pssKb - baseline.pssKb} KB (bound $PSS_GROWTH_KB)")
             if (end.threads - baseline.threads > THREAD_GROWTH) add("threads grew by ${end.threads - baseline.threads} (bound $THREAD_GROWTH)")
-            if (end.fds - baseline.fds > FD_GROWTH) add("open files grew by ${end.fds - baseline.fds} (bound $FD_GROWTH)")
+            if (cycleFds.size >= 2) {
+                val growth = cycleFds.last() - cycleFds.first()
+                if (growth > FD_GROWTH) add("open files grew by $growth from the first full cycle of the script to the last (highest per cycle $cycleFds, bound $FD_GROWTH)")
+            } else {
+                // Fewer than two full cycles (the counter-proof's short soak): one sample against
+                // another would judge the swing, not a leak. The check after the end still holds.
+                note("open files not judged during monitoring: ${cycleFds.size} full cycle(s) of the script")
+            }
             if (end.players > MAX_PLAYERS) add("${end.players} players at the end (at most $MAX_PLAYERS)")
             if (end.appWakeLocks.size > baseline.appWakeLocks.size) add("wake locks grew: ${baseline.appWakeLocks} -> ${end.appWakeLocks}")
         }
@@ -425,5 +455,8 @@ class SoakE2eTest {
             Outage("a hang for 50 s", isOutage = true, alarm = true, lastsMs = LONG_OUTAGE_MS, begin = { it.hang() }, end = { it.pass() }),
             Outage("no sound for 50 s", isOutage = true, alarm = true, lastsMs = LONG_OUTAGE_MS, begin = { it.media = false }, end = { it.media = true }),
         )
+
+        /** The warm-up's alarm, so that what the first alarm of a process opens exists before the soak. */
+        val WARM_UP_ALARM = OUTAGES.first { it.alarm && it.name == "the camera away for 50 s" }
     }
 }

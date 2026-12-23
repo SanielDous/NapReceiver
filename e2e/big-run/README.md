@@ -229,8 +229,14 @@ table above. `test_verdict.py` checks that the three agree.
 
 `SoakE2eTest` samples once a minute: PSS and the Java heap after a collection, threads, players
 (threads `ExoPlayer:Playback`), open files of the process, and the wake locks `dumpsys power` lists
-for the app. The baseline is the sample after the first ten minutes, once everything that is
-created once exists; the end is compared with it. While monitoring, the monitor's wake lock
+for the app. The warm-up before the soak includes an alarm and its end: the first alarm of a
+process opens about 125 files that stay (trial 12, run 51376690700: 167 to 292 at the first alarm,
+never above 295 in the two hours after). The baseline is the sample after the first ten minutes,
+once everything that is created once exists; heap, PSS and threads at the end are compared with
+it. Open files swing with the kind of the last outage (246 to 295 within one cycle of the script),
+so for them the highest count of the first full cycle (every kind of outage once) is compared with
+the highest of the last full cycle; a run shorter than two cycles (the counter-proof's short soak)
+does not judge them while monitoring, only after the end. While monitoring, the monitor's wake lock
 `napreceiver:monitor` must be held at every sample. After the end, no player and no wake lock of the
 app may be left, and threads and open files must be back near the sample before the start.
 
