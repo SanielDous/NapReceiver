@@ -100,6 +100,7 @@ internal fun startProblemTitle(problem: StartProblem): Int = when (problem) {
     StartProblem.ALARM_CHANNEL_BLOCKED -> R.string.start_problem_alarm_channel_title
     StartProblem.NOTICE_CHANNELS_BLOCKED -> R.string.start_problem_notice_channels_title
     StartProblem.FULL_SCREEN_DENIED -> R.string.start_problem_full_screen_title
+    StartProblem.ALARMS_SILENCED_BY_DND -> R.string.start_problem_dnd_title
     StartProblem.MEDIA_VOLUME_LOW -> R.string.start_problem_volume_title
     StartProblem.BLUETOOTH_OUTPUT -> R.string.start_problem_bluetooth_title
     StartProblem.BATTERY_OPTIMIZED -> R.string.start_problem_optimized_title
@@ -120,6 +121,7 @@ internal fun startProblemText(problem: StartProblem, alarmAlwaysMaximum: Boolean
     StartProblem.ALARM_CHANNEL_BLOCKED -> R.string.start_problem_alarm_channel_text
     StartProblem.NOTICE_CHANNELS_BLOCKED -> R.string.start_problem_notice_channels_text
     StartProblem.FULL_SCREEN_DENIED -> R.string.start_problem_full_screen_text
+    StartProblem.ALARMS_SILENCED_BY_DND -> R.string.start_problem_dnd_text
     StartProblem.MEDIA_VOLUME_LOW -> R.string.start_problem_volume_text
     StartProblem.BLUETOOTH_OUTPUT -> R.string.start_problem_bluetooth_text
     StartProblem.BATTERY_OPTIMIZED -> R.string.start_problem_optimized_text
@@ -133,6 +135,7 @@ private fun fixLabel(problem: StartProblem): Int? = when (problem) {
     StartProblem.FULL_SCREEN_DENIED,
     StartProblem.ALARM_CHANNEL_BLOCKED,
     StartProblem.NOTICE_CHANNELS_BLOCKED,
+    StartProblem.ALARMS_SILENCED_BY_DND,
     -> R.string.action_open_setting
     StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW, StartProblem.ALARM_VOLUME_FIXED -> null
 }

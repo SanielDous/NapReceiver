@@ -59,6 +59,7 @@
     <string name="alarm_since">Da %1$s</string>
     <string name="alarm_tone_missing">Il suono dell\'allarme non è in riproduzione in questo momento. Il telefono vibra e l\'app riavvia il suono.</string>
     <string name="alarm_tone_missing_volume_zero">L\'allarme non si sente perché il volume della sveglia è a zero. Il telefono vibra. Alza il volume della sveglia e il suono parte entro pochi secondi.</string>
+    <string name="alarm_tone_missing_dnd">Una modalità come «Non disturbare» silenzia gli allarmi: questo allarme non suona e non vibra. Disattiva la modalità e l\'allarme suonerà entro pochi secondi.</string>
     <string name="alarm_hint">L\'app continua a tentare di riconnettersi. Se la connessione non torna, l\'allarme suona di nuovo dopo %1$d min.</string>
     <string name="action_open_app">Apri app</string>
     <string name="action_dismiss">OK</string>
@@ -94,6 +95,9 @@
     <string name="home_call_noise_off">Ora nulla ti avvisa di un rumore dalla telecamera.</string>
     <string name="home_muted_hint">L\'audio è silenziato su questo telefono. L\'allarme per la perdita della connessione resta attivo.</string>
     <string name="home_volume_zero_hint">Il volume multimediale del telefono è a zero. Non puoi sentire la telecamera.</string>
+    <string name="home_dnd_hint">Una modalità come «Non disturbare» al momento silenzia gli allarmi. Se la connessione si interrompe, l\'allarme non suona e non vibra.</string>
+    <string name="home_volume_zero_dnd_hint">Una modalità come «Non disturbare» al momento silenzia l\'audio della telecamera. Non puoi sentire la telecamera, e alzare il volume non serve.</string>
+    <string name="home_bluetooth_hint">L\'audio della telecamera va a un dispositivo Bluetooth. Lo senti solo lì.</string>
     <string name="home_disclaimer">NapReceiver non è un dispositivo medico e non sostituisce la supervisione.</string>
     <string name="camera_title_new">Configura telecamera</string>
     <string name="camera_title_edit">Telecamera</string>
@@ -226,6 +230,8 @@
     <string name="notification_level">Audio %1$s</string>
     <string name="notification_muted">silenziato</string>
     <string name="notification_volume_zero">volume a zero</string>
+    <string name="notification_dnd">allarme silenziato da una modalità</string>
+    <string name="notification_bluetooth">audio via Bluetooth</string>
     <string name="setting_keep_screen_on_title">Tieni lo schermo acceso</string>
     <string name="setting_keep_screen_on_text">Mentre il monitoraggio è attivo e l\'immagine è sullo schermo. Disattivato: lo schermo si spegne come al solito e il monitoraggio continua. Ha effetto subito.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
@@ -274,6 +280,8 @@
     <string name="start_problem_volume_text">Potresti non sentire il bambino. L\'allarme per la perdita della connessione usa il volume della sveglia del telefono.</string>
     <string name="start_problem_bluetooth_title">L\'audio va a un dispositivo Bluetooth</string>
     <string name="start_problem_bluetooth_text">Senti il bambino solo su quel dispositivo. Se si spegne o perde la connessione, l\'audio torna al telefono, al volume impostato per l\'altoparlante del telefono, che può essere più basso o a zero. Se il dispositivo resta connesso ma non lo indossi, non senti nulla.</string>
+    <string name="start_problem_dnd_title">«Non disturbare» o un\'altra modalità silenzia gli allarmi</string>
+    <string name="start_problem_dnd_text">Una modalità come «Non disturbare» al momento silenzia gli allarmi. Finché è attiva, se la connessione alla telecamera si interrompe l\'allarme non suona e non vibra. Disattiva la modalità o consenti al suo interno le «Sveglie».</string>
     <string name="start_problem_battery_title">La batteria è bassa</string>
     <string name="start_problem_battery_text">Il telefono non è in carica e potrebbe non durare tutta la notte. Se si spegne, non c\'è nessun allarme.</string>
     <string name="channel_warning">Avvisi</string>
@@ -289,7 +297,7 @@
     <string name="setting_volume_warning_text">Prima dell\'avvio del monitoraggio.</string>
     <string name="setting_volume_warning_percent_title">Soglia di avviso</string>
     <string name="setting_bluetooth_warning_title">Avvisa quando l\'audio va al Bluetooth</string>
-    <string name="setting_bluetooth_warning_text">Prima dell\'avvio del monitoraggio. Disattivalo se ascolti sempre tramite un dispositivo Bluetooth.</string>
+    <string name="setting_bluetooth_warning_text">Prima dell\'avvio e durante il monitoraggio. Disattivalo se ascolti sempre tramite un dispositivo Bluetooth.</string>
     <string name="notification_battery">Batteria %1$d%%</string>
     <string name="setting_battery_warning_lowered">Più tardi arriva l\'avviso, meno tempo resta per mettere in carica il telefono.</string>
     <string name="setting_volume_warning_off">Senza questo avviso potresti iniziare una notte in cui non senti il bambino.</string>
@@ -531,7 +539,7 @@
     <string name="channel_monitoring_text">La notifica discreta mentre il monitoraggio è attivo, con i pulsanti per silenziare e terminare.</string>
     <string name="channel_alarm_text">Tutti gli allarmi dell\'app: quando la connessione con la telecamera si perde, quando il monitoraggio si è interrotto o è terminato, e l\'allarme di prova. Apre la schermata di allarme sopra la schermata di blocco. Il suono lo riproduce l\'app al volume della sveglia. Se disattivi o silenzi queste notifiche, l\'allarme suona comunque, ma la schermata di allarme non compare.</string>
     <string name="channel_notices">Informazioni</string>
-    <string name="channel_notices_text">Notifiche solo informative, senza un suono proprio: la connessione è tornata, il monitoraggio non è partito, la telecamera ha un nuovo indirizzo.</string>
+    <string name="channel_notices_text">Notifiche solo informative, senza un suono proprio: la connessione è tornata, il monitoraggio non è partito, la telecamera ha un nuovo indirizzo, una modalità come «Non disturbare» silenzia gli allarmi.</string>
     <string name="channel_warning_text">Avvisi durante il monitoraggio, come la batteria bassa. L\'app riproduce da sé un breve tono.</string>
     <string name="channel_resumed_text">Compare quando il monitoraggio si è interrotto ed è di nuovo attivo, per esempio dopo un aggiornamento dell\'app.</string>
     <string name="channel_restart_text">Il promemoria per avviare di nuovo il monitoraggio dopo che il telefono si è riavviato.</string>

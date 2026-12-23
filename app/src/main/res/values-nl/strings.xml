@@ -58,6 +58,7 @@
     <string name="alarm_since">Al %1$s</string>
     <string name="alarm_tone_missing">Het alarmgeluid speelt nu niet. De telefoon trilt en de app start het geluid opnieuw.</string>
     <string name="alarm_tone_missing_volume_zero">Het alarmgeluid speelt niet, omdat het alarmvolume uit staat. De telefoon trilt. Zet het alarmvolume hoger, dan start het geluid binnen enkele seconden.</string>
+    <string name="alarm_tone_missing_dnd">Een modus zoals “Niet storen” dempt alarmen: dit alarm gaat niet af en trilt niet. Zet de modus uit, dan gaat het alarm binnen een paar seconden af.</string>
     <string name="alarm_hint">De app blijft proberen opnieuw verbinding te maken. Komt de verbinding niet terug, dan gaat het alarm na %1$d min opnieuw af.</string>
     <string name="action_open_app">App openen</string>
     <string name="action_dismiss">OK</string>
@@ -93,6 +94,9 @@
     <string name="home_call_noise_off">Een geluid van de camera wordt je nu niet gemeld.</string>
     <string name="home_muted_hint">Het geluid is op deze telefoon gedempt. Het alarm bij verbindingsverlies blijft aan.</string>
     <string name="home_volume_zero_hint">Het mediavolume van de telefoon staat op nul. Je kunt de camera niet horen.</string>
+    <string name="home_dnd_hint">Een modus zoals “Niet storen” dempt nu alarmen. Als de verbinding wegvalt, gaat het alarm niet af en trilt het niet.</string>
+    <string name="home_volume_zero_dnd_hint">Een modus zoals “Niet storen” dempt nu het geluid van de camera. Je kunt de camera niet horen, en het volume hoger zetten helpt niet.</string>
+    <string name="home_bluetooth_hint">Het geluid van de camera gaat naar een Bluetooth-apparaat. Je hoort het alleen daar.</string>
     <string name="home_disclaimer">NapReceiver is geen medisch hulpmiddel en vervangt geen toezicht.</string>
     <string name="camera_title_new">Camera instellen</string>
     <string name="camera_title_edit">Camera</string>
@@ -225,6 +229,8 @@
     <string name="notification_level">Geluid %1$s</string>
     <string name="notification_muted">gedempt</string>
     <string name="notification_volume_zero">volume nul</string>
+    <string name="notification_dnd">alarm gedempt door een modus</string>
+    <string name="notification_bluetooth">geluid via Bluetooth</string>
     <string name="setting_keep_screen_on_title">Scherm aanlaten</string>
     <string name="setting_keep_screen_on_text">Zolang de bewaking loopt en het beeld op het scherm staat. Uit: het scherm gaat zoals gewoonlijk uit, en de bewaking loopt door. Geldt meteen.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
@@ -273,6 +279,8 @@
     <string name="start_problem_volume_text">Je hoort de baby misschien niet. Het alarm bij verbindingsverlies gebruikt het alarmvolume van de telefoon.</string>
     <string name="start_problem_bluetooth_title">Het geluid gaat naar een Bluetooth-apparaat</string>
     <string name="start_problem_bluetooth_text">Je hoort de baby alleen op dat apparaat. Gaat het uit of verliest het de verbinding, dan komt het geluid weer uit de telefoon, op het volume dat voor de luidspreker van de telefoon is ingesteld. Dat kan zachter zijn of uitstaan. Blijft het apparaat verbonden terwijl je het niet draagt, dan hoor je niets.</string>
+    <string name="start_problem_dnd_title">“Niet storen” of een andere modus dempt alarmen</string>
+    <string name="start_problem_dnd_text">Een modus zoals “Niet storen” dempt nu alarmen. Zolang die aan staat, gaat het alarm niet af en trilt het niet als de verbinding met de camera wegvalt. Zet de modus uit of sta daarin “Wekkers” toe.</string>
     <string name="start_problem_battery_title">De batterij is bijna leeg</string>
     <string name="start_problem_battery_text">De telefoon laadt niet op en houdt het misschien niet de hele nacht vol. Gaat hij uit, dan is er geen alarm.</string>
     <string name="channel_warning">Waarschuwingen</string>
@@ -288,7 +296,7 @@
     <string name="setting_volume_warning_text">Voor de start van de bewaking.</string>
     <string name="setting_volume_warning_percent_title">Waarschuwen onder</string>
     <string name="setting_bluetooth_warning_title">Waarschuwen als het geluid naar Bluetooth gaat</string>
-    <string name="setting_bluetooth_warning_text">Voor de start van de bewaking. Zet dit uit als je altijd via een Bluetooth-apparaat luistert.</string>
+    <string name="setting_bluetooth_warning_text">Voor de start en tijdens de bewaking. Zet dit uit als je altijd via een Bluetooth-apparaat luistert.</string>
     <string name="notification_battery">Batterij %1$d %%</string>
     <string name="setting_battery_warning_lowered">Hoe later de waarschuwing komt, hoe minder tijd er overblijft om de telefoon aan te sluiten.</string>
     <string name="setting_volume_warning_off">Zonder deze waarschuwing begin je misschien aan een nacht waarin je de baby niet hoort.</string>
@@ -526,7 +534,7 @@
     <string name="channel_monitoring_text">De rustige melding zolang de bewaking loopt, met de knoppen om te dempen en te beëindigen.</string>
     <string name="channel_alarm_text">Elk alarm van de app: als de verbinding met de camera wegvalt, als de bewaking onderbroken was of is beëindigd, en het testalarm. Opent het alarmscherm boven het vergrendelscherm. Het geluid komt van de app, op het alarmvolume. Zet je deze meldingen uit of op stil, dan klinkt het alarm toch, maar verschijnt er geen alarmscherm.</string>
     <string name="channel_notices">Mededelingen</string>
-    <string name="channel_notices_text">Mededelingen die alleen informeren, zonder eigen geluid: de verbinding is terug, de bewaking is niet gestart, de camera heeft een nieuw adres.</string>
+    <string name="channel_notices_text">Mededelingen die alleen informeren, zonder eigen geluid: de verbinding is terug, de bewaking is niet gestart, de camera heeft een nieuw adres, een modus zoals “Niet storen” dempt alarmen.</string>
     <string name="channel_warning_text">Waarschuwingen tijdens de bewaking, zoals een bijna lege batterij. De app speelt zelf een korte toon.</string>
     <string name="channel_resumed_text">Verschijnt als de bewaking onderbroken was en weer loopt, bijvoorbeeld na een update van de app.</string>
     <string name="channel_restart_text">De herinnering om de bewaking na een herstart van de telefoon opnieuw te starten.</string>

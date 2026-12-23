@@ -53,6 +53,7 @@
     <string name="alarm_since">Seit %1$s</string>
     <string name="alarm_tone_missing">Der Alarmton spielt gerade nicht. Das Handy vibriert, und die App startet den Ton neu.</string>
     <string name="alarm_tone_missing_volume_zero">Der Alarmton spielt nicht, weil die Alarmlautstärke aus ist. Das Handy vibriert. Stell die Alarmlautstärke lauter, dann startet der Ton in wenigen Sekunden.</string>
+    <string name="alarm_tone_missing_dnd">Ein Modus wie „Bitte nicht stören“ schaltet Alarme stumm: Dieser Alarm klingelt nicht und vibriert nicht. Schalte den Modus aus, dann klingelt der Alarm in wenigen Sekunden.</string>
     <string name="alarm_hint">Die App versucht weiter, die Verbindung herzustellen. Bleibt sie weg, kommt der Alarm nach %1$d min wieder.</string>
     <string name="action_open_app">App öffnen</string>
     <string name="action_dismiss">OK</string>
@@ -88,6 +89,9 @@
     <string name="home_call_noise_off">Ein Geräusch von der Kamera wird dir jetzt nicht gemeldet.</string>
     <string name="home_muted_hint">Der Ton ist auf diesem Handy stummgeschaltet. Der Alarm bei Verbindungsverlust bleibt an.</string>
     <string name="home_volume_zero_hint">Die Medienlautstärke des Handys ist null. Du hörst die Kamera nicht.</string>
+    <string name="home_dnd_hint">Ein Modus wie „Bitte nicht stören“ schaltet gerade Alarme stumm. Geht die Verbindung verloren, klingelt der Alarm nicht und vibriert nicht.</string>
+    <string name="home_volume_zero_dnd_hint">Ein Modus wie „Bitte nicht stören“ schaltet gerade den Ton der Kamera stumm. Du hörst die Kamera nicht, und lauter stellen hilft nicht.</string>
+    <string name="home_bluetooth_hint">Der Ton der Kamera geht an ein Bluetooth-Gerät. Du hörst ihn nur dort.</string>
     <string name="home_disclaimer">NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.</string>
     <string name="camera_title_new">Kamera einrichten</string>
     <string name="camera_title_edit">Kamera</string>
@@ -220,6 +224,8 @@
     <string name="notification_level">Ton %1$s</string>
     <string name="notification_muted">stumm</string>
     <string name="notification_volume_zero">Lautstärke null</string>
+    <string name="notification_dnd">Alarm stumm durch einen Modus</string>
+    <string name="notification_bluetooth">Ton über Bluetooth</string>
     <string name="setting_keep_screen_on_title">Bildschirm anlassen</string>
     <string name="setting_keep_screen_on_text">Solange die Überwachung läuft und das Bild zu sehen ist. Aus: Der Bildschirm geht wie gewohnt aus, die Überwachung läuft weiter. Gilt sofort.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
@@ -268,6 +274,8 @@
     <string name="start_problem_volume_text">Du könntest das Baby überhören. Der Alarm bei Verbindungsverlust nutzt die Alarmlautstärke des Handys.</string>
     <string name="start_problem_bluetooth_title">Der Ton geht an ein Bluetooth-Gerät</string>
     <string name="start_problem_bluetooth_text">Du hörst das Baby nur dort. Schaltet sich das Gerät aus oder verliert es die Verbindung, kommt der Ton wieder aus dem Handy, in der Lautstärke, die für den Handy-Lautsprecher eingestellt ist. Die kann leiser oder aus sein. Bleibt das Gerät verbunden, ohne dass du es trägst, hörst du nichts.</string>
+    <string name="start_problem_dnd_title">„Bitte nicht stören“ oder ein anderer Modus schaltet Alarme stumm</string>
+    <string name="start_problem_dnd_text">Ein Modus wie „Bitte nicht stören“ schaltet gerade Alarme stumm. Solange er an ist, klingelt der Alarm nicht und vibriert nicht, wenn die Verbindung zur Kamera verloren geht. Schalte den Modus aus oder erlaube dort „Wecker“.</string>
     <string name="start_problem_battery_title">Der Akku ist fast leer</string>
     <string name="start_problem_battery_text">Das Handy lädt nicht und hält die Nacht vielleicht nicht durch. Geht es aus, gibt es keinen Alarm.</string>
     <string name="channel_warning">Warnungen</string>
@@ -283,7 +291,7 @@
     <string name="setting_volume_warning_text">Vor dem Start der Überwachung.</string>
     <string name="setting_volume_warning_percent_title">Warnen unter</string>
     <string name="setting_bluetooth_warning_title">Warnen, wenn der Ton an Bluetooth geht</string>
-    <string name="setting_bluetooth_warning_text">Vor dem Start der Überwachung. Schalte es aus, wenn du immer über ein Bluetooth-Gerät hörst.</string>
+    <string name="setting_bluetooth_warning_text">Vor dem Start und während der Überwachung. Schalte es aus, wenn du immer über ein Bluetooth-Gerät hörst.</string>
     <string name="notification_battery">Akku %1$d %%</string>
     <string name="setting_battery_warning_lowered">Je später die Warnung kommt, desto weniger Zeit bleibt, das Handy anzuschließen.</string>
     <string name="setting_volume_warning_off">Ohne diese Warnung beginnst du vielleicht eine Nacht, in der du das Baby nicht hörst.</string>
@@ -519,7 +527,7 @@
     <string name="channel_monitoring_text">Die ruhige Benachrichtigung, solange die Überwachung läuft, mit den Knöpfen zum Stummschalten und Beenden.</string>
     <string name="channel_alarm_text">Jeder Alarm der App: wenn die Verbindung zur Kamera weg ist, wenn die Überwachung unterbrochen war oder beendet ist, und der Probealarm. Öffnet den Alarmbildschirm über dem Sperrbildschirm. Der Ton kommt von der App in der Alarmlautstärke. Ausgeschaltet oder gedämpft ertönt der Alarm trotzdem, aber kein Alarmbildschirm erscheint.</string>
     <string name="channel_notices">Hinweise</string>
-    <string name="channel_notices_text">Hinweise, die nur informieren, ohne eigenen Ton: Die Verbindung ist wieder da, die Überwachung ist nicht gestartet, die Kamera hat eine neue Adresse.</string>
+    <string name="channel_notices_text">Hinweise, die nur informieren, ohne eigenen Ton: Die Verbindung ist wieder da, die Überwachung ist nicht gestartet, die Kamera hat eine neue Adresse, ein Modus wie „Bitte nicht stören“ schaltet Alarme stumm.</string>
     <string name="channel_warning_text">Warnungen während der Überwachung, etwa ein schwacher Akku. Einen kurzen Ton spielt die App selbst.</string>
     <string name="channel_resumed_text">Kommt, wenn die Überwachung unterbrochen war und wieder läuft, zum Beispiel nach einem Update der App.</string>
     <string name="channel_restart_text">Die Erinnerung, die Überwachung nach einem Neustart des Handys wieder zu starten.</string>

@@ -230,10 +230,10 @@ jobs:
           name: lint-report
           path: app/build/reports/lint-results-*.html
 
-  # Spec 13.4: the end-to-end tests run in five shards in parallel, each on its own runner with
+  # Spec 13.4: the end-to-end tests run in six shards in parallel, each on its own runner with
   # its own emulator and test camera. e2e/shard-args.sh says which classes each shard runs.
   e2e-shard:
-    name: End-to-end tests, shard ${{ matrix.shard }} of 5
+    name: End-to-end tests, shard ${{ matrix.shard }} of 6
     needs: changes
     if: >-
       ${{ !cancelled() && github.event_name == 'pull_request' &&
@@ -243,7 +243,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the test classes of this shard
@@ -258,7 +258,7 @@ jobs:
       # own apps from making the Wi-Fi search for networks while the tests stream.
       # --offline: everything was downloaded while preparing. A dependency that only the test run
       # asks for fails here at once and plainly, instead of as a download from Maven Central by
-      # five shards at the same time, which Maven Central answers with 429 Too Many Requests.
+      # six shards at the same time, which Maven Central answers with 429 Too Many Requests.
       # Without a sound server the sound device of the API 35/36 images fails its writes and the
       # player stalls now and then (e2e/emulator-audio.sh). Sets EMULATOR_OPTIONS.
       - name: Give the emulator a working audio path
@@ -279,11 +279,11 @@ jobs:
       # in the summary of the run.
       - name: List the failed tests
         if: always()
-        run: python3 -I e2e/junit-summary.py "End-to-end tests, shard ${{ matrix.shard }} of 5" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/junit-summary.py "End-to-end tests, shard ${{ matrix.shard }} of 6" app/build/outputs/androidTest-results/
       # Only reported for now: it fails the job once three full runs in a row have shown none.
       - name: Count the write errors of the emulator's audio driver
         if: always()
-        run: python3 -I e2e/audio-driver-errors.py "End-to-end tests, shard ${{ matrix.shard }} of 5" app/build/outputs/androidTest-results/
+        run: python3 -I e2e/audio-driver-errors.py "End-to-end tests, shard ${{ matrix.shard }} of 6" app/build/outputs/androidTest-results/
       - name: Save the camera log
         if: always()
         run: docker logs napreceiver-camera > camera.log 2>&1 || true

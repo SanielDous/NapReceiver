@@ -14,16 +14,17 @@ The tests in `app/src/androidTest` run the real app in an Android emulator again
 - Another camera address can be passed with
   `-Pandroid.testInstrumentationRunnerArguments.cameraUrl=rtsp://...`.
 
-The pipeline runs both steps in five shards in parallel, each with its own emulator and test
-camera. `shard-args.sh` names the classes of shards 1 to 4; shard 5 runs all others, so a new
+The pipeline runs both steps in six shards in parallel, each with its own emulator and test
+camera. `shard-args.sh` names the classes of shards 1 to 5; shard 6 runs all others, so a new
 test class lands there. Each shard keeps its results as the artifact `e2e-results-1` to
-`e2e-results-5` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
+`e2e-results-6` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
 run lists the failed tests, written by `junit-summary.py`. A skipped test fails its shard unless
 `expected-skips.txt` names it with its reason (issue #183): an assumption that stops holding on the
 emulator must not switch a test off unseen. What the pipeline's emulator (API 36) must provide, a
 test asks with `assumeOnPhonesRequireOnThePipeline`: a failure there, a skip on other devices. The
-check `End-to-end tests` passes only when all five shards passed, or when they were skipped because
-the pull request changes nothing they test (only documentation, the site or the store texts, for example; the rules are in
+check `End-to-end tests` passes only when all six shards passed, or when they were skipped because
+the pull request changes
+nothing they test (only documentation, the site or the store texts, for example; the rules are in
 `.github/ci/changes.sh`, their cases in `.github/ci/test.sh`).
 
 Beside the shards, the job `Release build smoke` of `ci.yml` builds the release build of the
@@ -40,7 +41,8 @@ build and the test camera) in the composite action `.github/actions/e2e-prepare`
 Once the emulator runs, `quiet-emulator.sh` switches off the Google app and Settings Intelligence
 of the emulator image. Now and then they made Settings search for Wi-Fi networks for about 4 s;
 the virtual Wi-Fi then stalled the camera's stream, and the sparse AAC sound got nothing for 5 to
-6 s, an outage in tests that expect none.
+6 s, an outage in tests that expect none. It also switches "Do not disturb" off, in case a test
+that switched it on (`DeviceNotesE2eTest`) died before its teardown.
 
 `IdlePhoneE2eTest` switches location off while it runs, for the same reason: with location on,
 Doze passes through a step that asks for a location and so for a Wi-Fi scan, and on the API 33
@@ -197,6 +199,30 @@ gh workflow run big-run.yml --ref <branch> -f blocks=versions -f apis=37.2 -f re
 It runs at most 8 jobs at once, so that the pull requests keep runners (the account has about 20);
 start one big run at a time and cancel one you no longer need. How it works, how to read its
 verdict and how to add a block: [big-run/README.md](big-run/README.md).
+
+## Camera variety (block 5 of the big run)
+
+Three classes play the cameras of a real household on the user's way through the app (spec 13.3,
+scenario 31). Without an argument each runs a short sample in the pull request's shards; with the
+instrumentation argument `cameraVariety=all` the full set, in block 5 of the big run.
+
+- `CameraVarietyE2eTest`: the check of the setup, saving, monitoring with tone and picture (size
+  from the player, frame rate and bit rate counted in the relay), 10 s without an outage, then
+  the camera switched off and the alarm. Sample: 2K (2560x1440) at 15 fps. Full set: also Full HD
+  at 25 fps with about 6 Mbit/s, 718x404 at 10 fps, upright 360x640 at 30 fps, 320x240 at 5 fps
+  with a key frame every 4 s, sound only ("Save anyway"), picture only (no saving at all). The
+  pictures are the paths `variety-...` of `mediamtx.yml`, started when asked for.
+- `CameraRestartE2eTest`: the camera restarts and comes back with another session description;
+  `TrackRelay.servedPath` leads the app's requests to another path. Sample: from H.264 and G.711, AAC and H.264 change
+  places and payload types with another picture size, then H.264 and AAC. Full set: also a restart without
+  the sound track (alarm, cause "The stream has no sound") and back.
+- `CameraCredentialsE2eTest`: a long camera name with odd characters, and credentials with a space,
+  `+ & @ : / ? # %41` and letters outside ASCII; `TrackRelay.account` plays a camera that asks for
+  them (MediaMTX takes only a few characters in a password and its Basic sign-in refuses a colon).
+  Sample: Digest, typed into the fields. Full set: also the whole address pasted with Basic, and a
+  password of 64 characters (Media3 breaks its Basic header into two lines). The check passes, the
+  camera is saved as typed, monitoring connects again by itself, and neither name nor credentials
+  are in the detailed log.
 
 ## Store screenshots
 

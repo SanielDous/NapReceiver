@@ -192,6 +192,8 @@ fun HomeScreen(
     // F42: the hint is on the screen; a notice that rings has done its job.
     onEndedHintShown: () -> Unit = {},
     onRaiseVolume: () -> Unit = {},
+    // Issue #261: the page of "Do not disturb" in Android's settings.
+    onOpenDoNotDisturb: () -> Unit = {},
     // F28: the limit of the battery warning, the one the checks before a start use.
     lowBatteryPercent: Int? = AppSettings().lowBatteryPercent,
     // F6: the zoom of the picture; one kept above the screen keeps it across a visit to another screen.
@@ -398,6 +400,17 @@ fun HomeScreen(
                 // A phone in landscape, split screen: less room around the parts, so that the state,
                 // the chips and the buttons fit beside the picture.
                 val compact = maxHeight < COMPACT_HEIGHT_DP.dp
+                // The least the view keeps above the buttons at the bottom: the layout pins mute and
+                // stop with "Acknowledge alarm" only while they take at most this share of the room
+                // between the top bar and the gesture bar, and lets them scroll otherwise. In a low
+                // wide window the card starts below the row of the symbols, which the state card
+                // does not measure: there none is counted, and the symbol stays beside the state
+                // (review of PR 297, round 3).
+                val aboveButtons = if (arrangement == HomeArrangement.LOW) {
+                    0
+                } else {
+                    ((constraints.maxHeight - insets.getBottom(density)).coerceAtLeast(0) * (1 - MAX_PINNED_SHARE)).toInt()
+                }
                 HomeLayout(
                     arrangement = arrangement,
                     // Issue #161: one column on a large tablet upright stays readable.
@@ -407,8 +420,9 @@ fun HomeScreen(
                     top = {
                         // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
                         // for. The reasons for not hearing the camera follow right below its card.
-                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true })
-                        HearingHints(ui, muted, onRaiseVolume)
+                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, aboveButtons, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true })
+                        HearingHints(ui, muted, onRaiseVolume, onOpenDoNotDisturb)
+                        DeviceNoteHints(ui, onOpenDoNotDisturb)
                     },
                     // F7: while the picture is on screen, unless switched off in the settings; in the
                     // full screen as well, which is the same picture.
@@ -1027,6 +1041,8 @@ internal fun stateTone(ui: MonitorUi): StateTone = when {
     !ui.running && (ui.endedUnexpectedly || (ui.noticeStartFailed && ui.notice.isNotEmpty())) -> StateTone.WARNING
     !ui.running -> StateTone.OFF
     ui.hearingInState || (ui.state == WatchdogState.INTERRUPTED && !ui.resuming && !ui.starting) -> StateTone.WARNING
+    // Issue #261: "Do not disturb" that silences the alarm, or the sound on a Bluetooth device.
+    ui.deviceNote -> StateTone.WARNING
     else -> StateTone.CALM
 }
 
@@ -1061,7 +1077,7 @@ internal fun stateSymbol(ui: MonitorUi): StateSymbol = when {
  * [compact] window there is less room around it.
  */
 @Composable
-private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, choosable: Boolean = false, onChoose: () -> Unit = {}) {
+private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, aboveButtons: Int, choosable: Boolean = false, onChoose: () -> Unit = {}) {
     val tone = stateTone(ui)
     val symbol = stateSymbol(ui)
     val colors = MaterialTheme.colorScheme
@@ -1092,7 +1108,7 @@ private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, choosable: 
             verticalArrangement = Arrangement.spacedBy(spacing),
             modifier = Modifier.padding(if (compact) COMPACT_CARD_PADDING_DP.dp else CARD_PADDING_DP.dp),
         ) {
-            StateHead(ui, name, tone, symbol, content, container, compact, choosable, onChoose)
+            StateHead(ui, name, tone, symbol, content, container, compact, aboveButtons, choosable, onChoose)
             // F30: only while sound really arrives. The last level of a dead stream would lie.
             if (ui.state == WatchdogState.CONNECTED) {
                 if (!compact) HorizontalDivider(color = content.copy(alpha = DIVIDER_ALPHA))
@@ -1108,6 +1124,12 @@ private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, choosable: 
  * one below the other; a word that fits no line at all gets a smaller size, and is only then
  * divided (German has long words, and the font may be twice as large).
  *
+ * The cause below the state moves the symbol above the texts too where its longest word does not
+ * fit beside it, but only where the symbol, the camera's name and the first line of the state then
+ * still stand above the buttons at the bottom ([aboveButtons], in pixels, the least view the layout
+ * keeps above them): the first line of the state in view above "Acknowledge alarm" (F8) outranks
+ * an undivided cause. Elsewhere the symbol stays beside and the cause is divided by syllables.
+ *
  * One layout places the symbol beside or above the words: the line TalkBack announces stays the
  * same node when the state changes from one form to the other, so that its change is announced.
  */
@@ -1120,6 +1142,7 @@ private fun StateHead(
     content: Color,
     container: Color,
     compact: Boolean,
+    aboveButtons: Int,
     choosable: Boolean,
     onChoose: () -> Unit,
 ) {
@@ -1135,7 +1158,9 @@ private fun StateHead(
     val badge = if (compact) COMPACT_SYMBOL_DP else SYMBOL_DP
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val room = constraints.maxWidth
-        val besideRoom = room - with(density) { (badge + SYMBOL_GAP_DP).dp.roundToPx() }
+        // Each part rounded as the layout rounds it, so that a word exactly as wide as the room
+        // beside the symbol is not divided by one pixel.
+        val besideRoom = room - with(density) { badge.dp.roundToPx() + SYMBOL_GAP_DP.dp.roundToPx() }
         val word = remember(state, large, measurer) { longestWordWidth(measurer, state, large) }
         // Divided only where a word fits no line even in the smaller size; elsewhere the lines
         // break between words.
@@ -1144,11 +1169,32 @@ private fun StateHead(
             hyphens = if (word <= room || smallerWord <= room) Hyphens.None else Hyphens.Auto,
             lineBreak = LineBreak.Heading,
         )
-        val beside = word <= besideRoom
+        // The cause below the state stands in the same column: beside only where its longest word
+        // fits there too (issue #264, screens check: "fehlgeschlagen" divided beside the symbol in
+        // German on a phone 320 dp wide at twice the font), and only where the window is high
+        // enough that the first line of the state stays in view (see above).
+        val detailStyle = MaterialTheme.typography.bodyLarge
+        val detailWord = remember(detail, detailStyle, measurer) { if (detail.isEmpty()) 0 else longestWordWidth(measurer, detail, detailStyle) }
+        // Measured as it would stand with the symbol above: from the top of the content to the end
+        // of the first line of the state (issue #264, review of PR 297), the camera's name with
+        // as many lines as it takes, and the row of a choosable name at least 48 dp high.
+        val nameStyle = MaterialTheme.typography.titleSmall
+        val aboveNeed = remember(name, state, nameStyle, style, room, compact, choosable, measurer, density) {
+            with(density) {
+                val nameHeight = measurer.measure(name, nameStyle, constraints = Constraints(maxWidth = room)).size.height
+                    .let { if (choosable) max(it, 48.dp.roundToPx()) else it }
+                val firstLine = measurer.measure(state, style, constraints = Constraints(maxWidth = room)).getLineBottom(0).toInt()
+                val cardPadding = (if (compact) COMPACT_CARD_PADDING_DP else CARD_PADDING_DP).dp.roundToPx()
+                (EDGE_DP / 2).dp.roundToPx() + cardPadding + badge.dp.roundToPx() + 12.dp.roundToPx() + nameHeight + firstLine
+            }
+        }
+        val causeMayMoveSymbol = aboveNeed <= aboveButtons
+        val beside = word <= besideRoom && (detailWord <= besideRoom || !causeMayMoveSymbol)
+        val detailRoom = if (beside) besideRoom else room
         Layout(
             content = {
                 StateBadge(symbol, tone, content, container, alarm = ui.alarm || ui.alarmSounding, size = badge)
-                StateTexts(name, tone, state, detail, style, content, choosable, onChoose)
+                StateTexts(name, tone, state, detail, style, detailStyle.copy(hyphens = if (detailWord <= detailRoom) Hyphens.None else Hyphens.Auto), content, choosable, onChoose)
             },
         ) { measurables, constraints ->
             val symbolPart = measurables[0].measure(Constraints())
@@ -1177,6 +1223,7 @@ private fun StateTexts(
     state: String,
     detail: String,
     style: TextStyle,
+    detailStyle: TextStyle,
     content: Color,
     choosable: Boolean,
     onChoose: () -> Unit,
@@ -1223,7 +1270,7 @@ private fun StateTexts(
         if (detail.isNotEmpty()) {
             Text(
                 text = detail,
-                style = MaterialTheme.typography.bodyLarge,
+                style = detailStyle,
                 color = content,
                 modifier = Modifier
                     .semantics { hideFromAccessibility() }
@@ -1289,7 +1336,7 @@ private fun StateHeadline(text: String, style: TextStyle, color: Color, spoken: 
 }
 
 /** The width of the longest word of [text] in [style], in pixels. */
-private fun longestWordWidth(measurer: TextMeasurer, text: String, style: TextStyle): Int =
+internal fun longestWordWidth(measurer: TextMeasurer, text: String, style: TextStyle): Int =
     text.split(' ', '\n').filter { it.isNotEmpty() }.maxOfOrNull { word ->
         measurer.measure(word, style = style, softWrap = false, maxLines = 1).size.width
     } ?: 0
@@ -1300,8 +1347,31 @@ private fun longestWordWidth(measurer: TextMeasurer, text: String, style: TextSt
  * silence, for example once the user asked for the sound during a call.
  */
 @Composable
-private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Unit) {
-    if (ui.running && ui.volumeZero) {
+private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Unit, onOpenDoNotDisturb: () -> Unit) {
+    if (ui.running && ui.volumeZero && ui.volumeZeroByDnd) {
+        // Owner decisions of 23.12.2026 (issue #261): a mode of "Do not disturb" mutes the camera
+        // (total silence, or priority mode without media), and turning up cannot help: Android
+        // refuses it. The hint names the cause. Its way out is the button of the note about the
+        // alarm right below (DeviceNoteHints); a mode that lets alarms through has no such note,
+        // so the hint brings its own then.
+        Text(
+            (stringResource(R.string.home_volume_zero_dnd_hint) + " " + ui.noiseHint).trim(),
+            color = NapTheme.extended.warning,
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("home_volume_zero_dnd_hint"),
+        )
+        if (!ui.alarmSilencedByDnd) {
+            OutlinedButton(
+                onClick = onOpenDoNotDisturb,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("home_volume_zero_open_dnd"),
+            ) {
+                Text(stringResource(R.string.action_open_setting))
+            }
+        }
+    } else if (ui.running && ui.volumeZero) {
         // F11, F33: the media volume of the phone at zero is silence as well, and the app can help
         // with it: the same way out as in the checks before a start (F27).
         Text(
@@ -1325,6 +1395,44 @@ private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Uni
             (stringResource(R.string.home_muted_hint) + " " + ui.noiseHint).trim(),
             color = NapTheme.extended.warning,
             modifier = Modifier.testTag("home_muted_hint"),
+        )
+    }
+}
+
+/**
+ * Issue #261, points 2 and 4: notes about the phone, below the reasons for not hearing the camera
+ * and in the same warning colour. They stand beside those, not instead of them: the camera may be
+ * heard while "Do not disturb" would silence the alarm. "Do not disturb" has its way out, the page
+ * of Android's settings; Bluetooth has none the app could open.
+ */
+@Composable
+private fun DeviceNoteHints(ui: MonitorUi, onOpenDoNotDisturb: () -> Unit) {
+    if (!ui.running) return
+    if (ui.alarmSilencedByDnd) {
+        Text(
+            stringResource(R.string.home_dnd_hint),
+            color = NapTheme.extended.warning,
+            // Review of #284, L4: the state's words do not change for a note, so TalkBack is told here.
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("home_dnd_hint"),
+        )
+        OutlinedButton(
+            onClick = onOpenDoNotDisturb,
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("home_open_dnd"),
+        ) {
+            Text(stringResource(R.string.action_open_setting))
+        }
+    }
+    if (ui.soundOnBluetooth) {
+        Text(
+            stringResource(R.string.home_bluetooth_hint),
+            color = NapTheme.extended.warning,
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("home_bluetooth_hint"),
         )
     }
 }

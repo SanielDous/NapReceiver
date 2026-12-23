@@ -41,6 +41,11 @@ public data class DeviceState(
      * alarm (turned down so that it no longer rings, or off).
      */
     val noticeChannelsBlocked: Boolean = false,
+    /**
+     * Issue #261, point 2: "Do not disturb", as it stands now, silences alarms (total silence, or
+     * priority mode without alarms), see `DoNotDisturb.silencesAlarms`.
+     */
+    val alarmsSilencedByDnd: Boolean = false,
 )
 
 /**
@@ -85,6 +90,13 @@ public enum class StartProblem(public val blocking: Boolean, public val fixable:
      */
     FULL_SCREEN_DENIED(blocking = false, fixable = true),
 
+    /**
+     * F23, F27 (issue #261, point 2): "Do not disturb" silences alarms, the alarm on connection
+     * loss among them, its tone and its vibration. Not blocking: the user may have set it so on purpose, and a schedule may end
+     * it before night. The way out is the page of "Do not disturb" in Android's settings.
+     */
+    ALARMS_SILENCED_BY_DND(blocking = false, fixable = true),
+
     /** F27 */
     MEDIA_VOLUME_LOW(blocking = false, fixable = true),
 
@@ -103,7 +115,7 @@ public object StartChecks {
 
     public fun problems(state: DeviceState, settings: AppSettings): List<StartProblem> = buildList {
         if (!state.localNetworkAllowed) add(StartProblem.LOCAL_NETWORK_DENIED)
-        alarmVolumeProblem(state, settings)?.let(::add)
+        alarmProblem(state, settings)?.let(::add)
         if (!state.notificationsAllowed) add(StartProblem.NOTIFICATIONS_DENIED)
         if (alarmChannelOff(state)) add(StartProblem.ALARM_CHANNEL_BLOCKED)
         if (state.notificationsAllowed && state.noticeChannelsBlocked) add(StartProblem.NOTICE_CHANNELS_BLOCKED)
@@ -150,6 +162,15 @@ public object StartChecks {
             else -> StartProblem.ALARM_VOLUME_LOW
         }
     }
+
+    /**
+     * What decides whether the alarm is heard at all, the same at the start and in the setup's
+     * test alarm. A mode of "Do not disturb" that silences alarms comes first and stands alone
+     * (review of #284, S1): Android then reports the alarm volume as zero and refuses to raise it,
+     * so "the alarm volume is off, the phone only vibrates" with "turn up" would be wrong twice.
+     */
+    public fun alarmProblem(state: DeviceState, settings: AppSettings): StartProblem? =
+        if (state.alarmsSilencedByDnd) StartProblem.ALARMS_SILENCED_BY_DND else alarmVolumeProblem(state, settings)
 
     /**
      * G3: worth saying only while notifications are allowed. Without them no notification shows

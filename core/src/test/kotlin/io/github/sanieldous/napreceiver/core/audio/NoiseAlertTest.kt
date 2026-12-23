@@ -116,6 +116,26 @@ class NoiseAlertTest {
     }
 
     @Test
+    fun `a mode of do not disturb that silences alarms drops the vibration, so none is promised`() {
+        // Review of #284, M1: Android drops every vibration with the usage of an alarm then.
+        for (mode in NoiseVibration.entries) {
+            assertFalse(
+                NoiseReport.active(
+                    mode,
+                    inCall = false,
+                    mutedByUser = false,
+                    mediaVolumeZero = true,
+                    connected = true,
+                    measurable = true,
+                    alarm = false,
+                    vibrationSilenced = true,
+                ),
+                mode.name,
+            )
+        }
+    }
+
+    @Test
     fun `while muted and connected the setting alone decides`() {
         fun active(mode: NoiseVibration) = NoiseReport.active(
             mode, inCall = false, mutedByUser = true, mediaVolumeZero = false,
