@@ -5,18 +5,18 @@ The tests in `app/src/androidTest` run the real app in an Android emulator again
 
 - `start-camera.sh` starts MediaMTX with ffmpeg in Docker. It serves a test picture and a
   1000 Hz tone as `rtsp://tester:secret@10.0.2.2:8554/cam` (address as seen from the emulator),
-  and the same tone as AAC, without a picture, at `.../aac`, and a larger picture without sound at
-  `.../silent`.
+  and the same tone as AAC, without a picture, at `.../aac`, a larger picture without sound at
+  `.../silent`, and the picture with a sound track of digital silence (a quiet room) at `.../quiet`.
 - `./gradlew :app:connectedFossDebugAndroidTest` runs the tests on a connected emulator.
 - Another camera address can be passed with
   `-Pandroid.testInstrumentationRunnerArguments.cameraUrl=rtsp://...`.
 
-The pipeline runs both steps in three shards in parallel, each with its own emulator and test
-camera. `shard-args.sh` names the classes of shards 1 and 2; shard 3 runs all others, so a new
+The pipeline runs both steps in four shards in parallel, each with its own emulator and test
+camera. `shard-args.sh` names the classes of shards 1 to 3; shard 4 runs all others, so a new
 test class lands there. Each shard keeps its results as the artifact `e2e-results-1` to
-`e2e-results-3` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
+`e2e-results-4` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
 run lists the failed tests, written by `junit-summary.py`. The check `End-to-end tests` passes
-only when all three shards passed, or when they were skipped because the pull request changes
+only when all four shards passed, or when they were skipped because the pull request changes
 nothing they test (only documentation, the site or the store texts, for example; the rules are in
 `.github/ci/changes.sh`, their cases in `.github/ci/test.sh`).
 
@@ -80,7 +80,7 @@ on a phone and on a 10-inch tablet in landscape (where the test does not turn th
 runs the whole suite on API 36, the version of the pull requests, every night, also when `main` did
 not change: repeated nights are how flaky tests show. API 37.0, the `targetSdk`, runs in the night
 to Saturday (UTC) only, or in a manual run with the input `api37` (`nightly-plan.sh`). Each
-version runs in the same three shards. Each shard runs its tests three times in a row on one
+version runs in the same four shards. Each shard runs its tests three times in a row on one
 emulator (`repeat-tests.sh`); the results of run k land in `rep-k`, kept as the artifact
 `nightly-results-<api>-shard-<n>`. `junit-summary.py --repeats` lists the tests that failed in
 every run apart from the flaky ones that failed in some runs only, per shard and for the whole

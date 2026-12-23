@@ -258,6 +258,9 @@ class ServiceNoticesE2eTest {
         start(relay.route(cameraUrl))
         val card = connectLikeTheCard()
         try {
+            // The start reaches the service in its own time: Android may hand over the card's
+            // connection before it (run 51212975189), and the loop below would take "off" for the end.
+            waitUntil("the service took the start", UI_MS) { MonitorMode.state != WatchdogState.OFF }
             val seen = mutableSetOf<WatchdogState>()
             var interruptedText = ""
             var interruptedCause = ""

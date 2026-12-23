@@ -135,6 +135,8 @@ class OutageE2eTest {
             waitUntil("the alarm sound plays as an alarm", UI_MS) {
                 audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
             }
+            // N3, F23: on the alarm stream, at a volume above zero and not muted.
+            waitUntil("the alarm sound is audible", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
 
             waitUntil("the card says alarm", UI_MS) { card.title == context.getString(R.string.card_alarm) }
             waitUntil("the card offers one button", UI_MS) { card.buttons.size == 1 }
@@ -163,6 +165,8 @@ class OutageE2eTest {
             val acknowledgedAt = SystemClock.elapsedRealtime()
             card.tap(acknowledge)
             waitUntil("the alarm sound ends", UI_MS) { !MonitorMode.alarmSounding }
+            // The tone itself, not only the flag of the app.
+            waitUntil("the alarm tone stops", UI_MS) { !Phone.alarmPlays() }
             waitUntil("the card shows no button", UI_MS) { card.buttons.isEmpty() }
             // Nor does the plain notification during the lock, and its "stop" sent anyway asks nothing.
             assertEquals(emptyList<String>(), ongoingActions())
@@ -205,11 +209,13 @@ class OutageE2eTest {
             relay().cut()
             waitUntil("the alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
             waitUntil("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
+            waitUntil("the alarm tone plays", UI_MS) { Phone.alarmPlays() }
 
             val backAt = SystemClock.elapsedRealtime()
             relay().pass()
             waitUntil("the camera is back without a tap", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
             waitUntil("the alarm sound ends", UI_MS) { !MonitorMode.alarmSounding }
+            waitUntil("the alarm tone stops", UI_MS) { !Phone.alarmPlays() }
             assertFalse(MonitorMode.alarm)
             // The service stops the sound first and writes the notice right after it.
             waitUntil("the notice says how long it was", UI_MS) { isBackNotice(MonitorMode.notice) }

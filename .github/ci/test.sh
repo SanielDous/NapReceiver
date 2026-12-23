@@ -203,7 +203,7 @@ expect_night "by hand with 37.0"                "36 37.0" workflow_dispatch "" t
 expect_night "trial in a pull request"          "36"      pull_request "" ""
 
 night_matrix=$(bash "$here/../../e2e/nightly-plan.sh" schedule '37 2 * * 6' false | sed -n 's/^matrix=//p')
-if python3 -c 'import json,sys; m=json.loads(sys.argv[1]); assert m["api"]==["36","37.0"] and m["shard"]==[1,2,3] and m["include"]==[{"api":"37.0","optional":True}]' "$night_matrix"; then
+if python3 -c 'import json,sys; m=json.loads(sys.argv[1]); assert m["api"]==["36","37.0"] and m["shard"]==[1,2,3,4] and m["include"]==[{"api":"37.0","optional":True}]' "$night_matrix"; then
   echo "ok    night: matrix of the weekly night"
 else
   echo "FAIL  night: matrix of the weekly night: $night_matrix"
