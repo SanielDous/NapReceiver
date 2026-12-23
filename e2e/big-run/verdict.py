@@ -228,7 +228,11 @@ def counter_proof(jobs, fault_list):
         failed = {name for job in own for name, test in job["report"]["tests"].items() if "failed" in test["outcomes"]}
         caught = sorted(failed - red_anyway)
         caught += [f"(problem) {problem}" for job in own for problem in job["report"]["problems"]]
-        missing = [pattern for pattern in expected if not any(fnmatch.fnmatchcase(name, pattern) for name in caught)]
+        # An expected test counts only where it ran: a run of some shards may not have it.
+        ran = {name for job in own for name in job["report"]["tests"]}
+        missing = [pattern for pattern in expected
+                   if any(fnmatch.fnmatchcase(name, pattern) for name in ran)
+                   and not any(fnmatch.fnmatchcase(name, pattern) for name in caught)]
         real = [name for name in caught if not name.startswith("(problem)")]
         if not real:
             verdict = "NOT CAUGHT"

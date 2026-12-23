@@ -107,6 +107,8 @@ rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent"
 check("a fault that turns its expected test red is caught", rows["alarm-silent"]["verdict"] == "caught")
 check("a fault that no test notices is NOT CAUGHT", rows["no-reconnect"]["verdict"] == "NOT CAUGHT")
 check("a fault without jobs is left out", "unused" not in rows)
+rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent": (["suite"], ["B.*", "Z.notRun"])})}
+check("an expected test that did not run is not missing", rows["alarm-silent"]["verdict"] == "caught")
 jobs.append({"meta": {"fault": ""}, "report": judge([[A, ("B", "b", "failed")]])})
 rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent": (["suite"], ["B.*"])})}
 check("a test that is red without the fault too catches nothing",
