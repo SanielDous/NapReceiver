@@ -525,6 +525,77 @@ class NotificationPictureE2eTest {
     }
 
     /**
+     * Probe (throwaway): the stuck decoder and the return of issue #116, again and again in one
+     * process. After each round the sound must flow and the picture come back. On a failure the
+     * threads of the process are dumped to logcat (tag WedgeProbe): names, states, kernel wait
+     * channels and Java stacks.
+     */
+    @Test
+    fun probeRepeatedStuckDecoderAndReturnKeepTheSound() {
+        MonitorService.pictureIntervalForTestsMs = 60_000
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        startConnected()
+        DiagnosticLog.verbose = true
+        MediaCard(instrumentation).use { card ->
+            for (round in 1..PROBE_ROUNDS) {
+                try {
+                    android.util.Log.i("WedgeProbe", "round $round begins")
+                    closeTheApp()
+                    waitUntil("round $round: a picture on the card", PICTURE_MS) { card.artwork != null }
+                    MonitorService.videoWithholdsFramesForTests = true
+                    try {
+                        waitUntil("round $round: the stuck decoder ends the picture", STALL_MS) {
+                            "$OFF_FOR_NOW: no frame from the video decoder" in DiagnosticLog.text()
+                        }
+                    } finally {
+                        MonitorService.videoWithholdsFramesForTests = false
+                    }
+                    waitUntil("round $round: the picture goes", UI_MS) { card.artwork == null }
+                    checkNotNull(scenario).close()
+                    scenario = ActivityScenario.launch(MainActivity::class.java)
+                    waitUntil("round $round: the app is in front", UI_MS) { MonitorMode.foreground }
+                    closeTheApp()
+                    waitUntil("round $round: a picture on the card again", RECONNECT_MS) { card.artwork != null }
+                    val meter = checkNotNull(MonitorMode.levelMeter)
+                    val buffers = meter.totalBuffers
+                    waitUntil("round $round: the sound flows", PROBE_SOUND_MS) {
+                        meter.totalBuffers > buffers + PROBE_MIN_BUFFERS && MonitorMode.state == WatchdogState.CONNECTED
+                    }
+                    assertFalse("round $round: no alarm", MonitorMode.alarm)
+                    // The next round starts from the app in front, as the first did.
+                    checkNotNull(scenario).close()
+                    scenario = ActivityScenario.launch(MainActivity::class.java)
+                    waitUntil("round $round: the app is in front again", UI_MS) { MonitorMode.foreground }
+                    DiagnosticLog.clear()
+                    android.util.Log.i("WedgeProbe", "round $round passed")
+                } catch (e: Throwable) {
+                    dumpThreads("round $round failed")
+                    throw e
+                }
+            }
+        }
+    }
+
+    /** Logs every thread of this process: name, state, kernel wait channel, and the Java stack if any. */
+    private fun dumpThreads(why: String) {
+        val tag = "WedgeProbe"
+        android.util.Log.e(tag, "thread dump: $why")
+        val stacks = Thread.getAllStackTraces()
+        java.io.File("/proc/self/task").listFiles().orEmpty().sortedBy { it.name.toIntOrNull() ?: 0 }.forEach { task ->
+            val comm = runCatching { java.io.File(task, "comm").readText().trim() }.getOrDefault("?")
+            val stat = runCatching { java.io.File(task, "stat").readText() }.getOrDefault("")
+            val state = stat.substringAfterLast(") ").substringBefore(' ')
+            val wchan = runCatching { java.io.File(task, "wchan").readText().trim() }.getOrDefault("?")
+            android.util.Log.e(tag, "task ${task.name} '$comm' state $state wchan $wchan")
+        }
+        stacks.forEach { (thread, frames) ->
+            if (frames.isEmpty()) return@forEach
+            android.util.Log.e(tag, "java '${thread.name}' ${thread.state}")
+            frames.take(PROBE_FRAMES).forEach { android.util.Log.e(tag, "    at $it") }
+        }
+    }
+
+    /**
      * The owner's setup: a background stream of its own, and the app only stopped. The picture
      * surface goes to the renderer between the end of the main session and the start of the
      * background one, so that the first frame of the new session lands on it, and comes back the
@@ -1010,6 +1081,10 @@ class NotificationPictureE2eTest {
     }
 
     private companion object {
+        const val PROBE_ROUNDS = 6
+        const val PROBE_SOUND_MS = 15_000L
+        const val PROBE_MIN_BUFFERS = 20
+        const val PROBE_FRAMES = 25
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
 

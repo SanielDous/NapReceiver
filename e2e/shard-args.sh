@@ -77,6 +77,9 @@ classes() {
 }
 
 argument=-Pandroid.testInstrumentationRunnerArguments
+# THROWAWAY PROBE: every shard runs only the wedge probe, five tries in parallel.
+echo "$argument.class=$package.NotificationPictureE2eTest#probeRepeatedStuckDecoderAndReturnKeepTheSound"
+exit 0
 case "${1:-}" in
   1) echo "$argument.class=$(classes "${shard1[@]}")" ;;
   2) echo "$argument.class=$(classes "${shard2[@]}")" ;;
