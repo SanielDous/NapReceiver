@@ -6,8 +6,9 @@
 # monitor and answers the tests on port 8766 (10.0.2.2:8766 from the emulator); "mic" only gives
 # the emulator a silent microphone, so that nothing of the speaker comes back through it.
 #
-# Usage: host-ear-setup.sh <output folder>. Writes PULSE_SERVER and QEMU_AUDIO_DRV to
-# $GITHUB_ENV when it is set, so that the emulator started later plays into PulseAudio.
+# Usage: host-ear-setup.sh <output folder>. Writes PULSE_SERVER, the QEMU_ audio variables and
+# DISPLAY (a virtual display, Xvfb) to $GITHUB_ENV when it is set, so that the emulator started
+# later plays into PulseAudio.
 set -euo pipefail
 out=${1:?usage: host-ear-setup.sh <output folder>}
 mkdir -p "$out"
@@ -48,9 +49,8 @@ pactl set-default-sink ear
 pactl set-default-source mic.monitor
 pactl list short sinks
 
-# The emulator brings its own, older PulseAudio client, which failed on the default socket with
-# "Failed to initialize PA context" (no cookie on the runner). A socket of its own without
-# authentication: only the runner's own processes reach it.
+# A socket of its own without authentication, so that no cookie can stand in the way of the
+# emulator; only the runner's own processes reach it.
 socket="$XDG_RUNTIME_DIR/napreceiver-ear.sock"
 pactl load-module module-native-protocol-unix auth-anonymous=1 socket="$socket"
 server="unix:$socket"
