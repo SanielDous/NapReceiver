@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Debug
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.system.Os
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
@@ -67,6 +68,7 @@ class SoakE2eTest {
     private val folder = File(context.externalMediaDirs.first(), "bigrun-evidence").apply { mkdirs() }
     private val samples = File(folder, "soak-samples.csv")
     private val events = File(folder, "soak-events.txt")
+    private val fdFile = File(folder, "soak-fds.txt")
 
     /** Every state seen while polling, with the time; a stuck or false state shows here. */
     private val transitions = mutableListOf<Pair<Long, WatchdogState>>()
@@ -88,6 +90,7 @@ class SoakE2eTest {
         DiagnosticLog.clear()
         samples.writeText("minute,state,pss_kb,heap_kb,threads,players,fds,app_wake_locks\n")
         events.writeText("")
+        fdFile.writeText("")
     }
 
     @After
@@ -113,8 +116,13 @@ class SoakE2eTest {
         waitFor("the warm-up connects", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         // An alarm and its end belong to the warm-up: the first alarm of a process opens about 125
         // files that stay (trial 12, run 51376690700: 167 -> 292 at the first alarm, then never
-        // above 295 in two hours), and "after the end" is compared with the sample below.
+        // above 295 in two hours), and "after the end" is compared with the sample below. What
+        // they are is listed by kind before and after (soak-fds.txt), so that files that should
+        // close with the alarm show.
+        val beforeAlarm = fdKinds("warm-up connected, before the first alarm")
         play(WARM_UP_ALARM, round = -1)
+        val afterAlarm = fdKinds("after the first alarm's end, still monitoring")
+        fdChange("the first alarm and its end", beforeAlarm, afterAlarm)
         SystemClock.sleep(WARM_UP_SESSION_MS)
         Cleanup.stopMonitoring(context)
         // The screen keeps a player of its own while it is open (trial run 51194999996: the warm-up's
@@ -123,6 +131,7 @@ class SoakE2eTest {
         waitFor("the players of the warm-up are gone", RELEASE_MS) { players() == 0 }
         val before = sample()
         note("after a warm-up monitoring, before the soak: $before")
+        fdChange("the warm-up's end (monitoring stopped, screen closed)", beforeAlarm, fdKinds("after the warm-up, before the soak"))
         DiagnosticLog.clear()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
@@ -170,6 +179,7 @@ class SoakE2eTest {
         taken += end
         roundsAt += round
         note("end of monitoring: $end")
+        fdChange("the soak (from after the first alarm to the end of monitoring)", afterAlarm, fdKinds("end of monitoring"))
         // Even a short run (the counter-proof) is held to the bounds against its first sample.
         assertBounds(baseline ?: taken.first(), end, fdsPerCycle(taken, roundsAt, round))
 
@@ -183,8 +193,9 @@ class SoakE2eTest {
         waitFor("no wake lock of the app is held after the end", RELEASE_MS) { appWakeLocks().isEmpty() }
         val after = sample()
         note("after monitoring: $after")
+        fdChange("everything (from before the first alarm to after monitoring ended)", beforeAlarm, fdKinds("after monitoring ended"))
         assertTrue(
-            "open files after the end: ${after.fds}, after the warm-up: ${before.fds} (bound +$FDS_AFTER_END)",
+            "open files after the end: ${after.fds}, after the warm-up: ${before.fds} (bound +$FDS_AFTER_END; by kind in soak-fds.txt)",
             after.fds <= before.fds + FDS_AFTER_END,
         )
         assertTrue(
@@ -369,6 +380,46 @@ class SoakE2eTest {
             if (end.appWakeLocks.size > baseline.appWakeLocks.size) add("wake locks grew: ${baseline.appWakeLocks} -> ${end.appWakeLocks}")
         }
         if (problems.isNotEmpty()) throw AssertionError(problems.joinToString("\n") + "\nsamples in soak-samples.csv\n${history()}")
+    }
+
+    /**
+     * The open files of the process by kind, written to soak-fds.txt: sockets, pipes, the kinds of
+     * anon_inode (eventfd, sync_file, dmabuf, ...), memfd by name, device nodes by path, other
+     * files by their first two path parts. The test runs in the app's process, so these are the
+     * app's files (plus the test runner's, which do not change during the soak).
+     */
+    private fun fdKinds(label: String): Map<String, Int> {
+        val kinds = (File("/proc/self/fd").list() ?: emptyArray())
+            .mapNotNull { runCatching { Os.readlink("/proc/self/fd/$it") }.getOrNull() }
+            .groupingBy { fdKind(it) }
+            .eachCount()
+            .toSortedMap()
+        fdFile.appendText(
+            "open files, $label: ${kinds.values.sum()}\n" + kinds.entries.joinToString("") { "  ${it.value}\t${it.key}\n" } + "\n",
+        )
+        return kinds
+    }
+
+    /** The kinds whose count changed between two lists of [fdKinds], to the file and the events. */
+    private fun fdChange(what: String, from: Map<String, Int>, to: Map<String, Int>) {
+        val changes = (from.keys + to.keys).sorted()
+            .map { it to (to[it] ?: 0) - (from[it] ?: 0) }
+            .filter { it.second != 0 }
+        val text = "open files changed by ${to.values.sum() - from.values.sum()} over $what: " +
+            changes.joinToString { (kind, change) -> "${if (change > 0) "+" else ""}$change $kind" }
+        fdFile.appendText("$text\n\n")
+        note(text)
+    }
+
+    private fun fdKind(target: String): String = when {
+        target.startsWith("socket:") -> "socket"
+        target.startsWith("pipe:") -> "pipe"
+        target.startsWith("anon_inode:") -> "anon_inode:" + target.removePrefix("anon_inode:").trim('[', ']').substringBefore(':')
+        "dmabuf" in target -> "dmabuf"
+        target.startsWith("/memfd:") -> "memfd:" + target.removePrefix("/memfd:").substringBefore(" (deleted)").replace(Regex("\\d+"), "#")
+        target.startsWith("/dev/") -> target.replace(Regex("\\d+$"), "#")
+        target.startsWith("/") -> target.split('/').take(3).joinToString("/")
+        else -> target
     }
 
     private fun note(text: String) {

@@ -285,6 +285,11 @@ jobs:
           docker logs napreceiver-camera > "$BIG_RUN_OUT/camera.log" 2>&1 || true
           python3 -I e2e/big-run/verdict.py job "$BIG_RUN_OUT" --name "$NAME" --scope "$SCOPE" \
             --fault "$FAULT" --runs "$RUNS" --out "$BIG_RUN_OUT/verdict" --job-url "$JOB_URL"
+          # The soak lists the process's open files by kind before and after the first alarm and
+          # at the end (SoakE2eTest.fdKinds); shown in the job summary, read as text only.
+          find "$BIG_RUN_OUT" -name soak-fds.txt -print0 | while IFS= read -r -d '' list; do
+            { echo "### Open files by kind (${list#"$BIG_RUN_OUT"/})"; echo '```text'; head -c 20000 "$list"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
       - name: Stop the emulator
         if: always()
         run: bash e2e/big-run/emulator.sh stop
