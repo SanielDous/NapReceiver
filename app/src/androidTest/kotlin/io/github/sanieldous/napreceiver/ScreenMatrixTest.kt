@@ -681,6 +681,10 @@ class ScreenMatrixTest(private val run: Run) {
             // the check before the start with every problem, among them "Do not disturb".
             Run("de", SMALL_PHONE, 2f, listOf(Case.HOME_DEVICE_NOTES, Case.HOME_DND_VOLUME, Case.START_CHECK), subset = true),
             Run("pl", SMALL_PHONE, 1.3f, listOf(Case.HOME_DEVICE_NOTES, Case.HOME_DND_VOLUME), subset = true),
+            // The names of the assistant's parts, measured: in Polish they did not fit side by side
+            // at font 1.3 on either phone and ended with "…" (review of #320, S2).
+            Run("pl", SMALL_PHONE, 1.3f, listOf(Case.CAMERA_FIND, Case.CAMERA_SIGN_IN, Case.CAMERA_CHECK), subset = true),
+            Run("pl", PHONE, 1.3f, listOf(Case.CAMERA_FIND), subset = true),
         ) +
             // Where the safety note is reached only by scrolling during an alarm (PR 282): the
             // acknowledge and the state must stand at rest; the log says how much of the note does.
