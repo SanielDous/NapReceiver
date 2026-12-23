@@ -35,7 +35,7 @@ import java.io.File
  * (120 in the weekly run; the counter-proof runs it shorter).
  *
  * Every five minutes one outage of the script, in turn (detection time 3 s, grace period 30 s, the default):
- * - a held stream: the camera holds picture and sound for 0.7 s, under the one second of N8;
+ * - a held stream: the camera holds picture and sound for 0.7 s, far below the detection time;
  *   nothing may be seen as an outage;
  * - the camera goes away for 5 s, under the grace period: an outage, no alarm, back by itself;
  * - the camera goes away for 50 s: the alarm, which ends with the return (F25, default on);
@@ -200,19 +200,27 @@ class SoakE2eTest {
         val interruptionsBefore = interruptionLines()
         val begunAt = SystemClock.elapsedRealtime()
         outage.begin(relay)
+        if (!outage.isOutage) {
+            // A short hold ends after its time, and only then is watched for an outage: the trial
+            // run 51208569991 held it for all the watching and so made it a real outage.
+            SystemClock.sleep(outage.lastsMs)
+            outage.end(relay)
+        }
         val sawOutage = waitFor("the outage is seen (${outage.name})", outage.seenWithinMs, mustHappen = outage.isOutage) {
             MonitorMode.state == WatchdogState.INTERRUPTED || MonitorMode.state == WatchdogState.ALARM
         }
         if (!outage.isOutage && sawOutage) {
-            throw AssertionError("${outage.name}: under one second is no outage (N8), but the app saw one\n${history()}")
+            throw AssertionError("${outage.name}: a hold far below the detection time is no outage, but the app saw one\n${history()}")
         }
         if (outage.alarm) {
             waitFor("the alarm (${outage.name})", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
             waitFor("the alarm sounds (${outage.name})", UI_MS) { MonitorMode.alarmSounding }
         }
-        val remaining = outage.lastsMs - (SystemClock.elapsedRealtime() - begunAt)
-        if (remaining > 0) watchUntil(begunAt + outage.lastsMs, outage)
-        outage.end(relay)
+        if (outage.isOutage) {
+            val remaining = outage.lastsMs - (SystemClock.elapsedRealtime() - begunAt)
+            if (remaining > 0) watchUntil(begunAt + outage.lastsMs, outage)
+            outage.end(relay)
+        }
         waitFor("back to connected after ${outage.name}", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         if (outage.alarm) {
             // F25, default: the alarm sound stops when the connection is back.
@@ -347,7 +355,7 @@ class SoakE2eTest {
     /** One outage of the script. */
     private class Outage(
         val name: String,
-        /** Whether the app must see an outage; false for what N8 lets pass. */
+        /** Whether the app must see an outage; false for a hold far below the detection time. */
         val isOutage: Boolean,
         /** Whether the alarm must come. */
         val alarm: Boolean,
@@ -386,7 +394,7 @@ class SoakE2eTest {
         const val LONG_OUTAGE_MS = 50_000L
         const val SHORT_OUTAGE_MS = 5_000L
 
-        /** N8: a hold of the stream under one second is no outage. */
+        /** A hold of the stream far below the detection time (3 s) is no outage. */
         const val HOLD_MS = 700L
 
         /** The longest outage with its return, so that none begins too close to the end. */
