@@ -86,6 +86,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
@@ -518,7 +519,7 @@ private fun homeInsets(): WindowInsets = LocalHomeInsets.current ?: WindowInsets
 private enum class Part { TOP, PICTURE, REST, DISCLAIMER, BAR }
 
 /** The layers of the home screen: the content that scrolls, what stays above it, and the full screen. */
-private enum class Layer { CONTENT, OVERLAY, PROBE, FULL }
+private enum class Layer { CONTENT, OVERLAY, PROBE, FULL, MORE_BELOW }
 
 /**
  * Issue #141: how the home screen arranges its parts. Each is an arrangement of the same parts in
@@ -684,10 +685,26 @@ private fun HomeLayout(
             )
         }.single().measure(Constraints.fixed(width, viewportHeight))
         val shield = overlay[0].measure(Constraints.fixed(actionsWidth, pinned + bottomInset))
+        // O13, F8: while more of the content is below what is in view, a fade at the lower edge of
+        // the view says so; during an alarm on a small phone or with a large font the safety note
+        // would otherwise stay unseen until someone happens to scroll. Still, and nothing for TalkBack,
+        // which reads the content whole. Read here, so that only its change measures again.
+        val moreBelow = if (!whole && scroll.canScrollForward) {
+            subcompose(Layer.MORE_BELOW) {
+                Box(
+                    Modifier
+                        .background(Brush.verticalGradient(listOf(background.copy(alpha = 0f), background)))
+                        .testTag("home_more_below"),
+                )
+            }.single().measure(Constraints.fixed(actionsWidth, MORE_BELOW_DP.dp.roundToPx()))
+        } else {
+            null
+        }
         // Issue #141: the state line and the controls of the full screen, above the picture.
         val fullPart = if (whole) subcompose(Layer.FULL) { full() }.single().measure(Constraints.fixed(width, room)) else null
         layout(width, viewportHeight) {
             content.place(0, 0)
+            moreBelow?.place(actionsX, viewportHeight - shield.height - moreBelow.height)
             // Read here, so that scrolling only places the buttons again.
             if (!pinButtons) buttonsPart.place(actionsX, flowAt.intValue - scroll.value)
             // Above what scrolls behind them. A button to acknowledge higher than the window
@@ -2242,6 +2259,9 @@ private const val PICTURE_HEIGHT = Zoom.AREA_HEIGHT
  * alarm on a phone 320 dp wide, for one), and the note comes whole into view at its end.
  */
 internal const val MIN_PICTURE_SHARE = 0.5f
+
+/** O13, F8: how high the fade is that says more of the home screen is below. */
+private const val MORE_BELOW_DP = 32
 
 /**
  * Review of PR 282: and never lower than this, so that "whole picture" (two lines of a large label

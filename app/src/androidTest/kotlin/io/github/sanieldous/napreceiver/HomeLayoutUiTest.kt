@@ -598,6 +598,35 @@ class HomeLayoutUiTest {
     }
 
     /**
+     * O13, F8: while more of the home screen is below what is in view, a fade at the lower edge of
+     * the view says so, right above what stays at the bottom; scrolled to the end, and where
+     * everything fits, there is none. During an alarm in German at twice the font on a small phone
+     * the safety note is below; connected on a large phone everything fits.
+     */
+    @Test
+    fun aFadeSaysThatMoreIsBelowWhileTheContentDoesNotFit() {
+        val german = Locale.GERMAN
+        val words = resources(german)
+        var ui by mutableStateOf(alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error)))
+        screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 2f, german)) { ui }
+        assertTrue("the content does not fit", scrolled().second > 0f)
+        val fade = unclipped("home_more_below")
+        val bottom = bounds("home_bottom_actions")
+        assertEquals("the fade ends where what stays at the bottom begins", bottom.top, fade.bottom, PIXEL_SLACK)
+        assertTrue("the fade is no element for TalkBack", compose.onNodeWithTag("home_more_below").fetchSemanticsNode().config.none { (key, _) ->
+            key == SemanticsProperties.Text || key == SemanticsProperties.ContentDescription || key == SemanticsActions.OnClick
+        })
+        scrollBy(FAR)
+        assertGone("home_more_below")
+
+        // Everything fits: no fade.
+        compose.runOnIdle { ui = connected }
+        show(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP))
+        assertEquals("everything fits", 0f, scrolled().second, 0f)
+        assertGone("home_more_below")
+    }
+
+    /**
      * Review of PR 282, F8: the picture gives way to the safety note only while an alarm is shown.
      * Without one it keeps its size even where the content then has to scroll; during the alarm,
      * in Spanish on the store phone, it gets smaller, never below half its height.
