@@ -476,7 +476,7 @@ class MonitorService : MediaSessionService() {
         dndNoticePosted = silenced
         val notifications = getSystemService(NotificationManager::class.java)
         if (!silenced) {
-            notifications.cancel(NOTIFICATION_DND)
+            NotificationChannels.cancel(this, NOTIFICATION_DND)
             return
         }
         DiagnosticLog.add(LOG_TAG, "a mode that silences alarms came on: notification posted")
@@ -492,7 +492,7 @@ class MonitorService : MediaSessionService() {
      */
     private fun cancelDndNotice() {
         dndNoticePosted = false
-        runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_DND) }
+        runCatching { NotificationChannels.cancel(this, NOTIFICATION_DND) }
     }
 
     /** The texts of the check before a start, which say the same; "open setting" opens the modes. */
@@ -570,7 +570,7 @@ class MonitorService : MediaSessionService() {
         if (battery.onCharger && batteryShort.isNotEmpty()) {
             // On the charger the warning has done its job.
             DiagnosticLog.add(LOG_TAG, "battery warning ended, on the charger")
-            notifications.cancel(NOTIFICATION_BATTERY)
+            NotificationChannels.cancel(this, NOTIFICATION_BATTERY)
             MonitorMode.batteryText = ""
             batteryShort = ""
             showState(watchdog.snapshot)
@@ -2133,7 +2133,7 @@ class MonitorService : MediaSessionService() {
                 MonitorMode.alarmSounding = true
                 showAcknowledgeButton(true)
                 // A "connection is back" from before must not stand beside the new alarm.
-                notifications.cancel(NOTIFICATION_BACK)
+                NotificationChannels.cancel(this, NOTIFICATION_BACK)
                 DiagnosticLog.add(
                     LOG_WATCHDOG,
                     "alarm, cause ${causeLog(effect.cause)}, sound available=$sound, " +
@@ -3453,7 +3453,7 @@ class MonitorService : MediaSessionService() {
         val afterUpdate = resumedAfterUpdate
         val late = resumedEndedBeforeUpdate
         // Nothing of the run that ended stands beside this alarm.
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
+        NotificationChannels.cancel(this, NOTIFICATION_BACK)
         val title = getString(R.string.alarm_title_ended)
         val cause = getString(
             if (ended == Interruption.Ended.REPEATED) R.string.cause_ended_repeated else R.string.cause_ended_not_resumed,
@@ -3496,7 +3496,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.alarmTitle = ""
         MonitorMode.causeText = ""
         showAcknowledgeButton(false)
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         if (!acknowledged) return
         DiagnosticLog.add(LOG_WATCHDOG, "alarm acknowledged, monitoring stays off")
         marker.endedAcknowledged = true
@@ -3588,7 +3588,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.testAlarmSounding = false
         testAlarmEnded(how)
         DiagnosticLog.add(LOG_TAG, "test alarm ended: $how")
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         if (leaveFront) leaveFront()
     }
 
@@ -3645,13 +3645,13 @@ class MonitorService : MediaSessionService() {
         val interruptionAlarm = resume != null && marker.interruptionAlarm
         // F25: a "connection is back" of an earlier run, also one left by a process that died,
         // does not stand beside this one.
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
+        NotificationChannels.cancel(this, NOTIFICATION_BACK)
         if (resume == null) {
             marker.startRun(camera, clock())
         } else {
             marker.resumed(clock())
             // The alarm notification of the process that died would stay next to "receiving sound".
-            getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
+            NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         }
         lastHeartbeatMs = clock()
         pendingResumeNotice = resume != null
@@ -3702,7 +3702,7 @@ class MonitorService : MediaSessionService() {
         reconnectsTotal = 0
         alarmsTotal = 0
         lastAudioAtMs = 0
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_START_FAILURE)
+        NotificationChannels.cancel(this, NOTIFICATION_START_FAILURE)
         runId++
         looking = false
         pendingMove = null
@@ -3812,7 +3812,7 @@ class MonitorService : MediaSessionService() {
         backNotice = null
         // The alarm notification goes in every case. During monitoring the service is in front with
         // its own notification, never with this one.
-        notifications.cancel(NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         if (back != null) showBackNotice(back)
     }
 
@@ -3823,7 +3823,7 @@ class MonitorService : MediaSessionService() {
      */
     private fun showBackNotice(text: String) {
         val notifications = getSystemService(NotificationManager::class.java)
-        notifications.cancel(NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
         notifications.notify(NOTIFICATION_BACK, buildNoticeNotification(getString(R.string.notice_back_title), text))
     }
 
@@ -3847,7 +3847,7 @@ class MonitorService : MediaSessionService() {
         runId++
         looking = false
         pendingMove = null
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_MOVED)
+        NotificationChannels.cancel(this, NOTIFICATION_MOVED)
         if (networkCallbackRegistered) {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
@@ -3858,9 +3858,9 @@ class MonitorService : MediaSessionService() {
         feed(WatchdogEvent.Stop)
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BACK)
-        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_BATTERY)
+        NotificationChannels.cancel(this, NOTIFICATION_ALARM)
+        NotificationChannels.cancel(this, NOTIFICATION_BACK)
+        NotificationChannels.cancel(this, NOTIFICATION_BATTERY)
         MonitorMode.batteryText = ""
         MonitorMode.battery = null
         batteryShort = ""
