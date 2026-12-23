@@ -294,9 +294,11 @@ class TcpRelay(
     val port: Int = server.localPort
 
     /**
-     * With filtering: the RTP packets of the sound and of the picture passed on to the app, and when
-     * the last packet of the sound was, in [SystemClock.elapsedRealtime]. Tests that watch the sound
-     * tell by them whether a gap came with the camera's data or behind it, in the app.
+     * Without filtering: the RTP packets of the sound and of the picture the camera sent the app,
+     * and when the last packet of the sound was, in [SystemClock.elapsedRealtime]. They are counted
+     * on the side, after each piece was passed on as it came, so the bytes go through with the same
+     * timing as without counting. Tests that watch the sound tell by them whether a gap came with
+     * the camera's data or behind it, in the app.
      */
     val audioPackets = AtomicInteger()
     val videoPackets = AtomicInteger()
@@ -440,7 +442,7 @@ class TcpRelay(
             return
         }
         if (recording) pumpRequests(client, upstream, connection) else pump(client, upstream)
-        if (filtering) pumpFiltered(upstream, client, connection) else pump(upstream, client)
+        if (filtering) pumpFiltered(upstream, client, connection) else pump(upstream, client, PacketCounter())
     }
 
     /**
@@ -504,8 +506,6 @@ class TcpRelay(
         // Video packets dropped so far; the ones passed on are numbered without the gap, as a
         // camera that sends fewer would number them.
         var droppedVideo = 0
-        // What the message about to be written is: RTP of the sound, of the picture, or neither.
-        var passing = PASSING_OTHER
         try {
             val input = DataInputStream(BufferedInputStream(from.getInputStream()))
             val output = to.getOutputStream()
@@ -576,14 +576,8 @@ class TcpRelay(
                         videoLastTimestamp = timestamp
                         if (videoTimestampShift >= 0) writeTimestamp(packet, (timestamp - videoTimestampShift) and TIMESTAMP_MASK)
                     }
-                    passing = when {
-                        !rtp || length < RTP_HEADER -> PASSING_OTHER
-                        isVideo -> PASSING_VIDEO
-                        else -> PASSING_AUDIO
-                    }
                     byteArrayOf(first.toByte(), channel.toByte(), (length shr 8).toByte(), length.toByte()) + packet
                 } else {
-                    passing = PASSING_OTHER
                     answers.incrementAndGet()
                     rtspMessage(first, input).also {
                         if (recording) rtsp += RtspMessage(connection, fromApp = false, it.toString(Charsets.UTF_8))
@@ -593,13 +587,6 @@ class TcpRelay(
                 if (from.isClosed || to.isClosed) break
                 output.write(message)
                 output.flush()
-                when (passing) {
-                    PASSING_AUDIO -> {
-                        audioPackets.incrementAndGet()
-                        lastAudioPacketAtMs = SystemClock.elapsedRealtime()
-                    }
-                    PASSING_VIDEO -> videoPackets.incrementAndGet()
-                }
             }
         } catch (_: IOException) {
             // The other side is gone or the relay dropped the connection.
@@ -674,7 +661,7 @@ class TcpRelay(
         return message.toByteArray()
     }
 
-    private fun pump(from: Socket, to: Socket) = start("relay-pump") {
+    private fun pump(from: Socket, to: Socket, counter: PacketCounter? = null) = start("relay-pump") {
         val buffer = ByteArray(BUFFER_BYTES)
         try {
             val input = from.getInputStream()
@@ -686,6 +673,7 @@ class TcpRelay(
                 while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
                 if (from.isClosed || to.isClosed) break
                 output.write(buffer, 0, read)
+                counter?.take(buffer, read)
             }
         } catch (_: IOException) {
             // The other side is gone or the relay dropped the connection.
@@ -694,6 +682,82 @@ class TcpRelay(
         } finally {
             drop(from)
             drop(to)
+        }
+    }
+
+    /**
+     * Follows the stream of the camera as it was passed on and counts its RTP packets (RFC 2326,
+     * 10.12): an interleaved frame is `$`, the channel, two bytes of length and the packet; anything
+     * else is an RTSP answer, whose head ends with an empty line and whose body has the length its
+     * Content-Length says. Only reads; one per connection, on its pump's thread.
+     */
+    private inner class PacketCounter {
+        private var state = START
+        private var channel = 0
+        private var remaining = 0
+        private var packetByte = 0
+        private var payloadType = -1
+        private val head = StringBuilder()
+
+        fun take(bytes: ByteArray, count: Int) {
+            for (i in 0 until count) step(bytes[i].toInt() and 0xFF)
+        }
+
+        private fun step(b: Int) {
+            when (state) {
+                START -> if (b == INTERLEAVED) {
+                    state = CHANNEL
+                } else {
+                    head.setLength(0)
+                    head.append(b.toChar())
+                    state = RTSP_HEAD
+                }
+                CHANNEL -> {
+                    channel = b
+                    state = LENGTH_HIGH
+                }
+                LENGTH_HIGH -> {
+                    remaining = b shl 8
+                    state = LENGTH_LOW
+                }
+                LENGTH_LOW -> {
+                    remaining = remaining or b
+                    packetByte = 0
+                    payloadType = -1
+                    state = if (remaining == 0) START else PACKET
+                }
+                PACKET -> {
+                    if (packetByte == 1) payloadType = b and 0x7F
+                    packetByte++
+                    remaining--
+                    if (remaining == 0) {
+                        packetDone()
+                        state = START
+                    }
+                }
+                RTSP_HEAD -> {
+                    head.append(b.toChar())
+                    // No answer has a head this long: lost in the stream, it waits for the next frame.
+                    if (head.length > MAX_RTSP_HEAD) {
+                        state = START
+                    } else if (head.endsWith("\r\n\r\n")) {
+                        remaining = CONTENT_LENGTH.find(head)?.groupValues?.get(1)?.toInt() ?: 0
+                        state = if (remaining == 0) START else RTSP_BODY
+                    }
+                }
+                RTSP_BODY -> if (--remaining == 0) state = START
+            }
+        }
+
+        private fun packetDone() {
+            // RTP on the even channels; the video has a dynamic payload type, the sound (G.711) not.
+            if (channel % 2 != 0 || packetByte < RTP_HEADER || payloadType < 0) return
+            if (payloadType >= DYNAMIC_PAYLOAD_TYPES) {
+                videoPackets.incrementAndGet()
+            } else {
+                audioPackets.incrementAndGet()
+                lastAudioPacketAtMs = SystemClock.elapsedRealtime()
+            }
         }
     }
 
@@ -722,9 +786,17 @@ class TcpRelay(
         private const val SEQUENCES = 65_536
         private const val SEQUENCE_MASK = 0xFFFF
         private const val DYNAMIC_PAYLOAD_TYPES = 96
-        private const val PASSING_OTHER = 0
-        private const val PASSING_AUDIO = 1
-        private const val PASSING_VIDEO = 2
+
+        /** The states of [PacketCounter]. */
+        private const val START = 0
+        private const val CHANNEL = 1
+        private const val LENGTH_HIGH = 2
+        private const val LENGTH_LOW = 3
+        private const val PACKET = 4
+        private const val RTSP_HEAD = 5
+        private const val RTSP_BODY = 6
+        private const val MAX_RTSP_HEAD = 16_384
+        private val CONTENT_LENGTH = Regex("(?i)content-length:\\s*(\\d+)")
         private const val RTP_EXTENSION = 0x10
         private const val NAL_TYPE = 0x1F
         private const val NAL_NON_IDR_SLICE = 1

@@ -57,8 +57,8 @@ class IdlePhoneE2eTest {
         SettingsStore(context).save(SHORT)
         SetupMarker(context).finished = true
         val camera = Uri.parse(cameraUrl)
-        // Filtering: the relay counts the packets of the sound it passes on (see [Probe]).
-        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, filtering = true)
+        // The plain relay, as in trial 8: it counts the packets on the side, after passing them on (see [Probe]).
+        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT)
         notifications.cancelAll()
         // No change to the background stream during the test: the sound is watched without a gap.
         MonitorService.backgroundDelayForTestsMs = NO_BACKGROUND_CHANGE_MS
