@@ -1,6 +1,7 @@
 package io.github.sanieldous.napreceiver.playback
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.Ringtone
@@ -12,16 +13,22 @@ import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import androidx.annotation.VisibleForTesting
 import io.github.sanieldous.napreceiver.core.alarm.AlarmRamp
 import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
+import io.github.sanieldous.napreceiver.core.alarm.AlarmToneCheck
 
 /**
- * F23, first part: alarm sound on the alarm stream of the device, independent of the media
- * volume, plus vibration. Both run in the service and do not depend on a notification (G3).
+ * F23: alarm sound on the alarm stream of the device, independent of the media volume, plus
+ * vibration. Both run in the service and do not depend on a notification (G3).
  *
- * Not built yet: forcing the phone speaker while headphones or Bluetooth are connected, and an
- * own sound file. Until then the alarm sound set on the phone is used, or its ringtone or
- * notification sound if no alarm sound is set.
+ * The sound is the one chosen in the app (14.2), else the alarm sound set on the phone, or its
+ * ringtone or notification sound if no alarm sound is set. Whether the phone speaker sounds beside
+ * headphones or Bluetooth is left to Android's routing of the alarm usage (E13, a device test).
+ *
+ * While the alarm sounds, [AlarmToneCheck] looks whether the tone really plays; a tone that does
+ * not makes the phone vibrate and is started again (decision of 22.12.2026, issue #261).
+ * Main thread only.
  */
 class AlarmPlayer(private val context: Context) {
 
@@ -37,35 +44,42 @@ class AlarmPlayer(private val context: Context) {
     private var ownSoundInUse = false
     private var defaultIsSet = false
 
+    /** The sound the alarm plays or tries to play; a new start of the tone takes it again. */
+    private var toneUri: Uri? = null
+
+    /** An alarm runs, from [start] to [stop], whether its tone plays or not. */
+    private var active = false
+    private val toneCheck = AlarmToneCheck()
+    private var reportedMissing = false
+
     /** The alarm volume of the phone before this alarm raised it; null if it did not. */
     private var volumeBefore: Int? = null
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val vibrator = context.getSystemService(VibratorManager::class.java).defaultVibrator
+    private val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
+    /** An alarm runs, also one whose tone could not be started. */
     val isActive: Boolean
-        get() = ringtone != null
+        get() = active
 
-    // Red commit of PR "check the alarm tone": the seams of the tests only, no new behaviour.
+    /** An alarm runs and its tone does not play now: the phone vibrates instead. */
     val toneMissing: Boolean
-        get() = false
-    var onToneMissing: ((Boolean) -> Unit)? = null
-    private val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        get() = active && toneCheck.missing
 
-    @androidx.annotation.VisibleForTesting
-    fun stopToneForTests() {
-        handler.removeCallbacks(ramp)
-        ringtone?.let { runCatching { it.stop() } }
-    }
+    /** Told on the main thread whenever [toneMissing] changes. */
+    var onToneMissing: ((Boolean) -> Unit)? = null
 
     /**
-     * Starts the alarm and returns false if no sound could be started.
+     * Starts the alarm and returns false if no sound could be started. The alarm runs all the
+     * same until [stop]: it vibrates, and its tone is tried again (see [AlarmToneCheck]).
      *
      * S5: sound and vibration are never both off. The phone therefore vibrates even with the
      * vibration switched off whenever the sound may not be heard: no sound is set on the phone
      * for alarms, ringing or notifications, it cannot be played, or the alarm volume is at zero.
      */
     fun start(vibrate: Boolean, rampSeconds: Int? = null, alwaysMaximum: Boolean = false, soundUri: String? = null): Boolean {
-        if (ringtone != null) return true
+        if (active) return !toneCheck.missing
+        active = true
         if (alwaysMaximum) raiseAlarmVolume()
         // Which kind of sound is really set on the phone: the general address of "the default
         // sound" exists even when the user has chosen "none", and playing it gives silence.
@@ -86,7 +100,8 @@ class AlarmPlayer(private val context: Context) {
         defaultIsSet = chosen != null
         if (tone == null) tone = defaultUri?.let { play(it, rampSeconds) }
         val playing = tone != null
-        if (playing) ringtone = tone
+        ringtone = tone
+        toneUri = if (ownSoundInUse) own else defaultUri
         if (playing && ramping) {
             rampStartedAtMs = SystemClock.elapsedRealtime()
             rampOverSeconds = rampSeconds
@@ -94,12 +109,24 @@ class AlarmPlayer(private val context: Context) {
         }
         val audible = playing && (ownSoundInUse || chosen != null) && audioManager.getStreamVolume(AudioManager.STREAM_ALARM) > 0
         if (vibrate || !audible || ownFailed) vibrate()
-        // Starting a sound does not tell whether it plays. A moment later the player knows.
-        if (playing) handler.postDelayed(soundCheck, SOUND_CHECK_MS)
         if (!audible) {
             DiagnosticLog.add("Alarm", "alarm sound may not be audible (playing=$playing, sound set=${ownSoundInUse || chosen != null}), vibrating")
         }
+        // Starting a sound does not tell whether it plays. A moment later the player knows, and
+        // from then on the check comes back while the alarm runs, also when nothing started.
+        follow(toneCheck.started(playing, SystemClock.elapsedRealtime()))
         return playing
+    }
+
+    /** Logs a verdict of [toneCheck], tells the screens and plans the next check. */
+    private fun follow(verdict: AlarmToneCheck.Verdict) {
+        verdict.log?.let { DiagnosticLog.add("Alarm", it) }
+        if (verdict.missing != reportedMissing) {
+            reportedMissing = verdict.missing
+            onToneMissing?.invoke(verdict.missing)
+        }
+        handler.removeCallbacks(checkTone)
+        handler.postDelayed(checkTone, verdict.nextCheckMs)
     }
 
     /**
@@ -164,26 +191,49 @@ class AlarmPlayer(private val context: Context) {
         )
     }
 
-    /** S5: an alarm whose sound did not start vibrates, also with the vibration switched off. */
-    private val soundCheck = Runnable {
-        val tone = ringtone ?: return@Runnable
-        if (runCatching { tone.isPlaying }.getOrDefault(false)) return@Runnable
-        DiagnosticLog.add("Alarm", "alarm sound is not playing (own sound=$ownSoundInUse), vibrating")
-        vibrate()
-        if (ownSoundInUse && defaultIsSet) {
-            // The sound chosen in the app may be gone. The sound of the phone, at full volume;
-            // the chosen one is only given up once the other has started.
-            handler.removeCallbacks(ramp)
-            val replacement = defaultUri?.let { play(it, rampSeconds = null) }
-            if (replacement != null) {
+    /**
+     * S5 and the decision of 22.12.2026 (issue #261): while the alarm runs, its tone is checked
+     * again and again. One that does not play vibrates, also with the vibration switched off, and
+     * is started again as [AlarmToneCheck] says.
+     */
+    private val checkTone = Runnable {
+        if (!active) return@Runnable
+        val playing = ringtone?.let { runCatching { it.isPlaying }.getOrDefault(false) } ?: false
+        val verdict = toneCheck.checked(playing, SystemClock.elapsedRealtime())
+        if (!playing) vibrate()
+        if (verdict.restart) startToneAgain()
+        follow(verdict)
+    }
+
+    /**
+     * A new start of the tone, at full volume. The sound chosen in the app may be gone: then the
+     * sound of the phone, if one is set; the chosen one is only given up once the other has
+     * started. If nothing starts, the old tone is told to play once more.
+     */
+    private fun startToneAgain() {
+        handler.removeCallbacks(ramp)
+        val old = ringtone
+        val uri = if (ownSoundInUse && defaultIsSet) defaultUri else toneUri ?: defaultUri
+        val fresh = uri?.let { play(it, rampSeconds = null) }
+        if (fresh != null) {
+            old?.let { runCatching { it.stop() } }
+            ringtone = fresh
+            if (uri != toneUri) {
+                DiagnosticLog.add("Alarm", "the chosen alarm sound did not play, using the sound of the phone")
                 ownSoundInUse = false
-                runCatching { tone.stop() }
-                ringtone = replacement
-            } else {
-                runCatching { tone.volume = 1f }
-                runCatching { tone.play() }
+                toneUri = uri
             }
+        } else if (old != null) {
+            runCatching { old.volume = 1f }
+            runCatching { old.play() }
         }
+    }
+
+    /** Tests: the tone stops as if its player had died; the alarm itself goes on. */
+    @VisibleForTesting
+    fun stopToneForTests() {
+        handler.removeCallbacks(ramp)
+        ringtone?.let { runCatching { it.stop() } }
     }
 
     /** Raises the volume of the tone step by step until it is full. */
@@ -229,22 +279,31 @@ class AlarmPlayer(private val context: Context) {
 
     fun stop() {
         handler.removeCallbacks(ramp)
-        handler.removeCallbacks(soundCheck)
+        handler.removeCallbacks(checkTone)
         runCatching { warningTone?.stop() }
         warningTone = null
         vibrator.cancel()
-        ringtone?.stop()
+        ringtone?.let { runCatching { it.stop() } }
         ringtone = null
+        toneUri = null
+        active = false
+        if (reportedMissing) {
+            reportedMissing = false
+            onToneMissing?.invoke(false)
+        }
         // After the tone: putting the volume back must not be heard as a drop.
         restoreAlarmVolume()
     }
 
     companion object {
         private const val RAMP_STEP_MS = 250L
-        private const val SOUND_CHECK_MS = 2_000L
 
+        /**
+         * Tests: so many of the next tones fail to start, as on a phone whose alarm sound cannot
+         * be played. Only a debug build reads it.
+         */
         @Volatile
-        @androidx.annotation.VisibleForTesting
+        @VisibleForTesting
         var failingTonesForTests: Int = 0
     }
 }
