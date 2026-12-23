@@ -69,7 +69,7 @@ case is a test case `Lifecycle.<case>` in `<out>/rep-<k>/results/TEST-lifecycle.
 | `kill` | `kill -9` of the process while monitoring, as the low-memory killer does | Android starts the sticky service again; monitoring of the same stored camera with the stored settings is connected again; "Monitoring runs again" names the gap, no error, no update; no alarm (F41) |
 | `crash` | `am crash` | the same, and the notice says "after an error", the log has the last crash (F41, F43) |
 | `force-stop` | `am force-stop`, 20 s, then the app is opened | nothing starts again; the home screen shows the hint of F42; the marker stays |
-| `force-stop-reminder` | the same with the reminder of 14.3 On | no reminder of a restart: the phone did not restart |
+| `force-stop-reminder` | the same with the reminder of 14.3 On | no reminder of a restart is posted, not even for the moment until the app cancels it (the event log of the notification service, `notification_enqueue`): since Android 15 an app that leaves the stopped state gets `BOOT_COMPLETED`, though the phone did not restart; `reboot` checks that the event log shows a reminder that was posted |
 | `reboot` | `adb reboot` with the reminder of 14.3 On | the reminder appears; monitoring does not start (section 7); opening the app takes it away and shows no hint of F42 |
 | `reboot-off` | the same with the reminder Off, its default | no reminder |
 | `update-same` | `adb install -r` of the same build while monitoring | resumed, the notice names the update and has no sound (F44) |

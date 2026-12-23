@@ -257,6 +257,14 @@ case_force-stop-reminder() {
   sleep 5
   evidence "opened"
   if has_notification 6; then fail "14.3: after a forced stop and opening the app, the reminder of a restart stands, though the phone did not restart"; fi
+  # The app opening cancels it at once (MainActivity.onStart), but it was posted, with its sound:
+  # the event log of the notification service keeps every notification that was posted.
+  timeout 60 adb logcat -d -b events > "$dir/events.txt" 2>&1
+  local posted
+  posted=$(grep -F "notification_enqueue" "$dir/events.txt" | grep -F "$pkg,6," | head -n 1)
+  if [[ -n "$posted" ]]; then
+    fail "14.3: after a forced stop the app posted the reminder of a restart, though the phone did not restart: $posted"
+  fi
   step expectEndedHint -e reminder on
 }
 
@@ -286,6 +294,10 @@ reboot_case() { # reboot_case on|off
       sleep 2
     done
     has_notification 6 && note "14.3: the reminder appeared"
+    # The control for force-stop-reminder: the event log shows a reminder that was posted.
+    timeout 60 adb logcat -d -b events > "$dir/events.txt" 2>&1
+    grep -F "notification_enqueue" "$dir/events.txt" | grep -F "$pkg,6," | head -n 1 > "$dir/posted.txt"
+    [[ -s "$dir/posted.txt" ]] || fail "the event log does not show the reminder that was posted: the check of force-stop-reminder would see nothing"
   else
     sleep 15
     if has_notification 6; then fail "14.3: the reminder appeared although the setting is Off"; fi
