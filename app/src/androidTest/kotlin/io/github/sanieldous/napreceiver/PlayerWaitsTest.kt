@@ -52,4 +52,42 @@ class PlayerWaitsTest {
         assertEquals(listOf(8L, 500L, Long.MAX_VALUE), playerWaitsMs(log))
         assertEquals(3, playerWaits(log))
     }
+
+    /**
+     * Run 51259227184: the audio renderer was not ready before the one wait (an audio device that
+     * stalled), the video never. A second wait with both named, and one after both were ready.
+     */
+    @Test
+    fun eachWaitNamesTheRenderersNotReadyBeforeIt() {
+        val log = """
+            06:14:28.353 Monitor: first video frame on the screen
+            06:14:28.354 Monitor: audio renderer not ready
+            06:14:28.354 Monitor: playback state 2
+            06:14:28.357 Monitor: audio renderer ready
+            06:14:28.357 Monitor: playback state 3
+            06:14:30.000 Monitor: video renderer not ready
+            06:14:30.001 Monitor: audio renderer not ready
+            06:14:30.002 Monitor: playback state 2
+            06:14:30.010 Monitor: receiving 473 kbit/s, playback state 2
+            06:14:30.100 Monitor: video renderer ready
+            06:14:30.100 Monitor: audio renderer ready
+            06:14:30.101 Monitor: playback state 3
+            06:14:31.000 Monitor: playback state 2
+        """.trimIndent()
+
+        assertEquals(listOf(setOf("audio"), setOf("video", "audio"), emptySet<String>()), waitRenderers(log))
+        assertEquals(3, playerWaits(log))
+        assertEquals(1, videoNotReadyReports(log))
+    }
+
+    /** The renderer's own line about a frame not at hand is no report of Media3's. */
+    @Test
+    fun onlyMediasReportOfTheVideoRendererCounts() {
+        val log = """
+            06:14:28.389 Monitor: video not ready (no frame at hand), the sound plays on
+            06:14:28.400 Monitor: audio renderer not ready
+        """.trimIndent()
+
+        assertEquals(0, videoNotReadyReports(log))
+    }
 }
