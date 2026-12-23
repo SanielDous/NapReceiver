@@ -23,6 +23,7 @@ run red when a job of their scope ran.
 import argparse
 import datetime
 import fnmatch
+import gzip
 import importlib.util
 import json
 import os
@@ -92,6 +93,31 @@ def matches(entry, scope, test):
 
 # --- one job -----------------------------------------------------------------------------------
 
+# A tap after typing that brought no result and was repeated (tapAfterTyping in CameraPath.kt,
+# "tapping <tag> again"). Since the first tap waits for the keyboard to come to rest, a repeat is a
+# finding: a button a user would have to tap twice, or a test that taps too early. Counted per run
+# and listed in the summary. Report only until three full runs of all blocks were free of them;
+# then TAP_REPEATS_FAIL turns a repeat red (decision on PR #275, from #266's review, U3).
+TAP_REPEAT = re.compile(r"tapping (\S+) again \(try (\d+)\)")
+TAP_REPEATS_FAIL = False
+
+
+def tap_repeats(run):
+    """{tag: repeats} from the logcat files of one run (rep-k/logcat.txt, .gz or plain)."""
+    counts = {}
+    for path in sorted(run.glob("logcat*.txt*")) if run.is_dir() else []:
+        opener = gzip.open if path.suffix == ".gz" else open
+        try:
+            with opener(path, "rt", encoding="utf-8", errors="replace") as text:
+                for line in text:
+                    match = TAP_REPEAT.search(line)
+                    if match:
+                        counts[match.group(1)] = counts.get(match.group(1), 0) + 1
+        except OSError:
+            continue
+    return counts
+
+
 def read_runs(directory, runs):
     """Per run k (1..runs): {"status": exit code or None, "cases": {test: (outcome, lines)}}."""
     result = {}
@@ -110,14 +136,15 @@ def read_runs(directory, runs):
             previous = cases.get(name)
             if previous is None or previous[0] != "failed":
                 cases[name] = (outcome, lines)
-        result[k] = {"status": status, "cases": cases, "unreadable": unreadable, "present": run.is_dir()}
+        result[k] = {"status": status, "cases": cases, "unreadable": unreadable, "present": run.is_dir(),
+                     "tap_repeats": tap_repeats(run)}
     return result
 
 
 def judge_job(runs, scope, known, allowed, fault=""):
     tests = sorted({name for run in runs.values() for name in run["cases"]})
     report = {"failed": [], "flaky": [], "skipped": [], "incomplete": [], "known": [], "known_passing": [],
-              "allowed_skips": [], "problems": [], "tests": {}}
+              "allowed_skips": [], "problems": [], "tests": {}, "tap_repeats": []}
     for k, run in sorted(runs.items()):
         if not run["present"]:
             report["problems"].append(f"run {k}: no results at all (the job broke off before it)")
@@ -159,7 +186,11 @@ def judge_job(runs, scope, known, allowed, fault=""):
             (report["known"] if known_entry and not fault else report["failed"]).append(name)
         elif ran and known_entry and not fault:
             report["known_passing"].append(name)
+    for k, run in sorted(runs.items()):
+        for tag, count in sorted(run.get("tap_repeats", {}).items()):
+            report["tap_repeats"].append(f"run {k}: `{tag}` tapped again {count} time(s)")
     red = any(report[key] for key in ("failed", "flaky", "skipped", "incomplete", "problems"))
+    red = red or (TAP_REPEATS_FAIL and bool(report["tap_repeats"]))
     report["verdict"] = "red" if red else "green"
     return report
 
@@ -172,6 +203,8 @@ def job_markdown(meta, report):
                  f"known failures {counts['known']}.")
     lines.append("")
     lines += [f"- Problem: {problem}" for problem in report["problems"]]
+    lines += [f"- Tap after typing repeated{'' if TAP_REPEATS_FAIL else ' (reported only)'}: {item}"
+              for item in report.get("tap_repeats", [])]
     for key, heading in (("failed", "Failed"), ("flaky", "Flaky"), ("skipped", "Skipped unexpectedly"),
                          ("incomplete", "Missing in a run"), ("known", "Known failure"),
                          ("known_passing", "Known failure that passes now, remove its line"),

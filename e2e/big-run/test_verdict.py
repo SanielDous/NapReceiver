@@ -95,6 +95,17 @@ with tempfile.TemporaryDirectory() as folder:
     report = verdict.judge_job(verdict.read_runs(root, 3), "versions@36", [], [])
     check("a run without results is red", report["verdict"] == "red" and len(report["problems"]) >= 2)
 
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A, B], [A, B]])
+    with gzip.open(root / "rep-2" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+        log.write("12-23 W CameraPath: tapping camera_signin_next again (try 2): the tap before brought no result\n")
+    report = verdict.judge_job(verdict.read_runs(root, 2), "versions@36", [], [])
+    check("a repeated tap is counted per run", report["tap_repeats"] == ["run 2: `camera_signin_next` tapped again 1 time(s)"])
+    check("a repeated tap is reported only, for now", report["verdict"] == ("red" if verdict.TAP_REPEATS_FAIL else "green"))
+    check("the summary lists it", any("tapped again" in line for line in verdict.job_markdown({"name": "j", "runs": 2}, report)))
+
 report = judge([[A, ("B", "b", "failed")]], fault="alarm-silent")
 check("a counter-proof job lists its failures as failed", report["failed"] == ["B.b"])
 

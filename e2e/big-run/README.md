@@ -153,6 +153,18 @@ into the summary of the run. A test is
 A run whose Gradle failed without a failed test (the instrumentation crashed) or without any
 result is red as well. The scope of a job is `<block>@<api>`, for example `versions@37.2`.
 
+The summary counts, per run, the taps after typing that `tapAfterTyping` (`CameraPath.kt`) had to
+repeat because the first brought no result ("tapping <tag> again" in logcat). The first tap waits
+for the keyboard to come to rest, so a repeat is a finding: a button a user would tap twice, or a
+test that taps too early. They are reported only until three full runs of all blocks are free of
+them; then `TAP_REPEATS_FAIL` in `verdict.py` turns them red.
+
+Skips: the pull requests' `e2e/expected-skips.txt` has no Android versions, and
+`assumeOnPhonesRequireOnThePipeline` fails on API 36 but skips on the other versions. The big run
+judges with `allowed-skips.txt`, which adds a scope to each entry (for example `versions@37*
+PermissionSettingsTest.*`) and takes every line of `e2e/expected-skips.txt` for every scope; it
+never runs `junit-summary.py`'s check of skips, which knows API 36 only.
+
 `known-failures.txt` lists tests that fail for a reason outside the app, with the scope, a reason
 and an expiry date. A listed test that passes is named in the summary so that its line can go; an
 entry past its date turns the run red when a job of its scope ran.
