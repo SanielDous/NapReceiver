@@ -57,14 +57,19 @@ class Block:
     # Classes of app/src/androidTestBigRun that run with a sharded block, in a job of their own
     # per Android version (the shards never run them, see without_big_run_classes).
     own_classes: list = field(default_factory=list)
+    # A block that is not sharded but too long for one job: one job per part, each with the
+    # block's arguments and its own (label, [arguments]).
+    parts: list = field(default_factory=list)
 
 
 BLOCKS = [
     # The sequences of a user on the screen (start, stop, turn, language, picture in picture, back
     # and reopen, ended from the notification, ...) with the picture checked after each (#315),
-    # about two minutes, too long for the pull requests.
+    # about two minutes, too long for the pull requests. The two further sessions of the short holds
+    # of the stream (#290, ShortHoldAllSessionsE2eTest in app/src/androidTest, which bigRunOnly of
+    # e2e/shard-args.sh keeps out of the shards) run beside them.
     Block("versions", "1", "Android versions", "suite", apis=APIS, sharded=True,
-          own_classes=["ScreenPictureSequencesE2eTest"]),
+          own_classes=["ScreenPictureSequencesE2eTest", "ShortHoldAllSessionsE2eTest"]),
     Block(
         "soak", "2", "Soak, two hours", "suite",
         arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.SoakE2eTest"],
@@ -89,6 +94,15 @@ BLOCKS = [
             "StreamFormatsE2eTest", "RtspsE2eTest", "SeveralCamerasE2eTest", "SeveralCamerasUiTest",
             "StreamProofE2eTest", "CameraVarietyE2eTest", "CameraRestartE2eTest", "CameraCredentialsE2eTest",
         )), f"{RUNNER_ARGUMENT}.cameraVariety=all"],
+    ),
+    # Block 6: every screen in the eight languages, three font scales and seven windows
+    # (ScreenMatrixTest, #296: 168 configurations of 39 screens); the pull requests run a sample.
+    # One job per language, so that each job stays short and a finding names its language.
+    Block(
+        "screens", "6", "Screens", "suite",
+        arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.ScreenMatrixTest", f"{RUNNER_ARGUMENT}.screens=all"],
+        parts=[(language, [f"{RUNNER_ARGUMENT}.screensLanguages={language}"])
+               for language in ("en", "de", "es", "fr", "it", "nl", "pl", "pt-BR")],
     ),
     # Block 7 is a workflow of its own (it needs a windowed emulator and PulseAudio on the runner):
     # big-run.yml calls it and judges its results like a job of the matrix.
@@ -225,6 +239,9 @@ def suite_jobs(block, apis, shards, runs, root, fault="", tests=()):
             if block.own_classes and not fault:
                 jobs.append(job(block, api, "", [selected_argument(block.own_classes)] + block.arguments, runs, fault,
                                 "own classes"))
+        elif block.parts:
+            for label, extra in block.parts:
+                jobs.append(job(block, api, "", block.arguments + extra, runs, fault, label))
         else:
             jobs.append(job(block, api, "", block.arguments, runs, fault))
     return jobs
