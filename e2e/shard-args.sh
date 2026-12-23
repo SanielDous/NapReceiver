@@ -21,6 +21,8 @@ package=io.github.sanieldous.napreceiver
 #            DecoderErrorE2eTest 130 s and smaller                                  = about 850 s
 #   shard 4: NotificationPictureE2eTest 296 s, AlarmToneE2eTest 106 s and smaller   = about 820 s
 #   shard 5: all others, StreamFormatsE2eTest 246 s the longest, and new classes    = about 845 s
+# ShortHoldE2eTest (#286, 110 s in run 51321118532) went to shard 2, the shortest in the first
+# green run of the five on main (run 51358757223: 829 / 796 / 825 / 863 / 877 s of tests).
 # The first run with five shards (CI 51318352743, before StreamFormatsE2eTest) took 15 to 20
 # minutes on the clock.
 # DeviceNotesE2eTest (#284, about 150 s: 131 s for its seven tests in CI 51345084468 and one more)
@@ -57,6 +59,7 @@ shard2=(
   HomeLayoutUiTest
   VideoRepairE2eTest
   VideoAfterHoursE2eTest
+  ShortHoldE2eTest
   ResumeAfterDeathTest
 )
 shard3=(
