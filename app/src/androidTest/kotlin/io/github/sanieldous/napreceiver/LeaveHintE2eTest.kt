@@ -164,13 +164,13 @@ class LeaveHintE2eTest {
     fun noHintWhenTheAppOpensSettingsButWhenLeftAfterwards() {
         startConnectedAndHeard()
         scenario.onActivity { it.startActivity(Intent(Settings.ACTION_SETTINGS)) }
-        waitUntil("the app is out of sight behind the settings", UI_MS) { scenario.state == Lifecycle.State.CREATED }
+        waitUntil("the app is out of sight behind the settings", UI_MS) { settledIn(Lifecycle.State.CREATED) }
         SystemClock.sleep(SETTLE_MS)
         assertEquals("no hint when the app opened the settings", emptyList<LeaveHint>(), hints.toList())
 
         // Back to the app, as its icon would bring it: the settings above it go (singleTask).
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        waitUntil("the app is in front again", UI_MS) { scenario.state == Lifecycle.State.RESUMED }
+        waitUntil("the app is in front again", UI_MS) { settledIn(Lifecycle.State.RESUMED) }
         instrumentation.runOnMainSync { LeaveNotice.lastShownMs = null }
 
         scenario.moveToState(Lifecycle.State.CREATED)
@@ -204,6 +204,16 @@ class LeaveHintE2eTest {
             }
             done
         }
+    }
+
+    /**
+     * Whether the activity has come to rest in [state]. While Android moves it, ActivityScenario
+     * has no state to give and throws (stage RESTARTED, run 51221659813): not there yet.
+     */
+    private fun settledIn(state: Lifecycle.State): Boolean = try {
+        scenario.state == state
+    } catch (_: NullPointerException) {
+        false
     }
 
     /** Waits against the clock of the device; the app runs on its own meanwhile. */

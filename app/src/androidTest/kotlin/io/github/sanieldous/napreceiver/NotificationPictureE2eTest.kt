@@ -699,7 +699,10 @@ class NotificationPictureE2eTest {
         waitUntil("the outage is seen", DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.INTERRUPTED }
         relay().pass()
         waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-        waitUntil("the new session plays", UI_MS) { "playback state 3" in after("-> CONNECTED") }
+        // The new session's own line, once it plays. "playback state 3" after "connected" is no
+        // sign of it: the session plays before the watchdog says "connected", and then only the
+        // rate line every 5 s says state 3, at times just after the wait ran out (run 51234782689).
+        waitUntil("the new session plays", UI_MS) { " plays: first sound after " in after("-> INTERRUPTED") }
         SystemClock.sleep(CHECK_SETTLE_MS)
         val waitsBefore = waits()
 

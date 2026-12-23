@@ -57,7 +57,8 @@ import kotlin.concurrent.thread
  * numbered 65536 - [packetsToWrap].
  *
  * Without [video], it drops the video
- * and passes the sound: a camera whose picture died while its sound lives. [videoKeyFramesOnly]
+ * and passes the sound: a camera whose picture died while its sound lives. Without [audio], the
+ * other way round: a camera whose microphone died while its picture goes on (scenario 8). [videoKeyFramesOnly]
  * plays a camera at a low frame rate. The video packets it passes are numbered without the gaps.
  *
  * With [videoTimesFallBackAfterMs], the relay plays what Media3 1.11.1 makes of the video 13 h 15 min
@@ -140,6 +141,19 @@ class TcpRelay(
     var video: Boolean = true
         set(value) {
             check(filtering) { "a relay without filtering cannot drop the video" }
+            field = value
+        }
+
+    /**
+     * Whether the sound of the camera reaches the app; without it the picture goes on alone, a
+     * camera whose microphone died in a running session (scenario 8). The sound is the track with a
+     * static payload type: at the test camera's `/cam`, G.711 (payload type 8). Its RTCP passes, as
+     * a camera's reports go on. Needs [filtering].
+     */
+    @Volatile
+    var audio: Boolean = true
+        set(value) {
+            check(filtering) { "a relay without filtering cannot drop the sound" }
             field = value
         }
 
@@ -505,6 +519,10 @@ class TcpRelay(
                         continue
                     }
                     val isVideo = rtp && length >= RTP_HEADER && (packet[1].toInt() and 0x7F) >= DYNAMIC_PAYLOAD_TYPES
+                    if (rtp && length >= RTP_HEADER && !isVideo && !audio) {
+                        withheldFrames.incrementAndGet()
+                        continue
+                    }
                     val videoHeld = videoLateMs > 0 && System.currentTimeMillis() - openedAt < videoLateMs
                     if (isVideo && (!video || videoHeld || (videoKeyFramesOnly && betweenKeyFrames(packet)))) {
                         withheldFrames.incrementAndGet()
