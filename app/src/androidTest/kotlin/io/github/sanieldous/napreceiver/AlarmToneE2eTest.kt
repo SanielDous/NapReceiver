@@ -129,8 +129,18 @@ class AlarmToneE2eTest {
             SystemClock.elapsedRealtime() - alarmAt >= AlarmToneCheck.SLOW_ATTEMPT_MS - TIMING_SLACK_MS,
         )
         waitUntil("the check confirms the tone", UI_MS) { !MonitorMode.alarmToneMissing }
-        waitUntil("the alarm screen no longer says the tone is missing", UI_MS) {
-            runCatching { compose.onAllNodesWithTag("alarm_tone_missing").fetchSemanticsNodes().isEmpty() }.getOrDefault(false)
+        // A minute without a touch: the emulator's screen may have gone off and taken the alarm
+        // screen out of the resumed state, where the test cannot read it. Someone woken looks at it.
+        Phone.screenOnAndUnlocked()
+        var problem = "none"
+        try {
+            waitUntil("the alarm screen no longer says the tone is missing", UI_MS) {
+                runCatching { compose.onAllNodesWithTag("alarm_tone_missing").fetchSemanticsNodes().isEmpty() }
+                    .onFailure { problem = it.toString() }
+                    .getOrDefault(false)
+            }
+        } catch (timeout: AssertionError) {
+            throw AssertionError("${timeout.message}\nlast problem reading the screen: $problem; alarm screen ${alarmScreen?.state}")
         }
         assertTrue("the log says the tone plays again: ${log()}", "alarm sound plays again" in DiagnosticLog.text())
 
