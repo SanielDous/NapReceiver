@@ -32,10 +32,12 @@ import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.ui.HomeScreen
+import io.github.sanieldous.napreceiver.ui.HomeStateTone
 import io.github.sanieldous.napreceiver.ui.MonitorUi
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.SetupScreen
 import io.github.sanieldous.napreceiver.ui.StartCheckDialog
+import io.github.sanieldous.napreceiver.ui.StateTone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -304,6 +306,93 @@ class HearingAndChecksUiTest {
         compose.onNodeWithTag("start_check_start").performClick()
         compose.runOnIdle {
             assertEquals(listOf(StartProblem.FULL_SCREEN_DENIED), fixed)
+            assertTrue("the start is not blocked", started)
+        }
+    }
+
+    /**
+     * Issue #261, points 2 and 4: "Do not disturb" that silences the alarm and the sound on a
+     * Bluetooth device are notes beside the state, in amber, the one about the alarm first and
+     * with its way out. They do not replace the state, which still says that sound arrives.
+     */
+    @Test
+    fun theHomeScreenNotesDoNotDisturbAndBluetoothBesideTheState() {
+        var opened = 0
+        var ui by mutableStateOf(connected.copy(alarmSilencedByDnd = true, soundOnBluetooth = true))
+        compose.setContent {
+            HomeScreen(
+                controller = null,
+                camera = null,
+                cameraLoaded = true,
+                credentialsLost = false,
+                ui = ui,
+                keepScreenOn = false,
+                onStart = { },
+                onStop = { },
+                onAcknowledge = { },
+                onDismissNotice = { },
+                onDismissEnded = { },
+                onOpenCamera = { },
+                onOpenSettings = { },
+                onOpenDoNotDisturb = { opened++ },
+            )
+        }
+        compose.onNodeWithTag("home_state").assertTextEquals(context.getString(R.string.watchdog_connected))
+        compose.onNodeWithTag("home_state_tone").assert(SemanticsMatcher.expectValue(HomeStateTone, StateTone.WARNING))
+        compose.onNodeWithTag("home_dnd_hint").performScrollTo().assertTextEquals(context.getString(R.string.home_dnd_hint))
+        compose.onNodeWithTag("home_bluetooth_hint").performScrollTo().assertTextEquals(context.getString(R.string.home_bluetooth_hint))
+        val dnd = compose.onNodeWithTag("home_dnd_hint").fetchSemanticsNode().boundsInRoot
+        val bluetooth = compose.onNodeWithTag("home_bluetooth_hint").fetchSemanticsNode().boundsInRoot
+        assertTrue("the note about the alarm comes first", dnd.top < bluetooth.top)
+        compose.onNodeWithTag("home_open_dnd").performScrollTo()
+            .assertTextEquals(context.getString(R.string.action_open_setting))
+            .performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
+
+        // Beside the media volume at zero, which total silence brings as well: both are said.
+        compose.runOnIdle {
+            ui = connected.copy(
+                volumeZero = true,
+                hearingInState = true,
+                stateText = context.getString(R.string.watchdog_connected_volume_zero),
+                alarmSilencedByDnd = true,
+            )
+        }
+        compose.onNodeWithTag("home_volume_zero_hint").performScrollTo().assertExists()
+        compose.onNodeWithTag("home_dnd_hint").performScrollTo().assertExists()
+        assertTrue(compose.onAllNodesWithTag("home_bluetooth_hint").fetchSemanticsNodes().isEmpty())
+
+        // Nothing to note: no hint and the calm state.
+        compose.runOnIdle { ui = connected }
+        assertTrue(compose.onAllNodesWithTag("home_dnd_hint").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("home_open_dnd").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("home_bluetooth_hint").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("home_state_tone").assert(SemanticsMatcher.expectValue(HomeStateTone, StateTone.CALM))
+
+        // Monitoring off: nothing, whatever a stale value says.
+        compose.runOnIdle { ui = MonitorUi(alarmSilencedByDnd = true, soundOnBluetooth = true) }
+        assertTrue(compose.onAllNodesWithTag("home_dnd_hint").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("home_bluetooth_hint").fetchSemanticsNodes().isEmpty())
+    }
+
+    /** Issue #261, point 2: the check before a start warns without blocking and offers the setting. */
+    @Test
+    fun theCheckBeforeAStartNamesDoNotDisturbThatSilencesTheAlarm() {
+        val problems = StartChecks.problems(READY.copy(alarmsSilencedByDnd = true), AppSettings())
+        assertEquals(listOf(StartProblem.ALARMS_SILENCED_BY_DND), problems)
+        val fixed = mutableListOf<StartProblem>()
+        var started = false
+        compose.setContent {
+            StartCheckDialog(problems = problems, onFix = { fixed += it }, onStart = { started = true }, onCancel = { })
+        }
+        compose.onNodeWithText(context.getString(R.string.start_problem_dnd_title)).assertIsDisplayed()
+        compose.onNodeWithTag("start_check_text_ALARMS_SILENCED_BY_DND").assertTextEquals(context.getString(R.string.start_problem_dnd_text))
+        compose.onNodeWithTag("start_check_fix_ALARMS_SILENCED_BY_DND")
+            .assertTextEquals(context.getString(R.string.action_open_setting))
+            .performClick()
+        compose.onNodeWithTag("start_check_start").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(StartProblem.ALARMS_SILENCED_BY_DND), fixed)
             assertTrue("the start is not blocked", started)
         }
     }

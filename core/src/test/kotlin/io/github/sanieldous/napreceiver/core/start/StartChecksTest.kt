@@ -170,6 +170,17 @@ class StartChecksTest {
     }
 
     @Test
+    fun `do not disturb that silences alarms warns without blocking and offers the setting`() {
+        val problems = StartChecks.problems(fine.copy(alarmsSilencedByDnd = true), settings)
+        assertEquals(listOf(StartProblem.ALARMS_SILENCED_BY_DND), problems)
+        assertFalse(problems.single().blocking)
+        assertTrue(problems.single().fixable)
+        // No setting switches it off: a silent alarm is never wanted, also with every other warning off.
+        val quiet = settings.copy(lowMediaVolumePercent = null, warnOnBluetoothOutput = false, lowBatteryPercent = null, warnOnLowAlarmVolume = false)
+        assertEquals(listOf(StartProblem.ALARMS_SILENCED_BY_DND), StartChecks.problems(fine.copy(alarmsSilencedByDnd = true), quiet))
+    }
+
+    @Test
     fun `only the local network blocks`() {
         assertEquals(listOf(StartProblem.LOCAL_NETWORK_DENIED), StartProblem.entries.filter { it.blocking })
     }
@@ -213,11 +224,13 @@ class StartChecksTest {
             charging = false,
             localNetworkAllowed = false,
             notificationsAllowed = false,
+            alarmsSilencedByDnd = true,
         )
         assertEquals(
             listOf(
                 StartProblem.LOCAL_NETWORK_DENIED,
                 StartProblem.ALARM_VOLUME_OFF,
+                StartProblem.ALARMS_SILENCED_BY_DND,
                 StartProblem.NOTIFICATIONS_DENIED,
                 StartProblem.BATTERY_OPTIMIZED,
                 StartProblem.MEDIA_VOLUME_LOW,

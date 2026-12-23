@@ -151,6 +151,42 @@ class StatusLineTest {
     }
 
     @Test
+    fun `notes about the phone stand behind what is heard and before the battery, also during an outage`() {
+        val notes = listOf("Do not disturb: alarm silent", "sound on Bluetooth")
+        val connected = StatusLine.parts(
+            cause = "",
+            hearing = "",
+            vibrates = "vibrates on a noise",
+            battery = "Battery 12 %",
+            silenceHint = "quiet for 30 min",
+            level = "Sound ▮▯▯▯▯",
+            notes = notes,
+        )
+        assertEquals(listOf("Do not disturb: alarm silent", "sound on Bluetooth", "Battery 12 %", "quiet for 30 min", "Sound ▮▯▯▯▯"), connected)
+        val zero = StatusLine.parts(
+            cause = "",
+            hearing = "volume zero",
+            vibrates = "vibrates on a noise",
+            battery = "",
+            silenceHint = "",
+            level = "",
+            hearingInTitle = true,
+            notes = notes.take(1),
+        )
+        assertEquals(listOf("vibrates on a noise", "Do not disturb: alarm silent"), zero)
+        val outage = StatusLine.parts(
+            cause = "No data from the camera",
+            hearing = "muted",
+            vibrates = "",
+            battery = "Battery 12 %",
+            silenceHint = "quiet for 30 min",
+            level = "Sound ▮▯▯▯▯",
+            notes = notes.take(1),
+        )
+        assertEquals(listOf("No data from the camera", "muted", "Do not disturb: alarm silent", "Battery 12 %"), outage)
+    }
+
+    @Test
     fun `nothing to say gives an empty line`() {
         assertEquals("", StatusLine.join(StatusLine.parts("", "", "", "", "", "")))
     }

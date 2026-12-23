@@ -94,6 +94,8 @@
     <string name="home_call_noise_off">Teraz nic nie informuje cię o odgłosie z kamery.</string>
     <string name="home_muted_hint">Dźwięk jest wyciszony na tym telefonie. Alarm przy utracie połączenia pozostaje włączony.</string>
     <string name="home_volume_zero_hint">Głośność multimediów telefonu jest ustawiona na zero. Nie słyszysz kamery.</string>
+    <string name="home_dnd_hint">Tryb „Nie przeszkadzać” nie przepuszcza teraz alarmów. Jeśli połączenie zostanie utracone, możesz nie usłyszeć alarmu.</string>
+    <string name="home_bluetooth_hint">Dźwięk z kamery trafia do urządzenia Bluetooth. Słyszysz go tylko tam.</string>
     <string name="home_disclaimer">NapReceiver nie jest wyrobem medycznym i nie zastępuje nadzoru.</string>
     <string name="camera_title_new">Skonfiguruj kamerę</string>
     <string name="camera_title_edit">Kamera</string>
@@ -226,6 +228,8 @@
     <string name="notification_level">Dźwięk %1$s</string>
     <string name="notification_muted">wyciszono</string>
     <string name="notification_volume_zero">głośność zero</string>
+    <string name="notification_dnd">alarm wyciszony (Nie przeszkadzać)</string>
+    <string name="notification_bluetooth">dźwięk przez Bluetooth</string>
     <string name="setting_keep_screen_on_title">Nie wyłączaj ekranu</string>
     <string name="setting_keep_screen_on_text">Gdy monitorowanie działa, a obraz jest na ekranie. Wyłączone: ekran wyłącza się jak zwykle, a monitorowanie trwa dalej. Działa od razu.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
@@ -274,6 +278,8 @@
     <string name="start_problem_volume_text">Możesz nie usłyszeć dziecka. Alarm przy utracie połączenia używa głośności alarmu telefonu.</string>
     <string name="start_problem_bluetooth_title">Dźwięk trafia do urządzenia Bluetooth</string>
     <string name="start_problem_bluetooth_text">Dziecko słyszysz tylko na tym urządzeniu. Jeśli urządzenie się wyłączy lub straci połączenie, dźwięk wróci do telefonu, z głośnością ustawioną dla głośnika telefonu, która może być niższa lub zerowa. Jeśli urządzenie pozostanie połączone, ale nie masz go na sobie, nic nie usłyszysz.</string>
+    <string name="start_problem_dnd_title">„Nie przeszkadzać” nie przepuszcza żadnego alarmu</string>
+    <string name="start_problem_dnd_text">Przy obecnym ustawieniu trybu „Nie przeszkadzać” telefon wycisza alarmy. Jeśli połączenie z kamerą zostanie utracone, możesz nie usłyszeć alarmu. Zezwól na alarmy w trybie „Nie przeszkadzać” albo go wyłącz.</string>
     <string name="start_problem_battery_title">Niski poziom baterii</string>
     <string name="start_problem_battery_text">Telefon się nie ładuje i może nie wytrzymać całej nocy. Jeśli się wyłączy, nie będzie alarmu.</string>
     <string name="channel_warning">Ostrzeżenia</string>
@@ -289,7 +295,7 @@
     <string name="setting_volume_warning_text">Przed włączeniem monitorowania.</string>
     <string name="setting_volume_warning_percent_title">Ostrzegaj poniżej</string>
     <string name="setting_bluetooth_warning_title">Ostrzegaj, gdy dźwięk trafia do urządzenia Bluetooth</string>
-    <string name="setting_bluetooth_warning_text">Przed włączeniem monitorowania. Wyłącz, jeśli zawsze słuchasz przez urządzenie Bluetooth.</string>
+    <string name="setting_bluetooth_warning_text">Przed włączeniem i w trakcie monitorowania. Wyłącz, jeśli zawsze słuchasz przez urządzenie Bluetooth.</string>
     <string name="notification_battery">Bateria %1$d %%</string>
     <string name="setting_battery_warning_lowered">Im później ostrzeżenie, tym mniej czasu zostaje na podłączenie telefonu do ładowarki.</string>
     <string name="setting_volume_warning_off">Bez tego ostrzeżenia możesz zacząć noc, w której nie usłyszysz dziecka.</string>

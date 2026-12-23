@@ -1,0 +1,73 @@
+package io.github.sanieldous.napreceiver.core.audio
+
+/**
+ * Android's "Do not disturb" as the phone reports it to every app (its interruption filter),
+ * without the access to the notification policy, which the app does not ask for.
+ */
+public enum class InterruptionFilter {
+    /** "Do not disturb" is off. */
+    ALL,
+
+    /** Priority only: what gets through depends on the policy of the active modes. */
+    PRIORITY,
+
+    /** Alarms only: alarms always get through. */
+    ALARMS,
+
+    /** Total silence: nothing gets through, alarms neither. */
+    NONE,
+
+    /** The phone does not say. */
+    UNKNOWN,
+}
+
+/** F23, F27 (issue #261, point 2): whether "Do not disturb" lets the alarm of the app through. */
+public object DoNotDisturb {
+
+    /**
+     * True when "Do not disturb", as it stands right now, silences alarms, and with them the alarm
+     * on connection loss (it plays as an alarm, F23): total silence always; priority mode when its
+     * policy does not let alarms through. [priorityAllowsAlarms] is the alarm category of the
+     * policy in effect, consolidated over all active modes. [alarmStreamMuted] is the alarm stream
+     * muted by Android, which is how Android carries out a "Do not disturb" that silences alarms;
+     * it measures the effect itself and catches a phone whose policy says something else. A muted
+     * alarm stream without "Do not disturb" is not this note, so it counts only beside a filter.
+     */
+    public fun silencesAlarms(filter: InterruptionFilter, priorityAllowsAlarms: Boolean, alarmStreamMuted: Boolean): Boolean =
+        when (filter) {
+            InterruptionFilter.NONE -> true
+            InterruptionFilter.PRIORITY -> !priorityAllowsAlarms || alarmStreamMuted
+            InterruptionFilter.ALARMS -> alarmStreamMuted
+            InterruptionFilter.ALL, InterruptionFilter.UNKNOWN -> false
+        }
+}
+
+/**
+ * Issue #261, points 2 and 4: what the running monitor says about the phone beside the state, in
+ * amber, without an alarm. These do not replace what is heard ([Hearing]): the camera may well be
+ * heard while "Do not disturb" would silence the alarm, and the sound on a Bluetooth device is
+ * heard there. So they stand as notes of their own.
+ */
+public enum class DeviceNote {
+    /** "Do not disturb" silences alarms: an outage would bring the alarm screen, maybe no sound. */
+    ALARM_SILENCED_BY_DND,
+
+    /** The sound of the camera goes to a Bluetooth device and is heard only there. */
+    SOUND_ON_BLUETOOTH,
+}
+
+public object DeviceNotes {
+
+    /**
+     * The notes to show right now, the one about the alarm first: it is the one that matters for
+     * the alarm, the reason the app exists. The note about Bluetooth follows the setting "warn when
+     * the sound goes to Bluetooth" (14.3): whoever switched the warning off listens through
+     * Bluetooth on purpose, and an amber state all night would teach them to overlook amber.
+     * "Do not disturb" has no such setting: a silent alarm is never what a baby monitor wants.
+     */
+    public fun of(alarmSilencedByDnd: Boolean, soundOnBluetooth: Boolean, warnOnBluetoothOutput: Boolean): List<DeviceNote> =
+        buildList {
+            if (alarmSilencedByDnd) add(DeviceNote.ALARM_SILENCED_BY_DND)
+            if (soundOnBluetooth && warnOnBluetoothOutput) add(DeviceNote.SOUND_ON_BLUETOOTH)
+        }
+}

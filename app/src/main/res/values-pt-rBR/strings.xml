@@ -95,6 +95,8 @@
     <string name="home_call_noise_off">Agora nada avisa você sobre um ruído da câmera.</string>
     <string name="home_muted_hint">O som está silenciado neste celular. O alarme por perda de conexão continua ativo.</string>
     <string name="home_volume_zero_hint">O volume de mídia do celular está em zero. Você não consegue ouvir a câmera.</string>
+    <string name="home_dnd_hint">O “Não perturbe” não está deixando passar alarmes agora. Se a conexão cair, talvez você não ouça o alarme.</string>
+    <string name="home_bluetooth_hint">O som da câmera vai para um dispositivo Bluetooth. Você só ouve lá.</string>
     <string name="home_disclaimer">O NapReceiver não é um dispositivo médico e não substitui a supervisão.</string>
     <string name="camera_title_new">Configurar câmera</string>
     <string name="camera_title_edit">Câmera</string>
@@ -227,6 +229,8 @@
     <string name="notification_level">Som %1$s</string>
     <string name="notification_muted">silenciado</string>
     <string name="notification_volume_zero">volume zero</string>
+    <string name="notification_dnd">alarme silenciado (Não perturbe)</string>
+    <string name="notification_bluetooth">som pelo Bluetooth</string>
     <string name="setting_keep_screen_on_title">Manter a tela ligada</string>
     <string name="setting_keep_screen_on_text">Enquanto o monitoramento está ativo e a imagem está na tela. Desativado: a tela desliga como de costume, e o monitoramento continua. Vale imediatamente.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
@@ -275,6 +279,8 @@
     <string name="start_problem_volume_text">Talvez você não ouça o bebê. O alarme por perda de conexão usa o volume do alarme do celular.</string>
     <string name="start_problem_bluetooth_title">O som vai para um dispositivo Bluetooth</string>
     <string name="start_problem_bluetooth_text">Você só ouve o bebê nesse dispositivo. Se ele desligar ou perder a conexão, o som volta para o celular, no volume definido para o alto-falante do celular, que pode ser mais baixo ou estar desligado. Se o dispositivo continuar conectado, mas você não estiver usando, você não ouve nada.</string>
+    <string name="start_problem_dnd_title">“Não perturbe” não deixa passar nenhum alarme</string>
+    <string name="start_problem_dnd_text">Do jeito que o “Não perturbe” está configurado agora, o celular silencia os alarmes. Se a conexão com a câmera cair, talvez você não ouça o alarme. Permita alarmes no “Não perturbe” ou desative-o.</string>
     <string name="start_problem_battery_title">A bateria está baixa</string>
     <string name="start_problem_battery_text">O celular não está carregando e talvez não aguente a noite toda. Se ele desligar, não há alarme.</string>
     <string name="channel_warning">Alertas</string>
@@ -290,7 +296,7 @@
     <string name="setting_volume_warning_text">Antes do início do monitoramento.</string>
     <string name="setting_volume_warning_percent_title">Avisar abaixo de</string>
     <string name="setting_bluetooth_warning_title">Avisar quando o som for para o Bluetooth</string>
-    <string name="setting_bluetooth_warning_text">Antes do início do monitoramento. Desative se você sempre ouve por um dispositivo Bluetooth.</string>
+    <string name="setting_bluetooth_warning_text">Antes do início e durante o monitoramento. Desative se você sempre ouve por um dispositivo Bluetooth.</string>
     <string name="notification_battery">Bateria %1$d %%</string>
     <string name="setting_battery_warning_lowered">Quanto mais tarde o aviso, menos tempo sobra para colocar o celular para carregar.</string>
     <string name="setting_volume_warning_off">Sem este aviso, você pode começar uma noite em que não consegue ouvir o bebê.</string>

@@ -36,6 +36,10 @@ data class MonitorUi(
     val silent: Boolean = false,
     /** F11, F33: the media volume of the phone is at zero, and nothing else explains the silence. */
     val volumeZero: Boolean = false,
+    /** Issue #261, point 2: "Do not disturb" silences alarms; a note of its own, no alarm. */
+    val alarmSilencedByDnd: Boolean = false,
+    /** Issue #261, point 4: the sound goes to a Bluetooth device; a note of its own, no alarm. */
+    val soundOnBluetooth: Boolean = false,
     val batteryWarning: String = "",
     val storedCameraVersion: Int = 0,
     /** Issue #250: the camera of the running monitoring, empty while it is off. */
@@ -61,6 +65,9 @@ data class MonitorUi(
     val pictureOld: Boolean = false,
 ) {
     val running: Boolean get() = state != WatchdogState.OFF
+
+    /** Issue #261: a note about the phone stands while monitoring runs. */
+    val deviceNote: Boolean get() = running && (alarmSilencedByDnd || soundOnBluetooth)
 
     companion object {
         const val SILENT_DBFS = -96
@@ -105,6 +112,8 @@ private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = Monito
     noiseHint = MonitorMode.noiseText,
     silent = MonitorMode.volume == 0f,
     volumeZero = MonitorMode.mediaVolumeZero,
+    alarmSilencedByDnd = MonitorMode.alarmSilencedByDnd,
+    soundOnBluetooth = MonitorMode.soundOnBluetooth,
     batteryWarning = MonitorMode.batteryText,
     storedCameraVersion = MonitorMode.storedCameraVersion,
     runCameraId = MonitorMode.runCameraId,

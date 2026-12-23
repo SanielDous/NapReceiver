@@ -1,0 +1,286 @@
+package io.github.sanieldous.napreceiver
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.content.ContextCompat
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.start.StartChecks
+import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.SetupMarker
+import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.MonitorMode
+import io.github.sanieldous.napreceiver.playback.MonitorService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Issue #261, points 2 and 4, against the test camera of `e2e/start-camera.sh` (13.3, scenario
+ * 22a): "Do not disturb" that silences alarms, before a start and while monitoring runs, and the
+ * sound on a Bluetooth device while monitoring runs. Both are notes in amber, never an alarm.
+ * "Do not disturb" is switched by Android's own shell command and always switched off again; the
+ * emulator has no Bluetooth device, so a hook of the debug build says where the sound goes. That
+ * Android reports a real Bluetooth output this way stays a device test (section 9).
+ */
+@RunWith(AndroidJUnit4::class)
+class DeviceNotesE2eTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val cameraUrl: String =
+        InstrumentationRegistry.getArguments().getString("cameraUrl") ?: DEFAULT_CAMERA_URL
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val notifications = context.getSystemService(NotificationManager::class.java)
+    private lateinit var scenario: ActivityScenario<MainActivity>
+
+    @Before
+    fun setUp() {
+        val automation = instrumentation.uiAutomation
+        automation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= ANDROID_17) {
+            automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
+        }
+        setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
+        MonitorService.bluetoothOutputForTests = null
+        DeviceChecks.fixedForTests = null
+        Cleanup.clearStores(context)
+        // O8: these tests begin on the home screen, past the guided first start.
+        SetupMarker(context).finished = true
+        notifications.cancelAll()
+        // The app must be on screen, otherwise Android does not let it start the service.
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        MonitorMode.notice = ""
+        DiagnosticLog.clear()
+    }
+
+    @After
+    fun tearDown() {
+        try {
+            // Whatever happened: "Do not disturb" off, so that no other test runs under it.
+            shell("cmd notification set_dnd off")
+            MonitorService.bluetoothOutputForTests = null
+            Cleanup.stopMonitoring(context)
+        } finally {
+            scenario.close()
+            notifications.cancelAll()
+            MonitorMode.notice = ""
+            Cleanup.clearStores(context)
+        }
+    }
+
+    /**
+     * Issue #261, point 2: the check before a start reads "Do not disturb" from the phone as the
+     * app does, without access to the notification policy. Total silence warns, alarms only does
+     * not, and priority mode follows its policy.
+     */
+    @Test
+    fun theCheckBeforeAStartWarnsWhenDoNotDisturbSilencesAlarms() {
+        val checks = DeviceChecks(context)
+
+        setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
+        // Android passes the change on to the audio system in its own time.
+        waitUntil("total silence reads as silencing alarms", UI_MS) { checks.alarmsSilencedByDnd() }
+        // For the record: whether Android shows it on the alarm stream as well (AOSP: it does).
+        Log.i(TAG, "total silence: alarm stream muted=${audio.isStreamMute(AudioManager.STREAM_ALARM)}")
+        val problems = StartChecks.problems(checks.state(), AppSettings())
+        assertTrue(problems.toString(), StartProblem.ALARMS_SILENCED_BY_DND in problems)
+        assertFalse("it does not block", StartProblem.ALARMS_SILENCED_BY_DND.blocking)
+
+        setDnd("alarms", NotificationManager.INTERRUPTION_FILTER_ALARMS)
+        waitUntil("alarms only lets the alarm through", UI_MS) { !checks.alarmsSilencedByDnd() }
+        assertFalse(StartProblem.ALARMS_SILENCED_BY_DND in StartChecks.problems(checks.state(), AppSettings()))
+
+        // Android's default policy of priority mode lets alarms through.
+        setDnd("priority", NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        val policy = notifications.consolidatedNotificationPolicy
+        val allowsAlarms = (policy.priorityCategories and NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS) != 0
+        Log.i(TAG, "priority mode: policy allows alarms=$allowsAlarms, alarm stream muted=${audio.isStreamMute(AudioManager.STREAM_ALARM)}")
+        waitUntil("priority mode follows its policy", UI_MS) { checks.alarmsSilencedByDnd() == !allowsAlarms }
+
+        setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
+        waitUntil("off says nothing", UI_MS) { !checks.alarmsSilencedByDnd() }
+    }
+
+    /**
+     * Issue #261, point 2: switched on while monitoring runs, as a schedule at night would, total
+     * silence becomes a note on the home screen, on the card and in the notification. The state
+     * stays connected, nothing sounds on the alarm stream, and the note goes again once alarms
+     * get through.
+     */
+    @Test
+    fun doNotDisturbThatSilencesAlarmsDuringMonitoringIsANoteWithoutAlarm() {
+        start()
+        val card = connectLikeTheCard()
+        try {
+            val note = context.getString(R.string.notification_dnd)
+            assertFalse(MonitorMode.alarmSilencedByDnd)
+
+            setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
+            waitUntil("the home screen notes it", UI_MS) { MonitorMode.alarmSilencedByDnd }
+            waitUntil("the card says it", UI_MS) { note in subtitleOf(card) }
+            waitUntil("the notification says it", UI_MS) { note in ongoingText() }
+            assertTrue(DiagnosticLog.text(), "notes about the phone: [ALARM_SILENCED_BY_DND]" in DiagnosticLog.text())
+            assertQuietAndConnected()
+
+            setDnd("alarms", NotificationManager.INTERRUPTION_FILTER_ALARMS)
+            waitUntil("the note goes with alarms only", UI_MS) { !MonitorMode.alarmSilencedByDnd && note !in subtitleOf(card) }
+            waitUntil("the notification no longer says it", UI_MS) { note !in ongoingText() }
+
+            setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
+            waitUntil("the note comes back", UI_MS) { MonitorMode.alarmSilencedByDnd && note in subtitleOf(card) }
+            setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
+            waitUntil("the note goes with do not disturb off", UI_MS) { !MonitorMode.alarmSilencedByDnd && note !in subtitleOf(card) }
+            assertQuietAndConnected()
+        } finally {
+            instrumentation.runOnMainSync { card.release() }
+        }
+    }
+
+    /**
+     * Issue #261, point 4: the sound moves to a Bluetooth device while monitoring runs. A note
+     * beside the state, which still says that sound arrives (it is heard there), and no alarm.
+     */
+    @Test
+    fun soundOnBluetoothDuringMonitoringIsANoteWithoutAlarm() {
+        start()
+        val card = connectLikeTheCard()
+        try {
+            val note = context.getString(R.string.notification_bluetooth)
+            val receiving = context.getString(R.string.watchdog_connected)
+            waitUntil("the card says that sound arrives", UI_MS) { titleOf(card) == receiving }
+
+            MonitorService.bluetoothOutputForTests = true
+            waitUntil("the home screen notes it", UI_MS) { MonitorMode.soundOnBluetooth }
+            waitUntil("the card says it", UI_MS) { note in subtitleOf(card) }
+            waitUntil("the notification says it", UI_MS) { note in ongoingText() }
+            assertEquals("the state still says that sound arrives", receiving, titleOf(card))
+            assertFalse("no hearing state of its own", MonitorMode.hearingInState)
+            assertQuietAndConnected()
+
+            MonitorService.bluetoothOutputForTests = false
+            waitUntil("the note goes", UI_MS) { !MonitorMode.soundOnBluetooth && note !in subtitleOf(card) }
+            waitUntil("the notification no longer says it", UI_MS) { note !in ongoingText() }
+            assertQuietAndConnected()
+        } finally {
+            instrumentation.runOnMainSync { card.release() }
+        }
+    }
+
+    /**
+     * Issue #261, point 4: whoever switched off the warning about Bluetooth listens through it on
+     * purpose; the note does not come. The note about "Do not disturb" has no such setting, and
+     * since both are read in one go, its arrival shows that the output was read as well.
+     */
+    @Test
+    fun theNoteAboutBluetoothFollowsTheSettingOfItsWarning() {
+        SettingsStore(context).save(AppSettings(warnOnBluetoothOutput = false))
+        MonitorService.bluetoothOutputForTests = true
+        start()
+        setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
+        waitUntil("the note about do not disturb comes", UI_MS) { MonitorMode.alarmSilencedByDnd }
+        assertFalse("no note about Bluetooth with its warning off", MonitorMode.soundOnBluetooth)
+        assertFalse(ongoingText(), context.getString(R.string.notification_bluetooth) in ongoingText())
+        assertQuietAndConnected()
+    }
+
+    private fun assertQuietAndConnected() {
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        assertFalse("no alarm", MonitorMode.alarm)
+        assertFalse("no alarm sound", MonitorMode.alarmSounding)
+        assertFalse(
+            "no tone on the alarm stream",
+            audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM },
+        )
+    }
+
+    /** Switches "Do not disturb" with Android's own command and waits until the phone says so. */
+    private fun setDnd(mode: String, filter: Int) {
+        shell("cmd notification set_dnd $mode")
+        waitUntil("do not disturb is $mode", UI_MS) { notifications.currentInterruptionFilter == filter }
+    }
+
+    private fun shell(command: String) {
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
+    }
+
+    private fun start() {
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, cameraUrl, ""))
+        waitUntil("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+    }
+
+    private fun ongoing(): Notification? =
+        notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ONGOING }?.notification
+
+    private fun ongoingText(): String = ongoing()?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+
+    private fun connectLikeTheCard(): MediaController {
+        val token = SessionToken(context, ComponentName(context, MonitorService::class.java))
+        val future = AtomicReference<com.google.common.util.concurrent.ListenableFuture<MediaController>>()
+        instrumentation.runOnMainSync { future.set(MediaController.Builder(context, token).buildAsync()) }
+        return future.get().get(10, TimeUnit.SECONDS)
+    }
+
+    private fun titleOf(card: MediaController): String = onMainValue { card.mediaMetadata.title?.toString().orEmpty() }
+
+    private fun subtitleOf(card: MediaController): String = onMainValue { card.mediaMetadata.artist?.toString().orEmpty() }
+
+    private fun <T> onMainValue(read: () -> T): T {
+        val value = AtomicReference<T>()
+        instrumentation.runOnMainSync { value.set(read()) }
+        return value.get()
+    }
+
+    /** T6: waits against the clock of the device, with a generous limit for slow runners. */
+    private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return
+            SystemClock.sleep(POLL_MS)
+        }
+        throw AssertionError(
+            "Timed out after $timeoutMs ms waiting until $what. " +
+                "State ${MonitorMode.state}, watchdog \"${MonitorMode.watchdogText}\", " +
+                "filter ${notifications.currentInterruptionFilter}, notification \"${ongoingText()}\"\n" +
+                DiagnosticLog.text().lines().takeLast(LOG_LINES).joinToString("\n"),
+        )
+    }
+
+    private companion object {
+        const val TAG = "DeviceNotesE2eTest"
+        const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+
+        /** The id the service posts its ongoing notification with. */
+        const val NOTIFICATION_ONGOING = 1
+
+        /** What the service and the card need to follow a change; generous for slow runners. */
+        const val UI_MS = 15_000L
+        const val CONNECT_MS = 30_000L
+        const val POLL_MS = 100L
+        const val LOG_LINES = 40
+        const val ANDROID_17 = 37
+        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+    }
+}

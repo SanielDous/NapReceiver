@@ -66,6 +66,8 @@ import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
+import io.github.sanieldous.napreceiver.core.audio.DeviceNote
+import io.github.sanieldous.napreceiver.core.audio.DeviceNotes
 import io.github.sanieldous.napreceiver.core.audio.Hearing
 import io.github.sanieldous.napreceiver.core.audio.MonitorVolume
 import io.github.sanieldous.napreceiver.core.audio.NoiseAlert
@@ -141,6 +143,7 @@ import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.BatteryReader
+import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
 import io.github.sanieldous.napreceiver.discovery.CameraLocator
 import io.github.sanieldous.napreceiver.discovery.CameraRoutes
@@ -420,7 +423,33 @@ class MonitorService : MediaSessionService() {
         }
         // What is shown follows, for example once the level can be measured, or when the media
         // volume reached zero or left it, by its keys or because the sound went to another output.
-        if (monitoring && (active != vibrationShown || volumeZero != volumeZeroShown)) showState(watchdog.snapshot)
+        if (monitoring && (active != vibrationShown || volumeZero != volumeZeroShown || deviceNotes() != notesShown)) {
+            showState(watchdog.snapshot)
+        }
+    }
+
+    /** The notes about the phone that the app and the media card said last (issue #261). */
+    private var notesShown: List<DeviceNote> = emptyList()
+
+    private val deviceChecks by lazy { DeviceChecks(this) }
+
+    /**
+     * Issue #261, points 2 and 4: "Do not disturb" that silences the alarm, and the sound of the
+     * monitor on a Bluetooth device, read as the check before a start reads them, once a second
+     * with the media volume (see [reportNoise]). Only notes: the watchdog and the alarm never
+     * depend on them. A debug build lets the tests say where the sound goes, since the emulator
+     * has no Bluetooth device.
+     */
+    private fun deviceNotes(): List<DeviceNote> {
+        if (!monitoring) return emptyList()
+        // A phone that refuses a reading gets no note, never a broken service.
+        val bluetooth = (if (debuggable()) bluetoothOutputForTests else null)
+            ?: runCatching { deviceChecks.soundOnBluetooth() }.getOrDefault(false)
+        return DeviceNotes.of(
+            alarmSilencedByDnd = runCatching { deviceChecks.alarmsSilencedByDnd() }.getOrDefault(false),
+            soundOnBluetooth = bluetooth,
+            warnOnBluetoothOutput = settings.warnOnBluetoothOutput,
+        )
     }
 
     /** Whether the app and the media card said last that a noise makes the phone vibrate. */
@@ -2218,6 +2247,13 @@ class MonitorService : MediaSessionService() {
         val vibrates = noiseVibrationOn(volumeZero)
         vibrationShown = vibrates
         updateHints(vibrates)
+        // Issue #261: notes of their own beside what is heard, in amber on the home screen and in
+        // the line below the state; no alarm.
+        val notes = deviceNotes()
+        if (notes != notesShown) DiagnosticLog.add(LOG_TAG, "notes about the phone: " + (if (notes.isEmpty()) "none" else notes.toString()))
+        notesShown = notes
+        MonitorMode.alarmSilencedByDnd = DeviceNote.ALARM_SILENCED_BY_DND in notes
+        MonitorMode.soundOnBluetooth = DeviceNote.SOUND_ON_BLUETOOTH in notes
         val hearingText = when (heard) {
             Hearing.HEARD -> ""
             Hearing.MUTED -> getString(R.string.notification_muted)
@@ -2242,6 +2278,14 @@ class MonitorService : MediaSessionService() {
                 picture = if (shownPicture != null) pictureTime else "",
                 stream = streamShort,
                 connected = snapshot.state == WatchdogState.CONNECTED,
+                notes = notes.map {
+                    getString(
+                        when (it) {
+                            DeviceNote.ALARM_SILENCED_BY_DND -> R.string.notification_dnd
+                            DeviceNote.SOUND_ON_BLUETOOTH -> R.string.notification_bluetooth
+                        },
+                    )
+                },
             ),
         )
         // The card shows icons only, so a question it asks stands in words below the title.
@@ -3742,6 +3786,9 @@ class MonitorService : MediaSessionService() {
         MonitorMode.backgroundFallbackCamera = ""
         // After the state of the stop was shown, which reads the volume once more.
         MonitorMode.mediaVolumeZero = false
+        MonitorMode.alarmSilencedByDnd = false
+        MonitorMode.soundOnBluetooth = false
+        notesShown = emptyList()
         MonitorMode.hearing = Hearing.HEARD
         MonitorMode.inCall = false
         MonitorMode.connectedOnce = false
@@ -4330,6 +4377,14 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var callForTests: Boolean? = null
+
+        /**
+         * Issue #261, point 4: tests say whether the sound goes to a Bluetooth device, in the place
+         * of the phone; the emulator has none. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var bluetoothOutputForTests: Boolean? = null
 
         /** O12: tests let the test alarm end by itself sooner. Debug builds only. */
         @Volatile

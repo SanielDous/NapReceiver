@@ -95,6 +95,8 @@
     <string name="home_call_noise_off">Pour l’instant, rien ne te signale un bruit de la caméra.</string>
     <string name="home_muted_hint">Le son est coupé sur ce téléphone. L’alarme en cas de perte de connexion reste active.</string>
     <string name="home_volume_zero_hint">Le volume multimédia du téléphone est à zéro. Tu ne peux pas entendre la caméra.</string>
+    <string name="home_dnd_hint">« Ne pas déranger » ne laisse passer aucune alarme en ce moment. Si la connexion est perdue, tu risques de ne pas entendre l’alarme.</string>
+    <string name="home_bluetooth_hint">Le son de la caméra va vers un appareil Bluetooth. Tu ne l’entends que là.</string>
     <string name="home_disclaimer">NapReceiver n’est pas un dispositif médical et ne remplace pas la surveillance d’un adulte.</string>
     <string name="camera_title_new">Configurer la caméra</string>
     <string name="camera_title_edit">Caméra</string>
@@ -227,6 +229,8 @@
     <string name="notification_level">Son %1$s</string>
     <string name="notification_muted">son coupé</string>
     <string name="notification_volume_zero">volume à zéro</string>
+    <string name="notification_dnd">alarme muette (Ne pas déranger)</string>
+    <string name="notification_bluetooth">son via Bluetooth</string>
     <string name="setting_keep_screen_on_title">Garder l’écran allumé</string>
     <string name="setting_keep_screen_on_text">Pendant la surveillance, tant que l’image est à l’écran. Désactivé : l’écran s’éteint comme d’habitude, et la surveillance continue. S’applique immédiatement.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
@@ -275,6 +279,8 @@
     <string name="start_problem_volume_text">Tu risques de ne pas entendre le bébé. L’alarme en cas de perte de connexion utilise le volume des alarmes du téléphone.</string>
     <string name="start_problem_bluetooth_title">Le son va vers un appareil Bluetooth</string>
     <string name="start_problem_bluetooth_text">Tu n’entends le bébé que sur cet appareil. S’il s’éteint ou perd sa connexion, le son revient sur le téléphone, au volume réglé pour le haut-parleur du téléphone, qui peut être plus faible ou coupé. Si l’appareil reste connecté mais que tu ne le portes pas, tu n’entends rien.</string>
+    <string name="start_problem_dnd_title">« Ne pas déranger » ne laisse passer aucune alarme</string>
+    <string name="start_problem_dnd_text">Tel que « Ne pas déranger » est réglé en ce moment, le téléphone coupe le son des alarmes. Si la connexion à la caméra est perdue, tu risques de ne pas entendre l’alarme. Autorise les alarmes dans « Ne pas déranger » ou désactive-le.</string>
     <string name="start_problem_battery_title">La batterie est faible</string>
     <string name="start_problem_battery_text">Le téléphone n’est pas en charge et risque de ne pas tenir toute la nuit. S’il s’éteint, il n’y a pas d’alarme.</string>
     <string name="channel_warning">Avertissements</string>
@@ -290,7 +296,7 @@
     <string name="setting_volume_warning_text">Avant le démarrage de la surveillance.</string>
     <string name="setting_volume_warning_percent_title">Avertir sous</string>
     <string name="setting_bluetooth_warning_title">Avertir quand le son va vers le Bluetooth</string>
-    <string name="setting_bluetooth_warning_text">Avant le démarrage de la surveillance. Désactive cet avertissement si tu écoutes toujours avec un appareil Bluetooth.</string>
+    <string name="setting_bluetooth_warning_text">Avant le démarrage et pendant la surveillance. Désactive cet avertissement si tu écoutes toujours avec un appareil Bluetooth.</string>
     <string name="notification_battery">Batterie %1$d %%</string>
     <string name="setting_battery_warning_lowered">Plus l’avertissement arrive tard, moins il reste de temps pour brancher le téléphone.</string>
     <string name="setting_volume_warning_off">Sans cet avertissement, tu risques de commencer une nuit pendant laquelle tu n’entendras pas le bébé.</string>

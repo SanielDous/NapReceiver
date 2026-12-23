@@ -94,6 +94,8 @@
     <string name="home_call_noise_off">Ora nulla ti avvisa di un rumore dalla telecamera.</string>
     <string name="home_muted_hint">L\'audio è silenziato su questo telefono. L\'allarme per la perdita della connessione resta attivo.</string>
     <string name="home_volume_zero_hint">Il volume multimediale del telefono è a zero. Non puoi sentire la telecamera.</string>
+    <string name="home_dnd_hint">«Non disturbare» al momento non lascia passare gli allarmi. Se la connessione si interrompe, potresti non sentire l\'allarme.</string>
+    <string name="home_bluetooth_hint">L\'audio della telecamera va a un dispositivo Bluetooth. Lo senti solo lì.</string>
     <string name="home_disclaimer">NapReceiver non è un dispositivo medico e non sostituisce la supervisione.</string>
     <string name="camera_title_new">Configura telecamera</string>
     <string name="camera_title_edit">Telecamera</string>
@@ -226,6 +228,8 @@
     <string name="notification_level">Audio %1$s</string>
     <string name="notification_muted">silenziato</string>
     <string name="notification_volume_zero">volume a zero</string>
+    <string name="notification_dnd">allarme silenziato (Non disturbare)</string>
+    <string name="notification_bluetooth">audio via Bluetooth</string>
     <string name="setting_keep_screen_on_title">Tieni lo schermo acceso</string>
     <string name="setting_keep_screen_on_text">Mentre il monitoraggio è attivo e l\'immagine è sullo schermo. Disattivato: lo schermo si spegne come al solito e il monitoraggio continua. Ha effetto subito.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
@@ -274,6 +278,8 @@
     <string name="start_problem_volume_text">Potresti non sentire il bambino. L\'allarme per la perdita della connessione usa il volume della sveglia del telefono.</string>
     <string name="start_problem_bluetooth_title">L\'audio va a un dispositivo Bluetooth</string>
     <string name="start_problem_bluetooth_text">Senti il bambino solo su quel dispositivo. Se si spegne o perde la connessione, l\'audio torna al telefono, al volume impostato per l\'altoparlante del telefono, che può essere più basso o a zero. Se il dispositivo resta connesso ma non lo indossi, non senti nulla.</string>
+    <string name="start_problem_dnd_title">«Non disturbare» non lascia passare nessun allarme</string>
+    <string name="start_problem_dnd_text">Con l\'impostazione attuale di «Non disturbare», il telefono silenzia gli allarmi. Se la connessione con la telecamera si interrompe, potresti non sentire l\'allarme. Consenti gli allarmi in «Non disturbare» o disattivalo.</string>
     <string name="start_problem_battery_title">La batteria è bassa</string>
     <string name="start_problem_battery_text">Il telefono non è in carica e potrebbe non durare tutta la notte. Se si spegne, non c\'è nessun allarme.</string>
     <string name="channel_warning">Avvisi</string>
@@ -289,7 +295,7 @@
     <string name="setting_volume_warning_text">Prima dell\'avvio del monitoraggio.</string>
     <string name="setting_volume_warning_percent_title">Soglia di avviso</string>
     <string name="setting_bluetooth_warning_title">Avvisa quando l\'audio va al Bluetooth</string>
-    <string name="setting_bluetooth_warning_text">Prima dell\'avvio del monitoraggio. Disattivalo se ascolti sempre tramite un dispositivo Bluetooth.</string>
+    <string name="setting_bluetooth_warning_text">Prima dell\'avvio e durante il monitoraggio. Disattivalo se ascolti sempre tramite un dispositivo Bluetooth.</string>
     <string name="notification_battery">Batteria %1$d%%</string>
     <string name="setting_battery_warning_lowered">Più tardi arriva l\'avviso, meno tempo resta per mettere in carica il telefono.</string>
     <string name="setting_volume_warning_off">Senza questo avviso potresti iniziare una notte in cui non senti il bambino.</string>
