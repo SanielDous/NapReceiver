@@ -120,7 +120,7 @@ jobs:
       - name: Check the summary of the test results
         run: python3 -I e2e/test_junit_summary.py
       - name: Check the shell scripts
-        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh
+        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh
       # Review T3: the versionCode scheme in the scripts, play.py and the docs, and last-tag.sh.
       - name: Check the release scripts
         run: |
@@ -257,6 +257,10 @@ jobs:
       # --offline: everything was downloaded while preparing. A dependency that only the test run
       # asks for fails here at once and plainly, instead of as a download from Maven Central by
       # four shards at the same time, which Maven Central answers with 429 Too Many Requests.
+      # Without a sound server the sound device of the API 35/36 images fails its writes and the
+      # player stalls now and then (e2e/emulator-audio.sh). Sets EMULATOR_OPTIONS.
+      - name: Give the emulator a working audio path
+        run: bash e2e/emulator-audio.sh "$RUNNER_TEMP/emulator-audio"
       - name: Run the tests in the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -264,6 +268,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           script: |
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
             bash e2e/quiet-emulator.sh
@@ -273,6 +278,10 @@ jobs:
       - name: List the failed tests
         if: always()
         run: python3 -I e2e/junit-summary.py "End-to-end tests, shard ${{ matrix.shard }} of 4" app/build/outputs/androidTest-results/
+      # Only reported for now: it fails the job once three full runs in a row have shown none.
+      - name: Count the write errors of the emulator's audio driver
+        if: always()
+        run: python3 -I e2e/audio-driver-errors.py "End-to-end tests, shard ${{ matrix.shard }} of 4" app/build/outputs/androidTest-results/
       - name: Save the camera log
         if: always()
         run: docker logs napreceiver-camera > camera.log 2>&1 || true
@@ -356,6 +365,8 @@ jobs:
           echo "Gradle and the scripts agree: $SMOKE_VERSION -> $expected, 0.100.0 refused."
       - name: Start the test camera
         run: bash e2e/start-camera.sh
+      - name: Give the emulator a working audio path
+        run: bash e2e/emulator-audio.sh "$RUNNER_TEMP/emulator-audio"
       - name: Run the smoke test in the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -363,6 +374,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           script: |
             adb shell cmd wifi set-wifi-enabled enabled || echo "Could not switch the Wi-Fi on."
             bash e2e/quiet-emulator.sh
@@ -370,6 +382,9 @@ jobs:
       - name: List the failed tests
         if: always()
         run: python3 -I e2e/junit-summary.py "Release build smoke" app/build/outputs/androidTest-results/
+      - name: Count the write errors of the emulator's audio driver
+        if: always()
+        run: python3 -I e2e/audio-driver-errors.py "Release build smoke" app/build/outputs/androidTest-results/
       - name: Save the camera log
         if: always()
         run: docker logs napreceiver-camera > camera.log 2>&1 || true

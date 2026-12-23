@@ -33,6 +33,11 @@ internal object HostEar {
         val loudestDbfs: Double,
         val peak: Int,
         val atS: Double,
+        /** The level of each quarter second, in order. */
+        val quartersDbfs: List<Double> = emptyList(),
+        /** The span of the recording on the phone's clock (ms since the epoch), for the driver's log. */
+        val fromMs: Long = 0,
+        val toMs: Long = 0,
     ) {
         /** The camera's 1000 Hz test tone stands clearly above everything else at that moment. */
         val toneHeard: Boolean
@@ -58,7 +63,9 @@ internal object HostEar {
 
     /** Records the next [ms] at the speaker and returns what was heard. */
     fun listen(ms: Long = LISTEN_MS): Heard {
+        val fromMs = System.currentTimeMillis()
         val answer = JSONObject(ask("listen $ms", ms + ANSWER_MARGIN_MS))
+        val toMs = System.currentTimeMillis()
         check(!answer.has("error")) { "the ear answered: ${answer.getString("error")}" }
         return Heard(
             rmsDbfs = answer.getDouble("rmsDbfs"),
@@ -69,6 +76,9 @@ internal object HostEar {
             loudestDbfs = answer.getDouble("loudestDbfs"),
             peak = answer.getInt("peak"),
             atS = answer.getDouble("atS"),
+            quartersDbfs = answer.optJSONArray("quartersDbfs")?.let { array -> List(array.length()) { array.getDouble(it) } }.orEmpty(),
+            fromMs = fromMs,
+            toMs = toMs,
         ).also { Log.i(TAG, it.toString()) }
     }
 
@@ -80,9 +90,11 @@ internal object HostEar {
 
     /**
      * Listens again and again until [condition] holds for one recording, and returns that one.
-     * Fails with every recording heard on the way.
+     * Fails with every recording heard on the way. [sound] says whether the condition waits for
+     * a sound (a tone, the alarm) or for silence; which driver errors make the failure a
+     * [HostAudioBroken] is in [HostAudioSpans].
      */
-    fun waitUntilHeard(what: String, timeoutMs: Long, condition: (Heard) -> Boolean): Heard {
+    fun waitUntilHeard(what: String, timeoutMs: Long, sound: Boolean = true, condition: (Heard) -> Boolean): Heard {
         val since = System.currentTimeMillis()
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         val heard = mutableListOf<Heard>()
@@ -91,10 +103,47 @@ internal object HostEar {
             if (condition(last)) return last
             heard += last
         } while (SystemClock.elapsedRealtime() < deadline)
-        throw AssertionError(
-            "Timed out after $timeoutMs ms waiting until $what. ${driverErrorsSince(since)}\nThe ear heard:\n" +
-                heard.joinToString("\n"),
-        )
+        val failure = "Timed out after $timeoutMs ms waiting until $what. The ear heard:\n" + heard.joinToString("\n")
+        throw missed(failure, since, System.currentTimeMillis(), sound)
+    }
+
+    /**
+     * Asserts that [heard] holds [condition], a sound the ear must hear. When it does not, the
+     * failure is a [HostAudioBroken] only if the driver failed writes inside the span of that
+     * recording; without a driver error there it is a finding about the app.
+     */
+    fun assertSound(what: String, heard: Heard, condition: (Heard) -> Boolean) {
+        if (!condition(heard)) throw missed("Not heard: $what: $heard", heard.fromMs, heard.toMs, sound = true)
+    }
+
+    /** Asserts that [heard] is silent; see [HostAudioSpans.explainsSoundInSilence] for when a failure is the host's. */
+    fun assertSilence(what: String, heard: Heard) {
+        if (!heard.silent) throw missed("Not silent: $what: $heard", heard.fromMs, heard.toMs, sound = false)
+    }
+
+    private fun missed(failure: String, fromMs: Long, toMs: Long, sound: Boolean): AssertionError {
+        val errors = runCatching { driverErrorTimes(fromMs - HostAudioSpans.LOOKBACK_MS, toMs) }.getOrElse {
+            return AssertionError("$failure (the driver's log could not be read: $it)")
+        }
+        val inSpan = errors.count { it in fromMs..toMs }
+        val host = if (sound) {
+            HostAudioSpans.explainsMissedSound(errors, fromMs, toMs)
+        } else {
+            HostAudioSpans.explainsSoundInSilence(errors, fromMs, toMs)
+        }
+        return if (host) {
+            val why = if (sound) {
+                "so its speaker played nothing whatever the app did"
+            } else {
+                "a failure that began before this span, during which the broken device plays stale sound late"
+            }
+            HostAudioBroken(
+                "$HOST_AUDIO_BROKEN: the emulator's audio driver failed $inSpan writes (\"pcm_writei failed\") while the ear " +
+                    "listened, $why; not a finding about the app. $failure",
+            )
+        } else {
+            AssertionError("$failure\nThe emulator's audio driver reported $inSpan write errors in that span.")
+        }
     }
 
     /**
@@ -102,15 +151,26 @@ internal object HostEar {
      * "pcm_writei failed" and the speaker plays nothing, whatever the app does (runs of #272).
      */
     fun driverErrorsSince(sinceMs: Long): String {
-        val seconds = "%d.%03d".format(sinceMs / 1000, sinceMs % 1000)
-        val log = shell("logcat -d -v epoch -T $seconds -s $DRIVER_TAG")
-        val errors = log.lines().count { "pcm_writei failed" in it }
+        val errors = driverErrorCount(sinceMs, System.currentTimeMillis())
         return if (errors == 0) {
             "The emulator's audio driver reported no write error meanwhile."
         } else {
             "The emulator's audio driver reported $errors write errors meanwhile (\"pcm_writei failed\"): " +
                 "its speaker failed, the app may not be at fault."
         }
+    }
+
+    /** How often the emulator's audio driver failed a write between [fromMs] and [toMs] (wall clock). */
+    fun driverErrorCount(fromMs: Long, toMs: Long): Int = driverErrorTimes(fromMs, toMs).size
+
+    /** When the emulator's audio driver failed a write between [fromMs] and [toMs], in ms of the wall clock. */
+    fun driverErrorTimes(fromMs: Long, toMs: Long): List<Long> {
+        val seconds = "%d.%03d".format(fromMs / 1000, fromMs % 1000)
+        val log = shell("logcat -d -v epoch -T $seconds -s $DRIVER_TAG")
+        // "-v epoch": each line starts with the time in seconds, e.g. "1766469702.716  458  4699 W ...".
+        return log.lines().filter { "pcm_writei failed" in it }
+            .mapNotNull { line -> line.trim().substringBefore(' ').toDoubleOrNull()?.let { (it * 1000).toLong() } }
+            .filter { it in fromMs..toMs }
     }
 
     /**
@@ -155,10 +215,10 @@ internal object HostEar {
             track.release()
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, volumeBefore, 0)
         }
-        check(steady >= seconds) {
-            "The emulator's speaker did not play steadily within $settleMs ms, so nothing can be measured. " +
-                "Last heard: $last. $errors"
-        }
+        if (steady < seconds) throw HostAudioBroken(
+            "$HOST_AUDIO_BROKEN: the emulator's speaker did not play steadily within $settleMs ms, so nothing can be measured. " +
+                "Last heard: $last. $errors",
+        )
         mark("the speaker is steady after $failures failed seconds")
     }
 
@@ -184,14 +244,30 @@ internal object HostEar {
             }
     }
 
+    /**
+     * Connects to the ear, with the tries of [EarConnection]: under load the emulator's network to
+     * the host once took more than 5 s to answer a connection (run 51283076681, the runner about
+     * 95 % busy while the camera started).
+     */
+    private fun connect(): Socket =
+        EarConnection.connect(CONNECT_TRIES, address.toString(), { Log.w(TAG, it) }) {
+            Socket().also { socket ->
+                try {
+                    socket.connect(address, CONNECT_TIMEOUT_MS)
+                } catch (error: java.io.IOException) {
+                    socket.close()
+                    throw error
+                }
+            }
+        }
+
     private fun shell(command: String): String =
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).let { descriptor ->
             ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
         }
 
     private fun ask(request: String, timeoutMs: Long): String =
-        Socket().use { socket ->
-            socket.connect(address, CONNECT_TIMEOUT_MS)
+        connect().use { socket ->
             socket.soTimeout = timeoutMs.toInt()
             socket.getOutputStream().apply {
                 write("$request\n".toByteArray())
@@ -200,10 +276,14 @@ internal object HostEar {
             socket.getInputStream().bufferedReader().readLine() ?: error("the ear closed the connection on \"$request\"")
         }
 
+    /** The start of every failure that is the emulator's sound and not the app. */
+    const val HOST_AUDIO_BROKEN = "Host audio broken"
+
     private const val TAG = "HostEar"
     private const val DRIVER_TAG = "android.hardware.audio@7.1-impl.ranchu"
     private const val DEFAULT_ADDRESS = "10.0.2.2:8766"
     private const val CONNECT_TIMEOUT_MS = 5_000
+    private const val CONNECT_TRIES = 3
     private const val ANSWER_MARGIN_MS = 15_000L
     const val LISTEN_MS = 1_000L
     private const val TONE_RATE = 16_000
@@ -229,3 +309,12 @@ internal object HostEar {
     const val SOUND_AUDIBLE_DBFS = -60.0
     const val SILENT_DBFS = -80.0
 }
+
+/**
+ * A failure of the instrument, not of the app: the ear missed a sound while the emulator's audio
+ * driver failed writes inside that listening span ("pcm_writei failed"), or the speaker never
+ * played the test's own tone steadily. The message starts with [HostEar.HOST_AUDIO_BROKEN];
+ * audible-sound.yml then repeats the class once on a fresh emulator (e2e/host-ear-report.py).
+ * A sound missed without a driver error in its span is never one of these.
+ */
+class HostAudioBroken(message: String) : AssertionError(message)
