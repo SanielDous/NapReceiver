@@ -282,9 +282,13 @@ class DecoderErrorE2eTest {
         val watch = Watch()
         toTheBackgroundAndBack {
             watch.until("the video decoder stops in the background", BACKGROUND_MS) { "video decoder switched off" in DiagnosticLog.text() }
-            // Taken by the first render of the decoder set up at the return.
-            MonitorService.failVideoDecoderForTests = true
         }
+        // Taken by the decoder set up at the return, at its first render with a decoder. Armed only
+        // now: "switched off" is written on the main thread before the playback thread releases the
+        // decoder of before, which renders on for a moment and took the hook itself once (big run,
+        // trial 8). The decoder at the return is set up off the playback thread, which takes longer
+        // than this step; should it be quicker, it takes the hook at its next render.
+        MonitorService.failVideoDecoderForTests = true
         watch.until("the decoder at the return fails", UI_MS) { watch.offs.isNotEmpty() }
         watch.until("the picture moves again", BACK_MS) { MOVES_AGAIN in after(OFF) }
         assertTrue("the hook was used: ${DiagnosticLog.text()}", !MonitorService.failVideoDecoderForTests)

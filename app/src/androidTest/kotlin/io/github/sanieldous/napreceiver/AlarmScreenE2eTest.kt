@@ -233,8 +233,11 @@ class AlarmScreenE2eTest {
     private fun startTestAlarm() {
         DiagnosticLog.clear()
         context.startService(MonitorService.testAlarmIntent(context))
-        waitUntil("the test alarm sounds on the alarm stream", UI_MS) {
-            MonitorMode.testAlarmSounding && Phone.alarmAudibleProblem().isEmpty()
+        // The service writes its line after it started the player, so the sound can be heard a
+        // moment before the line is there (big run, trial 8: 13 ms apart, read in between).
+        waitUntil("the test alarm sounds on the alarm stream and the service says so", UI_MS) {
+            MonitorMode.testAlarmSounding && Phone.alarmAudibleProblem().isEmpty() &&
+                "test alarm started" in DiagnosticLog.text()
         }
         assertTrue(DiagnosticLog.text(), "test alarm started, sound available=true" in DiagnosticLog.text())
     }
