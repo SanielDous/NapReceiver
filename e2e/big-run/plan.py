@@ -170,12 +170,20 @@ def suite_jobs(block, apis, shards, runs, root, fault=""):
     return jobs
 
 
+# Test classes of app/src/androidTest that only a called block runs (block 7, audible-sound.yml).
+CALLED_CLASSES = ["AudibleSoundE2eTest"]
+
+
 def without_big_run_classes(argument, root):
     """The shard that runs "all others" (notClass) must not run the classes of the big run's own
     blocks (app/src/androidTestBigRun): they come in their own block, with their own arguments."""
     if ".notClass=" not in argument:
         return argument
     own = sorted(test_classes(root / "app/src/androidTestBigRun"))
+    # Block 7's class runs in its own workflow. In the shards it skips in @BeforeClass, which leaves
+    # its tests unreported ("Test run failed to complete. Expected 193 tests, received 188", trial
+    # run 51234775766), so the shards leave it out.
+    own += [name for name in CALLED_CLASSES if name not in own]
     return argument + "".join(f",{PACKAGE}.{name}" for name in own)
 
 
@@ -184,7 +192,7 @@ def shard_classes(shard, root):
     argument = shard_argument(shard)
     named = [name.rsplit(".", 1)[-1] for name in argument.split("=", 1)[1].split(",")]
     if ".notClass=" in argument:
-        return sorted(set(test_classes(root / "app/src/androidTest")) - set(named))
+        return sorted(set(test_classes(root / "app/src/androidTest")) - set(named) - set(CALLED_CLASSES))
     return named
 
 
