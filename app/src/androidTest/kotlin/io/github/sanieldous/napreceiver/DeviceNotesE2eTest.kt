@@ -39,7 +39,7 @@ import org.junit.runner.RunWith
 
 /**
  * Issue #261, points 2 and 4, against the test camera of `e2e/start-camera.sh` (13.3, scenario
- * 22a): "Do not disturb" that silences alarms, before a start and while monitoring runs, and the
+ * 29): "Do not disturb" that silences alarms, before a start and while monitoring runs, and the
  * sound on a Bluetooth device while monitoring runs. Both are notes in amber, never an alarm.
  * "Do not disturb" is switched by Android's own shell command and always switched off again; the
  * emulator has no Bluetooth device, so a hook of the debug build says where the sound goes. That
