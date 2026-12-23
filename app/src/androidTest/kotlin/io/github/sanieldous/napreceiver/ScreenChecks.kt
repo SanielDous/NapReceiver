@@ -465,6 +465,14 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         const val LOG_TAG = "ScreenChecks"
         const val MIN_TOUCH_DP = 48f
         const val DP_SLACK = 0.5f
+        /**
+         * A touch target may fall short of 48 dp by exactly one device pixel, never more: that is
+         * the rounding of 48 dp to whole pixels. At the simulated density of a large window it is
+         * visible in dp (setup_back in the low window at 0.44 px per dp: 21.3 px drawn as 21 px,
+         * 47.3 dp); no phone has such a density, and on a real one the button is 96 px or more.
+         * Decided by the coordinator of issue #264 as rounding, not a small button; narrower than
+         * the 1.5 px allowed before.
+         */
         const val TOUCH_SLACK_PX = 1f
 
         /**
