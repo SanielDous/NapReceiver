@@ -113,7 +113,7 @@ The matrix is the eight languages, the font scales 1.0, 1.3 and 2.0, and seven w
 simulated in a box of that size at a density that fits it on the emulator, with the bars of a
 phone (24 dp at the top, 48 dp at the bottom); dialogs keep the width of the emulator's window.
 
-- In every pull request (shard 4) the class runs a sample only, without arguments: the home
+- In every pull request (shard 5) the class runs a sample only, without arguments: the home
   screen during an alarm on the store phone in Spanish and German at font scale 1.0; the home
   screen in Spanish on the small phone at 1.3 drawn as before PR 282, without the room the picture
   makes and without the fade (the counter-proof: the check must find the safety note behind the
