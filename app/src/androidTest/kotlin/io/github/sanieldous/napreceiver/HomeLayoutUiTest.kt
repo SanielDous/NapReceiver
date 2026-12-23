@@ -540,6 +540,62 @@ class HomeLayoutUiTest {
     }
 
     /**
+     * O13, store pictures of PR 256: during an alarm the safety note stands whole above "acknowledge
+     * alarm", in every language of the app. On the phone of the store pictures (411 x 731 dp with
+     * a status bar and a gesture bar) the cause of a failed connection takes two lines in Spanish,
+     * Italian and Dutch, and the note stood behind the button with half its first line in view.
+     * At the normal font size, also on a small phone, the picture makes room and the note is whole
+     * without scrolling. With a larger font, where even the smaller picture leaves no room, the
+     * note comes whole into view at the end of the content, above the button. All cases are looked
+     * at before the test fails, so that one run names every language that fails.
+     */
+    @Test
+    fun duringAnAlarmTheSafetyNoteStandsWholeInEveryLanguage() {
+        class Case(val widthDp: Int, val heightDp: Int, val fontScale: Float, val insets: WindowInsets, val withoutScrolling: Boolean)
+        val storeBars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)
+        val cases = listOf(
+            Case(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1f, storeBars, withoutScrolling = true),
+            Case(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, 1f, storeBars, withoutScrolling = true),
+            Case(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 1f, WindowInsets(0), withoutScrolling = true),
+            Case(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1.3f, storeBars, withoutScrolling = false),
+            Case(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 2f, WindowInsets(0), withoutScrolling = false),
+        )
+        var words by mutableStateOf(context.resources)
+        fun look(case: Case, locale: Locale) = Look(case.widthDp, case.heightDp, case.fontScale, locale, case.insets)
+        screen(look(cases.first(), Locale.ENGLISH)) {
+            alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
+        }
+        val failures = mutableListOf<String>()
+        for (locale in APP_LOCALES) {
+            for (case in cases) {
+                compose.runOnIdle { words = resources(locale) }
+                show(look(case, locale))
+                val what = "${locale.toLanguageTag()} ${case.widthDp}x${case.heightDp} font ${case.fontScale}"
+                save("alarm-note-${locale.toLanguageTag()}-${case.widthDp}x${case.heightDp}-${case.fontScale}")
+                val note = compose.onNodeWithTag("home_disclaimer").fetchSemanticsNode()
+                val expected = words.getString(R.string.home_disclaimer)
+                if (note.config.getOrNull(SemanticsProperties.Text)?.joinToString("") != expected) failures += "$what: the note says something else"
+                val text = layout(note)
+                if ((0 until text.lineCount).any { text.isLineEllipsized(it) } || text.getLineBottom(text.lineCount - 1) > text.size.height + 1f) {
+                    failures += "$what: the note is not laid out whole"
+                }
+                fun whole(): Boolean {
+                    val shown = unclipped("home_disclaimer")
+                    return shown.top >= viewTop() - 1f && shown.bottom <= unclipped("home_acknowledge").top + 1f
+                }
+                if (whole()) continue
+                if (case.withoutScrolling) {
+                    failures += "$what: the note ${unclipped("home_disclaimer")} is not whole between ${viewTop()} and the acknowledge ${unclipped("home_acknowledge")}"
+                    continue
+                }
+                scrollBy(FAR)
+                if (!whole()) failures += "$what: scrolled to the end, the note ${unclipped("home_disclaimer")} is not whole above the acknowledge ${unclipped("home_acknowledge")}"
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
      * Review of PR 119: in every window, down to the smallest of split screen, "acknowledge alarm"
      * is in view whole and can be tapped, and the state stands above it where there is room. Where
      * mute and stop would take too much of the window, they scroll with the rest.
@@ -1680,6 +1736,13 @@ class HomeLayoutUiTest {
         const val DOUBLE_TAP_WAIT_MS = 500L
         const val SMALL_WIDTH_DP = 320
         const val SMALL_HEIGHT_DP = 640
+
+        /** O13: the phone of the store pictures, 1080 x 1920 px at 420 dpi. */
+        const val STORE_PHONE_WIDTH_DP = 411
+        const val STORE_PHONE_HEIGHT_DP = 731
+
+        /** The eight languages of the app (values, values-de, values-es, ...). */
+        val APP_LOCALES: List<Locale> = listOf("en", "de", "es", "fr", "it", "nl", "pl", "pt-BR").map(Locale::forLanguageTag)
         /** Issue #228: the app's texts in Spanish (values-es). */
         val SPANISH: Locale = Locale.forLanguageTag("es")
         /** Issue #228: the app's texts in Dutch (values-nl). */

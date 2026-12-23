@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -576,6 +577,7 @@ internal fun CameraEditPage(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clickable(enabled = !monitoring && !busy && !saveChecking, role = Role.Button, onClick = onAddCamera)
+                        .alpha(if (!monitoring && !busy && !saveChecking) 1f else LOCKED_ALPHA)
                         .padding(vertical = 8.dp)
                         .testTag("camera_add_another"),
                 ) {
@@ -594,6 +596,8 @@ internal fun CameraEditPage(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
                     .clickable(enabled = !monitoring && !busy && !saveChecking, role = Role.Button, onClick = onDelete)
+                    // UI review O5: a row that takes no tap looks so, as Material draws a locked button.
+                    .alpha(if (!monitoring && !busy && !saveChecking) 1f else LOCKED_ALPHA)
                     .padding(vertical = 8.dp)
                     .testTag("camera_delete"),
             ) {
@@ -751,6 +755,7 @@ internal fun CameraEditPage(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clickable(enabled = idle, role = Role.Button) { searching = true }
+                .alpha(if (idle) 1f else LOCKED_ALPHA)
                 .padding(vertical = 8.dp)
                 .testTag("camera_search_start"),
         ) {
@@ -886,6 +891,7 @@ private fun StreamRow(title: Int, value: String, enabled: Boolean, tag: String, 
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else LOCKED_ALPHA)
             .padding(vertical = 8.dp)
             .testTag(tag),
     ) {
@@ -1002,3 +1008,6 @@ private fun CheckedStream(url: String) {
         modifier = Modifier.testTag("camera_save_failed_stream"),
     )
 }
+
+/** UI review O5: how a row that takes no tap is drawn, the alpha of a locked Material button. */
+private const val LOCKED_ALPHA = 0.38f

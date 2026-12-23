@@ -368,7 +368,7 @@
     <string name="setup_not_allowed">Nog niet toegestaan.</string>
     <string name="setup_network_title">Apparaten in het lokale netwerk</string>
     <string name="setup_network_why">De camera is een apparaat in je thuisnetwerk. Zonder deze toegang kan de app hem niet bereiken. De app neemt uit zichzelf geen contact op met een server op het internet.</string>
-    <string name="setup_network_detail">De app maakt verbinding met het camera-adres dat je invoert. Alleen terwijl je een camera instelt, vraagt de app aan de apparaten in je thuisnetwerk of ze een camera zijn: als “Camera instellen” opengaat en als je op “Opnieuw zoeken” tikt.</string>
+    <string name="setup_network_detail">De app maakt verbinding met het camera-adres dat je invoert. De app vraagt de apparaten in je thuisnetwerk alleen of ze een camera zijn als je een camera zoekt: als “Camera instellen” opengaat, als je op “Opnieuw zoeken” tikt en als je op de pagina van een camera op “Opnieuw naar de camera zoeken” tikt. Antwoordt een opgeslagen camera tijdens de bewaking niet meer op zijn adres, dan zoekt de app hem in je thuisnetwerk om hem op een nieuw adres terug te vinden.</string>
     <string name="setup_camera_title">Je camera</string>
     <string name="setup_camera_why">De app heeft het adres van de camera nodig om ernaar te luisteren. Meestal vindt de zoekfunctie de camera vanzelf.</string>
     <string name="setup_camera_none">Nog geen camera ingesteld.</string>

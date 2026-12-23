@@ -365,7 +365,7 @@
     <string name="setup_not_allowed">Not allowed yet.</string>
     <string name="setup_network_title">Devices in the local network</string>
     <string name="setup_network_why">The camera is a device in your home network. Without this access the app cannot reach it. The app contacts no server on the internet on its own.</string>
-    <string name="setup_network_detail">The app connects to the camera address you enter. Only while you set up a camera does it ask the devices in your home network whether they are a camera: when \"Set up camera\" opens and when you tap \"Search again\".</string>
+    <string name="setup_network_detail">The app connects to the camera address you enter. It asks the devices in your home network whether they are a camera only when you look for a camera: when \"Set up camera\" opens, when you tap \"Search again\" and when you tap \"Search for the camera again\" on the page of a camera. If a saved camera stops answering at its address during monitoring, the app looks for it in your home network to find it again at a new address.</string>
     <string name="setup_camera_title">Your camera</string>
     <string name="setup_camera_why">The app needs the address of the camera to listen to it. Most of the time its search finds the camera by itself.</string>
     <string name="setup_camera_none">No camera set up yet.</string>

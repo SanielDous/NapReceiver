@@ -369,7 +369,7 @@
     <string name="setup_not_allowed">Jeszcze nie zezwolono.</string>
     <string name="setup_network_title">Urządzenia w sieci lokalnej</string>
     <string name="setup_network_why">Kamera jest urządzeniem w twojej sieci domowej. Bez tego dostępu aplikacja nie może się z nią połączyć. Aplikacja sama z siebie nie kontaktuje się z żadnym serwerem w internecie.</string>
-    <string name="setup_network_detail">Aplikacja łączy się z adresem kamery, który wpiszesz. Tylko podczas konfigurowania kamery pyta urządzenia w twojej sieci domowej, czy są kamerą: gdy otwiera się „Skonfiguruj kamerę” i gdy dotkniesz „Szukaj ponownie”.</string>
+    <string name="setup_network_detail">Aplikacja łączy się z adresem kamery, który wpiszesz. Pyta urządzenia w twojej sieci domowej, czy są kamerą, tylko wtedy, gdy szukasz kamery: gdy otwiera się „Skonfiguruj kamerę”, gdy dotkniesz „Szukaj ponownie” i gdy na stronie kamery dotkniesz „Wyszukaj kamerę ponownie”. Jeśli zapisana kamera podczas monitorowania przestanie odpowiadać pod swoim adresem, aplikacja szuka jej w twojej sieci domowej, aby znaleźć ją pod nowym adresem.</string>
     <string name="setup_camera_title">Twoja kamera</string>
     <string name="setup_camera_why">Aplikacja potrzebuje adresu kamery, aby jej słuchać. Zwykle wyszukiwanie samo znajduje kamerę.</string>
     <string name="setup_camera_none">Nie skonfigurowano jeszcze żadnej kamery.</string>

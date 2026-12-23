@@ -445,7 +445,7 @@ fun HomeScreen(
                         Chips(ui, lowBatteryPercent)
                         Notices(ui, credentialsLost, onDismissNotice, onDismissEnded, onEndedHintShown)
                     },
-                    disclaimer = { Text(stringResource(R.string.home_disclaimer), style = MaterialTheme.typography.bodySmall) },
+                    disclaimer = { Text(stringResource(R.string.home_disclaimer), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("home_disclaimer")) },
                     acknowledge = {
                         Acknowledge(ui, compact) {
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -800,7 +800,29 @@ private fun HomeContent(
                 min(leftWidth, high * PICTURE_WIDTH / PICTURE_HEIGHT)
             }
             HomeArrangement.LOW -> min(leftWidth, (room - edge).coerceAtLeast(0) * PICTURE_WIDTH / PICTURE_HEIGHT)
-            else -> columnWidth
+            else -> {
+                // O13: the safety note is read whole without scrolling where the picture can make
+                // room for it. Upright, the picture as wide as the column pushes the note behind
+                // "acknowledge alarm" where the state or its cause takes two lines (Spanish,
+                // Italian, Dutch on a phone 731 dp high). Then the picture gets smaller, never below
+                // [MIN_PICTURE_SHARE] of its height, and only where that makes everything fit:
+                // where it does not (a large font on a small phone), the content scrolls as before
+                // and the note comes whole into view at its end.
+                val full = columnWidth
+                if (flowHeight > 0) {
+                    full
+                } else {
+                    val restExtra = if (restPart.height > 0) gap + restPart.height else 0
+                    val stateTop = edge / 2
+                    val fits = room - kept - (stateTop + topPart.height + gap) - restExtra - 2 * gap - disclaimerPart.height
+                    val fullHeight = full * PICTURE_HEIGHT / PICTURE_WIDTH
+                    when {
+                        fits >= fullHeight -> full
+                        fits >= (fullHeight * MIN_PICTURE_SHARE).toInt() -> fits.coerceAtLeast(0) * PICTURE_WIDTH / PICTURE_HEIGHT
+                        else -> full
+                    }
+                }
+            }
         }
         val pictureHeight = pictureWidth * PICTURE_HEIGHT / PICTURE_WIDTH
         val picturePart = part(Part.PICTURE).measure(Constraints.fixed(pictureWidth, pictureHeight))
@@ -847,7 +869,8 @@ private fun HomeContent(
                     else -> disclaimerPart.place(columnX, disclaimerY)
                 }
             } else {
-                picturePart.place(columnX, pictureY)
+                // A picture made smaller for the safety note stands in the middle of the column.
+                picturePart.place(columnX + (columnWidth - pictureWidth) / 2, pictureY)
                 disclaimerPart.place(columnX, disclaimerY)
             }
         }
@@ -1461,7 +1484,11 @@ private fun Picture(
                     painterResource(placeholder.second),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(32.dp),
+                    // O13: in a picture made smaller for the safety note the words keep their room;
+                    // the symbol gets what is left, up to its size.
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .size(32.dp),
                 )
                 // F8a: in the small window the badge says the state in a word; no room for more.
                 if (!pictureInPicture) {
@@ -2200,6 +2227,12 @@ private const val PICTURE_BUTTON_MARGIN_DP = 4
 /** The shape of the picture: 16:9, the one the crop for the notification counts with (issue #241). */
 private const val PICTURE_WIDTH = Zoom.AREA_WIDTH
 private const val PICTURE_HEIGHT = Zoom.AREA_HEIGHT
+
+/**
+ * O13: how small the picture of a phone upright may get, as a share of its height across the
+ * column, so that the safety note stands whole above the buttons without scrolling.
+ */
+internal const val MIN_PICTURE_SHARE = 0.5f
 
 /** The state card of the mock-ups in issue #114. */
 private const val CARD_RADIUS_DP = 16

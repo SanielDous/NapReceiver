@@ -84,6 +84,7 @@ import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.camera.RememberedCertificates
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.data.LastCheck
 import io.github.sanieldous.napreceiver.discovery.SearchState
@@ -474,7 +475,11 @@ internal enum class CameraPage { FIND, SIGN_IN, CHECK }
  * handles rotation itself, so nothing typed is lost by it. Only the name and the id are saved.
  */
 @Stable
-internal class CameraForm(val stored: Camera?, val id: String, savedName: MutableState<String>) {
+internal class CameraForm(stored: Camera?, val id: String, savedName: MutableState<String>) {
+    // The stored camera the form shows; the service may store a newer one meanwhile (see [takeOver]).
+    var stored: Camera? = stored
+        private set
+
     var name by savedName
     var mainUrl by mutableStateOf(stored?.settings?.mainUrl.orEmpty())
     var backgroundUrl by mutableStateOf(stored?.settings?.backgroundUrl.orEmpty())
@@ -512,6 +517,38 @@ internal class CameraForm(val stored: Camera?, val id: String, savedName: Mutabl
     fun changed(): Boolean = edited() != opened
 
     /**
+     * UI review O2, F38: the service stored [fresh] while the page was open: the camera found again
+     * at another address, or its device id learnt. What the user did not change follows it, so that
+     * saving a new name does not write the old address or an empty device id back over the newer
+     * ones; what the user typed stays. The device id goes with the address it was read at.
+     */
+    fun takeOver(fresh: Camera) {
+        val before = stored ?: return
+        if (fresh.id != id || fresh == before) return
+        val opening = opened
+        stored = fresh
+        // As saving compares: a text by its trimmed words.
+        fun follow(now: String, was: String, newer: String): String = if (now.trim() == was) newer else now
+        name = follow(name, opening.settings.name, fresh.settings.name)
+        mainUrl = follow(mainUrl, opening.settings.mainUrl, fresh.settings.mainUrl)
+        backgroundUrl = follow(backgroundUrl, opening.settings.backgroundUrl, fresh.settings.backgroundUrl)
+        user = follow(user, opening.credentials.user, fresh.credentials.user)
+        password = follow(password, opening.credentials.password, fresh.credentials.password)
+        if (audioOnly == opening.settings.audioOnlyInBackground) audioOnly = fresh.settings.audioOnlyInBackground
+        if (PickedAddress.hostOf(mainUrl) == PickedAddress.hostOf(fresh.settings.mainUrl)) deviceId = fresh.settings.deviceId
+        // What leaving compares with: the newer camera as the page would have shown it.
+        opened = Camera(
+            id = id,
+            settings = fresh.settings.copy(
+                name = fresh.settings.name.trim(),
+                mainUrl = fresh.settings.mainUrl.trim(),
+                backgroundUrl = fresh.settings.backgroundUrl.trim(),
+            ),
+            credentials = Credentials(fresh.credentials.user, fresh.credentials.password),
+        )
+    }
+
+    /**
      * Issue #114: what the app fills in by itself (a camera picked, the streams it names, an address
      * to start from by hand) is no change of the user's: as long as nothing was typed, leaving does
      * not ask. On top of something typed it changes nothing about that.
@@ -528,7 +565,10 @@ private fun rememberCameraForm(camera: Camera?, newId: () -> String): CameraForm
     // One id for the whole visit, so that saving twice cannot create two cameras.
     val id = rememberSaveable { camera?.id ?: newId() }
     val name = rememberSaveable { mutableStateOf(camera?.settings?.name.orEmpty()) }
-    return remember { CameraForm(camera, id, name) }
+    val form = remember { CameraForm(camera, id, name) }
+    // UI review O2: a camera the service stored anew while the page is open (F38).
+    LaunchedEffect(camera) { camera?.let(form::takeOver) }
+    return form
 }
 
 /**

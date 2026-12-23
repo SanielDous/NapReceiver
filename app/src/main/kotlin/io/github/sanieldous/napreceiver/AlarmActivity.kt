@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
@@ -244,6 +245,11 @@ internal fun AlarmScreen(
                         text = title.ifEmpty { stringResource(R.string.alarm_title) },
                         style = MaterialTheme.typography.headlineLarge,
                         textAlign = TextAlign.Center,
+                        // Issue #261, question 11: a heading for TalkBack, as the state on the
+                        // home screen; the button is still read first.
+                        modifier = Modifier
+                            .semantics { heading() }
+                            .testTag("alarm_title"),
                     )
                     Text(text = cause, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                     if (!interruption) {

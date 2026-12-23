@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Base64
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -297,6 +299,21 @@ class SettingsUiTest {
         assertFalse("no password", password in text)
         assertFalse("no user name", Regex("(?<![\\p{L}\\p{N}])${Regex.escape(user)}(?![\\p{L}\\p{N}])").containsMatchIn(text))
         assertTrue("the share sheet counts as shown", compose.onAllNodesWithTag("settings_share_log_note").fetchSemanticsNodes().isEmpty())
+    }
+
+    /**
+     * UI review O4: "share" with an empty log says so below the row, and TalkBack says it as it
+     * appears (a live region, as the other notes of the page); otherwise the tap seems to do nothing.
+     */
+    @Test
+    fun sharingAnEmptyLogSaysSoAlsoToTalkBack() {
+        compose.openSetting("settings_share_log")
+        DiagnosticLog.clear()
+        compose.onNodeWithTag("settings_share_log").performScrollTo().performClick()
+        waitForTag("settings_share_log_note")
+        compose.onNodeWithTag("settings_share_log_note")
+            .assertTextEquals(context.getString(R.string.setting_diagnostic_log_empty))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
     @Test

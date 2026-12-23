@@ -1376,7 +1376,7 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
                     Text(
                         stringResource(R.string.setting_vpn_mobile_running),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = NapTheme.extended.warning,
                         modifier = Modifier.testTag("settings_vpn_mobile_running"),
                     )
                 }
@@ -1623,7 +1623,14 @@ private fun ShareLogRow(tag: String) {
         )
         note?.let {
             Padded {
-                Text(stringResource(it), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_share_log_note"))
+                // UI review O4: said by TalkBack when it appears, as the notes beside it.
+                Text(
+                    stringResource(it),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("settings_share_log_note"),
+                )
             }
         }
     }
