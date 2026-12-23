@@ -672,6 +672,8 @@ private fun HomeLayout(
                 kept = kept,
                 bottomInset = bottomInset,
                 flowHeight = if (pinButtons || whole) 0 else buttonsPart.height,
+                // "Acknowledge alarm" stands: an alarm or a test alarm is shown.
+                alarm = acknowledgePart.height > 0,
                 scroll = scroll,
                 flowAt = flowAt,
                 top = top,
@@ -714,6 +716,7 @@ private fun HomeContent(
     kept: Int,
     bottomInset: Int,
     flowHeight: Int,
+    alarm: Boolean,
     scroll: ScrollState,
     flowAt: MutableIntState,
     top: @Composable () -> Unit,
@@ -801,24 +804,28 @@ private fun HomeContent(
             }
             HomeArrangement.LOW -> min(leftWidth, (room - edge).coerceAtLeast(0) * PICTURE_WIDTH / PICTURE_HEIGHT)
             else -> {
-                // O13: the safety note is read whole without scrolling where the picture can make
-                // room for it. Upright, the picture as wide as the column pushes the note behind
-                // "acknowledge alarm" where the state or its cause takes two lines (Spanish,
-                // Italian, Dutch on a phone 731 dp high). Then the picture gets smaller, never below
-                // [MIN_PICTURE_SHARE] of its height, and only where that makes everything fit:
-                // where it does not (a large font on a small phone), the content scrolls as before
-                // and the note comes whole into view at its end.
+                // O13, F8: during an alarm the safety note is read whole without scrolling where
+                // the picture can make room for it. Upright, the picture as wide as the column
+                // pushes the note behind "acknowledge alarm" where the state or its cause takes two
+                // lines (Spanish, Italian, Dutch on a phone 731 dp high). Then the picture gets
+                // smaller, never below [MIN_PICTURE_SHARE] of its height, and only where that makes
+                // everything fit: where it does not (a large font on a small phone), the content
+                // scrolls as before and the note comes whole into view at its end. Without an
+                // alarm the picture keeps its size and the content scrolls where it must (review of
+                // PR 282): the size of the picture changes only when an alarm begins or ends.
                 val full = columnWidth
-                if (flowHeight > 0) {
+                if (flowHeight > 0 || !alarm) {
                     full
                 } else {
                     val restExtra = if (restPart.height > 0) gap + restPart.height else 0
                     val stateTop = edge / 2
                     val fits = room - kept - (stateTop + topPart.height + gap) - restExtra - 2 * gap - disclaimerPart.height
                     val fullHeight = full * PICTURE_HEIGHT / PICTURE_WIDTH
+                    // Also never so low that "whole picture" of a zoomed picture would not fit in it.
+                    val least = min(fullHeight, max((fullHeight * MIN_PICTURE_SHARE).toInt(), MIN_PICTURE_HEIGHT_DP.dp.roundToPx()))
                     when {
                         fits >= fullHeight -> full
-                        fits >= (fullHeight * MIN_PICTURE_SHARE).toInt() -> fits.coerceAtLeast(0) * PICTURE_WIDTH / PICTURE_HEIGHT
+                        fits >= least -> fits * PICTURE_WIDTH / PICTURE_HEIGHT
                         else -> full
                     }
                 }
@@ -2235,6 +2242,12 @@ private const val PICTURE_HEIGHT = Zoom.AREA_HEIGHT
  * alarm on a phone 320 dp wide, for one), and the note comes whole into view at its end.
  */
 internal const val MIN_PICTURE_SHARE = 0.5f
+
+/**
+ * Review of PR 282: and never lower than this, so that "whole picture" (two lines of a large label
+ * with its margins) stands whole in a zoomed picture during an alarm.
+ */
+internal const val MIN_PICTURE_HEIGHT_DP = 112
 
 /** The state card of the mock-ups in issue #114. */
 private const val CARD_RADIUS_DP = 16

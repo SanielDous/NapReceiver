@@ -115,6 +115,25 @@ class LicencesUiTest {
         for (text in listOf("NapReceiver", "GPL-3.0-or-later", "GNU General Public License, version 3 or later", context.getString(R.string.licences_app_text))) {
             compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag("licences_app")), useUnmergedTree = true).assertExists()
         }
+        // Its text: closed at first, below the line on the warranty; opened, the GPL verbatim as in
+        // the repository's LICENSE, whose own addresses (gnu.org, fsf.org) stand as plain text.
+        compose.onNodeWithTag("licences_app_warranty", useUnmergedTree = true)
+            .assertTextEquals("There is no warranty for NapReceiver, to the extent permitted by law.")
+        assertTrue("no text open", openTexts().isEmpty())
+        val appRow = compose.onNodeWithTag("licences_app_toggle").performScrollTo()
+        assertEquals("Show licence text", appRow.fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.label)
+        appRow.performClick()
+        val gpl = Licences.text(context.assets, Licences.APP_LICENCE)
+        assertTrue("the GPL from its first line", gpl.trimStart().startsWith("GNU GENERAL PUBLIC LICENSE"))
+        assertTrue("the GPL whole", gpl.contains("END OF TERMS AND CONDITIONS") && gpl.length > 30_000)
+        compose.onNodeWithTag(TEXT_PREFIX + "app")
+            .performScrollTo()
+            .assertTextContains("GNU GENERAL PUBLIC LICENSE", substring = true)
+            .assertTextContains("15. Disclaimer of Warranty.", substring = true)
+        assertNoAddress(allowedIn = setOf(TEXT_PREFIX + "app"))
+        compose.onNodeWithTag("licences_app_toggle").performScrollTo().performClick()
+        assertTrue("closed again", openTexts().isEmpty())
+
         // The headings are headings for TalkBack.
         compose.onNode(hasText("NapReceiver") and hasAnyAncestor(hasTestTag("licences_app")), useUnmergedTree = true)
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
@@ -179,6 +198,8 @@ class LicencesUiTest {
             useUnmergedTree = true,
         ).assertExists()
         compose.onNode(hasText("GNU General Public License, version 3 or later"), useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("licences_app_warranty", useUnmergedTree = true)
+            .assertTextEquals("Für NapReceiver gibt es keine Gewährleistung, soweit das Gesetz das zulässt.")
         val row = compose.onNodeWithTag("licences_library_Guava").performScrollTo()
         row.assertTextContains("Apache License 2.0 (Apache-2.0)")
         assertEquals("Lizenztext zeigen", row.fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.label)
@@ -222,6 +243,22 @@ class LicencesUiTest {
         assertTrue(row.fetchSemanticsNode().size.height >= 48 * density - 1f)
         row.performClick()
         compose.onNodeWithTag(TEXT_PREFIX + last.name).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("licences_back").assertIsDisplayed()
+    }
+
+    /**
+     * Spec 14.1, review of PR 282: during a test alarm the page shows the bar of the test alarm
+     * like every page of the settings, and its button ends it; without one, no bar.
+     */
+    @Test
+    fun duringATestAlarmThePageShowsTheWayToEndIt() {
+        var sounding by mutableStateOf(true)
+        var acknowledged = 0
+        compose.setContent { LicencesScreen(onBack = { }, testAlarmSounding = sounding, onAcknowledgeTestAlarm = { acknowledged++; sounding = false }) }
+        compose.onNodeWithTag("settings_test_alarm_bar").assertIsDisplayed()
+        compose.onNodeWithTag("settings_test_alarm_bar_acknowledge").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, acknowledged) }
+        assertTrue("the bar is gone", compose.onAllNodesWithTag("settings_test_alarm_bar").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("licences_back").assertIsDisplayed()
     }
 

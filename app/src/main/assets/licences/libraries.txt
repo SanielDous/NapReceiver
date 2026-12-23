@@ -8,6 +8,7 @@
 # out on purpose: an update of a library keeps its line. Platforms (BOMs) carry no code and are not
 # listed. The task :app:checkLicences fails the build when a module of the release build has no
 # line here or a line names a module the release build no longer has; its message lists both.
+# ./gradlew :app:updateLicences writes this list anew for the release build (see CONTRIBUTING.md).
 # Lines that share a name are shown as one library in the app. A line that begins with "bundled/"
 # names a work that is copied into the app itself rather than a module (the shapes of the Material
 # icons in res/drawable); the check leaves it out of the comparison.

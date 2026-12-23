@@ -209,8 +209,16 @@ dependencies {
 // release build from src/main/assets/licences/libraries.txt. This check keeps that list true: it
 // fails when a module of the runtime classpath of fossRelease or playRelease has no line there, or
 // a line names a module neither of them has any more. It runs before every build of the app
-// (preBuild), so every pull request runs it, and with `check`.
+// (preBuild), so every pull request runs it, and with `check`. `./gradlew :app:updateLicences`
+// rewrites the list to match the release build (review of PR 282: an update of a library that adds
+// or drops modules, a Dependabot pull request for example, is one command): a new module takes the
+// name and licence of a listed module of its group; one of an unknown group gets "?" and fails
+// until a person fills in its name and licence.
 abstract class CheckLicences : DefaultTask() {
+    /** Rewrite libraries.txt to match the release build instead of only comparing (updateLicences). */
+    @get:Input
+    abstract val update: Property<Boolean>
+
     @get:Input
     abstract val fossRelease: Property<ResolvedComponentResult>
 
@@ -228,6 +236,7 @@ abstract class CheckLicences : DefaultTask() {
     fun check() {
         val inBuild = modules(fossRelease.get()) + modules(playRelease.get())
         val folder = licences.get().asFile
+        if (update.get()) rewrite(folder.resolve("libraries.txt"), inBuild)
         val listed = mutableMapOf<String, String>()
         val problems = mutableListOf<String>()
         folder.resolve("libraries.txt").readLines().forEachIndexed { index, raw ->
@@ -261,10 +270,39 @@ abstract class CheckLicences : DefaultTask() {
             throw GradleException(
                 "The list of licences (app/src/main/assets/licences/libraries.txt) does not match the release build " +
                     "(fossRelease, playRelease).\n" + problems.joinToString("\n") +
+                    "\nTo fix it, run ./gradlew :app:updateLicences: it adds the new modules with the name and " +
+                    "licence of their group and removes the lost ones; fill in each line it leaves with \"?\" by hand " +
+                    "(the library's name and the SPDX id of its licence, with its text as <id>.txt next to the list)." +
                     "\nAll ${inBuild.size} modules of the release build:\n" + inBuild.sorted().joinToString("\n") { "    $it" },
             )
         }
         report.get().asFile.writeText(inBuild.sorted().joinToString("\n", postfix = "\n"))
+    }
+
+    /**
+     * Writes [list] anew for the modules [inBuild]: the comments at its top and the works copied into
+     * the app stay, lines of modules no longer in the build go, and a new module takes the name and
+     * licence of the listed module of its group with the longest common beginning, or "?" for both.
+     */
+    private fun rewrite(list: java.io.File, inBuild: Set<String>) {
+        val raw = list.readLines()
+        val header = raw.takeWhile { it.isBlank() || it.trim().startsWith("#") }
+        val entries = raw.drop(header.size).map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }
+            .map { it.split("|").map(String::trim) }.filter { it.size == 3 }
+        val (bundled, modules) = entries.partition { it[0].startsWith("bundled/") }
+        val known = modules.associateBy { it[0] }
+        fun guess(module: String): List<String> {
+            val group = module.substringBefore(':')
+            val near = known.values.filter { it[0].substringBefore(':') == group }
+                .maxByOrNull { it[0].commonPrefixWith(module).length }
+            return listOf(module, near?.get(1) ?: "?", near?.get(2) ?: "?")
+        }
+        val lines = inBuild.sorted().map { known[it] ?: guess(it) } + bundled
+        // The column of the list as written by hand, wider when a longer module comes.
+        val width = maxOf(LIST_COLUMN, lines.maxOf { it[0].length } + 1)
+        list.writeText(
+            (header + lines.map { "${it[0].padEnd(width)}| ${it[1]} | ${it[2]}" }).joinToString("\n", postfix = "\n"),
+        )
     }
 
     /** group:name of every external module the graph reaches, without platforms (BOMs), which carry no code. */
@@ -291,16 +329,29 @@ abstract class CheckLicences : DefaultTask() {
 
     private companion object {
         val PLATFORMS = setOf("platform", "enforced-platform")
+        const val LIST_COLUMN = 58
     }
 }
 
 val checkLicences = tasks.register<CheckLicences>("checkLicences") {
     group = "verification"
     description = "Checks that assets/licences/libraries.txt lists exactly the modules of the release build."
+    update.set(false)
     fossRelease.set(configurations.named("fossReleaseRuntimeClasspath").flatMap { it.incoming.resolutionResult.rootComponent })
     playRelease.set(configurations.named("playReleaseRuntimeClasspath").flatMap { it.incoming.resolutionResult.rootComponent })
     licences.set(layout.projectDirectory.dir("src/main/assets/licences"))
     report.set(layout.buildDirectory.file("reports/licences/release-modules.txt"))
+}
+
+tasks.register<CheckLicences>("updateLicences") {
+    group = "verification"
+    description = "Rewrites assets/licences/libraries.txt to list exactly the modules of the release build."
+    update.set(true)
+    fossRelease.set(configurations.named("fossReleaseRuntimeClasspath").flatMap { it.incoming.resolutionResult.rootComponent })
+    playRelease.set(configurations.named("playReleaseRuntimeClasspath").flatMap { it.incoming.resolutionResult.rootComponent })
+    licences.set(layout.projectDirectory.dir("src/main/assets/licences"))
+    report.set(layout.buildDirectory.file("reports/licences/release-modules-updated.txt"))
+    outputs.upToDateWhen { false }
 }
 
 tasks.named("preBuild") { dependsOn(checkLicences) }

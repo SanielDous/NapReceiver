@@ -760,6 +760,8 @@
     <string name="action_licences">Licenças</string>
     <string name="settings_licences_text">Bibliotecas do app e suas licenças</string>
     <string name="licences_app_text">O NapReceiver é software livre. Você pode compartilhar e modificar o app nos termos desta licença.</string>
+    <!-- GPL section 15, above the text of the app's licence, which stays English. -->
+    <string name="licences_app_warranty">O NapReceiver não tem nenhuma garantia, na medida permitida pela lei.</string>
     <string name="licences_libraries_title">Bibliotecas</string>
     <string name="licences_libraries_text">O app contém estas bibliotecas. Toque em uma para ler o texto da licença dela.</string>
     <string name="licences_show_text">Mostrar o texto da licença</string>

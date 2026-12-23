@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -865,13 +866,18 @@ fun AppScreen(
                             val lastCheck = remember { showing.camera?.id?.let { id -> runCatching { cameras.lastCheck(id) }.getOrNull() } }
                             var passedCheck by remember { mutableStateOf<LastCheck?>(null) }
                             // F4b: the certificates remembered for the camera, one for each place (host
-                            // and port), with those accepted on this visit in place of them.
-                            var certificates by remember(showing.camera?.id) {
-                                mutableStateOf(
-                                    showing.camera?.let { saved -> runCatching { cameras.certificates(saved.id) }.getOrNull() }
-                                        ?: RememberedCertificates(),
-                                )
+                            // and port), with those accepted on this visit in place of them. Read again
+                            // when the service stores the camera at another address (F38, review of
+                            // PR 282): it remembers the certificate there, and the page, whose fields
+                            // follow the camera, must not ask for it again.
+                            val savedSettings = showing.camera?.settings
+                            val remembered = remember(showing.camera?.id, savedSettings?.mainUrl, savedSettings?.backgroundUrl) {
+                                showing.camera?.let { saved -> runCatching { cameras.certificates(saved.id) }.getOrNull() }
+                                    ?: RememberedCertificates()
                             }
+                            var acceptedHere by remember(showing.camera?.id) { mutableStateOf(RememberedCertificates()) }
+                            // Read at the moment of a test or a save, not when a closure was made.
+                            val certificates by rememberUpdatedState(RememberedCertificates(remembered.pins + acceptedHere.pins))
                             // F4b: a test of an rtsps:// address takes the certificate of its place.
                             fun pinFor(url: String): String = certificates.pinFor(url)
                             CameraScreen(
@@ -928,7 +934,7 @@ fun AppScreen(
                                 onAcceptCertificate = accept@{ accepted ->
                                     // F4b: never while monitoring runs, whatever the screen shows.
                                     if (MonitorMode.state != WatchdogState.OFF) return@accept
-                                    certificates = certificates.with(accepted)
+                                    acceptedHere = acceptedHere.with(accepted)
                                     // F4b: for a stored camera with an address at that place it holds at
                                     // once; for a new camera, or a new address, with the next save.
                                     val saved = showing.camera
@@ -958,7 +964,11 @@ fun AppScreen(
                     Screen.LOG -> LogScreen(onBack = { screen = Screen.SETTINGS })
 
                     // O2b, issue #262: the licences, above the list of the settings.
-                    Screen.LICENCES -> LicencesScreen(onBack = { screen = Screen.SETTINGS })
+                    Screen.LICENCES -> LicencesScreen(
+                        onBack = { screen = Screen.SETTINGS },
+                        testAlarmSounding = ui.testAlarmSounding,
+                        onAcknowledgeTestAlarm = ::acknowledgeTestAlarm,
+                    )
                 }
             }
         }

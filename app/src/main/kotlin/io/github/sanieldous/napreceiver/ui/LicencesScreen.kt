@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 
 /**
  * Issue #262 (question 4), spec O2b: the licence of the app and the libraries it contains, each with
@@ -49,7 +50,7 @@ import io.github.sanieldous.napreceiver.R
  * list is the one the build checks against the release build (task checkLicences).
  */
 @Composable
-fun LicencesScreen(onBack: () -> Unit) {
+fun LicencesScreen(onBack: () -> Unit, testAlarmSounding: Boolean = false, onAcknowledgeTestAlarm: () -> Unit = {}) {
     val assets = LocalContext.current.assets
     val libraries = remember { Licences.read(assets) }
     // One text open at a time: the texts are long, and the same licence stands under many libraries.
@@ -59,7 +60,13 @@ fun LicencesScreen(onBack: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .testTag("licences_screen"),
-        topBar = { ScreenTopBar(title = stringResource(R.string.action_licences), onBack = onBack, backTag = "licences_back") },
+        topBar = {
+            Column {
+                ScreenTopBar(title = stringResource(R.string.action_licences), onBack = onBack, backTag = "licences_back")
+                // Spec 14.1, review of PR 282: the way to end a test alarm stays in view here too.
+                if (testAlarmSounding) TestAlarmBar(onAcknowledgeTestAlarm)
+            }
+        },
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { padding ->
         Column(
@@ -92,6 +99,17 @@ fun LicencesScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // Its text, English and verbatim as in the repository's LICENSE, below the line that
+            // says in the app's language that there is no warranty (GPL section 15).
+            val appOpen = open == Licences.APP_LICENCE
+            TextToggleRow(appOpen, tag = "licences_app_toggle", onToggle = { open = if (appOpen) "" else Licences.APP_LICENCE }) {
+                Text(
+                    stringResource(R.string.licences_app_warranty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("licences_app_warranty"),
+                )
+            }
+            if (appOpen) LicenceText(remember { Licences.text(assets, Licences.APP_LICENCE) }, "licences_text_app")
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             Text(
                 stringResource(R.string.licences_libraries_title),
@@ -113,17 +131,7 @@ fun LicencesScreen(onBack: () -> Unit) {
                 LibraryRow(library, expanded, onToggle = { open = if (expanded) "" else library.name })
                 if (expanded) {
                     for (licence in library.licences) {
-                        val text = remember(licence) { Licences.text(assets, licence) }
-                        SelectionContainer {
-                            Text(
-                                text,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                                    .testTag("licences_text_" + library.name),
-                            )
-                        }
+                        LicenceText(remember(licence) { Licences.text(assets, licence) }, "licences_text_" + library.name)
                     }
                 }
             }
@@ -131,12 +139,27 @@ fun LicencesScreen(onBack: () -> Unit) {
     }
 }
 
+/** The text of a licence as it came, plain and selectable. */
+@Composable
+private fun LicenceText(text: String, tag: String) {
+    SelectionContainer {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .testTag(tag),
+        )
+    }
+}
+
 /**
- * A library: its name, its licence and the modules of the build it stands for. A tap shows or hides
- * the text of its licence; for TalkBack one element that says whether it is open, like "Advanced".
+ * A row that shows or hides the text of a licence: for TalkBack one element that says whether it
+ * is open, like "Advanced", and what a tap does.
  */
 @Composable
-private fun LibraryRow(library: Library, expanded: Boolean, onToggle: () -> Unit) {
+private fun TextToggleRow(expanded: Boolean, tag: String, onToggle: () -> Unit, content: @Composable () -> Unit) {
     val state = stringResource(if (expanded) R.string.settings_expanded else R.string.settings_collapsed)
     val action = stringResource(if (expanded) R.string.licences_hide_text else R.string.licences_show_text)
     Row(
@@ -146,30 +169,39 @@ private fun LibraryRow(library: Library, expanded: Boolean, onToggle: () -> Unit
             .heightIn(min = 56.dp)
             .clickable(onClickLabel = action, onClick = onToggle)
             .semantics { stateDescription = state }
-            .testTag("licences_library_" + library.name)
+            .testTag(tag)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(library.name, style = MaterialTheme.typography.titleMedium)
-            Text(
-                library.licences.joinToString(", ") { Licences.nameOf(it) },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (library.modules.isNotEmpty()) {
-                Text(
-                    library.modules.joinToString(", "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        Column(modifier = Modifier.weight(1f)) { content() }
         Spacer(Modifier.width(16.dp))
         Icon(
             painterResource(R.drawable.ic_expand_more),
             contentDescription = null,
             modifier = Modifier.rotate(if (expanded) 180f else 0f),
         )
+    }
+}
+
+/**
+ * A library: its name, its licence and the modules of the build it stands for. A tap shows or hides
+ * the text of its licence.
+ */
+@Composable
+private fun LibraryRow(library: Library, expanded: Boolean, onToggle: () -> Unit) {
+    TextToggleRow(expanded, tag = "licences_library_" + library.name, onToggle = onToggle) {
+        Text(library.name, style = MaterialTheme.typography.titleMedium)
+        Text(
+            library.licences.joinToString(", ") { Licences.nameOf(it) },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (library.modules.isNotEmpty()) {
+            Text(
+                library.modules.joinToString(", "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -218,11 +250,22 @@ object Licences {
         return byName.map { (name, value) -> Library(name, value.first.toList(), value.second.toList()) }
     }
 
-    fun read(assets: AssetManager): List<Library> = parse(assets.open(LIST).bufferedReader().use { it.readText() })
+    /**
+     * The libraries of the app; none if the list cannot be read (review of PR 282: the page is in
+     * the process that monitors, and a page of texts must never end it).
+     */
+    fun read(assets: AssetManager): List<Library> =
+        runCatching { parse(assets.open(LIST).bufferedReader().use { it.readText() }) }
+            .onFailure { DiagnosticLog.add(LOG_TAG, "list of the licences not read: ${it.javaClass.simpleName}") }
+            .getOrDefault(emptyList())
 
-    /** The full text of [licence], its SPDX id, as it came with the libraries. */
+    /** The full text of [licence], its SPDX id, as it came with the libraries, or a plain line if it cannot be read. */
     fun text(assets: AssetManager, licence: String): String =
-        assets.open("$FOLDER/$licence.txt").bufferedReader().use { it.readText() }.trimEnd()
+        runCatching { assets.open("$FOLDER/$licence.txt").bufferedReader().use { it.readText() }.trimEnd() }
+            .onFailure { DiagnosticLog.add(LOG_TAG, "text of a licence not read: ${it.javaClass.simpleName}") }
+            .getOrDefault(nameOf(licence))
+
+    private const val LOG_TAG = "Licences"
 
     /** The beginning of a line for a work copied into the app rather than a module of the build. */
     private const val BUNDLED = "bundled/"

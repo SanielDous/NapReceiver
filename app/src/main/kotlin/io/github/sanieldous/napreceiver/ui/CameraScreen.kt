@@ -527,13 +527,15 @@ internal class CameraForm(stored: Camera?, val id: String, savedName: MutableSta
         if (fresh.id != id || fresh == before) return
         val opening = opened
         stored = fresh
-        // As saving compares: a text by its trimmed words.
+        // As saving compares: a text by its trimmed words, the sign-in exactly as it is stored (a
+        // space typed into a password is a change; review of PR 282).
         fun follow(now: String, was: String, newer: String): String = if (now.trim() == was) newer else now
+        fun followExactly(now: String, was: String, newer: String): String = if (now == was) newer else now
         name = follow(name, opening.settings.name, fresh.settings.name)
         mainUrl = follow(mainUrl, opening.settings.mainUrl, fresh.settings.mainUrl)
         backgroundUrl = follow(backgroundUrl, opening.settings.backgroundUrl, fresh.settings.backgroundUrl)
-        user = follow(user, opening.credentials.user, fresh.credentials.user)
-        password = follow(password, opening.credentials.password, fresh.credentials.password)
+        user = followExactly(user, opening.credentials.user, fresh.credentials.user)
+        password = followExactly(password, opening.credentials.password, fresh.credentials.password)
         if (audioOnly == opening.settings.audioOnlyInBackground) audioOnly = fresh.settings.audioOnlyInBackground
         if (PickedAddress.hostOf(mainUrl) == PickedAddress.hostOf(fresh.settings.mainUrl)) deviceId = fresh.settings.deviceId
         // What leaving compares with: the newer camera as the page would have shown it.

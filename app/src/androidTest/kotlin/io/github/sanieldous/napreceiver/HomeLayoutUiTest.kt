@@ -86,6 +86,7 @@ import io.github.sanieldous.napreceiver.ui.HomeChipWarning
 import io.github.sanieldous.napreceiver.ui.HomeScreen
 import io.github.sanieldous.napreceiver.ui.HomeStateTone
 import io.github.sanieldous.napreceiver.ui.LocalHomeInsets
+import io.github.sanieldous.napreceiver.ui.MIN_PICTURE_SHARE
 import io.github.sanieldous.napreceiver.ui.MonitorUi
 import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
@@ -594,6 +595,88 @@ class HomeLayoutUiTest {
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
+     * Review of PR 282, F8: the picture gives way to the safety note only while an alarm is shown.
+     * Without one it keeps its size even where the content then has to scroll; during the alarm,
+     * in Spanish on the store phone, it gets smaller, never below half its height.
+     */
+    @Test
+    fun thePictureMakesRoomOnlyDuringAnAlarm() {
+        val spanish = Locale.forLanguageTag("es")
+        val words = resources(spanish)
+        val cause = words.getString(R.string.cause_player_error)
+        // Without an alarm: an outage with the media volume at zero and a notice, more than fits.
+        val outage = interrupted.copy(
+            stateText = words.getString(R.string.card_interrupted),
+            stateCause = cause,
+            volumeZero = true,
+            notice = words.getString(R.string.notice_back_text, "42 s"),
+        )
+        var ui by mutableStateOf(connected)
+        screen(Look(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1f, spanish, WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp))) { ui }
+        val full = unclipped("video")
+        compose.runOnIdle { ui = outage }
+        compose.waitForIdle()
+        assertTrue("without an alarm the content has to scroll here", scrolled().second > 0f)
+        assertEquals("without an alarm the picture keeps its size", full.width, unclipped("video").width, 1f)
+        compose.runOnIdle { ui = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = cause) }
+        compose.waitForIdle()
+        val during = unclipped("video")
+        assertTrue("during the alarm the picture makes room: $during, full $full", during.width < full.width - 1f)
+        assertTrue("never below half its height: $during, full $full", during.height >= full.height * MIN_PICTURE_SHARE - 1f)
+    }
+
+    /**
+     * Review of PR 282 (S4): where the picture has made room during an alarm, at half its height or
+     * near it, its buttons still fit: there is no "full screen" during an alarm, and "whole picture"
+     * of a zoomed picture stands whole inside it, at least 48 dp to tap, clear of "acknowledge
+     * alarm". Every language on phones 320 to 411 dp wide.
+     */
+    @Test
+    fun duringAnAlarmTheButtonOfTheZoomFitsTheSmallerPicture() {
+        var words by mutableStateOf(context.resources)
+        val bars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)
+        val looks = listOf(
+            Triple(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, WindowInsets(0)),
+            Triple(MEDIUM_WIDTH_DP, MEDIUM_PHONE_HEIGHT_DP, bars),
+            Triple(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, bars),
+        )
+        fun look(index: Int, locale: Locale) = looks[index].let { (width, height, insets) -> Look(width, height, 1f, locale, insets) }
+        screen(look(0, Locale.ENGLISH)) {
+            alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
+        }
+        val failures = mutableListOf<String>()
+        var smaller = 0
+        for (locale in APP_LOCALES) {
+            for (index in looks.indices) {
+                compose.runOnIdle { words = resources(locale) }
+                show(look(index, locale))
+                val what = "${locale.toLanguageTag()} ${look(index, locale).widthDp}x${look(index, locale).heightDp}"
+                val picture = unclipped("video")
+                if (picture.width < bounds(SCREEN_TAG).width - 2 * EDGE_DP * density - 2f) smaller++
+                if (compose.onAllNodesWithTag("video_zoom_reset").fetchSemanticsNodes().isEmpty()) {
+                    compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
+                    compose.waitForIdle()
+                }
+                if (compose.onAllNodesWithTag("home_fullscreen").fetchSemanticsNodes().isNotEmpty()) failures += "$what: a full-screen button during the alarm"
+                val reset = compose.onAllNodesWithTag("video_zoom_reset").fetchSemanticsNodes().singleOrNull()
+                if (reset == null) {
+                    failures += "$what: no \"whole picture\" after a double tap"
+                    continue
+                }
+                val touch = reset.touchBoundsInRoot
+                if (touch.height < MIN_TOUCH_DP * density - 1f || touch.width < MIN_TOUCH_DP * density - 1f) failures += "$what: \"whole picture\" $touch is under 48 dp"
+                val shown = reset.boundsInRoot
+                if (shown.top < picture.top - 1f || shown.bottom > picture.bottom + 1f || shown.left < picture.left - 1f || shown.right > picture.right + 1f) {
+                    failures += "$what: \"whole picture\" $shown is not whole inside the picture $picture"
+                }
+                if (shown.overlaps(unclipped("home_acknowledge"))) failures += "$what: \"whole picture\" $shown stands on the acknowledge"
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        assertTrue("the picture made room in some of the cases: $smaller", smaller > 0)
     }
 
     /**
@@ -1735,6 +1818,12 @@ class HomeLayoutUiTest {
         const val CONTROLS_MS = 5_000L
         const val SECOND_MS = 1_000L
         const val DOUBLE_TAP_WAIT_MS = 500L
+        /** A phone 360 dp wide, 800 dp high (the outer screen of a foldable, many small phones). */
+        const val MEDIUM_PHONE_HEIGHT_DP = 800
+
+        /** The least size of a touch target. */
+        const val MIN_TOUCH_DP = 48
+
         const val SMALL_WIDTH_DP = 320
         const val SMALL_HEIGHT_DP = 640
 
