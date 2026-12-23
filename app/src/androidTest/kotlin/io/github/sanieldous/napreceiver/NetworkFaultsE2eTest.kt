@@ -65,7 +65,7 @@ import org.junit.runners.Parameterized
  * The lag of the sound behind the camera (N3) is written to the log, not judged: see the report of
  * the pull request.
  *
- * Without arguments a sample of [SAMPLE] runs, in every pull request (shard 4), in about a minute.
+ * Without arguments a sample of [SAMPLE] runs, in every pull request (shard 4), in about 41 s (measured).
  * With the instrumentation argument `networkFaults=all` every case runs (block 4 of the big run),
  * with a comma-separated list of [Case.id]s those.
  */
@@ -318,10 +318,23 @@ class NetworkFaultsE2eTest(private val case: Case) {
         outage?.let { measured += "outage ${it.atMs - begin} ms after the fault began (${it.to}, sound missing ${it.silentForMs} ms)" }
         alarm?.let { measured += "alarm ${it.atMs - begin} ms after the fault began" }
         measured += if (backMs >= 0) "sound back $backMs ms after the link" else "sound not back"
+        // F19, audio progress: the clock starts with the last sound heard, not with the fault. The
+        // player plays what it holds after the link stops (about 1.5 s on the emulator), and the
+        // watchdog counts that sound as data too (Watchdog: AudioDecoded sets lastDataAtMs), so a
+        // stall is told the detection time after the sound ran out. A sound that runs on for longer
+        // than the player's buffer is no excuse: [MAX_BUFFERED_MS] bounds it. A connection that ends
+        // (reset, network gone) is an outage at once (F19, end of the session; F21): from the fault.
+        val silent = case.kind == Kind.QUALITY || case.kind == Kind.STALL || case.kind == Kind.HALF_OPEN
+        val silenceFrom = outage?.takeIf { silent }?.let { maxOf(begin, it.atMs - it.silentForMs) } ?: begin
+        if (outage != null && silenceFrom > begin) measured += "sound ran out ${silenceFrom - begin} ms after the fault began"
         when (case.outage) {
             Expect.NONE -> if (outage != null) problems += "F19: an outage (${outage.to}) ${outage.atMs - begin} ms into a fault the watchdog must ride out"
-            Expect.REQUIRED -> if (outage == null || outage.atMs - begin > outageWithinMs) {
-                problems += "F19: no outage within $outageWithinMs ms of the fault" + (outage?.let { ", only after ${it.atMs - begin} ms" } ?: "")
+            Expect.REQUIRED -> when {
+                outage == null -> problems += "F19: no outage after the fault"
+                silenceFrom - begin > MAX_BUFFERED_MS ->
+                    problems += "F19: the sound ran on for ${silenceFrom - begin} ms after the link stopped, more than $MAX_BUFFERED_MS ms"
+                outage.atMs - silenceFrom > outageWithinMs ->
+                    problems += "F19: no outage within $outageWithinMs ms of the last sound, only after ${outage.atMs - silenceFrom} ms"
             }
             Expect.ANY -> Unit
         }
@@ -329,8 +342,8 @@ class NetworkFaultsE2eTest(private val case: Case) {
             Expect.NONE -> if (alarm != null) problems += "F22: an alarm ${alarm.atMs - begin} ms into a fault shorter than the grace period of $graceMs ms"
             Expect.REQUIRED -> {
                 val latest = outageWithinMs + graceMs + ALARM_TOLERANCE_MS
-                if (alarm == null || alarm.atMs - begin > latest) {
-                    problems += "F22: no alarm within $latest ms of the fault" + (alarm?.let { ", only after ${it.atMs - begin} ms" } ?: "")
+                if (alarm == null || alarm.atMs - silenceFrom > latest) {
+                    problems += "F22: no alarm within $latest ms of the last sound" + (alarm?.let { ", only after ${it.atMs - silenceFrom} ms" } ?: "")
                 }
             }
             Expect.ANY -> Unit
@@ -459,6 +472,12 @@ class NetworkFaultsE2eTest(private val case: Case) {
         private const val ATTEMPT_LIMIT_MS = 5_000L
         private const val DETECTION_TOLERANCE_MS = FaultWatch.DETECTION_TOLERANCE_MS
         private const val ALARM_TOLERANCE_MS = FaultWatch.ALARM_TOLERANCE_MS
+
+        /**
+         * N3: what the player still plays after the link stopped is at most 2 s behind reality, and
+         * a second more for the tick of the meter. Measured on the emulator: 0.5 to 1.5 s.
+         */
+        private const val MAX_BUFFERED_MS = 3_000L
         private const val CLOCK_TOLERANCE_MS = 100L
 
         /**
@@ -527,7 +546,7 @@ class NetworkFaultsE2eTest(private val case: Case) {
             Case("airplane-mode", Kind.AIRPLANE, 0, outage = Expect.REQUIRED, alarm = Expect.REQUIRED),
         )
 
-        /** The pull requests' sample: one of each family that costs little, about a minute in all. */
+        /** The pull requests' sample: one of each family that costs little, 41 s in all (measured: 13, 9.5 and 18 s). */
         val SAMPLE = listOf("reset", "stall-2s", "rtp-drop-5")
 
         @JvmStatic
@@ -537,7 +556,7 @@ class NetworkFaultsE2eTest(private val case: Case) {
         /** The cases the argument `networkFaults` asks for; see the class. An unknown id fails the class at once. */
         fun plan(arguments: Bundle): List<Case> {
             val wanted = arguments.getString("networkFaults")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
-            if (wanted == null || wanted.isEmpty()) return ALL // TEMPORARY: measurement run of every case
+            if (wanted == null || wanted.isEmpty()) return ALL.filter { it.id in SAMPLE }
             if (wanted == listOf("all")) return ALL
             return wanted.map { id -> ALL.firstOrNull { it.id == id } ?: throw IllegalArgumentException("networkFaults: unknown $id; known: ${ALL.map { it.id }}") }
         }

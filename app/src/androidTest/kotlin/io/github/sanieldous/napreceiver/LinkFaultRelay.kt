@@ -103,7 +103,7 @@ class LinkFaultRelay(
     /** When each audio packet reached the app's socket, in [SystemClock.elapsedRealtime]. */
     private val audioWrittenAtMs = CopyOnWriteArrayList<Long>()
 
-    /** Per message written: when, and how long it waited in the relay. */
+    /** Per audio packet written: when, and how long it waited in the relay. */
     private val delays = CopyOnWriteArrayList<LongArray>()
 
     private val random = Random(seed)
@@ -212,7 +212,7 @@ class LinkFaultRelay(
         return maxOf(longest, toMs - last)
     }
 
-    /** How long the messages written from [fromMs] to [toMs] waited in the relay, at most. */
+    /** How long the audio packets written from [fromMs] to [toMs] waited in the relay, at most. */
     fun longestDelayMs(fromMs: Long, toMs: Long): Long =
         delays.filter { it[0] in fromMs..toMs }.maxOfOrNull { it[1] } ?: 0
 
@@ -457,8 +457,11 @@ class LinkFaultRelay(
                 val now = SystemClock.elapsedRealtime()
                 val cap = quality.bytesPerSecond
                 nextSendAtMs = if (cap > 0) maxOf(now, nextSendAtMs) + message.bytes.size * 1_000L / cap else 0L
-                if (message.audio) audioWrittenAtMs += now
-                if (delays.size < MAX_DELAY_SAMPLES) delays += longArrayOf(now, now - message.arrivedAtMs)
+                // Kept for the sound only, a few packets a second: the lists copy themselves on each change.
+                if (message.audio) {
+                    audioWrittenAtMs += now
+                    if (delays.size < MAX_DELAY_SAMPLES) delays += longArrayOf(now, now - message.arrivedAtMs)
+                }
                 link.lock.withLock {
                     link.queue.pollFirst()
                     link.queuedBytes -= message.bytes.size
@@ -525,7 +528,7 @@ class LinkFaultRelay(
         private const val BACKLOG = 50
         private const val BUFFER_BYTES = 16 * 1024
         private const val MAX_BODY_BYTES = 64 * 1024
-        private const val MAX_DELAY_SAMPLES = 200_000
+        private const val MAX_DELAY_SAMPLES = 20_000
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val POLL_MS = 20L
         private const val CLOSE_TIMEOUT_MS = 10_000L
