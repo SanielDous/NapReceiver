@@ -19,7 +19,7 @@ on:
         default: "3"
       api:
         description: Android version (API level) of the emulator
-        default: "37.2"
+        default: "33"
   workflow_call:
     inputs:
       runs:
@@ -27,7 +27,7 @@ on:
         default: "3"
       api:
         type: string
-        default: "37.2"
+        default: "33"
   pull_request:
     paths:
       - .github/workflows/audible-sound.yml
@@ -51,14 +51,14 @@ permissions: {}
 
 jobs:
   audible:
-    name: Audible sound, API ${{ inputs.api || '37.2' }}
+    name: Audible sound, API ${{ inputs.api || '33' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
       contents: read
     env:
       RUNS: ${{ inputs.runs || '3' }}
-      API: ${{ inputs.api || '37.2' }}
+      API: ${{ inputs.api || '33' }}
       EAR: ${{ github.workspace }}/audible-results/ear
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

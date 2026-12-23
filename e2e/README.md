@@ -77,6 +77,15 @@ volume, the stream volumes and Android's mixer. `AudibleSoundE2eTest` listens at
 speaker instead (`.github/workflows/audible-sound.yml`; by hand on any branch, called by another
 workflow with `workflow_call`, or on a pull request that changes this block):
 
+- It runs on API 33 (the input `api` picks another). The block proves the app's audible path, not
+  every Android version's sound driver: the emulator's audio driver of the API 35 and 36 images
+  failed hundreds to thousands of writes per run ("pcm_writei failed ... I/O error"; the guest's
+  virtio-snd device then plays nothing until the stream closes), the API 33 image none (runs
+  51270493699 and 51273484357 of #285, December 2026). The app's own log showed no underrun at
+  those breaks ("sound output ran dry"): the loss was below Android's mixer, not in the app's
+  player. API 33 is also the oldest version the app supports. API 37.2 can join as a second image
+  once it runs clean.
+
 - `host-ear-setup.sh` sets up the audio path above, whose null sink `ear` is the emulator's
   speaker, and starts `host-ear.py`, which records the monitor of `ear` and answers
   the tests on 10.0.2.2:8766 with the level of what it heard, the level of the 1000 Hz test tone
