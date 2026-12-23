@@ -162,27 +162,27 @@ class ResumeAfterDeathTest {
 
         val restartedAt = SystemClock.elapsedRealtime()
         restart()
-        // Watched closely: when the alarm begins counts for the button below.
+        // F11: no "stop" beside the alarm, though the service went in front a moment before with a
+        // notification that had one. The service writes the ongoing notification without it before
+        // it posts the alarm notification, and Android shows them in that order: by the time the
+        // alarm notification stands, the button is gone (issue #275: the ongoing notification is
+        // paced, the button's removal never waits for the pace).
         val deadline = SystemClock.elapsedRealtime() + 10_000
-        while (!MonitorMode.alarmSounding) {
-            assertTrue("the alarm sounds", SystemClock.elapsedRealtime() < deadline)
-            SystemClock.sleep(ALARM_POLL_MS)
-        }
-        val alarmAt = SystemClock.elapsedRealtime()
-        // F11: no "stop" beside the alarm, at once, though the service went in front a moment
-        // before with a notification that had one (issue #275: the ongoing notification is paced,
-        // but the button's removal never waits for the pace).
         while (true) {
-            val ongoing = notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ONGOING }?.notification
-            if (ongoing != null && ongoing.actions.isNullOrEmpty()) break
-            val actions = ongoing?.actions
-            assertTrue(
-                "the ongoing notification has no button within $BUTTON_GONE_MS ms of the alarm, " +
-                    "not after the pace of 500 ms: ${actions?.map { it.title }}",
-                SystemClock.elapsedRealtime() - alarmAt <= BUTTON_GONE_MS,
-            )
+            val active = notifications.activeNotifications
+            if (active.any { it.id == NOTIFICATION_ALARM }) {
+                val ongoing = active.firstOrNull { it.id == NOTIFICATION_ONGOING }?.notification
+                assertTrue("the ongoing notification stands beside the alarm", ongoing != null)
+                assertTrue(
+                    "no button beside the alarm: ${ongoing?.actions?.map { it.title }}",
+                    ongoing?.actions.isNullOrEmpty(),
+                )
+                break
+            }
+            assertTrue("the alarm notification comes", SystemClock.elapsedRealtime() < deadline)
             SystemClock.sleep(ALARM_POLL_MS)
         }
+        waitUntil("the alarm sounds", 10_000) { MonitorMode.alarmSounding }
         // The tone itself, on the alarm stream, not only the flag of the app.
         waitUntil("the alarm tone is audible: ${Phone.alarmAudibleProblem()}", 10_000) { Phone.alarmAudibleProblem().isEmpty() }
         assertEquals(context.getString(R.string.alarm_title_interrupted), MonitorMode.alarmTitle)
@@ -1110,9 +1110,6 @@ class ResumeAfterDeathTest {
 
         /** The id of the ongoing notification of the service. */
         const val NOTIFICATION_ONGOING = 1
-
-        /** The button beside the alarm goes at once; the pace of the notification is 500 ms. */
-        const val BUTTON_GONE_MS = 300L
         const val ALARM_POLL_MS = 10L
         val READY = DeviceState(
             mediaVolumePercent = 80,
