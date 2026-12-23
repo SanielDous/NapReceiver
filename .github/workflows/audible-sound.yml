@@ -68,6 +68,12 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
+          # Four virtual CPUs instead of the action's two. The H.264 decoder of the emulator
+          # (c2.goldfish.h264.decoder) decodes on the runner, and a virtual CPU waits for it; with
+          # two, the guest's sound device then missed its deadline ("pcm_writei failed ... I/O
+          # error") and stayed silent until the stream closed. It broke only while the camera's
+          # picture played, never with the AAC camera without picture (PR runs 51234775766, 51259374259).
+          cores: 4
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           script: |
             HOST_EAR_THREADS="$EAR/qemu-threads.txt" bash e2e/host-ear-priority.sh
