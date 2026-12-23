@@ -248,6 +248,44 @@ class WatchdogTest {
         }
     }
 
+    /**
+     * Review of PR #302, round 2: one stray packet a second after the break does not let the held
+     * sound bring the stream back; a return needs data within the detection time at each of its
+     * signs. The outage keeps its start (the last packet before the break) and its grace period,
+     * counted from when it was seen: a packet during an outage resets neither (F22b, "Einzelne
+     * Pakete setzen die Schonfrist nicht zurück"). So the alarm comes at detection + grace after
+     * the last packet before the break.
+     */
+    @Test
+    fun `F22b a stray packet after the break lets held sound bring nothing back`() {
+        for ((detection, grace) in listOf(3 to 10, 5 to 30)) {
+            val h = Harness(WatchdogConfig(detectionTime = detection.seconds, gracePeriod = grace.seconds))
+            h.connectG711()
+            h.healthy(10)
+            val lastPacketAtMs = h.nowMs
+            val states = mutableListOf<Pair<Long, WatchdogState>>()
+            repeat(detection + grace + 20) { i ->
+                h.nowMs += 1000
+                if (i < 11) h.send(AudioDecoded)
+                // The stray packet, a second after the outage was seen.
+                if (i + 1 == detection + 1) h.send(DataReceived)
+                val before = h.state
+                h.send(Tick)
+                if (h.state != before) states += (h.nowMs - lastPacketAtMs) to h.state
+            }
+            val case = "detection $detection s, grace $grace s: $states, ${h.effects}"
+            assertEquals(
+                listOf(detection * 1000L to WatchdogState.INTERRUPTED, (detection + grace) * 1000L to WatchdogState.ALARM),
+                states,
+                case,
+            )
+            // The cause may have become "the camera sends no sound" (D4: the stray packet is an
+            // answer, and no sound came for the detection time after the held sound ended).
+            val alarm = h.effects.single() as StartAlarm
+            assertEquals(lastPacketAtMs, alarm.outageSinceMs, case)
+        }
+    }
+
     /** Review of PR #302: a connection whose data arrives again still comes back, after the stabilisation time. */
     @Test
     fun `F22b the same connection comes back once its data arrives again`() {

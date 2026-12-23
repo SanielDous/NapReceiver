@@ -460,10 +460,13 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         }
         // Review of PR #302 (decision of 23.12.2026, issue #301): sound the player still holds of a
         // connection that broke is no return; only sound of a connection whose data arrives again,
-        // or of a new attempt, change of mode or renewal whose data was not counted yet (see
-        // connected). Else the held sound would bring the stream back for a moment and start the
-        // grace period anew.
-        if (dataInAttempt && !dataSinceBreak) return
+        // and keeps arriving with gaps of at most the longest healthy gap (2 s, as for the sound)
+        // at each sign of life that begins, carries or completes the return, or of a new attempt,
+        // change of mode or renewal whose data was not counted yet (see connected). Else the held
+        // sound would bring the stream back for a moment and start the grace period anew. A single
+        // stray packet after the break is not enough either; within the detection time it would be
+        // (5 s or more is longer than the stabilisation time of 3 s).
+        if (dataInAttempt && (!dataSinceBreak || nowMs - lastDataAtMs > maxHealthyGapMs)) return
         // Recovering from an outage: the stream has to stay healthy for a while first. A return
         // begins with sound; data can only carry one on that is under way, and only once the
         // player played in the attempt (issue #179).
