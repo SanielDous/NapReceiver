@@ -12,6 +12,8 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -377,7 +379,7 @@ class DeviceNotesE2eTest {
     /** The text of the node with [tag], empty while there is none. */
     private fun hintText(tag: String): String = runCatching {
         compose.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()
-            ?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
+            ?.config?.getOrNull(SemanticsProperties.Text)
             ?.joinToString("") { it.text }.orEmpty()
     }.getOrDefault("")
 
