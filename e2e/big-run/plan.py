@@ -64,6 +64,17 @@ BLOCKS = [
         repeats=False, timeout=200,
     ),
     Block("lifecycle", "3", "Real lifecycle", "lifecycle", timeout=90),
+    # Block 5: the cameras of a household. The formats of sound and picture (StreamFormatsE2eTest,
+    # #269, with H.265 open GOP pinned to the open defect #280), rtsps:// and several cameras, on the
+    # oldest, the pull requests' and the newest Android. What a later change adds for the variety
+    # of cameras joins this list.
+    Block(
+        "cameras", "5", "Camera variety", "suite", apis=["33", "36", "37.2"],
+        arguments=[f"{RUNNER_ARGUMENT}.class=" + ",".join(f"{PACKAGE}.{name}" for name in (
+            "StreamFormatsE2eTest", "RtspsE2eTest", "SeveralCamerasE2eTest", "SeveralCamerasUiTest",
+            "StreamProofE2eTest",
+        ))],
+    ),
     # Block 7 is a workflow of its own (it needs a windowed emulator and PulseAudio on the runner):
     # big-run.yml calls it and judges its results like a job of the matrix.
     Block("audible", "7", "Audible sound", "called", repeats=True),

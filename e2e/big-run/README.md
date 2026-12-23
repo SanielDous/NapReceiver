@@ -57,11 +57,12 @@ job of a called workflow when the caller starts, so the calling job grants `cont
 | 1 | `versions` | the whole suite of `app/src/androidTest`, in the shards of `e2e/shard-args.sh` | 33, 35, 36, 37.2 | one per version and shard |
 | 2 | `soak` | `SoakE2eTest`: two hours of monitoring in the background with the screen off, outages on a script, bounds on memory, threads, players, open files and wake locks | 36 | one |
 | 3 | `lifecycle` | `lifecycle.sh`: real process death, reboot, update from the last release, Doze, app standby, battery saver, driven by adb from the runner | 36 | one |
+| 5 | `cameras` | `StreamFormatsE2eTest` (the formats of sound and picture, H.265 open GOP pinned to #280), `RtspsE2eTest`, `SeveralCamerasE2eTest`, `SeveralCamerasUiTest`, `StreamProofE2eTest` | 33, 36, 37.2 | one per version |
 | 7 | `audible` | `AudibleSoundE2eTest` in its own workflow `audible-sound.yml` (a windowed emulator, PulseAudio on the runner; see "Audible sound" in `e2e/README.md`), called by `big-run.yml` and judged like the others | 37.2 | one |
 | 8 | `release` | the suite against the release build of the `play` variant, as `ReleaseSmokeTest` of `ci.yml` (`e2e/release-smoke.gradle`) | 36 | one per shard |
 | – | `counter-proof` | builds broken on purpose; each must turn tests red | 36 | one per fault and target |
 
-Blocks 4 to 6 (network faults, camera variety, screens) come later, each as a new entry in the
+Blocks 4 and 6 (network faults, screens) come later, each as a new entry in the
 list. A block that needs a runner set up differently can be a workflow of its own with
 `workflow_call`, like block 7: an entry of kind `called` in `plan.py`, a job in `big-run.yml` that
 calls it, and a step in "Report" that judges its results with `verdict.py job`.
