@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.CameraList
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.data.CameraStore
@@ -227,6 +228,32 @@ class CameraStoreTest {
         val read = store().get(camera.id)!!.settings
         assertEquals(0, read.gainDb)
         assertEquals(-60, read.noiseGateDbfs)
+    }
+
+    /**
+     * Issue #250, F1a: at most 20 cameras; a 21st is refused, a stored one can still be changed.
+     * The name is read without the key, for the notice that a start failed (F22a).
+     */
+    @Test
+    fun atMostTwentyCamerasAndTheNameIsReadWithoutTheKey() {
+        val store = store()
+        repeat(CameraList.MAX) { n ->
+            store.save(camera.copy(id = "camera-$n", settings = camera.settings.copy(name = "Kamera $n", mainUrl = "rtsp://192.0.2.${n + 100}:554/stream1")))
+        }
+        assertEquals(CameraList.MAX, store.all().size)
+        val refused = runCatching { store.save(camera.copy(id = "camera-extra")) }
+        assertTrue("a 21st camera is refused", refused.isFailure)
+        assertNull(store.get("camera-extra"))
+        assertEquals(CameraList.MAX, store().all().size)
+
+        store.save(camera.copy(id = "camera-3", settings = camera.settings.copy(name = "Bei Oma")))
+        assertEquals("a stored camera can still be changed", "Bei Oma", store().get("camera-3")?.settings?.name)
+
+        cipher.deleteKey()
+        assertEquals("Bei Oma", store().name("camera-3"))
+        assertEquals("", store().name("unknown"))
+        assertTrue("camera-3" in store())
+        assertFalse("unknown" in store())
     }
 
     private companion object {

@@ -108,7 +108,7 @@
     <string name="settings_default">Standard: %1$s</string>
     <string name="settings_apply_on_next_start">Die Überwachung läuft. Änderungen gelten ab dem nächsten Start.</string>
     <string name="settings_file_title">Einstellungen als Datei sichern</string>
-    <string name="settings_file_hint">Die Datei enthält die Einstellungen und die Kameras, aber keine Passwörter. Einlesen ersetzt die Einstellungen und holt die Kamera, die beim Sichern benutzt wurde; sie ist danach die benutzte Kamera. Ihr Passwort bleibt nur, wenn Kamera, Adresse und Benutzername gleich sind.</string>
+    <string name="settings_file_hint">Die Datei enthält die Einstellungen und die Kameras, aber keine Passwörter. Einlesen ersetzt die Einstellungen und holt alle Kameras der Datei: Eine Kamera, die schon auf diesem Handy ist, wird ersetzt, die anderen kommen dazu, und Kameras, die nicht in der Datei stehen, bleiben. Die Kamera, die beim Sichern benutzt wurde, ist danach die benutzte Kamera. Ein Passwort bleibt nur, wenn Kamera, Adresse und Benutzername gleich sind.</string>
     <string name="action_save_settings_file">In Datei sichern</string>
     <string name="action_read_settings_file">Aus Datei einlesen</string>
     <string name="settings_file_not_while_monitoring">Einlesen geht nur, solange die Überwachung aus ist.</string>
@@ -693,4 +693,24 @@
     <string name="settings_log_saved">Das Log wurde gespeichert.</string>
     <string name="settings_log_not_saved">Das Log konnte nicht gespeichert werden.</string>
     <string name="settings_summary_log">Log ansehen, teilen und leeren</string>
+    <!-- Issue #250: several cameras. -->
+    <string name="notice_start_failed_text_camera">Kamera „%1$s“: %2$s. Die Überwachung wurde nicht gestartet. Tippe, um die App zu öffnen.</string>
+    <string name="action_cameras">Kameras</string>
+    <string name="cameras_title">Kameras</string>
+    <string name="cameras_intro">Überwacht wird die Kamera, die gerade benutzt wird. Du wählst sie auf der Startseite mit einem Tipp auf ihren Namen.</string>
+    <string name="action_add_camera">Kamera hinzufügen</string>
+    <string name="cameras_limit_reached">Es sind schon %1$d Kameras gespeichert, mehr gehen nicht. Lösche eine, um eine neue hinzuzufügen.</string>
+    <string name="cameras_open_label">Kamera öffnen</string>
+    <string name="cameras_in_use">Wird benutzt</string>
+    <string name="cameras_monitored">Wird überwacht</string>
+    <string name="cameras_credentials_lost">Passwort neu eintragen</string>
+    <string name="home_choose_camera_title">Kamera wählen</string>
+    <string name="home_choose_camera">Andere Kamera wählen</string>
+    <string name="camera_name_taken">Eine andere Kamera heißt schon so. Du kannst trotzdem speichern; in der Liste steht die Adresse unter dem Namen.</string>
+    <string name="action_add_another_camera">Weitere Kamera hinzufügen</string>
+    <string name="camera_add_another_text">Etwa die Kamera bei den Großeltern. Welche überwacht wird, wählst du dann auf der Startseite.</string>
+    <string name="settings_file_cameras_read">Eingelesene Kameras: %1$s.</string>
+    <string name="settings_file_passwords">Trage das Passwort dieser Kameras auf ihrer Seite ein: %1$s.</string>
+    <string name="settings_file_over_limit">Nicht eingelesen, weil höchstens %1$d Kameras gespeichert sein können: %2$s.</string>
+    <string name="settings_file_some_failed">Einige Kameras aus der Datei ließen sich nicht speichern.</string>
 </resources>

@@ -111,7 +111,7 @@
     <string name="settings_default">Default: %1$s</string>
     <string name="settings_apply_on_next_start">Monitoring is running. Changes apply from the next start.</string>
     <string name="settings_file_title">Keep settings as a file</string>
-    <string name="settings_file_hint">The file holds the settings and the cameras, but no passwords. Loading it replaces the settings and brings in the camera that was in use when the file was saved; it becomes the camera in use. Its password only stays if the camera, its address and the user name are the same.</string>
+    <string name="settings_file_hint">The file holds the settings and the cameras, but no passwords. Loading it replaces the settings and brings in all cameras of the file: a camera that is on this phone already is replaced, the others are added, and cameras that are not in the file stay. The camera that was in use when the file was saved becomes the camera in use. A password only stays if the camera, its address and the user name are the same.</string>
     <string name="action_save_settings_file">Save to file</string>
     <string name="action_read_settings_file">Load from file</string>
     <string name="settings_file_not_while_monitoring">A file can only be loaded while monitoring is off.</string>
@@ -697,4 +697,24 @@
     <string name="settings_log_saved">The log was saved.</string>
     <string name="settings_log_not_saved">The log could not be saved.</string>
     <string name="settings_summary_log">Show, share and clear the log</string>
+    <!-- Issue #250: several cameras. -->
+    <string name="notice_start_failed_text_camera">Camera “%1$s”: %2$s. Monitoring did not start. Tap to open the app.</string>
+    <string name="action_cameras">Cameras</string>
+    <string name="cameras_title">Cameras</string>
+    <string name="cameras_intro">Monitoring watches the camera in use. Choose it on the home screen with a tap on its name.</string>
+    <string name="action_add_camera">Add camera</string>
+    <string name="cameras_limit_reached">%1$d cameras are stored already, no more fit. Delete one to add a new one.</string>
+    <string name="cameras_open_label">Open camera</string>
+    <string name="cameras_in_use">In use</string>
+    <string name="cameras_monitored">Being monitored</string>
+    <string name="cameras_credentials_lost">Enter the password again</string>
+    <string name="home_choose_camera_title">Choose camera</string>
+    <string name="home_choose_camera">Choose another camera</string>
+    <string name="camera_name_taken">Another camera has this name already. You can still save; the list shows the address below the name.</string>
+    <string name="action_add_another_camera">Add another camera</string>
+    <string name="camera_add_another_text">For example the camera at the grandparents. You then choose on the home screen which one is monitored.</string>
+    <string name="settings_file_cameras_read">Cameras loaded: %1$s.</string>
+    <string name="settings_file_passwords">Enter the password of these cameras on their pages: %1$s.</string>
+    <string name="settings_file_over_limit">Not loaded, because at most %1$d cameras can be stored: %2$s.</string>
+    <string name="settings_file_some_failed">Some cameras of the file could not be stored.</string>
 </resources>

@@ -113,7 +113,7 @@
     <string name="settings_default">Por defecto: %1$s</string>
     <string name="settings_apply_on_next_start">La vigilancia está activa. Los cambios se aplican a partir del próximo inicio.</string>
     <string name="settings_file_title">Guardar los ajustes en un archivo</string>
-    <string name="settings_file_hint">El archivo contiene los ajustes y las cámaras, pero ninguna contraseña. Al cargarlo, se reemplazan los ajustes y se recupera la cámara que estaba en uso cuando se guardó el archivo, que pasa a ser la cámara en uso. Su contraseña solo se conserva si la cámara, su dirección y el nombre de usuario son los mismos.</string>
+    <string name="settings_file_hint">El archivo contiene los ajustes y las cámaras, pero ninguna contraseña. Al cargarlo, se reemplazan los ajustes y se cargan todas las cámaras del archivo: una cámara que ya está en este teléfono se reemplaza, las demás se añaden y las cámaras que no están en el archivo se conservan. La cámara que estaba en uso cuando se guardó el archivo pasa a ser la cámara en uso. Una contraseña solo se conserva si la cámara, su dirección y el nombre de usuario son los mismos.</string>
     <string name="action_save_settings_file">Guardar en archivo</string>
     <string name="action_read_settings_file">Cargar desde archivo</string>
     <string name="settings_file_not_while_monitoring">Solo se puede cargar un archivo con la vigilancia desactivada.</string>
@@ -707,4 +707,24 @@
     <string name="settings_log_saved">Se ha guardado el registro.</string>
     <string name="settings_log_not_saved">No se ha podido guardar el registro.</string>
     <string name="settings_summary_log">Ver, compartir y borrar el registro</string>
+    <!-- Issue #250: several cameras. -->
+    <string name="notice_start_failed_text_camera">Cámara «%1$s»: %2$s. La vigilancia no se ha iniciado. Toca para abrir la app.</string>
+    <string name="action_cameras">Cámaras</string>
+    <string name="cameras_title">Cámaras</string>
+    <string name="cameras_intro">Se vigila la cámara en uso. Elígela en la pantalla principal tocando su nombre.</string>
+    <string name="action_add_camera">Añadir cámara</string>
+    <string name="cameras_limit_reached">Ya hay %1$d cámaras guardadas y no caben más. Elimina una para añadir otra.</string>
+    <string name="cameras_open_label">Abrir cámara</string>
+    <string name="cameras_in_use">En uso</string>
+    <string name="cameras_monitored">En vigilancia</string>
+    <string name="cameras_credentials_lost">Vuelve a escribir la contraseña</string>
+    <string name="home_choose_camera_title">Elegir cámara</string>
+    <string name="home_choose_camera">Elegir otra cámara</string>
+    <string name="camera_name_taken">Otra cámara ya tiene este nombre. Puedes guardar igualmente; en la lista aparece la dirección debajo del nombre.</string>
+    <string name="action_add_another_camera">Añadir otra cámara</string>
+    <string name="camera_add_another_text">Por ejemplo, la cámara de casa de los abuelos. Después eliges en la pantalla principal cuál se vigila.</string>
+    <string name="settings_file_cameras_read">Cámaras cargadas: %1$s.</string>
+    <string name="settings_file_passwords">Escribe la contraseña de estas cámaras en su página: %1$s.</string>
+    <string name="settings_file_over_limit">No se han cargado porque como máximo se pueden guardar %1$d cámaras: %2$s.</string>
+    <string name="settings_file_some_failed">Algunas cámaras del archivo no se han podido guardar.</string>
 </resources>

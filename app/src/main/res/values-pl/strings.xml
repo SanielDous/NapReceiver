@@ -114,7 +114,7 @@
     <string name="settings_default">Domyślnie: %1$s</string>
     <string name="settings_apply_on_next_start">Monitorowanie działa. Zmiany obowiązują od następnego włączenia.</string>
     <string name="settings_file_title">Zachowaj ustawienia w pliku</string>
-    <string name="settings_file_hint">Plik zawiera ustawienia i kamery, ale nie zawiera haseł. Wczytanie go zastępuje ustawienia i przywraca kamerę, która była używana podczas zapisywania pliku; staje się ona używaną kamerą. Jej hasło zostaje zachowane tylko wtedy, gdy kamera, jej adres i nazwa użytkownika są takie same.</string>
+    <string name="settings_file_hint">Plik zawiera ustawienia i kamery, ale nie zawiera haseł. Wczytanie go zastępuje ustawienia i wczytuje wszystkie kamery z pliku: kamera, która już jest na tym telefonie, zostaje zastąpiona, pozostałe są dodawane, a kamery, których nie ma w pliku, zostają. Kamera używana podczas zapisywania pliku staje się używaną kamerą. Hasło zostaje zachowane tylko wtedy, gdy kamera, jej adres i nazwa użytkownika są takie same.</string>
     <string name="action_save_settings_file">Zapisz w pliku</string>
     <string name="action_read_settings_file">Wczytaj z pliku</string>
     <string name="settings_file_not_while_monitoring">Plik można wczytać tylko przy wyłączonym monitorowaniu.</string>
@@ -715,4 +715,24 @@
     <string name="settings_log_saved">Dziennik został zapisany.</string>
     <string name="settings_log_not_saved">Nie udało się zapisać dziennika.</string>
     <string name="settings_summary_log">Pokaż, udostępnij i wyczyść dziennik</string>
+    <!-- Issue #250: several cameras. -->
+    <string name="notice_start_failed_text_camera">Kamera „%1$s”: %2$s. Monitorowanie nie zostało włączone. Dotknij, aby otworzyć aplikację.</string>
+    <string name="action_cameras">Kamery</string>
+    <string name="cameras_title">Kamery</string>
+    <string name="cameras_intro">Monitorowana jest kamera, która jest teraz używana. Wybierz ją na ekranie głównym, dotykając jej nazwy.</string>
+    <string name="action_add_camera">Dodaj kamerę</string>
+    <string name="cameras_limit_reached">Zapisano już tyle kamer, ile się da (%1$d). Usuń jedną, aby dodać nową.</string>
+    <string name="cameras_open_label">Otwórz kamerę</string>
+    <string name="cameras_in_use">Używana</string>
+    <string name="cameras_monitored">Monitorowana</string>
+    <string name="cameras_credentials_lost">Wpisz ponownie hasło</string>
+    <string name="home_choose_camera_title">Wybierz kamerę</string>
+    <string name="home_choose_camera">Wybierz inną kamerę</string>
+    <string name="camera_name_taken">Inna kamera ma już taką nazwę. Mimo to możesz zapisać; na liście pod nazwą widać adres.</string>
+    <string name="action_add_another_camera">Dodaj kolejną kamerę</string>
+    <string name="camera_add_another_text">Na przykład kamerę u dziadków. Potem na ekranie głównym wybierasz, która jest monitorowana.</string>
+    <string name="settings_file_cameras_read">Wczytane kamery: %1$s.</string>
+    <string name="settings_file_passwords">Wpisz hasło tych kamer na ich stronach: %1$s.</string>
+    <string name="settings_file_over_limit">Nie wczytano, bo można zapisać najwyżej tyle kamer: %1$d. Pominięte: %2$s.</string>
+    <string name="settings_file_some_failed">Niektórych kamer z pliku nie udało się zapisać.</string>
 </resources>

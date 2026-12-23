@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -224,6 +225,31 @@ class ResumeAfterDeathTest {
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         assertFalse(MonitorMode.alarmSounding)
+    }
+
+    /**
+     * Issue #250, M1 of the review of #251: another camera chosen in the gap before Android
+     * restarted the service. The run resumes with its own camera, which becomes the chosen one
+     * again, and the home screen names it.
+     */
+    @Test
+    fun aResumeTakesAndShowsTheCameraOfTheRun() {
+        val run = storeCamera(name = "Kinderzimmer")
+        storeCamera(name = "Bei Oma")
+        open()
+        waitForTag("home_start")
+        marker.startRun(run, SystemClock.elapsedRealtime() - 2_000)
+
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertEquals(run, MonitorMode.runCameraId)
+        waitUntil("the run's camera is chosen again", 10_000) { CameraStore(context).selectedId == run }
+        compose.waitUntil(10_000) {
+            runCatching {
+                compose.onNodeWithTag("home_title", useUnmergedTree = true).fetchSemanticsNode()
+                    .config[SemanticsProperties.Text].joinToString("") { it.text } == "Kinderzimmer"
+            }.getOrDefault(false)
+        }
     }
 
     /** F11, F41: "stop" of the plain notification handed over again after the death stops nothing; the run resumes. */
@@ -979,13 +1005,13 @@ class ResumeAfterDeathTest {
 
     private fun starts(): Int = DiagnosticLog.text().split("start monitoring,").size - 1
 
-    private fun storeCamera(url: String = cameraUrl, background: String = "", audioOnlyInBackground: Boolean = false): String {
+    private fun storeCamera(url: String = cameraUrl, background: String = "", audioOnlyInBackground: Boolean = false, name: String = "Test camera"): String {
         val (user, password) = checkNotNull(RtspUrl.credentialsIn(url)) { "the test camera has credentials" }
         val store = CameraStore(context)
         val camera = Camera(
             id = store.newId(),
             settings = CameraSettings(
-                name = "Test camera",
+                name = name,
                 mainUrl = RtspUrl.redacted(url),
                 backgroundUrl = if (background.isEmpty()) "" else RtspUrl.redacted(background),
                 audioOnlyInBackground = audioOnlyInBackground,

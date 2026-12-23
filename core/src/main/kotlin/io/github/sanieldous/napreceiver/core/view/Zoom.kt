@@ -97,6 +97,25 @@ public data class Zoom(
     private fun finite(value: Float): Float = if (value.isFinite()) value else 0f
 
     public companion object {
+        /**
+         * Issue #250, F6: the zoom that shows [section] in an area of [width] x [height], the way
+         * back from [section]. Out-of-range values are brought within the limits; an area without
+         * a size gives the whole picture.
+         */
+        public fun fromSection(section: ZoomSection, width: Float, height: Float): Zoom {
+            if (section.isWhole || !(width > 0f) || !(height > 0f) || !width.isFinite() || !height.isFinite()) return Zoom()
+            val scale = section.scale.coerceIn(1f, MAX_SCALE)
+            val centerX = if (section.centerX.isFinite()) section.centerX else 0.5f
+            val centerY = if (section.centerY.isFinite()) section.centerY else 0.5f
+            return Zoom(scale = scale).changedBy(
+                zoomBy = 1f,
+                panX = (0.5f - centerX) * scale * width,
+                panY = (0.5f - centerY) * scale * height,
+                width = width,
+                height = height,
+            )
+        }
+
         public const val MAX_SCALE: Float = 5f
         public const val DOUBLE_TAP_SCALE: Float = 2.5f
 

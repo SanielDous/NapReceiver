@@ -10,6 +10,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -110,6 +111,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -144,6 +146,7 @@ import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.audio.NoiseAlert
 import io.github.sanieldous.napreceiver.core.audio.SilenceHint
 import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.CameraList
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.start.StartChecks
 import io.github.sanieldous.napreceiver.core.view.PictureInPicture
@@ -194,7 +197,32 @@ fun HomeScreen(
     pictureZoom: PictureZoom = remember { PictureZoom() },
     pictureInPicture: Boolean = false,
     onPictureBounds: (android.graphics.Rect?) -> Unit = {},
+    // Issue #250, F1a: the stored cameras, for the choice on the state card, and the way to choose.
+    cameraChoices: List<CameraChoice> = emptyList(),
+    onChooseCamera: (String) -> Unit = {},
+    // "Set up camera" of a camera that cannot be started opens the page of that camera, also where
+    // the symbol at the top opens the list.
+    onSetUpCamera: () -> Unit = onOpenCamera,
 ) {
+    // Issue #250, F1a: with two or more cameras and monitoring off, the name on the state card
+    // opens the choice of the camera. It closes when monitoring starts, an alarm sounds or the
+    // small window opens: nothing stands in front of "acknowledge alarm" (issue #93).
+    val choosable = CameraList.choosable(cameraChoices.size, ui.running) && !pictureInPicture
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(choosable, ui.alarmSounding) {
+        if (!choosable || ui.alarmSounding) choosing = false
+    }
+    if (choosing && choosable && !ui.alarmSounding) {
+        CameraChooser(
+            cameras = cameraChoices,
+            selectedId = camera?.id,
+            onChoose = { id ->
+                choosing = false
+                onChooseCamera(id)
+            },
+            onDismiss = { choosing = false },
+        )
+    }
     // What the service says, not what the controller believes: a call has a word in it (F33).
     val muted = ui.silent
     val insets = homeInsets()
@@ -325,7 +353,7 @@ fun HomeScreen(
             // the symbols stand in the right column, and the full screen has none.
             topBar = {
                 if (withTopBar) {
-                    HomeTopBar(alarmSounding = ui.alarmSounding, insets = insets, onOpenCamera = onOpenCamera, onOpenSettings = onOpenSettings)
+                    HomeTopBar(alarmSounding = ui.alarmSounding, insets = insets, onOpenCamera = onOpenCamera, onOpenSettings = onOpenSettings, several = cameraChoices.size >= 2)
                 }
             },
             // Issue #141: the full screen is black around the picture, also behind a cutout.
@@ -378,7 +406,7 @@ fun HomeScreen(
                     top = {
                         // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
                         // for. The reasons for not hearing the camera follow right below its card.
-                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact)
+                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true })
                         HearingHints(ui, muted, onRaiseVolume)
                     },
                     // F7: while the picture is on screen, unless switched off in the settings; in the
@@ -437,12 +465,12 @@ fun HomeScreen(
                             compact = compact,
                             onStart = onStart,
                             onAskStop = { askStop = true },
-                            onOpenCamera = onOpenCamera,
+                            onOpenCamera = onSetUpCamera,
                         )
                     },
                     bar = {
                         Row(Modifier.testTag("home_bar_actions")) {
-                            HomeBarActions(alarmSounding = ui.alarmSounding, onOpenCamera = onOpenCamera, onOpenSettings = onOpenSettings)
+                            HomeBarActions(alarmSounding = ui.alarmSounding, onOpenCamera = onOpenCamera, onOpenSettings = onOpenSettings, several = cameraChoices.size >= 2)
                         }
                     },
                     full = {
@@ -466,7 +494,7 @@ fun HomeScreen(
                                     compact = true,
                                     onStart = onStart,
                                     onAskStop = { askStop = true },
-                                    onOpenCamera = onOpenCamera,
+                                    onOpenCamera = onSetUpCamera,
                                 )
                             }
                         }
@@ -833,7 +861,7 @@ private fun HomeContent(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeTopBar(alarmSounding: Boolean, insets: WindowInsets, onOpenCamera: () -> Unit, onOpenSettings: () -> Unit) {
+private fun HomeTopBar(alarmSounding: Boolean, insets: WindowInsets, onOpenCamera: () -> Unit, onOpenSettings: () -> Unit, several: Boolean) {
     val titleSize = MaterialTheme.typography.titleLarge.fontSize
     TopAppBar(
         title = {
@@ -846,7 +874,7 @@ private fun HomeTopBar(alarmSounding: Boolean, insets: WindowInsets, onOpenCamer
                     .testTag("home_bar_title"),
             )
         },
-        actions = { HomeBarActions(alarmSounding, onOpenCamera, onOpenSettings) },
+        actions = { HomeBarActions(alarmSounding, onOpenCamera, onOpenSettings, several) },
         // The top of the screen and, in landscape, a cutout at the side.
         windowInsets = insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         // O11: TalkBack reads the state and the rest of the screen first, the bar last.
@@ -862,10 +890,11 @@ private fun HomeTopBar(alarmSounding: Boolean, insets: WindowInsets, onOpenCamer
  * The camera screen has one and stays within reach.
  */
 @Composable
-private fun HomeBarActions(alarmSounding: Boolean, onOpenCamera: () -> Unit, onOpenSettings: () -> Unit) {
+private fun HomeBarActions(alarmSounding: Boolean, onOpenCamera: () -> Unit, onOpenSettings: () -> Unit, several: Boolean) {
     BarAction(
         icon = R.drawable.ic_videocam,
-        label = stringResource(R.string.action_camera),
+        // Issue #250: with two or more cameras the symbol opens their list, and is named so.
+        label = stringResource(if (several) R.string.action_cameras else R.string.action_camera),
         onClick = onOpenCamera,
         tag = "home_camera",
     )
@@ -985,7 +1014,7 @@ internal fun stateSymbol(ui: MonitorUi): StateSymbol = when {
  * [compact] window there is less room around it.
  */
 @Composable
-private fun StateCard(ui: MonitorUi, name: String, compact: Boolean) {
+private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, choosable: Boolean = false, onChoose: () -> Unit = {}) {
     val tone = stateTone(ui)
     val symbol = stateSymbol(ui)
     val colors = MaterialTheme.colorScheme
@@ -1016,7 +1045,7 @@ private fun StateCard(ui: MonitorUi, name: String, compact: Boolean) {
             verticalArrangement = Arrangement.spacedBy(spacing),
             modifier = Modifier.padding(if (compact) COMPACT_CARD_PADDING_DP.dp else CARD_PADDING_DP.dp),
         ) {
-            StateHead(ui, name, tone, symbol, content, container, compact)
+            StateHead(ui, name, tone, symbol, content, container, compact, choosable, onChoose)
             // F30: only while sound really arrives. The last level of a dead stream would lie.
             if (ui.state == WatchdogState.CONNECTED) {
                 if (!compact) HorizontalDivider(color = content.copy(alpha = DIVIDER_ALPHA))
@@ -1044,6 +1073,8 @@ private fun StateHead(
     content: Color,
     container: Color,
     compact: Boolean,
+    choosable: Boolean,
+    onChoose: () -> Unit,
 ) {
     // Section 8.1: the state alone is the largest line; its cause, of every state that has one
     // ("Interrupted", "Alarm", and "Connecting…" of a start whose first attempt failed, F22a),
@@ -1070,7 +1101,7 @@ private fun StateHead(
         Layout(
             content = {
                 StateBadge(symbol, tone, content, container, alarm = ui.alarm || ui.alarmSounding, size = badge)
-                StateTexts(name, tone, state, detail, style, content)
+                StateTexts(name, tone, state, detail, style, content, choosable, onChoose)
             },
         ) { measurables, constraints ->
             val symbolPart = measurables[0].measure(Constraints())
@@ -1093,14 +1124,51 @@ private fun StateHead(
 
 /** The name of the camera, the state, and the cause of a failed first attempt below it. */
 @Composable
-private fun StateTexts(name: String, tone: StateTone, state: String, detail: String, style: TextStyle, content: Color) {
+private fun StateTexts(
+    name: String,
+    tone: StateTone,
+    state: String,
+    detail: String,
+    style: TextStyle,
+    content: Color,
+    choosable: Boolean,
+    onChoose: () -> Unit,
+) {
     Column {
-        Text(
-            text = name,
-            style = MaterialTheme.typography.titleSmall,
-            color = if (tone == StateTone.CALM) MaterialTheme.colorScheme.onSurfaceVariant else content,
-            modifier = Modifier.testTag("home_title"),
-        )
+        val nameColor = if (tone == StateTone.CALM) MaterialTheme.colorScheme.onSurfaceVariant else content
+        if (choosable) {
+            // Issue #250, F1a: the name is the way to the choice of the camera; 48 dp to tap, with
+            // a small arrow, and TalkBack hears what a tap does.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.home_choose_camera), onClick = onChoose)
+                    .testTag("home_choose_camera"),
+            ) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = nameColor,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .testTag("home_title"),
+                )
+                Icon(
+                    painterResource(R.drawable.ic_expand_more),
+                    contentDescription = null,
+                    tint = nameColor,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+        } else {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.titleSmall,
+                color = nameColor,
+                modifier = Modifier.testTag("home_title"),
+            )
+        }
         // O11: TalkBack hears the cause with the state, in the one announcement of the line. The
         // second line appears and goes with the cause; a live region of its own would not be
         // announced as it appears, or the cause twice.

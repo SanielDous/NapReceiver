@@ -115,7 +115,7 @@
     <string name="settings_default">Padrão: %1$s</string>
     <string name="settings_apply_on_next_start">O monitoramento está ativo. As mudanças valem a partir do próximo início.</string>
     <string name="settings_file_title">Guardar as configurações em um arquivo</string>
-    <string name="settings_file_hint">O arquivo contém as configurações e as câmeras, mas nenhuma senha. Ao carregá-lo, as configurações são substituídas e a câmera que estava em uso quando o arquivo foi salvo é trazida de volta; ela passa a ser a câmera em uso. A senha dela só é mantida se a câmera, o endereço e o nome de usuário forem os mesmos.</string>
+    <string name="settings_file_hint">O arquivo contém as configurações e as câmeras, mas nenhuma senha. Ao carregá-lo, as configurações são substituídas e todas as câmeras do arquivo são carregadas: uma câmera que já está neste celular é substituída, as outras são adicionadas, e as câmeras que não estão no arquivo continuam. A câmera que estava em uso quando o arquivo foi salvo passa a ser a câmera em uso. Uma senha só é mantida se a câmera, o endereço e o nome de usuário forem os mesmos.</string>
     <string name="action_save_settings_file">Salvar em arquivo</string>
     <string name="action_read_settings_file">Carregar de arquivo</string>
     <string name="settings_file_not_while_monitoring">Só é possível carregar um arquivo com o monitoramento desligado.</string>
@@ -710,4 +710,24 @@
     <string name="settings_log_saved">O registro foi salvo.</string>
     <string name="settings_log_not_saved">Não foi possível salvar o registro.</string>
     <string name="settings_summary_log">Ver, compartilhar e limpar o registro</string>
+    <!-- Issue #250: several cameras. -->
+    <string name="notice_start_failed_text_camera">Câmera “%1$s”: %2$s. O monitoramento não foi iniciado. Toque para abrir o app.</string>
+    <string name="action_cameras">Câmeras</string>
+    <string name="cameras_title">Câmeras</string>
+    <string name="cameras_intro">O monitoramento usa a câmera em uso. Escolha-a na tela principal tocando no nome dela.</string>
+    <string name="action_add_camera">Adicionar câmera</string>
+    <string name="cameras_limit_reached">Já há %1$d câmeras salvas e não cabem mais. Exclua uma para adicionar outra.</string>
+    <string name="cameras_open_label">Abrir câmera</string>
+    <string name="cameras_in_use">Em uso</string>
+    <string name="cameras_monitored">Sendo monitorada</string>
+    <string name="cameras_credentials_lost">Insira a senha de novo</string>
+    <string name="home_choose_camera_title">Escolher câmera</string>
+    <string name="home_choose_camera">Escolher outra câmera</string>
+    <string name="camera_name_taken">Outra câmera já tem este nome. Você pode salvar mesmo assim; na lista, o endereço aparece abaixo do nome.</string>
+    <string name="action_add_another_camera">Adicionar outra câmera</string>
+    <string name="camera_add_another_text">Por exemplo, a câmera na casa dos avós. Depois você escolhe na tela principal qual será monitorada.</string>
+    <string name="settings_file_cameras_read">Câmeras carregadas: %1$s.</string>
+    <string name="settings_file_passwords">Insira a senha destas câmeras na página delas: %1$s.</string>
+    <string name="settings_file_over_limit">Não carregadas, porque é possível salvar no máximo %1$d câmeras: %2$s.</string>
+    <string name="settings_file_some_failed">Algumas câmeras do arquivo não puderam ser salvas.</string>
 </resources>

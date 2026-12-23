@@ -35,6 +35,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -43,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.CameraList
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.Credentials
@@ -129,10 +132,74 @@ fun CameraScreen(
     // Issue #114: the last check of the stored camera that passed, and the way to keep a new one.
     lastCheck: LastCheck? = null,
     onCheckPassed: (LastCheck) -> Unit = { },
+    // Issue #250, F1a: the names of the other cameras, for the hint on a name that is taken.
+    takenNames: List<String> = emptyList(),
+    // Issue #250, F1a: the page of the one stored camera offers to add another; null elsewhere.
+    onAddCamera: (() -> Unit)? = null,
+) {
+    CompositionLocalProvider(LocalTakenNames provides takenNames) {
+        CameraScreenContent(
+            camera, newId, credentialsLost, monitoring, busy, saveFailed, onTest, onTestAudioOnly, onAllowLocalNetwork, onSearch,
+            onFindStreams, onSave, onDelete, onBack, alarmSounding, onAcknowledge, testAlarmSounding, onAcknowledgeTestAlarm,
+            startWaiting, leaving, onCheck, lastCheck, onCheckPassed, onAddCamera,
+        )
+    }
+}
+
+/** Issue #250, F1a: the names of the other stored cameras, for [NameTakenHint]. */
+internal val LocalTakenNames = staticCompositionLocalOf { emptyList<String>() }
+
+/**
+ * Issue #250, F1a: a small hint below the name field where another camera has the same name. Two
+ * cameras may have the same name (the list tells them apart by their address); it never blocks
+ * saving. TalkBack reads it as it appears.
+ */
+@Composable
+internal fun NameTakenHint(name: String) {
+    if (!CameraList.nameTaken(name, LocalTakenNames.current)) return
+    Text(
+        stringResource(R.string.camera_name_taken),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(start = 16.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag("camera_name_taken"),
+    )
+}
+
+@Composable
+private fun CameraScreenContent(
+    camera: Camera?,
+    newId: () -> String,
+    credentialsLost: Boolean,
+    monitoring: Boolean,
+    busy: Boolean,
+    saveFailed: Boolean,
+    onTest: suspend (String) -> ConnectionTestResult,
+    onTestAudioOnly: suspend (String) -> ConnectionTestResult,
+    onAllowLocalNetwork: () -> Unit,
+    onSearch: () -> Flow<SearchState>,
+    onFindStreams: suspend (host: String, port: Int, announced: List<String>, user: String, password: String) -> StreamsResult,
+    onSave: (Camera) -> Unit,
+    onDelete: (Camera) -> Unit,
+    onBack: () -> Unit,
+    alarmSounding: Boolean,
+    onAcknowledge: () -> Unit,
+    testAlarmSounding: Boolean,
+    onAcknowledgeTestAlarm: () -> Unit,
+    startWaiting: Boolean,
+    leaving: Boolean,
+    onCheck: suspend (String) -> LiveCheck,
+    lastCheck: LastCheck?,
+    onCheckPassed: (LastCheck) -> Unit,
+    onAddCamera: (() -> Unit)?,
 ) {
     val form = rememberCameraForm(camera, newId)
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
+    // Issue #250: "add camera" from this page leaves it like the arrow: with edits, it asks first.
+    var confirmDiscardForAdd by remember { mutableStateOf(false) }
     // Issue #114: the page of the assistant. Kept like the fields (F4): restored state must never
     // bring the check of a password that is no longer there.
     var page by remember { mutableStateOf(CameraPage.FIND) }
@@ -171,11 +238,36 @@ fun CameraScreen(
     // The questions about leaving and deleting close (the pages close their own), and none of them
     // opens again until the alarm is acknowledged. Nothing is lost by that; the edits stay, and the
     // question comes again on the next way out.
-    LaunchedEffect(alarmSounding, confirmDiscard, confirmDelete) {
+    LaunchedEffect(alarmSounding, confirmDiscard, confirmDelete, confirmDiscardForAdd) {
         if (alarmSounding) {
             confirmDiscard = false
             confirmDelete = false
+            confirmDiscardForAdd = false
         }
+    }
+    // Issue #250, F1a: deleting is locked while monitoring runs; a question left open goes with it.
+    LaunchedEffect(monitoring) {
+        if (monitoring) confirmDelete = false
+    }
+    if (confirmDiscardForAdd && !alarmSounding && onAddCamera != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscardForAdd = false },
+            modifier = Modifier.testTag("camera_discard_for_add"),
+            title = { Text(stringResource(R.string.camera_discard_title)) },
+            text = { Text(stringResource(R.string.camera_discard_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDiscardForAdd = false
+                        onAddCamera()
+                    },
+                    modifier = Modifier.testTag("camera_discard_for_add_confirm"),
+                ) { Text(stringResource(R.string.action_discard)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDiscardForAdd = false }) { Text(stringResource(R.string.action_keep_editing)) }
+            },
+        )
     }
 
     val haptics = LocalHapticFeedback.current
@@ -268,6 +360,7 @@ fun CameraScreen(
                 onDelete = { confirmDelete = true },
                 discardAsked = confirmDiscard,
                 modifier = content,
+                onAddCamera = onAddCamera?.let { add -> { if (form.changed()) confirmDiscardForAdd = true else add() } },
             )
         }
     }

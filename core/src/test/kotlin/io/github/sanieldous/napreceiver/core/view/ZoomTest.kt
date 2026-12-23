@@ -112,4 +112,29 @@ class ZoomTest {
         assertFailsWith<IllegalArgumentException> { Zoom(scale = 6f) }
         assertFailsWith<IllegalArgumentException> { Zoom(offsetX = Float.NaN) }
     }
+
+    /** Issue #250, F6: a stored section comes back as the same zoom, in any size of the area. */
+    @Test
+    fun aSectionComesBackAsTheSameZoom() {
+        val zoom = Zoom().changedBy(2.5f, 120f, -40f, 1600f, 900f)
+        val section = zoom.section(1600f, 900f)
+        val back = Zoom.fromSection(section, 1600f, 900f)
+        assertEquals(zoom.scale, back.scale, 0.001f)
+        assertEquals(zoom.offsetX, back.offsetX, 0.5f)
+        assertEquals(zoom.offsetY, back.offsetY, 0.5f)
+        // Another size of the area shows the same part.
+        val smaller = Zoom.fromSection(section, 800f, 450f)
+        assertEquals(section.centerX, smaller.section(800f, 450f).centerX, 0.001f)
+        assertEquals(section.centerY, smaller.section(800f, 450f).centerY, 0.001f)
+    }
+
+    @Test
+    fun aWholeOrBrokenSectionIsTheWholePicture() {
+        assertEquals(Zoom(), Zoom.fromSection(ZoomSection(), 1600f, 900f))
+        assertEquals(Zoom(), Zoom.fromSection(ZoomSection(2f, 0.3f, 0.3f), 0f, 900f))
+        val far = Zoom.fromSection(ZoomSection(99f, Float.NaN, 7f), 1600f, 900f)
+        assertEquals(Zoom.MAX_SCALE, far.scale)
+        assertEquals(0f, far.offsetX)
+        assertTrue(far.offsetY < 0f, "kept within the picture")
+    }
 }

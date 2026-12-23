@@ -113,7 +113,7 @@
     <string name="settings_default">Standaard: %1$s</string>
     <string name="settings_apply_on_next_start">De bewaking loopt. Wijzigingen gelden vanaf de volgende start.</string>
     <string name="settings_file_title">Instellingen als bestand bewaren</string>
-    <string name="settings_file_hint">Het bestand bevat de instellingen en de camera\'s, maar geen wachtwoorden. Inlezen vervangt de instellingen en haalt de camera terug die in gebruik was toen het bestand werd opgeslagen; die wordt daarna de gebruikte camera. Het wachtwoord blijft alleen bewaard als de camera, het adres en de gebruikersnaam hetzelfde zijn.</string>
+    <string name="settings_file_hint">Het bestand bevat de instellingen en de camera\'s, maar geen wachtwoorden. Inlezen vervangt de instellingen en haalt alle camera\'s uit het bestand binnen: een camera die al op deze telefoon staat, wordt vervangen, de andere worden toegevoegd, en camera\'s die niet in het bestand staan, blijven. De camera die in gebruik was toen het bestand werd opgeslagen, wordt daarna de gebruikte camera. Een wachtwoord blijft alleen bewaard als de camera, het adres en de gebruikersnaam hetzelfde zijn.</string>
     <string name="action_save_settings_file">In bestand opslaan</string>
     <string name="action_read_settings_file">Uit bestand inlezen</string>
     <string name="settings_file_not_while_monitoring">Inlezen kan alleen als de bewaking uitstaat.</string>
@@ -700,4 +700,24 @@
     <string name="settings_log_saved">Het logboek is opgeslagen.</string>
     <string name="settings_log_not_saved">Het logboek kon niet worden opgeslagen.</string>
     <string name="settings_summary_log">Logboek tonen, delen en wissen</string>
+    <!-- Issue #250: several cameras. -->
+    <string name="notice_start_failed_text_camera">Camera “%1$s”: %2$s. De bewaking is niet gestart. Tik om de app te openen.</string>
+    <string name="action_cameras">Camera\'s</string>
+    <string name="cameras_title">Camera\'s</string>
+    <string name="cameras_intro">Bewaakt wordt de camera die in gebruik is. Kies hem op het startscherm door op zijn naam te tikken.</string>
+    <string name="action_add_camera">Camera toevoegen</string>
+    <string name="cameras_limit_reached">Er zijn al %1$d camera\'s opgeslagen, meer passen er niet. Verwijder er een om een nieuwe toe te voegen.</string>
+    <string name="cameras_open_label">Camera openen</string>
+    <string name="cameras_in_use">In gebruik</string>
+    <string name="cameras_monitored">Wordt bewaakt</string>
+    <string name="cameras_credentials_lost">Voer het wachtwoord opnieuw in</string>
+    <string name="home_choose_camera_title">Camera kiezen</string>
+    <string name="home_choose_camera">Andere camera kiezen</string>
+    <string name="camera_name_taken">Een andere camera heeft al deze naam. Je kunt toch opslaan; in de lijst staat het adres onder de naam.</string>
+    <string name="action_add_another_camera">Nog een camera toevoegen</string>
+    <string name="camera_add_another_text">Bijvoorbeeld de camera bij opa en oma. Op het startscherm kies je dan welke wordt bewaakt.</string>
+    <string name="settings_file_cameras_read">Ingelezen camera\'s: %1$s.</string>
+    <string name="settings_file_passwords">Voer het wachtwoord van deze camera\'s in op hun pagina: %1$s.</string>
+    <string name="settings_file_over_limit">Niet ingelezen, omdat er hoogstens %1$d camera\'s kunnen worden opgeslagen: %2$s.</string>
+    <string name="settings_file_some_failed">Sommige camera\'s uit het bestand konden niet worden opgeslagen.</string>
 </resources>

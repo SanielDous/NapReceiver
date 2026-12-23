@@ -11,7 +11,12 @@ public data class FileCamera(
     val selected: Boolean,
 )
 
-public data class SettingsFileContent(val app: AppSettings, val cameras: List<FileCamera>)
+public data class SettingsFileContent(
+    val app: AppSettings,
+    val cameras: List<FileCamera>,
+    /** Issue #250, S7: the names of the cameras of the file past [SettingsFile.MAX_CAMERAS], not read. */
+    val beyondLimit: List<String> = emptyList(),
+)
 
 /**
  * S7: the settings of the app and the cameras as a text file, to keep and to read in again.
@@ -56,12 +61,17 @@ public object SettingsFile {
         if (lines.firstOrNull()?.trim() != HEADER) return null
         val app = mutableMapOf<String, String>()
         val cameras = mutableListOf<MutableMap<String, String>>()
+        val beyond = mutableListOf<MutableMap<String, String>>()
         var current: MutableMap<String, String>? = null
         for (line in lines.drop(1)) {
             when (line.trim()) {
                 "" -> continue
                 APP -> current = app
-                CAMERA -> current = if (cameras.size < MAX_CAMERAS) mutableMapOf<String, String>().also(cameras::add) else null
+                CAMERA -> current = when {
+                    cameras.size < MAX_CAMERAS -> mutableMapOf<String, String>().also(cameras::add)
+                    // Issue #250: only to name them; the length of the file bounds them.
+                    else -> mutableMapOf<String, String>().also(beyond::add)
+                }
                 else -> {
                     if (line.startsWith("#")) continue
                     val split = line.indexOf('=')
@@ -73,7 +83,12 @@ public object SettingsFile {
         }
         // The alarm sound names a file of one phone; an address from a file is not played. The way
         // through a VPN over mobile data is switched on only after its confirmation, never by a file.
-        return SettingsFileContent(SettingsCodec.fromMap(app - NOT_IN_FILE), cameras.mapNotNull(::cameraOf).distinctBy { it.id.ifEmpty { it } })
+        val read = cameras.mapNotNull(::cameraOf).distinctBy { it.id.ifEmpty { it } }
+        return SettingsFileContent(
+            SettingsCodec.fromMap(app - NOT_IN_FILE),
+            read,
+            beyondLimit = beyond.mapNotNull { cameraOf(it)?.settings?.name },
+        )
     }
 
     /**
