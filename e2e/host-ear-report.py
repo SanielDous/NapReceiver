@@ -16,14 +16,18 @@ The results directory holds the runs rep-1, rep-2, ... (repeat-tests.sh). For ea
   looping alarm player in the logcat: from the end of the file ("AudioTrack: stop(..): called with
   N frames delivered", N > 0) to the next loop ("pauseAndWait: timeout expired" on the same
   thread). A gap is the file's own silence plus that restart. The bound is AlarmGaps.MAX_GAP_MS.
-- The failed tests, and of them the ones marked "Host audio broken" (HostEar.HostAudioBroken):
-  the ear missed a sound while the driver failed writes in that listening span. Any other failure
-  is a finding about the app.
+- The failed tests, and of them the ones of the environment: marked "Host audio broken"
+  (HostAudioBroken: the driver failed writes in that listening span, see HostAudioSpans) or
+  "Harness: ear unreachable" (EarUnreachable: the ear on the host never answered a connection,
+  nothing was measured). Any other failure is a finding about the app.
+- The further tries of the connection to the ear ("the ear answered the connection only in try").
 
-The verdict, written as NAME=<verdict> (with NAME_BROKEN, the number of marked failures) to
+The verdict, written as NAME=<verdict> (with NAME_BROKEN, the number of failures of the
+environment) to
 $GITHUB_ENV:
     app         a failure that is not marked, or no results at all: never repeated
-    host-audio  only marked failures: the workflow repeats the class on a fresh emulator
+    environment only failures of the environment: the workflow repeats the class on a fresh
+                emulator
     bound       a run whose tests all passed had more driver errors than BOUND: the driver got
                 worse (a run with a marked failure is repeated instead)
     green       nothing failed
@@ -41,7 +45,8 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
-MARK = "Host audio broken"
+MARKS = {"Host audio broken": "host audio", "Harness: ear unreachable": "ear unreachable"}
+EXTRA_TRY = "the ear answered the connection only in try"
 ERROR = "pcm_writei failed"
 CLOSE = ("entering standby", "stopping PCM stream", "consumeThread: exiting")
 CLOSE_WINDOW_S = 1.0
@@ -151,8 +156,18 @@ def failures(run):
             if problem is not None:
                 text = ((problem.get("message") or "") + (problem.text or "")).strip()
                 # The mark stands in the first line: "...HostAudioBroken: Host audio broken: ..."
-                found.append((case.get("name", "?"), MARK in text.split("\n", 1)[0]))
+                first = text.split("\n", 1)[0]
+                found.append((case.get("name", "?"), next((kind for mark, kind in MARKS.items() if mark in first), None)))
     return found
+
+
+def extra_tries(run):
+    """How often the connection to the ear needed a further try, each logcat line once."""
+    lines = set()
+    for log in run.rglob("logcat-*.txt"):
+        with open(log, encoding="utf-8", errors="replace") as text:
+            lines.update(line.rstrip("\n") for line in text if EXTRA_TRY in line)
+    return len(lines)
 
 
 def runs(results):
@@ -171,8 +186,8 @@ def report(results, marks):
         f"### The emulator's audio driver: {results}",
         "",
         f"| Run | Driver write errors | while the ear listened | at a stream's close | other "
-        f"| Failed tests | of them host audio |",
-        "|---|---|---|---|---|---|---|",
+        f"| Failed tests | host audio | ear unreachable | further connection tries |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     app = broken = 0
     over = []
@@ -182,7 +197,10 @@ def report(results, marks):
         counts = classify(run, spans, year)
         total = sum(counts.values())
         failed = failures(run)
-        marked = [name for name, host in failed if host]
+        marked = [name for name, kind in failed if kind]
+        host = sum(1 for _, kind in failed if kind == "host audio")
+        unreachable = sum(1 for _, kind in failed if kind == "ear unreachable")
+        tries = extra_tries(run)
         broken += len(marked)
         app += len(failed) - len(marked)
         # A run with a marked failure is repeated anyway; the bound watches the runs that passed,
@@ -191,15 +209,16 @@ def report(results, marks):
             over.append(number)
         print(f"Run {number}: {total} driver write errors ({counts['listening']} while the ear listened, "
               f"{counts['at close']} at a stream's close, {counts['other']} other); {len(failed)} failed tests, "
-              f"{len(marked)} of them host audio {marked or ''}".rstrip())
+              f"{host} of them host audio, {unreachable} ear unreachable{(' ' + str(marked)) if marked else ''}; "
+              f"{tries} further connection tries to the ear")
         gaps, restarts = alarm_loops(run, year)
         loops.append((number, gaps, restarts))
         lines.append(f"| {number} | {total} | {counts['listening']} | {counts['at close']} | {counts['other']} "
-                     f"| {len(failed)} | {len(marked)} |")
+                     f"| {len(failed)} | {host} | {unreachable} | {tries} |")
     if not found or app:
         verdict = "app"
     elif broken:
-        verdict = "host-audio"
+        verdict = "environment"
     elif over:
         verdict = "bound"
     else:

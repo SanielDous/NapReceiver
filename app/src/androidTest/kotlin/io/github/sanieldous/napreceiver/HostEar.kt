@@ -245,31 +245,21 @@ internal object HostEar {
     }
 
     /**
-     * Connects to the ear. Only the connection is tried again, never a request: under load the
-     * emulator's network to the host once took more than 5 s to answer a connection (run
-     * 51283076681, the runner about 95 % busy while the camera started), and no request had been
-     * sent, so nothing was measured yet.
+     * Connects to the ear, with the tries of [EarConnection]: under load the emulator's network to
+     * the host once took more than 5 s to answer a connection (run 51283076681, the runner about
+     * 95 % busy while the camera started).
      */
-    private fun connect(): Socket {
-        var failure: java.io.IOException? = null
-        repeat(CONNECT_TRIES) { attempt ->
-            val socket = Socket()
-            try {
-                socket.connect(address, CONNECT_TIMEOUT_MS)
-                if (attempt > 0) Log.w(TAG, "the ear answered the connection only in try ${attempt + 1}")
-                return socket
-            } catch (error: java.io.IOException) {
-                socket.close()
-                Log.w(TAG, "the ear did not answer the connection in try ${attempt + 1}: $error")
-                failure = error
+    private fun connect(): Socket =
+        EarConnection.connect(CONNECT_TRIES, address.toString(), { Log.w(TAG, it) }) {
+            Socket().also { socket ->
+                try {
+                    socket.connect(address, CONNECT_TIMEOUT_MS)
+                } catch (error: java.io.IOException) {
+                    socket.close()
+                    throw error
+                }
             }
         }
-        throw java.io.IOException(
-            "the ear on the host ($address) did not answer a connection in $CONNECT_TRIES tries of $CONNECT_TIMEOUT_MS ms: " +
-                "the emulator's network to the host failed, nothing could be measured",
-            failure,
-        )
-    }
 
     private fun shell(command: String): String =
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).let { descriptor ->

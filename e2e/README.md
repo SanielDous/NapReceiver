@@ -77,15 +77,17 @@ volume, the stream volumes and Android's mixer. `AudibleSoundE2eTest` listens at
 speaker instead (`.github/workflows/audible-sound.yml`; by hand on any branch, called by another
 workflow with `workflow_call`, or on a pull request that changes this block):
 
-- It runs on API 33 (the input `api` picks another). The block proves the app's audible path, not
-  every Android version's sound driver: the emulator's audio driver of the API 35 and 36 images
-  failed hundreds to thousands of writes per run ("pcm_writei failed ... I/O error"; the guest's
-  virtio-snd device then plays nothing until the stream closes), the API 33 image none (runs
-  51270493699 and 51273484357 of #285, December 2026). The app's own log showed no underrun at
-  those breaks ("sound output ran dry"): the loss was below Android's mixer, not in the app's
-  player. API 33 is also the oldest version the app supports. API 37.2 ran clean once (run
-  51278318087: no driver error, all 18 tests green) and can join as a second image.
-
+- It runs on API 37.2 (the input `api` picks another). The block proves the app's audible path,
+  not every Android version's sound driver: the emulator's audio driver of the API 35 and 36
+  images failed hundreds to thousands of writes per run ("pcm_writei failed ... I/O error"; the
+  guest's virtio-snd device then plays nothing until the stream closes), the images of API 33 and
+  37.2 none (runs 51270493699, 51273484357, 51278318087 and 51283076681 of #285, December 2026).
+  The app's own log showed no underrun at those breaks ("sound output ran dry"): the loss was
+  below Android's mixer, not in the app's player. Of the two clean images 37.2 is the steady one:
+  the alarm's loop restart stayed at 0.5 to 0.6 s over three runs, while on API 33 it grew from
+  run to run (0.6, 1.0, 1.5 s in 51283076681). API 33, the oldest version the app supports, can
+  join as a second image once that growth is understood; `audio-objects.sh` keeps Android's audio
+  objects after each run for it.
 - `host-ear-setup.sh` sets up the audio path above, whose null sink `ear` is the emulator's
   speaker, and starts `host-ear.py`, which records the monitor of `ear` and answers
   the tests on 10.0.2.2:8766 with the level of what it heard, the level of the 1000 Hz test tone
@@ -123,22 +125,30 @@ workflow with `workflow_call`, or on a pull request that changes this block):
 - Measured in the first green run with these rules (51278318087, API 37.2): longest alarm gap
   1250 ms, loop restarts 0.50 to 0.61 s; at full alarm volume an 11 s rms of -26.9 dBFS and a
   loudest quarter of -21.1 dBFS, at alarm volume 1 -56.6 and -50.8 dBFS: about 30 dB apart.
+- The tests reach the ear through the emulator's network to the host. Only the connection is
+  tried again, up to three times of 5 s (`EarConnection`, checked by `EarConnectionTest`); a
+  request is never repeated, and until one is sent nothing is measured. The summary counts the
+  further tries. When no try answers, the test fails with `EarUnreachable`, "Harness: ear
+  unreachable: ...": nothing was measured, so it says nothing about the app.
 - `host-ear-report.py` splits the driver's errors of each run by when they came (while the ear
   listened, at a stream's close, which is expected, or other) and gives the verdict. When every
-  failure was marked "Host audio broken", the workflow boots a fresh emulator and runs the class
-  once more (an environment retry; the summary says "Emulator audio broke N times, repeated on a
-  fresh emulator"); the job is green only if that repeat is clean. Two broken emulators in a row
+  failure was one of the environment ("Host audio broken" or "Harness: ear unreachable"), the
+  workflow boots a fresh emulator and runs the class once more (an environment retry; the summary
+  says "The emulator broke N times ..., repeated on a fresh emulator"); the job is green only if
+  that repeat is clean. Two broken emulators in a row
   are red, and a failure of the app is never repeated. A run whose tests passed may have at most
   3 x 62 driver errors (62: the worst passing run measured, run 1 of 51259374259); more fails the
   job, so that a worse driver shows.
-- The emulator has four CPUs, and QEMU's PulseAudio voice a buffer of 8192 samples: with two
-  CPUs the driver broke more often (see the comment in the workflow).
+- QEMU's PulseAudio voice has a buffer of 8192 samples. The emulator has four CPUs on API 35
+  and 36, where with two the driver broke more often, and three on the clean images (33, 37.2):
+  with four of the runner's four the host was about 95 % busy and the ear once unreachable (see
+  the comment in the workflow).
 - `host-ear-watch.sh` keeps the emulator's kernel log (`ear/dmesg.txt`), the runner's load
   (`ear/vmstat.txt`) and the busiest processes and QEMU threads (`ear/top*.txt`) of the run.
 - The tests: the G.711 and the AAC camera's tone heard while connected and nothing after the
   stop; the app's mute silences the speaker and unmute brings the tone back; the alarm of an
-  outage heard with no gap over the bound above until acknowledged and then nothing; at a media volume of zero no
-  camera but the alarm, which is much quieter at the lowest alarm volume step (alarm stream).
+  outage heard with no gap over the bound above until acknowledged and then nothing; at a media
+  volume of zero no camera but the alarm, which is much quieter at the lowest alarm volume step (alarm stream).
 - They run only with the instrumentation argument `audibleSound=true`; in the shards they are
   skipped. The artifact `audible-results` holds the recording (`ear/heard.wav`) and its marks.
 

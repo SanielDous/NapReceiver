@@ -19,7 +19,7 @@ on:
         default: "3"
       api:
         description: Android version (API level) of the emulator
-        default: "33"
+        default: "37.2"
   workflow_call:
     inputs:
       runs:
@@ -27,7 +27,7 @@ on:
         default: "3"
       api:
         type: string
-        default: "33"
+        default: "37.2"
   pull_request:
     paths:
       - .github/workflows/audible-sound.yml
@@ -38,6 +38,8 @@ on:
       - e2e/host-ear-priority.sh
       - e2e/host-ear-watch.sh
       - e2e/host-ear-report.py
+      - e2e/audio-objects.sh
+      - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/EarConnection.kt
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/AudibleSoundE2eTest.kt
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/HostEar.kt
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/HostAudioSpans.kt
@@ -51,14 +53,14 @@ permissions: {}
 
 jobs:
   audible:
-    name: Audible sound, API ${{ inputs.api || '33' }}
+    name: Audible sound, API ${{ inputs.api || '37.2' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
       contents: read
     env:
       RUNS: ${{ inputs.runs || '3' }}
-      API: ${{ inputs.api || '33' }}
+      API: ${{ inputs.api || '37.2' }}
       EAR: ${{ github.workspace }}/audible-results/ear
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,25 +92,28 @@ jobs:
           # I/O error") and stayed silent until the stream closed. It broke only after the
           # camera's picture started, never with the AAC camera without picture (runs
           # 51234775766 and 51259374259: 2 cores, 62/252/52 errors; 51263018089: 4 cores, 7/7/94).
-          cores: 4
+          # The images of API 33 and 37.2 have no such errors; there four of the runner's four CPUs
+          # left the host about 95 % busy and the ear once unreachable (51283076681), so they get
+          # three and the runner keeps one for the host, PulseAudio and the ear.
+          cores: ${{ (env.API == '35' || env.API == '36') && 4 || 3 }}
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           script: |
             HOST_EAR_THREADS="$EAR/qemu-threads.txt" bash e2e/host-ear-priority.sh
             bash e2e/host-ear-watch.sh "$EAR"
             pactl list short sink-inputs
-            bash e2e/repeat-tests.sh "$RUNS" audible-results --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
+            AFTER_EACH_RUN=e2e/audio-objects.sh bash e2e/repeat-tests.sh "$RUNS" audible-results --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
       - name: List the failed and flaky tests
         if: always()
         run: python3 -I e2e/junit-summary.py --repeats "Audible sound, API $API" audible-results || true
-      # The driver's errors split by when they came, and the verdict FIRST: green, host-audio
-      # (only failures marked "Host audio broken"), bound or app.
+      # The driver's errors split by when they came, and the verdict FIRST: green, environment
+      # (only failures marked "Host audio broken" or "Harness: ear unreachable"), bound or app.
       - name: Judge the runs
         if: always()
         run: python3 -I e2e/host-ear-report.py audible-results "$EAR/marks.txt" --verdict FIRST
       # Environment retry, never a test retry: when every failure was the emulator's audio, the
       # class runs once more on a freshly booted emulator. A failure of the app is never repeated.
       - name: Repeat the class once on a fresh emulator
-        if: always() && env.FIRST == 'host-audio'
+        if: always() && env.FIRST == 'environment'
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -116,14 +121,14 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          cores: 4
+          cores: ${{ (env.API == '35' || env.API == '36') && 4 || 3 }}
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           script: |
             HOST_EAR_THREADS="$EAR/qemu-threads-retry.txt" bash e2e/host-ear-priority.sh
             bash e2e/host-ear-watch.sh "$EAR/retry"
-            bash e2e/repeat-tests.sh 1 audible-retry --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
+            AFTER_EACH_RUN=e2e/audio-objects.sh bash e2e/repeat-tests.sh 1 audible-retry --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
       - name: Judge the repeat
-        if: always() && env.FIRST == 'host-audio'
+        if: always() && env.FIRST == 'environment'
         run: |
           python3 -I e2e/junit-summary.py --repeats "Audible sound, API $API, repeat on a fresh emulator" audible-retry || true
           python3 -I e2e/host-ear-report.py audible-retry "$EAR/marks.txt" --verdict RETRY
@@ -133,16 +138,16 @@ jobs:
           say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
           case "${FIRST:-app}" in
             green) say "All runs passed." ;;
-            host-audio)
+            environment)
               if [[ "${RETRY:-}" == green ]]; then
-                say "Emulator audio broke ${FIRST_BROKEN} times, repeated on a fresh emulator: the repeat passed."
-                echo "::warning title=Emulator audio broke::emulator audio broke ${FIRST_BROKEN} times, repeated on a fresh emulator"
-              elif [[ "${RETRY:-}" == host-audio ]]; then
-                say "Emulator audio broke ${FIRST_BROKEN} times, and again on a fresh emulator (${RETRY_BROKEN} times): two broken emulators in a row."
-                echo "::error title=Emulator audio broke twice::two broken emulators in a row"
+                say "The emulator broke ${FIRST_BROKEN} times (host audio or ear unreachable, see the table), repeated on a fresh emulator: the repeat passed."
+                echo "::warning title=Emulator broke::the emulator broke ${FIRST_BROKEN} times, repeated on a fresh emulator"
+              elif [[ "${RETRY:-}" == environment ]]; then
+                say "The emulator broke ${FIRST_BROKEN} times, and again on a fresh emulator (${RETRY_BROKEN} times): two broken emulators in a row."
+                echo "::error title=Emulator broke twice::two broken emulators in a row"
                 exit 1
               else
-                say "Emulator audio broke ${FIRST_BROKEN} times; the repeat on a fresh emulator gave '${RETRY:-nothing}'."
+                say "The emulator broke ${FIRST_BROKEN} times; the repeat on a fresh emulator gave '${RETRY:-nothing}'."
                 echo "::error title=Repeat failed::the repeat on a fresh emulator gave '${RETRY:-nothing}'"
                 exit 1
               fi ;;
