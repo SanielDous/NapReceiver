@@ -5,7 +5,8 @@ name: Audible sound
 # runner, e2e/host-ear-setup.sh), an ear records what it plays (e2e/host-ear.py), and
 # AudibleSoundE2eTest asserts on that recording: camera tone heard while connected (G.711 and AAC),
 # silent when muted by the app, alarm heard until acknowledged, alarm heard at a media volume of
-# zero and following the alarm volume. The class runs three times in a row on one emulator, so a
+# zero and following the alarm volume, and the alarm looping a steady tone for a minute without a
+# pause (issue #292). The class runs three times in a row on one emulator, so a
 # flaky test shows; the recording and its marks are kept as an artifact.
 #
 # Started by hand on any branch (before merging a change of the sound or the alarm), called by

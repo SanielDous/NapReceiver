@@ -3,11 +3,13 @@ package io.github.sanieldous.napreceiver
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.RingtoneManager
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.alarm.AlarmToneCheck
 import io.github.sanieldous.napreceiver.playback.AlarmPlayer
+import io.github.sanieldous.napreceiver.playback.AlarmToneCache
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,6 +39,11 @@ class AlarmPlayerTest {
     @Before
     fun setUp() {
         AlarmPlayer.failingTonesForTests = 0
+        // Issue #292: the alarm plays on the app's own output once its sound is decoded, as it is
+        // after an app start; AlarmOwnOutputTest covers the ringtone player as the fallback.
+        AlarmToneCache.prepare(context, null)
+        val phoneSound = RingtoneManager.getDefaultUri(AlarmToneCache.phoneSoundType(context) ?: RingtoneManager.TYPE_ALARM)
+        waitUntil("the phone's sound is decoded", DECODE_MS) { AlarmToneCache.isReady(context, phoneSound) }
         DiagnosticLog.clear()
         volumeBefore = audio.getStreamVolume(AudioManager.STREAM_ALARM)
         assumeTrue("the alarm volume has more than one step", maximum >= 2)
@@ -216,6 +223,7 @@ class AlarmPlayerTest {
     private companion object {
         const val QUIET = 1
         const val PLAY_MS = 3_000L
+        const val DECODE_MS = 10_000L
         const val CHECK_SLACK_MS = 1_000L
         const val POLL_MS = 100L
         const val LONG_RAMP_SECONDS = 30

@@ -45,6 +45,7 @@ import io.github.sanieldous.napreceiver.data.CrashNote
 import io.github.sanieldous.napreceiver.data.LogExport
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.DeviceChecks
+import io.github.sanieldous.napreceiver.playback.AlarmToneCache
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -131,6 +132,9 @@ class MainActivity : ComponentActivity() {
         // N4, issue #142: a log file shared in an earlier run of the app does not stay in its cache.
         val appContext = applicationContext
         Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
+        // F23, issue #292: the alarm sound is decoded at app start, in the background, so that also
+        // a test alarm (O12) plays on the app's own output.
+        AlarmToneCache.prepareStored(appContext)
         // Issue #93: the channels with their descriptions, so that the check before a start finds
         // the one of the alarm, and an install from before gets the alarm apart from the notices.
         NotificationChannels.ensure(this)

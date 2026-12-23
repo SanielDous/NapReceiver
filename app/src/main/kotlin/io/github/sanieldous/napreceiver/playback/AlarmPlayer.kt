@@ -17,7 +17,9 @@ import androidx.annotation.VisibleForTesting
 import io.github.sanieldous.napreceiver.core.alarm.AlarmRamp
 import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
 import io.github.sanieldous.napreceiver.core.alarm.AlarmToneCheck
+import io.github.sanieldous.napreceiver.core.alarm.DecodedTone
 import io.github.sanieldous.napreceiver.core.alarm.ToneHandover
+import io.github.sanieldous.napreceiver.core.alarm.TrackProgress
 
 /**
  * F23: alarm sound on the alarm stream of the device, independent of the media volume, plus
@@ -30,27 +32,55 @@ import io.github.sanieldous.napreceiver.core.alarm.ToneHandover
  * While the alarm sounds, [AlarmToneCheck] looks whether the tone really plays; a tone that does
  * not makes the phone vibrate and is started again (decision of 22.12.2026, issue #261). A new
  * start never silences the old tone before the new one is heard ([ToneHandover]).
+ *
+ * Issue #292: the tone plays on the app's own output ([OwnAlarmTrack]) from a sound decoded before
+ * the alarm ([AlarmToneCache]), looped without a pause; there "plays" means that its playback head
+ * grew in the last second ([TrackProgress]). A sound that is not decoded (yet) plays on Android's
+ * ringtone player, as before, where "plays" is what that player says.
  * Main thread only.
  */
 class AlarmPlayer(private val context: Context) {
 
-    /** A tone that was started, and the sound it plays. */
-    private class Started(val ringtone: Ringtone, val uri: Uri)
+    /**
+     * A tone that was started, and the sound it plays: on the app's own output (issue #292) or, as
+     * the fallback, on Android's ringtone player.
+     */
+    private sealed class Started(val uri: Uri) {
+        abstract fun playing(nowMs: Long): Boolean
+        abstract fun stop()
+        abstract fun playAgain()
+        abstract fun setVolume(volume: Float): Boolean
+
+        class Own(val track: OwnAlarmTrack, uri: Uri) : Started(uri) {
+            override fun playing(nowMs: Long) = track.playing(nowMs)
+            override fun stop() = track.stop()
+            override fun playAgain() = track.playAgain()
+            override fun setVolume(volume: Float) = track.setVolume(volume)
+        }
+
+        class OnRingtone(val ringtone: Ringtone, uri: Uri) : Started(uri) {
+            override fun playing(nowMs: Long) = runCatching { ringtone.isPlaying }.getOrDefault(false)
+            override fun stop() {
+                runCatching { ringtone.stop() }
+            }
+            override fun playAgain() {
+                runCatching { ringtone.volume = 1f }
+                runCatching { ringtone.play() }
+            }
+            override fun setVolume(volume: Float) = runCatching { ringtone.volume = volume }.isSuccess
+        }
+    }
 
     private val handover = ToneHandover(
         object : ToneHandover.Tones<Started> {
-            override fun isPlaying(tone: Started) = runCatching { tone.ringtone.isPlaying }.getOrDefault(false)
-            override fun stop(tone: Started) {
-                runCatching { tone.ringtone.stop() }
-            }
-            override fun playAgain(tone: Started) {
-                runCatching { tone.ringtone.volume = 1f }
-                runCatching { tone.ringtone.play() }
-            }
+            // Issue #292: the own output plays on silently at an alarm volume of zero; as with
+            // Android's player, the tone counts as missing then, so that the screen says why.
+            override fun isPlaying(tone: Started) =
+                tone.playing(SystemClock.elapsedRealtime()) && (tone !is Started.Own || alarmVolume() != 0)
+            override fun stop(tone: Started) = tone.stop()
+            override fun playAgain(tone: Started) = tone.playAgain()
         },
     )
-    private val ringtone: Ringtone?
-        get() = handover.current?.ringtone
     private var warningTone: Ringtone? = null
     private val handler = Handler(Looper.getMainLooper())
     private var rampStartedAtMs = 0L
@@ -104,8 +134,7 @@ class AlarmPlayer(private val context: Context) {
         // The sound itself is always played through that general address, because the system
         // keeps a copy for it that plays even when the chosen file is gone. If no kind is set, the
         // alarm sound is still tried, and the phone vibrates as well, whatever the setting.
-        val chosen = listOf(RingtoneManager.TYPE_ALARM, RingtoneManager.TYPE_RINGTONE, RingtoneManager.TYPE_NOTIFICATION)
-            .firstOrNull { type -> runCatching { RingtoneManager.getActualDefaultRingtoneUri(context, type) }.getOrNull() != null }
+        val chosen = AlarmToneCache.phoneSoundType(context)
         defaultUri = RingtoneManager.getDefaultUri(chosen ?: RingtoneManager.TYPE_ALARM)
         // Section 14.2: a sound the user chose in the app comes first. Only sounds the phone itself
         // offers are played; anything else in the setting is ignored.
@@ -119,7 +148,10 @@ class AlarmPlayer(private val context: Context) {
         if (tone == null) tone = defaultUri?.let { play(it, rampSeconds) }
         val playing = tone != null
         toneUri = if (ownSoundInUse) own else defaultUri
-        handover.begin(tone?.let { started -> toneUri?.let { Started(started, it) } })
+        handover.begin(tone)
+        ownOutputFailed = false
+        handler.removeCallbacks(sampleTones)
+        handler.postDelayed(sampleTones, TrackProgress.SAMPLE_MS)
         if (playing && ramping) {
             rampStartedAtMs = SystemClock.elapsedRealtime()
             rampOverSeconds = rampSeconds
@@ -182,12 +214,35 @@ class AlarmPlayer(private val context: Context) {
         )
     }
 
-    /** Starts [uri] as the looping alarm sound. Null if it cannot be played. */
-    private fun play(uri: Uri, rampSeconds: Int?): Ringtone? {
+    /**
+     * Starts [uri] as the looping alarm sound. Null if it cannot be played. Issue #292: on the
+     * app's own output if the sound is decoded ([AlarmToneCache]), else at once on Android's ringtone
+     * player; the log says which, and why. The alarm never waits for a decoder.
+     */
+    private fun play(uri: Uri, rampSeconds: Int?, ownOutput: Boolean = true): Started? {
         if (debuggable && failingTonesForTests > 0) {
             failingTonesForTests--
             return null
         }
+        val found = if (ownOutput) AlarmToneCache.lookup(context, uri) else AlarmToneCache.Lookup.Missing(DecodedTone.Fallback.STALLED)
+        val reason = when (found) {
+            is AlarmToneCache.Lookup.Ready -> {
+                val own = OwnAlarmTrack.start(found.pcm, AlarmRamp.volumeAt(0, rampSeconds))
+                if (own != null) {
+                    ramping = rampSeconds != null
+                    DiagnosticLog.add("Alarm", "alarm sound plays on the app's own output")
+                    return Started.Own(own, uri)
+                }
+                DecodedTone.Fallback.OUTPUT
+            }
+            is AlarmToneCache.Lookup.Missing -> found.reason
+        }
+        DiagnosticLog.add("Alarm", "alarm sound plays on Android's ringtone player: ${reason.log}")
+        return playRingtone(uri, rampSeconds)?.let { Started.OnRingtone(it, uri) }
+    }
+
+    /** Today's way, the fallback: Android's ringtone player loops [uri]. */
+    private fun playRingtone(uri: Uri, rampSeconds: Int?): Ringtone? {
         val tone = runCatching { RingtoneManager.getRingtone(context, uri) }.getOrNull() ?: return null
         return runCatching {
             tone.audioAttributes = AudioAttributes.Builder()
@@ -218,11 +273,15 @@ class AlarmPlayer(private val context: Context) {
     private val checkTone = Runnable {
         if (!active) return@Runnable
         // A tone started at the last check takes over only now, if it plays.
+        val candidate = handover.candidate
         val settled = handover.settle()
         if (settled.handedOver) settled.current?.let(::tookOver)
         val playing = settled.playing
         // A tone does not play at an alarm volume of zero; once the volume is up again, at once.
         val volume = alarmVolume()
+        // Issue #292: a new start on the own output that did not play either, with the volume up:
+        // the next new start takes Android's ringtone player, the other way to the speaker.
+        if (candidate != null) ownOutputFailed = candidate is Started.Own && !settled.handedOver && volume != 0
         val newChance = volumeAtLastStart == 0 && volume > 0
         val verdict = toneCheck.checked(playing, SystemClock.elapsedRealtime(), newChance, volumeZero = volume == 0)
         if (!playing) vibrate()
@@ -236,6 +295,9 @@ class AlarmPlayer(private val context: Context) {
     /** The alarm volume when the tone was last started, to see it leave zero. */
     private var volumeAtLastStart = -1
 
+    /** A new start on the own output was not seen playing; the next one takes the ringtone player. */
+    private var ownOutputFailed = false
+
     private fun alarmVolume(): Int = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_ALARM) }.getOrDefault(-1)
 
     /**
@@ -248,7 +310,7 @@ class AlarmPlayer(private val context: Context) {
         handler.removeCallbacks(ramp)
         val volumeWasTheReason = volume == 0 || volumeAtLastStart == 0
         val uri = if (ownSoundInUse && defaultIsSet && !volumeWasTheReason) defaultUri else toneUri ?: defaultUri
-        handover.offer(uri?.let { sound -> play(sound, rampSeconds = null)?.let { Started(it, sound) } })
+        handover.offer(uri?.let { sound -> play(sound, rampSeconds = null, ownOutput = !ownOutputFailed) })
         // An alarm that began without any tone takes the first one at once.
         handover.current?.let(::tookOver)
     }
@@ -261,23 +323,72 @@ class AlarmPlayer(private val context: Context) {
         toneUri = tone.uri
     }
 
-    /** Tests: the tone stops as if its player had died; the alarm itself goes on. */
+    /**
+     * Issue #292: the playback head of a tone on the app's own output is read every
+     * [TrackProgress.SAMPLE_MS] while the alarm runs, so that a check can tell whether it grew in
+     * the last second. The checks themselves keep the times of [AlarmToneCheck].
+     */
+    private val sampleTones = object : Runnable {
+        override fun run() {
+            if (!active) return
+            val now = SystemClock.elapsedRealtime()
+            (handover.current as? Started.Own)?.track?.sample(now)
+            (handover.candidate as? Started.Own)?.track?.sample(now)
+            handler.postDelayed(this, TrackProgress.SAMPLE_MS)
+        }
+    }
+
+    /**
+     * Tests: the tone stops as if its player had died (Android's player stops, the own output
+     * pauses); the alarm itself goes on.
+     */
     @VisibleForTesting
     fun stopToneForTests() {
         if (!debuggable) return
         handler.removeCallbacks(ramp)
-        ringtone?.let { runCatching { it.stop() } }
+        when (val tone = handover.current) {
+            is Started.Own -> tone.track.pauseForTests()
+            is Started.OnRingtone -> runCatching { tone.ringtone.stop() }
+            null -> Unit
+        }
+    }
+
+    /**
+     * Tests: the own output of the tone gets stuck: the track still counts as playing for Android,
+     * but its head stands still and nothing is heard. False if the tone is not on the own output.
+     */
+    @VisibleForTesting
+    fun stallToneForTests(): Boolean {
+        if (!debuggable) return false
+        val tone = handover.current as? Started.Own ?: return false
+        tone.track.stalledForTests = true
+        return true
+    }
+
+    /** Tests: where the tone plays now: "own", "ringtone", or null without a tone. */
+    @VisibleForTesting
+    fun tonePathForTests(): String? = when (handover.current) {
+        is Started.Own -> "own"
+        is Started.OnRingtone -> "ringtone"
+        null -> null
+    }
+
+    /** Tests: the frames the head of the own output grew since the tone started; null on another path. */
+    @VisibleForTesting
+    fun ownFramesForTests(): Long? = (handover.current as? Started.Own)?.track?.let { track ->
+        track.sample(SystemClock.elapsedRealtime())
+        track.framesPlayed
     }
 
     /** Raises the volume of the tone step by step until it is full. */
     private val ramp = object : Runnable {
         override fun run() {
-            val tone = ringtone ?: return
+            val tone = handover.current ?: return
             val volume = AlarmRamp.volumeAt(SystemClock.elapsedRealtime() - rampStartedAtMs, rampOverSeconds)
-            if (runCatching { tone.volume = volume }.isFailure) {
+            if (!tone.setVolume(volume)) {
                 // Never stay quiet: one try for the full volume, then the ramp ends.
                 DiagnosticLog.add("Alarm", "volume of the alarm sound could not be changed")
-                runCatching { tone.volume = 1f }
+                tone.setVolume(1f)
                 return
             }
             if (volume < 1f) handler.postDelayed(this, RAMP_STEP_MS)
@@ -313,6 +424,7 @@ class AlarmPlayer(private val context: Context) {
     fun stop() {
         handler.removeCallbacks(ramp)
         handler.removeCallbacks(checkTone)
+        handler.removeCallbacks(sampleTones)
         runCatching { warningTone?.stop() }
         warningTone = null
         vibrator.cancel()

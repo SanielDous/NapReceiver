@@ -3520,6 +3520,8 @@ class MonitorService : MediaSessionService() {
         MonitorMode.endedUnexpectedly = false
         if (resume == null) Interruption.cancel(this)
         settings = SettingsStore(this).load()
+        // F23, issue #292: the alarm sound is decoded now, in the background, never at the alarm.
+        AlarmToneCache.prepare(this, settings.alarmSoundUri)
         vpnAllowed = settings.vpnOverMobileData
         // Section 14.3, "Diagnose-Log": the stored setting decides, also when no screen is open.
         DiagnosticLog.verbose = settings.diagnosticLog

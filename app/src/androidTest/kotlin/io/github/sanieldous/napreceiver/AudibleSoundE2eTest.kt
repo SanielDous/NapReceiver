@@ -222,8 +222,8 @@ class AudibleSoundE2eTest {
      * Issue #292: the alarm loops without a pause. Android's own player stopped at the end of the
      * file, rewound and started again at every loop, with pauses of up to 1.5 s in the emulator.
      * The chosen alarm sound here is a steady tone without silence of its own
-     * ([ContinuousAlarmTone]), so over a minute of alarm no quarter second may fall below the
-     * tone's own level.
+     * ([ContinuousAlarmTone]), so over a minute of alarm no quarter second may fall more than
+     * [LOOP_DIP_DB] below the tone's own level.
      */
     @Test
     fun theAlarmLoopsItsSoundWithoutAPauseForAMinute() {
@@ -238,10 +238,11 @@ class AudibleSoundE2eTest {
             val level = first.loudestDbfs
             HostEar.mark("a minute of alarm, steady at $level dBFS")
             repeat(LOOP_STRETCHES) { stretch ->
+                val since = System.currentTimeMillis()
                 val heard = HostEar.listen(LOOP_STRETCH_MS)
                 assertTrue(
                     "stretch ${stretch + 1} of ${LOOP_STRETCHES}: no quarter second more than $LOOP_DIP_DB dB below the tone's " +
-                        "level of $level dBFS: $heard",
+                        "level of $level dBFS: $heard. ${HostEar.driverErrorsSince(since)}",
                     heard.quietestDbfs >= level - LOOP_DIP_DB,
                 )
             }
@@ -364,10 +365,13 @@ class AudibleSoundE2eTest {
         private const val LOOP_STRETCH_MS = 10_000L
 
         /**
-         * A quarter second with a pause of about 190 ms or more in it falls this far below the
-         * steady tone; the pauses of issue #292 were 0.7 to 1.5 s long.
+         * A steady tone keeps every quarter second within a few tenths of a dB. Android's ringtone
+         * player paused 100 to 130 ms at every loop of this tone (recording of run 51278746124,
+         * API 36): the quietest quarter seconds fell 3.2 dB. A pause of 60 ms, half of one split
+         * over two quarter seconds, still takes 1.2 dB from one of them. The pauses with the
+         * emulator's own alarm sound were 0.7 to 1.5 s long.
          */
-        private const val LOOP_DIP_DB = 6.0
+        private const val LOOP_DIP_DB = 1.0
 
         /** The alarm sound of the emulator at full alarm volume is far louder; silence is -120. */
         private const val ALARM_AUDIBLE_DBFS = -50.0

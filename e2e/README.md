@@ -61,6 +61,9 @@ workflow with `workflow_call`, or on a pull request that changes this block):
   stop; the app's mute silences the speaker and unmute brings the tone back; the alarm of an
   outage heard all the time until acknowledged and then nothing; at a media volume of zero no
   camera but the alarm, which is much quieter at the lowest alarm volume step (alarm stream).
+  Issue #292: a minute of alarm with a steady test tone as the chosen alarm sound (put into the
+  media store by `ContinuousAlarmTone`) loops without a pause: no quarter second falls more than
+  1 dB below the tone's own level.
 - They run only with the instrumentation argument `audibleSound=true`; in the shards they are
   skipped. The artifact `audible-results` holds the recording (`ear/heard.wav`) and its marks.
 

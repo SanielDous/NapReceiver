@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.StoredSettings
+import io.github.sanieldous.napreceiver.playback.AlarmToneCache
 
 /**
  * The settings of the app (spec section 14), kept on the device. Reading never fails: whatever
@@ -12,8 +13,10 @@ import io.github.sanieldous.napreceiver.core.settings.StoredSettings
  */
 class SettingsStore(context: Context, preferencesName: String = DEFAULT_PREFERENCES) {
 
+    private val appContext = context.applicationContext
+    private val ofTheApp = preferencesName == DEFAULT_PREFERENCES
     private val preferences: SharedPreferences =
-        context.applicationContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
 
     fun load(): AppSettings =
         StoredSettings.read(preferences.all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap())
@@ -23,6 +26,10 @@ class SettingsStore(context: Context, preferencesName: String = DEFAULT_PREFEREN
             clear()
             StoredSettings.write(settings).forEach { (key, value) -> putString(key, value) }
         }.apply()
+        // F23, issue #292: a newly chosen alarm sound is decoded now, in the background, so that the
+        // next alarm and the test alarm (O12) play it on the app's own output. Nothing happens when
+        // the sound stays the same.
+        if (ofTheApp) AlarmToneCache.prepare(appContext, settings.alarmSoundUri)
     }
 
     /**
