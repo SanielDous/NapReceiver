@@ -146,7 +146,7 @@ class AudibleSoundE2eTest {
             HostEar.waitUntilHeard("the speaker is silent while muted", QUIET_MS, sound = false) { it.silent }
             // It stays silent, also while the stream goes on.
             val muted = HostEar.listen(STEADY_MS)
-            assertTrue("silent while muted: $muted", muted.silent)
+            HostEar.assertSilence("silent while muted", muted)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
 
             HostEar.mark("unmute")
@@ -180,7 +180,7 @@ class AudibleSoundE2eTest {
             card.tap(card.buttons.single())
             HostEar.waitUntilHeard("the alarm is no longer heard after acknowledging", QUIET_MS, sound = false) { it.silent }
             val after = HostEar.listen(STEADY_MS)
-            assertTrue("it stays silent after acknowledging: $after", after.silent)
+            HostEar.assertSilence("it stays silent after acknowledging", after)
             assertEquals("acknowledged is not over: the camera is still away", WatchdogState.ALARM, MonitorMode.state)
         }
     }
@@ -197,7 +197,7 @@ class AudibleSoundE2eTest {
         // The control: the media stream is silent, the ear hears no camera.
         HostEar.waitUntilHeard("the camera is not heard at a media volume of zero", QUIET_MS, sound = false) { it.silent }
         val quiet = HostEar.listen(STEADY_MS)
-        assertTrue("no camera at a media volume of zero: $quiet", quiet.silent)
+        HostEar.assertSilence("no camera at a media volume of zero", quiet)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
 
         raiseTheAlarm()

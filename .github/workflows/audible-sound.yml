@@ -17,11 +17,17 @@ on:
       runs:
         description: How many times the class runs in a row
         default: "3"
+      api:
+        description: Android version (API level) of the emulator
+        default: "33"
   workflow_call:
     inputs:
       runs:
         type: string
         default: "3"
+      api:
+        type: string
+        default: "33"
   pull_request:
     paths:
       - .github/workflows/audible-sound.yml
@@ -34,6 +40,7 @@ on:
       - e2e/host-ear-report.py
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/AudibleSoundE2eTest.kt
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/HostEar.kt
+      - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/HostAudioSpans.kt
 
 concurrency:
   group: audible-sound-${{ github.ref }}
@@ -43,13 +50,14 @@ permissions: {}
 
 jobs:
   audible:
-    name: Audible sound, API 36
+    name: Audible sound, API ${{ inputs.api || '33' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
       contents: read
     env:
       RUNS: ${{ inputs.runs || '3' }}
+      API: ${{ inputs.api || '33' }}
       EAR: ${{ github.workspace }}/audible-results/ear
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,7 +79,7 @@ jobs:
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 36
+          api-level: ${{ env.API }}
           arch: x86_64
           target: google_apis
           disable-animations: true
@@ -90,7 +98,7 @@ jobs:
             bash e2e/repeat-tests.sh "$RUNS" audible-results --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
       - name: List the failed and flaky tests
         if: always()
-        run: python3 -I e2e/junit-summary.py --repeats "Audible sound, API 36" audible-results || true
+        run: python3 -I e2e/junit-summary.py --repeats "Audible sound, API $API" audible-results || true
       # The driver's errors split by when they came, and the verdict FIRST: green, host-audio
       # (only failures marked "Host audio broken"), bound or app.
       - name: Judge the runs
@@ -103,7 +111,7 @@ jobs:
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 36
+          api-level: ${{ env.API }}
           arch: x86_64
           target: google_apis
           disable-animations: true
@@ -116,7 +124,7 @@ jobs:
       - name: Judge the repeat
         if: always() && env.FIRST == 'host-audio'
         run: |
-          python3 -I e2e/junit-summary.py --repeats "Audible sound, API 36, repeat on a fresh emulator" audible-retry || true
+          python3 -I e2e/junit-summary.py --repeats "Audible sound, API $API, repeat on a fresh emulator" audible-retry || true
           python3 -I e2e/host-ear-report.py audible-retry "$EAR/marks.txt" --verdict RETRY
       - name: Verdict
         if: always()

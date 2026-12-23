@@ -87,10 +87,9 @@ internal object HostEar {
 
     /**
      * Listens again and again until [condition] holds for one recording, and returns that one.
-     * Fails with every recording heard on the way. [sound] says that the condition waits for a
-     * sound (a tone, the alarm): only then can a failing driver explain the failure, and the
-     * failure is a [HostAudioBroken] if the driver failed writes while the ear listened. A wait
-     * for silence fails as the app's in any case: a failing driver plays nothing.
+     * Fails with every recording heard on the way. [sound] says whether the condition waits for
+     * a sound (a tone, the alarm) or for silence; which driver errors make the failure a
+     * [HostAudioBroken] is in [HostAudioSpans].
      */
     fun waitUntilHeard(what: String, timeoutMs: Long, sound: Boolean = true, condition: (Heard) -> Boolean): Heard {
         val since = System.currentTimeMillis()
@@ -114,17 +113,33 @@ internal object HostEar {
         if (!condition(heard)) throw missed("Not heard: $what: $heard", heard.fromMs, heard.toMs, sound = true)
     }
 
+    /** Asserts that [heard] is silent; see [HostAudioSpans.explainsSoundInSilence] for when a failure is the host's. */
+    fun assertSilence(what: String, heard: Heard) {
+        if (!heard.silent) throw missed("Not silent: $what: $heard", heard.fromMs, heard.toMs, sound = false)
+    }
+
     private fun missed(failure: String, fromMs: Long, toMs: Long, sound: Boolean): AssertionError {
-        val errors = runCatching { driverErrorCount(fromMs, toMs) }.getOrElse {
+        val errors = runCatching { driverErrorTimes(fromMs - HostAudioSpans.LOOKBACK_MS, toMs) }.getOrElse {
             return AssertionError("$failure (the driver's log could not be read: $it)")
         }
-        return if (sound && errors > 0) {
+        val inSpan = errors.count { it in fromMs..toMs }
+        val host = if (sound) {
+            HostAudioSpans.explainsMissedSound(errors, fromMs, toMs)
+        } else {
+            HostAudioSpans.explainsSoundInSilence(errors, fromMs, toMs)
+        }
+        return if (host) {
+            val why = if (sound) {
+                "so its speaker played nothing whatever the app did"
+            } else {
+                "a failure that began before this span, during which the broken device plays stale sound late"
+            }
             HostAudioBroken(
-                "$HOST_AUDIO_BROKEN: the emulator's audio driver failed $errors writes (\"pcm_writei failed\") while the ear " +
-                    "listened, so its speaker played nothing whatever the app did; not a finding about the app. $failure",
+                "$HOST_AUDIO_BROKEN: the emulator's audio driver failed $inSpan writes (\"pcm_writei failed\") while the ear " +
+                    "listened, $why; not a finding about the app. $failure",
             )
         } else {
-            AssertionError("$failure\nThe emulator's audio driver reported $errors write errors in that span.")
+            AssertionError("$failure\nThe emulator's audio driver reported $inSpan write errors in that span.")
         }
     }
 
@@ -143,14 +158,16 @@ internal object HostEar {
     }
 
     /** How often the emulator's audio driver failed a write between [fromMs] and [toMs] (wall clock). */
-    fun driverErrorCount(fromMs: Long, toMs: Long): Int {
+    fun driverErrorCount(fromMs: Long, toMs: Long): Int = driverErrorTimes(fromMs, toMs).size
+
+    /** When the emulator's audio driver failed a write between [fromMs] and [toMs], in ms of the wall clock. */
+    fun driverErrorTimes(fromMs: Long, toMs: Long): List<Long> {
         val seconds = "%d.%03d".format(fromMs / 1000, fromMs % 1000)
         val log = shell("logcat -d -v epoch -T $seconds -s $DRIVER_TAG")
         // "-v epoch": each line starts with the time in seconds, e.g. "1766469702.716  458  4699 W ...".
-        return log.lines().count { line ->
-            "pcm_writei failed" in line &&
-                (line.trim().substringBefore(' ').toDoubleOrNull()?.let { (it * 1000).toLong() <= toMs } ?: true)
-        }
+        return log.lines().filter { "pcm_writei failed" in it }
+            .mapNotNull { line -> line.trim().substringBefore(' ').toDoubleOrNull()?.let { (it * 1000).toLong() } }
+            .filter { it in fromMs..toMs }
     }
 
     /**
