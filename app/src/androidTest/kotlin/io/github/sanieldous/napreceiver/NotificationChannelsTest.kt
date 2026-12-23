@@ -96,6 +96,16 @@ class NotificationChannelsTest {
                 .build(),
         )
         waitUntil { notifications.activeNotifications.count { it.notification.channelId == OLD_CHANNEL } == 2 }
+        // Moving posts both notifications again with their ids, which Android counts as updates, and
+        // Android drops updates while an app posts more than five a second (mMaxPackageEnqueueRate,
+        // an average that decays with the time since the last post). The test before this one in
+        // its shard leaves the rate above that: CI 51351116915, "Package enqueue rate is 6.85.
+        // Shedding ...|1|" at 14:27:45, and both moved notifications dropped a second later
+        // ("Cannot find enqueued record ...|2|", "...|3|"). On a phone the notifications of before
+        // stood for hours before the update. After 3 s without a post, four posts in 0.1 s stay
+        // below the limit. That the app's own monitoring notification exceeds it is a finding of
+        // its own (big run, #275).
+        SystemClock.sleep(RATE_DECAYS_MS)
 
         NotificationChannels.ensure(context)
 
@@ -167,6 +177,7 @@ class NotificationChannelsTest {
         const val NOTICE_ID = 3
         const val WAIT_MS = 10_000L
         const val POLL_MS = 100L
+        const val RATE_DECAYS_MS = 3_000L
         const val REMOVALS = 40
         const val RATE_LINES = 30
         val ALL = listOf(
