@@ -168,11 +168,8 @@ class AudibleSoundE2eTest {
             raiseTheAlarm()
             val alarm = HostEar.waitUntilHeard("the alarm is heard", HEARD_MS) { it.rmsDbfs >= ALARM_AUDIBLE_DBFS }
             Log.i(TAG, "alarm at full alarm volume: $alarm")
-            // It goes on: every stretch of the next seconds is loud, none is silent.
-            repeat(ALARM_STRETCHES) { stretch ->
-                val heard = HostEar.listen(STRETCH_MS)
-                HostEar.assertSound("stretch ${stretch + 1} of the alarm is loud", heard) { it.rmsDbfs >= ALARM_AUDIBLE_DBFS }
-            }
+            // It goes on: over at least three loops, no gap is longer than AlarmGaps allows.
+            assertAlarmGoesOn("the alarm goes on", HostEar.listen(AlarmGaps.SPAN_MS), ALARM_AUDIBLE_DBFS)
             assertEquals(WatchdogState.ALARM, MonitorMode.state)
 
             waitUntil("the card offers only to acknowledge", UI_MS) { card.buttons.size == 1 }
@@ -204,8 +201,8 @@ class AudibleSoundE2eTest {
         val loud = HostEar.waitUntilHeard("the alarm is heard at a media volume of zero", HEARD_MS) {
             it.rmsDbfs >= ALARM_AUDIBLE_DBFS
         }
-        val full = HostEar.listen(STRETCH_MS)
-        HostEar.assertSound("the alarm goes on", full) { it.rmsDbfs >= ALARM_AUDIBLE_DBFS }
+        val full = HostEar.listen(AlarmGaps.SPAN_MS)
+        assertAlarmGoesOn("the alarm goes on", full, ALARM_AUDIBLE_DBFS)
         Log.i(TAG, "alarm at full alarm volume and media volume 0: $loud, then $full")
 
         // The alarm volume governs it: at the lowest step above zero it is much quieter, still heard.
@@ -213,12 +210,14 @@ class AudibleSoundE2eTest {
         HostEar.mark("alarm volume to $lowest")
         setVolume(AudioManager.STREAM_ALARM, lowest)
         SystemClock.sleep(VOLUME_SETTLE_MS)
-        val low = HostEar.listen(STRETCH_MS)
+        val low = HostEar.listen(AlarmGaps.SPAN_MS)
         Log.i(TAG, "alarm at alarm volume $lowest: $low")
-        HostEar.assertSound("the alarm is still heard at alarm volume $lowest", low) { it.rmsDbfs > HostEar.SILENT_DBFS }
+        assertAlarmGoesOn("the alarm is still heard at alarm volume $lowest", low, HostEar.SILENT_DBFS)
+        // The loudest quarters are the beeps of the looping alarm; the average would depend on
+        // where the gaps between them fall.
         assertTrue(
             "the alarm is quieter at alarm volume $lowest than at full alarm volume: $low against $full",
-            low.rmsDbfs <= full.rmsDbfs - QUIETER_DB,
+            low.loudestDbfs <= full.loudestDbfs - QUIETER_DB,
         )
         assertEquals(0, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
     }
@@ -254,6 +253,18 @@ class AudibleSoundE2eTest {
         waitUntil("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
         HostEar.mark("alarm")
         Log.i(TAG, "audio flinger during the alarm:\n${audioFlingerTracks()}")
+    }
+
+    /**
+     * The alarm goes on in [heard]: a quarter second at or above [loudDbfs] at least every
+     * [AlarmGaps.MAX_GAP_MS]. The longest gap goes into the marks, for the summary of the run.
+     */
+    private fun assertAlarmGoesOn(what: String, heard: HostEar.Heard, loudDbfs: Double) {
+        val gapMs = AlarmGaps.longestGapMs(heard.quartersDbfs, loudDbfs)
+        HostEar.mark("alarm gap: longest $gapMs ms below $loudDbfs dBFS in ${heard.quartersDbfs.size} quarters ($what)")
+        HostEar.assertSound("$what, with no gap over ${AlarmGaps.MAX_GAP_MS} ms (longest $gapMs ms)", heard) {
+            AlarmGaps.goesOn(it.quartersDbfs, loudDbfs)
+        }
     }
 
     /** The tracks of Android's mixer, for the log: stream type, volume and state of each. */
@@ -326,8 +337,6 @@ class AudibleSoundE2eTest {
         /** From the end of a sound until the ear hears silence. */
         private const val QUIET_MS = 5_000L
         private const val STEADY_MS = 4_000L
-        private const val STRETCH_MS = 2_000L
-        private const val ALARM_STRETCHES = 4
 
         /** The alarm sound of the emulator at full alarm volume is far louder; silence is -120. */
         private const val ALARM_AUDIBLE_DBFS = -50.0

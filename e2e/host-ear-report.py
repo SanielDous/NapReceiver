@@ -11,6 +11,11 @@ The results directory holds the runs rep-1, rep-2, ... (repeat-tests.sh). For ea
                are the ones that matter, the speaker then played nothing;
     at close   within a second before Android closed the stream (standby): expected, counted only;
     other      the rest.
+- The gaps of the alarm: the longest gap between loud quarter seconds the ear heard in each alarm
+  test (the marks "alarm gap: longest N ms" of AudibleSoundE2eTest), and the restarts of the
+  looping alarm player in the logcat: from the end of the file ("AudioTrack: stop(..): called with
+  N frames delivered", N > 0) to the next loop ("pauseAndWait: timeout expired" on the same
+  thread). A gap is the file's own silence plus that restart. The bound is AlarmGaps.MAX_GAP_MS.
 - The failed tests, and of them the ones marked "Host audio broken" (HostEar.HostAudioBroken):
   the ear missed a sound while the driver failed writes in that listening span. Any other failure
   is a finding about the app.
@@ -44,6 +49,9 @@ CLOSE_WINDOW_S = 1.0
 # tests all passed, 62 errors (run 1 of PR run 51259374259, 2 cores, before the shared audio path).
 WORST_PASSING_RUN = 62
 BOUND = 3 * WORST_PASSING_RUN
+GAP_MARK = re.compile(r"mark: alarm gap: longest (\d+) ms")
+LOOP_END = re.compile(r"\s(\d+)\s+(\d+) D AudioTrack: stop\(\d+\): called with ([1-9]\d*) frames delivered")
+LOOP_RESTART = re.compile(r"\s(\d+)\s+(\d+) W AudioTrack: pauseAndWait: timeout expired")
 LOGCAT_TIME = re.compile(r"^(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\.(\d{3})")
 
 
@@ -104,6 +112,30 @@ def classify(run, spans, year):
     return counts
 
 
+def alarm_loops(run, year):
+    """The longest alarm gaps the tests measured, and the restart times (s) of the looping player."""
+    gaps, ends, restarts = [], {}, []
+    lines = set()
+    for log in run.rglob("logcat-*.txt"):
+        with open(log, encoding="utf-8", errors="replace") as text:
+            lines.update(line.rstrip("\n") for line in text
+                         if "alarm gap: longest" in line or "AudioTrack: stop(" in line or "pauseAndWait" in line)
+    for line in sorted(lines):
+        gap = GAP_MARK.search(line)
+        if gap:
+            gaps.append(int(gap.group(1)))
+            continue
+        t = logcat_time(line, year)
+        end = LOOP_END.search(line)
+        if end and t is not None:
+            ends[end.groups()[:2]] = t
+            continue
+        restart = LOOP_RESTART.search(line)
+        if restart and t is not None and restart.groups() in ends:
+            restarts.append(t - ends.pop(restart.groups()))
+    return gaps, restarts
+
+
 def failures(run):
     found = []
     for path in run.rglob("TEST-*.xml"):
@@ -144,6 +176,7 @@ def report(results, marks):
     ]
     app = broken = 0
     over = []
+    loops = []
     found = runs(results)
     for number, run in found:
         counts = classify(run, spans, year)
@@ -159,6 +192,8 @@ def report(results, marks):
         print(f"Run {number}: {total} driver write errors ({counts['listening']} while the ear listened, "
               f"{counts['at close']} at a stream's close, {counts['other']} other); {len(failed)} failed tests, "
               f"{len(marked)} of them host audio {marked or ''}".rstrip())
+        gaps, restarts = alarm_loops(run, year)
+        loops.append((number, gaps, restarts))
         lines.append(f"| {number} | {total} | {counts['listening']} | {counts['at close']} | {counts['other']} "
                      f"| {len(failed)} | {len(marked)} |")
     if not found or app:
@@ -169,6 +204,21 @@ def report(results, marks):
         verdict = "bound"
     else:
         verdict = "green"
+    lines += ["", "#### The gaps of the alarm", "",
+              "Longest stretch without a loud quarter second in each alarm test (bound: AlarmGaps.MAX_GAP_MS, "
+              "3500 ms, because of Android's looping player; issue #292), and the looping player's restart "
+              "from the end of the file to the next loop. The rest of a gap is the file's own silence.", "",
+              "| Run | Longest gaps (ms) | Loop restarts (s) |", "|---|---|---|"]
+    every_gap = []
+    for number, gaps, restarts in loops:
+        every_gap += gaps
+        shown = ", ".join(f"{r:.2f}" for r in restarts) or "none in the log"
+        lines.append(f"| {number} | {', '.join(map(str, gaps)) or '-'} | {shown} |")
+        print(f"Run {number}: longest alarm gaps {gaps or '-'} ms; loop restarts "
+              f"{[round(r, 2) for r in restarts] or '-'} s")
+    if every_gap:
+        print(f"Longest alarm gap of all runs: {max(every_gap)} ms")
+        lines += ["", f"Longest alarm gap of all runs: **{max(every_gap)} ms**."]
     lines += ["", f"Bound: {BOUND} driver errors per run (3 x {WORST_PASSING_RUN}, the worst passing run "
                   "measured: run 1 of 51259374259). Verdict: **" + verdict + "**.", ""]
     if over:

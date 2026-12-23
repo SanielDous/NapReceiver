@@ -96,7 +96,20 @@ workflow with `workflow_call`, or on a pull request that changes this block):
   misses a sound (a tone, the alarm) and the driver failed writes inside that listening span, the
   test fails with `HostAudioBroken`, "Host audio broken: ...": the instrument's failure. A sound
   missed without a driver error in its span, and any other failure, is a finding about the app
-  and is never relabelled.
+  and is never relabelled. Sound where silence was expected counts as host audio only if the
+  driver's errors began before that span and went on into it (a broken device lets out stale
+  sound late); errors that begin only inside it leave the failure the app's (`HostAudioSpans`).
+- The app's own log shows no underrun ("sound output ran dry") at these breaks: the loss is below
+  Android's mixer, in the guest's sound device, not in the app's player.
+- The alarm plays as a looping `Ringtone`, a `MediaPlayer`: the phone's alarm sound (on the
+  emulator about 1 s of beep in a 1.9 s file) and then the player's restart of the loop, 0.7 to
+  1.6 s on the emulator. The ear hears beep, gap, beep, with gaps of up to about 2.5 s (run
+  51273484357). Because of Android's looping player the alarm tests therefore ask for a loud
+  quarter second at least every 3.5 s, over 11 s (at least three loops), not for sound all
+  through (`AlarmGaps.MAX_GAP_MS`, checked by `AlarmGapsTest`). Once the alarm plays on the app's
+  own track with a gapless loop (issue #292), set that constant to 0: no quarter second below the
+  alarm's level. The job summary shows the longest gap of each alarm test and the player's loop
+  restarts from the logcat; the rest of a gap is the file's own silence.
 - `host-ear-report.py` splits the driver's errors of each run by when they came (while the ear
   listened, at a stream's close, which is expected, or other) and gives the verdict. When every
   failure was marked "Host audio broken", the workflow boots a fresh emulator and runs the class
@@ -111,7 +124,7 @@ workflow with `workflow_call`, or on a pull request that changes this block):
   (`ear/vmstat.txt`) and the busiest processes and QEMU threads (`ear/top*.txt`) of the run.
 - The tests: the G.711 and the AAC camera's tone heard while connected and nothing after the
   stop; the app's mute silences the speaker and unmute brings the tone back; the alarm of an
-  outage heard all the time until acknowledged and then nothing; at a media volume of zero no
+  outage heard with no gap over the bound above until acknowledged and then nothing; at a media volume of zero no
   camera but the alarm, which is much quieter at the lowest alarm volume step (alarm stream).
 - They run only with the instrumentation argument `audibleSound=true`; in the shards they are
   skipped. The artifact `audible-results` holds the recording (`ear/heard.wav`) and its marks.

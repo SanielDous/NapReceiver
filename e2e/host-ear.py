@@ -17,6 +17,7 @@ The measures of a recording (dBFS, -120 for digital silence):
     controlDbfs  the same at 1500 Hz, a frequency the test camera does not send
     otherDbfs    the RMS of everything but the 1000 Hz tone
     quietestDbfs / loudestDbfs  the RMS of the quietest and loudest 250 ms of the recording
+    quartersDbfs the RMS of each 250 ms of the recording, in order (for the gaps of the alarm)
     peak         the largest sample, of 32768
     atS / endEpoch  where the recording starts in heard.raw (s), and when it ended (Unix time)
 
@@ -93,6 +94,7 @@ def measure(samples):
         "otherDbfs": round(dbfs_of_power(max(total - tone * tone / 2, 0.0)), 1),
         "quietestDbfs": round(min(frame_levels), 1),
         "loudestDbfs": round(max(frame_levels), 1),
+        "quartersDbfs": [round(level, 1) for level in frame_levels],
         "peak": max((abs(x) for x in samples), default=0),
     }
 

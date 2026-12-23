@@ -33,6 +33,8 @@ internal object HostEar {
         val loudestDbfs: Double,
         val peak: Int,
         val atS: Double,
+        /** The level of each quarter second, in order. */
+        val quartersDbfs: List<Double> = emptyList(),
         /** The span of the recording on the phone's clock (ms since the epoch), for the driver's log. */
         val fromMs: Long = 0,
         val toMs: Long = 0,
@@ -74,6 +76,7 @@ internal object HostEar {
             loudestDbfs = answer.getDouble("loudestDbfs"),
             peak = answer.getInt("peak"),
             atS = answer.getDouble("atS"),
+            quartersDbfs = answer.optJSONArray("quartersDbfs")?.let { array -> List(array.length()) { array.getDouble(it) } }.orEmpty(),
             fromMs = fromMs,
             toMs = toMs,
         ).also { Log.i(TAG, it.toString()) }

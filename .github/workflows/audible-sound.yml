@@ -41,6 +41,7 @@ on:
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/AudibleSoundE2eTest.kt
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/HostEar.kt
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/HostAudioSpans.kt
+      - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/AlarmGaps.kt
 
 concurrency:
   group: audible-sound-${{ github.ref }}
