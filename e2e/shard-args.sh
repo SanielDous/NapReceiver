@@ -30,6 +30,7 @@ package=io.github.sanieldous.napreceiver
 # SeveralCamerasE2eTest and SeveralCamerasUiTest (issue #250) are new as well and run in shard 4
 # until a later change names them with their measured times.
 shard1=(
+  SurfaceStartProbeE2eTest
   OutageE2eTest
   NotificationPictureE2eTest
   CameraFlowUiTest
