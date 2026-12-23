@@ -25,23 +25,32 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * N8, F19: the camera's stream stops for well under a second and then comes on with what it held
- * back, a stall of the network or of the camera that the watchdog must not take for an outage.
+ * F19 (the detection time): the camera's stream stops for well under a second and then comes on
+ * with what it held back, a stall of the network or of the camera that the watchdog must not take
+ * for an outage.
  * The 2-hour soak of the big run (run 51234775766, block 2) saw one such hold of 0.7 s become
  * "no sound" (NO_AUDIO) in the background with the screen off, after 39 minutes; this class asks the
  * same question many times in a row instead, so that the normal pull request run answers it.
  *
  * The [TcpRelay] holds the interleaved picture and sound for 0.5 to 0.9 s ([TcpRelay.holdingMedia])
  * and then passes on what came meanwhile. After each hold, for longer than the detection time,
- * the state must stay CONNECTED and the sound must come again. Four sessions are asked: one on the
- * screen, one that went to the background with the screen off (as in the soak), one that began in
- * the background after a short outage, and one that began in the background some seconds after its
- * PLAY because the camera sent nothing for a while (as the session of the soak did).
+ * the state must stay CONNECTED; within [SOUND_BACK_MS] of the hold's end the player must play
+ * and the level meter must count new sound; and the player may not flip between waiting and
+ * playing more than [MAX_WAITS_PER_HOLD] times (a few very short waits right after a stall are
+ * expected, issue #290). Four sessions are asked: one on the screen, one that went to the
+ * background with the screen off (as in the soak), one that began in the background after a short
+ * outage, and one in the background whose first sound packet carries a timestamp some seconds
+ * after the `rtptime` its PLAY answer announced, because the relay dropped the camera's RTP of
+ * those seconds (as in the soak's "no sound" round). That one tells main from the fix of #290.
+ *
+ * The pull request runs the two background sessions that matter most, with the late timestamp
+ * among them; the instrumentation argument `shortHoldSessions=all` adds the other two (big run).
  */
 @RunWith(AndroidJUnit4::class)
 class ShortHoldE2eTest {
@@ -95,9 +104,10 @@ class ShortHoldE2eTest {
         Cleanup.waitUntilServiceIsGone(context)
     }
 
-    /** On the screen, with the picture: short holds are no outage. */
+    /** On the screen, with the picture: short holds are no outage. Big run only. */
     @Test
     fun shortHoldsOnTheScreenAreNoOutage() {
+        assumeAllSessions()
         startConnected()
         assertNoOutage(holds("on the screen"))
     }
@@ -110,9 +120,10 @@ class ShortHoldE2eTest {
         assertNoOutage(holds("in the background"))
     }
 
-    /** A session that began in the background, after a short outage with the camera away. */
+    /** A session that began in the background, after a short outage with the camera away. Big run only. */
     @Test
     fun shortHoldsInASessionBegunInTheBackgroundAreNoOutage() {
+        assumeAllSessions()
         startConnected()
         toTheBackground()
         relay().cut()
@@ -123,9 +134,11 @@ class ShortHoldE2eTest {
     }
 
     /**
-     * The session of the soak: the camera answered but sent nothing for a while (its "no sound"
-     * round), so the session that brought the sound back got its first packets some seconds after
-     * the PLAY that announced them (`RTP-Info`), in the background with the screen off.
+     * The session of the soak: the camera answered but its RTP was dropped for a while (the soak's
+     * "no sound" round), so the first sound packet of the session that brought the sound back
+     * carried a timestamp some seconds after the `rtptime` its PLAY answer announced (`RTP-Info`),
+     * in the background with the screen off. Media3's video reader counts from its own first
+     * packet, so the picture's times lag the sound's by those seconds (issue #290).
      */
     @Test
     fun shortHoldsInASessionWhoseMediaBeganLateAreNoOutage() {
@@ -138,7 +151,14 @@ class ShortHoldE2eTest {
         SystemClock.sleep(LATE_MEDIA_MS)
         relay().media = true
         waitUntil("back with the sound", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-        assertNoOutage(holds("in a session whose media began late"))
+        assertNoOutage(holds("in a session whose first sound came with a late timestamp"))
+    }
+
+    private fun assumeAllSessions() {
+        assumeTrue(
+            "this session runs in the big run only (instrumentation argument $SESSIONS_ARGUMENT=all)",
+            InstrumentationRegistry.getArguments().getString(SESSIONS_ARGUMENT) == ALL_SESSIONS,
+        )
     }
 
     private fun startConnected() {
@@ -158,11 +178,29 @@ class ShortHoldE2eTest {
     }
 
     /** One hold and what the app made of it. */
-    private class Hold(val number: Int, val lastsMs: Long, val outage: Boolean, val soundBack: Boolean, val trace: String)
+    private class Hold(
+        val number: Int,
+        val lastsMs: Long,
+        val outage: Boolean,
+        /** From the hold's end until the player played and the level meter counted new sound; -1: not within the watch. */
+        val soundBackMs: Long,
+        /** The waits of the player from the hold's start to the end of the watch, in ms. */
+        val waitsMs: List<Long>,
+        val trace: String,
+    ) {
+        val failed: Boolean
+            get() = outage || soundBackMs !in 0..SOUND_BACK_MS || waitsMs.size > MAX_WAITS_PER_HOLD
+
+        override fun toString() =
+            "hold $number ($lastsMs ms, outage $outage, sound back after ${soundBackMs} ms, ${waitsMs.size} waits $waitsMs ms)"
+    }
+
+    /** What the player says through the media session, as the card sees it. */
+    private class Sample(val text: String, val playing: Boolean)
 
     /**
      * [HOLDS] holds, each followed by a watch of more than the detection time, in a session that
-     * plays. The holds go on after one became an outage, so that the result says how often.
+     * plays. The holds go on after one failed, so that the result says how often.
      */
     private fun holds(where: String): List<Hold> {
         val meter = checkNotNull(MonitorMode.levelMeter) { "the service publishes its level meter" }
@@ -173,45 +211,59 @@ class ShortHoldE2eTest {
             val lastsMs = HOLD_MS[(number - 1) % HOLD_MS.size]
             val interruptionsBefore = interruptionLines()
             val trace = StringBuilder()
+            val waits = WaitSpan.begin()
             val begunAt = SystemClock.elapsedRealtime()
             Log.i(TAG, "$where: hold $number of $lastsMs ms")
             relay().holdingMedia = true
             var outage = false
+            var endedAt = -1L
+            var buffersAtEnd = 0
+            var soundBackMs = -1L
             while (SystemClock.elapsedRealtime() - begunAt < lastsMs + WATCH_MS) {
-                val since = SystemClock.elapsedRealtime() - begunAt
-                if (relay().holdingMedia && since >= lastsMs) relay().holdingMedia = false
-                trace.append(sample(since)).append('\n')
+                val now = SystemClock.elapsedRealtime()
+                val since = now - begunAt
+                if (endedAt < 0 && since >= lastsMs) {
+                    relay().holdingMedia = false
+                    endedAt = now
+                    buffersAtEnd = meter.totalBuffers
+                }
+                val sample = sample(since)
+                trace.append(sample.text).append('\n')
+                if (endedAt >= 0 && soundBackMs < 0 && sample.playing && meter.totalBuffers > buffersAtEnd) {
+                    soundBackMs = SystemClock.elapsedRealtime() - endedAt
+                }
                 if (MonitorMode.state != WatchdogState.CONNECTED) outage = true
                 SystemClock.sleep(POLL_MS)
             }
             relay().holdingMedia = false
             if (interruptionLines() > interruptionsBefore) outage = true
-            val buffers = meter.totalBuffers
-            val soundBack = waitFor(SOUND_BACK_MS) { meter.totalBuffers > buffers + SOUND_BUFFERS }
-            Log.i(TAG, "$where: hold $number of $lastsMs ms: outage $outage, sound back $soundBack\n$trace")
-            Hold(number, lastsMs, outage, soundBack, trace.toString())
+            val hold = Hold(number, lastsMs, outage, soundBackMs, waits.waitsMs(), trace.toString())
+            Log.i(TAG, "$where: $hold\n$trace")
+            hold
         }
     }
 
-    /** What the player says through the media session, as the card sees it. */
-    private fun sample(sinceMs: Long): String {
+    private fun sample(sinceMs: Long): Sample {
         val held = checkNotNull(controller)
-        val value = AtomicReference<String>()
+        val value = AtomicReference<Sample>()
         instrumentation.runOnMainSync {
             value.set(
-                "$sinceMs ms: state ${held.playbackState}, playing ${held.isPlaying}, position ${held.currentPosition}, " +
-                    "buffered ${held.bufferedPosition} (${held.totalBufferedDuration} ms ahead), watchdog ${MonitorMode.state}, " +
-                    "sound buffers ${MonitorMode.levelMeter?.totalBuffers}",
+                Sample(
+                    "$sinceMs ms: state ${held.playbackState}, playing ${held.isPlaying}, position ${held.currentPosition}, " +
+                        "buffered ${held.bufferedPosition} (${held.totalBufferedDuration} ms ahead), watchdog ${MonitorMode.state}, " +
+                        "sound buffers ${MonitorMode.levelMeter?.totalBuffers}",
+                    held.isPlaying,
+                ),
             )
         }
         return value.get()
     }
 
     private fun assertNoOutage(holds: List<Hold>) {
-        val failed = holds.filter { it.outage || !it.soundBack }
+        val failed = holds.filter { it.failed }
         assertTrue(
-            "${failed.size} of ${holds.size} holds of 0.5 to 0.9 s ended in an outage or without sound: " +
-                failed.joinToString { "hold ${it.number} (${it.lastsMs} ms, outage ${it.outage}, sound back ${it.soundBack})" } +
+            "${failed.size} of ${holds.size} holds of 0.5 to 0.9 s ended in an outage, without sound within $SOUND_BACK_MS ms, " +
+                "or with more than $MAX_WAITS_PER_HOLD waits: " + failed.joinToString() +
                 (failed.firstOrNull()?.let { "\nplayer during hold ${it.number}:\n${it.trace}" } ?: "") +
                 "\n" + DiagnosticLog.text().lines().takeLast(LOG_LINES).joinToString("\n"),
             failed.isEmpty(),
@@ -272,8 +324,18 @@ class ShortHoldE2eTest {
         const val CONNECT_MS = 30_000L
         const val RECONNECT_MS = 60_000L
         const val SLOW_MARGIN_MS = 15_000L
-        const val SOUND_BACK_MS = 10_000L
-        const val SOUND_BUFFERS = 10
+        /** After a hold's end the sound plays again within this; #291 measured at most 161 ms. */
+        const val SOUND_BACK_MS = 1_000L
+
+        /**
+         * Right after a stall the player may flip between waiting and playing a few times, each a
+         * wait of about 10 ms, until the sound output holds as much as the network's jitter
+         * (issue #290); a flurry without end would show here.
+         */
+        const val MAX_WAITS_PER_HOLD = 20
+
+        const val SESSIONS_ARGUMENT = "shortHoldSessions"
+        const val ALL_SESSIONS = "all"
         const val POLL_MS = 100L
         const val CONTROLLER_S = 10L
         const val LOG_LINES = 80
