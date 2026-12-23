@@ -223,17 +223,17 @@ def report(results, marks):
         verdict = "bound"
     else:
         verdict = "green"
-    lines += ["", "#### The gaps of the alarm", "",
-              "Longest stretch without a loud quarter second in each alarm test (bound: AlarmGaps.MAX_GAP_MS, "
-              "3500 ms, because of Android's looping player; issue #292), and the looping player's restart "
-              "from the end of the file to the next loop. The rest of a gap is the file's own silence.", "",
-              "| Run | Longest gaps (ms) | Loop restarts (s) |", "|---|---|---|"]
     objects = [(number, (run / "audio-objects.txt").read_text(encoding="utf-8", errors="replace").strip())
                for number, run in found if (run / "audio-objects.txt").is_file()]
     if objects:
         lines += ["", "Android's audio objects after each run (e2e/audio-objects.sh):", ""]
         lines += [f"- Run {number}: {text}" for number, text in objects]
         lines += [""]
+    lines += ["", "#### The gaps of the alarm", "",
+              "Longest stretch without a loud quarter second in each alarm test (bound: AlarmGaps.MAX_GAP_MS, "
+              "3500 ms, because of Android's looping player; issue #292), and the looping player's restart "
+              "from the end of the file to the next loop. The rest of a gap is the file's own silence.", "",
+              "| Run | Longest gaps (ms) | Loop restarts (s) |", "|---|---|---|"]
     every_gap = []
     for number, gaps, restarts in loops:
         every_gap += gaps
