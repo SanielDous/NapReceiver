@@ -215,7 +215,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     // only after the attempt timed out, the failed start says so too.
                     dataBeforeFirstConnection = true
                     if (snapshot.cause == OutageCause.CONNECT_TIMEOUT) {
-                        snapshot = snapshot.copy(cause = silentCause(nowMs))
+                        snapshot = snapshot.copy(cause = startCause(nowMs))
                     }
                 }
             }
@@ -237,7 +237,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 // The sound that came while the player buffered is heard from now on. A return is
                 // not completed here but by its next sound (review of PR 181): a return whose
                 // sound lapses meanwhile ends as it would have without the beginning.
-                if (snapshot.state == WatchdogState.CONNECTING && soundInAttemptAtMs != null) connected(nowMs, nowMs, effects)
+                if ((snapshot.state == WatchdogState.CONNECTING || starting()) && soundInAttemptAtMs != null) connected(nowMs, nowMs, effects)
             }
             is WatchdogEvent.AudioFormatDetected -> {
                 if (event.continuous && !continuousAudio) lastAudioAtMs = nowMs
@@ -249,6 +249,11 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             WatchdogEvent.VpnWithoutNameServer -> failed(OutageCause.VPN_WITHOUT_NAME_SERVER, nowMs)
             WatchdogEvent.KeepaliveTimeout -> failed(OutageCause.KEEPALIVE_TIMEOUT, nowMs)
             WatchdogEvent.AttemptStarted -> {
+                // F22a (interpretation): the attempt of a start that the camera answered without
+                // sound is over; now it is said.
+                if (starting() && snapshot.cause == null && dataBeforeFirstConnection) {
+                    snapshot = snapshot.copy(cause = silentCause(nowMs))
+                }
                 answeredAtMs = null
                 newAttempt()
                 attemptSinceMs = nowMs
@@ -308,7 +313,13 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                     // F22a, F22c: a camera that answered but never sent sound is told as such, at
                     // the start and in the new session of a change of mode alike.
                     val answered = if (everConnected) answeredAtMs != null else dataBeforeFirstConnection
-                    broken(if (answered) silentCause(nowMs) else OutageCause.CONNECT_TIMEOUT, nowMs)
+                    if (!answered) {
+                        broken(OutageCause.CONNECT_TIMEOUT, nowMs)
+                    } else if (everConnected) {
+                        broken(silentCause(nowMs), nowMs)
+                    } else {
+                        brokenAtStart(startCause(nowMs), nowMs)
+                    }
                 }
             WatchdogState.CONNECTED ->
                 if (nowMs - lastDataAtMs >= detectionMs) {
@@ -326,7 +337,9 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                         presentCause()
                         startAlarm(effects)
                     } else {
-                        effects += WatchdogEffect.ReportStartFailure(snapshot.cause ?: OutageCause.CONNECT_TIMEOUT)
+                        effects += WatchdogEffect.ReportStartFailure(
+                            snapshot.cause ?: if (dataBeforeFirstConnection) silentCause(nowMs) else OutageCause.CONNECT_TIMEOUT,
+                        )
                         stop(nowMs, effects)
                     }
                 }
@@ -380,13 +393,40 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     }
 
     /**
+     * F22a (interpretation of 23.12.2026, for the owner to confirm): what a start says while its
+     * attempt still runs. "The camera sends no sound" only once the attempt is over
+     * ([WatchdogEvent.AttemptStarted] of the next one, or the end of the start); until then nothing,
+     * as in its first seconds: a camera may need longer than the detection time for its first
+     * sound. "Playback does not start" (issue #179) is said as before.
+     */
+    private fun startCause(nowMs: Long): OutageCause? = silentCause(nowMs).takeUnless { it == OutageCause.NO_AUDIO }
+
+    /** F22a: the run never connected and its grace period counts already. */
+    private fun starting(): Boolean = !everConnected && snapshot.state == WatchdogState.INTERRUPTED
+
+    /**
+     * As [broken] from [WatchdogState.CONNECTING] at a start, but the cause may still be unknown
+     * ([startCause]). The grace period counts from the start, as before.
+     */
+    private fun brokenAtStart(cause: OutageCause?, nowMs: Long) {
+        interruptedSinceMs = connectingSinceMs
+        snapshot = snapshot.copy(
+            state = WatchdogState.INTERRUPTED,
+            cause = cause,
+            outageSinceMs = connectingSinceMs,
+            interruptedSinceMs = connectingSinceMs,
+            lastTransitionAtMs = nowMs,
+        )
+    }
+
+    /**
      * Issue #179: a start that already failed for the detection time ("no connection", "no sound"),
      * whose sound has arrived for the longest healthy gap without the player playing it, says so.
      * The player that begins gives the cause back ([WatchdogEvent.PlaybackStarted]).
      */
     private fun tellNotPlayingAtStart(nowMs: Long) {
         val cause = snapshot.cause
-        if (everConnected || (cause != OutageCause.CONNECT_TIMEOUT && cause != OutageCause.NO_AUDIO)) return
+        if (everConnected || (cause != null && cause != OutageCause.CONNECT_TIMEOUT && cause != OutageCause.NO_AUDIO)) return
         if (silentCause(nowMs) != OutageCause.PLAYBACK_NOT_STARTED) return
         causeBeforeNotPlaying = cause
         snapshot = snapshot.copy(cause = OutageCause.PLAYBACK_NOT_STARTED)
@@ -471,6 +511,13 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         if (previous.state == WatchdogState.CONNECTING) {
             // F22a, F22c: the first connection and a change of mode complete with sound only, and
             // only once the player plays (issue #179; else PlaybackStarted completes them).
+            if (sound && playedInAttempt) connected(nowMs, nowMs, effects)
+            return
+        }
+        // F22a (interpretation of 23.12.2026, for the owner to confirm): a start that never
+        // connected is no return. Its first sound that is heard connects it at once, also after the
+        // detection time, as before it; the stabilisation time is for coming back after an outage.
+        if (starting()) {
             if (sound && playedInAttempt) connected(nowMs, nowMs, effects)
             return
         }

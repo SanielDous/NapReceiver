@@ -379,6 +379,51 @@ class OutageE2eTest {
         waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
     }
     /**
+     * F22a (interpretation of 23.12.2026, for the owner to confirm): the first sound of a start
+     * comes after the detection time (the camera holds its picture and sound for
+     * [SLOW_FIRST_SOUND_AT_START_MS] after the connection opens; detection 3 s). The start still
+     * says "Verbindet …", with no cause while it only waits, and is "Verbunden" with its first sound
+     * at once; no outage told, no alarm, no failed start. Before, its first sound began a return of
+     * 3 s, and below "Verbindet …" stood "Die Kamera sendet keinen Ton".
+     */
+    @Test
+    fun aSlowFirstSoundConnectsWithItAndTellsNoOutage() {
+        SettingsStore(context).save(SHORT)
+        useRelay(TcpRelay(cameraHost(), cameraPort(), mediaDelayMs = SLOW_FIRST_SOUND_AT_START_MS))
+        val connecting = context.getString(R.string.watchdog_connecting)
+        val startedAt = SystemClock.elapsedRealtime()
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
+        var firstSoundAt = 0L
+        var connectedAt = 0L
+        var startingSeen = false
+        val texts = mutableSetOf<String>()
+        while (SystemClock.elapsedRealtime() - startedAt < START_WATCH_MS && (connectedAt == 0L || SystemClock.elapsedRealtime() - connectedAt < AFTER_CONNECTED_MS)) {
+            val now = SystemClock.elapsedRealtime()
+            val state = MonitorMode.state
+            if (connectedAt == 0L) texts += MonitorMode.watchdogText
+            if (state == WatchdogState.INTERRUPTED && connectedAt == 0L) startingSeen = true
+            val meter = MonitorMode.levelMeter
+            if (firstSoundAt == 0L && meter != null && meter.totalBuffers > 0) firstSoundAt = now
+            if (connectedAt == 0L && state == WatchdogState.CONNECTED) connectedAt = now
+            SystemClock.sleep(SOUND_POLL_MS)
+        }
+        val log = DiagnosticLog.text()
+        val numbers = "first sound at ${firstSoundAt - startedAt} ms, connected at ${connectedAt - startedAt} ms after the start"
+        Log.i(LOG_TAG, "slow first start: $numbers")
+        assertTrue("the start went past the detection time (positive control), $numbers: $log", startingSeen)
+        assertTrue("connected, $numbers: $log", connectedAt > 0 && firstSoundAt > 0)
+        assertEquals("only \"Verbindet …\" before, with no cause, $numbers: $log", setOf("", connecting), texts + "")
+        assertTrue(
+            "connected with the first sound at once, not after a return of 3 s, $numbers: $log",
+            connectedAt - firstSoundAt <= CONNECTED_AT_ONCE_MS,
+        )
+        assertFalse("no alarm: $log", "-> ALARM" in log)
+        assertFalse("no failed start: $log", "monitoring did not start" in log)
+        assertTrue("no notice of an outage: ${MonitorMode.notice}", MonitorMode.notice.isEmpty())
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+    }
+
+    /**
      * F16: the camera ends a stream that plays, once, and serves it again at once. The session
      * that ended cannot come back by itself, so the first attempt follows after its wait of one
      * second, though the sound of that session was less than two seconds old; it is not left out
@@ -939,6 +984,17 @@ class OutageE2eTest {
 
         const val SOUND_POLL_MS = 50L
         const val LOG_TAG = "OutageE2eTest"
+
+        /**
+         * F22a: the first sound some 4 s after the attempt began: past the detection time (3 s),
+         * within the time of an attempt with the shortest grace period (5 s), so no second attempt.
+         */
+        const val SLOW_FIRST_SOUND_AT_START_MS = 3_800L
+        const val START_WATCH_MS = 30_000L
+        const val AFTER_CONNECTED_MS = 2_000L
+
+        /** The tick that feeds the first sound (once a second) and the time to publish it. Before: 3 s more. */
+        const val CONNECTED_AT_ONCE_MS = 2_000L
 
         /** What the service and the card need to follow a change; generous for slow runners. */
         const val UI_MS = 15_000L
