@@ -742,6 +742,9 @@ class ResumeAfterDeathTest {
         marker.counted(deathsInRow = 2, crashesInRow = 1, nowMs = SystemClock.elapsedRealtime() - 30_000)
         open()
         waitForTag("home_ended_hint")
+        // The hint can stand before the stored camera is loaded, and with it the start button
+        // (run 51252025791 of PR 282 tapped 0.3 s after the screen opened and found none).
+        waitForTag("home_start")
 
         compose.onNodeWithTag("home_start").performClick()
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
