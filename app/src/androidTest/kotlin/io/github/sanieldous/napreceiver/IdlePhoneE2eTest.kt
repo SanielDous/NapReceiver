@@ -103,7 +103,14 @@ class IdlePhoneE2eTest {
      */
     @Test
     fun inDozeTheSoundGoesOnAndTheAlarmComesOnTime() {
-        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
+        // TEMPORARY with the probe: the big run runs this test with and without "audio only in the
+        // background" (argument audioOnlyInBackground), to see whether the gap needs a video track.
+        val audioOnly = InstrumentationRegistry.getArguments().getString("audioOnlyInBackground") == "true"
+        Log.i(TAG, "audio only in background: $audioOnly")
+        ContextCompat.startForegroundService(
+            context,
+            MonitorService.startIntent(context, relay().route(cameraUrl), "", audioOnlyInBackground = audioOnly),
+        )
         waitUntil("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         val meter = checkNotNull(MonitorMode.levelMeter)
         meter.probeHz = TEST_TONE_HZ
