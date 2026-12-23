@@ -1325,6 +1325,50 @@ class HomeLayoutUiTest {
     }
 
     /**
+     * Issue #264, review of PR 297 round 2: a cause with a word too long to stand beside the symbol
+     * moves the symbol above the texts only where the symbol, the camera's name and the first line
+     * of the state then still stand above the buttons at the bottom; the limit is measured, with
+     * the gesture bar and the font. German at twice the font with "fehlgeschlagen", status and
+     * gesture bar of 24 dp: beside on the phone of 320 x 568 dp (at 1.5 the word fits beside
+     * anyway), above at 320 x 680 dp, and beside again there when the camera's name takes two
+     * lines. The first line of the state stays in view in all of them.
+     */
+    @Test
+    fun theSymbolMovesAboveOnlyWhereTheStateStaysInView() {
+        val words = resources(Locale.GERMAN)
+        val ui = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
+        val bars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)
+        class Case(val name: String, val heightDp: Int, val font: Float, val cameraName: String, val above: Boolean)
+        val twoLines = "Kinderzimmer oben am Fenster links"
+        val cases = listOf(
+            Case("320x568-font2", 568, 2f, "Nursery", above = false),
+            Case("320x568-font1.5", 568, 1.5f, "Nursery", above = false),
+            Case("320x680-font2", 680, 2f, "Nursery", above = true),
+            Case("320x680-font2-two-line-name", 680, 2f, twoLines, above = false),
+        )
+        screen(Look(SMALL_WIDTH_DP, cases.first().heightDp, cases.first().font, Locale.GERMAN, bars)) { ui }
+        val failures = mutableListOf<String>()
+        for (case in cases) {
+            compose.runOnIdle { camera = nursery.copy(settings = nursery.settings.copy(name = case.cameraName)) }
+            show(Look(SMALL_WIDTH_DP, case.heightDp, case.font, Locale.GERMAN, bars))
+            save("symbol-${case.name}")
+            val symbol = bounds("home_state_icon", unmerged = true)
+            val state = bounds("home_state")
+            val above = symbol.bottom <= state.top
+            val beside = symbol.right <= state.left
+            if (case.above && !above) failures += "${case.name}: the symbol $symbol does not stand above the state $state"
+            if (!case.above && !beside) failures += "${case.name}: the symbol $symbol does not stand beside the state $state"
+            if (case.cameraName == twoLines) {
+                val title = compose.onNodeWithTag("home_title").fetchSemanticsNode()
+                if (layout(title).lineCount < 2) failures += "${case.name}: the camera's name takes ${layout(title).lineCount} line, the case needs two"
+            }
+            runCatching { assertAlarmInReach(stateStart = true, what = case.name) }.onFailure { failures += "${case.name}: ${it.message}" }
+        }
+        compose.runOnIdle { camera = nursery }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
      * Review of PR 119: a tap on the empty room of the buttons at the bottom (their margin, the gap
      * between them) does nothing, also where a button of the content has scrolled behind it.
      */
@@ -1791,8 +1835,10 @@ class HomeLayoutUiTest {
         Window("300x300-font2-it", 300, 300, 2f, ITALIAN, StateRoom.NONE),
         Window("200x190-font2-it", 200, 190, 2f, ITALIAN, StateRoom.NONE),
         // Issue #264, review of PR 297: a cause with a long word, which moves the symbol above the
-        // state where the window is high enough, and leaves it beside where it is not; the first
-        // line of the state stays in view above the acknowledge in both.
+        // state where the symbol, the name and the first line of the state then still stand above
+        // the buttons, and leaves it beside where they would not (which form, see
+        // theSymbolMovesAboveOnlyWhereTheStateStaysInView); the first line of the state stays in
+        // view above the acknowledge in both.
         Window("732x330-font2-de-long-cause", 732, 330, 2f, Locale.GERMAN, StateRoom.START, longCause = true),
         Window("320x400-font2-de-long-cause", 320, 400, 2f, Locale.GERMAN, StateRoom.START, longCause = true),
         Window("320x560-font2-de-long-cause", 320, 560, 2f, Locale.GERMAN, StateRoom.START, longCause = true),
@@ -1827,12 +1873,15 @@ class HomeLayoutUiTest {
         battery = BatteryNow(64, onCharger = false),
     )
 
-    private val camera = Camera(
+    private val nursery = Camera(
         id = "home-layout-test",
         settings = CameraSettings(name = "Nursery", mainUrl = "rtsp://192.0.2.10:554/stream1"),
         // The credentials of the test camera of `e2e/start-camera.sh`, at a documentation address.
         credentials = Credentials("tester", "secret"),
     )
+
+    /** The camera on the screen under test; a test may give it a longer name. */
+    private var camera by mutableStateOf(nursery)
 
     private companion object {
         const val SCREEN_TAG = "test_screen"
