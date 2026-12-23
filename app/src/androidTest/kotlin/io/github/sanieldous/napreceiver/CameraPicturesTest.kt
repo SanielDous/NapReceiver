@@ -287,7 +287,7 @@ class CameraPicturesTest {
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
         compose.onNodeWithTag("camera_name").performScrollTo()
         save("camera-byhand")
-        compose.onNodeWithTag("camera_paste_url").performScrollTo().performClick()
+        compose.tapWhenAtRest("camera_paste_url")
         waitFor("camera_main_url")
         save("camera-byhand-whole")
 

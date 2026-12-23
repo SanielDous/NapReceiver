@@ -209,7 +209,7 @@ class LegalPagesUiTest {
         compose.onNodeWithTag("settings_search_field").performTextInput("privacy")
         compose.onNodeWithTag("settings_search_result_privacy_policy").assertTextContains("Privacy policy")
         compose.onNodeWithTag("settings_search_field").performTextReplacement("legal")
-        compose.onNodeWithTag("settings_search_result_legal_notice").performClick()
+        compose.tapWhenAtRest("settings_search_result_legal_notice")
         compose.onNodeWithTag("settings_legal_notice").assertIsDisplayed()
         compose.onNodeWithTag("settings_back").assertExists()
     }
@@ -221,7 +221,7 @@ class LegalPagesUiTest {
         compose.onNodeWithTag("settings_search_field").performTextInput("Impressum")
         compose.onNodeWithTag("settings_search_result_legal_notice").assertExists()
         compose.onNodeWithTag("settings_search_field").performTextReplacement("Datenschutz")
-        compose.onNodeWithTag("settings_search_result_privacy_policy").performClick()
+        compose.tapWhenAtRest("settings_search_result_privacy_policy")
         compose.onNodeWithTag("settings_privacy_policy").assertIsDisplayed()
     }
 

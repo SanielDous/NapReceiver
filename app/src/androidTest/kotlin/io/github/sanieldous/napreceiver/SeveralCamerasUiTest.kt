@@ -265,7 +265,7 @@ class SeveralCamerasUiTest {
         compose.onNodeWithTag("cameras_row_${grandma.id}").performClick()
         waitForTag("camera_name")
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Bei Opa")
-        compose.onNodeWithTag("camera_save").performScrollTo().performClick()
+        compose.tapWhenAtRest("camera_save")
         waitForTag("cameras_screen")
         compose.waitUntil(UI_WAIT_MS) { CameraStore(context).name(grandma.id) == "Bei Opa" }
         assertEquals(nursery.id, CameraStore(context).selectedId)

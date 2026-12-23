@@ -485,7 +485,8 @@ class RestartNoticeTest {
         compose.onNodeWithTag("camera_discard_keep").performClick()
         waitUntilGone("camera_discard")
 
-        compose.onNodeWithTag("camera_back").performClick()
+        // "Keep editing" gives the name field its focus back, and the keyboard slides in again.
+        compose.tapWhenAtRest("camera_back")
         waitForTag("camera_discard_restart")
         compose.onNodeWithTag("camera_discard_confirm").performClick()
         waitForTag("start_check")
