@@ -19,6 +19,8 @@ package=io.github.sanieldous.napreceiver
 #   shard 2: about 872 s + 59 + 39 + 105 s                                    = about 1075 s
 #   shard 3: all others (MonitoringE2eTest 276 s, BackgroundFallbackE2eTest 145 s,
 #            DecoderErrorE2eTest 130 s, FullScreenControlsE2eTest 66 s and smaller) = about 1045 s
+# SeveralCamerasE2eTest and SeveralCamerasUiTest (issue #250) are new and run in shard 3 for now;
+# a later change can name them here with their measured times.
 shard1=(
   OutageE2eTest
   NotificationPictureE2eTest

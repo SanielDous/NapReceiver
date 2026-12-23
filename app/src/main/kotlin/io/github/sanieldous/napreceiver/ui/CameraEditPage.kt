@@ -95,6 +95,8 @@ internal fun CameraEditPage(
     // Issue #114: the question about leaving is open; a check before saving stops for it.
     discardAsked: Boolean = false,
     modifier: Modifier = Modifier,
+    // Issue #250, F1a: on the page of the one stored camera, the way to add another.
+    onAddCamera: (() -> Unit)? = null,
 ) {
     var searching by remember { mutableStateOf(false) }
     // F37: what the search knows about the camera that was picked, for the question about its streams.
@@ -562,6 +564,26 @@ internal fun CameraEditPage(
             testResults.forEach { (label, result) -> TestResult(label, result, onAllowLocalNetwork, streamsButton = true) }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            // Issue #250, F1a: with one camera there is no list; a second one is added from here.
+            // Like saving, not while monitoring runs.
+            if (onAddCamera != null) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(enabled = !monitoring && !busy && !saveChecking, role = Role.Button, onClick = onAddCamera)
+                        .padding(vertical = 8.dp)
+                        .testTag("camera_add_another"),
+                ) {
+                    Text(
+                        stringResource(R.string.action_add_another_camera),
+                        color = if (monitoring) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(stringResource(R.string.camera_add_another_text), style = MaterialTheme.typography.bodySmall)
+                }
+            }
             // The bin is not in the top bar: deleting is rare and stands where it is not tapped by mistake.
             Column(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -595,6 +617,7 @@ internal fun CameraEditPage(
             error = R.string.camera_problem_name.takeIf { CameraProblem.NAME_MISSING in form.problems },
             modifier = with(focus) { Modifier.target(CameraProblem.NAME_MISSING) },
         )
+        NameTakenHint(form.name)
 
         Heading(R.string.camera_edit_section_sign_in)
         Field(

@@ -194,6 +194,13 @@ object MonitorMode {
     @Volatile
     var storedCameraVersion: Int = 0
 
+    /**
+     * Issue #250, F1a: the id of the camera the running monitoring plays, empty while it is off. The
+     * screens show this camera while monitoring runs, not the one chosen, should the two differ.
+     */
+    @Volatile
+    var runCameraId: String = ""
+
     /** F28: warning that the phone's own battery is low, empty if there is none. */
     @Volatile
     var batteryText: String = ""

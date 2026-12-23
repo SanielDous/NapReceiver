@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.CameraList
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
@@ -263,8 +264,13 @@ class SettingsTransferTest {
         assertNull("another user was never checked", cameras().lastCheck(camera.id))
     }
 
+    /**
+     * Issue #250, S7: all cameras of the file are read. A camera the phone knows is replaced, the
+     * others are added, the camera in use when the file was saved is in use again, and a camera
+     * only the phone has stays.
+     */
     @Test
-    fun ofSeveralCamerasTheOneInUseIsReadAndTheOthersOnThePhoneStay() {
+    fun allCamerasOfTheFileAreReadAndOnlyThePhoneOnesStay() {
         val other = camera.copy(id = "camera-2", settings = camera.settings.copy(name = "Hall", mainUrl = "rtsp://192.0.2.20:554/stream1", backgroundUrl = ""))
         cameras().save(camera)
         cameras().save(other)
@@ -272,20 +278,131 @@ class SettingsTransferTest {
         val text = transfer().export().text
         assertTrue(text, "Nursery" in text && "Hall" in text)
 
-        // A phone that knows only the first camera, changed since.
+        // A phone that knows only the first camera, changed since, and one camera of its own.
         cameras().delete(other.id)
         val changed = camera.copy(settings = camera.settings.copy(name = "Changed"))
         cameras().save(changed)
+        val own = camera.copy(id = "camera-own", settings = camera.settings.copy(name = "Bei Oma", mainUrl = "rtsp://192.0.2.40:554/stream1", backgroundUrl = ""))
+        cameras().save(own)
         cameras().selectedId = camera.id
 
         val result = checkNotNull(transfer().import(text))
         assertEquals("Hall", result.camera)
         assertTrue(result.passwordMissing)
+        assertEquals(listOf("Nursery", "Hall"), result.read)
+        assertEquals(listOf("Hall"), result.withoutPassword)
+        assertTrue(result.overLimit.isEmpty())
         assertEquals(other.id, cameras().selectedId)
-        assertEquals(changed, cameras().get(camera.id))
+        assertEquals("the file's camera replaces the changed one, password kept", camera, cameras().get(camera.id))
+        assertEquals(own, cameras().get(own.id))
+        assertEquals(3, cameras().all().size)
+    }
+
+    /**
+     * Issue #250, F4, review of PR #251: with two cameras stored, a file camera with the first
+     * camera's id and the second camera's address replaces the first without its password, and
+     * the second camera, whose password the file would need, is left as it was.
+     */
+    @Test
+    fun aFileCameraWithOneIdAndAnotherAddressGetsNoPassword() {
+        val hall = Camera(
+            id = "camera-2",
+            settings = CameraSettings(name = "Hall", mainUrl = "rtsp://192.0.2.20:554/stream1"),
+            credentials = Credentials("viewer-name", "hall-password"),
+        )
+        cameras().save(camera)
+        cameras().selectedId = camera.id
+        val text = transfer().export().text.replace("192.0.2.10", "192.0.2.20")
+        cameras().save(hall)
+
+        val result = checkNotNull(transfer().import(text))
+        assertTrue(result.passwordMissing)
+        val replaced = checkNotNull(cameras().get(camera.id))
+        assertEquals("rtsp://192.0.2.20:554/stream1", replaced.settings.mainUrl)
+        assertEquals(Credentials("viewer-name", ""), replaced.credentials)
+        assertEquals(hall, cameras().get(hall.id))
         assertEquals(2, cameras().all().size)
     }
 
+    /**
+     * Issue #250, F4, review of PR #251: a file camera without an id that names a stored camera by
+     * name and main address, with a background address at another host, replaces it without its
+     * password; the other stored camera keeps its own.
+     */
+    @Test
+    fun aCameraMatchedByNameLosesItsPasswordToAForeignBackgroundAddress() {
+        val hall = Camera(
+            id = "camera-2",
+            settings = CameraSettings(name = "Hall", mainUrl = "rtsp://192.0.2.20:554/stream1", backgroundUrl = "rtsp://192.0.2.20:554/stream2"),
+            credentials = Credentials("viewer-name", "hall-password"),
+        )
+        cameras().save(hall)
+        cameras().selectedId = hall.id
+        val text = transfer().export().text
+            .replace(Regex("(?m)^id=camera-2\\r?\\n"), "")
+            .replace("rtsp://192.0.2.20:554/stream2", "rtsp://198.51.100.7/x")
+        assertFalse(text, "camera-2" in text)
+        cameras().save(camera)
+
+        val result = checkNotNull(transfer().import(text))
+        assertEquals(listOf("Hall"), result.withoutPassword)
+        val replaced = checkNotNull(cameras().get(hall.id))
+        assertEquals(Credentials("viewer-name", ""), replaced.credentials)
+        assertEquals("rtsp://198.51.100.7/x", replaced.settings.backgroundUrl)
+        assertEquals(camera, cameras().get(camera.id))
+        assertEquals(2, cameras().all().size)
+    }
+
+    /**
+     * Issue #250, F38, review of PR #251: both cameras of one file bring a foreign device id; both
+     * keep their password and the id they were found by on this phone.
+     */
+    @Test
+    fun everyCameraOfAFileKeepsItsStoredDeviceId() {
+        val hall = Camera(
+            id = "camera-2",
+            settings = CameraSettings(name = "Hall", mainUrl = "rtsp://192.0.2.20:554/stream1", deviceId = "urn:uuid:hall-device"),
+            credentials = Credentials("viewer-name", "hall-password"),
+        )
+        cameras().save(camera)
+        cameras().save(hall)
+        cameras().selectedId = camera.id
+        val text = transfer().export().text
+            .replace("deviceId=urn:uuid:test-device", "deviceId=urn:uuid:other-device")
+            .replace("deviceId=urn:uuid:hall-device", "deviceId=urn:uuid:another-device")
+        assertTrue(text, "urn:uuid:other-device" in text && "urn:uuid:another-device" in text)
+
+        val result = checkNotNull(transfer().import(text))
+        assertTrue(result.withoutPassword.isEmpty())
+        assertEquals(camera, cameras().get(camera.id))
+        assertEquals(hall, cameras().get(hall.id))
+    }
+
+    /**
+     * Issue #250, S7: no more than 20 cameras after reading. The camera in use in the file comes
+     * first; the cameras that do not fit are named, and nothing on the phone is taken away.
+     */
+    @Test
+    fun camerasBeyondTwentyAreNotReadAndNamed() {
+        val first = camera.copy(id = "file-1", settings = camera.settings.copy(name = "Kinderzimmer"))
+        val second = camera.copy(id = "file-2", settings = camera.settings.copy(name = "Flur", mainUrl = "rtsp://192.0.2.21:554/stream1", backgroundUrl = ""))
+        val third = camera.copy(id = "file-3", settings = camera.settings.copy(name = "Bei Oma", mainUrl = "rtsp://192.0.2.22:554/stream1", backgroundUrl = ""))
+        listOf(first, second, third).forEach { cameras().save(it) }
+        cameras().selectedId = third.id
+        val text = transfer().export().text
+        clear()
+
+        repeat(CameraList.MAX - 1) { n ->
+            cameras().save(camera.copy(id = "phone-$n", settings = camera.settings.copy(name = "Telefon $n", mainUrl = "rtsp://192.0.2.${n + 100}:554/stream1")))
+        }
+        val result = checkNotNull(transfer().import(text))
+        assertEquals("the camera in use in the file fits first", "Bei Oma", result.camera)
+        assertEquals(listOf("Bei Oma"), result.read)
+        assertEquals(listOf("Kinderzimmer", "Flur"), result.overLimit)
+        assertFalse(result.cameraFailed)
+        assertEquals(CameraList.MAX, cameras().all().size)
+        assertEquals(third.id, cameras().selectedId)
+    }
     @Test
     fun aCameraWhoseAddressMayHoldAPasswordIsLeftOutAndNamed() {
         val cheap = camera.copy(id = "camera-3", settings = camera.settings.copy(name = "Cheap", mainUrl = "rtsp://192.0.2.30:554/user=admin&password=geheim&channel=1", backgroundUrl = ""))

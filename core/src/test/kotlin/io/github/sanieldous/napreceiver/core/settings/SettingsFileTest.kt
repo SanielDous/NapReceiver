@@ -163,5 +163,7 @@ class SettingsFileTest {
         val read = assertNotNull(SettingsFile.read("napreceiver-settings 1\n$many"))
         assertEquals(SettingsFile.MAX_CAMERAS, read.cameras.size)
         assertTrue(read.cameras.none { it.settings.name == "C${SettingsFile.MAX_CAMERAS + 1}" })
+        // Issue #250, S7: those not read are named, so that the note can say so.
+        assertEquals((SettingsFile.MAX_CAMERAS + 1..SettingsFile.MAX_CAMERAS + 5).map { "C$it" }, read.beyondLimit)
     }
 }

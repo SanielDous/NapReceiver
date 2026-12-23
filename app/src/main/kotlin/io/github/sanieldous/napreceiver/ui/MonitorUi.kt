@@ -38,6 +38,8 @@ data class MonitorUi(
     val volumeZero: Boolean = false,
     val batteryWarning: String = "",
     val storedCameraVersion: Int = 0,
+    /** Issue #250: the camera of the running monitoring, empty while it is off. */
+    val runCameraId: String = "",
     val levelDbfs: Int = SILENT_DBFS,
     /** F42: monitoring ended without anybody ending it, and nothing runs. */
     val endedUnexpectedly: Boolean = false,
@@ -105,6 +107,7 @@ private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = Monito
     volumeZero = MonitorMode.mediaVolumeZero,
     batteryWarning = MonitorMode.batteryText,
     storedCameraVersion = MonitorMode.storedCameraVersion,
+    runCameraId = MonitorMode.runCameraId,
     levelDbfs = MonitorMode.levelMeter?.currentDbfs?.toInt() ?: MonitorUi.SILENT_DBFS,
     endedUnexpectedly = MonitorMode.endedUnexpectedly,
     resuming = MonitorMode.resuming,

@@ -28,6 +28,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.CameraList
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsFile
@@ -58,6 +60,7 @@ import io.github.sanieldous.napreceiver.core.view.PictureInPictureSupport
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.LastCheck
+import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SettingsTransfer
 import io.github.sanieldous.napreceiver.data.SetupMarker
@@ -77,7 +80,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { HOME, CAMERA, SETTINGS, LOG, SETUP }
+enum class Screen { HOME, CAMERA, SETTINGS, LOG, SETUP, CAMERAS }
 
 /**
  * Kept by name: a screen an older version saved and this one no longer has (the debug screen,
@@ -101,6 +104,12 @@ private data class StoredCamera(
     val camera: Camera? = null,
     val credentialsLost: Boolean = false,
 )
+
+/** Issue #250: a stored camera with what the list shows of it. */
+private data class CameraEntry(val camera: Camera, val credentialsLost: Boolean)
+
+/** Issue #250: what the camera screen shows: the camera in use, another stored one, or a new one. */
+private const val EDIT_NEW = "<new>"
 
 /**
  * The screens of the app and the way between them. A few screens need no navigation library.
@@ -130,9 +139,26 @@ fun AppScreen(
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable(stateSaver = ScreenSaver) { mutableStateOf(Screen.HOME) }
     var stored by remember { mutableStateOf(StoredCamera()) }
+    // Issue #250, F1a: all stored cameras in the order they were added; read with the camera in use.
+    var allCameras by remember { mutableStateOf<List<CameraEntry>>(emptyList()) }
+    var camerasVersion by remember { mutableIntStateOf(0) }
+    // Issue #250: the camera the camera screen shows. Null: the camera in use (the setup, "set up
+    // camera"); EDIT_NEW: the assistant for a new camera; else the id of a stored camera. Where a
+    // new camera was asked for from the page of the one camera, back leads to that page again.
+    var editId by rememberSaveable { mutableStateOf<String?>(null) }
+    var addReturnId by rememberSaveable { mutableStateOf<String?>(null) }
+    // F6, issue #241: the zoom of the home screen's picture, kept while another screen is open (the
+    // settings, the camera, the log). Issue #250: one per camera, so that a camera chosen again
+    // shows the section it showed last; the store keeps it beyond the closing of the app.
+    val homeZooms = remember { mutableMapOf<String, PictureZoom>() }
     // S7: what the last saving or reading of a settings file did.
     var fileNote by rememberSaveable { mutableStateOf<FileNote?>(null) }
     var fileNoteNames by rememberSaveable { mutableStateOf("") }
+    // Issue #250: what reading several cameras did besides.
+    var fileNoteRead by rememberSaveable { mutableStateOf("") }
+    var fileNoteWithoutPassword by rememberSaveable { mutableStateOf("") }
+    var fileNoteOverLimit by rememberSaveable { mutableStateOf("") }
+    var fileNoteSomeFailed by rememberSaveable { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf<AppSettings?>(null) }
@@ -183,16 +209,22 @@ fun AppScreen(
     }
     // F38: the service may have stored a new address or the id of the camera. Read again then, and
     // when monitoring ends, so that the next start and the camera screen use what is stored.
-    LaunchedEffect(ui.storedCameraVersion, ui.running) {
-        stored = withContext(Dispatchers.IO) {
+    // Issue #250, F1a: while monitoring runs, the screens show the camera of the run, which may not
+    // be the one chosen (a choice in the gap before Android resumed a run).
+    LaunchedEffect(ui.storedCameraVersion, ui.running, camerasVersion, ui.runCameraId) {
+        val runId = ui.runCameraId.takeIf { ui.running && it.isNotEmpty() }
+        val (read, list) = withContext(Dispatchers.IO) {
             runCatching {
-                val camera = cameras.selected()
-                StoredCamera(true, camera, camera?.let { cameras.credentialsLost(it.id) } ?: false)
+                val camera = runId?.let { cameras.get(it) } ?: cameras.selected()
+                val all = cameras.all().map { CameraEntry(it, cameras.credentialsLost(it.id)) }
+                StoredCamera(true, camera, camera?.let { cameras.credentialsLost(it.id) } ?: false) to all
             }.getOrElse {
                 DiagnosticLog.add("CameraStore", "camera not read: ${it.javaClass.simpleName}")
-                StoredCamera(loaded = true)
+                StoredCamera(loaded = true) to emptyList()
             }
         }
+        allCameras = list
+        stored = read
     }
 
     // O8: once per start of the app, as soon as it is known whether a camera is stored. A camera
@@ -256,14 +288,19 @@ fun AppScreen(
     }
 
     fun save(camera: Camera, check: LastCheck? = null, then: () -> Unit) {
-        if (busy) return
+        // Issue #250, F1a: the live state at the moment of saving, not the one the screen last read.
+        if (busy || MonitorMode.state != WatchdogState.OFF) return
         busy = true
         scope.launch {
+            // Issue #250, F1a: a new camera becomes the camera in use; a change of another camera
+            // leaves the choice as it is.
+            var added = false
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
+                    added = camera.id !in cameras
                     // Issue #114: with the check that passed, or without one.
                     cameras.save(camera, check)
-                    cameras.selectedId = camera.id
+                    if (added || stored.camera == null) cameras.selectedId = camera.id
                 }.onFailure {
                     DiagnosticLog.add("CameraStore", "camera not saved: ${it.javaClass.simpleName}")
                 }.isSuccess
@@ -271,7 +308,10 @@ fun AppScreen(
             saveFailed = !saved
             if (saved) {
                 // Show what was saved at once: the start button must never belong to the old camera.
-                stored = StoredCamera(loaded = true, camera = camera.normalized())
+                if (added || stored.camera == null || stored.camera?.id == camera.id) {
+                    stored = StoredCamera(loaded = true, camera = camera.normalized())
+                }
+                camerasVersion++
                 then()
             }
             busy = false
@@ -289,14 +329,70 @@ fun AppScreen(
         settingsStore.save(changed)
     }
 
+    /**
+     * Issue #250, F1a: makes [id] the camera in use, the one the start button starts. Only while
+     * monitoring is off; the home screen offers the choice only then.
+     */
+    fun choose(id: String) {
+        if (ui.running || MonitorMode.state != WatchdogState.OFF || busy) return
+        val entry = allCameras.firstOrNull { it.camera.id == id } ?: return
+        stored = StoredCamera(true, entry.camera, entry.credentialsLost)
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { cameras.selectedId = id }
+                    .onFailure { DiagnosticLog.add("CameraStore", "camera not chosen: ${it.javaClass.simpleName}") }
+            }
+            camerasVersion++
+        }
+    }
+
+    /** Issue #250: the page of a stored camera ([id]), a new camera ([EDIT_NEW]) or the camera in use (null). */
+    fun openCamera(id: String?, from: Screen) {
+        saveFailed = false
+        editId = id
+        addReturnId = null
+        cameraReturn = from
+        screen = Screen.CAMERA
+    }
+
+    /** Issue #250, F1a: the camera symbol: the assistant, the page of the one camera, or the list. */
+    fun openCameraSymbol() {
+        // Not read yet: the camera in use, which the screen shows once it is read; never the
+        // assistant for a new camera while one may be stored.
+        if (!stored.loaded) {
+            openCamera(null, Screen.HOME)
+            return
+        }
+        val count = if (stored.loaded && allCameras.isEmpty() && stored.camera != null) 1 else allCameras.size
+        when (CameraList.opening(count)) {
+            CameraList.Opening.NEW -> openCamera(EDIT_NEW, Screen.HOME)
+            CameraList.Opening.THE_ONE -> openCamera(allCameras.singleOrNull()?.camera?.id, Screen.HOME)
+            CameraList.Opening.LIST -> screen = Screen.CAMERAS
+        }
+    }
+
+    /** Leaves the camera screen: back to the page a new camera was asked for from, else whence it came. */
+    fun leaveCamera() {
+        val back = addReturnId
+        if (editId == EDIT_NEW && back != null) {
+            addReturnId = null
+            editId = back
+        } else {
+            screen = cameraReturn
+        }
+    }
+
     /** [onDeleted] runs only once the camera is really gone, not when the delete failed or waited. */
     fun delete(camera: Camera, onDeleted: () -> Unit = {}) {
-        if (busy) return
+        // Issue #250, F1a: never a camera while monitoring runs, also from a question left open.
+        if (busy || MonitorMode.state != WatchdogState.OFF) return
         busy = true
         scope.launch {
             val next = withContext(Dispatchers.IO) {
                 runCatching {
                     cameras.delete(camera.id)
+                    // Issue #250, F6: the zoom of the camera goes with it.
+                    PictureZoomStore(context).delete(camera.id)
                     val other = cameras.selected()
                     StoredCamera(true, other, other?.let { cameras.credentialsLost(it.id) } ?: false)
                 }.getOrElse {
@@ -308,7 +404,12 @@ fun AppScreen(
                 // Before the screen changes, so that nothing waiting for that change sees it first.
                 onDeleted()
                 stored = next
-                screen = cameraReturn
+                homeZooms.remove(camera.id)
+                allCameras = allCameras.filterNot { it.camera.id == camera.id }
+                camerasVersion++
+                // Issue #250: the list only while two or more are left; else the home screen.
+                screen = if (cameraReturn == Screen.CAMERAS && allCameras.size < 2) Screen.HOME else cameraReturn
+                addReturnId = null
             }
             busy = false
         }
@@ -338,6 +439,17 @@ fun AppScreen(
         monitoring = ui.running,
     )
     SideEffect { onPictureInPictureWish(pictureInPictureWish) }
+
+    // Issue #250: a camera page whose camera is no longer stored (deleted, or read anew from a
+    // settings file) has nothing to show; it goes the way of the arrow.
+    LaunchedEffect(screen, editId, stored, allCameras) {
+        val id = editId
+        if (screen == Screen.CAMERA && stored.loaded && id != null && id != EDIT_NEW &&
+            allCameras.none { it.camera.id == id } && stored.camera?.id != id
+        ) {
+            leaveCamera()
+        }
+    }
 
     // F42: that monitoring ended is said on the home screen. The camera screen stays, so that no
     // edit is lost; the notice stays as well until the home screen is shown.
@@ -384,7 +496,8 @@ fun AppScreen(
     fun goBack() {
         when (screen) {
             Screen.SETUP -> setupBack?.invoke()
-            Screen.CAMERA -> screen = cameraReturn
+            Screen.CAMERA -> leaveCamera()
+            Screen.CAMERAS -> screen = Screen.HOME
             Screen.LOG -> screen = Screen.SETTINGS
             // Within the settings back leads one page back, from the list home.
             Screen.SETTINGS -> if (!settingsNav.back()) screen = Screen.HOME
@@ -493,9 +606,11 @@ fun AppScreen(
                 alarmAlwaysMaximum = settings?.alarmVolume == AlarmVolume.ALWAYS_MAXIMUM,
             )
         }
-        // F6, issue #241: the zoom of the home screen's picture, kept while another screen is open
-        // (the settings, the camera, the log), in memory only. Another camera starts whole.
-        val homeZoom = remember(stored.camera?.id) { PictureZoom() }
+        // Issue #250, F6: a camera shown for the first time since the app opened begins with the
+        // section stored for it, also after the app was closed.
+        val homeZoom = stored.camera?.id.orEmpty().let { id ->
+            homeZooms.getOrPut(id) { PictureZoom(if (id.isEmpty()) null else PictureZoomStore(context).load(id)?.section) }
+        }
         // Issue #114: a screen that opens above another slides in a little from the side, and back
         // the other way. An alarm brings the home screen without any transition: nothing of the
         // screen it leaves may stand in front of the button to acknowledge it, not even for a moment.
@@ -504,7 +619,8 @@ fun AppScreen(
                 val before = initialState.screen
                 val after = targetState.screen
                 // The camera screen fades in by itself (below), so that an alarm can draw it whole.
-                val fade = if (after == Screen.CAMERA) EnterTransition.None else fadeIn(tween(SCREEN_MS))
+                // Issue #250: so does the list of the cameras, which has its own button as well.
+                val fade = if (after in OWN_ACKNOWLEDGE) EnterTransition.None else fadeIn(tween(SCREEN_MS))
                 when {
                     alarmSounding -> EnterTransition.None togetherWith ExitTransition.None
                     (before to after) in OPENS_ABOVE || opensAbove(initialState, targetState) -> (
@@ -532,9 +648,9 @@ fun AppScreen(
             val scaled = backFrom == target.screen && backFromPage == target.page && (backGesture || leaving)
             // The camera screen keeps its own button to acknowledge during an alarm: an alarm that
             // begins while it fades in draws it whole at once. Only its way in; it leaves as the others.
-            val enterAlpha = if (target.screen == Screen.CAMERA) {
+            val enterAlpha = if (target.screen in OWN_ACKNOWLEDGE) {
                 // It fades only where it opens above the screen before, as the others do.
-                val fades = (transition.segment.initialState.screen to Screen.CAMERA) in OPENS_ABOVE
+                val fades = (transition.segment.initialState.screen to target.screen) in OPENS_ABOVE
                 this.transition.animateFloat(
                     transitionSpec = { if (fades) tween(SCREEN_MS) else snap() },
                     label = "camera alpha",
@@ -579,11 +695,11 @@ fun AppScreen(
                         onDismissNotice = { MonitorMode.notice = "" },
                         onDismissEnded = { Interruption.seen(context) },
                         onEndedHintShown = { Interruption.hintShown(context) },
-                        onOpenCamera = {
-                            saveFailed = false
-                            cameraReturn = Screen.HOME
-                            screen = Screen.CAMERA
-                        },
+                        onOpenCamera = ::openCameraSymbol,
+                        // A camera that cannot be started is set up on its own page.
+                        onSetUpCamera = { openCamera(if (stored.camera == null) EDIT_NEW else null, Screen.HOME) },
+                        cameraChoices = allCameras.map { it.choice() },
+                        onChooseCamera = ::choose,
                         onOpenSettings = { screen = Screen.SETTINGS },
                         onRaiseVolume = { onFixStartProblem(StartProblem.MEDIA_VOLUME_LOW) },
                         lowBatteryPercent = (settings ?: AppSettings()).lowBatteryPercent,
@@ -598,6 +714,7 @@ fun AppScreen(
                             onChange = ::change,
                             fileNote = fileNote,
                             fileNoteNames = fileNoteNames,
+                            fileNoteDetail = FileNoteDetail(fileNoteRead, fileNoteWithoutPassword, fileNoteOverLimit, fileNoteSomeFailed),
                             onExport = { uri ->
                                 scope.launch {
                                     val result = withContext(Dispatchers.IO) {
@@ -612,6 +729,10 @@ fun AppScreen(
                                         }.getOrNull()
                                     }
                                     fileNoteNames = result?.leftOut.orEmpty().joinToString(", ")
+                                    fileNoteRead = ""
+                                    fileNoteWithoutPassword = ""
+                                    fileNoteOverLimit = ""
+                                    fileNoteSomeFailed = false
                                     fileNote = when {
                                         result == null -> FileNote.NOT_SAVED
                                         result.leftOut.isEmpty() -> FileNote.SAVED
@@ -642,11 +763,20 @@ fun AppScreen(
                                     settings = withContext(Dispatchers.IO) { settingsStore.load() }
                                     MonitorMode.storedCameraVersion++
                                     fileNoteNames = result?.camera.orEmpty()
+                                    // Issue #250: with one camera read the note stays as before; with
+                                    // more it names them, and whose password is to be entered.
+                                    val read = result?.read.orEmpty()
+                                    // One camera read that is not the one in use is named as well.
+                                    val alone = read.size == 0 || (read.size == 1 && result?.camera != null)
+                                    fileNoteRead = if (alone) "" else read.joinToString(", ")
+                                    fileNoteWithoutPassword = if (alone && result?.passwordMissing == true) "" else result?.withoutPassword.orEmpty().joinToString(", ")
+                                    fileNoteOverLimit = result?.overLimit.orEmpty().joinToString(", ")
+                                    fileNoteSomeFailed = result != null && result.cameraFailed && read.isNotEmpty()
                                     fileNote = when {
                                         result == null -> FileNote.NOT_READ
-                                        result.cameraFailed -> FileNote.CAMERA_FAILED
+                                        result.cameraFailed && read.isEmpty() -> FileNote.CAMERA_FAILED
                                         result.camera == null -> FileNote.READ
-                                        result.passwordMissing -> FileNote.READ_CAMERA_WITHOUT_PASSWORD
+                                        result.passwordMissing && alone -> FileNote.READ_CAMERA_WITHOUT_PASSWORD
                                         else -> FileNote.READ_CAMERA
                                     }
                                 }
@@ -675,11 +805,7 @@ fun AppScreen(
                                 deviceState = deviceState,
                                 onTest = tester::test,
                                 onFixStartProblem = onFixStartProblem,
-                                onOpenCamera = {
-                                    saveFailed = false
-                                    cameraReturn = Screen.SETUP
-                                    screen = Screen.CAMERA
-                                },
+                                onOpenCamera = { openCamera(null, Screen.SETUP) },
                                 onNext = {
                                     val next = FirstStart.next(setupStep, setupSituation)
                                     if (next != null) {
@@ -698,11 +824,32 @@ fun AppScreen(
                         }
                     }
 
+                    // Issue #250, F1a: the list of the cameras, with two or more.
+                    Screen.CAMERAS -> CamerasScreen(
+                        cameras = allCameras.map { it.choice() },
+                        inUseId = stored.camera?.id,
+                        monitoring = ui.running,
+                        onOpen = { id -> openCamera(id, Screen.CAMERAS) },
+                        onAdd = { if (CameraList.canAdd(allCameras.size) && !ui.running) openCamera(EDIT_NEW, Screen.CAMERAS) },
+                        onBack = { screen = Screen.HOME },
+                        alarmSounding = ui.alarmSounding,
+                        onAcknowledge = ::acknowledge,
+                        leaving = leaving,
+                    )
+
                     Screen.CAMERA -> {
+                        // Issue #250: the camera in use, another stored one, or a new one. A stored
+                        // camera that is not (yet) in the list waits for it.
+                        val wanted = when (val id = editId) {
+                            null -> stored
+                            EDIT_NEW -> StoredCamera(loaded = stored.loaded)
+                            else -> allCameras.firstOrNull { it.camera.id == id }?.let { StoredCamera(true, it.camera, it.credentialsLost) }
+                                ?: if (stored.camera?.id == id) stored else StoredCamera(loaded = false)
+                        }
                         // While it leaves, the screen keeps the camera it showed: after a delete it
                         // must not turn into the next camera or an empty form on its way out.
-                        val kept = remember { Kept(stored) }
-                        if (!leaving) kept.value = stored
+                        val kept = remember { Kept(wanted) }
+                        if (!leaving) kept.value = wanted
                         val showing = kept.value
                         if (showing.loaded) key(showing.camera?.id) {
                             // Issue #114: when the camera was checked last, and the check that passed now.
@@ -733,6 +880,7 @@ fun AppScreen(
                                     save(camera, check) {
                                         // O8: on to the test of the camera just saved.
                                         if (cameraReturn == Screen.SETUP) setupStepName = SetupStep.CONNECTION_TEST.name
+                                        addReturnId = null
                                         screen = cameraReturn
                                     }
                                 },
@@ -746,7 +894,7 @@ fun AppScreen(
                                         }
                                     }
                                 },
-                                onBack = { screen = cameraReturn },
+                                onBack = ::leaveCamera,
                                 alarmSounding = ui.alarmSounding,
                                 onAcknowledge = ::acknowledge,
                                 testAlarmSounding = ui.testAlarmSounding,
@@ -756,6 +904,18 @@ fun AppScreen(
                                 onCheck = tester::checkLive,
                                 lastCheck = lastCheck,
                                 onCheckPassed = { passedCheck = it },
+                                takenNames = allCameras.filter { it.camera.id != showing.camera?.id }.map { it.camera.settings.name },
+                                // Issue #250, F1a: the page of the one camera, opened from the home
+                                // screen, adds a second one; back from there leads to this page.
+                                onAddCamera = showing.camera?.takeIf { cameraReturn == Screen.HOME && allCameras.size == 1 && editId != EDIT_NEW }?.let { shown ->
+                                    {
+                                        if (!ui.running && CameraList.canAdd(allCameras.size)) {
+                                            saveFailed = false
+                                            addReturnId = shown.id
+                                            editId = EDIT_NEW
+                                        }
+                                    }
+                                },
                             )
                         }
                     }
@@ -802,6 +962,9 @@ private class AlarmEntry {
     }
 }
 
+private fun CameraEntry.choice(): CameraChoice =
+    CameraChoice(camera.id, camera.settings.name, CameraList.hostLine(camera.settings.mainUrl), credentialsLost)
+
 /** A value the screen that leaves keeps, written while it is shown. Not a state: nothing reads it then. */
 private class Kept<T>(var value: T)
 
@@ -809,8 +972,16 @@ private class Kept<T>(var value: T)
 private val ALARM_LEAVES = setOf(Screen.SETUP, Screen.SETTINGS, Screen.LOG)
 
 /** Issue #114: the ways that open a screen above another; back goes them the other way. */
+/**
+ * The screens with a button of their own to acknowledge an alarm, which stay during one and come
+ * in whole when one begins on their way in (issue #93; issue #250 for the list of the cameras).
+ */
+private val OWN_ACKNOWLEDGE = setOf(Screen.CAMERA, Screen.CAMERAS)
+
 private val OPENS_ABOVE = setOf(
     Screen.HOME to Screen.CAMERA,
+    Screen.HOME to Screen.CAMERAS,
+    Screen.CAMERAS to Screen.CAMERA,
     Screen.HOME to Screen.SETTINGS,
     Screen.SETTINGS to Screen.LOG,
     Screen.SETTINGS to Screen.SETUP,

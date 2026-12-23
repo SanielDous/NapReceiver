@@ -29,9 +29,12 @@ public data class Camera(
             ""
         }
 
-    /** F4: addresses typed with credentials in them must not reach a log through this text. */
+    /**
+     * F4: addresses typed with credentials in them must not reach a log through this text. N4,
+     * issue #250: nor the name, which can say something about the household ("Bei Oma").
+     */
     override fun toString(): String =
-        "Camera(id=$id, name=${settings.name}, mainUrl=${RtspUrl.redacted(settings.mainUrl)}, " +
+        "Camera(id=$id, mainUrl=${RtspUrl.redacted(settings.mainUrl)}, " +
             "backgroundUrl=${RtspUrl.redacted(settings.backgroundUrl)})"
 
     /**

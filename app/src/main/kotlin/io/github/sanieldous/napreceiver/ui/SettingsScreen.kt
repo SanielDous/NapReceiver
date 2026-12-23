@@ -102,6 +102,7 @@ import androidx.core.content.IntentCompat
 import io.github.sanieldous.napreceiver.BuildConfig
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.AlarmSound
+import io.github.sanieldous.napreceiver.core.camera.CameraList
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CallBehavior
@@ -144,6 +145,8 @@ fun SettingsScreen(
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     fileNote: FileNote?,
     fileNoteNames: String,
+    // Issue #250: what reading a file with several cameras did besides.
+    fileNoteDetail: FileNoteDetail = FileNoteDetail(),
     onExport: (Uri) -> Unit,
     onImport: (Uri) -> Unit,
     onShowSetup: () -> Unit,
@@ -201,6 +204,7 @@ fun SettingsScreen(
         onChange = { change -> go { onChange(change) } },
         fileNote = fileNote,
         fileNoteNames = fileNoteNames,
+        fileNoteDetail = fileNoteDetail,
         onExport = { go { exporter.launch(EXPORT_FILE_NAME) } },
         onImport = { go { importer.launch(arrayOf("text/*", "application/octet-stream")) } },
         onResetAll = { go { confirmReset = true } },
@@ -502,6 +506,7 @@ private class Rows(
     val onChange: ((AppSettings) -> AppSettings) -> Unit,
     val fileNote: FileNote?,
     val fileNoteNames: String,
+    val fileNoteDetail: FileNoteDetail,
     val onExport: () -> Unit,
     val onImport: () -> Unit,
     val onResetAll: () -> Unit,
@@ -1447,7 +1452,7 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
             if (rows.monitoring) {
                 Padded { Text(stringResource(R.string.settings_file_not_while_monitoring), style = MaterialTheme.typography.bodySmall) }
             }
-            rows.fileNote?.let { note -> Padded { FileNoteText(note, rows.fileNoteNames) } }
+            rows.fileNote?.let { note -> Padded { FileNoteText(note, rows.fileNoteNames, rows.fileNoteDetail) } }
         }
         // Greyed while there is nothing to reset, and then says why.
         SettingsItem.RESET_ALL -> ActionRow(
@@ -1530,7 +1535,13 @@ private fun BrowserRow(item: SettingsItem, rows: Rows, url: Int, icon: Int) {
 
 /** S7: what the last saving or reading of a settings file did. */
 @Composable
-private fun FileNoteText(note: FileNote, names: String) {
+private fun FileNoteText(note: FileNote, names: String, detail: FileNoteDetail) {
+    // Issue #250: what reading several cameras did, after what was read.
+    val read = stringResource(R.string.settings_file_read)
+    val cameras = if (detail.read.isEmpty()) "" else " " + stringResource(R.string.settings_file_cameras_read, detail.read)
+    val passwords = if (detail.withoutPassword.isEmpty()) "" else " " + stringResource(R.string.settings_file_passwords, detail.withoutPassword)
+    val overLimit = if (detail.overLimit.isEmpty()) "" else " " + stringResource(R.string.settings_file_over_limit, CameraList.MAX, detail.overLimit)
+    val someFailed = if (detail.someFailed) " " + stringResource(R.string.settings_file_some_failed) else ""
     val text = when (note) {
         FileNote.SAVED -> stringResource(R.string.settings_file_saved)
         FileNote.SAVED_SOME_LEFT_OUT ->
@@ -1538,13 +1549,13 @@ private fun FileNoteText(note: FileNote, names: String) {
         FileNote.NOT_SAVED -> stringResource(R.string.settings_file_not_saved)
         FileNote.NOT_READ -> stringResource(R.string.settings_file_not_read)
         FileNote.NOT_WHILE_MONITORING -> stringResource(R.string.settings_file_not_while_monitoring)
-        FileNote.CAMERA_FAILED -> stringResource(R.string.settings_file_camera_failed)
-        FileNote.READ -> stringResource(R.string.settings_file_read)
+        FileNote.CAMERA_FAILED -> stringResource(R.string.settings_file_camera_failed) + overLimit
+        FileNote.READ -> read + cameras + passwords + overLimit + someFailed
         FileNote.READ_CAMERA ->
-            stringResource(R.string.settings_file_read) + " " + stringResource(R.string.settings_file_camera, names)
+            read + cameras + " " + stringResource(R.string.settings_file_camera, names) + passwords + overLimit + someFailed
         FileNote.READ_CAMERA_WITHOUT_PASSWORD ->
-            stringResource(R.string.settings_file_read) + " " + stringResource(R.string.settings_file_camera, names) +
-                " " + stringResource(R.string.settings_file_password)
+            read + cameras + " " + stringResource(R.string.settings_file_camera, names) +
+                " " + stringResource(R.string.settings_file_password) + passwords + overLimit + someFailed
     }
     Text(
         text,
@@ -1813,6 +1824,20 @@ private const val EXPORT_FILE_NAME = "napreceiver-settings.txt"
 
 /** Issue #142: how long after the share sheet was asked for a new tap on "Share log as file" waits. */
 private const val SHARE_GUARD_MS = 1_500L
+
+/**
+ * Issue #250, S7: what reading a file with several cameras did besides, names joined for the text:
+ * the cameras read (only where more than one was), those whose password is to be entered (where it
+ * is not just the one camera in use), those not read because 20 are stored, and whether some
+ * camera could not be stored.
+ */
+@Immutable
+data class FileNoteDetail(
+    val read: String = "",
+    val withoutPassword: String = "",
+    val overLimit: String = "",
+    val someFailed: Boolean = false,
+)
 
 /** S7: what the last saving or reading of a settings file did. */
 enum class FileNote(val failed: Boolean = false) {

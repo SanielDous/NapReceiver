@@ -546,6 +546,11 @@ class RestartNoticeTest {
     private fun editCameraName() {
         waitForTag("home_camera")
         compose.onNodeWithTag("home_camera").performClick()
+        // Issue #250: with two cameras the symbol opens their list; the camera in use is edited.
+        compose.waitUntil(10_000) { compose.hasCameraTag("camera_name") || compose.hasCameraTag("cameras_screen") }
+        if (compose.hasCameraTag("cameras_screen")) {
+            compose.onNodeWithTag("cameras_row_${CameraStore(context).selectedId}").performClick()
+        }
         waitForTag("camera_name")
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement(EDITED_NAME)
     }
