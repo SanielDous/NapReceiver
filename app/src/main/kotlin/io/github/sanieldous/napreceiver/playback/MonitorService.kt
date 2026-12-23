@@ -2403,7 +2403,7 @@ class MonitorService : MediaSessionService() {
         )
         WatchdogState.INTERRUPTED -> when {
             // F22a: still the start, whose attempt still waits for its first sound: nothing more
-            // to say yet (interpretation of 23.12.2026, for the owner to confirm).
+            // to say yet (decided by the owner on 23.12.2026).
             starting(snapshot) && snapshot.cause == null -> StateWords(getString(R.string.watchdog_connecting))
             // F22a: still the start; the cause on its own line, as on the card.
             starting(snapshot) -> causeCalled(

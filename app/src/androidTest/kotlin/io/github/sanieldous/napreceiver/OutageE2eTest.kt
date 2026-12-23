@@ -379,7 +379,7 @@ class OutageE2eTest {
         waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
     }
     /**
-     * F22a (interpretation of 23.12.2026, for the owner to confirm): the first sound of a start
+     * F22a (decided by the owner on 23.12.2026): the first sound of a start
      * comes after the detection time (the camera holds its picture and sound for
      * [SLOW_FIRST_SOUND_AT_START_MS] after the connection opens; detection 3 s). The start still
      * says "Verbindet …", with no cause while it only waits, and is "Verbunden" with its first sound

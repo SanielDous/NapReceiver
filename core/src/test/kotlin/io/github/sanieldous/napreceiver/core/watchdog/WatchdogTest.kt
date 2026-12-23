@@ -597,7 +597,7 @@ class WatchdogTest {
     }
 
     /**
-     * F22a (interpretation of 23.12.2026, for the owner to confirm): a start whose first sound comes
+     * F22a (decided by the owner on 23.12.2026): a start whose first sound comes
      * after the detection time connects with that sound at once, without the stabilisation time of a
      * return, and says no cause while it only waits. A start that never gets sound ends as before, at
      * the grace period after the start.
@@ -1233,7 +1233,7 @@ class WatchdogTest {
         h.startWith(continuous = false)
         h.dataOnly(5)
         assertEquals(WatchdogState.INTERRUPTED, h.state)
-        // F22a (interpretation of 23.12.2026): no cause while the attempt may still bring its sound.
+        // F22a (decided by the owner on 23.12.2026): no cause while the attempt may still bring its sound.
         assertNull(h.watchdog.snapshot.cause)
         h.dataOnly(24)
         assertTrue(h.effects.isEmpty())
@@ -1282,7 +1282,7 @@ class WatchdogTest {
             h.startWith(continuous)
             h.dataOnly(8)
             assertEquals(WatchdogState.INTERRUPTED, h.state, "format $continuous")
-            // F22a (interpretation of 23.12.2026): a start is no return; its first sound connects it.
+            // F22a (decided by the owner on 23.12.2026): a start is no return; its first sound connects it.
             h.healthy(1)
             assertEquals(WatchdogState.CONNECTED, h.state, "format $continuous: no stabilisation at a start")
             assertTrue(h.effects.isEmpty(), "format $continuous")
@@ -1298,7 +1298,7 @@ class WatchdogTest {
         h.startWith(continuous = false)
         h.dataOnly(29)
         assertEquals(WatchdogState.INTERRUPTED, h.state)
-        // F22a (interpretation of 23.12.2026): the first sound, a second before the grace period
+        // F22a (decided by the owner on 23.12.2026): the first sound, a second before the grace period
         // ends, connects the start at once; before, its stabilisation held the failed start up.
         h.healthy(1)
         assertEquals(WatchdogState.CONNECTED, h.state)
@@ -1312,7 +1312,7 @@ class WatchdogTest {
         h.silence(5)
         assertEquals(OutageCause.CONNECT_TIMEOUT, h.watchdog.snapshot.cause)
         h.dataOnly(1)
-        // F22a (interpretation of 23.12.2026): it answers; while its attempt may still bring sound, nothing more is said.
+        // F22a (decided by the owner on 23.12.2026): it answers; while its attempt may still bring sound, nothing more is said.
         assertNull(h.watchdog.snapshot.cause)
         h.silence(24)
         assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.NO_AUDIO)), h.effects)
@@ -2060,7 +2060,7 @@ class WatchdogTest {
         h.silence(5)
         assertEquals(OutageCause.CONNECT_TIMEOUT, h.watchdog.snapshot.cause)
         h.sound(1)
-        // F22a (interpretation of 23.12.2026): no "no sound" while the attempt may still bring it.
+        // F22a (decided by the owner on 23.12.2026): no "no sound" while the attempt may still bring it.
         assertNull(h.watchdog.snapshot.cause, "the camera answered; its sound is new")
         h.sound(1)
         assertNull(h.watchdog.snapshot.cause, "1 s without playing")

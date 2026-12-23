@@ -393,7 +393,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     }
 
     /**
-     * F22a (interpretation of 23.12.2026, for the owner to confirm): what a start says while its
+     * F22a (decided by the owner on 23.12.2026): what a start says while its
      * attempt still runs. "The camera sends no sound" only once the attempt is over
      * ([WatchdogEvent.AttemptStarted] of the next one, or the end of the start); until then nothing,
      * as in its first seconds: a camera may need longer than the detection time for its first
@@ -514,7 +514,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             if (sound && playedInAttempt) connected(nowMs, nowMs, effects)
             return
         }
-        // F22a (interpretation of 23.12.2026, for the owner to confirm): a start that never
+        // F22a (decided by the owner on 23.12.2026): a start that never
         // connected is no return. Its first sound that is heard connects it at once, also after the
         // detection time, as before it; the stabilisation time is for coming back after an outage.
         if (starting()) {
