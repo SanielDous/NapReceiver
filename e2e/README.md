@@ -43,6 +43,14 @@ of the emulator image. Now and then they made Settings search for Wi-Fi networks
 the virtual Wi-Fi then stalled the camera's stream, and the sparse AAC sound got nothing for 5 to
 6 s, an outage in tests that expect none.
 
+`IdlePhoneE2eTest` switches location off while it runs, for the same reason: with location on,
+Doze passes through a step that asks for a location and so for a Wi-Fi scan, and on the API 33
+image the scan loses a segment of the camera's stream, so no sound reaches the app for 1.2 to 2 s
+(Doze trial 10 of the big run; the evidence is in the test's comment). Whether a scan on a real
+Wi-Fi interrupts the sound is a device test (spec 13.5). The test keeps the app off the Doze
+allow-list, though the set-up's battery step leads a user onto it: a phone without that exemption
+is the harder case, and the allow-list changed nothing about the gap.
+
 ## Waits of the player
 
 Tests that want the sound to play on read the player's waits (state 2) from the detailed log,

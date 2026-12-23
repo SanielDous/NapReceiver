@@ -73,8 +73,7 @@ import kotlin.concurrent.thread
  * With [recording], it keeps the RTSP messages of both sides ([rtsp]), as the server sees the
  * requests of the app: which tracks a session sets up (scenario 3). [listenPort] puts the relay on
  * a fixed port of the phone instead of a free one, for a camera whose address changes and whose
- * port stays (scenario 18). With [countingPackets] and without filtering, it counts the RTP
- * packets it passed on ([audioPackets]); only IdlePhoneE2eTest asks for that.
+ * port stays (scenario 18).
  */
 class TcpRelay(
     private val upstreamHost: String,
@@ -84,7 +83,6 @@ class TcpRelay(
     filtering: Boolean = false,
     private val recording: Boolean = false,
     listenPort: Int = 0,
-    private val countingPackets: Boolean = false,
 ) : AutoCloseable {
 
     /** One RTSP message the relay passed on: of [connection], the n-th one it took, counted from 1. */
@@ -295,37 +293,6 @@ class TcpRelay(
     /** The port on the phone that leads to the camera. */
     val port: Int = server.localPort
 
-    /**
-     * With [countingPackets] and without filtering: the RTP packets of the sound and of the picture
-     * the camera sent the app, and when the last packet of the sound was, in
-     * [SystemClock.elapsedRealtime]. They are counted on the side, after each piece was passed on as
-     * it came, so the bytes go through with the same timing as without counting. Tests that watch
-     * the sound tell by them whether a gap came with the camera's data or behind it, in the app.
-     * Should the counting fail, it stops for that connection and [countingFailed] says so; the
-     * relay goes on.
-     */
-    val audioPackets = AtomicInteger()
-    val videoPackets = AtomicInteger()
-
-    /**
-     * TEMPORARY with the Doze probe of IdlePhoneE2eTest: with [countingPackets], for every read from
-     * the camera and the write of it to the app, in [SystemClock.elapsedRealtime]: when the read
-     * began waiting, when it returned, how many bytes, and when the write to the app returned. A
-     * gap with a long wait in the read lies on the camera's side; one with a long write, on the app's.
-     * At most [PUMP_LOG_LIMIT] entries, the first ones kept.
-     */
-    val pumpLog = java.util.concurrent.ConcurrentLinkedQueue<LongArray>()
-    private val pumpLogSize = AtomicInteger()
-
-    /** With [countingPackets]: the counting of a connection failed, so the counts above are short. */
-    @Volatile
-    var countingFailed: Boolean = false
-        private set
-
-    @Volatile
-    var lastAudioPacketAtMs: Long = 0
-        private set
-
     /** Without [media]: the RTSP messages of the camera passed on, and the frames held back. */
     val answers = AtomicInteger()
     val withheldFrames = AtomicInteger()
@@ -461,8 +428,7 @@ class TcpRelay(
             return
         }
         if (recording) pumpRequests(client, upstream, connection) else pump(client, upstream)
-        val counter = if (countingPackets) PacketCounter() else null
-        if (filtering) pumpFiltered(upstream, client, connection) else pump(upstream, client, counter)
+        if (filtering) pumpFiltered(upstream, client, connection) else pump(upstream, client)
     }
 
     /**
@@ -681,32 +647,18 @@ class TcpRelay(
         return message.toByteArray()
     }
 
-    private fun pump(from: Socket, to: Socket, counter: PacketCounter? = null) = start("relay-pump") {
+    private fun pump(from: Socket, to: Socket) = start("relay-pump") {
         val buffer = ByteArray(BUFFER_BYTES)
-        var counterBroken = false
         try {
             val input = from.getInputStream()
             val output = to.getOutputStream()
             while (true) {
-                val readFrom = SystemClock.elapsedRealtime()
                 val read = input.read(buffer)
                 if (read < 0) break
-                val readAt = SystemClock.elapsedRealtime()
                 // A hang holds what came in, and the connection stays open.
                 while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
                 if (from.isClosed || to.isClosed) break
                 output.write(buffer, 0, read)
-                if (counter != null && pumpLogSize.incrementAndGet() <= PUMP_LOG_LIMIT) {
-                    pumpLog += longArrayOf(readFrom, readAt, read.toLong(), SystemClock.elapsedRealtime())
-                }
-                // Only counts: whatever it throws ends the counting, never the pump's thread, whose
-                // uncaught exception would end the whole instrumentation process.
-                if (counter != null && !counterBroken) {
-                    runCatching { counter.take(buffer, read) }.onFailure {
-                        counterBroken = true
-                        countingFailed = true
-                    }
-                }
             }
         } catch (_: IOException) {
             // The other side is gone or the relay dropped the connection.
@@ -715,82 +667,6 @@ class TcpRelay(
         } finally {
             drop(from)
             drop(to)
-        }
-    }
-
-    /**
-     * Follows the stream of the camera as it was passed on and counts its RTP packets (RFC 2326,
-     * 10.12): an interleaved frame is `$`, the channel, two bytes of length and the packet; anything
-     * else is an RTSP answer, whose head ends with an empty line and whose body has the length its
-     * Content-Length says. Only reads; one per connection, on its pump's thread.
-     */
-    private inner class PacketCounter {
-        private var state = START
-        private var channel = 0
-        private var remaining = 0
-        private var packetByte = 0
-        private var payloadType = -1
-        private val head = StringBuilder()
-
-        fun take(bytes: ByteArray, count: Int) {
-            for (i in 0 until count) step(bytes[i].toInt() and 0xFF)
-        }
-
-        private fun step(b: Int) {
-            when (state) {
-                START -> if (b == INTERLEAVED) {
-                    state = CHANNEL
-                } else {
-                    head.setLength(0)
-                    head.append(b.toChar())
-                    state = RTSP_HEAD
-                }
-                CHANNEL -> {
-                    channel = b
-                    state = LENGTH_HIGH
-                }
-                LENGTH_HIGH -> {
-                    remaining = b shl 8
-                    state = LENGTH_LOW
-                }
-                LENGTH_LOW -> {
-                    remaining = remaining or b
-                    packetByte = 0
-                    payloadType = -1
-                    state = if (remaining == 0) START else PACKET
-                }
-                PACKET -> {
-                    if (packetByte == 1) payloadType = b and 0x7F
-                    packetByte++
-                    remaining--
-                    if (remaining == 0) {
-                        packetDone()
-                        state = START
-                    }
-                }
-                RTSP_HEAD -> {
-                    head.append(b.toChar())
-                    // No answer has a head this long: lost in the stream, it waits for the next frame.
-                    if (head.length > MAX_RTSP_HEAD) {
-                        state = START
-                    } else if (head.endsWith("\r\n\r\n")) {
-                        remaining = CONTENT_LENGTH.find(head)?.groupValues?.get(1)?.toInt() ?: 0
-                        state = if (remaining == 0) START else RTSP_BODY
-                    }
-                }
-                RTSP_BODY -> if (--remaining == 0) state = START
-            }
-        }
-
-        private fun packetDone() {
-            // RTP on the even channels; the video has a dynamic payload type, the sound (G.711) not.
-            if (channel % 2 != 0 || packetByte < RTP_HEADER || payloadType < 0) return
-            if (payloadType >= DYNAMIC_PAYLOAD_TYPES) {
-                videoPackets.incrementAndGet()
-            } else {
-                audioPackets.incrementAndGet()
-                lastAudioPacketAtMs = SystemClock.elapsedRealtime()
-            }
         }
     }
 
@@ -819,17 +695,6 @@ class TcpRelay(
         private const val SEQUENCES = 65_536
         private const val SEQUENCE_MASK = 0xFFFF
         private const val DYNAMIC_PAYLOAD_TYPES = 96
-
-        /** The states of [PacketCounter]. */
-        private const val START = 0
-        private const val CHANNEL = 1
-        private const val LENGTH_HIGH = 2
-        private const val LENGTH_LOW = 3
-        private const val PACKET = 4
-        private const val RTSP_HEAD = 5
-        private const val RTSP_BODY = 6
-        private const val MAX_RTSP_HEAD = 16_384
-        private val CONTENT_LENGTH = Regex("(?i)content-length:\\s*(\\d+)")
         private const val RTP_EXTENSION = 0x10
         private const val NAL_TYPE = 0x1F
         private const val NAL_NON_IDR_SLICE = 1
@@ -842,7 +707,6 @@ class TcpRelay(
         private const val INTERLEAVED = '$'.code
         private const val BACKLOG = 50
         private const val BUFFER_BYTES = 16 * 1024
-        private const val PUMP_LOG_LIMIT = 50_000
 
         /** Far more than any RTSP body of the test camera, a session description of a few hundred bytes. */
         private const val MAX_BODY_BYTES = 64 * 1024
