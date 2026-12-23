@@ -36,6 +36,27 @@ of the emulator image. Now and then they made Settings search for Wi-Fi networks
 the virtual Wi-Fi then stalled the camera's stream, and the sparse AAC sound got nothing for 5 to
 6 s, an outage in tests that expect none.
 
+## Waits of the player
+
+Tests that want the sound to play on read the player's waits (state 2) from the detailed log,
+through `WaitSpan` in `PlayerWaits.kt`. For each wait it names the renderer that Media3 last
+reported as not ready before it.
+
+- Where a stream starts or changes (a decoder set up, the picture's surface gone or back, the
+  return to the app), N8 allows an interruption under 1 s.
+- `assertVideoNeverHeldTheSound` in `NotificationPictureE2eTest` tolerates only one kind of wait:
+  a wait under 1 s whose named cause is the audio renderer. That is the emulator's audio stall
+  (AudioTrack `device stall time corrected`, the HAL's `pcm_writei failed`; see #288). Anything
+  else fails: a wait of 1 s or more, any report of the video renderer as not ready, a wait with
+  the video named, and a wait with no renderer named.
+- In `aVideoRendererThatIsNotReadyNeverHoldsTheSoundInTheBackground` (both spans) and in the other
+  waits of `theFirstWaitForTheVideoEndsThePicture`, nothing happens at a decoder or at the
+  picture's surface. N8 does not cover them, and by N8 any interruption there is a defect. The
+  tolerance of the audio renderer's short wait rests there on a decision taken for PR #287, not
+  on N8. Once the emulator's audio path runs without driver errors (#288), it can be tightened.
+- A failure lists every wait with its renderers and the audio device's stall lines in logcat
+  during the span.
+
 ## Audible sound
 
 Every other test reads the app's own level meter and flags, which sit in front of the player's

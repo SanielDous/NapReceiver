@@ -18,6 +18,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
+import io.github.sanieldous.napreceiver.core.video.VideoStallWatch
 import io.github.sanieldous.napreceiver.core.video.WaitBudget
 import io.github.sanieldous.napreceiver.core.view.SavedZoom
 import io.github.sanieldous.napreceiver.core.view.ZoomSection
@@ -34,7 +35,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -433,7 +433,7 @@ class NotificationPictureE2eTest {
         DiagnosticLog.verbose = true
         MediaCard(instrumentation).use { card ->
             waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
-            val inFront = waits()
+            val inFront = WaitSpan.begin()
             // A line written during the hold, which shows that the hook works. One noted shortly
             // before it, as Media3 reads the video as not ready now and then, puts the next one off
             // by up to 5 s: the hold lasts until it comes, and at least long enough for the player
@@ -448,18 +448,24 @@ class NotificationPictureE2eTest {
                 MonitorService.videoNotReadyForTests = false
             }
             SystemClock.sleep(CHECK_SETTLE_MS)
-            assertEquals("in front, the player did not wait for it: ${DiagnosticLog.text()}", inFront, waits())
+            // N8 does not cover this span or the one in the background below: nothing happens at a
+            // decoder or at the picture's surface, so by N8 any interruption here is a defect. A
+            // wait under 1 s whose named cause is the audio renderer is tolerated all the same (the
+            // emulator's audio stall, #288); anything else fails. That rests on a decision for PR
+            // #287 (e2e/README.md), not on N8.
+            inFront.assertVideoNeverHeldTheSound("in front, the player did not wait for it")
 
             closeTheApp()
             waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
             val meter = checkNotNull(MonitorMode.levelMeter)
-            val waitsBefore = waits()
+            val waitsBefore = WaitSpan.begin()
             val buffersBefore = meter.totalBuffers
             holdTheDecoder(LONG_HOLD_MS)
             SystemClock.sleep(CHECK_SETTLE_MS)
 
             val log = DiagnosticLog.text()
-            assertEquals("the player did not wait in the background: $log", waitsBefore, waits())
+            // Not N8 either: the decision for PR #287 above.
+            waitsBefore.assertVideoNeverHeldTheSound("the player did not wait in the background", log)
             assertTrue("the sound went on", meter.totalBuffers != buffersBefore)
             assertFalse("the picture stays on: $log", PICTURE_OFF in log)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
@@ -482,7 +488,7 @@ class NotificationPictureE2eTest {
             closeTheApp()
             waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
             val meter = checkNotNull(MonitorMode.levelMeter)
-            val waitsBefore = waits()
+            val waitsBefore = WaitSpan.begin()
             val buffersBefore = meter.totalBuffers
 
             MonitorService.videoWithholdsFramesForTests = true
@@ -499,7 +505,7 @@ class NotificationPictureE2eTest {
                 "the decoder was restarted before the picture went: $log",
                 "video decoder restarted" in log.substringBefore(PICTURE_OFF),
             )
-            assertEquals("the player did not wait for the stuck decoder: $log", waitsBefore, waits())
+            waitsBefore.assertVideoNeverHeldTheSound("the player did not wait for the stuck decoder", log)
             assertFalse("no player error, no outage: $log", "player error" in log || "-> INTERRUPTED" in log)
             // The picture surface is no screen: its pictures carry their time (F5a, F11a).
             assertFalse("no old picture told on the picture surface: $log", PICTURE_OLD in log || MonitorMode.pictureOld)
@@ -634,7 +640,7 @@ class NotificationPictureE2eTest {
             waitUntil("the video decoder stops", UI_MS) { "video decoder switched off" in DiagnosticLog.text() }
             // Longer than the joining time of 5 s: it would have run out by now.
             SystemClock.sleep(PAST_JOINING_MS)
-            val waitsBefore = waits()
+            val waitsBefore = WaitSpan.begin()
 
             checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
             waitUntil("the screen shows the video again", PICTURE_MS) {
@@ -645,7 +651,7 @@ class NotificationPictureE2eTest {
             SystemClock.sleep(maxOf(0, firstFrameSeenAt + RETURN_WATCH_MS - SystemClock.elapsedRealtime()))
             val log = DiagnosticLog.text()
             assertTrue("the video was not ready: $log", VIDEO_NOT_READY in after("video decoder wanted again"))
-            assertEquals("the player did not wait for the video at the return: $log", waitsBefore, waits())
+            waitsBefore.assertVideoNeverHeldTheSound("the player did not wait for the video at the return", log)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }
     }
@@ -669,14 +675,14 @@ class NotificationPictureE2eTest {
         }
         // A while away, so that the return is one of its own.
         SystemClock.sleep(CHECK_SETTLE_MS)
-        val waitsBefore = waits()
+        val waitsBefore = WaitSpan.begin()
 
         checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
         waitUntil("the decoder is wanted again", UI_MS) { "video decoder wanted again" in DiagnosticLog.text() }
         // Key frames of the test camera, and long after the first frames.
         SystemClock.sleep(RETURN_WATCH_MS)
         val log = DiagnosticLog.text()
-        assertEquals("the player did not wait for the video at the return: $log", waitsBefore, waits())
+        waitsBefore.assertVideoNeverHeldTheSound("the player did not wait for the video at the return", log)
         assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
     }
@@ -707,13 +713,13 @@ class NotificationPictureE2eTest {
         // rate line every 5 s says state 3, at times just after the wait ran out (run 51234782689).
         waitUntil("the new session plays", UI_MS) { " plays: first sound after " in after("-> INTERRUPTED") }
         SystemClock.sleep(CHECK_SETTLE_MS)
-        val waitsBefore = waits()
+        val waitsBefore = WaitSpan.begin()
 
         checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
         waitUntil("the decoder is wanted again", UI_MS) { "video decoder wanted again" in DiagnosticLog.text() }
         SystemClock.sleep(RETURN_WATCH_MS)
         val log = DiagnosticLog.text()
-        assertEquals("the player did not wait for the video at the return: $log", waitsBefore, waits())
+        waitsBefore.assertVideoNeverHeldTheSound("the player did not wait for the video at the return", log)
         assertFalse("the picture was not given up: $log", "video decoder off:" in after("video decoder wanted again"))
         assertFalse("no further outage, no player error: $log", "player error" in log)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
@@ -739,7 +745,7 @@ class NotificationPictureE2eTest {
         waitUntil("the video decoder stops in the background", BACKGROUND_SEEN_MS) {
             "video decoder switched off" in DiagnosticLog.text()
         }
-        val waitsBefore = waits()
+        val waitsBefore = WaitSpan.begin()
         relay().video = false
         // The video still buffered is skipped meanwhile, so no key frame is left for the new decoder.
         SystemClock.sleep(VIDEO_GONE_MS)
@@ -750,7 +756,7 @@ class NotificationPictureE2eTest {
         var log = DiagnosticLog.text()
         assertTrue("the log says why: $log", "$PICTURE_OLD 15 s" in after("video decoder wanted again"))
         assertFalse("no frame came: $log", "first video frame on the screen" in after("video decoder wanted again"))
-        assertEquals("the player never waited for the video: $log", waitsBefore, waits())
+        waitsBefore.assertVideoNeverHeldTheSound("the player never waited for the video", log)
         assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
 
@@ -758,7 +764,7 @@ class NotificationPictureE2eTest {
         waitUntil("the notice goes with the video", UI_MS) { !MonitorMode.pictureOld }
         log = DiagnosticLog.text()
         assertTrue("the picture moves again: $log", "the picture on the screen moves again" in log)
-        assertEquals("the player never waited: $log", waitsBefore, waits())
+        waitsBefore.assertVideoNeverHeldTheSound("the player never waited", log)
         assertFalse(MonitorMode.alarm)
     }
 
@@ -779,7 +785,7 @@ class NotificationPictureE2eTest {
         MediaCard(instrumentation).use { card ->
             closeTheApp()
             waitUntil("a picture on the card", PICTURE_MS) { card.artwork != null }
-            val waitsBefore = waits()
+            val waitsBefore = WaitSpan.begin()
 
             MonitorService.videoHoldsPlayerForTests = true
             try {
@@ -789,7 +795,18 @@ class NotificationPictureE2eTest {
             } finally {
                 MonitorService.videoHoldsPlayerForTests = false
             }
-            assertEquals("off at the first wait: ${DiagnosticLog.text()}", waitsBefore + 1, waits())
+            // The first wait for the video, and no other. Any other wait must be under 1 s and have
+            // the audio renderer alone named as its cause (the emulator's audio stall). That
+            // tolerance rests on a decision for PR #287 (see e2e/README.md), not on N8.
+            val log = DiagnosticLog.text()
+            val renderers = waitsBefore.renderersBeforeWaits(log)
+            val waitsMs = waitsBefore.waitsMs(log)
+            assertEquals("off at the first wait for the video, waits after $renderers: $log", 1, renderers.count { "video" in it })
+            val others = waitsMs.zip(renderers).filter { (_, named) -> "video" !in named }
+            assertTrue(
+                "every other wait is the audio renderer's alone and under 1 s: ${waitsMs.zip(renderers)}: $log",
+                others.all { (ms, named) -> named == setOf("audio") && ms < VideoStallWatch.SHORTEST_BUFFERING.inWholeMilliseconds },
+            )
             waitUntil("the picture goes", UI_MS) { card.artwork == null }
             waitUntil("the video decoder stops", UI_MS) { "video decoder switched off" in DiagnosticLog.text() }
             waitUntil("the sound is back", RECONNECT_MS) {
@@ -800,7 +817,13 @@ class NotificationPictureE2eTest {
 
     /**
      * A wait for the network, with no data from the camera for a moment, is not the picture's: it
-     * stays on. The relay withholds picture and sound for a little less than the detection time.
+     * stays on. The relay withholds picture and sound until the player waits for them, and a
+     * moment longer, all within the detection time, so that it is a wait and no outage.
+     *
+     * The test makes the wait itself. With a fixed gap of 2 s the player waited in some runs only:
+     * on the image of Android 17 (37.2) the sound ran dry about 2.1 s into the gap and the player
+     * stayed READY, and the test skipped in 2 of 3 runs (big run 51234775766). The detection time
+     * is raised for this test so that a gap long enough for any runner still ends before it.
      */
     @Test
     fun aWaitForTheNetworkKeepsThePicture() {
@@ -808,7 +831,7 @@ class NotificationPictureE2eTest {
         val camera = Uri.parse(cameraUrl)
         relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, filtering = true)
         MonitorService.pictureIntervalForTestsMs = 60_000
-        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true, detectionTimeSeconds = NETWORK_DETECTION_S))
         startConnected()
         DiagnosticLog.verbose = true
         MediaCard(instrumentation).use { card ->
@@ -817,14 +840,26 @@ class NotificationPictureE2eTest {
             val waitsBefore = waits()
 
             relay().media = false
-            SystemClock.sleep(NETWORK_GAP_MS)
-            relay().media = true
+            val gapFrom = SystemClock.elapsedRealtime()
+            try {
+                waitUntil("the player waits for the network", NETWORK_GAP_MAX_MS) { waits() > waitsBefore }
+                SystemClock.sleep(NETWORK_WAIT_HELD_MS)
+            } finally {
+                relay().media = true
+            }
+            val gapMs = SystemClock.elapsedRealtime() - gapFrom
+            // The wait ended: the player plays again after its last wait. The state of the watchdog
+            // alone says nothing here, as it stays CONNECTED through a wait of this length.
+            waitUntil("the player plays again", UI_MS) {
+                PLAYS in DiagnosticLog.text().substringAfterLast(WAITS, missingDelimiterValue = "")
+            }
             SystemClock.sleep(CHECK_SETTLE_MS)
-            waitUntil("the player plays again", UI_MS) { MonitorMode.state == WatchdogState.CONNECTED }
 
             val log = DiagnosticLog.text()
-            assumeTrue("the player waited for the network: $log", waits() > waitsBefore)
+            assertFalse("a wait for the network, no outage (no data for $gapMs ms): $log", "-> INTERRUPTED" in log)
+            assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
             assertFalse("the picture stays on: $log", PICTURE_OFF in log)
+            assertNotNull("the picture is still on the card: $log", card.artwork)
         }
     }
 
@@ -1044,8 +1079,18 @@ class NotificationPictureE2eTest {
         const val LONG_HOLD_MS = 2_500L
         const val CHECK_SETTLE_MS = 1_500L
 
-        /** No data for a little less than the detection time of 3 s. */
-        const val NETWORK_GAP_MS = 2_000L
+        /**
+         * aWaitForTheNetworkKeepsThePicture: the detection time of that test, the longest the
+         * camera's data is withheld until the player waits (well within it, for a slow runner), and
+         * how long the wait is then kept up.
+         */
+        const val NETWORK_DETECTION_S = 10
+        const val NETWORK_GAP_MAX_MS = 7_000L
+        const val NETWORK_WAIT_HELD_MS = 500L
+
+        /** The service's lines of the player's state: a wait, and playing (not the data rate's lines). */
+        const val WAITS = "Monitor: playback state 2"
+        const val PLAYS = "Monitor: playback state 3"
 
         /** The 30 s without video, the change to the background, and a slow runner. */
         const val NO_VIDEO_MS = 50_000L

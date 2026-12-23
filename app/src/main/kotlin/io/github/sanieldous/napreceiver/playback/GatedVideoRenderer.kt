@@ -2,6 +2,7 @@ package io.github.sanieldous.napreceiver.playback
 
 import android.media.MediaCodec
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
@@ -311,6 +312,13 @@ internal class GatedVideoRenderer(
     private fun failForTests() {
         val running = codec ?: return
         if (hooks.failDecoder()) {
+            // Debug builds only (the hooks are empty otherwise): which decoder took the hook and
+            // when, in the detailed log and in logcat next to MediaCodec's lines of set-up and
+            // release (PR #287, S5). No camera name, no address.
+            val taken = "test hook: decoder ${System.identityHashCode(running)} fails, " +
+                "${if (tap != null) "background" else "screen"}, surface ${playerOutput != null}"
+            detailLog(taken)
+            Log.d(LOG_TAG, taken)
             // A real error of MediaCodec: an input buffer it never gave out. Media3 queues input on
             // a thread of its own and throws the codec's error at its next call, inside render(),
             // the way an asynchronous error of the codec reaches the player.
@@ -787,6 +795,9 @@ internal class GatedVideoRenderer(
         private const val NO_SUCH_INPUT_BUFFER = 1_000
 
         private const val MS_PER_S = 1_000
+
+        /** Logcat tag of the line of the tests' decoder hook; no other line goes to logcat from here. */
+        private const val LOG_TAG = "GatedVideoRenderer"
 
         /** Causes of an error looked at for its description. */
         private const val MAX_CAUSES = 10
