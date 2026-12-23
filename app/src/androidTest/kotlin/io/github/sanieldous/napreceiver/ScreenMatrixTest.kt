@@ -107,7 +107,7 @@ import org.junit.runners.Parameterized
  * open in a window of the emulator's own width (only their density and font scale are those of the
  * look), and the keyboard is never shown.
  *
- * Without arguments only [SMOKE] runs, in every pull request (shard 4), in about a minute. With the
+ * Without arguments only [SMOKE] runs, in every pull request (shard 6), in about a minute. With the
  * instrumentation argument `screens=all` the whole matrix runs (block 6 of the big run). A slice of
  * it runs with any of `screensLanguages` (for example `es,it`), `screensSizes` (names of [LOOKS]),
  * `screensFonts` (`1.0,2.0`) and `screensCases` (ids of [Case]), each a comma-separated list.
@@ -686,6 +686,9 @@ class ScreenMatrixTest(private val run: Run) {
             Run("de", STORE_PHONE, 1f, listOf(Case.HOME_ALARM), subset = true),
             Run("fr", SMALL_PHONE, 2f, listOf(Case.ALARM_SCREEN, Case.SETUP_SAFETY_NOTE), subset = true),
             Run("pl", PHONE, 1.3f, listOf(Case.SETTINGS_ALARM), subset = true),
+            // #320: the names under "Advanced" whole, long words divided at a syllable.
+            Run("de", SMALL_PHONE, 2f, listOf(Case.SETTINGS_ALARM, Case.SETTINGS_DIAGNOSTICS), subset = true),
+            Run("nl", SMALL_PHONE, 2f, listOf(Case.SETTINGS_ALARM, Case.SETTINGS_DIAGNOSTICS), subset = true),
             Run("it", TABLET_LANDSCAPE, 1f, listOf(Case.HOME_ALARM), subset = true),
             // #284: the warning lines about the phone, at twice the font on the small phone, and
             // the check before the start with every problem, among them "Do not disturb".

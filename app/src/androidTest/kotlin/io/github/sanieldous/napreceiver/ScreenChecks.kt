@@ -477,9 +477,11 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
 
         /**
          * Texts that preview, cut with an ellipsis by design, what a page shows whole: the values
-         * of a category on the list of the settings and the names under "Advanced".
+         * of a category on the list of the settings, which end with "…" after three lines (S3).
+         * Not the names under "Advanced": they are the only place that says what it holds, and
+         * stand whole (big run 51431681826, Polish at font 1.3 on Android 13).
          */
-        val PREVIEW = Regex("""settings_advanced_.*|settings_group_.*_value""")
+        val PREVIEW = Regex("""settings_group_.*_value""")
 
         /** Rounding of pixels between the bounds Compose reports. */
         const val SLACK_PX = 1.5f
