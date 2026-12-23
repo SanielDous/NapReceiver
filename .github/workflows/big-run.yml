@@ -6,6 +6,10 @@ name: Big run
 #
 #   gh workflow run big-run.yml --ref <branch> -f blocks=versions,soak -f repeats=3
 #
+# Another workflow can call it (workflow_call) with the same inputs, for example the pull request
+# run with the blocks a change touches; a called run never touches the issue, and its result is
+# that of its job "Report".
+#
 # Every job is an entry of one matrix that e2e/big-run/plan.py writes from its list of blocks.
 # Robustness before breadth: each test runs `repeats` times, a test with mixed results is flaky
 # and turns the run red, an unexpected skip turns it red, nothing is retried. A red scheduled run
@@ -48,9 +52,38 @@ on:
         description: Length of the soak in minutes
         type: number
         default: 120
+  workflow_call:
+    inputs:
+      blocks:
+        type: string
+        default: all
+      repeats:
+        type: number
+        default: 3
+      apis:
+        type: string
+        default: ''
+      shards:
+        type: string
+        default: ''
+      faults:
+        type: string
+        default: ''
+      soak_minutes:
+        type: number
+        default: 120
+      # Set only by a caller: tells the run that it was called, so that it leaves the issue alone.
+      caller:
+        type: string
+        default: called
+    outputs:
+      result:
+        description: success or failure, the verdict of the run
+        value: ${{ jobs.report.outputs.result }}
 
 concurrency:
-  group: big-run-${{ github.ref }}
+  # github.workflow is the caller's name in a called run, so a call never waits for the weekly run.
+  group: big-run-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -82,8 +115,9 @@ jobs:
           FAULTS: ${{ inputs.faults }}
           SOAK_MINUTES: ${{ inputs.soak_minutes || 120 }}
           SOAK_EVENT_MINUTES: 5
+          CALLER: ${{ inputs.caller }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then set -a; source .github/big-run-trial.env; set +a; fi
+          if [[ "$GITHUB_EVENT_NAME" == push && -z "$CALLER" ]]; then set -a; source .github/big-run-trial.env; set +a; fi
           python3 -I e2e/big-run/plan.py --blocks "$BLOCKS" --repeats "$REPEATS" --apis "$APIS" \
             --shards "$SHARDS" --faults "$FAULTS" --soak-minutes "$SOAK_MINUTES" --soak-event-minutes "$SOAK_EVENT_MINUTES" > "$RUNNER_TEMP/plan.txt"
           cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
@@ -262,7 +296,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      issues: write
+    outputs:
+      result: ${{ steps.judge.outputs.result }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -303,20 +338,46 @@ jobs:
             echo "result=failure" >> "$GITHUB_OUTPUT"
           fi
           cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: big-run-report
+          path: report.md
+          retention-days: 30
+      - name: Fail when the run is red
+        if: steps.judge.outputs.result != 'success'
+        run: exit 1
+
+  # Its own job, the only one that may write to issues; a called run skips it.
+  issue:
+    name: Issue
+    needs: [run, audible, report]
+    if: >-
+      always() && needs.report.outputs.result != '' && inputs.caller == ''
+      && needs.run.result != 'cancelled' && needs.audible.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: big-run-report
       # Only the scheduled run on main writes to the issue; a run by hand, on any branch, only says
       # what it would write. A cancelled run says nothing about the tests and leaves the issue.
       - name: Open, update or close the issue about a red big run
-        if: needs.run.result != 'cancelled' && needs.audible.result != 'cancelled'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RESULT: ${{ steps.judge.outputs.result }}
+          RESULT: ${{ needs.report.outputs.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ISSUE_TITLE: Big run failing
           ISSUE_LABEL: big-run
           ISSUE_WHAT: The big emulator run (e2e/big-run/README.md)
           DRY_RUN: ${{ (github.event_name == 'schedule' && github.ref == 'refs/heads/main') && '' || '--dry-run' }}
         run: bash e2e/nightly-issue.sh "$RESULT" report.md "$RUN_URL" $DRY_RUN
-      - name: Fail when the run is red
-        if: steps.judge.outputs.result != 'success'
-        run: exit 1

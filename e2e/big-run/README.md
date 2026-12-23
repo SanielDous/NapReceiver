@@ -25,6 +25,23 @@ the counter-proof run once), `apis` and `shards` (narrow a block down), `faults`
 counter-proof), `soak_minutes` (default 120). The plan of the run is in the summary of its job
 "Plan".
 
+### From another workflow
+
+Another workflow can run some blocks as a job of its own, with the same inputs:
+
+```yaml
+jobs:
+  lifecycle:
+    uses: ./.github/workflows/big-run.yml
+    with:
+      blocks: lifecycle
+      repeats: 1
+```
+
+The call's result is the verdict (output `result`; the called run fails when red). A called run
+never writes to the issue: its job "Issue" is skipped, and that is the only job that needs
+`issues: write`. The 8 jobs at once hold per call, so a caller starts one call at a time.
+
 ## Blocks
 
 | Block | Name | What | Android | Jobs |
