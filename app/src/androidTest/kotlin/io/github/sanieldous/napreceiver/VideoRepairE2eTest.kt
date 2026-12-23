@@ -542,7 +542,7 @@ class VideoRepairE2eTest {
 
         marks += "${SystemClock.elapsedRealtime()} test switch shown=${MonitorService.shownVideoFrames}"
         relay().videoKeyFramesOnly = true
-        drainFullRateFrames()
+        SystemClock.sleep(3_500L)
         marks += "${SystemClock.elapsedRealtime()} test drained shown=${MonitorService.shownVideoFrames}"
         val shown = mutableListOf<Long>()
         repeat(FEW_FRAMES_WINDOWS) { window ->
