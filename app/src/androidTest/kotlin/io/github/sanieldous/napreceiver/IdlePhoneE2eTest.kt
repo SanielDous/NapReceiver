@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,6 +17,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
+import io.github.sanieldous.napreceiver.playback.LevelMeter
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import org.junit.After
@@ -55,7 +57,8 @@ class IdlePhoneE2eTest {
         SettingsStore(context).save(SHORT)
         SetupMarker(context).finished = true
         val camera = Uri.parse(cameraUrl)
-        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT)
+        // Filtering: the relay counts the packets of the sound it passes on (see [Probe]).
+        relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, filtering = true)
         notifications.cancelAll()
         // No change to the background stream during the test: the sound is watched without a gap.
         MonitorService.backgroundDelayForTestsMs = NO_BACKGROUND_CHANGE_MS
@@ -66,6 +69,9 @@ class IdlePhoneE2eTest {
 
     @After
     fun tearDown() {
+        // Before anything ends: the lines of the outage or the gap, should the test have failed.
+        dumpLog("at the end")
+        relay?.let { Log.i(TAG, "relay: ${it.audioPackets.get()} sound packets, ${it.videoPackets.get()} picture packets passed on") }
         try {
             Phone.shell("dumpsys deviceidle unforce")
             Phone.shell("dumpsys battery reset")
@@ -102,10 +108,17 @@ class IdlePhoneE2eTest {
         meter.probeHz = TEST_TONE_HZ
         waitUntil("the test tone arrives", UI_MS) { meter.probeDbfs > TONE_HEARD_DBFS }
 
+        // From the screen going off on: the gap of trial 8 came 1.3 s after it.
+        val probe = Probe(meter)
         Phone.screenOff()
         Phone.shell("dumpsys battery unplug")
         val forced = Phone.shell("dumpsys deviceidle force-idle")
-        waitUntil("the phone is in Doze ($forced)", UI_MS) { power.isDeviceIdleMode }
+        waitUntil("the phone is in Doze ($forced)", UI_MS) {
+            probe.sample()
+            power.isDeviceIdleMode
+        }
+        // The log is cleared so that only Doze counts; what came before goes to logcat first.
+        dumpLog("before Doze")
         DiagnosticLog.clear()
 
         // Watched, not slept: sound must arrive within every second.
@@ -116,6 +129,7 @@ class IdlePhoneE2eTest {
             assertTrue("still in Doze", power.isDeviceIdleMode)
             assertTrue("in Doze, the wake lock is held: ${Phone.heldWakeLocks()}", Phone.monitorWakeLockHeld())
             assertFalse("no outage in Doze: ${DiagnosticLog.text()}", "-> INTERRUPTED" in DiagnosticLog.text())
+            probe.sample()
             val now = SystemClock.elapsedRealtime()
             if (now - checkedAt >= SOUND_WINDOW_MS) {
                 assertTrue("sound arrives in Doze, within ${now - checkedAt} ms: ${DiagnosticLog.text()}", meter.totalBuffers > buffers)
@@ -140,6 +154,57 @@ class IdlePhoneE2eTest {
 
     private fun relay(): TcpRelay = checkNotNull(relay)
 
+    /**
+     * Writes to logcat, at every poll in Doze, what tells a gap in the sound apart: the decoded
+     * buffers, the packets of the sound the relay passed on and how long ago the last one was, and,
+     * once no buffer came for [STALL_SAMPLE_MS], what the playback thread is doing. It feeds the
+     * audio and the video renderer alike, so a video renderer that hangs, for example on the screen's
+     * surface that went with the screen, shows in its stack. Nothing here asserts.
+     */
+    private inner class Probe(private val meter: LevelMeter) {
+        private val startedAt = SystemClock.elapsedRealtime()
+        private var lastBuffers = meter.totalBuffers
+        private var lastGrowthAt = startedAt
+        private var lastStack = ""
+        private val playbackThread: Thread? =
+            Thread.getAllStackTraces().keys.firstOrNull { it.name == PLAYBACK_THREAD }
+
+        fun sample() {
+            val now = SystemClock.elapsedRealtime()
+            val buffers = meter.totalBuffers
+            if (buffers != lastBuffers) {
+                lastBuffers = buffers
+                lastGrowthAt = now
+            }
+            val relay = relay()
+            val sinceAudio = if (relay.lastAudioPacketAtMs > 0) now - relay.lastAudioPacketAtMs else -1
+            Log.i(
+                TAG,
+                "probe +${now - startedAt} ms: buffers $buffers (none for ${now - lastGrowthAt} ms), " +
+                    "sound packets ${relay.audioPackets.get()} (last $sinceAudio ms ago), picture packets ${relay.videoPackets.get()}, " +
+                    "state ${MonitorMode.state}",
+            )
+            if (now - lastGrowthAt < STALL_SAMPLE_MS) return
+            val thread = playbackThread
+            val stack = thread?.stackTrace?.take(STACK_FRAMES)?.joinToString("\n  at ")
+                ?: "no thread named $PLAYBACK_THREAD"
+            // The same stack again is said in a word, so that a long hang stays readable.
+            if (stack == lastStack) {
+                Log.i(TAG, "probe: playback thread (${thread?.state}) still at the same place")
+            } else {
+                Log.i(TAG, "probe: playback thread (${thread?.state}):\n  at $stack")
+                lastStack = stack
+            }
+        }
+    }
+
+    /** The whole diagnostic log, verbose, line by line to logcat, where a later clear cannot reach it. */
+    private fun dumpLog(what: String) {
+        val lines = DiagnosticLog.text().lines()
+        Log.i(TAG, "diagnostic log $what, ${lines.size} lines:")
+        lines.forEach { Log.i(TAG, "log: $it") }
+    }
+
     /** T6: waits against the clock of the device, with a generous limit for slow runners. */
     private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
@@ -163,6 +228,9 @@ class IdlePhoneE2eTest {
 
         /** T3: the shortest detection time and grace period the settings allow. */
         val SHORT = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 10, maxReconnectDelaySeconds = 5)
+            // The detailed log: what the player had at hand when it began to wait, and when the
+            // sound output ran dry. The service takes it from the settings at the start.
+            .copy(diagnosticLog = true)
         const val DETECTION_MS = 3_000L
         const val GRACE_MS = 10_000L
 
@@ -179,5 +247,13 @@ class IdlePhoneE2eTest {
         const val UI_MS = 15_000L
         const val POLL_MS = 100L
         const val LOG_LINES = 40
+        const val TAG = "IdlePhoneE2eTest"
+
+        /** The thread Media3 plays on; it feeds the sound and the picture. */
+        const val PLAYBACK_THREAD = "ExoPlayer:Playback"
+
+        /** No decoded buffer for this long, and the probe looks at the playback thread. */
+        const val STALL_SAMPLE_MS = 200L
+        const val STACK_FRAMES = 25
     }
 }

@@ -293,6 +293,18 @@ class TcpRelay(
     /** The port on the phone that leads to the camera. */
     val port: Int = server.localPort
 
+    /**
+     * With filtering: the RTP packets of the sound and of the picture passed on to the app, and when
+     * the last packet of the sound was, in [SystemClock.elapsedRealtime]. Tests that watch the sound
+     * tell by them whether a gap came with the camera's data or behind it, in the app.
+     */
+    val audioPackets = AtomicInteger()
+    val videoPackets = AtomicInteger()
+
+    @Volatile
+    var lastAudioPacketAtMs: Long = 0
+        private set
+
     /** Without [media]: the RTSP messages of the camera passed on, and the frames held back. */
     val answers = AtomicInteger()
     val withheldFrames = AtomicInteger()
@@ -492,6 +504,8 @@ class TcpRelay(
         // Video packets dropped so far; the ones passed on are numbered without the gap, as a
         // camera that sends fewer would number them.
         var droppedVideo = 0
+        // What the message about to be written is: RTP of the sound, of the picture, or neither.
+        var passing = PASSING_OTHER
         try {
             val input = DataInputStream(BufferedInputStream(from.getInputStream()))
             val output = to.getOutputStream()
@@ -562,8 +576,14 @@ class TcpRelay(
                         videoLastTimestamp = timestamp
                         if (videoTimestampShift >= 0) writeTimestamp(packet, (timestamp - videoTimestampShift) and TIMESTAMP_MASK)
                     }
+                    passing = when {
+                        !rtp || length < RTP_HEADER -> PASSING_OTHER
+                        isVideo -> PASSING_VIDEO
+                        else -> PASSING_AUDIO
+                    }
                     byteArrayOf(first.toByte(), channel.toByte(), (length shr 8).toByte(), length.toByte()) + packet
                 } else {
+                    passing = PASSING_OTHER
                     answers.incrementAndGet()
                     rtspMessage(first, input).also {
                         if (recording) rtsp += RtspMessage(connection, fromApp = false, it.toString(Charsets.UTF_8))
@@ -573,6 +593,13 @@ class TcpRelay(
                 if (from.isClosed || to.isClosed) break
                 output.write(message)
                 output.flush()
+                when (passing) {
+                    PASSING_AUDIO -> {
+                        audioPackets.incrementAndGet()
+                        lastAudioPacketAtMs = SystemClock.elapsedRealtime()
+                    }
+                    PASSING_VIDEO -> videoPackets.incrementAndGet()
+                }
             }
         } catch (_: IOException) {
             // The other side is gone or the relay dropped the connection.
@@ -695,6 +722,9 @@ class TcpRelay(
         private const val SEQUENCES = 65_536
         private const val SEQUENCE_MASK = 0xFFFF
         private const val DYNAMIC_PAYLOAD_TYPES = 96
+        private const val PASSING_OTHER = 0
+        private const val PASSING_AUDIO = 1
+        private const val PASSING_VIDEO = 2
         private const val RTP_EXTENSION = 0x10
         private const val NAL_TYPE = 0x1F
         private const val NAL_NON_IDR_SLICE = 1
