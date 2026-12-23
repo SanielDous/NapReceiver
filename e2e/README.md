@@ -36,6 +36,34 @@ of the emulator image. Now and then they made Settings search for Wi-Fi networks
 the virtual Wi-Fi then stalled the camera's stream, and the sparse AAC sound got nothing for 5 to
 6 s, an outage in tests that expect none.
 
+## Audible sound
+
+Every other test reads the app's own level meter and flags, which sit in front of the player's
+volume, the stream volumes and Android's mixer. `AudibleSoundE2eTest` listens at the emulator's
+speaker instead (`.github/workflows/audible-sound.yml`; by hand on any branch, called by another
+workflow with `workflow_call`, or on a pull request that changes this block):
+
+- `host-ear-setup.sh` starts PulseAudio on the runner with a null sink `ear` as the emulator's
+  speaker, a virtual display, and `host-ear.py`, which records the monitor of `ear` and answers
+  the tests on 10.0.2.2:8766 with the level of what it heard, the level of the 1000 Hz test tone
+  and of 1500 Hz as a control.
+- The emulator starts without `-noaudio` and without `-no-window`: with `-no-window` it runs its
+  headless QEMU, which has no PulseAudio ("Could not init `pa' audio driver"). `-qt-hide-window`
+  keeps the window hidden.
+- `host-ear-priority.sh` gives the sound threads of QEMU (`threaded-ml`) and of PulseAudio
+  real-time priority once the emulator runs. Without it the emulator's audio driver failed under
+  load, mostly while the camera's picture was decoded ("pcm_writei failed ... I/O error" in
+  logcat), and the speaker stayed silent until the stream closed.
+- Before the class and before each test a tone of the test itself must be heard steadily without
+  a driver error, so that a silence in a test is the app's. A failure names the driver errors
+  seen meanwhile.
+- The tests: the G.711 and the AAC camera's tone heard while connected and nothing after the
+  stop; the app's mute silences the speaker and unmute brings the tone back; the alarm of an
+  outage heard all the time until acknowledged and then nothing; at a media volume of zero no
+  camera but the alarm, which is much quieter at the lowest alarm volume step (alarm stream).
+- They run only with the instrumentation argument `audibleSound=true`; in the shards they are
+  skipped. The artifact `audible-results` holds the recording (`ear/heard.wav`) and its marks.
+
 ## Store screenshots
 
 `store/` holds the camera of the store screenshots (issue #161, spec 12.7 R5a): `mediamtx.yml`
