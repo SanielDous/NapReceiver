@@ -95,12 +95,10 @@ classes() {
 }
 
 argument=-Pandroid.testInstrumentationRunnerArguments
+# TEMPORARY probe of a throwaway pull request: every shard runs only VideoRepairE2eTest on a fresh
+# emulator; shards 1 to 3 the whole class (as in CI), shards 4 to 6 only the thinned-video test.
 case "${1:-}" in
-  1) echo "$argument.class=$(classes "${shard1[@]}")" ;;
-  2) echo "$argument.class=$(classes "${shard2[@]}")" ;;
-  3) echo "$argument.class=$(classes "${shard3[@]}")" ;;
-  4) echo "$argument.class=$(classes "${shard4[@]}")" ;;
-  5) echo "$argument.class=$(classes "${shard5[@]}")" ;;
-  6) echo "$argument.notClass=$(classes "${shard1[@]}" "${shard2[@]}" "${shard3[@]}" "${shard4[@]}" "${shard5[@]}")" ;;
+  1|2|3) echo "$argument.class=$package.VideoRepairE2eTest" ;;
+  4|5|6) echo "$argument.class=$package.VideoRepairE2eTest#aCameraWithOneFrameEveryTwoSecondsIsNotToldAsOld" ;;
   *) echo "usage: $0 1|2|3|4|5|6" >&2; exit 2 ;;
 esac

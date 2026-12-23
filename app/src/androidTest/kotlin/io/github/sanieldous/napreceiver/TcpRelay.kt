@@ -548,6 +548,30 @@ class TcpRelay(
                         continue
                     }
                     val videoHeld = videoLateMs > 0 && System.currentTimeMillis() - openedAt < videoLateMs
+                    if (isVideo) {
+                        // TEMPORARY probe: one line per video frame (its first packet), and the switch.
+                        val thinning = videoKeyFramesOnly
+                        val nonKey = betweenKeyFrames(packet)
+                        val dropping = !video || videoHeld || (thinning && nonKey)
+                        val timestamp = readTimestamp(packet)
+                        if (thinning && !probeSwitchSeen) {
+                            probeSwitchSeen = true
+                            videoProbe += "${SystemClock.elapsedRealtime()} relay switch seen conn=$connection"
+                        }
+                        if (timestamp != probeFrameTs) {
+                            if (probeFrameTs >= 0) videoProbe += probeFrameLine(connection)
+                            probeFrameTs = timestamp
+                            probeFrameAt = SystemClock.elapsedRealtime()
+                            probePackets = 0
+                            probeNonKey = false
+                            probePassed = false
+                            probeDropped = false
+                        }
+                        probePackets++
+                        probeNonKey = probeNonKey || nonKey
+                        if (dropping) probeDropped = true else probePassed = true
+                        probeLastAt = SystemClock.elapsedRealtime()
+                    }
                     if (isVideo && (!video || videoHeld || (videoKeyFramesOnly && betweenKeyFrames(packet)))) {
                         withheldFrames.incrementAndGet()
                         droppedVideo++
@@ -590,6 +614,8 @@ class TcpRelay(
                 } else {
                     answers.incrementAndGet()
                     rtspMessage(first, input).also {
+                        it.toString(Charsets.UTF_8).lines().filter { line -> line.startsWith("RTP-Info", ignoreCase = true) }
+                            .forEach { line -> videoProbe += "${SystemClock.elapsedRealtime()} relay conn=$connection $line" }
                         if (recording) rtsp += RtspMessage(connection, fromApp = false, it.toString(Charsets.UTF_8))
                     }
                 }
@@ -605,11 +631,29 @@ class TcpRelay(
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         } finally {
+            if (probeFrameTs >= 0) videoProbe += probeFrameLine(connection)
+            videoProbe += "${SystemClock.elapsedRealtime()} relay connection end conn=$connection"
             if (recording) closedConnections += connection
             drop(from)
             drop(to)
         }
     }
+
+    /** TEMPORARY probe: every video frame of the camera, as the relay saw and passed or dropped it. */
+    val videoProbe = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
+    @Volatile private var probeSwitchSeen = false
+    private var probeFrameTs = -1L
+    private var probeFrameAt = 0L
+    private var probeLastAt = 0L
+    private var probePackets = 0
+    private var probeNonKey = false
+    private var probePassed = false
+    private var probeDropped = false
+
+    private fun probeFrameLine(connection: Int): String =
+        "$probeFrameAt relay frame conn=$connection ts=$probeFrameTs last=$probeLastAt packets=$probePackets " +
+            "key=${!probeNonKey} passed=$probePassed dropped=$probeDropped"
 
     /**
      * Whether an H.264 packet (RFC 6184) carries a frame that is no key frame: a slice of a non-IDR

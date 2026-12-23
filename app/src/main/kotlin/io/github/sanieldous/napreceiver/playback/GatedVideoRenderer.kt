@@ -242,6 +242,7 @@ internal class GatedVideoRenderer(
      * reset of the position), never goes on to the player: the decoder goes, the player plays on.
      */
     private fun videoFailed(e: Exception) {
+        FrameProbe.add("videoFailed ${e.javaClass.simpleName}")
         runCatching { releaseCodec() }
         // No error: the set-up goes on off the playback thread, and the decoder comes once it is done.
         if (OffThreadCodecFactory.stillSettingUp(e)) return
@@ -374,7 +375,10 @@ internal class GatedVideoRenderer(
     ): Boolean {
         // Tests: the frame stays in the decoder, as with one that is stuck.
         if (hooks.withholdFrames()) return false
-        return super.processOutputBuffer(
+        val renderedBefore = decoderCounters.renderedOutputBufferCount
+        val skippedBefore = decoderCounters.skippedOutputBufferCount
+        val droppedBefore = decoderCounters.droppedBufferCount
+        val done = super.processOutputBuffer(
             positionUs,
             elapsedRealtimeUs,
             codec,
@@ -387,9 +391,26 @@ internal class GatedVideoRenderer(
             isLastBuffer,
             format,
         )
+        if (FrameProbe.enabled) {
+            val what = when {
+                decoderCounters.renderedOutputBufferCount != renderedBefore -> "rendered"
+                decoderCounters.skippedOutputBufferCount != skippedBefore -> "skipped"
+                decoderCounters.droppedBufferCount != droppedBefore -> "dropped"
+                done -> "done"
+                else -> null
+            }
+            if (what != null) {
+                FrameProbe.add(
+                    "out $what pts=$bufferPresentationTimeUs pos=$positionUs early=${bufferPresentationTimeUs - positionUs} " +
+                        "codec=${System.identityHashCode(codec)} state=$state rendered=${decoderCounters.renderedOutputBufferCount}",
+                )
+            }
+        }
+        return done
     }
 
     override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
+        FrameProbe.add("in pts=${buffer.timeUs} key=${buffer.isKeyFrame} codec=${System.identityHashCode(codec)}")
         if (buffer.isKeyFrame) keyFrames.incrementAndGet()
         super.onQueueInputBuffer(buffer)
     }
@@ -477,6 +498,7 @@ internal class GatedVideoRenderer(
                 codecSetup?.cancel()
             }
             MSG_SET_VIDEO_OUTPUT -> {
+                FrameProbe.add("output ${System.identityHashCode(message)} (was ${System.identityHashCode(playerOutput)}) tap=${tap != null}")
                 // F5a: for the log of a picture that stands still on the screen.
                 if (message !== playerOutput) {
                     log(
@@ -694,6 +716,7 @@ internal class GatedVideoRenderer(
     private fun restartDecoder(now: Long) {
         val stoodMs = stallWatch.sinceLastFrameMs(now)
         val keyFramesSince = keyFrames.get() - keyFramesAtFrame
+        FrameProbe.add("restartDecoder")
         runCatching { releaseCodec() }
         mendedInSession = true
         restarts.incrementAndGet()

@@ -88,6 +88,7 @@ class VideoRepairE2eTest {
                 MonitorService.newVideoDecoderFailsForTests = false
                 MonitorService.videoDecoderSetupDelayForTestsMs = null
                 DiagnosticLog.verbose = false
+                io.github.sanieldous.napreceiver.playback.FrameProbe.enabled = false
                 MonitorMode.notice = ""
             }
         }
@@ -528,18 +529,39 @@ class VideoRepairE2eTest {
      */
     @Test
     fun aCameraWithOneFrameEveryTwoSecondsIsNotToldAsOld() {
+        io.github.sanieldous.napreceiver.playback.FrameProbe.events.clear()
+        io.github.sanieldous.napreceiver.playback.FrameProbe.enabled = true
+        val marks = mutableListOf("${SystemClock.elapsedRealtime()} test start")
         startConnected()
+        marks += "${SystemClock.elapsedRealtime()} test connected"
         waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
+        marks += "${SystemClock.elapsedRealtime()} test first frame seen"
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        marks += "${SystemClock.elapsedRealtime()} test playing seen"
         val waitsBefore = WaitSpan.begin()
 
+        marks += "${SystemClock.elapsedRealtime()} test switch shown=${MonitorService.shownVideoFrames}"
         relay().videoKeyFramesOnly = true
         drainFullRateFrames()
+        marks += "${SystemClock.elapsedRealtime()} test drained shown=${MonitorService.shownVideoFrames}"
         val shown = mutableListOf<Long>()
-        repeat(FEW_FRAMES_WINDOWS) {
+        repeat(FEW_FRAMES_WINDOWS) { window ->
             val from = MonitorService.shownVideoFrames
+            marks += "${SystemClock.elapsedRealtime()} test window $window begins shown=$from"
             SystemClock.sleep(FEW_FRAMES_WINDOW_MS)
             shown += MonitorService.shownVideoFrames - from
+        }
+        marks += "${SystemClock.elapsedRealtime()} test windows end shown=${MonitorService.shownVideoFrames} $shown"
+        io.github.sanieldous.napreceiver.playback.FrameProbe.enabled = false
+        val probe = (marks + relay().videoProbe + io.github.sanieldous.napreceiver.playback.FrameProbe.events)
+            .sortedBy { it.substringBefore(' ').toLongOrNull() ?: 0L }
+        probe.forEachIndexed { index, line ->
+            Log.i("FrameProbe", line)
+            if (index % 100 == 99) SystemClock.sleep(50)
+        }
+        DiagnosticLog.text().lines().forEachIndexed { index, line ->
+            Log.i("FrameProbeLog", line)
+            if (index % 100 == 99) SystemClock.sleep(50)
         }
         val log = DiagnosticLog.text()
         Log.i(TAG, "key frames only: frames shown per $FEW_FRAMES_WINDOW_MS ms $shown")

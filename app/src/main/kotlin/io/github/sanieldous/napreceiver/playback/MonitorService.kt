@@ -1357,6 +1357,7 @@ class MonitorService : MediaSessionService() {
         shownFramesInPeriod += newlyShown
         shownVideoFrames += newlyShown
         lastShownFrames = shown
+        FrameProbe.add("tick shownVideoFrames=$shownVideoFrames counters.rendered=$shown position=${player.currentPosition}")
     }
 
     /**
