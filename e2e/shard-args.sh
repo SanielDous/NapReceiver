@@ -72,11 +72,17 @@ classes() {
 }
 
 argument=-Pandroid.testInstrumentationRunnerArguments
+# PROBE (throwaway pull request, never merged): five emulators play the screen's picture after
+# different predecessors. P = the classes before the red "old start" in CI run 51366010489.
+probe=ScreenPictureSequencesE2eTest
+s10="$probe#s10_startByIntentRightAfterTheAppOpened"
+before=(AlarmFromServiceE2eTest AlarmGapsTest AlarmLeavesScreensTest AlarmRepeatE2eTest AlarmScreenE2eTest
+  AlarmToneE2eTest AppLanguagesTest AppManifestTest AudibleSoundE2eTest)
 case "${1:-}" in
-  1) echo "$argument.class=$(classes "${shard1[@]}")" ;;
-  2) echo "$argument.class=$(classes "${shard2[@]}")" ;;
-  3) echo "$argument.class=$(classes "${shard3[@]}")" ;;
-  4) echo "$argument.class=$(classes "${shard4[@]}")" ;;
-  5) echo "$argument.notClass=$(classes "${shard1[@]}" "${shard2[@]}" "${shard3[@]}" "${shard4[@]}")" ;;
+  1) echo "$argument.class=$(classes "$probe")" ;;
+  2) echo "$argument.class=$(classes "${before[@]}" CameraPicturesTest "$s10")" ;;
+  3) echo "$argument.class=$(classes "${before[@]}" CameraPicturesTest "$probe")" ;;
+  4) echo "$argument.class=$(classes CameraPicturesTest "$s10")" ;;
+  5) echo "$argument.class=$(classes "${before[@]}" "$s10")" ;;
   *) echo "usage: $0 1|2|3|4|5" >&2; exit 2 ;;
 esac
