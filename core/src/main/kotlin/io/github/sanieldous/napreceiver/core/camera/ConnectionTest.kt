@@ -1,5 +1,7 @@
 package io.github.sanieldous.napreceiver.core.camera
 
+import io.github.sanieldous.napreceiver.core.stream.TlsPeer
+
 public enum class TrackKind { VIDEO, AUDIO, OTHER }
 
 /** One track of a stream as the connection test found it (F3). */
@@ -62,6 +64,25 @@ public enum class ConnectionFailure {
 
     /** F15: monitoring is running, and a test would open a second connection to the camera. */
     MONITORING_RUNNING,
+
+    /**
+     * F4b: the camera (`rtsps://`) showed a certificate that is not remembered for it and that
+     * Android does not trust; [ConnectionTestResult.Failed.certificate] is its fingerprint, for
+     * the question whether to remember it. Nothing of RTSP was sent.
+     */
+    CERTIFICATE_NOT_CONFIRMED,
+
+    /**
+     * F4b: the camera showed another certificate than the one remembered for it; its fingerprint
+     * is in [ConnectionTestResult.Failed.certificate]. Nothing of RTSP was sent.
+     */
+    CERTIFICATE_CHANGED,
+
+    /** F4b: what answers at the address of an `rtsps://` camera speaks no TLS (plain RTSP, most likely). */
+    NO_TLS,
+
+    /** F4b: the TLS handshake with the camera failed. */
+    TLS_FAILED,
 }
 
 
@@ -105,7 +126,11 @@ public object RtspAnswers {
 /** F3: what "Test connection" found out. */
 public sealed interface ConnectionTestResult {
 
-    public data class Reachable(val tracks: List<StreamTrack>) : ConnectionTestResult {
+    public data class Reachable(
+        val tracks: List<StreamTrack>,
+        /** F4b: the TLS connection of an `rtsps://` camera, null for plain RTSP. */
+        val tls: TlsPeer? = null,
+    ) : ConnectionTestResult {
         /** Without sound there is nothing to monitor (F22a). */
         public val hasAudio: Boolean get() = tracks.any { it.kind == TrackKind.AUDIO }
     }
@@ -114,6 +139,17 @@ public sealed interface ConnectionTestResult {
         val reason: ConnectionFailure,
         /** A short technical note for the log and for bug reports. Never contains credentials. */
         val technical: String = "",
+        /**
+         * F4b: the fingerprint of the certificate the camera showed, for
+         * [ConnectionFailure.CERTIFICATE_NOT_CONFIRMED] and [ConnectionFailure.CERTIFICATE_CHANGED];
+         * empty otherwise.
+         */
+        val certificate: String = "",
+        /**
+         * F4b: for [ConnectionFailure.CERTIFICATE_CHANGED], the certificate remembered for the
+         * address, which the camera no longer showed; empty otherwise.
+         */
+        val rememberedCertificate: String = "",
     ) : ConnectionTestResult
 }
 

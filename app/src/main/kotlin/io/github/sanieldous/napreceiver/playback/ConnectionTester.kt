@@ -25,11 +25,20 @@ import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.camera.StreamTrack
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
 import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
+import io.github.sanieldous.napreceiver.core.stream.CameraTls
+import io.github.sanieldous.napreceiver.core.stream.CertificateFingerprint
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
+import io.github.sanieldous.napreceiver.core.stream.TlsConnectionLostException
+import io.github.sanieldous.napreceiver.core.stream.TlsPeer
+import io.github.sanieldous.napreceiver.core.stream.TlsProblem
 import io.github.sanieldous.napreceiver.core.stream.VpnBlocksHomeNetworkException
 import io.github.sanieldous.napreceiver.core.stream.VpnHint
 import io.github.sanieldous.napreceiver.core.stream.WayKind
 import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
+import io.github.sanieldous.napreceiver.core.stream.refusedCertificate
+import io.github.sanieldous.napreceiver.core.stream.replacedCertificate
+import io.github.sanieldous.napreceiver.core.stream.tlsProblem
 import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.stream.vpnWithoutNameServer
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
@@ -80,16 +89,28 @@ class ConnectionTester @VisibleForTesting constructor(
         return wayFor(host).also { wayOfTest = it?.kind ?: WayKind.NONE }
     }
 
+    /**
+     * The TLS connection of the test under way (F4b), heard from the socket factory; null for a
+     * plain camera or before the handshake.
+     */
+    @Volatile
+    private var peer: TlsPeer? = null
+
     /** [url] carries the credentials. They never reach the result or the log. */
-    suspend fun test(url: String): ConnectionTestResult = run(url, audioOnly = false)
+    suspend fun test(url: String): ConnectionTestResult = run(url, audioOnly = false, certificate = "")
+
+    /** F4b: as [test], with the [certificate] remembered or just accepted for the camera. */
+    suspend fun test(url: String, certificate: String): ConnectionTestResult = run(url, audioOnly = false, certificate)
 
     /**
      * F10b: asks the camera for the audio track alone and passes only if sound really plays for a
      * few seconds. Some cameras confirm such a request and then send nothing (F10a).
      */
-    suspend fun testAudioOnly(url: String): ConnectionTestResult = run(url, audioOnly = true)
+    suspend fun testAudioOnly(url: String): ConnectionTestResult = run(url, audioOnly = true, certificate = "")
 
-    private suspend fun run(url: String, audioOnly: Boolean): ConnectionTestResult {
+    suspend fun testAudioOnly(url: String, certificate: String): ConnectionTestResult = run(url, audioOnly = true, certificate)
+
+    private suspend fun run(url: String, audioOnly: Boolean, certificate: String): ConnectionTestResult {
         check(Looper.myLooper() == Looper.getMainLooper()) { "the connection test runs on the main thread" }
         if (MonitorMode.state != WatchdogState.OFF) {
             return ConnectionTestResult.Failed(ConnectionFailure.MONITORING_RUNNING)
@@ -106,7 +127,7 @@ class ConnectionTester @VisibleForTesting constructor(
         blockedWay(url, kind, allowed)?.let { return ConnectionTestResult.Failed(it) }
         DiagnosticLog.captureMedia3()
         val player = ExoPlayer.Builder(context.applicationContext)
-            .setMediaSourceFactory(cameraSource())
+            .setMediaSourceFactory(cameraSource(url, certificate))
             .build()
         return try {
             player.volume = 0f
@@ -125,7 +146,7 @@ class ConnectionTester @VisibleForTesting constructor(
                             override fun onPlaybackStateChanged(playbackState: Int) {
                                 val tracks = player.currentTracks
                                 if (playbackState == Player.STATE_READY && continuation.isActive) {
-                                    continuation.resume(ConnectionTestResult.Reachable(read(tracks)))
+                                    continuation.resume(ConnectionTestResult.Reachable(read(tracks), peer))
                                 }
                             }
 
@@ -134,7 +155,7 @@ class ConnectionTester @VisibleForTesting constructor(
                             }
                         },
                     )
-                    player.setMediaItem(MediaItem.fromUri(url))
+                    player.setMediaItem(MediaItem.fromUri(RtspUrl.forPlayer(url)))
                     player.playWhenReady = true
                     player.prepare()
                 }
@@ -173,7 +194,10 @@ class ConnectionTester @VisibleForTesting constructor(
      * level of the page. The caller releases the [LiveCheck.preview] on every way out; a check that
      * is cancelled before it returns releases its player itself. F15: refused beside monitoring.
      */
-    suspend fun checkLive(url: String): LiveCheck {
+    suspend fun checkLive(url: String): LiveCheck = checkLive(url, certificate = "")
+
+    /** F4b: as [checkLive], with the [certificate] remembered or just accepted for the camera. */
+    suspend fun checkLive(url: String, certificate: String): LiveCheck {
         check(Looper.myLooper() == Looper.getMainLooper()) { "the check runs on the main thread" }
         if (MonitorMode.state != WatchdogState.OFF) {
             return LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.MONITORING_RUNNING), soundArrived = false, preview = null)
@@ -195,7 +219,7 @@ class ConnectionTester @VisibleForTesting constructor(
                 DecodedOnlyAudioSink(DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(TeeAudioProcessor(level))).build())
         }
         val player = ExoPlayer.Builder(context.applicationContext, renderers)
-            .setMediaSourceFactory(cameraSource())
+            .setMediaSourceFactory(cameraSource(url, certificate))
             .build()
         val preview = LivePreview(player, level)
         var kept = false
@@ -247,13 +271,17 @@ class ConnectionTester @VisibleForTesting constructor(
 
     /**
      * N4a: every socket of the player goes the way [CameraRoutes] chooses, checked again per socket;
-     * the kind of the way is kept for the text of a failure ([told]).
+     * the kind of the way is kept for the text of a failure ([told]). F4b: for an `rtsps://` address
+     * the TLS goes over that socket, with the [certificate] of the camera or one Android trusts.
      */
-    private fun cameraSource(): RtspMediaSource.Factory =
-        RtspMediaSource.Factory()
+    private fun cameraSource(url: String, certificate: String): RtspMediaSource.Factory {
+        peer = null
+        val tls = if (RtspUrl.isSecure(url)) CameraTls(certificate, AndroidTrust, onSecured = { peer = it }) else null
+        return RtspMediaSource.Factory()
             .setForceUseRtpTcp(true)
-            .setSocketFactory(TimedSocketFactory(network = ::wayTo))
+            .setSocketFactory(TimedSocketFactory(tls = tls, network = ::wayTo))
             .setDebugLoggingEnabled(true)
+    }
 
     /**
      * Waits until [player] plays [url] or fails, at most [TIMEOUT_MS]. The tracks are known after the
@@ -266,7 +294,7 @@ class ConnectionTester @VisibleForTesting constructor(
                     object : Player.Listener {
                         override fun onPlaybackStateChanged(playbackState: Int) {
                             if (playbackState == Player.STATE_READY && continuation.isActive) {
-                                continuation.resume(ConnectionTestResult.Reachable(read(player.currentTracks)))
+                                continuation.resume(ConnectionTestResult.Reachable(read(player.currentTracks), peer))
                             }
                         }
 
@@ -275,7 +303,7 @@ class ConnectionTester @VisibleForTesting constructor(
                         }
                     },
                 )
-                player.setMediaItem(MediaItem.fromUri(url))
+                player.setMediaItem(MediaItem.fromUri(RtspUrl.forPlayer(url)))
                 player.playWhenReady = true
                 player.prepare()
             }
@@ -306,6 +334,29 @@ class ConnectionTester @VisibleForTesting constructor(
     }
 
     private fun failure(error: PlaybackException): ConnectionTestResult.Failed {
+        // F4b: the certificate or the TLS of an rtsps:// camera; nothing of RTSP was sent.
+        error.tlsProblem()?.let { problem ->
+            val reason = when (problem) {
+                TlsProblem.NOT_CONFIRMED -> ConnectionFailure.CERTIFICATE_NOT_CONFIRMED
+                TlsProblem.CHANGED -> ConnectionFailure.CERTIFICATE_CHANGED
+                TlsProblem.PLAIN_SERVER -> ConnectionFailure.NO_TLS
+                TlsProblem.HANDSHAKE_FAILED -> ConnectionFailure.TLS_FAILED
+            }
+            val detail = DiagnosticLog.redact(error.cause?.message ?: error.message.orEmpty()).take(MAX_DETAIL)
+            return ConnectionTestResult.Failed(
+                reason,
+                "${problem.words}: $detail",
+                certificate = error.refusedCertificate().orEmpty(),
+                rememberedCertificate = error.replacedCertificate().orEmpty(),
+            )
+        }
+        // F4b: the connection ended during the TLS handshake. Monitoring retries that like any lost
+        // connection; a test asked once, and at an rtsps:// address that is most often a port
+        // without TLS that closes, or a camera that will not speak TLS with the app.
+        if (generateSequence<Throwable>(error) { it.cause }.any { it is TlsConnectionLostException }) {
+            val detail = DiagnosticLog.redact(error.cause?.message ?: error.message.orEmpty()).take(MAX_DETAIL)
+            return ConnectionTestResult.Failed(ConnectionFailure.TLS_FAILED, "connection lost during the TLS handshake: $detail")
+        }
         var current: Throwable? = error
         while (current != null) {
             val message = current.message.orEmpty()
@@ -350,7 +401,12 @@ class ConnectionTester @VisibleForTesting constructor(
 
     private fun describe(result: ConnectionTestResult): String = when (result) {
         is ConnectionTestResult.Reachable ->
-            result.tracks.joinToString { "${it.mimeType} ${it.detail}".trim() }.ifEmpty { "no tracks" }
+            result.tracks.joinToString { "${it.mimeType} ${it.detail}".trim() }.ifEmpty { "no tracks" } +
+                // F4b: how the certificate was accepted; its fingerprint shortened, nothing else of it.
+                result.tls?.let { tls ->
+                    ", ${tls.protocol}, certificate " +
+                        if (tls.trustedBySystem) "trusted by Android" else "remembered ${CertificateFingerprint.short(tls.fingerprint)}"
+                }.orEmpty()
 
         is ConnectionTestResult.Failed -> "${result.reason} ${result.technical}".trim()
     }

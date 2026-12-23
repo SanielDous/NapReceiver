@@ -98,8 +98,8 @@
     <string name="camera_background_hint">Un stream más pequeño para el segundo plano ahorra datos y batería. Si el campo queda vacío, se usa la dirección de arriba.</string>
     <string name="camera_password_hint">Se guarda cifrada en este teléfono.</string>
     <string name="camera_problem_name">Ponle un nombre a la cámara.</string>
-    <string name="camera_problem_main_url" formatted="false">La dirección debe empezar por rtsp:// e indicar la cámara. Una contraseña con /, ? o # va en el campo de la contraseña, no en la dirección. Escribe una @ en la ruta como %40.</string>
-    <string name="camera_problem_background_url" formatted="false">Deja el campo vacío o escribe una dirección que empiece por rtsp://. Una contraseña con /, ? o # va en el campo de la contraseña, no en la dirección. Escribe una @ en la ruta como %40.</string>
+    <string name="camera_problem_main_url" formatted="false">La dirección debe empezar por rtsp:// e indicar la cámara. Un puerto debe estar entre 1 y 65535. Una contraseña con /, ? o # va en el campo de la contraseña, no en la dirección. Escribe una @ en la ruta como %40.</string>
+    <string name="camera_problem_background_url" formatted="false">Deja el campo vacío o escribe una dirección que empiece por rtsp://. Un puerto debe estar entre 1 y 65535. Una contraseña con /, ? o # va en el campo de la contraseña, no en la dirección. Escribe una @ en la ruta como %40.</string>
     <string name="camera_locked_while_monitoring">Detén la vigilancia para cambiar la cámara.</string>
     <string name="camera_credentials_lost">El nombre de usuario y la contraseña de la cámara ya no se pueden leer. Vuelve a escribirlos.</string>
     <string name="camera_save_failed">No se ha podido guardar la cámara.</string>
@@ -729,4 +729,28 @@
     <string name="settings_file_passwords">Escribe la contraseña de estas cámaras en su página: %1$s.</string>
     <string name="settings_file_over_limit">No se han cargado porque como máximo se pueden guardar %1$d cámaras: %2$s.</string>
     <string name="settings_file_some_failed">Algunas cámaras del archivo no se han podido guardar.</string>
+    <!-- F4b: rtsps:// and the remembered certificate of a camera. -->
+    <string name="cause_certificate_changed">La cámara muestra otro certificado</string>
+    <string name="cause_certificate_not_confirmed">El certificado de la cámara no está confirmado</string>
+    <string name="cause_tls_failed">Falla la conexión cifrada con la cámara</string>
+    <string name="camera_test_certificate_not_confirmed">La cámara usa un certificado que la app aún no conoce. Deja que la app lo recuerde y vuelve a comprobar.</string>
+    <string name="camera_test_certificate_changed">La cámara muestra un certificado distinto del recordado. Tras restablecerla o con una cámara nueva es normal; si no, quizá responda otro dispositivo en su lugar.</string>
+    <string name="camera_test_no_tls">Algo responde en esta dirección, pero sin cifrado. Usa rtsp:// o el puerto de la cámara para rtsps (a menudo 322).</string>
+    <string name="camera_test_tls_failed">Ha fallado la conexión cifrada con la cámara. ¿Ofrece la cámara TLS 1.2 o superior en este puerto?</string>
+    <string name="certificate_question_title">¿Recordar el certificado de la cámara?</string>
+    <string name="certificate_question_text">Lo que responde en esta dirección muestra este certificado. A partir de ahora, la app solo se conecta aquí mientras se muestre el mismo.</string>
+    <string name="certificate_changed_title">Certificado cambiado</string>
+    <string name="certificate_changed_text">La cámara muestra otro certificado. Es normal tras restablecerla o con una cámara nueva. Si no, quizá responda otro dispositivo en su lugar. Acéptalo solo si sabes por qué ha cambiado.</string>
+    <string name="certificate_remembered_label">Recordado</string>
+    <string name="certificate_now_label">Ahora</string>
+    <string name="certificate_compare_hint">Huella SHA-256. Si la página web de la cámara muestra una, debería coincidir.</string>
+    <string name="action_certificate_remember">Recordar</string>
+    <string name="action_certificate_accept_new">Aceptar el certificado nuevo</string>
+    <string name="camera_certificate_heading">Cifrado (rtsps)</string>
+    <string name="camera_certificate_remembered">Certificado recordado (SHA-256):</string>
+    <string name="camera_certificate_none">Aún no hay ningún certificado recordado. La próxima comprobación lo muestra y pregunta.</string>
+    <string name="camera_certificate_note">Con rtsps, la imagen, el sonido y la contraseña viajan cifrados por la red. Eso no protege la cámara en sí, y solo sirve si el certificado recordado es realmente el de la cámara. rtsps todavía no se ha probado con cámaras reales, solo con una cámara de prueba.</string>
+    <string name="certificate_place">En %1$s</string>
+    <string name="camera_streams_unencrypted">La cámara indica estos streams sin cifrado (rtsp://). Si eliges uno, la app se conecta sin cifrado, también para el inicio de sesión.</string>
+    <string name="camera_url_unencrypted">Esta dirección no está cifrada; la contraseña se envía a ella.</string>
 </resources>

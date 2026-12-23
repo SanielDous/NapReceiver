@@ -2,9 +2,11 @@ package io.github.sanieldous.napreceiver.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.sanieldous.napreceiver.core.camera.AcceptedCertificate
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.CameraList
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.camera.RememberedCertificates
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import java.util.UUID
@@ -89,7 +91,11 @@ class CameraStore(
         val ids = ids()
         // Issue #250, F1a: at most 20 cameras; the screens and the settings file keep to it first.
         check(id in ids || CameraList.canAdd(ids.size)) { "no room for another camera" }
+        // F4b: a remembered certificate stays only while an address of the camera still names its
+        // place (host and port); this covers the page of the camera and a settings file alike.
+        val kept = if (id in ids) certificates(id).keptFor(settings.mainUrl, settings.backgroundUrl) else RememberedCertificates()
         preferences.edit().apply {
+            if (kept.isEmpty()) remove(key(id, CERTIFICATE)) else putString(key(id, CERTIFICATE), kept.encoded())
             if (id !in ids) putString(IDS, (ids + id).joinToString(SEPARATOR))
             putString(key(id, NAME), settings.name)
             putString(key(id, MAIN_URL), settings.mainUrl)
@@ -142,6 +148,27 @@ class CameraStore(
             remove(key(id, CHECKED_URL))
             remove(key(id, CHECKED_PICTURE))
         }.apply()
+    }
+
+    /**
+     * F4b: the certificates remembered for the camera, one for each place (host and port) of its
+     * `rtsps://` addresses. Not secret, so stored as they are; they never go into a settings file (S7).
+     */
+    fun certificates(id: String): RememberedCertificates =
+        if (id.isEmpty() || id !in ids()) RememberedCertificates() else RememberedCertificates.decoded(preferences.getString(key(id, CERTIFICATE), null))
+
+    /**
+     * F4b: remembers [accepted] for the stored camera, if it was accepted at the place of its main
+     * or background address; otherwise nothing changes. Called after [save], which takes away the
+     * certificates of places the camera no longer has.
+     */
+    fun rememberCertificate(id: String, accepted: AcceptedCertificate): Unit = synchronized(LOCK) {
+        if (id !in ids()) return
+        val mainUrl = preferences.getString(key(id, MAIN_URL), null) ?: return
+        val backgroundUrl = preferences.getString(key(id, BACKGROUND_URL), null).orEmpty()
+        if (!accepted.holdsFor(mainUrl) && !accepted.holdsFor(backgroundUrl)) return
+        val now = certificates(id).with(accepted)
+        preferences.edit().putString(key(id, CERTIFICATE), now.encoded()).apply()
     }
 
     fun saveLastCheck(id: String, check: LastCheck): Unit = synchronized(LOCK) {
@@ -205,10 +232,11 @@ class CameraStore(
         const val CHECKED_AT = "checkedAt"
         const val CHECKED_URL = "checkedUrl"
         const val CHECKED_PICTURE = "checkedPicture"
+        const val CERTIFICATE = "certificate"
         val LOCK = Any()
         val FIELDS = listOf(
             NAME, MAIN_URL, BACKGROUND_URL, OLD_TRANSPORT, AUDIO_ONLY, NOISE_GATE, GAIN, DEVICE_ID, USER, PASSWORD,
-            CHECKED_AT, CHECKED_URL, CHECKED_PICTURE,
+            CHECKED_AT, CHECKED_URL, CHECKED_PICTURE, CERTIFICATE,
         )
     }
 }

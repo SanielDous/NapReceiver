@@ -234,12 +234,15 @@ internal fun CameraAssistant(
                     parts != null -> {
                         state.host = parts.host
                         state.port = parts.port
+                        state.secure = parts.secure
                         if (parts.path.trimStart('/').isNotEmpty()) state.path = parts.path
                     }
 
                     selected != null && state.host.isBlank() -> {
                         state.host = selected.host
                         state.port = (selected.rtspPorts.firstOrNull() ?: PickedAddress.DEFAULT_PORT).toString()
+                        // The search finds plain RTSP only.
+                        state.secure = false
                     }
                 }
                 state.composeUrl(form)
@@ -364,6 +367,10 @@ internal class AssistantState {
     var path by mutableStateOf(maker?.let(ManualAddress::suggestedPath).orEmpty())
     var credentialsMoved by mutableStateOf(false)
 
+    // F4b: the address by hand began with rtsps://; the fields keep it, so that splitting never
+    // turns an encrypted address into a plain one.
+    var secure by mutableStateOf(false)
+
     // f1: the camera refused the sign-in; the page "sign in" says so at the password.
     var refused by mutableStateOf<ConnectionTestResult.Failed?>(null)
     var signInMissing by mutableStateOf(false)
@@ -397,7 +404,7 @@ internal class AssistantState {
 
     /** By hand, the address is made of its parts as they are typed. */
     fun composeUrl(form: CameraForm) {
-        if (byHand && !wholeUrl) form.mainUrl = ManualAddress.compose(host, port, path)
+        if (byHand && !wholeUrl) form.mainUrl = ManualAddress.compose(host, port, path, secure)
     }
 
     fun clearResults() {
@@ -627,6 +634,15 @@ private suspend fun runCheck(
                     state.rows = emptyList()
                     state.outcome = CheckOutcome.NotReached(result)
                 }
+
+                // F4b: the camera answered with TLS (or without, at an rtsps:// address); its
+                // certificate or its TLS stopped the check before the sign-in was sent.
+                ConnectionFailure.CERTIFICATE_NOT_CONFIRMED, ConnectionFailure.CERTIFICATE_CHANGED,
+                ConnectionFailure.NO_TLS, ConnectionFailure.TLS_FAILED,
+                -> {
+                    set(CheckRow.REACHABLE, RowStatus.DONE)
+                    state.outcome = CheckOutcome.NotReached(result)
+                }
             }
         }
         // What did not come to a result does not spin on.
@@ -636,7 +652,8 @@ private suspend fun runCheck(
     // Issue #132: streams the camera named are proven anew, also once a proof wrote one into the
     // form; a stream typed or chosen is checked as it is.
     val proofAgain = state.provenStreams != null && state.provenStreams == form.streamAddresses()
-    if (!state.byHand && (!PickedAddress.hasPath(form.mainUrl) || proofAgain)) {
+    // F4b: an rtsps:// address is checked as it is; the streams the camera names are rtsp://.
+    if (!state.byHand && !RtspUrl.isSecure(form.mainUrl) && (!PickedAddress.hasPath(form.mainUrl) || proofAgain)) {
         set(CheckRow.REACHABLE, RowStatus.RUNNING)
         val host = PickedAddress.hostOf(form.mainUrl).orEmpty()
         val announced = state.picked?.takeIf { it.host == host }?.onvifAddresses.orEmpty()

@@ -44,11 +44,22 @@ import javax.net.SocketFactory
  * [onRenumbered] hears of each renumbering ([RtpWrapGuard]), [onRtpInfo] of a `rtptime` in `RTP-Info`
  * that differs from the first timestamp of its channel (F5b), [onRtpInfoSummary] once per connection
  * of what it announced, [onRtpInfoFailed] once of a failure to read it. Off only for tests that show the loss.
+ *
+ * F4b: with [tls] (a camera addressed with `rtsps://`) the TLS handshake runs over the connection
+ * once it is connected and checked for its way, within what is left of the time limit, and at
+ * least [MIN_ADDRESS_TIMEOUT_MS]; nothing is sent before. Counting and guard then read the
+ * decrypted stream. A TLS failure ends the attempt at once, as the way does: no other address of
+ * the name is tried with a certificate that was refused.
  */
 public class TimedSocketFactory internal constructor(
     private val connectTimeoutMs: Int,
     private val newSocket: (SessionTraffic?) -> Socket,
     private val network: (host: String?) -> CameraNetwork?,
+    private val tls: CameraTls? = null,
+    /** F4b: the TCP socket under the TLS; it reads the encrypted bytes and counts nothing. */
+    private val plainSocket: () -> Socket = { Socket() },
+    /** F4b: the guard of a TLS connection, which reads the decrypted bytes. */
+    private val newGuard: () -> RtpWrapGuard? = { null },
 ) : SocketFactory() {
 
     public constructor(
@@ -58,11 +69,14 @@ public class TimedSocketFactory internal constructor(
         onRtpInfo: (channel: Int, clockHz: Int?, rtpTime: Long, firstTimestamp: Long) -> Unit = { _, _, _, _ -> },
         onRtpInfoFailed: (Throwable) -> Unit = {},
         onRtpInfoSummary: (entries: Int, matched: Int, laterTicks: Map<Int, Long>) -> Unit = { _, _, _ -> },
+        tls: CameraTls? = null,
         network: (host: String?) -> CameraNetwork?,
     ) : this(
         connectTimeoutMs,
         { traffic -> CountingSocket(traffic, if (guardRtp) RtpWrapGuard(onRtpInfo, onRtpInfoFailed, onRtpInfoSummary, onRenumbered) else null) },
         network,
+        tls,
+        newGuard = { if (guardRtp) RtpWrapGuard(onRtpInfo, onRtpInfoFailed, onRtpInfoSummary, onRenumbered) else null },
     )
 
     /**
@@ -78,6 +92,8 @@ public class TimedSocketFactory internal constructor(
      * be connected outside this factory, unchecked. Media3 does not use this one.
      */
     override fun createSocket(): Socket {
+        // F4b: a socket connected elsewhere would skip the TLS; Media3 does not use this one.
+        if (tls != null) throw IOException("an encrypted camera needs its host and port")
         val route = network(null) ?: throw NoHomeNetworkException()
         if (route.checksAfterConnect) throw NoHomeNetworkException()
         val socket = newSocket(traffic)
@@ -116,7 +132,7 @@ public class TimedSocketFactory internal constructor(
         addresses.forEachIndexed { index, address ->
             val leftMs = (deadline - System.nanoTime()) / NANOS_PER_MS
             val timeoutMs = maxOf(leftMs / (addresses.size - index), MIN_ADDRESS_TIMEOUT_MS.toLong()).toInt()
-            val socket = newSocket(session)
+            val socket = if (tls == null) newSocket(session) else plainSocket()
             var connected = false
             try {
                 if (!address.isLoopbackAddress) route.bind(socket)
@@ -124,10 +140,22 @@ public class TimedSocketFactory internal constructor(
                 socket.connect(InetSocketAddress(address, port), timeoutMs)
                 // N4a: before the socket goes back, so before a byte is sent: did it go the way?
                 if (!address.isLoopbackAddress) route.checkConnected(socket)
+                // F4b: the handshake goes over this very socket, bound and checked; it closes it on failure.
+                val handed = tls?.secure(
+                    socket,
+                    host ?: address.hostAddress,
+                    port,
+                    maxOf((deadline - System.nanoTime()) / NANOS_PER_MS, MIN_ADDRESS_TIMEOUT_MS.toLong()).toInt(),
+                    session,
+                    newGuard(),
+                ) ?: socket
                 connected = true
-                return socket
+                return handed
             } catch (e: NoHomeNetworkException) {
                 // The way is gone: no other address is tried.
+                throw e
+            } catch (e: CameraTlsException) {
+                // F4b: the camera answered; its certificate or its TLS is the problem, at any address.
                 throw e
             } catch (e: IOException) {
                 failures += if (e is SocketTimeoutException) {
@@ -202,14 +230,33 @@ public class SessionTraffic(private val onEnded: () -> Unit = {}) {
  * A socket that counts what it receives into [traffic] and tells when the other side ends it, and
  * that gives the received RTP to [guard] first (issue #140).
  */
-internal class CountingSocket(private val traffic: SessionTraffic?, private val guard: RtpWrapGuard? = null) : Socket() {
+internal class CountingSocket(traffic: SessionTraffic?, guard: RtpWrapGuard? = null) : Socket() {
 
     @Volatile
     private var closedHere = false
+    private val reading = ReadSide(traffic, guard) { closedHere }
+
+    override fun getInputStream(): InputStream = reading.wrap(super.getInputStream())
+
+    override fun close() {
+        closedHere = true
+        super.close()
+    }
+}
+
+/**
+ * What a connection of the player receives: counted into [traffic], and given to [guard] first
+ * (issue #140). The same for a plain connection ([CountingSocket]) and, after decryption, for a TLS
+ * one ([SecuredSocket]). [closedHere] tells whether the app closed the connection itself.
+ */
+internal class ReadSide(
+    private val traffic: SessionTraffic?,
+    private val guard: RtpWrapGuard?,
+    private val closedHere: () -> Boolean,
+) {
     private var counted: InputStream? = null
 
-    override fun getInputStream(): InputStream {
-        val raw = super.getInputStream()
+    fun wrap(raw: InputStream): InputStream {
         if (traffic == null && guard == null) return raw
         return synchronized(this) {
             counted ?: run {
@@ -217,11 +264,6 @@ internal class CountingSocket(private val traffic: SessionTraffic?, private val 
                 traffic?.let { CountingInputStream(guarded, it) } ?: guarded
             }.also { counted = it }
         }
-    }
-
-    override fun close() {
-        closedHere = true
-        super.close()
     }
 
     private inner class CountingInputStream(input: InputStream, private val session: SessionTraffic) :
@@ -237,7 +279,7 @@ internal class CountingSocket(private val traffic: SessionTraffic?, private val 
             val skipped = try {
                 super.skip(n)
             } catch (e: IOException) {
-                if (!closedHere) session.endedByCamera()
+                if (!closedHere()) session.endedByCamera()
                 throw e
             }
             if (skipped > 0) session.add(skipped)
@@ -248,10 +290,10 @@ internal class CountingSocket(private val traffic: SessionTraffic?, private val 
             val result = try {
                 read()
             } catch (e: IOException) {
-                if (!closedHere) session.endedByCamera()
+                if (!closedHere()) session.endedByCamera()
                 throw e
             }
-            if (result < 0 && !closedHere) session.endedByCamera()
+            if (result < 0 && !closedHere()) session.endedByCamera()
             return result
         }
     }

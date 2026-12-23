@@ -82,6 +82,31 @@ class RtspUrlTest {
     }
 
     @Test
+    fun `an edit from rtsps to rtsp loses the encryption`() {
+        assertTrue(RtspUrl.losesEncryption("rtsps://192.0.2.10/live", "rtsp://192.0.2.10/live"))
+        assertTrue(RtspUrl.losesEncryption("RTSPS://192.0.2.10/live", " rtsp://192.0.2.10:554/live"))
+        assertFalse(RtspUrl.losesEncryption("rtsps://192.0.2.10/live", "rtsps://192.0.2.10:8322/live"))
+        assertFalse(RtspUrl.losesEncryption("rtsp://192.0.2.10/live", "rtsp://192.0.2.10/other"))
+        assertFalse(RtspUrl.losesEncryption("rtsp://192.0.2.10/live", "rtsps://192.0.2.10/live"))
+        // Half typed: no usable address, no note yet.
+        assertFalse(RtspUrl.losesEncryption("rtsps://192.0.2.10/live", "rtsp://"))
+        assertFalse(RtspUrl.losesEncryption("", "rtsp://192.0.2.10/live"))
+    }
+
+    @Test
+    fun `a port outside 1 to 65535 makes an address unusable`() {
+        for (url in listOf(
+            "rtsps://192.0.2.10:0/live", "rtsps://192.0.2.10:70000/live", "rtsp://192.0.2.10:65536/",
+            "rtsps://[2001:db8::1]:0/", "rtsps://viewer:secret@192.0.2.10:99999999999/",
+        )) {
+            assertFalse(RtspUrl.isRtsp(url), url)
+        }
+        for (url in listOf("rtsps://192.0.2.10:1/", "rtsps://192.0.2.10:65535/", "rtsps://[2001:db8::1]:8322/", "rtsps://viewer:0@192.0.2.10/")) {
+            assertTrue(RtspUrl.isRtsp(url), url)
+        }
+    }
+
+    @Test
     fun `credentials in an address are found and decoded`() {
         assertEquals("user" to "p@ss word", RtspUrl.credentialsIn("rtsp://user:p%40ss%20word@192.0.2.10/s"))
         assertEquals("user" to "", RtspUrl.credentialsIn("rtsp://user@192.0.2.10/s"))
@@ -90,5 +115,20 @@ class RtspUrlTest {
         assertEquals("user" to "pä", RtspUrl.credentialsIn("rtsp://user:p%C3%A4@192.0.2.10/s"))
         assertEquals(null, RtspUrl.credentialsIn("rtsp://192.0.2.10/s?x=a@b"))
         assertEquals(null, RtspUrl.credentialsIn("not an address"))
+    }
+
+    @Test
+    fun `F4b an rtsps address goes to the player as rtsp with the port of RTSPS`() {
+        assertTrue(RtspUrl.isSecure(" RTSPS://192.0.2.10/cam"))
+        assertFalse(RtspUrl.isSecure("rtsp://192.0.2.10/cam"))
+        assertEquals("rtsp://192.0.2.10:322/cam", RtspUrl.forPlayer("rtsps://192.0.2.10/cam"))
+        assertEquals("rtsp://192.0.2.10:8322/cam", RtspUrl.forPlayer("rtsps://192.0.2.10:8322/cam"))
+        assertEquals("rtsp://u:p%40x@camera.local:322", RtspUrl.forPlayer("RTSPS://u:p%40x@camera.local"))
+        assertEquals("rtsp://[2001:db8::10]:322/cam?x=1", RtspUrl.forPlayer("rtsps://[2001:db8::10]/cam?x=1"))
+        assertEquals("rtsp://[2001:db8::10]:7322/cam", RtspUrl.forPlayer("rtsps://[2001:db8::10]:7322/cam"))
+        // A plain address and text that is no address stay as they are.
+        assertEquals("rtsp://192.0.2.10/cam", RtspUrl.forPlayer(" rtsp://192.0.2.10/cam "))
+        assertEquals("rtsps://", RtspUrl.forPlayer("rtsps://"))
+        assertEquals("rtsps://a/b@c", RtspUrl.forPlayer("rtsps://a/b@c"))
     }
 }

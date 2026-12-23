@@ -1,5 +1,6 @@
 package io.github.sanieldous.napreceiver.core.discovery
 
+import io.github.sanieldous.napreceiver.core.stream.CameraTls
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 
 /**
@@ -9,8 +10,12 @@ import io.github.sanieldous.napreceiver.core.stream.RtspUrl
  */
 public object ManualAddress {
 
-    /** The parts of an address as the fields show them. The port is text, as typed. */
-    public data class Parts(val host: String, val port: String, val path: String)
+    /**
+     * The parts of an address as the fields show them. The port is text, as typed. [secure]: the
+     * address began with `rtsps://` (F4b); the fields keep it, so that splitting an address never
+     * turns an encrypted one into a plain one.
+     */
+    public data class Parts(val host: String, val port: String, val path: String, val secure: Boolean = false)
 
     /** The manufacturers with a known path, in the order of [RtspProbe.TEMPLATES]. */
     public val makers: List<String> = RtspProbe.TEMPLATES.map { it.maker }.distinct()
@@ -21,12 +26,13 @@ public object ManualAddress {
     /**
      * The address made of the parts, or an empty text if there is no usable address in them: no
      * host, a host with characters no address has, or a port outside 1 to 65535. An empty port is
-     * the usual one. The path gets its leading slash if it has none.
+     * the usual one (554, or 322 with [secure], F4b). The path gets its leading slash if it has none.
      */
-    public fun compose(host: String, port: String, path: String): String {
+    public fun compose(host: String, port: String, path: String, secure: Boolean = false): String {
         val cleanHost = host.trim()
         if (cleanHost.isEmpty() || cleanHost.any { it.isWhitespace() || it in FORBIDDEN_IN_HOST }) return ""
-        val number = port.trim().ifEmpty { PickedAddress.DEFAULT_PORT.toString() }.toIntOrNull()
+        val usual = if (secure) CameraTls.DEFAULT_PORT else PickedAddress.DEFAULT_PORT
+        val number = port.trim().ifEmpty { usual.toString() }.toIntOrNull()
         if (number == null || number !in 1..MAX_PORT) return ""
         val cleanPath = path.trim()
         val rest = when {
@@ -34,7 +40,7 @@ public object ManualAddress {
             cleanPath.first() in "/?" -> cleanPath
             else -> "/$cleanPath"
         }
-        return "rtsp://$cleanHost:$number$rest"
+        return (if (secure) "rtsps://" else "rtsp://") + "$cleanHost:$number$rest"
     }
 
     /**
@@ -44,7 +50,7 @@ public object ManualAddress {
     public fun split(url: String): Parts? {
         val host = PickedAddress.hostOf(url) ?: return null
         val rest = PATTERN.find(url.trim())?.groupValues?.get(REST).orEmpty()
-        return Parts(host, PickedAddress.portOf(url).toString(), rest)
+        return Parts(host, PickedAddress.portOf(url).toString(), rest, RtspUrl.isSecure(url))
     }
 
     /** User name, password and address after [takeCredentials]; [moved]: credentials were taken out. */

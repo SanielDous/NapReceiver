@@ -99,8 +99,8 @@
     <string name="camera_background_hint">Uno stream più piccolo per il background fa risparmiare dati e batteria. Se il campo resta vuoto, si usa l\'indirizzo qui sopra.</string>
     <string name="camera_password_hint">Salvata in forma cifrata su questo telefono.</string>
     <string name="camera_problem_name">Dai un nome alla telecamera.</string>
-    <string name="camera_problem_main_url" formatted="false">L\'indirizzo deve iniziare con rtsp:// e indicare la telecamera. Una password con /, ? o # va nel campo della password, non nell\'indirizzo. Una @ nel percorso va scritta come %40.</string>
-    <string name="camera_problem_background_url" formatted="false">Lascia il campo vuoto o inserisci un indirizzo che inizi con rtsp://. Una password con /, ? o # va nel campo della password, non nell\'indirizzo. Una @ nel percorso va scritta come %40.</string>
+    <string name="camera_problem_main_url" formatted="false">L\'indirizzo deve iniziare con rtsp:// e indicare la telecamera. Una porta deve essere compresa tra 1 e 65535. Una password con /, ? o # va nel campo della password, non nell\'indirizzo. Una @ nel percorso va scritta come %40.</string>
+    <string name="camera_problem_background_url" formatted="false">Lascia il campo vuoto o inserisci un indirizzo che inizi con rtsp://. Una porta deve essere compresa tra 1 e 65535. Una password con /, ? o # va nel campo della password, non nell\'indirizzo. Una @ nel percorso va scritta come %40.</string>
     <string name="camera_locked_while_monitoring">Termina il monitoraggio per modificare la telecamera.</string>
     <string name="camera_credentials_lost">Il nome utente e la password della telecamera non si possono più leggere. Inseriscili di nuovo.</string>
     <string name="camera_save_failed">Non è stato possibile salvare la telecamera.</string>
@@ -730,4 +730,28 @@
     <string name="settings_file_passwords">Inserisci la password di queste telecamere nella loro pagina: %1$s.</string>
     <string name="settings_file_over_limit">Non caricate, perché si possono salvare al massimo %1$d telecamere: %2$s.</string>
     <string name="settings_file_some_failed">Alcune telecamere del file non si sono potute salvare.</string>
+    <!-- F4b: rtsps:// and the remembered certificate of a camera. -->
+    <string name="cause_certificate_changed">La telecamera mostra un altro certificato</string>
+    <string name="cause_certificate_not_confirmed">Il certificato della telecamera non è confermato</string>
+    <string name="cause_tls_failed">La connessione cifrata con la telecamera non riesce</string>
+    <string name="camera_test_certificate_not_confirmed">La telecamera usa un certificato che l\'app non conosce ancora. Lascia che l\'app lo memorizzi, poi verifica di nuovo.</string>
+    <string name="camera_test_certificate_changed">La telecamera mostra un certificato diverso da quello memorizzato. Dopo un ripristino o con una telecamera nuova è normale; altrimenti forse risponde un altro dispositivo al suo posto.</string>
+    <string name="camera_test_no_tls">A questo indirizzo risponde qualcosa, ma senza cifratura. Usa rtsp:// o la porta della telecamera per rtsps (spesso 322).</string>
+    <string name="camera_test_tls_failed">La connessione cifrata con la telecamera non è riuscita. La telecamera offre TLS 1.2 o successivo su questa porta?</string>
+    <string name="certificate_question_title">Memorizzare il certificato della telecamera?</string>
+    <string name="certificate_question_text">Ciò che risponde a questo indirizzo mostra questo certificato. D\'ora in poi l\'app si collega qui solo finché viene mostrato lo stesso.</string>
+    <string name="certificate_changed_title">Certificato cambiato</string>
+    <string name="certificate_changed_text">La telecamera mostra un altro certificato. È normale dopo un ripristino o con una telecamera nuova. Altrimenti forse risponde un altro dispositivo al suo posto. Accettalo solo se sai perché è cambiato.</string>
+    <string name="certificate_remembered_label">Memorizzato</string>
+    <string name="certificate_now_label">Adesso</string>
+    <string name="certificate_compare_hint">Impronta SHA-256. Se la pagina web della telecamera ne mostra una, dovrebbe coincidere.</string>
+    <string name="action_certificate_remember">Memorizza</string>
+    <string name="action_certificate_accept_new">Accetta il nuovo certificato</string>
+    <string name="camera_certificate_heading">Cifratura (rtsps)</string>
+    <string name="camera_certificate_remembered">Certificato memorizzato (SHA-256):</string>
+    <string name="camera_certificate_none">Nessun certificato memorizzato finora. La prossima verifica lo mostra e chiede.</string>
+    <string name="camera_certificate_note">Con rtsps, immagine, audio e password viaggiano cifrati nella rete. Questo non protegge la telecamera stessa, e aiuta solo se il certificato memorizzato è davvero quello della telecamera. rtsps non è ancora stato provato con telecamere reali, solo con una telecamera di prova.</string>
+    <string name="certificate_place">A %1$s</string>
+    <string name="camera_streams_unencrypted">La telecamera indica questi stream senza cifratura (rtsp://). Se ne scegli uno, l\'app si collega senza cifratura, anche per l\'accesso.</string>
+    <string name="camera_url_unencrypted">Questo indirizzo non è cifrato; la password gli viene inviata.</string>
 </resources>

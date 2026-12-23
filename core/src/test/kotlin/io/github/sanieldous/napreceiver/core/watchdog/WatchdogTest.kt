@@ -415,6 +415,38 @@ class WatchdogTest {
     }
 
     @Test
+    fun `F4b a changed certificate after the stream worked ends in the alarm with that cause, and at start it stops`() {
+        for (reason in listOf(RejectReason.CERTIFICATE_CHANGED, RejectReason.CERTIFICATE_NOT_CONFIRMED, RejectReason.TLS_FAILED)) {
+            val h = Harness()
+            h.connectG711()
+            h.send(StreamRejected(reason))
+            assertEquals(WatchdogState.INTERRUPTED, h.state)
+            // F4b (owner question 2 of PR #276, Auslegung): the reason is shown at once, the
+            // alarm only after the usual grace period, as for any outage that does not end.
+            assertEquals(reason.cause, h.watchdog.snapshot.cause)
+            assertTrue(h.effects.none { it is StartAlarm })
+            h.silence(5)
+            assertEquals(WatchdogState.INTERRUPTED, h.state)
+            assertTrue(h.effects.none { it is StartAlarm })
+            // Each new attempt is refused again; the cause stays and the alarm comes.
+            repeat(6) {
+                h.send(AttemptStarted)
+                h.silence(5)
+                h.send(StreamRejected(reason))
+            }
+            assertEquals(WatchdogState.ALARM, h.state)
+            assertEquals(reason.cause, (h.effects.first() as StartAlarm).cause)
+            assertEquals(reason.cause, h.watchdog.snapshot.cause)
+
+            val start = Harness()
+            start.send(Start)
+            start.send(StreamRejected(reason))
+            assertEquals(WatchdogState.OFF, start.state)
+            assertEquals(listOf<WatchdogEffect>(ReportStartFailure(reason.cause)), start.effects)
+        }
+    }
+
+    @Test
     fun `F14 mode switch that completes in time raises nothing`() {
         val h = Harness()
         h.connectG711()

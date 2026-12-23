@@ -70,7 +70,54 @@ public object RtspUrl {
         val range = authorityRange(trimmed) ?: return false
         val scheme = trimmed.substring(0, range.first - 3).lowercase()
         return (scheme == "rtsp" || scheme == "rtsps") && range.second > range.first &&
-            !atBehindHost(trimmed, range.second)
+            !atBehindHost(trimmed, range.second) && portFits(trimmed.substring(range.first, range.second))
+    }
+
+    /**
+     * Review of PR #276, round 2, n3: a port written as digits must be one a socket can use
+     * (1 to 65535). Otherwise the player would get it as typed (Media3 takes 554 for 0) while the
+     * app's own checks took another port.
+     */
+    private fun portFits(authority: String): Boolean {
+        val hostAndPort = authority.substringAfterLast('@')
+        val port = when {
+            hostAndPort.startsWith('[') -> hostAndPort.substringAfter(']', "").removePrefix(":")
+            hostAndPort.count { it == ':' } == 1 -> hostAndPort.substringAfter(':')
+            else -> return true
+        }
+        if (port.isEmpty() || port.any { it !in '0'..'9' }) return true
+        return port.toIntOrNull()?.let { it in 1..65535 } == true
+    }
+
+    /**
+     * F4b: whether a hand edit takes the encryption away from an address: the stored one was
+     * `rtsps://` and the typed one is a usable `rtsp://` address. The password stays (the user's
+     * own visible edit), and the camera page says that it now goes unencrypted.
+     */
+    public fun losesEncryption(storedUrl: String, typedUrl: String): Boolean =
+        isSecure(storedUrl) && isRtsp(typedUrl) && !isSecure(typedUrl)
+
+    /** F4b: whether [url] asks for RTSP over TLS (`rtsps://`). */
+    public fun isSecure(url: String): Boolean = url.trim().startsWith("rtsps://", ignoreCase = true)
+
+    /**
+     * F4b: the address the player is given. Media3 1.11.1 knows no `rtsps`: it would connect to
+     * port 554 and, with that scheme in the session address, drop the `RTP-Info` of every answer.
+     * So an `rtsps://` address goes to it as `rtsp://` with the port of RTSPS written out (322
+     * unless it names one), and the socket factory adds the TLS ([CameraTls]). The camera then
+     * sees `rtsp://` in the requests that arrive encrypted. Any other address stays as it is.
+     */
+    public fun forPlayer(url: String): String {
+        val trimmed = url.trim()
+        if (!isSecure(trimmed) || !isRtsp(trimmed)) return trimmed
+        val (start, end) = authorityRange(trimmed) ?: return trimmed
+        val authority = trimmed.substring(start, end)
+        val hostAndPort = authority.substringAfterLast('@')
+        val userInfo = authority.substring(0, authority.length - hostAndPort.length)
+        val bracket = if (hostAndPort.startsWith('[')) hostAndPort.indexOf(']') else -1
+        val host = if (bracket >= 0) hostAndPort.substring(0, bracket + 1) else hostAndPort.substringBefore(':')
+        val port = hostAndPort.substring(host.length).removePrefix(":").ifEmpty { CameraTls.DEFAULT_PORT.toString() }
+        return "rtsp://$userInfo$host:$port" + trimmed.substring(end)
     }
 
     /**

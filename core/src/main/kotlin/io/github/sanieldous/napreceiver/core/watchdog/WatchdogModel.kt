@@ -1,5 +1,8 @@
 package io.github.sanieldous.napreceiver.core.watchdog
 
+import io.github.sanieldous.napreceiver.core.stream.TlsProblem
+import io.github.sanieldous.napreceiver.core.stream.tlsProblem
+
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -35,6 +38,15 @@ public enum class OutageCause {
     NO_AUDIO_TRACK,
     LOCAL_NETWORK_PERMISSION_MISSING,
 
+    /** F4b: the camera (`rtsps://`) showed another certificate than the one remembered for it. */
+    CERTIFICATE_CHANGED,
+
+    /** F4b: no certificate is remembered for the camera, and Android does not trust the one it showed. */
+    CERTIFICATE_NOT_CONFIRMED,
+
+    /** F4b: the TLS of the camera failed: no TLS at its port, or a handshake that failed. */
+    TLS_FAILED,
+
     /**
      * F41: not the camera, the app itself: its process died while monitoring was running, and
      * nothing listened until Android started the service again.
@@ -47,6 +59,23 @@ public enum class RejectReason(internal val cause: OutageCause) {
     AUTHENTICATION_FAILED(OutageCause.AUTHENTICATION_FAILED),
     NO_AUDIO_TRACK(OutageCause.NO_AUDIO_TRACK),
     LOCAL_NETWORK_PERMISSION_MISSING(OutageCause.LOCAL_NETWORK_PERMISSION_MISSING),
+    CERTIFICATE_CHANGED(OutageCause.CERTIFICATE_CHANGED),
+    CERTIFICATE_NOT_CONFIRMED(OutageCause.CERTIFICATE_NOT_CONFIRMED),
+    TLS_FAILED(OutageCause.TLS_FAILED),
+    ;
+
+    public companion object {
+        /**
+         * F4b: the TLS problem in [error] as a reason retrying alone does not fix, or null. Each
+         * attempt asks again: a camera whose remembered certificate comes back works again.
+         */
+        public fun ofTls(error: Throwable): RejectReason? = when (error.tlsProblem()) {
+            TlsProblem.CHANGED -> CERTIFICATE_CHANGED
+            TlsProblem.NOT_CONFIRMED -> CERTIFICATE_NOT_CONFIRMED
+            TlsProblem.PLAIN_SERVER, TlsProblem.HANDSHAKE_FAILED -> TLS_FAILED
+            null -> null
+        }
+    }
 }
 
 public data class WatchdogConfig(

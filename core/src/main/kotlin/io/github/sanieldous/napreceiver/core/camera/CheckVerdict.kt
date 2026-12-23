@@ -51,6 +51,9 @@ public enum class CheckVerdict {
             -> true
             ConnectionFailure.AUTHENTICATION_FAILED, ConnectionFailure.STREAM_NOT_FOUND,
             ConnectionFailure.PERMISSION_MISSING, ConnectionFailure.MONITORING_RUNNING,
+            // F4b: a certificate the user has to decide on, or TLS that cannot work at this address.
+            ConnectionFailure.CERTIFICATE_NOT_CONFIRMED, ConnectionFailure.CERTIFICATE_CHANGED,
+            ConnectionFailure.NO_TLS, ConnectionFailure.TLS_FAILED,
             -> false
         }
 

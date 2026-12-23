@@ -71,6 +71,8 @@ import io.github.sanieldous.napreceiver.core.audio.MonitorVolume
 import io.github.sanieldous.napreceiver.core.audio.NoiseAlert
 import io.github.sanieldous.napreceiver.core.audio.NoiseReport
 import io.github.sanieldous.napreceiver.core.audio.SilenceHint
+import io.github.sanieldous.napreceiver.core.camera.AcceptedCertificate
+import io.github.sanieldous.napreceiver.core.camera.RememberedCertificates
 import io.github.sanieldous.napreceiver.core.camera.RtspAnswers
 import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.core.discovery.RelocationPolicy
@@ -98,20 +100,26 @@ import io.github.sanieldous.napreceiver.core.start.BatteryWatch
 import io.github.sanieldous.napreceiver.core.stream.AttemptFailure
 import io.github.sanieldous.napreceiver.core.stream.BackgroundFallback
 import io.github.sanieldous.napreceiver.core.stream.CameraNetwork
+import io.github.sanieldous.napreceiver.core.stream.CameraTls
+import io.github.sanieldous.napreceiver.core.stream.CertificateFingerprint
 import io.github.sanieldous.napreceiver.core.stream.FailedAttempt
 import io.github.sanieldous.napreceiver.core.stream.FallbackStep
 import io.github.sanieldous.napreceiver.core.stream.NetworkLoss
 import io.github.sanieldous.napreceiver.core.stream.NoWay
 import io.github.sanieldous.napreceiver.core.stream.RenewalStep
 import io.github.sanieldous.napreceiver.core.stream.RtpInfoEffect
+import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.stream.SessionRenewal
 import io.github.sanieldous.napreceiver.core.stream.SessionTraffic
 import io.github.sanieldous.napreceiver.core.stream.SourceAddresses
 import io.github.sanieldous.napreceiver.core.stream.TimedSocketFactory
+import io.github.sanieldous.napreceiver.core.stream.TlsPeer
 import io.github.sanieldous.napreceiver.core.stream.VpnHint
 import io.github.sanieldous.napreceiver.core.stream.WayKind
 import io.github.sanieldous.napreceiver.core.stream.cameraUnreachable
 import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
+import io.github.sanieldous.napreceiver.core.stream.refusedCertificate
+import io.github.sanieldous.napreceiver.core.stream.tlsProblem
 import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.stream.vpnWithoutNameServer
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
@@ -537,6 +545,29 @@ class MonitorService : MediaSessionService() {
     private var currentItem: MediaItem? = null
     private var mainUrl = ""
     private var backgroundUrl = ""
+
+    /**
+     * F4b: the certificates remembered for the main and the background address of this run, read
+     * at its start; empty if none. They belong to the role, not to the address: when F38 moves the
+     * camera, the run goes on with them at the new address, and a camera there that shows another
+     * certificate is refused. Accepting another one happens only while monitoring is off, so they
+     * hold for the whole run.
+     */
+    private var mainPin = ""
+    private var backgroundPin = ""
+
+    /**
+     * F4b, review of PR #276 (S8): the TLS of the stream in [currentItem], set with it in
+     * [useStream]: null for plain RTSP, else the remembered certificate (maybe empty). The item
+     * has the scheme taken away, so the TLS never depends on another variable.
+     */
+    private var currentTlsPin: String? = null
+
+    /** The certificate in use, for the log: that of the stream of the item. */
+    private val certificate: String get() = currentTlsPin.orEmpty()
+
+    /** F4b: what the log last said about the TLS of this run, so that a reconnect does not repeat it. */
+    private var tlsInLog = ""
     private var activeUrl = ""
 
     /** F10b: set for cameras that passed the test for audio alone. */
@@ -1101,6 +1132,7 @@ class MonitorService : MediaSessionService() {
     private fun updateStoredCamera(expectedHost: String, change: (CameraSettings) -> CameraSettings) {
         val id = cameraId
         if (id.isEmpty()) return
+        val pins = mainPin to backgroundPin
         worker.execute {
             runCatching {
                 val store = CameraStore(this)
@@ -1108,7 +1140,14 @@ class MonitorService : MediaSessionService() {
                 // Saving would write empty credentials over ones that only cannot be read right now.
                 if (store.credentialsLost(id)) return@runCatching
                 if (PickedAddress.hostOf(stored.settings.mainUrl) != expectedHost) return@runCatching
-                store.save(stored.copy(settings = change(stored.settings)))
+                val changed = stored.copy(settings = change(stored.settings))
+                store.save(changed)
+                // F4b, F38: the camera that delivered at its new address showed the certificate of
+                // this run, so it stays remembered there; saving at a new host took it away.
+                if (pins.first.isNotEmpty()) AcceptedCertificate.at(changed.settings.mainUrl, pins.first)?.let { store.rememberCertificate(id, it) }
+                if (pins.second.isNotEmpty() && changed.settings.backgroundUrl.isNotBlank()) {
+                    AcceptedCertificate.at(changed.settings.backgroundUrl, pins.second)?.let { store.rememberCertificate(id, it) }
+                }
                 // The screens read the camera again.
                 MonitorMode.storedCameraVersion++
             }.onFailure { DiagnosticLog.add(LOG_TAG, "stored camera not updated", it) }
@@ -2300,6 +2339,9 @@ class MonitorService : MediaSessionService() {
             OutageCause.AUTHENTICATION_FAILED -> R.string.cause_authentication_failed
             OutageCause.NO_AUDIO_TRACK -> R.string.cause_no_audio_track
             OutageCause.LOCAL_NETWORK_PERMISSION_MISSING -> R.string.cause_local_network_permission
+            OutageCause.CERTIFICATE_CHANGED -> R.string.cause_certificate_changed
+            OutageCause.CERTIFICATE_NOT_CONFIRMED -> R.string.cause_certificate_not_confirmed
+            OutageCause.TLS_FAILED -> R.string.cause_tls_failed
             OutageCause.MONITORING_INTERRUPTED -> R.string.cause_monitoring_interrupted
         },
     )
@@ -2571,11 +2613,25 @@ class MonitorService : MediaSessionService() {
     /** Issue #179: data of the current session arrived within the usual time of an attempt; it is not dead. */
     private fun sessionDataFlowing(): Boolean = lastSessionDataAtMs > 0 && clock() - lastSessionDataAtMs < AttemptTime.USUAL_MS
 
-    /** Retrying cannot fix these; the camera answers, but refuses (F22a). */
+    /**
+     * Retrying cannot fix these; the camera answers, but refuses (F22a), or its certificate or TLS
+     * is refused (F4b). The attempts go on all the same: a camera whose remembered certificate
+     * comes back works again; until then the cause stays and the alarm comes.
+     */
     private fun rejectReason(error: Throwable): RejectReason? =
-        RejectReason.AUTHENTICATION_FAILED.takeIf {
+        RejectReason.ofTls(error) ?: RejectReason.AUTHENTICATION_FAILED.takeIf {
             RtspAnswers.refusedLogin(generateSequence(error) { it.cause }.map { it.message })
         }
+
+    /** F4b: one line when the TLS of the run is set up, and again only when it changes. No certificate data but a short fingerprint. */
+    private fun tlsSecured(peer: TlsPeer) {
+        if (!monitoring) return
+        val words = peer.protocol + ", certificate " +
+            if (peer.trustedBySystem) "trusted by Android" else "remembered ${CertificateFingerprint.short(peer.fingerprint)}"
+        if (words == tlsInLog) return
+        tlsInLog = words
+        DiagnosticLog.add(LOG_TAG, "encrypted connection: $words")
+    }
 
     private fun localNetworkPermissionMissing(): Boolean =
         Build.VERSION.SDK_INT >= SDK_LOCAL_NETWORK &&
@@ -2843,7 +2899,14 @@ class MonitorService : MediaSessionService() {
                     }
                     val reason = rejectReason(error)
                     val status = refusedStatus(error)
-                    attemptFailed(FailureKind.of(error, status, loginRefused = reason != null), status ?: 401.takeIf { reason != null })
+                    // F4b: the certificate the camera showed, shortened; never more of it.
+                    error.tlsProblem()?.let { problem ->
+                        val shown = error.refusedCertificate()?.let { ", shown ${CertificateFingerprint.short(it)}" }.orEmpty()
+                        val kept = if (certificate.isEmpty()) "none remembered" else "remembered ${CertificateFingerprint.short(certificate)}"
+                        DiagnosticLog.add(LOG_TAG, "TLS: ${problem.words}$shown, $kept")
+                    }
+                    val loginRefused = reason == RejectReason.AUTHENTICATION_FAILED
+                    attemptFailed(FailureKind.of(error, status, loginRefused), status ?: 401.takeIf { loginRefused })
                     // F38: whatever refuses at a new address is not the camera. Back at once,
                     // and the refusal does not count against the camera itself.
                     val move = pendingMove
@@ -2853,6 +2916,8 @@ class MonitorService : MediaSessionService() {
                     }
                     // F18b: a background stream that fails by itself gives way to the main stream.
                     val failure = when {
+                        // F4b: a refused certificate is no fault of one stream either: no fallback,
+                        // the cause stays and the alarm comes.
                         reason != null -> AttemptFailure.LOGIN_REFUSED
                         error.homeNetworkMissing() || error.vpnBlocksHomeNetwork() || error.vpnWithoutNameServer() ->
                             AttemptFailure.NO_WAY
@@ -3494,6 +3559,11 @@ class MonitorService : MediaSessionService() {
         looking = false
         pendingMove = null
         cameraId = camera
+        val pins = runCatching { CameraStore(this).certificates(camera) }.getOrDefault(RememberedCertificates())
+        mainPin = pins.pinFor(url)
+        backgroundPin = pins.pinFor(background)
+        currentTlsPin = null
+        tlsInLog = ""
         // Issue #250: the screens show the camera of the run.
         MonitorMode.runCameraId = camera
         deviceId = device
@@ -3811,11 +3881,13 @@ class MonitorService : MediaSessionService() {
     private fun useStream(target: String, audioOnly: Boolean) {
         activeUrl = target
         activeAudioOnly = audioOnly
+        currentTlsPin = if (RtspUrl.isSecure(target)) (if (target == mainUrl) mainPin else backgroundPin) else null
         // The card shows the state from the session player (SessionPlayer). The item has no
         // metadata of its own: the player would report it, and the session would put it on the
         // card in place of the state until the state changed.
+        // F4b: an rtsps:// address goes to Media3 as rtsp:// with its port; the TLS is the socket factory's.
         currentItem = MediaItem.Builder()
-            .setUri(target)
+            .setUri(RtspUrl.forPlayer(target))
             .build()
     }
 
@@ -3883,6 +3955,11 @@ class MonitorService : MediaSessionService() {
                     handler.post {
                         DiagnosticLog.add(LOG_TAG, "RTP-Info could not be read on this connection, nothing compared: ${e.javaClass.simpleName}")
                     }
+                },
+                // F4b: an rtsps:// stream is encrypted over the socket of the way (N4a), with the
+                // remembered certificate or one Android trusts for the host.
+                tls = currentTlsPin?.let { pin ->
+                    CameraTls(pin, AndroidTrust, onSecured = { peer -> handler.post { tlsSecured(peer) } })
                 },
                 onRenumbered = { channel, from, to, firstPacket ->
                     DiagnosticLog.add(
@@ -3957,6 +4034,7 @@ class MonitorService : MediaSessionService() {
             )
         }
         currentItem = null
+        currentTlsPin = null
         player.stop()
         player.clearMediaItems()
         stopForeground(STOP_FOREGROUND_REMOVE)

@@ -6,8 +6,11 @@ import io.github.sanieldous.napreceiver.core.stream.RtspUrl
  * S7, F4: whether the password stored on this phone may stay with a camera that a settings file
  * replaces. The file holds no password; the stored one is sent to every address the camera then
  * plays, the background stream included. So it stays only if every address of the file is at the
- * device it was entered for: the host of the stored main address. Otherwise the user enters it
- * again, and the app says so.
+ * device it was entered for: the host of the stored main address. F4b: and a file never takes the
+ * encryption away from it: if the camera was addressed with `rtsps://`, every address of the file
+ * must be `rtsps://` as well, compared per role (review of PR #276, S3 and R1); `rtsp://` to
+ * `rtsps://` is fine. Otherwise
+ * the user enters it again, and the app says so.
  */
 public object ImportedPassword {
 
@@ -17,11 +20,25 @@ public object ImportedPassword {
      * address whose host cannot be told (no RTSP address, an `@` behind the host, a broken IPv6
      * literal) never keeps the password.
      */
-    public fun mayStay(storedMainUrl: String, fileMainUrl: String, fileBackgroundUrl: String): Boolean {
+    public fun mayStay(
+        storedMainUrl: String,
+        fileMainUrl: String,
+        fileBackgroundUrl: String,
+        storedBackgroundUrl: String = "",
+    ): Boolean {
         val host = hostOf(storedMainUrl) ?: return false
         if (hostOf(fileMainUrl) != host) return false
-        return fileBackgroundUrl.isBlank() || hostOf(fileBackgroundUrl) == host
+        if (fileBackgroundUrl.isNotBlank() && hostOf(fileBackgroundUrl) != host) return false
+        // Review of PR #276, round 2, R1: per role. A background stream the camera did not have
+        // yet counts as encrypted if the main stream was.
+        val backgroundWasEncrypted = RtspUrl.isSecure(storedBackgroundUrl.ifBlank { storedMainUrl })
+        return keepsEncryption(RtspUrl.isSecure(storedMainUrl), fileMainUrl) &&
+            keepsEncryption(backgroundWasEncrypted, fileBackgroundUrl)
     }
+
+    /** An address that was `rtsps://` must not come back as `rtsp://`; an empty one sends nothing. */
+    private fun keepsEncryption(wasEncrypted: Boolean, fileUrl: String): Boolean =
+        !wasEncrypted || fileUrl.isBlank() || RtspUrl.isSecure(fileUrl)
 
     /**
      * The host of an RTSP address in a form to compare: lower case, an IPv6 literal with its

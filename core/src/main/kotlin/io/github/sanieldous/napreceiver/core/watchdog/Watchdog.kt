@@ -528,7 +528,10 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             OutageCause.VPN_WITHOUT_NAME_SERVER,
             OutageCause.AUTHENTICATION_FAILED,
             OutageCause.NO_AUDIO_TRACK,
-            OutageCause.LOCAL_NETWORK_PERMISSION_MISSING -> true
+            OutageCause.LOCAL_NETWORK_PERMISSION_MISSING,
+            OutageCause.CERTIFICATE_CHANGED,
+            OutageCause.CERTIFICATE_NOT_CONFIRMED,
+            OutageCause.TLS_FAILED -> true
             else -> false
         }
 }

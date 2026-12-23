@@ -11,6 +11,35 @@ class ImportedPasswordTest {
     private val stored = "rtsp://192.0.2.10:554/stream1"
 
     @Test
+    fun `a file that takes the encryption away does not keep the password`() {
+        val secure = "rtsps://192.0.2.10:322/stream1"
+        assertFalse(ImportedPassword.mayStay(secure, "rtsp://192.0.2.10:554/stream1", ""))
+        assertFalse(ImportedPassword.mayStay(secure, secure, "rtsp://192.0.2.10/stream2"))
+        assertFalse(ImportedPassword.mayStay(stored, stored, "rtsp://192.0.2.10/stream2", storedBackgroundUrl = "rtsps://192.0.2.10/stream2"))
+        // A background stream the camera did not have follows the main stream's encryption.
+        assertFalse(ImportedPassword.mayStay(secure, secure, "rtsp://192.0.2.10/stream2"))
+        assertTrue(ImportedPassword.mayStay(secure, "RTSPS://192.0.2.10/stream1", "rtsps://192.0.2.10:7322/stream2"))
+        // rtsp:// to rtsps:// adds the encryption, and the password may stay.
+        assertTrue(ImportedPassword.mayStay(stored, secure, ""))
+        assertTrue(ImportedPassword.mayStay(stored, stored, "rtsps://192.0.2.10/stream2"))
+    }
+
+    @Test
+    fun `encryption is compared per role`() {
+        // Review of PR #276, round 2, R1: a plain main stream and an encrypted background stream;
+        // the camera's own unchanged backup keeps the password.
+        val background = "rtsps://192.0.2.10:322/stream2"
+        assertTrue(ImportedPassword.mayStay(stored, stored, background, storedBackgroundUrl = background))
+        assertTrue(ImportedPassword.mayStay(stored, stored, "", storedBackgroundUrl = background))
+        assertFalse(ImportedPassword.mayStay(stored, stored, "rtsp://192.0.2.10/stream2", storedBackgroundUrl = background))
+        // An encrypted main stream with a plain background stream: the same.
+        val secure = "rtsps://192.0.2.10:322/stream1"
+        val plainBackground = "rtsp://192.0.2.10/stream2"
+        assertTrue(ImportedPassword.mayStay(secure, secure, plainBackground, storedBackgroundUrl = plainBackground))
+        assertFalse(ImportedPassword.mayStay(secure, "rtsp://192.0.2.10/stream1", plainBackground, storedBackgroundUrl = plainBackground))
+    }
+
+    @Test
     fun `the same camera with its background stream keeps the password`() {
         assertTrue(ImportedPassword.mayStay(stored, stored, "rtsp://192.0.2.10:554/stream2"))
         assertTrue(ImportedPassword.mayStay(stored, "rtsp://192.0.2.10/other", ""))

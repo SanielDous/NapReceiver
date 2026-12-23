@@ -76,11 +76,13 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
+import io.github.sanieldous.napreceiver.core.camera.AcceptedCertificate
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.CameraList
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
 import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.camera.RememberedCertificates
 import io.github.sanieldous.napreceiver.core.camera.TrackKind
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.data.LastCheck
@@ -136,12 +138,40 @@ fun CameraScreen(
     takenNames: List<String> = emptyList(),
     // Issue #250, F1a: the page of the one stored camera offers to add another; null elsewhere.
     onAddCamera: (() -> Unit)? = null,
+    // F4b: the certificates remembered for the camera, or accepted during this visit, one for each
+    // place; the tests that are passed in use them. One the user accepts goes to [onAcceptCertificate].
+    certificates: RememberedCertificates = RememberedCertificates(),
+    onAcceptCertificate: (AcceptedCertificate) -> Unit = { },
 ) {
+    // F4b: every test and check of this screen may meet a certificate to decide on; the question
+    // is asked here, above the pages, whichever page ran it.
+    var question by remember { mutableStateOf<CertificateQuestion?>(null) }
+    fun heard(url: String, result: ConnectionTestResult) {
+        CertificateQuestion.of(url, result)?.let { question = it }
+    }
+    val testing: suspend (String) -> ConnectionTestResult = { url -> onTest(url).also { heard(url, it) } }
+    val testingAudioOnly: suspend (String) -> ConnectionTestResult = { url -> onTestAudioOnly(url).also { heard(url, it) } }
+    val checking: suspend (String) -> LiveCheck = { url -> onCheck(url).also { heard(url, it.result) } }
+    // A question left open when monitoring starts is stale once it ends.
+    LaunchedEffect(monitoring) {
+        if (monitoring) question = null
+    }
     CompositionLocalProvider(LocalTakenNames provides takenNames) {
         CameraScreenContent(
-            camera, newId, credentialsLost, monitoring, busy, saveFailed, onTest, onTestAudioOnly, onAllowLocalNetwork, onSearch,
+            camera, newId, credentialsLost, monitoring, busy, saveFailed, testing, testingAudioOnly, onAllowLocalNetwork, onSearch,
             onFindStreams, onSave, onDelete, onBack, alarmSounding, onAcknowledge, testAlarmSounding, onAcknowledgeTestAlarm,
-            startWaiting, leaving, onCheck, lastCheck, onCheckPassed, onAddCamera,
+            startWaiting, leaving, checking, lastCheck, onCheckPassed, onAddCamera, certificates,
+        )
+    }
+    // Nothing stands in front of the button to acknowledge an alarm; the question waits.
+    question?.takeIf { !alarmSounding && !monitoring }?.let { open ->
+        CertificateQuestionDialog(
+            question = open,
+            onAccept = {
+                question = null
+                onAcceptCertificate(open.shown)
+            },
+            onDismiss = { question = null },
         )
     }
 }
@@ -194,6 +224,7 @@ private fun CameraScreenContent(
     lastCheck: LastCheck?,
     onCheckPassed: (LastCheck) -> Unit,
     onAddCamera: (() -> Unit)?,
+    certificates: RememberedCertificates,
 ) {
     val form = rememberCameraForm(camera, newId)
     var confirmDelete by remember { mutableStateOf(false) }
@@ -361,6 +392,7 @@ private fun CameraScreenContent(
                 discardAsked = confirmDiscard,
                 modifier = content,
                 onAddCamera = onAddCamera?.let { add -> { if (form.changed()) confirmDiscardForAdd = true else add() } },
+                certificates = certificates,
             )
         }
     }
@@ -660,6 +692,10 @@ internal fun failureText(reason: ConnectionFailure, streamsButton: Boolean = fal
     ConnectionFailure.STREAM_NOT_FOUND -> if (streamsButton) R.string.camera_test_not_found else R.string.camera_test_not_found_setup
     ConnectionFailure.STREAM_UNREADABLE -> R.string.camera_test_unreadable
     ConnectionFailure.MONITORING_RUNNING -> R.string.camera_locked_while_monitoring
+    ConnectionFailure.CERTIFICATE_NOT_CONFIRMED -> R.string.camera_test_certificate_not_confirmed
+    ConnectionFailure.CERTIFICATE_CHANGED -> R.string.camera_test_certificate_changed
+    ConnectionFailure.NO_TLS -> R.string.camera_test_no_tls
+    ConnectionFailure.TLS_FAILED -> R.string.camera_test_tls_failed
 }
 
 /** Points from a button to the fields in error above it, which may be out of view. */
