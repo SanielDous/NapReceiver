@@ -114,7 +114,7 @@ class AlarmToneE2eTest {
         assertFalse("no alarm player is active: ${players()}", alarmPlays())
 
         alarmScreen = ActivityScenario.launch(AlarmActivity::class.java)
-        waitUntil("the alarm screen says that the tone does not play", UI_MS) {
+        compose.waitUntil(UI_MS) {
             runCatching { compose.onAllNodesWithTag("alarm_tone_missing").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
         }
         compose.onNodeWithTag("alarm_tone_missing").assertIsDisplayed()
@@ -129,18 +129,11 @@ class AlarmToneE2eTest {
             SystemClock.elapsedRealtime() - alarmAt >= AlarmToneCheck.SLOW_ATTEMPT_MS - TIMING_SLACK_MS,
         )
         waitUntil("the check confirms the tone", UI_MS) { !MonitorMode.alarmToneMissing }
-        // A minute without a touch: the emulator's screen may have gone off and taken the alarm
-        // screen out of the resumed state, where the test cannot read it. Someone woken looks at it.
-        Phone.screenOnAndUnlocked()
-        var problem = "none"
-        try {
-            waitUntil("the alarm screen no longer says the tone is missing", UI_MS) {
-                runCatching { compose.onAllNodesWithTag("alarm_tone_missing").fetchSemanticsNodes().isEmpty() }
-                    .onFailure { problem = it.toString() }
-                    .getOrDefault(false)
-            }
-        } catch (timeout: AssertionError) {
-            throw AssertionError("${timeout.message}\nlast problem reading the screen: $problem; alarm screen ${alarmScreen?.state}")
+        // The screen polls the state in an effect whose delays run on the clock of the compose
+        // test; only a wait of the compose rule lets that clock go on (run 51256665621: with a
+        // plain sleep the screen kept its old state).
+        compose.waitUntil(UI_MS) {
+            runCatching { compose.onAllNodesWithTag("alarm_tone_missing").fetchSemanticsNodes().isEmpty() }.getOrDefault(false)
         }
         assertTrue("the log says the tone plays again: ${log()}", "alarm sound plays again" in DiagnosticLog.text())
 
