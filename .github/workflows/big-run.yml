@@ -65,6 +65,11 @@ on:
           by ";", an empty set for the defaults), for example ";audioOnlyInBackground=true"
         type: string
         default: ''
+      parallel:
+        description: >-
+          Jobs of the matrix at once (block 7 takes one more runner); see e2e/big-run/README.md, "Runners"
+        type: number
+        default: 12
   workflow_call:
     inputs:
       blocks:
@@ -91,6 +96,9 @@ on:
       variants:
         type: string
         default: ''
+      parallel:
+        type: number
+        default: 12
       # Set only by a caller: tells the run that it was called, so that it leaves the issue alone.
       caller:
         type: string
@@ -118,6 +126,7 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
       audible: ${{ steps.plan.outputs.audible }}
       repeats: ${{ steps.plan.outputs.repeats }}
+      parallel: ${{ steps.plan.outputs.parallel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,6 +145,7 @@ jobs:
           SOAK_EVENT_MINUTES: 5
           TESTS: ${{ inputs.tests }}
           VARIANTS: ${{ inputs.variants }}
+          PARALLEL: ${{ inputs.parallel || 12 }}
           CALLER: ${{ inputs.caller }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && -z "$CALLER" ]]; then set -a; source .github/big-run-trial.env; set +a; fi
@@ -146,6 +156,11 @@ jobs:
           count=$(sed -n 's/^matrix=//p' "$RUNNER_TEMP/plan.txt" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)["include"]))')
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "repeats=$REPEATS" >> "$GITHUB_OUTPUT"
+          if ! [[ "$PARALLEL" =~ ^[0-9]+$ ]] || (( PARALLEL < 1 || PARALLEL > 16 )); then
+            echo "::error::parallel must be a number from 1 to 16, not '$PARALLEL'"
+            exit 1
+          fi
+          echo "parallel=$PARALLEL" >> "$GITHUB_OUTPUT"
           {
             echo "## Plan"
             sed -n 's/^summary=//p' "$RUNNER_TEMP/plan.txt"
@@ -161,9 +176,10 @@ jobs:
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
-      # The account runs about 20 jobs at once, for every workflow together. The weekly run does not
-      # care how long it takes, the pull requests do: it takes 7 of them at most, and block 7 one more.
-      max-parallel: 7
+      # GitHub runs 20 jobs of a public repository at once, for every workflow together. The run
+      # takes 12 by default (input parallel) and block 7 one more, so that a pull request's CI still
+      # finds its 7 (e2e/big-run/README.md, "Runners").
+      max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       BIG_RUN_OUT: ${{ github.workspace }}/big-run-out

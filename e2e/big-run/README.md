@@ -48,7 +48,7 @@ jobs:
 The call's result is the verdict (output `result`; the called run fails when red). A called run
 never writes to the issue: its job "Issue" is skipped. GitHub still checks the permissions of every
 job of a called workflow when the caller starts, so the calling job grants `contents: read` and
-`issues: write`. The 8 jobs at once hold per call, so a caller starts one call at a time.
+`issues: write`. The limit of jobs at once (`parallel`) holds per call, so a caller starts one call at a time.
 
 ## Blocks
 
@@ -70,10 +70,13 @@ calls it, and a step in "Report" that judges its results with `verdict.py job`.
 
 ### Runners
 
-The account runs about 20 jobs at once, for all workflows together, and the pull requests need
-theirs. So the matrix runs at most 7 jobs at once (`max-parallel`), block 7 one more; the weekly
-run takes longer for it, which does not matter. Start one run of the big run at a time, and cancel
-a run you no longer need.
+GitHub runs 20 jobs of a public repository at once, for all workflows together, and the pull
+requests need theirs: a pull request's CI holds 7 at its widest (six shards and the release smoke
+test). So the matrix runs at most 12 jobs at once by default (input `parallel`, 1 to 16; it sets
+`max-parallel`), and block 7 one more: 13, which leaves 7 for one pull request. With 7 at once the
+full run took more than 9 hours (run 51431681826: 20 of 82 jobs in 3 hours); with 12 it takes
+about 5 to 6. Start one run of the big run at a time, and cancel a run you no longer need; while
+it runs, start the CI of one pull request at a time.
 
 Block 8 runs only the classes that need no switch of debug builds: the release build is not
 debuggable, so every `…ForTests` switch of the app is off, and it has no empty `ComponentActivity`
