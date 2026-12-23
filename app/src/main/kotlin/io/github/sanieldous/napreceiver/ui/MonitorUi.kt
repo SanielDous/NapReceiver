@@ -36,7 +36,10 @@ data class MonitorUi(
     val silent: Boolean = false,
     /** F11, F33: the media volume of the phone is at zero, and nothing else explains the silence. */
     val volumeZero: Boolean = false,
-    /** Owner decision of 23.12.2026 (issue #261): [volumeZero] comes from "Do not disturb" (total silence). */
+    /**
+     * Owner decision of 23.12.2026 (issue #261): [volumeZero] comes from a mode of "Do not disturb"
+     * (total silence, or priority mode that leaves media out).
+     */
     val volumeZeroByDnd: Boolean = false,
     /** Issue #261, point 2: "Do not disturb" silences alarms; a note of its own, no alarm. */
     val alarmSilencedByDnd: Boolean = false,

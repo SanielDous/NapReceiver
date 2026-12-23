@@ -251,8 +251,9 @@ object MonitorMode {
     var soundOnBluetooth: Boolean = false
 
     /**
-     * Owner decision of 23.12.2026 (issue #261): [mediaVolumeZero] is the work of "Do not disturb"
-     * (total silence), so turning up the volume cannot help.
+     * Owner decision of 23.12.2026 (issue #261): [mediaVolumeZero] is the work of a mode of "Do not
+     * disturb" (total silence, or priority mode that leaves media out), so turning up the volume
+     * cannot help.
      */
     @Volatile
     var volumeZeroByDnd: Boolean = false

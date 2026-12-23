@@ -353,6 +353,10 @@ class DeviceNotesE2eTest {
 
             relay.cut()
             waitUntil("the alarm", ALARM_MS) { MonitorMode.state == WatchdogState.ALARM && MonitorMode.alarmSounding }
+            // Review of #284, R1: the times of the tone check count from the alarm, not from when
+            // this test, after bringing up the screen, notices the restarts. A check every
+            // CONFIRM_MS after each start: the quick new starts are done by about alarm + 6 s.
+            val quickDone = SystemClock.elapsedRealtime() + AlarmToneCheck.QUICK_ATTEMPTS * AlarmToneCheck.CONFIRM_MS
             waitUntil("the tone is reported missing", UI_MS) { MonitorMode.alarmToneMissing }
             assertFalse("Android plays no alarm tone under the mode", alarmPlays())
             assertTrue("the note stands during the alarm", MonitorMode.alarmSilencedByDnd)
@@ -366,7 +370,6 @@ class DeviceNotesE2eTest {
 
             // #281's tone check stays bounded: the quick new starts, then nothing for most of a minute.
             waitUntil("the quick new starts", UI_MS) { restarts() >= AlarmToneCheck.QUICK_ATTEMPTS }
-            val quickDone = SystemClock.elapsedRealtime()
             assertEquals(log(), AlarmToneCheck.QUICK_ATTEMPTS, restarts())
             settle(quickDone + AlarmToneCheck.SLOW_ATTEMPT_MS - QUIET_MARGIN_MS)
             assertEquals("no new start for most of a minute: ${log()}", AlarmToneCheck.QUICK_ATTEMPTS, restarts())
