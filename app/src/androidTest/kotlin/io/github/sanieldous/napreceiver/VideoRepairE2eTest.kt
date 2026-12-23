@@ -366,7 +366,7 @@ class VideoRepairE2eTest {
     /**
      * F5a: video arrives, but the decoder keeps every frame for 90 s, also after its restarts at 6,
      * 16, 36 and 76 s. The notice comes after 15 s and stays; nothing reconnects for the picture, so
-     * the sound is never touched: no wait, no outage, no gap. Once the decoder gives frames again,
+     * the sound is never touched: no wait of 1 s or more (N8), no outage, no gap. Once the decoder gives frames again,
      * the picture and the notice heal by themselves.
      */
     @Test
@@ -395,12 +395,16 @@ class VideoRepairE2eTest {
         }
         waitUntil("the notice goes by itself", RESTART_MS) { !MonitorMode.pictureOld }
         val log = DiagnosticLog.text()
-        Log.i(TAG, "decoder keeps its frames for $LONG_STUCK_MS ms: longest sound gap $gapMs ms")
+        // N8: a wait under 1 s is acceptable (run 51256130928 saw one of 8 ms, from the audio
+        // renderer); one of 1 s or more while the decoder is repaired is not.
+        val waitsMs = playerWaitsMs(log).drop(waitsBefore)
+        Log.i(TAG, "decoder keeps its frames for $LONG_STUCK_MS ms: longest sound gap $gapMs ms, waits of the player $waitsMs ms")
         assertTrue("the log says video came in: $log", "$PICTURE_OLD 15 s while the sound plays (" in log && "video buffers came in" in log)
         assertTrue("the decoder was restarted: $log", "video decoder restarted" in log)
         assertTrue("the log says the picture moves again: $log", MOVES_AGAIN in log)
         assertSoundFlowed(gapMs)
-        assertEquals("the player never waited: $log", waitsBefore, waits())
+        assertTrue("no wait of the player of 1 s or more: $waitsMs ms in $log", waitsMs.all { it < SHORTEST_BUFFERING_MS })
+        assertFalse("no outage, no reconnect: $log", "-> CONNECTING" in log.substringAfter("CONNECTING -> CONNECTED"))
         assertNoNewConnection(log)
     }
 
@@ -676,6 +680,9 @@ class VideoRepairE2eTest {
 
         /** The first restart after 6 s without a frame, and a slow runner. */
         const val RESTART_MS = 25_000L
+
+        /** N8, VideoStallWatch.SHORTEST_BUFFERING: a wait of the player this long is no longer acceptable. */
+        const val SHORTEST_BUFFERING_MS = 1_000L
 
         /** Longer than the playback thread waits for a decoder's set-up (100 ms), shorter than a key frame's gap. */
         const val SLOW_SETUP_MS = 500L
