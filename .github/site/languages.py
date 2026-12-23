@@ -5,9 +5,10 @@ check_site.py runs check(); the self-test is test_languages.py. Only the standar
 
 LANGUAGES lists the languages in the order of the language switch; the first is x-default. German
 is the source for facts: a translation says what the German page says. PAGES has one row per
-page with its file in each language; a language missing from a row has no such page yet (the
-legal pages stay English and German until the owner decides, issue #228). A new language is a
-new entry in LANGUAGES and a new column in PAGES; the checks then say which page lacks what.
+page with its file in each language; a language missing from a row has no such page yet. The
+legal pages (LEGAL_PAGES) stay English and German for good (owner's decision of 22 Dec 2026, issue
+#262). A new language is a new entry in LANGUAGES, a new column in PAGES and its words for
+"(in English)" in IN_ENGLISH; the checks then say which page lacks what.
 
 For every page of the site (not 404.html, which holds all languages, nor the proof files of Google
 Search Console):
@@ -27,6 +28,9 @@ Search Console):
   steps) occurs as often in <main> as on the German page, and the head (title, description,
   og:title, og:description and the name, headline, text and description of the JSON-LD) names
   the same figures (how often may differ: titles are worded per language); there are as many safety notes (class="note") and status lines (class="status").
+- legal pages: their rows have English and German only; every page in another language links each
+  English legal page in its <footer> with hreflang="en" and that language's IN_ENGLISH in the
+  link text, such as "Privacidad (en inglés)".
   Before counting, the strings in IGNORED are removed, each a named exception. Not checked:
   numbers written as words ("una semana", "sechs Schritte", "dreimal": the refund period is
   one of them), numbers in alt texts and the wording itself. That is the review of each
@@ -48,6 +52,11 @@ LANGUAGES = [
 # The hidden word before the name in the switch's summary, in each language.
 LABELS = {"en": "Language", "de": "Sprache", "es": "Idioma"}
 SOURCE = "de"
+# The legal pages (W2) and their languages: English and German only, for good (issue #262).
+LEGAL_PAGES = {"privacy.html", "legal-notice.html"}
+LEGAL_LANGUAGES = {"en", "de"}
+# Every other language links the English legal pages with these words in the link text.
+IN_ENGLISH = {"es": "(en inglés)"}
 # Strings removed before the numbers are counted, with the reason.
 IGNORED = {
     "IPv4": "a FRITZ!Box menu name; the en and es guides quote the German name besides their own",
@@ -67,7 +76,7 @@ PAGES = [
      "es": "es/monitor-de-bebe-sin-nube.html"},
     {"en": "baby-monitor-app-faq.html", "de": "de/babyphone-app-haeufige-fragen.html",
      "es": "es/monitor-de-bebe-app-preguntas-frecuentes.html"},
-    # Legal pages: a translation is the owner's decision (issue #228).
+    # Legal pages: English and German only, for good (owner's decision of 22 Dec 2026, issue #262).
     {"en": "privacy.html", "de": "de/datenschutz.html"},
     {"en": "legal-notice.html", "de": "de/impressum.html"},
 ]
@@ -83,6 +92,7 @@ SWITCH = re.compile(r"<header>.*?<li class=\"lang\">\s*<details>\s*<summary>(.*?
 SWITCH_LINK = re.compile(r"<a href=\"([^\"]*)\" hreflang=\"([^\"]*)\" lang=\"([^\"]*)\"( aria-current=\"true\")?>"
                          r"([^<]*)</a>")
 MAIN = re.compile(r"<main\b.*?</main>", re.DOTALL)
+FOOTER = re.compile(r"<footer>.*?</footer>", re.DOTALL)
 HEAD_TEXT = re.compile(r"<title>(.*?)</title>|<meta (?:name=\"description\"|property=\"og:(?:title|description)\")"
                        r" content=\"([^\"]*)\">", re.DOTALL)
 JSON_LD = re.compile(r"<script type=\"application/ld\+json\">(.*?)</script>", re.DOTALL)
@@ -192,6 +202,8 @@ def check_row(site, row, errors):
         if needs_og and OG_ALTERNATE.findall(text) != [locales[c] for c in order if c != code]:
             errors.append(f"{path}: og:locale:alternate must be {[locales[c] for c in order if c != code]}")
         check_switch(path, row[code], code, row, text, errors)
+        if code not in LEGAL_LANGUAGES:
+            check_legal_links(path, row[code], code, text, errors)
 
     if SOURCE in texts:
         source = texts[SOURCE]
@@ -232,6 +244,19 @@ def check_switch(path, file, code, row, text, errors):
                       f" (each with hreflang and lang, aria-current=\"true\" on {code})")
 
 
+def check_legal_links(path, file, code, text, errors):
+    """A page in a language without legal pages links the English ones, saying they are English."""
+    found = FOOTER.search(text)
+    footer = found.group(0) if found else ""
+    for legal in sorted(LEGAL_PAGES):
+        href = re.escape(link(file, legal))
+        words = re.escape(IN_ENGLISH.get(code, "(in English)"))
+        if not re.search(rf"<a href=\"{href}\" hreflang=\"en\">[^<]*{words}</a>", footer):
+            errors.append(f"{path}: the <footer> must link {link(file, legal)} with hreflang=\"en\" and"
+                          f" \"{IN_ENGLISH.get(code, '(in English)')}\" in the link text (legal pages stay"
+                          f" English and German, issue #262)")
+
+
 def check(site, pages, errors):
     """pages: every page of the site (check_site.html_pages)."""
     before = len(errors)
@@ -248,6 +273,12 @@ def check(site, pages, errors):
             errors.append(f"languages.py: LABELS needs the word for the switch in {code}")
         if code not in PAGES[0]:
             errors.append(f"languages.py: the first row (the start pages) needs a page in {code}")
+        if code not in LEGAL_LANGUAGES and code not in IN_ENGLISH:
+            errors.append(f"languages.py: IN_ENGLISH needs the words for \"(in English)\" in {code}")
+    for row in PAGES:
+        if row.get(LANGUAGES[0][0]) in LEGAL_PAGES and set(row) != LEGAL_LANGUAGES:
+            errors.append(f"languages.py: the legal page {row.get(LANGUAGES[0][0])} stays in"
+                          f" {' and '.join(sorted(LEGAL_LANGUAGES))} only (issue #262), not in {sorted(row)}")
     for page in pages:
         rel = page.relative_to(site).as_posix()
         if rel not in in_rows and rel not in MULTILINGUAL:

@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Spec N5. INTERNET is only used for the local network; the app never talks to the internet. -->
+    <!-- Spec N5. INTERNET is needed for any connection, also to a camera at home; the app contacts no server on its own (N4). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- N5: the camera search listens for answers to its question to all devices. -->

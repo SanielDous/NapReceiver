@@ -369,8 +369,8 @@
     <string name="setup_allowed">Permitido.</string>
     <string name="setup_not_allowed">Ainda não permitido.</string>
     <string name="setup_network_title">Dispositivos na rede local</string>
-    <string name="setup_network_why">A câmera é um dispositivo da sua rede doméstica. Sem esse acesso, o app não consegue chegar a ela. Nada vai para a internet.</string>
-    <string name="setup_network_detail">O app se conecta ao endereço de câmera que você insere. Só enquanto você configura uma câmera ele pergunta aos dispositivos da sua rede doméstica se eles são uma câmera: quando “Configurar câmera” abre e quando você toca em “Procurar de novo”. Nada sai da sua rede doméstica.</string>
+    <string name="setup_network_why">A câmera é um dispositivo da sua rede doméstica. Sem esse acesso, o app não consegue chegar a ela. O app não contata por conta própria nenhum servidor na internet.</string>
+    <string name="setup_network_detail">O app se conecta ao endereço de câmera que você insere. Só enquanto você configura uma câmera ele pergunta aos dispositivos da sua rede doméstica se eles são uma câmera: quando “Configurar câmera” abre e quando você toca em “Procurar de novo”.</string>
     <string name="setup_camera_title">Sua câmera</string>
     <string name="setup_camera_why">O app precisa do endereço da câmera para ouvi-la. Na maioria das vezes, a busca dele encontra a câmera sozinha.</string>
     <string name="setup_camera_none">Nenhuma câmera configurada ainda.</string>
