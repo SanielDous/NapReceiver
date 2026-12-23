@@ -2,11 +2,13 @@
 """Plans the jobs of the big run (.github/workflows/big-run.yml, e2e/big-run/README.md).
 
 Usage: plan.py --blocks <list> --repeats <n> [--apis <list>] [--shards <list>] [--faults <list>]
-               [--soak-minutes <n>] [--tests <list>]
+               [--soak-minutes <n>] [--tests <list>] [--variants <sets>]
 
 --tests narrows the sharded blocks to the named test classes or methods (Class or Class#method,
 simple names): one job per Android version runs just those, instead of the shards. It is for a run
-by hand that checks one finding many times, not for the weekly run.
+by hand that checks one finding many times, not for the weekly run. --variants runs each job of the
+plan once per set of instrumentation arguments ("key=value key=value", sets separated by ";", an
+empty set for the test's defaults), side by side, so that two settings can be compared in one run.
 
 Prints lines for $GITHUB_OUTPUT: `matrix=<JSON>` with one entry per job, `blocks=<names>` and
 `summary=<one line>`. Every job of the big run is an entry of the same matrix; the workflow runs each
@@ -156,6 +158,18 @@ def job(block, api, shard, arguments, runs, fault="", label=""):
     }
 
 
+def variant_sets(value):
+    """The sets of --variants as lists of runner arguments; [[]] without the option."""
+    sets = []
+    for chunk in (value or "").split(";"):
+        pairs = split(chunk)
+        for pair in pairs:
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*=[A-Za-z0-9_.:-]+", pair):
+                raise SystemExit(f"--variants: {pair!r} is not key=value")
+        sets.append(pairs)
+    return sets if any(sets) else [[]]
+
+
 def selected_argument(tests):
     """The runner argument that picks the named classes or methods (simple names)."""
     names = []
@@ -274,6 +288,12 @@ def plan(arguments, root=HERE.parent.parent):
                     jobs.append(job(lifecycle, NEWEST, "", [], 1, fault))
                 else:
                     raise SystemExit(f"fault {fault}: unknown target {target!r}")
+    variants = variant_sets(getattr(arguments, "variants", ""))
+    if variants != [[]]:
+        jobs = [dict(item,
+                     name=item["name"] + (", " + " ".join(pairs) if pairs else ", defaults"),
+                     arguments=(item["arguments"] + "".join(f" {RUNNER_ARGUMENT}.{pair}" for pair in pairs)).strip())
+                for item in jobs for pairs in variants]
     for item in jobs:
         if item["fault"]:
             item["timeout"] = min(item["timeout"], 120)
@@ -292,6 +312,7 @@ def main(argv=None):
     parser.add_argument("--soak-minutes", type=int, default=120)
     parser.add_argument("--soak-event-minutes", type=int, default=5)
     parser.add_argument("--tests", default="")
+    parser.add_argument("--variants", default="")
     arguments = parser.parse_args(argv)
     if arguments.repeats < 1:
         raise SystemExit("--repeats must be 1 or more")

@@ -59,6 +59,12 @@ on:
           instead of the shards; for checking one finding many times. Empty for all
         type: string
         default: ''
+      variants:
+        description: >-
+          Run every job once per set of test arguments, side by side ("key=value ...", sets separated
+          by ";", an empty set for the defaults), for example ";audioOnlyInBackground=true"
+        type: string
+        default: ''
   workflow_call:
     inputs:
       blocks:
@@ -80,6 +86,9 @@ on:
         type: number
         default: 120
       tests:
+        type: string
+        default: ''
+      variants:
         type: string
         default: ''
       # Set only by a caller: tells the run that it was called, so that it leaves the issue alone.
@@ -126,12 +135,13 @@ jobs:
           SOAK_MINUTES: ${{ inputs.soak_minutes || 120 }}
           SOAK_EVENT_MINUTES: 5
           TESTS: ${{ inputs.tests }}
+          VARIANTS: ${{ inputs.variants }}
           CALLER: ${{ inputs.caller }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && -z "$CALLER" ]]; then set -a; source .github/big-run-trial.env; set +a; fi
           python3 -I e2e/big-run/plan.py --blocks "$BLOCKS" --repeats "$REPEATS" --apis "$APIS" \
             --shards "$SHARDS" --faults "$FAULTS" --soak-minutes "$SOAK_MINUTES" --soak-event-minutes "$SOAK_EVENT_MINUTES" \
-            --tests "$TESTS" > "$RUNNER_TEMP/plan.txt"
+            --tests "$TESTS" --variants "$VARIANTS" > "$RUNNER_TEMP/plan.txt"
           cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
           count=$(sed -n 's/^matrix=//p' "$RUNNER_TEMP/plan.txt" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)["include"]))')
           echo "count=$count" >> "$GITHUB_OUTPUT"

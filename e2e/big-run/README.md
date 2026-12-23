@@ -25,7 +25,10 @@ gh run list --workflow big-run.yml --branch <branch>
 Inputs: `blocks` (names or numbers, comma-separated, or `all`), `repeats` (default 3; the soak and
 the counter-proof run once), `apis` and `shards` (narrow a block down), `faults` (some faults of the
 counter-proof), `soak_minutes` (default 120), `tests` (test classes or `Class#method`, simple names:
-one job per Android version runs only these instead of the shards, to check one finding many times).
+one job per Android version runs only these instead of the shards, to check one finding many times),
+`variants` (sets of test arguments separated by `;`, an empty set for the defaults: every job runs
+once per set, side by side, to compare two settings in one run, for example
+`-f variants=";audioOnlyInBackground=true"`; the test has to read the argument).
 The plan of the run is in the summary of its job
 "Plan".
 
