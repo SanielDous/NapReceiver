@@ -6,3 +6,4 @@
 SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission exists from Android 17 (API 37); pull requests run API 36
 StoreScreenshotsTest.*                                   the store screenshots are taken by store-screenshots.yml only
 ReleaseSmokeTest.*                                       runs only in the release smoke job of ci.yml (argument releaseSmoke=true)
+AudibleSoundE2eTest.*                                    runs only in audible-sound.yml (argument audibleSound=true), with the host ear

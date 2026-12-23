@@ -179,7 +179,7 @@ class JunitSummaryTest(unittest.TestCase):
         self.assertIn("#### Skipped, not expected: `MonitoringE2eTest.silent`", text)
 
     def test_the_own_list_names_the_two_skips_of_the_pipeline(self):
-        # These are skipped on API 36 in the shards (review of 22 Dec 2026, and the release smoke of #258); the list is read
+        # These are skipped on API 36 in the shards (review of 22 Dec 2026, the release smoke of #258 and the audible-sound tests of #272); the list is read
         # next to the script when no other is given.
         write(self.root / "a" / "TEST-x.xml", suite(
             ("SetupUiTest", "aRefusedLocalNetworkSaysSoAndCanBeSkipped", "skipped"),
@@ -191,7 +191,8 @@ class JunitSummaryTest(unittest.TestCase):
         self.assertIn("3 tests: 1 passed, 0 failed, 2 skipped", text)
         names = summary.read_expected_skips(summary.EXPECTED_SKIPS)
         self.assertEqual(
-            {"SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped", "StoreScreenshotsTest.*", "ReleaseSmokeTest.*"}, names)
+            {"SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped", "StoreScreenshotsTest.*", "ReleaseSmokeTest.*",
+             "AudibleSoundE2eTest.*"}, names)
 
 
 if __name__ == "__main__":
