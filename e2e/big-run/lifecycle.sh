@@ -392,6 +392,8 @@ run_case() { # in a subshell
   timeout 60 adb logcat -c > /dev/null 2>&1
   "case_$case"
   local result=$?
+  # A check that failed and went on (fail without return) fails the case as well.
+  [[ -s "$dir/failure.txt" ]] && result=1
   # What the app's steps kept, before the next case clears it.
   a pull "$media" "$dir/app-log" > /dev/null 2>&1
   timeout 60 adb logcat -d > "$dir/logcat.txt" 2>&1
