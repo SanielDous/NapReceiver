@@ -23,9 +23,9 @@ import org.junit.runners.Parameterized
  * maker's app. The [TrackRelay] drops the connection (the restart) and leads the app's requests,
  * which still name the camera's address, to another path of the test camera ([TrackRelay.servedPath]).
  *
- * - [Story.OTHER_DESCRIPTION]: from H.264 (payload type 96, 640x360) and AAC (97, 16 kHz) to AAC
- *   first (96, 32 kHz) and H.264 (97, 1280x720, other sprop-parameter-sets), then to H.264 and
- *   G.711 A-law (static payload type 8). Scenario 6 and F16: each time the app connects again by
+ * - [Story.OTHER_DESCRIPTION]: from H.264 (payload type 96, 640x360) and G.711 A-law (static
+ *   payload type 8) to AAC first (96, 32 kHz) and H.264 (97, 1280x720, other
+ *   sprop-parameter-sets), then to H.264 (96 again) and AAC (97, 16 kHz). Scenario 6 and F16: each time the app connects again by
  *   itself within the grace period, without an alarm, with the tone and the picture of the new
  *   description.
  * - [Story.SOUND_REMOVED_AND_BACK]: the camera comes back without a sound track (the microphone
@@ -61,12 +61,10 @@ class CameraRestartE2eTest(private val story: Story) {
     private fun otherDescription() {
         // A grace period far longer than a restart: an alarm here would be a false one.
         flow.prepare(VarietyFlow.SHORT.copy(gracePeriodSeconds = LONG_GRACE_S))
-        CameraWake.wake(flow.cameraUrl(AAC))
-        start(AAC)
+        start(G711)
         val first = description()
-        assertTrue("picture first: $first", first.indexOf("m=video") in 0 until first.indexOf("m=audio"))
+        assertTrue("G.711 A-law with its static payload type: $first", Regex("""m=audio \d+ RTP/AVP 8\b""") in first)
         assertTrue("H.264 with payload type 96: $first", "a=rtpmap:96 H264/90000" in first)
-        assertTrue("AAC with payload type 97: $first", Regex("""a=rtpmap:97 MPEG4-GENERIC/16000""", RegexOption.IGNORE_CASE) in first)
         playsWithPicture("640x360")
 
         // Its sender runs from now on, so that the restart does not wait for ffmpeg.
@@ -80,9 +78,12 @@ class CameraRestartE2eTest(private val story: Story) {
         backWithoutAlarm()
         playsWithPicture("1280x720")
 
-        restartAs(G711)
+        CameraWake.wake(flow.cameraUrl(AAC))
+        restartAs(AAC)
         val third = description()
-        assertTrue("G.711 A-law with its static payload type: $third", Regex("""m=audio \d+ RTP/AVP 8\b""") in third)
+        assertTrue("picture first: $third", third.indexOf("m=video") in 0 until third.indexOf("m=audio"))
+        assertTrue("H.264 with payload type 96: $third", "a=rtpmap:96 H264/90000" in third)
+        assertTrue("AAC with payload type 97: $third", Regex("""a=rtpmap:97 MPEG4-GENERIC/16000""", RegexOption.IGNORE_CASE) in third)
         backWithoutAlarm()
         playsWithPicture("640x360")
     }
