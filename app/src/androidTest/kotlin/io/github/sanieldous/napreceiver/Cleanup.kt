@@ -49,6 +49,9 @@ internal object Cleanup {
         context.getSharedPreferences("cameras", Context.MODE_PRIVATE).edit().clear().commit()
         MonitoringMarker(context).wasMonitoring = false
         PictureZoomStore(context).clear()
+        // Issue #261: the permissions asked for, and the ticket of a notification's tap.
+        context.getSharedPreferences("permissions_asked", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("start_ticket", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     private fun waitFor(what: String, condition: () -> Boolean) {
