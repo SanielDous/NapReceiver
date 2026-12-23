@@ -161,16 +161,27 @@ class SoundLagTest {
      * to play only after [startMs], from the first sample, and holds what arrived meanwhile for
      * good. [cap] is the most it loads (Media3: 3 s); the rest waits in its RTP queue.
      */
-    private class SlowStart(startMs: Long, val cap: Long = 3_000) {
+    private class SlowStart(
+        startMs: Long,
+        val cap: Long = 3_000,
+        /** The picture lags or is missing: Media3's buffered duration reads 0 (run 51443274695). */
+        val pictureLate: Boolean = false,
+        /** The sound at the level tap is counted (PCM 16 bit). */
+        val tap: Boolean = false,
+    ) {
         val lag = SoundLag()
         var nowMs = 50_000L
         private var mediaMs = 0L
         private var timestamp = 4_294_900_000L
         private var playedMs = 0L
+        private var playedExact = 0.0
 
         /** Media3's position: a base of its own plus what was played. */
         val positionMs get() = 777_000L + playedMs
-        val bufferedMs get() = minOf(mediaMs - playedMs, cap)
+        val bufferedMs get() = if (pictureLate) 0 else minOf(mediaMs - playedMs, cap)
+
+        /** The tap runs ahead of what was heard by the audio track's buffer. */
+        val tapMs get() = minOf(playedMs + 200, mediaMs)
 
         init {
             packets(startMs, speed = 0.0)
@@ -184,7 +195,8 @@ class SoundLagTest {
                 timestamp = (timestamp + 160) and 0xFFFF_FFFFL
                 lag.audioPacket(nowMs, timestamp, 8_000)
             }
-            playedMs = minOf(mediaMs, playedMs + (20 * speed).toLong())
+            playedExact = minOf(mediaMs.toDouble(), playedExact + 20 * speed)
+            playedMs = playedExact.toLong()
         }
 
         /** [ms] of media that waited in the camera's queue arrive at once. */
@@ -194,7 +206,7 @@ class SoundLagTest {
             lag.audioPacket(nowMs, timestamp, 8_000)
         }
 
-        fun measure() = checkNotNull(lag.measure(nowMs, positionMs, bufferedMs))
+        fun measure() = checkNotNull(lag.measure(nowMs, positionMs, bufferedMs, if (tap) tapMs else null))
     }
 
     /**
@@ -237,6 +249,70 @@ class SoundLagTest {
         assertEquals(1f, speed)
         assertTrue(caughtUpAt in 14..17, "caught up after $caughtUpAt s")
         assertTrue(s.measure().heldMs <= 600, "${s.measure()}")
+    }
+
+    /**
+     * Probe of run 51443274695 (API 33): a start 1.0 s late, then the player plays 6 % slow for
+     * 20 s while packets arrive on time (the emulator's audio output), 1.2 s more. Both count as
+     * held sound: without catching up the player holds 2.2 s, which starts it; with it, the lag
+     * ends at 0.5 s or less once the output runs on time again, without a reconnect.
+     */
+    @Test
+    fun `a start lag and a slow output add up, and catching up wins both back`() {
+        val alone = SlowStart(startMs = 1_000)
+        repeat(20) { alone.packets(1_000, speed = 0.94) }
+        val held = alone.measure().heldMs
+        assertTrue(held in 2_100..2_300, "held $held")
+        assertEquals(LagControl.CATCH_UP_SPEED, LagControl().update(alone.nowMs, alone.measure(), standing = true, mayReconnect = true).speed)
+
+        val s = SlowStart(startMs = 1_000)
+        val control = LagControl()
+        var speed = 1f
+        var caughtUp = false
+        var reconnects = 0
+        for (second in 1..60) {
+            val output = if (second <= 20) 0.94 else 1.0
+            s.packets(1_000, speed = speed * output)
+            val step = control.update(s.nowMs, s.measure(), standing = true, mayReconnect = true)
+            if (step.speed > 1f) caughtUp = true
+            if (step.reconnect) reconnects++
+            speed = step.speed
+        }
+        assertTrue(caughtUp, "catching up started")
+        assertEquals(0, reconnects)
+        assertTrue(s.measure().heldMs <= 600, "${s.measure()}")
+    }
+
+    /**
+     * Probe of run 51443274695: while the picture lags, Media3's buffered duration reads 0 and
+     * says nothing. The sound at the level tap still shows the start delay, less the audio track's
+     * buffer, and it stays known after the first seconds.
+     */
+    @Test
+    fun `a slow start counts also while the picture lags, from the sound at the tap`() {
+        val blind = SlowStart(startMs = 2_000, pictureLate = true)
+        blind.packets(5_000)
+        assertEquals(0, blind.measure().heldMs, "without the tap")
+        val s = SlowStart(startMs = 2_000, pictureLate = true, tap = true)
+        s.packets(5_000)
+        assertTrue(s.measure().heldMs in 1_750..1_850, "${s.measure()}")
+        // Later, past the anchor, the tap is no longer read, and the measure keeps its base.
+        s.packets(60_000)
+        assertTrue(s.measure().heldMs in 1_750..1_850, "${s.measure()}")
+    }
+
+    /** A stream with sound alone: Media3's buffered duration is the sound's own, and the tap agrees. */
+    @Test
+    fun `a slow start of a stream without picture counts by either measure`() {
+        for (tap in listOf(false, true)) {
+            val s = SlowStart(startMs = 1_500, tap = tap)
+            s.packets(5_000)
+            assertTrue(s.measure().heldMs in 1_450..1_550, "tap $tap: ${s.measure()}")
+        }
+        // The tap alone, as for a player that tells no buffered duration.
+        val s = SlowStart(startMs = 1_500, pictureLate = true, tap = true)
+        s.packets(5_000)
+        assertTrue(s.measure().heldMs in 1_250..1_550, "${s.measure()}")
     }
 
     /** The buffered duration stops at what Media3 loads (3 s); the rest of a backlog still counts. */

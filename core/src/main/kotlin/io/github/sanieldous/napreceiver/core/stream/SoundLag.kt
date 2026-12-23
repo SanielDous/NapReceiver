@@ -23,7 +23,16 @@ package io.github.sanieldous.napreceiver.core.stream
  * also what a slow start left behind for good (the probe of run 51410251556: 0.6 to 1.97 s,
  * depending on how slow the start was), and what a bandwidth shortage leaves behind once the
  * backlog of the network arrived (PR #298: 5.0 s after 20 s at 80 % of the camera's rate, 10.9 s
- * at 50 %). Without `bufferedMs` the constant goes with the smallest
+ * at 50 %).
+ *
+ * Media3's buffered duration follows the slowest track: while the picture lags behind the sound
+ * or is missing, it reads 0 (probe of run 51443274695), and the start delay would hide exactly
+ * where the picture is late. So the first [ANCHOR_MS] of a session also take what the player
+ * holds from the sound alone: the media time of the newest packet, from the session's first, less
+ * the sound of the session that passed the level tap (`tapSoundMs`). The tap runs ahead of the
+ * speaker by the audio track's buffer, so this is never too much, unless sound was lost or dropped
+ * before it was played; that is why it is taken only at the start, where little can be lost.
+ * Without either, the constant goes with the smallest
  * `raw` of the session: then only what came on top of the session's emptiest buffer counts.
  * Media3's buffered duration is the least over picture and sound, so a picture that arrives later
  * than the sound makes [heldMs] smaller, never larger.
@@ -59,6 +68,9 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
 
     /** The constant of the position, from a moment the player had loaded all that arrived; see the class. */
     private var baseMs = Long.MAX_VALUE
+
+    /** When the first measure of the session was taken; null before. */
+    private var firstMeasureAtMs: Long? = null
     private val window = ArrayDeque<Sample>()
 
     /** A packet of the sound arrived at [arrivalMs], with RTP [timestamp] and the track's [clockHz]. */
@@ -85,14 +97,20 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
 
     /**
      * Once a tick, while the player plays the session: [positionMs] is its position, [bufferedMs]
-     * what it has loaded and not played (null if unknown). Null until a packet of the sound arrived.
+     * what it has loaded and not played (null if unknown), [tapSoundMs] how much sound of the
+     * session passed the level tap (null if not counted). Null until a packet of the sound arrived.
      */
     @Synchronized
-    public fun measure(nowMs: Long, positionMs: Long, bufferedMs: Long? = null): Measure? {
+    public fun measure(nowMs: Long, positionMs: Long, bufferedMs: Long? = null, tapSoundMs: Long? = null): Measure? {
         val offset = newestOffsetMs ?: return null
         val raw = nowMs - positionMs - offset
         if (raw < smallestRawMs) smallestRawMs = raw
         if (bufferedMs != null && bufferedMs >= 0) baseMs = minOf(baseMs, raw - bufferedMs)
+        val first = firstMeasureAtMs ?: nowMs.also { firstMeasureAtMs = it }
+        if (tapSoundMs != null && nowMs - first <= ANCHOR_MS) {
+            val heldBySound = (newestTicks * MS_PER_S / clockHz - tapSoundMs).coerceAtLeast(0)
+            baseMs = minOf(baseMs, raw - heldBySound)
+        }
         window.addLast(Sample(nowMs, offset))
         while (window.isNotEmpty() && nowMs - window.first().atMs > networkWindowMs) window.removeFirst()
         val earliest = window.minOf { it.offsetMs }
@@ -111,6 +129,7 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
         newestOffsetMs = null
         smallestRawMs = Long.MAX_VALUE
         baseMs = Long.MAX_VALUE
+        firstMeasureAtMs = null
         window.clear()
     }
 
@@ -126,6 +145,9 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
     public companion object {
         /** The window of [networkMs]. */
         public const val NETWORK_WINDOW_MS: Long = 30_000
+
+        /** How long from the first measure of a session the sound at the level tap anchors the measure. */
+        public const val ANCHOR_MS: Long = 10_000
 
         private const val NO_TIMESTAMP = -1L
         private const val TIMESTAMP_MASK = 0xFFFF_FFFFL
