@@ -94,8 +94,8 @@ class VideoAfterHoursE2eTest {
      * on, Media3 shows a late frame whenever more than 100 ms passed since the last one, so the
      * camera's current pictures still reach the screen: run 49898122119 gave no old picture within
      * 40 s. The test measures how often, window after window; the picture moves in each, it is not
-     * told as old, and nothing reconnects. The renewal is still needed (F5b): the buffered time
-     * of the stream stands still after the fall-back, so the first wait of the player would never end.
+     * told as old, and nothing reconnects. The renewal is still needed for the picture (F5b); what
+     * a wait of the player does after the fall-back is [withoutTheRenewalAWaitAfterTheFallBackEnds]'s.
      */
     @Test
     fun withoutTheRenewalLateFramesStillReachTheScreenAndTheSoundPlaysOn() {
@@ -132,6 +132,43 @@ class VideoAfterHoursE2eTest {
         assertEquals("the player never waited for the video: $log", playerWaits(logAtFallBack), playerWaits(log))
         assertFalse("no outage: $log", "-> INTERRUPTED" in log || "player error" in log)
         assertFalse("nothing reconnected: $log", RENEWED in log || RENEWING in log)
+    }
+
+    /**
+     * F5b and issue #290: after the fall-back, without the renewal, the stream stalls once for
+     * [STALL_MS], so that the player waits. Media3 gives the buffered time of the stream as the
+     * minimum over its tracks, and the video's stands still after the fall-back, behind the
+     * position. With 500 ms of buffered media needed after a wait (before #290) that wait could
+     * never end: the sound stopped until the watchdog reconnected. Now the player goes on as soon
+     * as the sound is there, and the wait is a short one (N8). On the screen, so the second line
+     * of defence of F11a, which looks at waits only while the background picture is on, is not
+     * part of it.
+     */
+    @Test
+    fun withoutTheRenewalAWaitAfterTheFallBackEnds() {
+        MonitorService.sessionRenewalOffForTests = true
+        relay().videoTimesFallBackAfterMs = FALL_BACK_MS
+        startConnected()
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        waitUntil("the times fell back", FALL_BACK_MS + UI_MS) { relay().videoTimesFellBack.get() > 0 }
+        // The position moves on past the video's buffered time, which stands still.
+        SystemClock.sleep(AFTER_FALL_BACK_MS)
+        val span = WaitSpan.begin()
+        relay().holdingMedia = true
+        SystemClock.sleep(STALL_MS)
+        relay().holdingMedia = false
+        // Longer than the detection time and a tick of the watchdog: a wait that does not end is an outage by then.
+        SystemClock.sleep(DETECTION_MS + AFTER_STALL_MARGIN_MS)
+        val log = DiagnosticLog.text()
+        val waits = span.waitsMs(log)
+        note("without the renewal, a stall of $STALL_MS ms after the fall-back: waits of the player $waits ms")
+        assertTrue("the stall made the player wait, else this test shows nothing: $log", waits.isNotEmpty())
+        assertTrue(
+            "every wait ended within $WAIT_ENDS_MS ms after the stall; an open one is ${Long.MAX_VALUE}: $waits ms, log: $log",
+            waits.all { it < STALL_MS + WAIT_ENDS_MS },
+        )
+        assertFalse("no outage: $log", "-> INTERRUPTED" in log || "player error" in log)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
     }
 
     /**
@@ -306,6 +343,14 @@ class VideoAfterHoursE2eTest {
 
         /** The relay lets the video's times fall back this long after a connection's first media. */
         const val FALL_BACK_MS = 15_000L
+
+        /** After the fall-back: the position runs ahead of the video's buffered time this long, then the stream stalls. */
+        const val AFTER_FALL_BACK_MS = 3_000L
+        const val STALL_MS = 1_500L
+
+        /** The wait ends this soon after the stall (N8: an interruption under 1 s is acceptable). */
+        const val WAIT_ENDS_MS = 1_000L
+        const val AFTER_STALL_MARGIN_MS = 3_000L
 
         /** Renewed before that: in any case 9 s after the connect, which is before its first media. */
         const val RENEW_MS = 9_000L
