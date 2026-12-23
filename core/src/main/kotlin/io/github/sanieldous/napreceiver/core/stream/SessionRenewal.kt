@@ -194,8 +194,9 @@ public class SessionRenewal(
 
         /**
          * Whether a session flows in this tick, for [next]: data arrived, and with [continuousSound]
-         * (G.711, which sends in silence too) decoded sound as well. Without it (AAC, Opus may send
-         * nothing in silence) data alone, as the watchdog judges it.
+         * (G.711 and AAC, [io.github.sanieldous.napreceiver.core.watchdog.SoundFormats]) decoded
+         * sound as well. Without it (Opus and others may send nothing in silence) data alone, as
+         * the watchdog judges it.
          */
         public fun flowing(data: Boolean, sound: Boolean, continuousSound: Boolean): Boolean = data && (sound || !continuousSound)
 

@@ -7,6 +7,9 @@ The tests in `app/src/androidTest` run the real app in an Android emulator again
   1000 Hz tone as `rtsp://tester:secret@10.0.2.2:8554/cam` (address as seen from the emulator),
   and the same tone as AAC, without a picture, at `.../aac`, a larger picture without sound at
   `.../silent`, and the picture with a sound track of digital silence (a quiet room) at `.../quiet`.
+  The paths `.../format-...` send the tone in one sound format each beside an H.264 picture (and
+  `format-h265...` an H.265 picture beside G.711) for `StreamFormatsE2eTest`; they start only when a
+  test asks for them, so they cost the other tests nothing.
 - `./gradlew :app:connectedFossDebugAndroidTest` runs the tests on a connected emulator.
 - Another camera address can be passed with
   `-Pandroid.testInstrumentationRunnerArguments.cameraUrl=rtsp://...`.

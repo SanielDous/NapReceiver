@@ -143,8 +143,8 @@ public sealed interface WatchdogEvent {
     public data object PlaybackStarted : WatchdogEvent
 
     /**
-     * The audio format is known. [continuous] is true for formats that send during silence
-     * (G.711). Only then missing audio alone counts as an outage.
+     * The audio format is known. [continuous] is true for formats that count as sending during
+     * silence (G.711 and AAC, [SoundFormats]). Only then missing audio alone counts as an outage.
      */
     public data class AudioFormatDetected(val continuous: Boolean) : WatchdogEvent
 

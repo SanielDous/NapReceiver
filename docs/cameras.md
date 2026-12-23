@@ -14,8 +14,17 @@ How to prepare any camera: [Setting up a camera](camera-setup.md).
 
 - A local RTSP stream that works without the manufacturer's cloud, with user name and password.
 - **Sound in the stream.** NapReceiver monitors the sound. Supported are G.711 (A-law and
-  µ-law), AAC and Opus.
-- Video as H.264. H.265 is supported by the player but less tested.
+  µ-law), AAC and 16-bit linear PCM (L16). Opus does not work: the player library (Media3
+  1.11.1) expects headers in the stream that cameras do not send, and monitoring does not start.
+  With G.711 and AAC the app raises the alarm when the sound stops while the picture goes on;
+  with other formats only when the whole stream stops (the app shows a hint after a long
+  silence). With an AAC camera, run NapReceiver once for a few minutes in a quiet room: an
+  outage there means that the camera stops sending in silence, and it would raise the alarm
+  in every quiet night.
+- Video as H.264. H.265 is not tested with a real camera yet. A stream whose key frames are IDR
+  pictures should work for the sound. A stream whose key frames are CRA pictures (an open GOP)
+  never starts, because the player library (Media3) does not count them as key frames: an open
+  defect, issue #280.
 - Mains power. Battery cameras sleep and do not stream continuously.
 - A bonus: ONVIF, which lets the app find the camera in the network.
 

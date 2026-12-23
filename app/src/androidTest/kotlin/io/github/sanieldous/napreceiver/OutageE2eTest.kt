@@ -48,6 +48,14 @@ class OutageE2eTest {
     /** The same tone as AAC, the path "aac" of e2e/mediamtx.yml, on the same server. */
     private val aacUrl: String =
         InstrumentationRegistry.getArguments().getString("aacCameraUrl") ?: (cameraUrl.substringBeforeLast('/') + "/aac")
+
+    /**
+     * The same tone as 16-bit linear PCM (L16) beside a picture, the path "format-l16" of
+     * e2e/mediamtx.yml: a format that keeps F19a (data alone keeps a standing connection). Since
+     * issue #261 AAC counts as sent continuously, like G.711; Opus does not play with Media3 1.11.1
+     * (StreamFormatsE2eTest). The path starts its sender only when asked for ([CameraWake]).
+     */
+    private val pcmUrl: String = cameraUrl.substringBeforeLast('/') + "/format-l16"
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private var relay: TcpRelay? = null
     private var scenario: ActivityScenario<MainActivity>? = null
@@ -408,7 +416,7 @@ class OutageE2eTest {
     }
 
     /**
-     * F19, F22: a camera whose sound is not sent continuously (AAC) goes away while the app
+     * F19, F22: a camera whose sound is not counted as sent continuously (L16) goes away while the app
      * receives other bytes: here the test itself, over the loopback, as any traffic of the app
      * would. Its attempts to reconnect are refused. None of that is the camera: the outage stands,
      * and the alarm comes after the grace period. Before, every received byte counted as data of
@@ -417,9 +425,10 @@ class OutageE2eTest {
      */
     @Test
     fun bytesThatAreNotTheCameraDoNotHideAnOutage() {
-        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(aacUrl), ""))
+        CameraWake.wake(pcmUrl)
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(pcmUrl), ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
-        assertTrue("the camera sends AAC: ${DiagnosticLog.text()}", "audio/mp4a-latm" in DiagnosticLog.text())
+        assertTrue("the camera sends PCM: ${DiagnosticLog.text()}", "audio/raw" in DiagnosticLog.text())
 
         LoopbackChatter().use {
             DiagnosticLog.clear()
@@ -491,9 +500,15 @@ class OutageE2eTest {
     @Test
     fun aCameraBackWithoutSoundStaysAnOutageG711() = backWithoutSound(cameraUrl)
 
-    /** As [aCameraBackWithoutSoundStaysAnOutageG711], for AAC, which is not sent continuously. */
+    /**
+     * As [aCameraBackWithoutSoundStaysAnOutageG711], for 16-bit linear PCM, which is not counted as
+     * sent continuously: also there only sound brings the connection back (F22b).
+     */
     @Test
-    fun aCameraBackWithoutSoundStaysAnOutageAac() = backWithoutSound(aacUrl)
+    fun aCameraBackWithoutSoundStaysAnOutagePcm() {
+        CameraWake.wake(pcmUrl)
+        backWithoutSound(pcmUrl)
+    }
 
     private fun backWithoutSound(url: String) {
         useRelay(TcpRelay(cameraHost(), cameraPort(), filtering = true))

@@ -21,6 +21,9 @@ package=io.github.sanieldous.napreceiver
 #   shard 4: all others, among them the new classes                             = about 900 s
 # The first green run with these lists (51167900071) had tests of 947 / 886 / 835 / 900 s and
 # took 20m / 19m50 / 17m35 / 18m40 on the clock.
+# StreamFormatsE2eTest (scenario 15, about 260 s of tests) went to shard 3, the lightest in the
+# last green run before it (51245793061: 931 / 876 / 865 / 894 s of tests, 19m37 / 18m17 / 18m20 /
+# 18m43 on the clock).
 # SeveralCamerasE2eTest and SeveralCamerasUiTest (issue #250) are new as well and run in shard 4
 # until a later change names them with their measured times.
 shard1=(
@@ -52,6 +55,7 @@ shard3=(
   NavigationUiTest
   ScreensUiTest
   PictureInPictureLifecycleE2eTest
+  StreamFormatsE2eTest
 )
 
 classes() {

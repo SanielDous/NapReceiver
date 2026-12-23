@@ -1,6 +1,7 @@
 # Test camera for the end-to-end tests (spec section 13). Plays the role of a real camera:
 # H.264 video plus G.711 A-law audio with 8 kHz, protected by user name and password. The path
-# "aac" plays a camera with AAC sound, a format that is not sent continuously (F19a). The path
+# "aac" plays a camera with AAC sound and no picture. The paths "format-..." play one sound or
+# picture format each, for StreamFormatsE2eTest (F19, F19a, issue #261). The path
 # "silent" plays a stream of a camera with a picture and no sound (issue #132). The path "quiet" plays
 # a camera in a quiet room: picture and a sound track that carries digital silence (coverage T8).
 # The credentials below exist only for this test server.
@@ -25,6 +26,22 @@ authInternalUsers:
     ips: []
     permissions:
       - action: read
+        path: format-pcmu
+      - action: read
+        path: format-aac
+      - action: read
+        path: format-aac-latm
+      - action: read
+        path: format-aac-quiet
+      - action: read
+        path: format-opus
+      - action: read
+        path: format-l16
+      - action: read
+        path: format-h265
+      - action: read
+        path: format-h265-idr
+      - action: read
         path: cam
       - action: read
         path: empty
@@ -38,6 +55,22 @@ authInternalUsers:
     pass: publish
     ips: ['127.0.0.1', '::1']
     permissions:
+      - action: publish
+        path: format-pcmu
+      - action: publish
+        path: format-aac
+      - action: publish
+        path: format-aac-latm
+      - action: publish
+        path: format-aac-quiet
+      - action: publish
+        path: format-opus
+      - action: publish
+        path: format-l16
+      - action: publish
+        path: format-h265
+      - action: publish
+        path: format-h265-idr
       - action: publish
         path: cam
       - action: publish
@@ -86,3 +119,98 @@ paths:
   # A path that nobody publishes to: the server answers DESCRIBE with 404, as a camera does
   # for a path it does not know. It also plays a background stream the camera no longer has (F18b).
   empty:
+
+  # The formats of StreamFormatsE2eTest. Each sends the 1000 Hz tone in one sound format beside an
+  # H.264 picture, as a camera does, and "format-h265" an H.265 picture beside G.711 A-law. They
+  # start only when a test asks for them (runOnDemand), so that they cost the other tests nothing,
+  # and stay 20 seconds after the last reader, so that a reconnect finds them running.
+  # G.711 µ-law (PCMU).
+  format-pcmu:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=640x360:rate=15
+      -f lavfi -i sine=frequency=1000:sample_rate=8000
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30
+      -c:a pcm_mulaw -ar 8000 -ac 1
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/format-pcmu
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  # AAC in RTP as MPEG4-GENERIC (RFC 3640), the packing ffmpeg uses by default.
+  format-aac:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=640x360:rate=15
+      -f lavfi -i sine=frequency=1000:sample_rate=16000
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30
+      -c:a aac -ar 16000 -ac 1 -b:a 32k
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/format-aac
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  # AAC in RTP as MP4A-LATM (RFC 6416).
+  format-aac-latm:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=640x360:rate=15
+      -f lavfi -i sine=frequency=1000:sample_rate=16000
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30
+      -c:a aac -ar 16000 -ac 1 -b:a 32k -rtpflags latm
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/format-aac-latm
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  # AAC as "format-aac", with digital silence instead of the tone: whether the encoder sends in a
+  # quiet room (spec section 7).
+  format-aac-quiet:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=640x360:rate=15
+      -f lavfi -i anullsrc=sample_rate=16000:channel_layout=mono
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30
+      -c:a aac -ar 16000 -ac 1 -b:a 32k
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/format-aac-quiet
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  # Opus.
+  format-opus:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=640x360:rate=15
+      -f lavfi -i sine=frequency=1000:sample_rate=48000
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30
+      -c:a libopus -ar 48000 -ac 1 -b:a 32k
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/format-opus
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  # 16-bit linear PCM (L16).
+  format-l16:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=640x360:rate=15
+      -f lavfi -i sine=frequency=1000:sample_rate=8000
+      -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30
+      -c:a pcm_s16be -ar 8000 -ac 1
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/format-l16
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  # H.265 picture with G.711 A-law. x265 encodes an open GOP by default: after the first picture
+  # its key frames are CRA pictures (NAL type 21), which StreamFormatsE2eTest counts.
+  format-h265:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=640x360:rate=15
+      -f lavfi -i sine=frequency=1000:sample_rate=8000
+      -c:v libx265 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30 -x265-params log-level=error
+      -c:a pcm_alaw -ar 8000 -ac 1
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/format-h265
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
+  # The same with a closed GOP (open-gop=0): every key frame is an IDR picture (NAL types 19, 20).
+  format-h265-idr:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=640x360:rate=15
+      -f lavfi -i sine=frequency=1000:sample_rate=8000
+      -c:v libx265 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30 -x265-params log-level=error:open-gop=0
+      -c:a pcm_alaw -ar 8000 -ac 1
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/format-h265-idr
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s

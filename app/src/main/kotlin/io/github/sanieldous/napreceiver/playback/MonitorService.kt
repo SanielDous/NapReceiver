@@ -128,6 +128,7 @@ import io.github.sanieldous.napreceiver.core.view.StatusLine
 import io.github.sanieldous.napreceiver.core.watchdog.EarlierOutage
 import io.github.sanieldous.napreceiver.core.watchdog.OutageCause
 import io.github.sanieldous.napreceiver.core.watchdog.RejectReason
+import io.github.sanieldous.napreceiver.core.watchdog.SoundFormats
 import io.github.sanieldous.napreceiver.core.watchdog.Watchdog
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEffect
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogEvent
@@ -2991,9 +2992,9 @@ class MonitorService : MediaSessionService() {
                             feed(WatchdogEvent.StreamRejected(RejectReason.NO_AUDIO_TRACK))
                         }
                     } else {
-                        // G.711 sends during silence too, so missing audio alone is an outage (F19).
-                        val mime = audio.getTrackFormat(0).sampleMimeType
-                        val continuous = mime == MimeTypes.AUDIO_ALAW || mime == MimeTypes.AUDIO_MLAW
+                        // G.711 sends during silence too, and AAC counts the same (issue #261), so
+                        // missing audio alone is an outage for them (F19); others keep F19a.
+                        val continuous = SoundFormats.sentContinuously(audio.getTrackFormat(0).sampleMimeType)
                         continuousSound = continuous
                         feed(WatchdogEvent.AudioFormatDetected(continuous))
                     }
