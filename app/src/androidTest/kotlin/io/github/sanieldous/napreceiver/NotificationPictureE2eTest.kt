@@ -34,7 +34,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -800,7 +799,13 @@ class NotificationPictureE2eTest {
 
     /**
      * A wait for the network, with no data from the camera for a moment, is not the picture's: it
-     * stays on. The relay withholds picture and sound for a little less than the detection time.
+     * stays on. The relay withholds picture and sound until the player waits for them, and a
+     * moment longer, all within the detection time, so that it is a wait and no outage.
+     *
+     * The test makes the wait itself. With a fixed gap of 2 s the player waited in some runs only:
+     * on the image of Android 17 (37.2) the sound ran dry about 2.1 s into the gap and the player
+     * stayed READY, and the test skipped in 2 of 3 runs (big run 51234775766). The detection time
+     * is raised for this test so that a gap long enough for any runner still ends before it.
      */
     @Test
     fun aWaitForTheNetworkKeepsThePicture() {
@@ -808,7 +813,7 @@ class NotificationPictureE2eTest {
         val camera = Uri.parse(cameraUrl)
         relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT, filtering = true)
         MonitorService.pictureIntervalForTestsMs = 60_000
-        SettingsStore(context).save(QUICK.copy(notificationPicture = true))
+        SettingsStore(context).save(QUICK.copy(notificationPicture = true, detectionTimeSeconds = NETWORK_DETECTION_S))
         startConnected()
         DiagnosticLog.verbose = true
         MediaCard(instrumentation).use { card ->
@@ -817,13 +822,19 @@ class NotificationPictureE2eTest {
             val waitsBefore = waits()
 
             relay().media = false
-            SystemClock.sleep(NETWORK_GAP_MS)
-            relay().media = true
+            val gapFrom = SystemClock.elapsedRealtime()
+            try {
+                waitUntil("the player waits for the network", NETWORK_GAP_MAX_MS) { waits() > waitsBefore }
+                SystemClock.sleep(NETWORK_WAIT_HELD_MS)
+            } finally {
+                relay().media = true
+            }
+            val gapMs = SystemClock.elapsedRealtime() - gapFrom
             SystemClock.sleep(CHECK_SETTLE_MS)
             waitUntil("the player plays again", UI_MS) { MonitorMode.state == WatchdogState.CONNECTED }
 
             val log = DiagnosticLog.text()
-            assumeTrue("the player waited for the network: $log", waits() > waitsBefore)
+            assertFalse("a wait for the network, no outage (no data for $gapMs ms): $log", "-> INTERRUPTED" in log)
             assertFalse("the picture stays on: $log", PICTURE_OFF in log)
         }
     }
@@ -1044,8 +1055,14 @@ class NotificationPictureE2eTest {
         const val LONG_HOLD_MS = 2_500L
         const val CHECK_SETTLE_MS = 1_500L
 
-        /** No data for a little less than the detection time of 3 s. */
-        const val NETWORK_GAP_MS = 2_000L
+        /**
+         * aWaitForTheNetworkKeepsThePicture: the detection time of that test, the longest the
+         * camera's data is withheld until the player waits (well within it, for a slow runner), and
+         * how long the wait is then kept up.
+         */
+        const val NETWORK_DETECTION_S = 10
+        const val NETWORK_GAP_MAX_MS = 7_000L
+        const val NETWORK_WAIT_HELD_MS = 500L
 
         /** The 30 s without video, the change to the background, and a slow runner. */
         const val NO_VIDEO_MS = 50_000L

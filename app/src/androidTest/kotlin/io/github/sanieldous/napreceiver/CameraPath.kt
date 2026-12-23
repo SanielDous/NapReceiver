@@ -1,6 +1,9 @@
 package io.github.sanieldous.napreceiver
 
+import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -9,6 +12,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
 
 /**
  * Issue #114, camera variant A: the way through the assistant for a new camera. From its first
@@ -59,6 +65,57 @@ internal fun ComposeTestRule.tapAfterTyping(tag: String, tryMs: Long = TAP_TRY_M
 }
 
 /**
+ * Taps [tag] once, after the keyboard and the page have come to rest (see [waitUntilAtRest]).
+ *
+ * Typing focuses a field, and Android may then change the keyboard: on the image of Android 17
+ * (37.2) the keyboard of a password field has a row of digits and is 24 px taller than the one of
+ * the user name. In the window of the emulator the page then becomes so low that "Continue" stops
+ * being pinned above the keyboard and runs with the content (spec F1: "nur in sehr niedrigen
+ * Fenstern läuft sie mit dem Inhalt"), below the visible part. Compose's idle state does not wait
+ * for the keyboard: a tap right after typing was aimed at the pinned button and arrived after it
+ * had gone, and the test waited in vain for the next page (big run 51234775766, API 37.2, five
+ * tests of CameraFlowUiTest, each in one of three runs). A person sees the button go and taps
+ * where it is now; this waits for the same.
+ */
+internal fun ComposeTestRule.tapWhenAtRest(tag: String) {
+    waitUntilAtRest(tag)
+    onNodeWithTag(tag).inReach().performClick()
+}
+
+/**
+ * Waits until the keyboard's height and the place of the node [tag] have stayed the same for
+ * [AT_REST_MS]. The keyboard changes its height about 0.1 s after a field gets the focus and then
+ * slides for a few hundred milliseconds, so a shorter quiet time could fall before the change.
+ */
+internal fun ComposeTestRule.waitUntilAtRest(tag: String) {
+    var seen: Pair<Int, Rect>? = null
+    var since = SystemClock.uptimeMillis()
+    val deadline = since + AT_REST_WAIT_MS
+    while (true) {
+        waitForIdle()
+        val nodes = onAllNodesWithTag(tag).fetchSemanticsNodes()
+        val now = nodes.singleOrNull()?.let { node ->
+            var ime = -1
+            (node.root as? ViewRootForTest)?.view?.let { view ->
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    ime = ViewCompat.getRootWindowInsets(view)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: -1
+                }
+            }
+            ime to node.boundsInWindow
+        }
+        val clock = SystemClock.uptimeMillis()
+        if (now == null || now != seen) {
+            seen = now
+            since = clock
+        } else if (clock - since >= AT_REST_MS) {
+            return
+        }
+        check(clock < deadline) { "$tag did not come to rest within $AT_REST_WAIT_MS ms: ${nodes.size} node(s), last $seen" }
+        SystemClock.sleep(AT_REST_POLL_MS)
+    }
+}
+
+/**
  * Waits for the check to come to an end and saves: after a check that passed with "Save", else
  * without the check, if [unchecked] allows it.
  */
@@ -93,6 +150,9 @@ internal const val CAMERA_WAIT_MS = 10_000L
 private const val TAP_TRIES = 4
 private const val LOG_TAG = "CameraPath"
 private const val TAP_TRY_MS = 2_000L
+private const val AT_REST_MS = 600L
+private const val AT_REST_POLL_MS = 50L
+private const val AT_REST_WAIT_MS = 10_000L
 
 /** A check plays the stream and waits for its sound: longer than a test of the connection. */
 internal const val CHECK_WAIT_MS = 40_000L

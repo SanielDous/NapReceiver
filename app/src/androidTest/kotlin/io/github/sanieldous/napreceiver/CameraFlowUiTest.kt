@@ -264,7 +264,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_user").performScrollTo().performClick()
         compose.onNodeWithTag("camera_main_url").assert(hasEditableText("rtsp://192.0.2.10:554/stream1"))
         compose.onNodeWithTag("camera_user").assert(hasEditableText("bob"))
-        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.tapWhenAtRest("camera_signin_next")
         compose.waitUntil(5_000) { has("camera_check_passed") }
         compose.runOnIdle { assertEquals(listOf("rtsp://bob:secret@192.0.2.10:554/stream1"), checked) }
     }
@@ -320,7 +320,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_account_hint").assertExists()
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement("secret")
-        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.tapWhenAtRest("camera_signin_next")
 
         compose.waitUntil(5_000) { has("camera_check_passed") }
         for (row in listOf("reachable", "signed_in", "streams", "picture", "sound")) compose.onNodeWithTag("camera_check_row_$row").assertExists()
@@ -365,7 +365,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_user").assert(hasEditableText("tester"))
         compose.onNodeWithTag("camera_credentials_moved").assertExists()
         compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Test camera")
-        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.tapWhenAtRest("camera_signin_next")
         compose.waitUntil(5_000) { has("camera_check_passed") }
         compose.runOnIdle { assertEquals(listOf("rtsp://tester:secret@192.0.2.10:8554/cam"), checked) }
     }
@@ -466,7 +466,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_find_next").inReach().performClick()
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(PASSWORD)
-        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.tapWhenAtRest("camera_signin_next")
         compose.waitUntil(5_000) { has("camera_check_passed") }
         compose.onNodeWithTag("camera_check_row_streams")
             .assertTextEquals(context.resources.getQuantityString(R.plurals.camera_row_streams, 1, 1))
@@ -565,7 +565,7 @@ class CameraFlowUiTest {
             gate.await()
             LiveCheck(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER), false, null)
         }
-        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.tapWhenAtRest("camera_signin_next")
         compose.waitUntil(5_000) { has("camera_check_cancel") }
         assertFalse("not offered for a refused sign-in", has("camera_save_unchecked"))
         gate.complete(Unit)
@@ -591,7 +591,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_find_next").inReach().performClick()
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(PASSWORD)
-        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.tapWhenAtRest("camera_signin_next")
         compose.waitUntil(5_000) { has("camera_check_passed") }
         compose.onNodeWithTag("camera_check_streams").assertExists()
 
@@ -602,7 +602,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_paste_url").performScrollTo().performClick()
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.20:554/live")
         compose.runOnIdle { checked.clear() }
-        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.tapWhenAtRest("camera_signin_next")
         compose.waitUntil(5_000) { has("camera_check_passed") }
         compose.runOnIdle {
             assertEquals(listOf("rtsp://tester:secret@192.0.2.20:554/live"), checked)
@@ -783,7 +783,7 @@ class CameraFlowUiTest {
                 }
 
                 "camera_check" -> {
-                    compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+                    compose.tapWhenAtRest("camera_signin_next")
                     compose.waitUntil(5_000) { has("camera_check_passed") }
                 }
             }
@@ -1268,7 +1268,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_find_next").inReach().performClick()
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(PASSWORD)
-        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.tapWhenAtRest("camera_signin_next")
     }
 
     private fun signedIn(path: String) = "rtsp://tester:$PASSWORD@192.0.2.10:554$path"
@@ -1284,7 +1284,7 @@ class CameraFlowUiTest {
         compose.onNodeWithTag("camera_main_url").performScrollTo().performTextReplacement("rtsp://192.0.2.10:554/stream1")
         compose.onNodeWithTag("camera_user").performScrollTo().performTextReplacement("tester")
         compose.onNodeWithTag("camera_password").performScrollTo().performTextReplacement(PASSWORD)
-        compose.onNodeWithTag("camera_signin_next").inReach().performClick()
+        compose.tapWhenAtRest("camera_signin_next")
     }
 
     private fun shell(command: String): String =
