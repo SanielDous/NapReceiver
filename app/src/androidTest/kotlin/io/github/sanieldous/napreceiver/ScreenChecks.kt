@@ -221,7 +221,17 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
                         }
                         if (!same(visible, outer) || covered) markMust(node, root, cover, name, pending)
                     }
-                    Room.REACHABLE -> if (visible.isEmpty || !same(visible, outer) || covered) markMust(node, root, cover, name, pending)
+                    Room.REACHABLE -> {
+                        // Issue #264: how much of a part reached by scrolling stands in view at rest,
+                        // in whole lines, for the report (nothing on the screen says more follows).
+                        if (covered && coverRect != null) {
+                            val layout = if (isText(node)) layoutOf(node) else null
+                            val lines = layout?.let { lineRects(node, it) }.orEmpty()
+                            val inView = lines.count { holds(visible, it) && overlapShare(it, coverRect) <= 0f }
+                            Log.i(LOG_TAG, "at rest: ${must.name}: $inView of ${lines.size} lines in view above ${cover?.tag} at ${dp(node, coverRect)}; laid out at ${dp(node, outer)}")
+                        }
+                        if (visible.isEmpty || !same(visible, outer) || covered) markMust(node, root, cover, name, pending)
+                    }
                 }
             }
         }
@@ -550,6 +560,9 @@ internal class ScreenFindings {
     }
 
     val isEmpty: Boolean get() = all.isEmpty()
+
+    /** Every finding so far. */
+    val list: List<String> get() = all.toList()
 
     fun assertNone(what: String) {
         if (all.isNotEmpty()) fail("${all.size} findings of the screen checks in $what:\n" + all.joinToString("\n"))

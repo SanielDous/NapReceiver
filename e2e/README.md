@@ -113,12 +113,16 @@ The matrix is the eight languages, the font scales 1.0, 1.3 and 2.0, and seven w
 simulated in a box of that size at a density that fits it on the emulator, with the bars of a
 phone (24 dp at the top, 48 dp at the bottom); dialogs keep the width of the emulator's window.
 
-- In every pull request (shard 3) the class runs a sample only, without arguments: the home
-  screen during an alarm on the store phone in Spanish and German at font scale 1.0, the alarm
-  screen and the safety note of the setup on the small phone in French at 2.0, a page of the
-  settings, a tablet.
+- In every pull request (shard 4) the class runs a sample only, without arguments: the home
+  screen during an alarm on the store phone in Spanish and German at font scale 1.0, and once
+  more in Spanish drawn as before PR 282 (the counter-proof: the check must find the safety note
+  cut off there); the alarm screen and the safety note of the setup on the small phone in French
+  at 2.0; a page of the settings; a tablet; and the home screen during an alarm on the small phone
+  at 1.3 and 2.0 in all eight languages, where the safety note is reached only by scrolling (the
+  logcat line `at rest:` of `ScreenChecks` says how many of its lines stand in view).
 - `-Pandroid.testInstrumentationRunnerArguments.screens=all` runs the whole matrix: one test per
-  language, window and font scale (168), each with every screen. Block 6 of the big run runs it.
+  language, window and font scale (168), each with every screen. Block 6 ("screens") of the big run
+  (PR #275) runs it, with this argument and the class.
 - A slice, to prove a finding cheaply: `screensLanguages=es,it`, `screensSizes=store-phone`,
   `screensFonts=1.0` and `screensCases=home-alarm` (ids in `ScreenMatrixTest.Case`), each a
   comma-separated list; any of them alone runs the matrix narrowed to it. For example

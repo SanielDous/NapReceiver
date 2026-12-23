@@ -80,8 +80,10 @@ import io.github.sanieldous.napreceiver.ui.SettingsScreen
 import io.github.sanieldous.napreceiver.ui.SetupScreen
 import io.github.sanieldous.napreceiver.ui.StartCheckDialog
 import io.github.sanieldous.napreceiver.ui.StreamPickDialog
+import io.github.sanieldous.napreceiver.ui.pictureMakesRoomForTests
 import java.util.Locale
 import kotlinx.coroutines.flow.flowOf
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -105,7 +107,7 @@ import org.junit.runners.Parameterized
  * open in a window of the emulator's own width (only their density and font scale are those of the
  * look), and the keyboard is never shown.
  *
- * Without arguments only [SMOKE] runs, in every pull request (shard 3), well under 90 s. With the
+ * Without arguments only [SMOKE] runs, in every pull request (shard 4), in about a minute. With the
  * instrumentation argument `screens=all` the whole matrix runs (block 6 of the big run). A slice of
  * it runs with any of `screensLanguages` (for example `es,it`), `screensSizes` (names of [LOOKS]),
  * `screensFonts` (`1.0,2.0`) and `screensCases` (ids of [Case]), each a comma-separated list.
@@ -117,9 +119,22 @@ class ScreenMatrixTest(private val run: Run) {
     class Look(val name: String, val widthDp: Int, val heightDp: Int)
 
     /** One test: a language, a window and a font scale, and the screens shown in it. */
-    class Run(val language: String, val look: Look, val fontScale: Float, val cases: List<Case>, private val subset: Boolean) {
+    class Run(
+        val language: String,
+        val look: Look,
+        val fontScale: Float,
+        val cases: List<Case>,
+        private val subset: Boolean,
+        /**
+         * The counter-proof: the home screen drawn as before the picture made room for the safety
+         * note ([pictureMakesRoomForTests] off); the check must find the note cut off.
+         */
+        val counterProof: Boolean = false,
+    ) {
         override fun toString(): String =
-            "$language-${look.name}-${look.widthDp}x${look.heightDp}-font$fontScale" + if (subset) "-" + cases.joinToString("+") { it.id } else ""
+            "$language-${look.name}-${look.widthDp}x${look.heightDp}-font$fontScale" +
+                (if (subset) "-" + cases.joinToString("+") { it.id } else "") +
+                if (counterProof) "-counter-proof" else ""
     }
 
     /** The screens and states shown, by the id the argument `screensCases` names them with. */
@@ -189,17 +204,31 @@ class ScreenMatrixTest(private val run: Run) {
         }
         val checks = ScreenChecks(compose)
         val findings = ScreenFindings()
-        compose.setContent { Frame { shown?.let { case -> key(case) { Screen(case) } } } }
-        for (case in run.cases) {
-            val where = "${case.id} in ${run.language}, ${run.look.name} ${run.look.widthDp}x${run.look.heightDp} dp, font ${run.fontScale}"
-            findings += runCatching {
-                compose.runOnIdle { shown = case }
-                compose.waitForIdle()
-                prepare(case)
-                checks.check(where, rules(case))
-            }.getOrElse { listOf("$where: not shown: ${it.javaClass.simpleName}: ${it.message?.lineSequence()?.firstOrNull()}") }
+        if (run.counterProof) pictureMakesRoomForTests = false
+        try {
+            compose.setContent { Frame { shown?.let { case -> key(case) { Screen(case) } } } }
+            for (case in run.cases) {
+                val where = "${case.id} in ${run.language}, ${run.look.name} ${run.look.widthDp}x${run.look.heightDp} dp, font ${run.fontScale}"
+                findings += runCatching {
+                    compose.runOnIdle { shown = case }
+                    compose.waitForIdle()
+                    prepare(case)
+                    checks.check(where, rules(case))
+                }.getOrElse { listOf("$where: not shown: ${it.javaClass.simpleName}: ${it.message?.lineSequence()?.firstOrNull()}") }
+            }
+            compose.runOnIdle { shown = null }
+        } finally {
+            pictureMakesRoomForTests = true
         }
-        compose.runOnIdle { shown = null }
+        if (run.counterProof) {
+            // The check must be able to fail: the layout of main before PR 282 cut the note off.
+            val note = words.getString(R.string.home_disclaimer).take(NOTE_START)
+            assertTrue(
+                "the check finds the safety note cut off in the layout before PR 282; it found: ${findings.list}",
+                findings.list.any { note in it && ("covered" in it || "cut off" in it) },
+            )
+            return
+        }
         findings.assertNone(run.toString())
     }
 
@@ -568,21 +597,31 @@ class ScreenMatrixTest(private val run: Run) {
         val FOLDABLE_INNER = Look("foldable-inner", 673, 841)
         val TABLET_LANDSCAPE = Look("tablet-landscape", 1280, 800)
         val TABLET_UPRIGHT = Look("tablet-upright", 800, 1280)
+        /** Enough of the safety note to know it in a finding, which quotes the start of a text. */
+        const val NOTE_START = 16
+
         val LOOKS = listOf(SMALL_PHONE, PHONE, STORE_PHONE, FOLDABLE_OUTER, FOLDABLE_INNER, TABLET_LANDSCAPE, TABLET_UPRIGHT)
 
         /**
-         * The pull requests' sample, well under 90 s: the safety note of the home screen during an
+         * The pull requests' sample, about a minute: the safety note of the home screen during an
          * alarm on the store phone in Spanish (half a line of it stood above "Acknowledge alarm" in
          * the store pictures, at font scale 1.0) and in German; the alarm screen and the safety note
          * of the setup at twice the font on a small phone in French; a page of the settings; a tablet.
          */
         val SMOKE = listOf(
             Run("es", STORE_PHONE, 1f, listOf(Case.HOME_ALARM), subset = true),
+            // The same with the layout of main before PR 282: the check must find the note cut off.
+            Run("es", STORE_PHONE, 1f, listOf(Case.HOME_ALARM), subset = true, counterProof = true),
             Run("de", STORE_PHONE, 1f, listOf(Case.HOME_ALARM), subset = true),
             Run("fr", SMALL_PHONE, 2f, listOf(Case.ALARM_SCREEN, Case.SETUP_SAFETY_NOTE), subset = true),
             Run("pl", PHONE, 1.3f, listOf(Case.SETTINGS_ALARM), subset = true),
             Run("it", TABLET_LANDSCAPE, 1f, listOf(Case.HOME_ALARM), subset = true),
-        )
+        ) +
+            // Where the safety note is reached only by scrolling during an alarm (PR 282): the
+            // acknowledge and the state must stand at rest; the log says how much of the note does.
+            LANGUAGES.flatMap { language ->
+                listOf(1.3f, 2f).map { font -> Run(language, SMALL_PHONE, font, listOf(Case.HOME_ALARM), subset = true) }
+            }
 
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")

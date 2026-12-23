@@ -845,7 +845,7 @@ private fun HomeContent(
                 // alarm the picture keeps its size and the content scrolls where it must (review of
                 // PR 282): the size of the picture changes only when an alarm begins or ends.
                 val full = columnWidth
-                if (flowHeight > 0 || !alarm) {
+                if (flowHeight > 0 || !alarm || !pictureMakesRoomForTests) {
                     full
                 } else {
                     val restExtra = if (restPart.height > 0) gap + restPart.height else 0
@@ -2376,6 +2376,14 @@ private const val MORE_BELOW_DP = 32
  * with its margins) stands whole in a zoomed picture during an alarm.
  */
 internal const val MIN_PICTURE_HEIGHT_DP = 112
+
+/**
+ * Issue #264: off only in the counter-proof of the screens check (`ScreenMatrixTest`), which
+ * draws the home screen as it was before the picture made room for the safety note and expects
+ * the check to find the note cut off. Always on in the app.
+ */
+@Volatile
+internal var pictureMakesRoomForTests = true
 
 /** The state card of the mock-ups in issue #114. */
 private const val CARD_RADIUS_DP = 16
