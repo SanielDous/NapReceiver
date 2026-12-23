@@ -20,6 +20,7 @@ import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
+import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -111,6 +112,24 @@ class AppLanguagesTest {
 
             AppLanguage.reset()
             homeSpeaks(systemWords)
+        }
+    }
+
+    /**
+     * F40, F38, review of the public texts: the set-up's words on the devices in the home network
+     * name every way the app asks them, in each language with the names of the buttons as the app
+     * shows them: "Set up camera" opening, "Search again", and "Search for the camera again" on the
+     * page of a camera.
+     */
+    @Test
+    fun theSetUpNamesEveryButtonThatStartsTheCameraSearch() {
+        for (language in AppLanguage.all) {
+            val words = AppLanguage.words(Locale.forLanguageTag(language))
+            val detail = words.getString(R.string.setup_network_detail)
+            for (button in listOf(R.string.camera_title_new, R.string.action_search_again, R.string.camera_research_title)) {
+                val name = words.getString(button)
+                assertTrue("$language: \"$detail\" names \"$name\"", name in detail)
+            }
         }
     }
 

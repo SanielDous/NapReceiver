@@ -56,6 +56,8 @@
     <string name="notice_start_failed_title">De bewaking loopt niet</string>
     <string name="notice_start_failed_text">%1$s. De bewaking is niet gestart. Tik om de app te openen.</string>
     <string name="alarm_since">Al %1$s</string>
+    <string name="alarm_tone_missing">Het alarmgeluid speelt nu niet. De telefoon trilt en de app start het geluid opnieuw.</string>
+    <string name="alarm_tone_missing_volume_zero">Het alarmgeluid speelt niet, omdat het alarmvolume uit staat. De telefoon trilt. Zet het alarmvolume hoger, dan start het geluid binnen enkele seconden.</string>
     <string name="alarm_hint">De app blijft proberen opnieuw verbinding te maken. Komt de verbinding niet terug, dan gaat het alarm na %1$d min opnieuw af.</string>
     <string name="action_open_app">App openen</string>
     <string name="action_dismiss">OK</string>
@@ -368,7 +370,7 @@
     <string name="setup_not_allowed">Nog niet toegestaan.</string>
     <string name="setup_network_title">Apparaten in het lokale netwerk</string>
     <string name="setup_network_why">De camera is een apparaat in je thuisnetwerk. Zonder deze toegang kan de app hem niet bereiken. De app neemt uit zichzelf geen contact op met een server op het internet.</string>
-    <string name="setup_network_detail">De app maakt verbinding met het camera-adres dat je invoert. Alleen terwijl je een camera instelt, vraagt de app aan de apparaten in je thuisnetwerk of ze een camera zijn: als “Camera instellen” opengaat en als je op “Opnieuw zoeken” tikt.</string>
+    <string name="setup_network_detail">De app maakt verbinding met het camera-adres dat je invoert. Alleen als je een camera zoekt, vraagt de app de apparaten in je thuisnetwerk of ze een camera zijn: als “Camera instellen” opengaat, als je op “Opnieuw zoeken” tikt en als je op de pagina van een camera op “Opnieuw naar de camera zoeken” tikt. Antwoordt een opgeslagen camera tijdens de bewaking niet meer op zijn adres, dan zoekt de app hem in je thuisnetwerk om hem op een nieuw adres terug te vinden.</string>
     <string name="setup_camera_title">Je camera</string>
     <string name="setup_camera_why">De app heeft het adres van de camera nodig om ernaar te luisteren. Meestal vindt de zoekfunctie de camera vanzelf.</string>
     <string name="setup_camera_none">Nog geen camera ingesteld.</string>
@@ -746,4 +748,14 @@
     <string name="certificate_place">Op %1$s</string>
     <string name="camera_streams_unencrypted">De camera noemt deze streams zonder versleuteling (rtsp://). Kies je er een, dan maakt de app verbinding zonder versleuteling, ook voor het inloggen.</string>
     <string name="camera_url_unencrypted">Dit adres is niet versleuteld; het wachtwoord wordt ernaartoe gestuurd.</string>
+    <!-- O2b, issue #262: the page of the licences. Licence texts and library names stay English. -->
+    <string name="action_licences">Licenties</string>
+    <string name="settings_licences_text">Bibliotheken in de app en hun licenties</string>
+    <string name="licences_app_text">NapReceiver is vrije software. Je mag de app delen en aanpassen onder de voorwaarden van deze licentie.</string>
+    <!-- GPL section 15, above the text of the app's licence, which stays English. -->
+    <string name="licences_app_warranty">Voor NapReceiver geldt geen enkele garantie, voor zover de wet dat toestaat.</string>
+    <string name="licences_libraries_title">Bibliotheken</string>
+    <string name="licences_libraries_text">De app bevat deze bibliotheken. Tik op een bibliotheek om de tekst van de bijbehorende licentie te lezen.</string>
+    <string name="licences_show_text">Licentietekst tonen</string>
+    <string name="licences_hide_text">Licentietekst verbergen</string>
 </resources>

@@ -11,6 +11,13 @@ issue before starting larger work.
   silence. Changes to the watchdog, reconnect logic or alarm need unit tests.
 - **Free dependencies only.** No Google Play services, Firebase, analytics or
   advertising libraries in the `foss` variant or in shared code.
+- **Every library is listed with its licence.** The page "Licences" in the
+  settings shows `app/src/main/assets/licences/libraries.txt`, and the build
+  fails when that list and the modules of the release build differ, also in a
+  Dependabot pull request that updates a library. Run
+  `./gradlew :app:updateLicences` and commit the list it writes; a module of a
+  group not listed yet gets `?` for its name and licence, which you fill in
+  (with the licence's text as `<SPDX id>.txt` next to the list when it is new).
 - **No network access beyond the local network.** No telemetry, no crash
   reporting to third parties.
 - **No private data.** Never commit credentials, addresses or camera names

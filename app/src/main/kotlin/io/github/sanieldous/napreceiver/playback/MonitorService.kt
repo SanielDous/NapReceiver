@@ -2702,7 +2702,11 @@ class MonitorService : MediaSessionService() {
         // N4, issue #142: also when Android starts the service without the app: no old shared log stays.
         val appContext = applicationContext
         Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
-        alarmPlayer = AlarmPlayer(this)
+        alarmPlayer = AlarmPlayer(this).apply {
+            // Decision of 22.12.2026 (issue #261): the alarm screen says when its tone does not play.
+            onToneMissing = { missing -> MonitorMode.alarmToneMissing = missing }
+        }
+        MonitorMode.alarmToneMissing = false
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "napreceiver:monitor")
             .apply { setReferenceCounted(false) }

@@ -57,6 +57,8 @@
     <string name="notice_start_failed_text">%1$s. La vigilancia no se ha iniciado. Toca para abrir la app.</string>
     <string name="alarm_since">Desde hace %1$s</string>
     <string name="alarm_hint">La app sigue intentando reconectarse. Si la conexión no vuelve, la alarma volverá a sonar al cabo de %1$d min.</string>
+    <string name="alarm_tone_missing">El sonido de alarma no está sonando ahora. El teléfono vibra y la app vuelve a iniciar el sonido.</string>
+    <string name="alarm_tone_missing_volume_zero">El sonido de alarma no suena porque el volumen de alarma está desactivado. El teléfono vibra. Sube el volumen de alarma y el sonido empezará en pocos segundos.</string>
     <string name="action_open_app">Abrir app</string>
     <string name="action_dismiss">Aceptar</string>
     <string name="card_interrupted">Interrumpido</string>
@@ -368,7 +370,7 @@
     <string name="setup_not_allowed">Aún no permitido.</string>
     <string name="setup_network_title">Dispositivos de la red local</string>
     <string name="setup_network_why">La cámara es un dispositivo de tu red doméstica. Sin este acceso, la app no puede llegar a ella. La app no se comunica por su cuenta con ningún servidor de internet.</string>
-    <string name="setup_network_detail">La app se conecta a la dirección de cámara que escribas. Solo mientras configuras una cámara pregunta a los dispositivos de tu red doméstica si son una cámara: cuando se abre «Configurar cámara» y cuando tocas «Buscar de nuevo».</string>
+    <string name="setup_network_detail">La app se conecta a la dirección de cámara que escribas. Solo pregunta a los dispositivos de tu red doméstica si son una cámara cuando buscas una cámara: cuando se abre «Configurar cámara», cuando tocas «Buscar de nuevo» y cuando tocas «Volver a buscar la cámara» en la página de una cámara. Si una cámara guardada deja de responder en su dirección durante la vigilancia, la app la busca en tu red doméstica para volver a encontrarla en una dirección nueva.</string>
     <string name="setup_camera_title">Tu cámara</string>
     <string name="setup_camera_why">La app necesita la dirección de la cámara para escucharla. La mayoría de las veces, su búsqueda encuentra la cámara sola.</string>
     <string name="setup_camera_none">Aún no hay ninguna cámara configurada.</string>
@@ -753,4 +755,14 @@
     <string name="certificate_place">En %1$s</string>
     <string name="camera_streams_unencrypted">La cámara indica estos streams sin cifrado (rtsp://). Si eliges uno, la app se conecta sin cifrado, también para el acceso.</string>
     <string name="camera_url_unencrypted">Esta dirección no está cifrada; la contraseña se envía a ella.</string>
+    <!-- O2b, issue #262: the page of the licences. Licence texts and library names stay English. -->
+    <string name="action_licences">Licencias</string>
+    <string name="settings_licences_text">Bibliotecas de la app y sus licencias</string>
+    <string name="licences_app_text">NapReceiver es software libre. Puedes compartir y modificar la app según los términos de esta licencia.</string>
+    <!-- GPL section 15, above the text of the app's licence, which stays English. -->
+    <string name="licences_app_warranty">NapReceiver no tiene ninguna garantía, en la medida en que lo permita la ley.</string>
+    <string name="licences_libraries_title">Bibliotecas</string>
+    <string name="licences_libraries_text">La app contiene estas bibliotecas. Toca una para leer el texto de su licencia.</string>
+    <string name="licences_show_text">Mostrar el texto de la licencia</string>
+    <string name="licences_hide_text">Ocultar el texto de la licencia</string>
 </resources>
