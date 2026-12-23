@@ -103,6 +103,21 @@ class AlarmToneCheckTest {
     }
 
     @Test
+    fun `a new chance, such as the alarm volume leaving zero, starts the tone at once`() {
+        val check = AlarmToneCheck()
+        check.started(playing = false, nowMs = 0)
+        var now = 0L
+        repeat(QUICK_ATTEMPTS) {
+            now += CONFIRM_MS
+            check.checked(playing = false, nowMs = now)
+        }
+        now += CONFIRM_MS
+        assertFalse(check.checked(playing = false, nowMs = now).restart)
+        now += INTERVAL_MS
+        assertTrue(check.checked(playing = false, nowMs = now, newChance = true).restart)
+    }
+
+    @Test
     fun `a new alarm begins without the history of the last one`() {
         val check = AlarmToneCheck()
         check.started(playing = false, nowMs = 0)

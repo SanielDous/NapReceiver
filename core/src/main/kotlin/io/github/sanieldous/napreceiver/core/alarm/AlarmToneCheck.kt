@@ -46,8 +46,12 @@ public class AlarmToneCheck {
         )
     }
 
-    /** A check found the tone [playing] or not. */
-    public fun checked(playing: Boolean, nowMs: Long): Verdict {
+    /**
+     * A check found the tone [playing] or not. [newChance]: something that kept the tone silent has
+     * changed since the last start (the alarm volume left zero), so a new start is worth it now,
+     * not only at the next minute.
+     */
+    public fun checked(playing: Boolean, nowMs: Long, newChance: Boolean = false): Verdict {
         checks++
         if (playing) {
             val log = if (missing) "alarm sound plays again (after $attempts new start${if (attempts == 1) "" else "s"})" else null
@@ -57,7 +61,7 @@ public class AlarmToneCheck {
         }
         val wasMissing = missing
         missing = true
-        val restart = attempts < QUICK_ATTEMPTS || nowMs - lastAttemptMs >= SLOW_ATTEMPT_MS
+        val restart = attempts < QUICK_ATTEMPTS || newChance || nowMs - lastAttemptMs >= SLOW_ATTEMPT_MS
         if (!restart) return Verdict(restart = false, missing = true, nextCheckMs = INTERVAL_MS, log = null)
         attempts++
         lastAttemptMs = nowMs

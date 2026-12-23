@@ -114,6 +114,7 @@ class AlarmPlayer(private val context: Context) {
         }
         // Starting a sound does not tell whether it plays. A moment later the player knows, and
         // from then on the check comes back while the alarm runs, also when nothing started.
+        volumeAtLastStart = alarmVolume()
         follow(toneCheck.started(playing, SystemClock.elapsedRealtime()))
         return playing
     }
@@ -199,11 +200,22 @@ class AlarmPlayer(private val context: Context) {
     private val checkTone = Runnable {
         if (!active) return@Runnable
         val playing = ringtone?.let { runCatching { it.isPlaying }.getOrDefault(false) } ?: false
-        val verdict = toneCheck.checked(playing, SystemClock.elapsedRealtime())
+        // A tone does not play at an alarm volume of zero; once the volume is up again, at once.
+        val volume = alarmVolume()
+        val newChance = volumeAtLastStart == 0 && volume > 0
+        val verdict = toneCheck.checked(playing, SystemClock.elapsedRealtime(), newChance)
         if (!playing) vibrate()
-        if (verdict.restart) startToneAgain()
+        if (verdict.restart) {
+            volumeAtLastStart = volume
+            startToneAgain()
+        }
         follow(verdict)
     }
+
+    /** The alarm volume when the tone was last started, to see it leave zero. */
+    private var volumeAtLastStart = -1
+
+    private fun alarmVolume(): Int = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_ALARM) }.getOrDefault(-1)
 
     /**
      * A new start of the tone, at full volume. The sound chosen in the app may be gone: then the
