@@ -93,6 +93,12 @@ shard5=(
   SetupPagesUiTest
 )
 
+# Classes that only the big run runs (e2e/big-run on the branch ci/big-run), never a shard of a
+# pull request: the extra sessions of the short holds of issue #290.
+bigRunOnly=(
+  ShortHoldAllSessionsE2eTest
+)
+
 classes() {
   local IFS=,
   echo "${*/#/$package.}"
@@ -105,6 +111,6 @@ case "${1:-}" in
   3) echo "$argument.class=$(classes "${shard3[@]}")" ;;
   4) echo "$argument.class=$(classes "${shard4[@]}")" ;;
   5) echo "$argument.class=$(classes "${shard5[@]}")" ;;
-  6) echo "$argument.notClass=$(classes "${shard1[@]}" "${shard2[@]}" "${shard3[@]}" "${shard4[@]}" "${shard5[@]}")" ;;
+  6) echo "$argument.notClass=$(classes "${shard1[@]}" "${shard2[@]}" "${shard3[@]}" "${shard4[@]}" "${shard5[@]}" "${bigRunOnly[@]}")" ;;
   *) echo "usage: $0 1|2|3|4|5|6" >&2; exit 2 ;;
 esac
