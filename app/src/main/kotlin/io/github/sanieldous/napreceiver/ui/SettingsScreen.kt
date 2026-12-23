@@ -933,9 +933,14 @@ private fun AdvancedRow(category: SettingsCategory, names: List<String>, expande
             )
             // Whole, in as many lines as it takes: it is what tells what "Advanced" holds (S3). Cut
             // after two lines it lost names in Polish at font 1.3 (issue #264, screens check).
+            // Long words ("Verbindungsversuchen") break at a syllable, by the rules of the language
+            // shown, as the titles of the rows do.
             Text(
                 names.joinToString(", "),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    hyphens = Hyphens.Auto,
+                    localeList = LocaleList(LocalConfiguration.current.locales.toLanguageTags()),
+                ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("settings_advanced_" + category.name.lowercase() + "_names"),
             )
