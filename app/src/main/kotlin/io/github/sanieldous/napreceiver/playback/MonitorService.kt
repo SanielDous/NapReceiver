@@ -2839,8 +2839,16 @@ class MonitorService : MediaSessionService() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "napreceiver:monitor")
             .apply { setReferenceCounted(false) }
         val loadControl = DefaultLoadControl.Builder()
-            // Live stream: start quickly and keep little buffered (N3).
-            .setBufferDurationsMs(1_000, 3_000, 250, 500)
+            // Live stream: start quickly and keep little buffered (N3). After a rebuffer the player
+            // goes on as soon as its renderers are ready, without waiting for buffered media
+            // (issue #290): Media3 counts the buffer as the minimum over all tracks, and its
+            // H.264/H.265 readers ignore the rtptime of RTP-Info while the sound readers use it,
+            // so when the timestamp of a session's first sound packet is later than the announced
+            // rtptime (first packets lost, or an imprecise rtptime; a packet that merely arrives
+            // late carries the announced time), the picture's timeline lags the sound's by the
+            // difference. The buffer then never reached the half second, and a short stall of the
+            // stream became an outage while the sound kept arriving. The sound decides (F11a).
+            .setBufferDurationsMs(1_000, 3_000, 250, 0)
             .build()
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
