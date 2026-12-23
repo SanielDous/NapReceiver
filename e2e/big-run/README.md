@@ -39,7 +39,8 @@ jobs:
 ```
 
 The call's result is the verdict (output `result`; the called run fails when red). A called run
-never writes to the issue: its job "Issue" is skipped, and that is the only job that needs
+never writes to the issue: its job "Issue" is skipped. GitHub still checks the permissions of every
+job of a called workflow when the caller starts, so the calling job grants `contents: read` and
 `issues: write`. The 8 jobs at once hold per call, so a caller starts one call at a time.
 
 ## Blocks

@@ -8,7 +8,8 @@ name: Big run
 #
 # Another workflow can call it (workflow_call) with the same inputs, for example the pull request
 # run with the blocks a change touches; a called run never touches the issue, and its result is
-# that of its job "Report".
+# that of its job "Report". The calling job grants contents: read and issues: write (GitHub checks
+# the permissions of the job "Issue" also when it is skipped).
 #
 # Every job is an entry of one matrix that e2e/big-run/plan.py writes from its list of blocks.
 # Robustness before breadth: each test runs `repeats` times, a test with mixed results is flaky
