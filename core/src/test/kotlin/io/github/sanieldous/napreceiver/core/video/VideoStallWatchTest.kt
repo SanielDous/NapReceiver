@@ -126,6 +126,80 @@ class VideoStallWatchTest {
         )
     }
 
+    /**
+     * Like [run], but after each restart the renderer has no decoder for [setUpMs] while the new
+     * one is set up, as with the slow software decoder of the Android 17 emulator (draft PR #275).
+     */
+    private fun VideoStallWatch.runWithSlowSetUp(
+        fromMs: Long,
+        toMs: Long,
+        setUpMs: Long = 150,
+        frames: (Long) -> Long,
+    ): List<Pair<Long, VideoStallAction>> {
+        val actions = mutableListOf<Pair<Long, VideoStallAction>>()
+        var decoderBackAtMs = Long.MIN_VALUE
+        var now = fromMs
+        while (now <= toMs) {
+            val action = next(now, true, frames(now), now / 66, true, decoderRunning = now >= decoderBackAtMs)
+            if (action == VideoStallAction.RESTART_DECODER) decoderBackAtMs = now + setUpMs
+            if (action != VideoStallAction.NONE) actions += now to action
+            now += 10
+        }
+        return actions
+    }
+
+    @Test
+    fun `the set-up of the decoder of a restart keeps the count, so its first frame is the recovery`() {
+        val watch = VideoStallWatch()
+        // Frames until 10 s, none until 18 s; the new decoder is set up from 15.97 s to 16.12 s.
+        val actions = watch.runWithSlowSetUp(0, 60_000, frames = { t -> if (t < 18_000) minOf(t, 10_000) / 66 else t / 66 })
+        assertEquals(listOf(15_970L to VideoStallAction.RESTART_DECODER, 18_000L to VideoStallAction.RECOVERED), actions)
+        assertEquals(1, watch.restartsBeforeRecovery)
+        assertEquals(2_030, watch.recoveryMs)
+    }
+
+    @Test
+    fun `a decoder that stays stuck behind slow set-ups still backs off and gives up`() {
+        val watch = VideoStallWatch()
+        val actions = watch.runWithSlowSetUp(0, 200_000, frames = { minOf(it, 10_000) / 66 })
+        // The same schedule as with a set-up at once: the waits run from each restart.
+        assertEquals(
+            listOf(
+                15_970L to VideoStallAction.RESTART_DECODER,
+                25_970L to VideoStallAction.RESTART_DECODER,
+                45_970L to VideoStallAction.RESTART_DECODER,
+                85_970L to VideoStallAction.RESTART_DECODER,
+                165_970L to VideoStallAction.GIVE_UP,
+            ),
+            actions,
+        )
+        assertEquals("4 restarts in a row brought no frame", watch.offBecause)
+    }
+
+    @Test
+    fun `without a decoder other than after a restart the clock and the count start anew`() {
+        val watch = VideoStallWatch()
+        watch.runWithSlowSetUp(0, 17_000, frames = { minOf(it, 10_000) / 66 })
+        assertEquals(1, watch.restarts)
+        // The new decoder ran, and then went for another reason (a new output, say).
+        assertEquals(VideoStallAction.NONE, watch.next(17_010, true, 151, 300, true, decoderRunning = false))
+        assertEquals(0, watch.restarts)
+        assertEquals(0, watch.sinceLastFrameMs(17_010))
+    }
+
+    @Test
+    fun `a player that stops while the decoder of a restart is set up starts the count anew`() {
+        val watch = VideoStallWatch()
+        assertEquals(listOf(15_970L to VideoStallAction.RESTART_DECODER), watch.run(0, 15_970, frames = { minOf(it, 10_000) / 66 }))
+        assertEquals(VideoStallAction.NONE, watch.next(15_980, true, 151, 300, true, decoderRunning = false))
+        assertEquals(1, watch.restarts)
+        assertEquals(VideoStallAction.NONE, watch.next(15_990, false, 151, 300, true, decoderRunning = false))
+        assertEquals(0, watch.restarts)
+        // The player plays again, still without a decoder: nothing holds the count any more.
+        assertEquals(VideoStallAction.NONE, watch.next(16_000, true, 151, 300, true, decoderRunning = false))
+        assertEquals(0, watch.sinceLastFrameMs(16_000))
+    }
+
     @Test
     fun `fewer frames than before, as with a new session, count as a frame`() {
         val watch = VideoStallWatch()

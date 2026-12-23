@@ -580,10 +580,13 @@ internal class GatedVideoRenderer(
             keyFramesAtFrame = keyFrames.get()
         }
         val hasOutput = if (tap != null) onTap else appliedOutput != null
-        val watching = state == Renderer.STATE_STARTED && codec != null && hasOutput && decodingWanted() && !tapBroken
+        val playing = state == Renderer.STATE_STARTED && hasOutput && decodingWanted() && !tapBroken
+        val watching = playing && codec != null
         watchPicture(now, frames)
         val inputs = (counters.queuedInputBufferCount + counters.skippedInputBufferCount).toLong()
-        when (stallWatch.next(now, watching, frames.toLong(), inputs, isSourceReady())) {
+        // Without a decoder the watch starts anew, except while the decoder of its restart is set up
+        // (on a slow software decoder that takes a few renders): the count and its clock go on.
+        when (stallWatch.next(now, playing, frames.toLong(), inputs, isSourceReady(), decoderRunning = codec != null)) {
             VideoStallAction.RESTART_DECODER -> restartDecoder(now)
             VideoStallAction.RECOVERED -> {
                 log(

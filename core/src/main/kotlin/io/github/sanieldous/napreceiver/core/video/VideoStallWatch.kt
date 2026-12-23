@@ -41,7 +41,10 @@ public enum class VideoStallAction {
  * after [retryAfter], and each one after that waits twice as long as the one before, up to
  * [longestWait]. After [maxRestartsInARow] restarts without a frame, or once a session needed
  * [maxRestartsPerSession] restarts in all, the watch gives up ([VideoStallAction.GIVE_UP]). The
- * clock and the count in a row start anew whenever the renderer is not [watching].
+ * clock and the count in a row start anew whenever the renderer is not [watching], or has no
+ * decoder running ([decoderRunning]) other than while the decoder of a restart is being set up:
+ * that time counts toward the next wait, and the count stays, so that a slow set-up neither hides
+ * the recovery nor keeps a decoder that stays stuck from the next restart or from giving up.
  *
  * **A decoder that rests.** A decoder that failed ([failed]: an error of MediaCodec, at its set-up
  * or later) or that the watch gave up on rests: none runs. A reconnect would interrupt the sound,
@@ -81,6 +84,9 @@ public class VideoStallWatch(
     private var lastFrames: Long? = null
     private var inputsAtMark = 0L
 
+    /** The watch restarted the decoder, and no new one has run since; see [next]. */
+    private var awaitingNewDecoder = false
+
     /** When the decoder rests, when the next try is due; see [retryDue]. */
     private var tryAtMs = 0L
 
@@ -118,11 +124,24 @@ public class VideoStallWatch(
     /** Time since the last frame, or since the watch began; 0 while not watching. */
     public fun sinceLastFrameMs(nowMs: Long): Long = lastFrameAtMs?.let { nowMs - it } ?: 0
 
-    public fun next(nowMs: Long, watching: Boolean, frames: Long, inputs: Long, sourceReady: Boolean): VideoStallAction {
+    public fun next(
+        nowMs: Long,
+        watching: Boolean,
+        frames: Long,
+        inputs: Long,
+        sourceReady: Boolean,
+        decoderRunning: Boolean = true,
+    ): VideoStallAction {
         if (!watching || offBecause != null) {
             reset()
             return VideoStallAction.NONE
         }
+        if (!decoderRunning) {
+            // The decoder of a restart is being set up: the watch waits for it, with its clock and count.
+            if (!awaitingNewDecoder) reset()
+            return VideoStallAction.NONE
+        }
+        awaitingNewDecoder = false
         val previous = lastFrames
         lastFrames = frames
         if (previous == null || lastFrameAtMs == null) {
@@ -154,6 +173,7 @@ public class VideoStallWatch(
         sessionRestarts++
         lastRestartAtMs = nowMs
         inputsAtMark = inputs
+        awaitingNewDecoder = true
         return VideoStallAction.RESTART_DECODER
     }
 
@@ -278,6 +298,7 @@ public class VideoStallWatch(
         lastRestartAtMs = null
         lastFrames = null
         restarts = 0
+        awaitingNewDecoder = false
     }
 
     public companion object {
