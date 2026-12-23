@@ -24,7 +24,6 @@ import io.github.sanieldous.napreceiver.playback.MonitorService
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -148,7 +147,7 @@ class LeaveHintE2eTest {
     @Test
     fun noHintDuringAStartThatNeverConnected() {
         SilentPort().use { silent ->
-            assumeTrue("the emulator answers every connect; no camera that never answers", silent.silent)
+            assumeOnPhonesRequireOnThePipeline("the emulator answers every connect; no camera that never answers", silent.silent)
             ContextCompat.startForegroundService(context, MonitorService.startIntent(context, silent.route(cameraUrl), ""))
             waitUntil("monitoring is starting", UI_MS) { MonitorMode.state != WatchdogState.OFF }
             scenario.moveToState(Lifecycle.State.CREATED)

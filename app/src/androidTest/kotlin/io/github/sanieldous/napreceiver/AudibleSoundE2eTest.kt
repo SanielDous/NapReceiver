@@ -307,14 +307,16 @@ class AudibleSoundE2eTest {
         /**
          * Before anything is measured, the emulator's speaker must play steadily ([HostEar]); in
          * the first minutes after boot it does not always.
+         *
+         * Outside audible-sound.yml it does nothing, and each test skips itself in [setUp]: an
+         * assumption here would skip the class as a whole, which the runner does not count as its
+         * tests ("Expected 244 tests, received 239" in the shards), and the summary could not name
+         * them against `e2e/expected-skips.txt`.
          */
         @JvmStatic
         @BeforeClass
         fun waitForASteadySpeaker() {
-            assumeTrue(
-                "the audible-sound tests run in audible-sound.yml only",
-                InstrumentationRegistry.getArguments().getString("audibleSound") == "true",
-            )
+            if (InstrumentationRegistry.getArguments().getString("audibleSound") != "true") return
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             // The ear answers on the host (10.0.2.2), in the local network: from Android 17 on that
             // needs the permission already here, before the first test grants it (run 51276641932).

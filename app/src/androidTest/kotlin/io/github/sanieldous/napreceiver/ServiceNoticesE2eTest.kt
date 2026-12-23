@@ -87,6 +87,9 @@ class ServiceNoticesE2eTest {
             notifications.cancelAll()
             MonitorMode.notice = ""
         }
+        // Issue #183: the next class may start the service in its first second; it must not reach
+        // the instance that is still being destroyed.
+        Cleanup.waitUntilServiceIsGone(context)
     }
 
     /**

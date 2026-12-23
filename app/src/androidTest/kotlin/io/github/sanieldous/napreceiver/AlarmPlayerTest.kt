@@ -13,7 +13,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,9 +38,9 @@ class AlarmPlayerTest {
         AlarmPlayer.failingTonesForTests = 0
         DiagnosticLog.clear()
         volumeBefore = audio.getStreamVolume(AudioManager.STREAM_ALARM)
-        assumeTrue("the alarm volume has more than one step", maximum >= 2)
+        assumeOnPhonesRequireOnThePipeline("the alarm volume has more than one step", maximum >= 2)
         audio.setStreamVolume(AudioManager.STREAM_ALARM, QUIET, 0)
-        assumeTrue("the test may set the alarm volume", audio.getStreamVolume(AudioManager.STREAM_ALARM) == QUIET)
+        assumeOnPhonesRequireOnThePipeline("the test may set the alarm volume", audio.getStreamVolume(AudioManager.STREAM_ALARM) == QUIET)
     }
 
     @After

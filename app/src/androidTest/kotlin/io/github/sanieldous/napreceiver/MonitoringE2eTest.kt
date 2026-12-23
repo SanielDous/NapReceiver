@@ -60,7 +60,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -128,6 +127,9 @@ class MonitoringE2eTest {
             meter.probeDbfs < toneDbfs - OTHER_TONE_MARGIN_DB
         }
         meter.probeHz = TEST_TONE_HZ
+        // The meter sits in front of the player's volume and its sink: the sound must also play
+        // at the output, unmuted (G1 of the review of the tests).
+        AudioOutput.waitUntilAudible("the camera's sound plays at the audio output")
 
         // It stays connected: no outage, no alarm within the detection time, and audio keeps coming.
         val buffersBefore = meter.totalBuffers
@@ -173,7 +175,7 @@ class MonitoringE2eTest {
     @Test
     fun aCameraThatSwallowsTheConnectDoesNotAnswer() {
         SilentPort().use { silent ->
-            assumeTrue("the kernel drops connects to a full queue", silent.silent)
+            assumeOnPhonesRequireOnThePipeline("the kernel drops connects to a full queue", silent.silent)
             DiagnosticLog.clear()
             start(silent.route(cameraUrl))
             waitUntil("the app reports the failed start", START_FAILURE_MS) { MonitorMode.notice.isNotEmpty() }
@@ -601,11 +603,14 @@ class MonitoringE2eTest {
             start(cameraUrl)
             waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
             assertEquals(1f, MonitorMode.volume)
+            AudioOutput.waitUntilAudible("the camera's sound plays at the audio output", SOUND_AT_OUTPUT_MS)
 
             val card = connectLikeTheCard()
             try {
                 MonitorService.callForTests = true
                 waitUntil("the sound is paused", 5_000) { MonitorMode.volume == 0f }
+                // At the output too: the player runs on at the volume 0, not only the flag says so.
+                AudioOutput.waitUntilSilencedByTheApp("the call silences the player at the output")
                 assertTrue(MonitorMode.callText.isNotEmpty())
                 // Issue #93: the state says that the call pauses the sound, the line below it that
                 // a noise still makes the phone vibrate.
@@ -624,6 +629,7 @@ class MonitoringE2eTest {
 
             MonitorService.callForTests = false
             waitUntil("the sound is back", 5_000) { MonitorMode.volume == 1f }
+            AudioOutput.waitUntilAudible("after the call the sound plays at the output again")
             // The service writes the volume first and the hint right after it.
             waitUntil("the hint about the call is gone", 5_000) { MonitorMode.callText.isEmpty() }
             assertFalse(MonitorMode.alarm)
@@ -645,6 +651,7 @@ class MonitoringE2eTest {
             // Heard: the title says that sound arrives.
             val receiving = context.getString(R.string.watchdog_connected)
             waitUntil("the card says that sound arrives", 5_000) { titleOf(card) == receiving }
+            AudioOutput.waitUntilAudible("the camera's sound plays at the audio output", SOUND_AT_OUTPUT_MS)
 
             // F30: the test tone fills at least one step of the level bar below the title.
             val levelPrefix = context.getString(R.string.notification_level, AudioLevel.BAR_FULL)
@@ -662,6 +669,7 @@ class MonitoringE2eTest {
             tap(card, MonitorService.ACTION_MUTE)
             tap(card, MonitorService.ACTION_CONFIRM)
             waitUntil("the monitor is muted", 5_000) { MonitorMode.volume == 0f }
+            AudioOutput.waitUntilSilencedByTheApp("the mute silences the player at the output")
             // Issue #93: the title says that the monitor is muted, the line below it what still
             // tells of a noise.
             val vibrates = context.getString(R.string.notification_noise_vibrates)
@@ -672,6 +680,7 @@ class MonitoringE2eTest {
             // The same button now means "unmute" and asks nothing.
             tap(card, MonitorService.ACTION_MUTE)
             waitUntil("the sound is back", 5_000) { MonitorMode.volume == 1f }
+            AudioOutput.waitUntilAudible("unmuted, the sound plays at the output again")
             waitUntil("the card no longer says muted", 5_000) { vibrates !in subtitleOf(card) }
             assertEquals(receiving, titleOf(card))
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
@@ -809,6 +818,9 @@ class MonitoringE2eTest {
 
     private companion object {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
+
+        /** CONNECTED comes as the player plays; its first sound may still be on its way to the output. */
+        const val SOUND_AT_OUTPUT_MS = 10_000L
         const val TEST_TONE_HZ = 1000.0
 
         const val OTHER_HZ = 1500.0

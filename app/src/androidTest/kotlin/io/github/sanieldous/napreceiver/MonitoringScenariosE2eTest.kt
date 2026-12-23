@@ -27,7 +27,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -204,7 +203,7 @@ class MonitoringScenariosE2eTest {
     @Test
     fun aCameraThatMovesDuringMonitoringIsFoundAgainWithoutAlarm() {
         val bound = runCatching { TcpRelay(cameraHost(), cameraPort(), listenPort = cameraPort()) }
-        assumeTrue(
+        assumeOnPhonesRequireOnThePipeline(
             "the relay needs port ${cameraPort()} on $LOOPBACK, the camera's port, free in the phone: ${bound.exceptionOrNull()}",
             bound.isSuccess,
         )

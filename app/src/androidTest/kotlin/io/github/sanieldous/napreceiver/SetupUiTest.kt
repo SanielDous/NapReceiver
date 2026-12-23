@@ -101,6 +101,9 @@ class SetupUiTest {
             SetupMarker(context).finished = true
             DeviceChecks.fixedForTests = null
         }
+        // Issue #183: the next class may start the service in its first second; it must not reach
+        // the instance that is still being destroyed.
+        Cleanup.waitUntilServiceIsGone(context)
     }
 
     /** O13: the first screen is the safety note, and there is no way past it but to acknowledge it. */

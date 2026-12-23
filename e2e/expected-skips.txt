@@ -1,0 +1,9 @@
+# The tests that may be skipped in the end-to-end runs (issue #183). junit-summary.py fails a run in
+# which any other test was skipped: an assumption that stops holding on the emulator must not switch
+# its test off while every check stays green.
+# One per line: Class.method as the summary names it (or Class.* for a whole class), then the reason.
+
+SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission exists from Android 17 (API 37); pull requests run API 36
+StoreScreenshotsTest.*                                   the store screenshots are taken by store-screenshots.yml only
+ReleaseSmokeTest.*                                       runs only in the release smoke job of ci.yml (argument releaseSmoke=true)
+AudibleSoundE2eTest.*                                    runs only in audible-sound.yml (argument audibleSound=true), with the host ear

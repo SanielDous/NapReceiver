@@ -85,6 +85,10 @@ class SettingsUiTest {
 
         override fun after() {
             instrumentation.runOnMainSync { ThemeChoice.followSystem = false }
+            // Issue #183: here, after the rule closed the activity, whose media controller keeps
+            // the service bound. The next class may start the service in its first second; it
+            // must not reach the instance that is still being destroyed.
+            Cleanup.waitUntilServiceIsGone(context)
         }
     }
 

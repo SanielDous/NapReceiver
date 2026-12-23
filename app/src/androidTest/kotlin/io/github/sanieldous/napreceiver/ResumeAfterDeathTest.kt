@@ -104,6 +104,9 @@ class ResumeAfterDeathTest {
             DeviceChecks.fixedForTests = null
             MonitorService.refuseForegroundForTests = false
         }
+        // Issue #183: the next class may start the service in its first second; it must not reach
+        // the instance that is still being destroyed.
+        Cleanup.waitUntilServiceIsGone(context)
     }
 
     /** A short gap: monitoring of the same camera resumes, connects, says so once connected, and does not alarm. */

@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Summarises the JUnit results of the end-to-end tests (spec 13.4, T5).
 
-Usage: junit-summary.py [--repeats] [--out FILE] <title> <results directory>
+Usage: junit-summary.py [--repeats] [--out FILE] [--expected-skips FILE] <title> <results directory>
 
 Reads every TEST-*.xml below the directory and prints the counts, each skipped test by name and
 each failed test (class, method, first lines of the message) to the log and, in GitHub Actions, to the job summary, with
 an error annotation per failed test. The files are read as data only. Exits with 1 when no test
 ran at all, so that a shard that picked no class cannot pass unnoticed.
+
+Exits with 1 as well when a test was skipped that the list of expected skips does not name
+(issue #183): an assumption that stops holding on the emulator would otherwise switch its test off
+with every check green. The list is expected-skips.txt next to this script, or the file given with
+--expected-skips: one test per line as the summary names it (Class.method, or Class.* for every
+test of a class), then the reason; '#' starts a comment.
 
 With --repeats, the directory holds several runs of the same tests (the nightly run): each file
 belongs to the run named by the nearest directory rep-<k> above it, so the shards of one run may
@@ -23,6 +29,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 MESSAGE_LINES = 8
+EXPECTED_SKIPS = Path(__file__).with_name("expected-skips.txt")
 RUN_DIRECTORY = re.compile(r"rep-(\d+)")
 
 
@@ -66,11 +73,38 @@ def read_cases(files, unreadable):
                 yield classname, method, "passed", []
 
 
+def read_expected_skips(path):
+    """The names of the expected skips in the file at path: Class.method or Class.*."""
+    names = set()
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            names.add(line.split()[0])
+    return names
+
+
+def is_expected(name, expected):
+    return name in expected or f"{name.split('.', 1)[0]}.*" in expected
+
+
+def unexpected_skips_report(names):
+    """The lines and errors for skipped tests that are not expected, in the order given."""
+    report, errors = [], []
+    for name in names:
+        report.append(f"#### Skipped, not expected: `{name}`")
+        report.append("")
+        lines = ["The test was skipped (an assumption did not hold), but e2e/expected-skips.txt does not name it.",
+                 "Make the emulator provide what it assumes, or list it there with the reason."]
+        report += message_block(lines)
+        errors.append((f"Skipped, not expected: {name}", lines))
+    return report, errors
+
+
 def message_block(lines):
     return ["```text"] + [line.replace("```", "'''") for line in lines] + ["```", ""]
 
 
-def single_report(title, directory):
+def single_report(title, directory, expected):
     files = sorted(directory.rglob("TEST-*.xml")) if directory.is_dir() else []
     unreadable = []
     cases = list(read_cases(files, unreadable))
@@ -93,7 +127,11 @@ def single_report(title, directory):
         report.append("")
         report += message_block(lines)
     errors = [(short_name(c, m), lines) for c, m, lines in failed]
-    return report, errors, 1 if total == 0 else 0
+    unexpected = [name for name in skipped_names if not is_expected(name, expected)]
+    skip_report, skip_errors = unexpected_skips_report(unexpected)
+    report += skip_report
+    errors += skip_errors
+    return report, errors, 1 if total == 0 or unexpected else 0
 
 
 def run_of(path, root):
@@ -104,7 +142,7 @@ def run_of(path, root):
     return None
 
 
-def repeats_report(title, directory):
+def repeats_report(title, directory, expected):
     files = sorted(directory.rglob("TEST-*.xml")) if directory.is_dir() else []
     unreadable = []
     runs = {}  # run -> list of cases
@@ -175,7 +213,12 @@ def repeats_report(title, directory):
             report.append("")
             report += message_block(test["message"])
             errors.append((f"{heading}: {name}", test["message"]))
-    status = 1 if empty or any(not cases for cases in runs.values()) else 0
+    unexpected = [short_name(c, m) for (c, m), t in sorted(tests.items())
+                  if t["skipped"] and not is_expected(short_name(c, m), expected)]
+    skip_report, skip_errors = unexpected_skips_report(unexpected)
+    report += skip_report
+    errors += skip_errors
+    status = 1 if empty or unexpected or any(not cases for cases in runs.values()) else 0
     return report, errors, status
 
 
@@ -183,12 +226,14 @@ def main(arguments=None):
     parser = argparse.ArgumentParser(description="Summarises JUnit results of the end-to-end tests.")
     parser.add_argument("--repeats", action="store_true", help="the directory holds several runs (rep-<k>)")
     parser.add_argument("--out", help="also append the summary to this file")
+    parser.add_argument("--expected-skips", type=Path, default=EXPECTED_SKIPS,
+                        help="the tests that may be skipped (default: expected-skips.txt next to this script)")
     parser.add_argument("title")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args(arguments)
 
     build = repeats_report if args.repeats else single_report
-    report, errors, status = build(args.title, args.directory)
+    report, errors, status = build(args.title, args.directory, read_expected_skips(args.expected_skips))
 
     text = "\n".join(report)
     print(text)
