@@ -687,7 +687,9 @@ class ScreenMatrixTest(private val run: Run) {
             Run("fr", SMALL_PHONE, 2f, listOf(Case.ALARM_SCREEN, Case.SETUP_SAFETY_NOTE), subset = true),
             Run("pl", PHONE, 1.3f, listOf(Case.SETTINGS_ALARM), subset = true),
             // #320: the names under "Advanced" whole, long words divided at a syllable.
-            Run("de", SMALL_PHONE, 2f, listOf(Case.SETTINGS_ALARM, Case.SETTINGS_DIAGNOSTICS), subset = true),
+            // With the list: the values of the categories at twice the font, which may end with "…"
+            // after three lines (S3) and in no other line; the log says "allowed" where one does.
+            Run("de", SMALL_PHONE, 2f, listOf(Case.SETTINGS_LIST, Case.SETTINGS_ALARM, Case.SETTINGS_DIAGNOSTICS), subset = true),
             Run("nl", SMALL_PHONE, 2f, listOf(Case.SETTINGS_ALARM, Case.SETTINGS_DIAGNOSTICS), subset = true),
             Run("it", TABLET_LANDSCAPE, 1f, listOf(Case.HOME_ALARM), subset = true),
             // #284: the warning lines about the phone, at twice the font on the small phone, and
