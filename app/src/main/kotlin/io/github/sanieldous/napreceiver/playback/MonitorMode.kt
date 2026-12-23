@@ -58,9 +58,21 @@ object MonitorMode {
     @Volatile
     var alarm: Boolean = false
 
-    /** True while the alarm sound is playing. The alarm screen closes when this ends. */
+    /**
+     * True while an alarm of monitoring is on and not acknowledged: its sound is meant to play, and
+     * the alarm screen closes when this ends. Whether the tone really plays says [alarmToneMissing];
+     * the phone vibrates in any case while the tone is missing.
+     */
     @Volatile
     var alarmSounding: Boolean = false
+
+    /**
+     * Decision of 22.12.2026 (issue #261): an alarm (of monitoring or a test alarm) runs, and its
+     * tone does not play now, because it could not be started or stopped by itself. The phone
+     * vibrates, the app starts the tone again, and the alarm screen says so. Set by the alarm player.
+     */
+    @Volatile
+    var alarmToneMissing: Boolean = false
 
     /** Title of the alarm that sounds, empty for the usual one (no connection to the camera). */
     @Volatile

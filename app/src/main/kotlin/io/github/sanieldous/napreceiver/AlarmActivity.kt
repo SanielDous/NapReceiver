@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -95,6 +96,10 @@ class AlarmActivity : ComponentActivity() {
             var interruption by remember { mutableStateOf(MonitorMode.alarmOfInterruption) }
             // O12: the test alarm of the service shows on this screen too, said as a test.
             var test by remember { mutableStateOf(!MonitorMode.alarmSounding && MonitorMode.testAlarmSounding) }
+            // Issue #261: said honestly when the tone of the alarm (or of the test) does not play.
+            var toneMissing by remember { mutableStateOf(MonitorMode.alarmToneMissing) }
+            // At an alarm volume of zero Android plays no tone; then the screen says what helps.
+            var volumeZero by remember { mutableStateOf(false) }
             LaunchedEffect(endedNow) {
                 while (true) {
                     if (endedNow != null) {
@@ -117,6 +122,8 @@ class AlarmActivity : ComponentActivity() {
                             break
                         }
                         cause = MonitorMode.causeText
+                        toneMissing = MonitorMode.alarmToneMissing
+                        volumeZero = toneMissing && alarmVolumeIsZero()
                         interruption = MonitorMode.alarmOfInterruption
                         seconds = (SystemClock.elapsedRealtime() - MonitorMode.outageSinceMs) / 1000
                     }
@@ -148,9 +155,15 @@ class AlarmActivity : ComponentActivity() {
                 // has the test, which counts no time and promises no other attempt either.
                 title = endedNow?.first ?: if (testNow) stringResource(R.string.test_alarm_title) else MonitorMode.alarmTitle,
                 interruption = endedNow != null || interruption || testNow,
+                // Without a service behind the screen (F41, "ended") the app plays no tone of its own.
+                toneMissing = endedNow == null && toneMissing,
+                volumeZero = volumeZero,
             )
         }
     }
+
+    private fun alarmVolumeIsZero(): Boolean =
+        runCatching { getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) == 0 }.getOrDefault(false)
 
     /**
      * The screen is a single instance: an alarm of the service brings an "ended" screen forward, and
@@ -199,6 +212,10 @@ internal fun AlarmScreen(
     title: String = "",
     // F41: an interruption lies in the past: no time to count, no promise of another attempt.
     interruption: Boolean = false,
+    // Issue #261: the tone does not play now; the phone vibrates and the app starts it again.
+    toneMissing: Boolean = false,
+    // The tone is missing because the alarm volume is at zero: raising it helps.
+    volumeZero: Boolean = false,
 ) {
     NapColors(dark = true) {
         // Issue #114: acknowledging is felt, unless touch feedback is off on the phone.
@@ -252,6 +269,14 @@ internal fun AlarmScreen(
                             .testTag("alarm_title"),
                     )
                     Text(text = cause, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                    if (toneMissing) {
+                        Text(
+                            text = stringResource(if (volumeZero) R.string.alarm_tone_missing_volume_zero else R.string.alarm_tone_missing),
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("alarm_tone_missing"),
+                        )
+                    }
                     if (!interruption) {
                         Text(
                             text = stringResource(R.string.alarm_since, elapsedText(seconds)),

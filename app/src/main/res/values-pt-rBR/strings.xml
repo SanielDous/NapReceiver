@@ -58,6 +58,8 @@
     <string name="notice_start_failed_title">O monitoramento não está ativo</string>
     <string name="notice_start_failed_text">%1$s. O monitoramento não foi iniciado. Toque para abrir o app.</string>
     <string name="alarm_since">Há %1$s</string>
+    <string name="alarm_tone_missing">O som do alarme não está tocando agora. O celular vibra e o app inicia o som de novo.</string>
+    <string name="alarm_tone_missing_volume_zero">O som do alarme não está tocando porque o volume do alarme está desligado. O celular vibra. Aumente o volume do alarme, e o som começa em poucos segundos.</string>
     <string name="alarm_hint">O app continua tentando se reconectar. Se a conexão não voltar, o alarme volta a tocar após %1$d min.</string>
     <string name="action_open_app">Abrir app</string>
     <string name="action_dismiss">OK</string>

@@ -58,6 +58,8 @@
     <string name="notice_start_failed_title">La surveillance n’est pas active</string>
     <string name="notice_start_failed_text">%1$s. La surveillance n’a pas démarré. Appuie pour ouvrir l’appli.</string>
     <string name="alarm_since">Depuis %1$s</string>
+    <string name="alarm_tone_missing">Le son de l’alarme ne retentit pas en ce moment. Le téléphone vibre et l’appli relance le son.</string>
+    <string name="alarm_tone_missing_volume_zero">Le son de l’alarme ne retentit pas, car le volume des alarmes est coupé. Le téléphone vibre. Monte le volume des alarmes, et le son démarre en quelques secondes.</string>
     <string name="alarm_hint">L’appli continue d’essayer de se reconnecter. Si la connexion ne revient pas, l’alarme sonne de nouveau au bout de %1$d min.</string>
     <string name="action_open_app">Ouvrir l’appli</string>
     <string name="action_dismiss">OK</string>
