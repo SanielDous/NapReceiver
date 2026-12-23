@@ -381,12 +381,12 @@ class ScreenMatrixTest(private val run: Run) {
             Case.CAMERA_FIND -> waitFor("camera_find_again")
             Case.CAMERA_SEARCH_DIALOG -> waitFor("camera_search_result_${TAPO.host}")
             Case.CAMERA_SIGN_IN -> {
-                waitFor("camera_find_next")
+                pickTapo()
                 click("camera_find_next")
                 waitFor("camera_signin_found")
             }
             Case.CAMERA_CHECK -> {
-                waitFor("camera_find_next")
+                pickTapo()
                 click("camera_find_next")
                 waitFor("camera_signin_found")
                 type("camera_user", "tester")
@@ -601,6 +601,16 @@ class ScreenMatrixTest(private val run: Run) {
     private fun waitFor(tag: String) {
         compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
+    }
+
+    /**
+     * The search finds several cameras, so none is chosen and "Next" does nothing until one is
+     * (run 51454118584: the sign-in page never came). The first one, the Tapo, is chosen.
+     */
+    private fun pickTapo() {
+        waitFor("camera_search_result_${TAPO.host}")
+        click("camera_search_result_${TAPO.host}")
+        waitFor("camera_find_next")
     }
 
     /** By its action, not by a tap: at a large font the button may stand below the fold. */
