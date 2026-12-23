@@ -644,7 +644,6 @@ internal class GatedVideoRenderer(
         }
         if (!pictureOld && now - pictureStoodSinceMs >= PICTURE_OLD_AFTER_MS) {
             pictureOld = true
-            pictureOldChanged(true)
             val inputs = videoIn() - inputsAtMove
             log(
                 "no new picture on the screen for ${PICTURE_OLD_AFTER_MS / MS_PER_S} s while the sound plays " +
@@ -652,6 +651,8 @@ internal class GatedVideoRenderer(
                     "${counters.droppedBufferCount - droppedAtMove} frames dropped late, " +
                     "decoder ${if (codec != null) "running" else "not set up"}): the screen says the picture is not up to date",
             )
+            // After the line, as with the return below: whoever sees the notice finds its reason in the log.
+            pictureOldChanged(true)
         }
     }
 
