@@ -2854,7 +2854,12 @@ class MonitorService : MediaSessionService() {
         Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
         alarmPlayer = AlarmPlayer(this).apply {
             // Decision of 22.12.2026 (issue #261): the alarm screen says when its tone does not play.
-            onToneMissing = { missing -> MonitorMode.alarmToneMissing = missing }
+            // So do the home screen, the test alarm in the setup and the settings (they read the
+            // flag), and the alarm notification, which gets the line or loses it here.
+            onToneMissing = { missing ->
+                MonitorMode.alarmToneMissing = missing
+                alarmNotificationToneChanged()
+            }
         }
         MonitorMode.alarmToneMissing = false
         wakeLock = getSystemService(PowerManager::class.java)
@@ -3603,16 +3608,31 @@ class MonitorService : MediaSessionService() {
         if (!testAlarm) return
         testAlarm = false
         handler.removeCallbacks(testAlarmOver)
+        val tone = testAlarmTone()
         alarmPlayer.stop()
         if (wakeLock.isHeld) wakeLock.release()
         MonitorMode.testAlarmSounding = false
-        testAlarmEnded(how)
+        testAlarmEnded(how, tone)
         DiagnosticLog.add(LOG_TAG, "test alarm ended: $how")
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ALARM)
         if (leaveFront) leaveFront()
     }
 
-    private fun testAlarmEnded(how: TestAlarm.End) = MonitorMode.testAlarmEndedNow(how)
+    private fun testAlarmEnded(how: TestAlarm.End, tone: TestAlarm.ToneAtEnd = TestAlarm.ToneAtEnd.PLAYING) =
+        MonitorMode.testAlarmEndedNow(how, tone)
+
+    /**
+     * F23, O12: what the tone of the test alarm did, read before the player stops (which forgets it
+     * and puts a raised alarm volume back).
+     */
+    private fun testAlarmTone(): TestAlarm.ToneAtEnd = TestAlarm.toneAtEnd(
+        missing = alarmPlayer.toneMissing,
+        playedOnce = alarmPlayer.tonePlayedOnce,
+        volumeZero = alarmVolumeIsZero(),
+    )
+
+    private fun alarmVolumeIsZero(): Boolean =
+        runCatching { getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) == 0 }.getOrDefault(false)
 
     /**
      * O12: "acknowledge" of the test alarm. It never resumes anything: a tap that comes after the
@@ -4240,7 +4260,7 @@ class MonitorService : MediaSessionService() {
         if (testAlarm) {
             testAlarm = false
             MonitorMode.testAlarmSounding = false
-            testAlarmEnded(TestAlarm.End.STOPPED)
+            testAlarmEnded(TestAlarm.End.STOPPED, testAlarmTone())
         }
         stopWatching()
         monitoring = false
@@ -4281,6 +4301,15 @@ class MonitorService : MediaSessionService() {
         update: Boolean = false,
         test: Boolean = false,
     ): Notification {
+        // Kept to write the same notification again when the tone goes missing or comes back.
+        alarmNotificationShown = AlarmNotificationText(title, text, outageSinceMs, test)
+        // F23: while the tone of the alarm does not play, the notification says so as well, for
+        // whoever sees it in place of the alarm screen (phone in use, full screen not allowed).
+        val shown = if (MonitorMode.alarmToneMissing) {
+            text + "\n" + getString(if (alarmVolumeIsZero()) R.string.alarm_tone_missing_volume_zero else R.string.alarm_tone_missing)
+        } else {
+            text
+        }
         // O12: the test alarm has an acknowledge of its own, which never resumes monitoring.
         val acknowledge = PendingIntent.getService(
             this,
@@ -4293,8 +4322,8 @@ class MonitorService : MediaSessionService() {
             // Issue #114: red belongs to the alarm alone.
             .setColor(getColor(R.color.notification_alarm))
             .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentText(shown)
+            .setStyle(Notification.BigTextStyle().bigText(shown))
             .setContentIntent(openApp())
             .setCategory(Notification.CATEGORY_ALARM)
             // A new text for an alarm that goes on does not alert again.
@@ -4322,6 +4351,30 @@ class MonitorService : MediaSessionService() {
                 Notification.Action.Builder(null, getString(R.string.action_acknowledge), acknowledge).build(),
             )
             .build()
+    }
+
+    /** The words of the alarm notification last built, to write it again with or without the tone line. */
+    private class AlarmNotificationText(val title: String, val text: String, val outageSinceMs: Long?, val test: Boolean)
+
+    private var alarmNotificationShown: AlarmNotificationText? = null
+
+    /**
+     * F23: the tone of the alarm went missing or plays again. The alarm notification that stands is
+     * written again with the same words, with or without the line about the tone. It alerts not
+     * again (setOnlyAlertOnce): no sound, no vibration, no full screen once more. Only while an
+     * alarm or the test alarm runs: each of them clears its mark before it stops the player and
+     * takes its notification away, so a notification that was taken away (acknowledged, ended)
+     * never comes back from here. Not read from Android's list of active notifications: a
+     * notification posted a moment ago may not be listed yet. An alarm of monitoring that begins
+     * is not marked yet while its tone starts; its first notification reads the flag itself.
+     */
+    private fun alarmNotificationToneChanged() {
+        val shown = alarmNotificationShown ?: return
+        if (!alarmPlayer.isActive || !(MonitorMode.alarmSounding || testAlarm || endedAlarm != null)) return
+        getSystemService(NotificationManager::class.java).notify(
+            NOTIFICATION_ALARM,
+            buildAlarmNotification(shown.title, shown.text, shown.outageSinceMs, update = true, test = shown.test),
+        )
     }
 
     /**

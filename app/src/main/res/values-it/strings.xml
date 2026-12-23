@@ -552,6 +552,10 @@
     <string name="test_alarm_text">Questa è solo una prova. Il monitoraggio è disattivato. Un allarme vero suona allo stesso modo.</string>
     <string name="test_alarm_ended_monitoring">L\'allarme di prova si è fermato perché è partito il monitoraggio.</string>
     <string name="test_alarm_not_started">Non è stato possibile avviare l\'allarme di prova. Un allarme di prova è possibile solo con il monitoraggio disattivato e quando nessun allarme sta suonando.</string>
+    <!-- F23: how the tone of a test alarm ended, when it did not play -->
+    <string name="test_alarm_tone_never_played">L\'allarme di prova ha solo vibrato: non è stato possibile riprodurre il suono dell\'allarme.</string>
+    <string name="test_alarm_tone_stopped">Alla fine dell\'allarme di prova il suono dell\'allarme non era più in riproduzione. Al suo posto il telefono ha vibrato.</string>
+    <string name="test_alarm_tone_volume_zero">Il suono dell\'allarme di prova non è stato riprodotto perché il volume della sveglia è a zero. Il telefono ha vibrato.</string>
     <string name="start_problem_alarm_channel_title">La schermata di allarme non può comparire</string>
     <string name="start_problem_alarm_channel_text">Nelle impostazioni di Android, le notifiche dell\'allarme sono disattivate o silenziate. L\'allarme suona comunque, ma la schermata di allarme non compare.</string>
     <string name="start_problem_notice_channels_title">Alcune notifiche importanti sono disattivate</string>

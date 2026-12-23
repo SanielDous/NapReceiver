@@ -556,6 +556,10 @@
     <string name="test_alarm_text">To tylko test. Monitorowanie jest wyłączone. Prawdziwy alarm brzmi tak samo.</string>
     <string name="test_alarm_ended_monitoring">Alarm testowy się zakończył, bo włączono monitorowanie.</string>
     <string name="test_alarm_not_started">Nie udało się uruchomić alarmu testowego. Alarm testowy jest możliwy tylko przy wyłączonym monitorowaniu i gdy żaden alarm nie dzwoni.</string>
+    <!-- F23: how the tone of a test alarm ended, when it did not play -->
+    <string name="test_alarm_tone_never_played">Alarm testowy tylko wibrował: nie udało się odtworzyć dźwięku alarmu.</string>
+    <string name="test_alarm_tone_stopped">Pod koniec alarmu testowego dźwięk alarmu nie był już odtwarzany. Zamiast tego telefon wibrował.</string>
+    <string name="test_alarm_tone_volume_zero">Dźwięk alarmu testowego nie był odtwarzany, bo głośność alarmu jest ustawiona na zero. Telefon wibrował.</string>
     <string name="start_problem_alarm_channel_title">Ekran alarmu nie może się pojawić</string>
     <string name="start_problem_alarm_channel_text">W ustawieniach Androida powiadomienia alarmu są wyłączone lub wyciszone. Alarm i tak zabrzmi, ale ekran alarmu się nie pojawi.</string>
     <string name="start_problem_notice_channels_title">Ważne powiadomienia są wyłączone</string>
