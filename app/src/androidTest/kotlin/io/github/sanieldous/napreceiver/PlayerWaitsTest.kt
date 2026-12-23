@@ -33,4 +33,23 @@ class PlayerWaitsTest {
 
         assertEquals(0, playerWaits(log))
     }
+
+    /** The wait of run 51256130928, one that never ended, and a wait across midnight. */
+    @Test
+    fun eachWaitLastsUntilTheNextState() {
+        val log = """
+            05:41:26.204 Monitor: audio renderer not ready
+            05:41:26.206 Monitor: playback state 2
+            05:41:26.206 Monitor: at the wait: 2321 ms buffered
+            05:41:26.214 Monitor: playback state 3
+            05:41:26.670 Monitor: receiving 507 kbit/s, playback state 3
+            23:59:59.900 Monitor: playback state 2
+            23:59:59.950 Monitor: receiving 507 kbit/s, playback state 2
+            00:00:00.400 Monitor: playback state 3
+            00:00:01.000 Monitor: playback state 2
+        """.trimIndent()
+
+        assertEquals(listOf(8L, 500L, Long.MAX_VALUE), playerWaitsMs(log))
+        assertEquals(3, playerWaits(log))
+    }
 }
