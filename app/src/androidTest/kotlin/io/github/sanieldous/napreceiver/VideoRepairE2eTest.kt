@@ -511,7 +511,8 @@ class VideoRepairE2eTest {
         // them as far behind the camera as it plays, at the full rate, and the service adds shown
         // frames to its count only once a second. Right after a slow start that delay is close to
         // the 2 s of N3 (1.97 s on a fresh emulator in CI run 51410251556, where those frames were
-        // 18 in the first window), so the windows begin once both have passed.
+        // 18 in the first window), so the windows begin once both have passed. An app that went on
+        // showing the full rate still fails every window.
         SystemClock.sleep(STALE_FRAMES_MS)
         val shown = mutableListOf<Long>()
         repeat(FEW_FRAMES_WINDOWS) {
