@@ -80,7 +80,7 @@ import io.github.sanieldous.napreceiver.ui.SettingsScreen
 import io.github.sanieldous.napreceiver.ui.SetupScreen
 import io.github.sanieldous.napreceiver.ui.StartCheckDialog
 import io.github.sanieldous.napreceiver.ui.StreamPickDialog
-import io.github.sanieldous.napreceiver.ui.pictureMakesRoomForTests
+import io.github.sanieldous.napreceiver.ui.noteHelpForTests
 import java.util.Locale
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertTrue
@@ -127,7 +127,7 @@ class ScreenMatrixTest(private val run: Run) {
         private val subset: Boolean,
         /**
          * The counter-proof: the home screen drawn as before the picture made room for the safety
-         * note ([pictureMakesRoomForTests] off); the check must find the note cut off.
+         * note and no fade says more is below ([noteHelpForTests] off); the check must find the note cut off.
          */
         val counterProof: Boolean = false,
     ) {
@@ -204,7 +204,7 @@ class ScreenMatrixTest(private val run: Run) {
         }
         val checks = ScreenChecks(compose)
         val findings = ScreenFindings()
-        if (run.counterProof) pictureMakesRoomForTests = false
+        if (run.counterProof) noteHelpForTests = false
         try {
             compose.setContent { Frame { shown?.let { case -> key(case) { Screen(case) } } } }
             for (case in run.cases) {
@@ -218,7 +218,7 @@ class ScreenMatrixTest(private val run: Run) {
             }
             compose.runOnIdle { shown = null }
         } finally {
-            pictureMakesRoomForTests = true
+            noteHelpForTests = true
         }
         if (run.counterProof) {
             // The check must be able to fail: the layout of main before PR 282 cut the note off.
@@ -270,7 +270,9 @@ class ScreenMatrixTest(private val run: Run) {
                 MonitorUi(
                     state = WatchdogState.ALARM,
                     stateText = words.getString(R.string.card_alarm),
-                    stateCause = words.getString(R.string.cause_no_data),
+                    // The longer cause of the store pictures (#256), in which the note stood behind
+                    // "Acknowledge alarm" in Spanish, Italian and Dutch.
+                    stateCause = words.getString(R.string.cause_player_error),
                     alarm = true,
                     alarmSounding = true,
                     battery = BATTERY,

@@ -703,7 +703,7 @@ private fun HomeLayout(
         // the view says so; during an alarm on a small phone or with a large font the safety note
         // would otherwise stay unseen until someone happens to scroll. Still, and nothing for TalkBack,
         // which reads the content whole. Read here, so that only its change measures again.
-        val moreBelow = if (!whole && scroll.canScrollForward) {
+        val moreBelow = if (!whole && scroll.canScrollForward && noteHelpForTests) {
             subcompose(Layer.MORE_BELOW) {
                 Box(
                     Modifier
@@ -845,7 +845,7 @@ private fun HomeContent(
                 // alarm the picture keeps its size and the content scrolls where it must (review of
                 // PR 282): the size of the picture changes only when an alarm begins or ends.
                 val full = columnWidth
-                if (flowHeight > 0 || !alarm || !pictureMakesRoomForTests) {
+                if (flowHeight > 0 || !alarm || !noteHelpForTests) {
                     full
                 } else {
                     val restExtra = if (restPart.height > 0) gap + restPart.height else 0
@@ -2379,11 +2379,12 @@ internal const val MIN_PICTURE_HEIGHT_DP = 112
 
 /**
  * Issue #264: off only in the counter-proof of the screens check (`ScreenMatrixTest`), which
- * draws the home screen as it was before the picture made room for the safety note and expects
- * the check to find the note cut off. Always on in the app.
+ * draws the home screen as it was before PR 282 (the picture does not make room for the safety
+ * note, no fade says more is below) and expects the check to find the note cut off. Always on in
+ * the app.
  */
 @Volatile
-internal var pictureMakesRoomForTests = true
+internal var noteHelpForTests = true
 
 /** The state card of the mock-ups in issue #114. */
 private const val CARD_RADIUS_DP = 16

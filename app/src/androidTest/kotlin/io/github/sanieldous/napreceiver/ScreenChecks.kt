@@ -121,6 +121,7 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
             val rect = surface.boundsInRoot.intersectOrEmpty(frame)
             if (rect.isEmpty) null else PlacedCover(cover, rect, behind.layoutInfo)
         }
+        val cueShown = rules.moreBelow?.let { cue -> nodes.any { tagOf(it) == cue.tag && placed(it) } } == true
         val texts = nodes.filter { isText(it) && placed(it) && it.size.width > 0 && it.size.height > 0 }
         val shown = mutableListOf<Pair<SemanticsNode, List<Rect>>>()
         for (node in texts) {
@@ -134,7 +135,8 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
             val lines = lineRects(node, layout)
             val cover = covers.firstOrNull { inside(node, it.behind) }
             val coveredLines = cover?.let { c -> lines.indices.filter { overlapShare(lines[it], c.rect) > LINE_SHARE } }.orEmpty()
-            cover?.let { c ->
+            // Where the cue that more is below stands, a line at the fold is what it points at.
+            cover?.takeIf { !cueShown }?.let { c ->
                 for (line in lines.indices) {
                     if (cutBy(lines[line], c.rect)) {
                         add("cut off by ${c.cover.tag}", "line ${line + 1} of $name stands half behind it at rest (${dp(node, lines[line])} behind ${dp(node, c.rect)})")
@@ -161,13 +163,20 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
     }
 
     private fun layoutFindings(node: SemanticsNode, layout: TextLayoutResult, name: String, rules: ScreenRules, add: (String, String) -> Unit) {
+        // The layout the text reports is its last measurement, which may be one of its intrinsic
+        // sizes rather than the one drawn (run 51301180210: "Mute" 122 px wide in a box of 52 px,
+        // the box of a measurement of the buttons, not the button). Its lines are judged against
+        // its box only where that box is the text as drawn.
+        val drawn = abs(layout.size.width - node.size.width) <= SLACK_PX && abs(layout.size.height - node.size.height) <= SLACK_PX
         val ellipsized = (0 until layout.lineCount).filter { layout.isLineEllipsized(it) }
-        if (ellipsized.isNotEmpty()) {
+        val preview = (sequenceOf(node) + ancestors(node)).any { tagOf(it)?.let(PREVIEW::matches) == true }
+        if (ellipsized.isNotEmpty() && drawn && !preview) {
             add("cut off", "$name ends in an ellipsis in line ${ellipsized.first() + 1}")
-        } else if (layout.hasVisualOverflow && overflows(layout)) {
+        } else if (drawn && layout.hasVisualOverflow && overflows(layout)) {
             add("cut off", "$name does not fit its box: ${layout.lineCount} lines, ${layout.getLineBottom(layout.lineCount - 1).toInt()} px high, ${linesRight(layout).toInt()} px wide in ${layout.size}")
         }
         for (line in 0 until layout.lineCount) {
+            if (!drawn) break
             val first = layout.getLineStart(line)
             val last = layout.getLineEnd(line, visibleEnd = true) - 1
             if (last < first) continue
@@ -245,6 +254,12 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
                             val lines = layout?.let { lineRects(node, it) }.orEmpty()
                             val inView = lines.count { holds(visible, it) && overlapShare(it, coverRect) <= 0f }
                             Log.i(LOG_TAG, "at rest: ${must.name}: $inView of ${lines.size} lines in view above ${cover?.tag} at ${dp(node, coverRect)}; laid out at ${dp(node, outer)}")
+                            // Finding 1 of issue #264: behind what stays at the bottom, wholly or in
+                            // part, and nothing says that more is below.
+                            val cueShown = rules.moreBelow?.let { cue -> nodes.any { tagOf(it) == cue.tag && placed(it) } } == true
+                            if (rules.moreBelow != null && !cueShown && inView < lines.size) {
+                                add("mandatory behind ${cover?.tag}", "$inView of ${lines.size} lines of $name stand in view at rest, the rest behind ${cover?.tag} at ${dp(node, coverRect)}, and nothing says that more is below")
+                            }
                         }
                         if (visible.isEmpty || !same(visible, outer) || covered) markMust(node, root, cover, name, pending)
                     }
@@ -451,6 +466,12 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         const val MIN_TOUCH_DP = 48f
         const val DP_SLACK = 0.5f
         const val TOUCH_SLACK_PX = 1f
+
+        /**
+         * Texts that preview, cut with an ellipsis by design, what a page shows whole: the values
+         * of a category on the list of the settings and the names under "Advanced".
+         */
+        val PREVIEW = Regex("""settings_advanced_.*|settings_group_.*_value""")
 
         /** Rounding of pixels between the bounds Compose reports. */
         const val SLACK_PX = 1.5f
