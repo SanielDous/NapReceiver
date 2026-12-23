@@ -18,13 +18,15 @@ class StartTicketStore(context: Context) {
 
     /**
      * The ticket for the tap of a notification: the one still unused, so that the reminder after
-     * a restart and the notice of an end both start, or a new one. Written with apply, so that the
-     * notice of an end is not held up by the disk; Android finishes the write before a receiver or
-     * the service ends. Lost anyway, the tap only opens the app.
+     * a restart and the notice of an end both start, or a new one. A new ticket is on the disk
+     * (commit) before any notification carries it, so that no tap holds a ticket the store lost;
+     * a ticket that cannot be stored is not handed out (throws).
      */
     fun issue(): String = synchronized(LOCK) {
         preferences.getString(KEY_TICKET, null)?.takeIf(StartTicket::wellFormed)
-            ?: StartTicket.create().also { preferences.edit().putString(KEY_TICKET, it).apply() }
+            ?: StartTicket.create().also {
+                check(preferences.edit().putString(KEY_TICKET, it).commit()) { "ticket not stored" }
+            }
     }
 
     /**

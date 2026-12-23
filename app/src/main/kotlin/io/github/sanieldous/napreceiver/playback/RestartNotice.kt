@@ -104,11 +104,16 @@ object RestartNotice {
     /**
      * What a tap on the notification sends: the app opens and is asked to start monitoring. Only
      * for the app's own notifications: the intent carries the secret ticket (issue #261 (10)).
+     * Never throws: the notice "monitoring ended" is built ahead of its alarm. Without a ticket the
+     * tap only opens the app.
      */
-    fun tapIntent(context: Context): Intent =
-        Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra(EXTRA_START, StartTicketStore(context).issue())
+    fun tapIntent(context: Context): Intent {
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { StartTicketStore(context).issue() }
+            .onSuccess { intent.putExtra(EXTRA_START, it) }
+            .onFailure { DiagnosticLog.add(LOG_TAG, "no ticket for the tap: ${it.javaClass.simpleName}; the tap only opens the app") }
+        return intent
+    }
 
     /** Monitoring runs again, or the user has the app in front of them: the hint has done its job. */
     fun cancel(context: Context) {
