@@ -86,6 +86,7 @@ class VideoRepairE2eTest {
                 MonitorMode.rtpWrapGuard = true
                 MonitorService.videoWithholdsFramesForTests = false
                 MonitorService.newVideoDecoderFailsForTests = false
+                MonitorService.videoDecoderSetupDelayForTestsMs = null
                 DiagnosticLog.verbose = false
                 MonitorMode.notice = ""
             }
@@ -234,6 +235,42 @@ class VideoRepairE2eTest {
         )
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         assertFalse(MonitorMode.alarm)
+    }
+
+    /**
+     * Big run of draft PR #275: on the Android 17 image the only H.264 decoder is a slow software
+     * one, and the renderer has no decoder for a few renders after a restart. That must neither
+     * start the count of restarts anew nor hide the return of the picture. Here every new decoder
+     * takes [SLOW_SETUP_MS] to set up, longer than the playback thread waits for one: the second
+     * restart is "restart 2" after the 10 s of the schedule, not a first one again after 6 s, and
+     * the frames of the new decoder are told as the picture that moves again.
+     */
+    @Test
+    fun aDecoderThatIsSlowToSetUpAfterARestartKeepsTheCount() {
+        startConnected()
+        waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
+        waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
+        val waitsBefore = waits()
+
+        MonitorService.videoDecoderSetupDelayForTestsMs = SLOW_SETUP_MS
+        MonitorService.videoWithholdsFramesForTests = true
+        try {
+            waitUntil("the decoder is restarted", RESTART_MS) { "$STOOD_STILL on the screen" in DiagnosticLog.text() }
+            waitUntil("the decoder is restarted again", RESTART_MS) {
+                DiagnosticLog.text().split("$STOOD_STILL on the screen").size > 2
+            }
+            val log = DiagnosticLog.text()
+            assertTrue("the second restart counts on: $log", "from the next key frame (restart 2)" in log)
+            assertEquals("restart 1 came once: $log", 1, log.split("(restart 1)").size - 1)
+        } finally {
+            MonitorService.videoWithholdsFramesForTests = false
+        }
+        waitUntil("the picture moves again", UI_MS) { "video moves again on the screen" in DiagnosticLog.text() }
+        val log = DiagnosticLog.text()
+        assertTrue(log, "after video decoder restart or try 2" in log)
+        assertEquals("the player did not wait: $log", waitsBefore, waits())
+        assertFalse("no player error, no outage: $log", "player error" in log || "-> INTERRUPTED" in log)
+        assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
     }
 
     /**
@@ -639,6 +676,9 @@ class VideoRepairE2eTest {
 
         /** The first restart after 6 s without a frame, and a slow runner. */
         const val RESTART_MS = 25_000L
+
+        /** Longer than the playback thread waits for a decoder's set-up (100 ms), shorter than a key frame's gap. */
+        const val SLOW_SETUP_MS = 500L
 
         /** Less than the 10 s to the second restart, more than the 3 s to the first try after an error. */
         const val STUCK_WATCH_MS = 4_000L

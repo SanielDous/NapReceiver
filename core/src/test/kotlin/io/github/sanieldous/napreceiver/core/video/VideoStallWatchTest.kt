@@ -200,6 +200,141 @@ class VideoStallWatchTest {
         assertEquals(0, watch.sinceLastFrameMs(16_000))
     }
 
+    /** Restarted at 15.97 s after the last frame at 10 s; the watch holds while the new decoder is set up. */
+    private fun restartedAndHolding(): VideoStallWatch {
+        val watch = VideoStallWatch()
+        assertEquals(listOf(15_970L to VideoStallAction.RESTART_DECODER), watch.run(0, 15_970, frames = { minOf(it, 10_000) / 66 }))
+        assertEquals(VideoStallAction.NONE, watch.next(15_980, true, 151, 300, true, decoderRunning = false))
+        assertEquals(1, watch.restarts)
+        return watch
+    }
+
+    @Test
+    fun `a decoder of a restart that never comes holds the watch for good, without a restart or the end`() {
+        val watch = VideoStallWatch()
+        val actions = watch.runWithSlowSetUp(0, 600_000, setUpMs = 10_000_000, frames = { minOf(it, 10_000) / 66 })
+        assertEquals(listOf(15_970L to VideoStallAction.RESTART_DECODER), actions)
+        assertEquals(1, watch.restarts)
+        assertEquals(null, watch.offBecause)
+        // The clock of the last frame runs on.
+        assertEquals(590_030, watch.sinceLastFrameMs(600_000))
+    }
+
+    @Test
+    fun `a decoder whose set-up took longer than the wait gets 6 s from its arrival`() {
+        val watch = VideoStallWatch()
+        // Each set-up takes 12 s: longer than the 10 s to the second restart.
+        val actions = watch.runWithSlowSetUp(0, 54_000, setUpMs = 12_000, frames = { minOf(it, 10_000) / 66 })
+        assertEquals(
+            listOf(
+                15_970L to VideoStallAction.RESTART_DECODER,
+                // Arrived at 27.97 s: 6 s from then, not at once.
+                33_970L to VideoStallAction.RESTART_DECODER,
+                // Arrived at 45.97 s; the 20 s from the restart are longer than the 6 s from then.
+                53_970L to VideoStallAction.RESTART_DECODER,
+            ),
+            actions,
+        )
+    }
+
+    @Test
+    fun `the recovery of a decoder that came late counts from its restart`() {
+        val watch = VideoStallWatch()
+        val actions = watch.runWithSlowSetUp(0, 40_000, setUpMs = 12_000, frames = { t -> if (t < 30_000) minOf(t, 10_000) / 66 else t / 66 })
+        assertEquals(listOf(15_970L to VideoStallAction.RESTART_DECODER, 30_000L to VideoStallAction.RECOVERED), actions)
+        assertEquals(14_030, watch.recoveryMs)
+        // The next stall starts with the first wait, from the frame.
+        assertEquals(
+            listOf(40_000L + 6_000 to VideoStallAction.RESTART_DECODER),
+            watch.runWithSlowSetUp(40_010, 47_000, frames = { 40_000 / 66 }),
+        )
+    }
+
+    @Test
+    fun `a decoder that fails while the decoder of a restart is set up rests, and its try is not held`() {
+        val watch = restartedAndHolding()
+        watch.failed(16_000, "error")
+        assertEquals("error", watch.offBecause)
+        assertEquals(0, watch.restarts)
+        assertEquals(true, watch.retry(19_000))
+        // The try is being set up: no hold, the tries stay.
+        assertEquals(VideoStallAction.NONE, watch.next(19_010, true, 151, 300, true, decoderRunning = false))
+        assertEquals(0, watch.sinceLastFrameMs(19_010))
+        assertEquals(1, watch.tries)
+        // It comes and gives no frame: it rests again 10 s after it came, with no restart in between.
+        val actions = watch.run(19_160, 40_000, frames = { 151 })
+        assertEquals(listOf(29_160L to VideoStallAction.GIVE_UP), actions)
+    }
+
+    @Test
+    fun `a try after a rest that is slow to set up recovers with its first frame`() {
+        val watch = VideoStallWatch()
+        watch.run(0, 1_000, frames = { it / 66 })
+        watch.failed(1_000, "error")
+        assertEquals(true, watch.retry(4_000))
+        assertEquals(VideoStallAction.NONE, watch.next(4_010, true, 15, 60, true, decoderRunning = false))
+        assertEquals(VideoStallAction.NONE, watch.next(4_160, true, 15, 63, true))
+        assertEquals(VideoStallAction.RECOVERED, watch.next(5_000, true, 16, 75, true))
+        assertEquals(1, watch.restartsBeforeRecovery)
+        assertEquals(1_000, watch.recoveryMs)
+    }
+
+    @Test
+    fun `the end of a session or the resume of a rest while a restart is set up holds nothing`() {
+        val ended = restartedAndHolding()
+        ended.endSession()
+        assertEquals(VideoStallAction.NONE, ended.next(16_000, true, 151, 300, true, decoderRunning = false))
+        assertEquals(0, ended.restarts)
+        assertEquals(0, ended.sessionRestarts)
+        assertEquals(0, ended.sinceLastFrameMs(16_000))
+
+        val resumed = restartedAndHolding()
+        resumed.failed(16_000, "error")
+        resumed.resume()
+        assertEquals(null, resumed.offBecause)
+        assertEquals(VideoStallAction.NONE, resumed.next(16_010, true, 151, 300, true, decoderRunning = false))
+        assertEquals(0, resumed.restarts)
+        assertEquals(0, resumed.sinceLastFrameMs(16_010))
+    }
+
+    @Test
+    fun `a session that needs ten restarts behind slow set-ups gives up at the eleventh`() {
+        val watch = VideoStallWatch()
+        // Every 10 s the picture stands for 7 s; restarted after 6 s, the new decoder comes 150 ms later.
+        val actions = watch.runWithSlowSetUp(0, 107_000, frames = { t -> if (t % 10_000 < 7_000) 1_000_000 + t / 10_000 else t / 66 })
+        val expected = (0 until 10).flatMap { k ->
+            listOf(k * 10_000L + 6_000 to VideoStallAction.RESTART_DECODER, k * 10_000L + 7_000 to VideoStallAction.RECOVERED)
+        } + (106_000L to VideoStallAction.GIVE_UP)
+        assertEquals(expected, actions)
+        assertEquals("10 restarts in this session", watch.offBecause)
+    }
+
+    @Test
+    fun `no video while the decoder of a restart is set up keeps the count, and no clock runs`() {
+        val watch = restartedAndHolding()
+        // The new decoder comes, and the camera sends nothing for a minute.
+        assertEquals(VideoStallAction.NONE, watch.next(16_120, true, 151, 241, false))
+        val actions = watch.run(16_130, 76_000, frames = { 151 }, inputs = { 241 }, sourceReady = false)
+        assertEquals(emptyList(), actions)
+        assertEquals(1, watch.restarts)
+        // Video comes again: the second wait of 10 s, from the last render without it.
+        assertEquals(listOf(86_000L to VideoStallAction.RESTART_DECODER), watch.run(76_010, 90_000, frames = { 151 }))
+        assertEquals(2, watch.restarts)
+    }
+
+    @Test
+    fun `another output while the decoder of a restart is set up starts the clock and the count anew`() {
+        val watch = restartedAndHolding()
+        // The app goes to the background: the frames go to the picture surface, with a decoder of its own.
+        watch.outputChanged()
+        assertEquals(0, watch.restarts)
+        assertEquals(VideoStallAction.NONE, watch.next(16_000, true, 151, 300, true, decoderRunning = false))
+        assertEquals(0, watch.sinceLastFrameMs(16_000))
+        // Its decoder comes at 16.5 s and gives no frame: the first wait of 6 s, from then.
+        assertEquals(listOf(22_500L to VideoStallAction.RESTART_DECODER), watch.run(16_500, 23_000, frames = { 151 }))
+        assertEquals(1, watch.restarts)
+    }
+
     @Test
     fun `fewer frames than before, as with a new session, count as a frame`() {
         val watch = VideoStallWatch()

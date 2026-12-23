@@ -523,6 +523,9 @@ internal class GatedVideoRenderer(
         tap = next
         tapBroken = false
         onTap = false
+        // F5a, F11a: the decoder of the new output is watched under its own rules from its start,
+        // also when a restart for the old output was still being set up (the watch would wait for it).
+        stallWatch.outputChanged()
         // Issue #180: a decoder that rests on the screen does not keep the picture surface from a
         // decoder of its own, under the surface's rules (F11a: restarts after 6 and 16 s, the 20 s).
         if (next != null && decoderOff != null) {
@@ -585,7 +588,9 @@ internal class GatedVideoRenderer(
         watchPicture(now, frames)
         val inputs = (counters.queuedInputBufferCount + counters.skippedInputBufferCount).toLong()
         // Without a decoder the watch starts anew, except while the decoder of its restart is set up
-        // (on a slow software decoder that takes a few renders): the count and its clock go on.
+        // (on a slow software decoder that takes a few renders): the count and its clock go on. So the
+        // watch gets [playing], not [watching], which is false without a decoder (VideoRepairE2eTest,
+        // aDecoderThatIsSlowToSetUpAfterARestartKeepsTheCount).
         when (stallWatch.next(now, playing, frames.toLong(), inputs, isSourceReady(), decoderRunning = codec != null)) {
             VideoStallAction.RESTART_DECODER -> restartDecoder(now)
             VideoStallAction.RECOVERED -> {

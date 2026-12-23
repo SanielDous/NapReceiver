@@ -41,10 +41,14 @@ public enum class VideoStallAction {
  * after [retryAfter], and each one after that waits twice as long as the one before, up to
  * [longestWait]. After [maxRestartsInARow] restarts without a frame, or once a session needed
  * [maxRestartsPerSession] restarts in all, the watch gives up ([VideoStallAction.GIVE_UP]). The
- * clock and the count in a row start anew whenever the renderer is not [watching], or has no
- * decoder running ([decoderRunning]) other than while the decoder of a restart is being set up:
- * that time counts toward the next wait, and the count stays, so that a slow set-up neither hides
- * the recovery nor keeps a decoder that stays stuck from the next restart or from giving up.
+ * clock and the count in a row start anew whenever the renderer is not [watching], when the
+ * frames go to another output ([outputChanged]), and when the renderer has no decoder running
+ * ([decoderRunning]) other than while the decoder of the watch's own restart is being set up. That
+ * time counts toward the next wait, and the count stays, so that a slow set-up neither hides the
+ * recovery nor keeps a decoder that stays stuck from the next restart or from giving up; a set-up
+ * that never ends holds the watch for good (the renderer tells it as hanging). A decoder that came
+ * only after a long set-up gets at least [firstRestartAfter] from its arrival before the next
+ * restart or the end, room for a key frame.
  *
  * **A decoder that rests.** A decoder that failed ([failed]: an error of MediaCodec, at its set-up
  * or later) or that the watch gave up on rests: none runs. A reconnect would interrupt the sound,
@@ -86,6 +90,9 @@ public class VideoStallWatch(
 
     /** The watch restarted the decoder, and no new one has run since; see [next]. */
     private var awaitingNewDecoder = false
+
+    /** When the decoder of the last restart first ran, until the next frame; see [next]. */
+    private var newDecoderAtMs: Long? = null
 
     /** When the decoder rests, when the next try is due; see [retryDue]. */
     private var tryAtMs = 0L
@@ -141,7 +148,10 @@ public class VideoStallWatch(
             if (!awaitingNewDecoder) reset()
             return VideoStallAction.NONE
         }
-        awaitingNewDecoder = false
+        if (awaitingNewDecoder) {
+            awaitingNewDecoder = false
+            newDecoderAtMs = nowMs
+        }
         val previous = lastFrames
         lastFrames = frames
         if (previous == null || lastFrameAtMs == null) {
@@ -154,11 +164,15 @@ public class VideoStallWatch(
             // Nothing to draw, so nothing stands still; the clock starts when video comes again.
             lastFrameAtMs = nowMs
             lastRestartAtMs = null
+            newDecoderAtMs = null
             return VideoStallAction.NONE
         }
         val since = maxOf(lastFrameAtMs ?: nowMs, lastRestartAtMs ?: Long.MIN_VALUE)
         val wait = if (trying) tryWait(tries) else waitBefore(restarts)
         if (nowMs - since < wait.inWholeMilliseconds) return VideoStallAction.NONE
+        // A decoder whose set-up took most of the wait is not released before it could get a key frame.
+        val newDecoderAt = newDecoderAtMs
+        if (newDecoderAt != null && nowMs - newDecoderAt < firstRestartAfter.inWholeMilliseconds) return VideoStallAction.NONE
         val giveUp = when {
             trying -> "the decoder tried again gave no frame in ${wait.inWholeSeconds} s"
             restarts >= maxRestartsInARow -> "$restarts restarts in a row brought no frame"
@@ -186,6 +200,7 @@ public class VideoStallWatch(
         val triedAt = triedAtMs
         restarts = 0
         lastRestartAtMs = null
+        newDecoderAtMs = null
         tries = 0
         triedAtMs = null
         val since = restartAt ?: triedAt
@@ -283,6 +298,15 @@ public class VideoStallWatch(
         return true
     }
 
+    /**
+     * The frames go to another output with a decoder of its own (the screen or the picture
+     * surface): its clock and the count in a row start anew, also while the decoder of a restart
+     * was still being set up for the old output. A rest and the tries stay.
+     */
+    public fun outputChanged() {
+        reset()
+    }
+
     /** The session ended: the next one starts with no restarts, no tries and no rest. */
     public fun endSession() {
         reset()
@@ -299,6 +323,7 @@ public class VideoStallWatch(
         lastFrames = null
         restarts = 0
         awaitingNewDecoder = false
+        newDecoderAtMs = null
     }
 
     public companion object {
