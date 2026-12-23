@@ -15,6 +15,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import io.github.sanieldous.napreceiver.core.picture.PictureSchedule
+import io.github.sanieldous.napreceiver.core.video.OldPictureChange
+import io.github.sanieldous.napreceiver.core.video.OldPictureWatch
 import io.github.sanieldous.napreceiver.core.video.VideoStallAction
 import io.github.sanieldous.napreceiver.core.video.VideoStallWatch
 import java.nio.ByteBuffer
@@ -193,19 +195,12 @@ internal class GatedVideoRenderer(
     /** Whether the rests of [VideoStallWatch.LONG_REST] were told, since the app came to the front. */
     private var toldLongRest = false
 
-    /**
-     * Since when (elapsedRealtime) the picture on the screen has not moved while it is shown and the
-     * player plays; 0 while that is not so. See [watchPicture].
-     */
-    private var pictureStoodSinceMs = 0L
+    /** F5a: the age of the picture on the screen; see [watchPicture]. */
+    private val pictureWatch = OldPictureWatch(PICTURE_OLD_AFTER_MS)
 
-    /** Frames drawn when the picture last moved, and the counts of video that came in by then. */
-    private var framesAtMove = -1
+    /** The counts of video that came in by the time the picture last moved, for the log. */
     private var inputsAtMove = 0L
     private var droppedAtMove = 0
-
-    /** The picture on the screen is old, and the home screen says so. */
-    private var pictureOld = false
 
     /** When the detailed log last said that the video was not ready; see [isReady]. */
     private var notReadyLoggedAtMs = -NOT_READY_LOG_INTERVAL_MS
@@ -634,41 +629,40 @@ internal class GatedVideoRenderer(
      * the screen), not with the decoder off by design (the background, sound alone), not on the
      * picture surface (whose pictures carry their time), and not before the session first played.
      * A wait of the player shorter than [VideoStallWatch.SHORTEST_BUFFERING] is no event (N8): the
-     * clock runs on through it and the notice stays; only a longer one ([VideoStallWatch.buffering])
-     * ends the watch, as before. Asked after the stall watch, which times the wait.
+     * clock runs on through it and the notice stays, but a new notice comes only while the player
+     * plays; a longer wait ([VideoStallWatch.buffering]) ends the watch, as before
+     * ([OldPictureWatch]). Asked after the stall watch, which times the wait.
      */
     private fun watchPicture(now: Long, frames: Int) {
-        val playing = state == Renderer.STATE_STARTED || !stallWatch.buffering(now)
-        val shown = playing && startedInSession && tap == null && appliedOutput != null && decodingWanted()
-        if (!shown) {
-            notWatchingPicture()
-            return
-        }
+        val started = state == Renderer.STATE_STARTED
+        val shown = startedInSession && tap == null && appliedOutput != null && decodingWanted()
         val counters = decoderCounters
-        if (framesAtMove < 0 || frames != framesAtMove) {
-            if (pictureOld && framesAtMove >= 0) {
-                log("the picture on the screen moves again after ${(now - pictureStoodSinceMs) / MS_PER_S} s")
-                pictureOld = false
+        when (pictureWatch.next(now, shown, started, stallWatch.buffering(now), frames.toLong())) {
+            OldPictureChange.MOVED -> markMove()
+            OldPictureChange.MOVES_AGAIN -> {
+                log("the picture on the screen moves again after ${pictureWatch.stoodForMs / MS_PER_S} s")
                 pictureOldChanged(false)
+                markMove()
             }
-            framesAtMove = frames
-            inputsAtMove = videoIn()
-            droppedAtMove = counters.droppedBufferCount
-            pictureStoodSinceMs = now
-            return
+            OldPictureChange.OLD -> {
+                val inputs = videoIn() - inputsAtMove
+                log(
+                    "no new picture on the screen for ${PICTURE_OLD_AFTER_MS / MS_PER_S} s while the sound plays " +
+                        "(${if (inputs > 0) "$inputs video buffers came in" else "no video came in"}, " +
+                        "${counters.droppedBufferCount - droppedAtMove} frames dropped late, " +
+                        "decoder ${if (codec != null) "running" else "not set up"}): the screen says the picture is not up to date",
+                )
+                // After the line, as with the return: whoever sees the notice finds its reason in the log.
+                pictureOldChanged(true)
+            }
+            OldPictureChange.ENDED -> pictureOldChanged(false)
+            OldPictureChange.NONE -> Unit
         }
-        if (!pictureOld && now - pictureStoodSinceMs >= PICTURE_OLD_AFTER_MS) {
-            pictureOld = true
-            val inputs = videoIn() - inputsAtMove
-            log(
-                "no new picture on the screen for ${PICTURE_OLD_AFTER_MS / MS_PER_S} s while the sound plays " +
-                    "(${if (inputs > 0) "$inputs video buffers came in" else "no video came in"}, " +
-                    "${counters.droppedBufferCount - droppedAtMove} frames dropped late, " +
-                    "decoder ${if (codec != null) "running" else "not set up"}): the screen says the picture is not up to date",
-            )
-            // After the line, as with the return below: whoever sees the notice finds its reason in the log.
-            pictureOldChanged(true)
-        }
+    }
+
+    private fun markMove() {
+        inputsAtMove = videoIn()
+        droppedAtMove = decoderCounters.droppedBufferCount
     }
 
     /** Video buffers that reached the renderer so far: given to the decoder, skipped or dropped. */
@@ -677,12 +671,7 @@ internal class GatedVideoRenderer(
     }
 
     private fun notWatchingPicture() {
-        framesAtMove = -1
-        pictureStoodSinceMs = 0L
-        if (pictureOld) {
-            pictureOld = false
-            pictureOldChanged(false)
-        }
+        if (pictureWatch.end()) pictureOldChanged(false)
     }
 
     /**

@@ -173,7 +173,7 @@ class VideoRepairE2eTest {
      * the relay brings it by [withoutTheGuardMedia3LosesThePacketAfterTheWrap].
      */
     private fun assertNothingLost(joined: Int, soundAtTheJump: String?) {
-        val waitsBefore = waits()
+        val waitsBefore = WaitSpan.begin()
         val gapMs = longestSoundGapMs(PAST_WRAP_MS)
         val log = DiagnosticLog.text()
         val lines = readerLines(log)
@@ -188,7 +188,7 @@ class VideoRepairE2eTest {
             assertEquals("the reader of the sound noted its one jump once: $log", 1, lines.count { soundAtTheJump in it })
         }
         assertFalse("the picture never stood still: $log", STOOD_STILL in log)
-        assertEquals("the player did not wait: $log", waitsBefore, waits())
+        waitsBefore.assertNoLongWait("no long wait of the player")
         assertSoundFlowed(gapMs)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         assertFalse(MonitorMode.alarm)
@@ -212,7 +212,7 @@ class VideoRepairE2eTest {
         startConnected()
         waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
-        val waitsBefore = waits()
+        val waitsBefore = WaitSpan.begin()
 
         MonitorService.videoWithholdsFramesForTests = true
         try {
@@ -220,7 +220,7 @@ class VideoRepairE2eTest {
             assertTrue(DiagnosticLog.text(), "video decoder restarted, from the next key frame (restart 1)" in DiagnosticLog.text())
             // The new decoder is stuck as well; the sound must not notice.
             val gapMs = longestSoundGapMs(STUCK_WATCH_MS)
-            assertEquals("the player did not wait for the video: ${DiagnosticLog.text()}", waitsBefore, waits())
+            waitsBefore.assertNoLongWait("no long wait of the player for the video")
             assertSoundFlowed(gapMs)
         } finally {
             MonitorService.videoWithholdsFramesForTests = false
@@ -228,7 +228,7 @@ class VideoRepairE2eTest {
         waitUntil("the picture moves again", UI_MS) { "video moves again on the screen" in DiagnosticLog.text() }
         SystemClock.sleep(SETTLE_MS)
         val log = DiagnosticLog.text()
-        assertEquals("the player did not wait at the return either: $log", waitsBefore, waits())
+        waitsBefore.assertNoLongWait("no long wait of the player at the return either")
         assertFalse(
             "no player error, no outage: $log",
             "player error" in log || "-> INTERRUPTED" in log || "-> CONNECTING" in log.substringAfter(STOOD_STILL),
@@ -250,7 +250,7 @@ class VideoRepairE2eTest {
         startConnected()
         waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
-        val waitsBefore = waits()
+        val waitsBefore = WaitSpan.begin()
 
         MonitorService.videoDecoderSetupDelayForTestsMs = SLOW_SETUP_MS
         MonitorService.videoWithholdsFramesForTests = true
@@ -268,7 +268,7 @@ class VideoRepairE2eTest {
         waitUntil("the picture moves again", UI_MS) { "video moves again on the screen" in DiagnosticLog.text() }
         val log = DiagnosticLog.text()
         assertTrue(log, "after video decoder restart or try 2" in log)
-        assertEquals("the player did not wait: $log", waitsBefore, waits())
+        waitsBefore.assertNoLongWait("no long wait of the player")
         assertFalse("no player error, no outage: $log", "player error" in log || "-> INTERRUPTED" in log)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
     }
@@ -285,7 +285,7 @@ class VideoRepairE2eTest {
         startConnected()
         waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
-        val waitsBefore = waits()
+        val waitsBefore = WaitSpan.begin()
 
         MonitorService.newVideoDecoderFailsForTests = true
         MonitorService.videoWithholdsFramesForTests = true
@@ -296,7 +296,7 @@ class VideoRepairE2eTest {
             val log = DiagnosticLog.text()
             assertTrue(log, "$DECODER_OFF: ExoPlaybackException ERROR_CODE_DECODER_INIT_FAILED" in log)
             assertTrue("a new decoder was tried 3 s later: $log", RETRIED in log)
-            assertEquals("the player did not wait: $log", waitsBefore, waits())
+            waitsBefore.assertNoLongWait("no long wait of the player")
             assertSoundFlowed(gapMs)
             assertFalse(
                 "no player error, no outage: $log",
@@ -314,7 +314,7 @@ class VideoRepairE2eTest {
 
         // Away and back in front, quicker than the change to the background stream.
         val triesBefore = DiagnosticLog.text().split(RETRIED).size
-        val waitsBeforeReturn = waits()
+        val waitsBeforeReturn = WaitSpan.begin()
         checkNotNull(scenario).moveToState(Lifecycle.State.CREATED)
         waitUntil("the app is in the background", UI_MS) { !MonitorMode.foreground }
         checkNotNull(scenario).moveToState(Lifecycle.State.RESUMED)
@@ -324,7 +324,7 @@ class VideoRepairE2eTest {
         }
         val log = DiagnosticLog.text()
         assertFalse("nothing fails any more", MonitorMode.videoDecoderFailing)
-        assertEquals("the player did not wait at the return: $log", waitsBeforeReturn, waits())
+        waitsBeforeReturn.assertNoLongWait("no long wait of the player at the return")
         assertFalse("no player error, no outage: $log", "player error" in log || "-> INTERRUPTED" in log)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
     }
@@ -339,7 +339,7 @@ class VideoRepairE2eTest {
         startConnected()
         waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
-        val waitsBefore = waits()
+        val waitsBefore = WaitSpan.begin()
 
         relay().video = false
         val goneAt = SystemClock.elapsedRealtime()
@@ -350,7 +350,7 @@ class VideoRepairE2eTest {
         assertTrue("the log says why: $log", "$PICTURE_OLD 15 s while the sound plays (no video came in" in log)
         assertTrue("not before 15 s without a frame: $oldAfterMs ms", oldAfterMs >= OLD_AFTER_MS)
         assertSoundFlowed(gapMs)
-        assertEquals("the player never waited for the video: $log", waitsBefore, waits())
+        waitsBefore.assertNoLongWait("no long wait of the player for the video")
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
 
         relay().video = true
@@ -359,7 +359,7 @@ class VideoRepairE2eTest {
         assertTrue("the log says so: $log", MOVES_AGAIN in log)
         assertFalse("no new connection for it: $log", NEW_CONNECTION in log)
         assertFalse("no outage, no player error: $log", "-> INTERRUPTED" in log || "player error" in log)
-        assertEquals("the player did not wait: $log", waitsBefore, waits())
+        waitsBefore.assertNoLongWait("no long wait of the player")
         assertFalse(MonitorMode.alarm)
     }
 
@@ -374,7 +374,7 @@ class VideoRepairE2eTest {
         startConnected()
         waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
-        val waitsBefore = waits()
+        val waitsBefore = WaitSpan.begin()
 
         MonitorService.videoWithholdsFramesForTests = true
         val gapMs: Long
@@ -396,14 +396,14 @@ class VideoRepairE2eTest {
         waitUntil("the notice goes by itself", RESTART_MS) { !MonitorMode.pictureOld }
         val log = DiagnosticLog.text()
         // N8: a wait under 1 s is acceptable (run 51256130928 saw one of 8 ms, from the audio
-        // renderer); one of 1 s or more while the decoder is repaired is not.
-        val waitsMs = playerWaitsMs(log).drop(waitsBefore)
+        // renderer); one of 1 s or more while the decoder is repaired is not ([WaitSpan]).
+        val waitsMs = waitsBefore.waitsMs(log)
         Log.i(TAG, "decoder keeps its frames for $LONG_STUCK_MS ms: longest sound gap $gapMs ms, waits of the player $waitsMs ms")
         assertTrue("the log says video came in: $log", "$PICTURE_OLD 15 s while the sound plays (" in log && "video buffers came in" in log)
         assertTrue("the decoder was restarted: $log", "video decoder restarted" in log)
         assertTrue("the log says the picture moves again: $log", MOVES_AGAIN in log)
         assertSoundFlowed(gapMs)
-        assertTrue("no wait of the player of 1 s or more: $waitsMs ms in $log", waitsMs.all { it < SHORTEST_BUFFERING_MS })
+        waitsBefore.assertNoLongWait("no long wait of the player while the decoder was repaired", log)
         assertFalse("no outage, no reconnect: $log", "-> CONNECTING" in log.substringAfter("CONNECTING -> CONNECTED"))
         assertNoNewConnection(log)
     }
@@ -419,7 +419,7 @@ class VideoRepairE2eTest {
         startConnected()
         waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
-        val waitsBefore = waits()
+        val waitsBefore = WaitSpan.begin()
 
         relay().video = false
         val goneAt = SystemClock.elapsedRealtime()
@@ -435,7 +435,7 @@ class VideoRepairE2eTest {
         Log.i(TAG, "video gone for $LONG_GAP_MS ms: picture back $healedAfterMs ms after the video, longest sound gap $gapMs ms")
         assertTrue("the log says the picture moves again: $log", MOVES_AGAIN in log)
         assertSoundFlowed(gapMs)
-        assertEquals("the player never waited: $log", waitsBefore, waits())
+        waitsBefore.assertNoLongWait("no long wait of the player")
         assertNoNewConnection(log)
     }
 
@@ -504,7 +504,7 @@ class VideoRepairE2eTest {
         startConnected()
         waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
-        val waitsBefore = waits()
+        val waitsBefore = WaitSpan.begin()
 
         relay().videoKeyFramesOnly = true
         val shown = mutableListOf<Long>()
@@ -519,7 +519,7 @@ class VideoRepairE2eTest {
         assertTrue("the relay thinned the video to its key frames: $shown", shown.all { it <= THINNED_MAX })
         assertTrue("the picture moved in every window: $shown, log: $log", shown.all { it > 0 })
         assertFalse("never told as old: $log", PICTURE_OLD in log || MonitorMode.pictureOld)
-        assertEquals("the player did not wait: $log", waitsBefore, waits())
+        waitsBefore.assertNoLongWait("no long wait of the player")
         assertFalse("no outage, no new connection: $log", "-> INTERRUPTED" in log || NEW_CONNECTION in log)
     }
 
@@ -590,8 +590,6 @@ class VideoRepairE2eTest {
         DiagnosticLog.verbose = true
     }
 
-    /** Waits of the player once it played: each is an audible gap. See [playerWaits]. */
-    private fun waits(): Int = playerWaits(DiagnosticLog.text())
 
     /** T6: waits against the clock of the device, with a generous limit for slow runners. */
     private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
@@ -680,9 +678,6 @@ class VideoRepairE2eTest {
 
         /** The first restart after 6 s without a frame, and a slow runner. */
         const val RESTART_MS = 25_000L
-
-        /** N8, VideoStallWatch.SHORTEST_BUFFERING: a wait of the player this long is no longer acceptable. */
-        const val SHORTEST_BUFFERING_MS = 1_000L
 
         /** Longer than the playback thread waits for a decoder's set-up (100 ms), shorter than a key frame's gap. */
         const val SLOW_SETUP_MS = 500L
