@@ -19,11 +19,14 @@ import java.io.OutputStream
  * before it). Base64 knows no line break, so the value is then the Base64 of `user:password` as
  * RFC 7617 asks. Nothing else in a request holds a lone LF, so nothing else changes.
  *
- * Media3 writes each RTSP message whole with one call of `write` (`RtspMessageChannel.Sender`),
- * and nothing else to this stream: the player sends no RTP or RTCP over the connection. So each
- * call is looked at by itself: a request is a call that begins with the capital letter of a method
- * and holds the empty line that ends its head. Anything else passes as it is, byte for byte, and so
- * does a request without a lone LF.
+ * The filter keeps no state: it looks at each call of `write` by itself. It relies on Media3 1.11.1
+ * writing each RTSP message whole, as text, with one call (`RtspMessageChannel.Sender`), and nothing
+ * else to this stream: the player sends no RTP or RTCP over the connection. A call is repaired only
+ * if its first line is an RTSP request line (it ends with ` RTSP/1.0`) or a status line (it starts
+ * with `RTSP/`), and it holds the empty line that ends the head; only the head changes, the body
+ * stays. Anything else passes untouched, byte for byte: single bytes, a head split over several
+ * calls, binary data, and a message without a lone LF. A Media3 that split the head over calls
+ * would bring the defect back; the strict camera of `BasicSignInE2eTest` would then fail.
  */
 internal class OneLineHeaders(out: OutputStream) : FilterOutputStream(out) {
 
@@ -44,7 +47,7 @@ internal class OneLineHeaders(out: OutputStream) : FilterOutputStream(out) {
         fun repaired(bytes: ByteArray, off: Int, len: Int): ByteArray? {
             if (len <= 0 || bytes[off] !in 'A'.code.toByte()..'Z'.code.toByte()) return null
             val headEnd = headEnd(bytes, off, len)
-            if (headEnd < 0) return null
+            if (headEnd < 0 || !startsWithRtspLine(bytes, off, headEnd)) return null
             var lone = 0
             for (i in off + 1 until headEnd) if (bytes[i] == LF && bytes[i - 1] != CR) lone++
             if (lone == 0) return null
@@ -56,6 +59,17 @@ internal class OneLineHeaders(out: OutputStream) : FilterOutputStream(out) {
             }
             return result
         }
+
+        /** Whether the first line, up to its CR LF, is an RTSP request line or status line. */
+        private fun startsWithRtspLine(bytes: ByteArray, off: Int, headEnd: Int): Boolean {
+            var lineEnd = off
+            while (lineEnd < headEnd && !(bytes[lineEnd] == CR && bytes[lineEnd + 1] == LF)) lineEnd++
+            val line = String(bytes, off, lineEnd - off, Charsets.ISO_8859_1)
+            return line.endsWith(REQUEST_LINE_END) || line.startsWith(STATUS_LINE_START)
+        }
+
+        private const val REQUEST_LINE_END = " RTSP/1.0"
+        private const val STATUS_LINE_START = "RTSP/"
 
         /** Where the CR LF CR LF that ends the head begins, or -1. */
         private fun headEnd(bytes: ByteArray, off: Int, len: Int): Int {

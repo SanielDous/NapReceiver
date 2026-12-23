@@ -223,12 +223,12 @@ class BasicSignInE2eTest {
 
         /** Ends every connection: the camera dropped them. */
         fun dropAll() {
-            sockets.forEach { runCatching { it.close() } }
+            sockets.forEach { closeQuietly(it) }
             sockets.clear()
         }
 
         override fun close() {
-            runCatching { server.close() }
+            closeQuietly(server)
             dropAll()
             threads.forEach { it.join(CLOSE_MS) }
         }
@@ -249,7 +249,7 @@ class BasicSignInE2eTest {
             try {
                 upstream.connect(InetSocketAddress(upstreamHost, upstreamPort), SOCKET_MS)
             } catch (_: IOException) {
-                runCatching { client.close() }
+                closeQuietly(client)
                 return
             }
             start("basic-camera-answers") {
@@ -263,8 +263,8 @@ class BasicSignInE2eTest {
                         synchronized(client) { client.getOutputStream().apply { write(buffer, 0, read); flush() } }
                     }
                 } finally {
-                    runCatching { client.close() }
-                    runCatching { upstream.close() }
+                    closeQuietly(client)
+                    closeQuietly(upstream)
                 }
             }
             try {
@@ -284,8 +284,8 @@ class BasicSignInE2eTest {
                     }
                 }
             } finally {
-                runCatching { client.close() }
-                runCatching { upstream.close() }
+                closeQuietly(client)
+                closeQuietly(upstream)
             }
         }
 
@@ -314,6 +314,14 @@ class BasicSignInE2eTest {
             refused.incrementAndGet()
             return "RTSP/1.0 401 Unauthorized\r\nCSeq: $cseq\r\nWWW-Authenticate: Basic realm=\"$REALM\"\r\n\r\n"
                 .toByteArray(Charsets.US_ASCII)
+        }
+
+        /** Closing a socket that is already gone may fail; that is the end of it. */
+        private fun closeQuietly(closeable: java.io.Closeable) {
+            try {
+                closeable.close()
+            } catch (_: IOException) {
+            }
         }
 
         private fun isAuthorization(line: String) = line.startsWith("Authorization:", ignoreCase = true)
