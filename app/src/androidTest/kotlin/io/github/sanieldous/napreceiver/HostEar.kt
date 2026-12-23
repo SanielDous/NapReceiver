@@ -123,36 +123,6 @@ internal object HostEar {
     }
 
     /**
-     * Tells a failure of the instrument from a finding about the app. A test that fails while the
-     * emulator's audio driver failed writes ("pcm_writei failed") fails all the same, but with a
-     * message that starts with [HOST_AUDIO_BROKEN]: once the driver fails, the guest's sound
-     * device plays nothing until the stream closes (runs 51234775766 and #272), so a silence the
-     * test measured says nothing about the app. A failure without any driver error is unchanged.
-     * The workflow counts these failures apart (audible-sound.yml).
-     */
-    class HostAudioCheck : TestRule {
-        override fun apply(base: Statement, description: Description) = object : Statement() {
-            override fun evaluate() {
-                val since = System.currentTimeMillis()
-                try {
-                    base.evaluate()
-                } catch (failure: Throwable) {
-                    val alreadyMarked = failure.message.orEmpty().startsWith(HOST_AUDIO_BROKEN)
-                    if (failure is AssumptionViolatedException || alreadyMarked) throw failure
-                    val errors = runCatching { driverErrorCount(since) }.getOrDefault(0)
-                    if (errors == 0) throw failure
-                    throw AssertionError(
-                        "$HOST_AUDIO_BROKEN: the emulator's audio driver failed $errors writes during this test " +
-                            "(\"pcm_writei failed\" in logcat), and its speaker then plays nothing whatever the app " +
-                            "does. The failure says nothing about the app. It was: $failure",
-                        failure,
-                    )
-                }
-            }
-        }
-    }
-
-    /**
      * Waits until the emulator's speaker plays steadily: a tone of the test itself on the media
      * stream is heard in [STEADY_SECONDS] seconds in a row, without a write error of the audio
      * driver. In the first minutes after boot the emulator is busy with itself, and its audio
@@ -270,4 +240,34 @@ internal object HostEar {
     const val TONE_OVER_CONTROL_DB = 20.0
     const val SOUND_AUDIBLE_DBFS = -60.0
     const val SILENT_DBFS = -80.0
+}
+
+/**
+ * Tells a failure of the instrument from a finding about the app. A test that fails while the
+ * emulator's audio driver failed writes ("pcm_writei failed") fails all the same, but with a
+ * message that starts with [HostEar.HOST_AUDIO_BROKEN]: once the driver fails, the guest's sound
+ * device plays nothing until the stream closes (runs 51234775766 and #272), so a silence the
+ * test measured says nothing about the app. A failure without any driver error is unchanged.
+ * The workflow counts these failures apart (audible-sound.yml).
+ */
+class HostAudioCheck : TestRule {
+    override fun apply(base: Statement, description: Description): Statement = object : Statement() {
+        override fun evaluate() {
+            val since = System.currentTimeMillis()
+            try {
+                base.evaluate()
+            } catch (failure: Throwable) {
+                val alreadyMarked = failure.message.orEmpty().startsWith(HostEar.HOST_AUDIO_BROKEN)
+                if (failure is AssumptionViolatedException || alreadyMarked) throw failure
+                val errors = runCatching { HostEar.driverErrorCount(since) }.getOrDefault(0)
+                if (errors == 0) throw failure
+                throw AssertionError(
+                    "${HostEar.HOST_AUDIO_BROKEN}: the emulator's audio driver failed $errors writes during this test " +
+                        "(\"pcm_writei failed\" in logcat), and its speaker then plays nothing whatever the app " +
+                        "does. The failure says nothing about the app. It was: $failure",
+                    failure,
+                )
+            }
+        }
+    }
 }

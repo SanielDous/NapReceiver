@@ -90,6 +90,13 @@ workflow with `workflow_call`, or on a pull request that changes this block):
 - Before the class and before each test a tone of the test itself must be heard steadily without
   a driver error, so that a silence in a test is the app's. A failure names the driver errors
   seen meanwhile.
+- Once the driver fails, the guest's sound device plays nothing until Android closes the stream
+  (3 s without sound); the ear then hears the open stream's silence, about -100 dBFS. A test that
+  fails while the driver failed fails all the same, but its message starts with "Host audio
+  broken": the instrument's failure, not a finding about the app. `host-ear-report.py` counts
+  the driver errors per run and these failures apart, in the job summary.
+- `host-ear-watch.sh` keeps the emulator's kernel log (`ear/dmesg.txt`), the runner's load
+  (`ear/vmstat.txt`) and the busiest processes and QEMU threads (`ear/top*.txt`) of the run.
 - The tests: the G.711 and the AAC camera's tone heard while connected and nothing after the
   stop; the app's mute silences the speaker and unmute brings the tone back; the alarm of an
   outage heard all the time until acknowledged and then nothing; at a media volume of zero no

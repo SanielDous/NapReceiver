@@ -61,7 +61,7 @@ class AudibleSoundE2eTest {
 
     /** A failure while the emulator's audio driver failed is marked as the instrument's, not the app's. */
     @get:Rule
-    val hostAudio = HostEar.HostAudioCheck()
+    val hostAudio = HostAudioCheck()
 
     @Before
     fun setUp() {
