@@ -24,6 +24,9 @@ package=io.github.sanieldous.napreceiver
 # StreamFormatsE2eTest (scenario 15, about 260 s of tests) went to shard 3, the lightest in the
 # last green run before it (51245793061: 931 / 876 / 865 / 894 s of tests, 19m37 / 18m17 / 18m20 /
 # 18m43 on the clock).
+# With it, shard 3 took 21m12 / 21m18 / 22m17 / 23m23 in four runs (the last on 990c92e, run
+# 51286683856, shards 1, 2, 4: 20m13 / 18m28 / 19m43); PictureInPictureE2eTest (about 86 s)
+# moved from shard 3 to shard 2, the shortest.
 # SeveralCamerasE2eTest and SeveralCamerasUiTest (issue #250) are new as well and run in shard 4
 # until a later change names them with their measured times.
 shard1=(
@@ -44,6 +47,7 @@ shard2=(
   SettingsUiTest
   VideoRepairE2eTest
   VideoAfterHoursE2eTest
+  PictureInPictureE2eTest
   ResumeAfterDeathTest
 )
 shard3=(
@@ -51,7 +55,6 @@ shard3=(
   BackgroundFallbackE2eTest
   DecoderErrorE2eTest
   WifiLossE2eTest
-  PictureInPictureE2eTest
   NavigationUiTest
   ScreensUiTest
   PictureInPictureLifecycleE2eTest
