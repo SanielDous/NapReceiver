@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.camera.StreamOffer
+import io.github.sanieldous.napreceiver.core.discovery.PickedAddress
 import io.github.sanieldous.napreceiver.discovery.FoundStream
 import io.github.sanieldous.napreceiver.discovery.StreamKind
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
@@ -51,7 +52,12 @@ fun StreamPickDialog(
     var main by remember { mutableStateOf("") }
     var background by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        val loaded = load()
+        // F4b, review of PR #276 (S2): the camera names its streams as rtsp://; for a camera entered
+        // with rtsps:// the encrypted address of the same stream is kept.
+        val current = listOf(currentMain, currentBackground)
+        val loaded = load().let { answer ->
+            if (answer is StreamsResult.Found) answer.copy(streams = answer.streams.map { it.copy(url = PickedAddress.keepingEncryption(it.url, current)) }) else answer
+        }
         if (loaded is StreamsResult.Found) {
             val urls = loaded.streams.map { it.url }
             // The largest picture for watching, the smallest for listening in the background.
@@ -85,6 +91,14 @@ fun StreamPickDialog(
                     }
 
                     is StreamsResult.Found -> {
+                        // F4b: never a silent step from rtsps:// to rtsp://.
+                        if (PickedAddress.plainBeside(current.streams.map { it.url }, listOf(currentMain, currentBackground))) {
+                            Text(
+                                stringResource(R.string.camera_streams_unencrypted),
+                                color = NapTheme.extended.warning,
+                                modifier = Modifier.testTag("camera_streams_unencrypted"),
+                            )
+                        }
                         Text(stringResource(R.string.camera_streams_main), style = MaterialTheme.typography.titleSmall)
                         current.streams.forEach { stream ->
                             StreamRow(stream.label(), stream.url, marks[stream.url], selected = main == stream.url, tag = "camera_streams_main_${stream.url}") {

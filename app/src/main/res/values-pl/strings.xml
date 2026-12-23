@@ -99,8 +99,8 @@
     <string name="camera_background_hint">Mniejszy strumień dla tła oszczędza dane i baterię. Jeśli pole pozostanie puste, używany jest adres powyżej.</string>
     <string name="camera_password_hint">Przechowywane w postaci zaszyfrowanej na tym telefonie.</string>
     <string name="camera_problem_name">Nadaj kamerze nazwę.</string>
-    <string name="camera_problem_main_url" formatted="false">Adres musi zaczynać się od rtsp:// i wskazywać kamerę. Hasło zawierające /, ? lub # wpisz w polu hasła, nie w adresie. Znak @ w ścieżce zapisz jako %40.</string>
-    <string name="camera_problem_background_url" formatted="false">Zostaw to pole puste albo wpisz adres zaczynający się od rtsp://. Hasło zawierające /, ? lub # wpisz w polu hasła, nie w adresie. Znak @ w ścieżce zapisz jako %40.</string>
+    <string name="camera_problem_main_url" formatted="false">Adres musi zaczynać się od rtsp:// lub rtsps:// i wskazywać kamerę. Port musi mieścić się w zakresie od 1 do 65535. Hasło zawierające /, ? lub # wpisz w polu hasła, nie w adresie. Znak @ w ścieżce zapisz jako %40.</string>
+    <string name="camera_problem_background_url" formatted="false">Zostaw to pole puste albo wpisz adres zaczynający się od rtsp:// lub rtsps://. Port musi mieścić się w zakresie od 1 do 65535. Hasło zawierające /, ? lub # wpisz w polu hasła, nie w adresie. Znak @ w ścieżce zapisz jako %40.</string>
     <string name="camera_locked_while_monitoring">Zakończ monitorowanie, aby zmienić kamerę.</string>
     <string name="camera_credentials_lost">Nie można już odczytać nazwy użytkownika i hasła kamery. Wpisz je ponownie.</string>
     <string name="camera_save_failed">Nie udało się zapisać kamery.</string>
@@ -737,4 +737,28 @@
     <string name="settings_file_passwords">Wpisz hasło tych kamer na ich stronach: %1$s.</string>
     <string name="settings_file_over_limit">Nie wczytano, bo można zapisać najwyżej tyle kamer: %1$d. Pominięte: %2$s.</string>
     <string name="settings_file_some_failed">Niektórych kamer z pliku nie udało się zapisać.</string>
+    <!-- F4b: rtsps:// and the remembered certificate of a camera. -->
+    <string name="cause_certificate_changed">Kamera pokazuje inny certyfikat</string>
+    <string name="cause_certificate_not_confirmed">Certyfikat kamery nie jest potwierdzony</string>
+    <string name="cause_tls_failed">Szyfrowane połączenie z kamerą się nie udaje</string>
+    <string name="camera_test_certificate_not_confirmed">Kamera używa certyfikatu, którego aplikacja jeszcze nie zna. Pozwól aplikacji go zapamiętać, a potem sprawdź ponownie.</string>
+    <string name="camera_test_certificate_changed">Kamera pokazuje inny certyfikat niż zapamiętany. Po resecie lub przy nowej kamerze to normalne; w przeciwnym razie może odpowiadać inne urządzenie zamiast niej.</string>
+    <string name="camera_test_no_tls">Pod tym adresem coś odpowiada, ale bez szyfrowania. Użyj rtsp:// albo portu kamery dla rtsps (często 322).</string>
+    <string name="camera_test_tls_failed">Szyfrowane połączenie z kamerą nie powiodło się. Czy kamera oferuje na tym porcie TLS 1.2 lub nowszy?</string>
+    <string name="certificate_question_title">Zapamiętać certyfikat kamery?</string>
+    <string name="certificate_question_text">To, co odpowiada pod tym adresem, pokazuje ten certyfikat. Od teraz aplikacja łączy się tutaj tylko wtedy, gdy pokazywany jest ten sam.</string>
+    <string name="certificate_changed_title">Certyfikat się zmienił</string>
+    <string name="certificate_changed_text">Kamera pokazuje inny certyfikat. Po resecie lub przy nowej kamerze to normalne. W przeciwnym razie może odpowiadać inne urządzenie zamiast niej. Zaakceptuj go tylko, jeśli wiesz, dlaczego się zmienił.</string>
+    <string name="certificate_remembered_label">Zapamiętany</string>
+    <string name="certificate_now_label">Teraz</string>
+    <string name="certificate_compare_hint">Odcisk SHA-256. Jeśli strona internetowa kamery pokazuje odcisk, powinien być taki sam.</string>
+    <string name="action_certificate_remember">Zapamiętaj</string>
+    <string name="action_certificate_accept_new">Zaakceptuj nowy certyfikat</string>
+    <string name="camera_certificate_heading">Szyfrowanie (rtsps)</string>
+    <string name="camera_certificate_remembered">Zapamiętany certyfikat (SHA-256):</string>
+    <string name="camera_certificate_none">Nie zapamiętano jeszcze certyfikatu. Następne sprawdzenie go pokaże i zapyta, chyba że Android już mu ufa.</string>
+    <string name="camera_certificate_note">Z rtsps obraz, dźwięk i hasło przechodzą przez sieć zaszyfrowane. Nie chroni to samej kamery i pomaga tylko wtedy, gdy zapamiętany certyfikat naprawdę należy do kamery. rtsps nie zostało jeszcze wypróbowane z prawdziwymi kamerami, tylko z kamerą testową.</string>
+    <string name="certificate_place">Adres: %1$s</string>
+    <string name="camera_streams_unencrypted">Kamera podaje te strumienie bez szyfrowania (rtsp://). Jeśli wybierzesz jeden z nich, aplikacja połączy się bez szyfrowania, także przy logowaniu.</string>
+    <string name="camera_url_unencrypted">Ten adres nie jest szyfrowany; hasło zostanie do niego wysłane.</string>
 </resources>

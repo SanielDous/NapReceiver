@@ -11,6 +11,14 @@ hls: no
 webrtc: no
 srt: no
 
+# F4b: RTSP over TLS (rtsps://) at port 8322 beside the plain port. start-camera.sh makes the
+# self-signed key pair in e2e/tls/ at each start; it is never committed. A second server
+# (mediamtx-other.yml, port 8323) serves the same stream with another certificate.
+encryption: "optional"
+rtspsAddress: :8322
+serverKey: /camera/tls/camera.key
+serverCert: /camera/tls/camera.crt
+
 authInternalUsers:
   - user: tester
     pass: secret

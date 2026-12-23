@@ -105,6 +105,10 @@ class ScreensUiTest {
             ConnectionFailure.STREAM_NOT_FOUND to R.string.camera_test_not_found_setup,
             ConnectionFailure.STREAM_UNREADABLE to R.string.camera_test_unreadable,
             ConnectionFailure.MONITORING_RUNNING to R.string.camera_locked_while_monitoring,
+            ConnectionFailure.CERTIFICATE_NOT_CONFIRMED to R.string.camera_test_certificate_not_confirmed,
+            ConnectionFailure.CERTIFICATE_CHANGED to R.string.camera_test_certificate_changed,
+            ConnectionFailure.NO_TLS to R.string.camera_test_no_tls,
+            ConnectionFailure.TLS_FAILED to R.string.camera_test_tls_failed,
         )
         assertEquals("every reason has a text", ConnectionFailure.entries.toSet(), expected.keys)
         var result by mutableStateOf<ConnectionTestResult>(ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER))

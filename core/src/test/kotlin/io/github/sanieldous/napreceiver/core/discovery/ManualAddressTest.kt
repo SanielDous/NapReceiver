@@ -2,9 +2,25 @@ package io.github.sanieldous.napreceiver.core.discovery
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ManualAddressTest {
+
+    @Test
+    fun `a found stream of an encrypted camera keeps the encrypted address of the same stream`() {
+        val current = listOf("rtsps://Camera.local:7322/stream1", "")
+        assertEquals("rtsps://Camera.local:7322/stream1", PickedAddress.keepingEncryption("rtsp://camera.local:554/stream1", current))
+        // Another stream, or another host, stays as found: unencrypted, and the page says so.
+        assertEquals("rtsp://camera.local:554/stream2", PickedAddress.keepingEncryption("rtsp://camera.local:554/stream2", current))
+        assertEquals("rtsp://192.0.2.10/stream1", PickedAddress.keepingEncryption("rtsp://192.0.2.10/stream1", current))
+        // A plain camera is not touched.
+        assertEquals("rtsp://camera.local/stream1", PickedAddress.keepingEncryption("rtsp://camera.local/stream1", listOf("rtsp://camera.local:8554/stream1")))
+        assertTrue(PickedAddress.plainBeside(listOf("rtsps://camera.local:7322/stream1", "rtsp://camera.local/stream2"), current))
+        assertFalse(PickedAddress.plainBeside(listOf("rtsps://camera.local:7322/stream1"), current))
+        assertFalse(PickedAddress.plainBeside(listOf("rtsp://camera.local/stream2"), listOf("rtsp://camera.local/stream1")))
+    }
 
     @Test
     fun `the parts make an address`() {
@@ -89,5 +105,18 @@ class ManualAddressTest {
         // An @ behind the host may hide a password with a /: nothing is taken out of it (F4).
         val behind = "rtsp://tester:se/cret@192.0.2.10/stream1"
         assertEquals(false, ManualAddress.takeCredentials(behind, "", "").moved)
+    }
+
+    @Test
+    fun `F4b an rtsps address keeps its scheme and the port of RTSPS through the fields`() {
+        val parts = ManualAddress.split("rtsps://tester:secret@192.0.2.10/stream1")
+        assertEquals(ManualAddress.Parts("192.0.2.10", "322", "/stream1", secure = true), parts)
+        assertEquals("rtsps://192.0.2.10:322/stream1", ManualAddress.compose(parts!!.host, parts.port, parts.path, parts.secure))
+        assertEquals("rtsps://192.0.2.10:322/", ManualAddress.compose("192.0.2.10", "", "", secure = true))
+        assertEquals(false, ManualAddress.split("rtsp://192.0.2.10/stream1")?.secure)
+        assertEquals(322, PickedAddress.portOf("rtsps://192.0.2.10/cam"))
+        assertEquals(8322, PickedAddress.portOf("rtsps://192.0.2.10:8322/cam"))
+        assertEquals("rtsps://192.0.2.20:322/cam", PickedAddress.moved("rtsps://192.0.2.10/cam", "192.0.2.20", listOf(554)))
+        assertEquals("rtsps://192.0.2.20:322/cam", PickedAddress.streamAt("RTSPS://192.0.2.10/cam", "192.0.2.20"))
     }
 }

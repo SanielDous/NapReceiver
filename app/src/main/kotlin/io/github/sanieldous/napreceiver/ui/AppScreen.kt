@@ -43,8 +43,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
+import io.github.sanieldous.napreceiver.core.camera.AcceptedCertificate
 import io.github.sanieldous.napreceiver.core.camera.Camera
 import io.github.sanieldous.napreceiver.core.camera.CameraList
+import io.github.sanieldous.napreceiver.core.camera.RememberedCertificates
 import io.github.sanieldous.napreceiver.core.settings.AlarmVolume
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsFile
@@ -287,7 +289,7 @@ fun AppScreen(
         if (tap == RestartOffer.Tap.START && camera != null) startChecked(camera)
     }
 
-    fun save(camera: Camera, check: LastCheck? = null, then: () -> Unit) {
+    fun save(camera: Camera, check: LastCheck? = null, certificates: RememberedCertificates = RememberedCertificates(), then: () -> Unit) {
         // Issue #250, F1a: the live state at the moment of saving, not the one the screen last read.
         if (busy || MonitorMode.state != WatchdogState.OFF) return
         busy = true
@@ -300,6 +302,9 @@ fun AppScreen(
                     added = camera.id !in cameras
                     // Issue #114: with the check that passed, or without one.
                     cameras.save(camera, check)
+                    // F4b: the certificates accepted on the screen, each only if an address of the
+                    // camera is at its place; saving at another place took the earlier one away.
+                    certificates.pins.forEach { (place, pin) -> cameras.rememberCertificate(camera.id, AcceptedCertificate(place, pin)) }
                     if (added || stored.camera == null) cameras.selectedId = camera.id
                 }.onFailure {
                     DiagnosticLog.add("CameraStore", "camera not saved: ${it.javaClass.simpleName}")
@@ -803,7 +808,8 @@ fun AppScreen(
                                 settings = current,
                                 monitoring = ui.running,
                                 deviceState = deviceState,
-                                onTest = tester::test,
+                                // F4b: the test of the saved camera, with its remembered certificate.
+                                onTest = { url -> tester.test(url, stored.camera?.let { runCatching { cameras.certificates(it.id) }.getOrNull() }?.pinFor(url).orEmpty()) },
                                 onFixStartProblem = onFixStartProblem,
                                 onOpenCamera = { openCamera(null, Screen.SETUP) },
                                 onNext = {
@@ -856,6 +862,16 @@ fun AppScreen(
                             // Issue #114: when the camera was checked last, and the check that passed now.
                             val lastCheck = remember { showing.camera?.id?.let { id -> runCatching { cameras.lastCheck(id) }.getOrNull() } }
                             var passedCheck by remember { mutableStateOf<LastCheck?>(null) }
+                            // F4b: the certificates remembered for the camera, one for each place (host
+                            // and port), with those accepted on this visit in place of them.
+                            var certificates by remember(showing.camera?.id) {
+                                mutableStateOf(
+                                    showing.camera?.let { saved -> runCatching { cameras.certificates(saved.id) }.getOrNull() }
+                                        ?: RememberedCertificates(),
+                                )
+                            }
+                            // F4b: a test of an rtsps:// address takes the certificate of its place.
+                            fun pinFor(url: String): String = certificates.pinFor(url)
                             CameraScreen(
                                 camera = showing.camera,
                                 newId = cameras::newId,
@@ -863,8 +879,8 @@ fun AppScreen(
                                 monitoring = ui.running,
                                 busy = busy,
                                 saveFailed = saveFailed,
-                                onTest = tester::test,
-                                onTestAudioOnly = tester::testAudioOnly,
+                                onTest = { url -> tester.test(url, pinFor(url)) },
+                                onTestAudioOnly = { url -> tester.testAudioOnly(url, pinFor(url)) },
                                 onAllowLocalNetwork = { onFixStartProblem(StartProblem.LOCAL_NETWORK_DENIED) },
                                 onSearch = cameraSearch::search,
                                 onFindStreams = { host, port, announced, user, password ->
@@ -878,7 +894,7 @@ fun AppScreen(
                                     // it; any other save, and one that fails, records none.
                                     val check = passedCheck
                                     passedCheck = null
-                                    save(camera, check) {
+                                    save(camera, check, certificates) {
                                         // O8: on to the test of the camera just saved.
                                         if (cameraReturn == Screen.SETUP) setupStepName = SetupStep.CONNECTION_TEST.name
                                         addReturnId = null
@@ -902,10 +918,25 @@ fun AppScreen(
                                 onAcknowledgeTestAlarm = ::acknowledgeTestAlarm,
                                 startWaiting = startWaitsForCamera && !leaving,
                                 leaving = leaving,
-                                onCheck = tester::checkLive,
+                                onCheck = { url -> tester.checkLive(url, pinFor(url)) },
                                 lastCheck = lastCheck,
                                 onCheckPassed = { passedCheck = it },
                                 takenNames = allCameras.filter { it.camera.id != showing.camera?.id }.map { it.camera.settings.name },
+                                certificates = certificates,
+                                onAcceptCertificate = accept@{ accepted ->
+                                    // F4b: never while monitoring runs, whatever the screen shows.
+                                    if (MonitorMode.state != WatchdogState.OFF) return@accept
+                                    certificates = certificates.with(accepted)
+                                    // F4b: for a stored camera with an address at that place it holds at
+                                    // once; for a new camera, or a new address, with the next save.
+                                    val saved = showing.camera
+                                    if (saved != null && (accepted.holdsFor(saved.settings.mainUrl) || accepted.holdsFor(saved.settings.backgroundUrl))) {
+                                        scope.launch(Dispatchers.IO) {
+                                            runCatching { cameras.rememberCertificate(saved.id, accepted) }
+                                                .onFailure { DiagnosticLog.add("CameraStore", "certificate not remembered: ${it.javaClass.simpleName}") }
+                                        }
+                                    }
+                                },
                                 // Issue #250, F1a: the page of the one camera, opened from the home
                                 // screen, adds a second one; back from there leads to this page.
                                 onAddCamera = showing.camera?.takeIf { cameraReturn == Screen.HOME && allCameras.size == 1 && editId != EDIT_NEW }?.let { shown ->

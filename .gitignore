@@ -13,6 +13,8 @@ captures/
 .externalNativeBuild/
 
 # Signing material must never be committed
+# F4b: the throw-away key pairs of the test camera's RTSPS, made by e2e/start-camera.sh
+e2e/tls/
 *.jks
 *.keystore
 *.b64

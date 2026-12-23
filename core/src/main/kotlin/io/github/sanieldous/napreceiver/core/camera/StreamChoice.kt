@@ -101,6 +101,9 @@ public object StreamChoice {
         ConnectionFailure.VPN_WITHOUT_NAME_SERVER,
         ConnectionFailure.PERMISSION_MISSING,
         ConnectionFailure.MONITORING_RUNNING,
+        // F4b: the certificate holds for the camera, not for one stream; the user decides first.
+        ConnectionFailure.CERTIFICATE_NOT_CONFIRMED,
+        ConnectionFailure.CERTIFICATE_CHANGED,
     )
 
     private val PLAYABLE = setOf("H264", "H.264", "H265", "H.265", "HEVC", "MPEG4", "MPEG-4", "MP4V-ES", "H263", "VP8", "VP9")

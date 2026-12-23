@@ -78,7 +78,12 @@ class SettingsTransfer(private val settings: SettingsStore, private val cameras:
                 // nor through the background address (F4).
                 val keptFrom = known?.takeIf {
                     !cameras.credentialsLost(it.id) && it.credentials.user == fromFile.user &&
-                        ImportedPassword.mayStay(it.settings.mainUrl, fromFile.settings.mainUrl, fromFile.settings.backgroundUrl)
+                        ImportedPassword.mayStay(
+                            it.settings.mainUrl,
+                            fromFile.settings.mainUrl,
+                            fromFile.settings.backgroundUrl,
+                            storedBackgroundUrl = it.settings.backgroundUrl,
+                        )
                 }
                 val password = keptFrom?.credentials?.password.orEmpty()
                 val settingsOfCamera = fromFile.settings.copy(

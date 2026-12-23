@@ -50,6 +50,7 @@ import io.github.sanieldous.napreceiver.core.camera.CameraProblem
 import io.github.sanieldous.napreceiver.core.camera.CheckVerdict
 import io.github.sanieldous.napreceiver.core.camera.ConnectionFailure
 import io.github.sanieldous.napreceiver.core.camera.ConnectionTestResult
+import io.github.sanieldous.napreceiver.core.camera.RememberedCertificates
 import io.github.sanieldous.napreceiver.core.camera.StreamOffer
 import io.github.sanieldous.napreceiver.core.camera.StreamTrial
 import io.github.sanieldous.napreceiver.core.discovery.FoundCamera
@@ -97,6 +98,8 @@ internal fun CameraEditPage(
     modifier: Modifier = Modifier,
     // Issue #250, F1a: on the page of the one stored camera, the way to add another.
     onAddCamera: (() -> Unit)? = null,
+    // F4b: the certificates remembered or just accepted for the camera's rtsps:// addresses.
+    certificates: RememberedCertificates = RememberedCertificates(),
 ) {
     var searching by remember { mutableStateOf(false) }
     // F37: what the search knows about the camera that was picked, for the question about its streams.
@@ -677,6 +680,7 @@ internal fun CameraEditPage(
                     .testTag("camera_streams_applied"),
             )
         }
+        CertificateSection(form.mainUrl, form.backgroundUrl, certificates)
 
         // S6: what holds for this camera stands with the camera.
         Heading(R.string.camera_section_behaviour)
@@ -812,6 +816,21 @@ internal fun CameraEditPage(
             imeAction = ImeAction.Done,
             modifier = with(focus) { Modifier.target(CameraProblem.BACKGROUND_URL_INVALID) },
         )
+        // F4b: a hand edit from rtsps:// to rtsp:// keeps the password; the page says where it
+        // now goes. A background stream the camera did not have follows the main stream.
+        val saved = camera.settings
+        if (RtspUrl.losesEncryption(saved.mainUrl, form.mainUrl) ||
+            RtspUrl.losesEncryption(saved.backgroundUrl.ifBlank { saved.mainUrl }, form.backgroundUrl)
+        ) {
+            Text(
+                stringResource(R.string.camera_url_unencrypted),
+                color = NapTheme.extended.warning,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("camera_url_unencrypted"),
+            )
+        }
     }
 }
 
@@ -848,7 +867,7 @@ private fun LastCheckCard(camera: Camera, lastCheck: LastCheck?) {
 }
 
 @Composable
-private fun Heading(text: Int) {
+internal fun Heading(text: Int) {
     Text(
         stringResource(text),
         style = MaterialTheme.typography.titleMedium,

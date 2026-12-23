@@ -129,6 +129,14 @@
           "@type": "Answer",
           "text": "Bild und Ton werden abgespielt, nie aufgenommen und nie gespeichert. Die Angaben zu deiner Kamera bleiben auf dem Handy, Benutzername und Passwort verschlüsselt, und das Diagnose-Log verlässt das Handy nur, wenn du es teilst. Die Einzelheiten stehen in der Datenschutzerklärung."
         }
+      },
+      {
+        "@type": "Question",
+        "name": "Kann sich die App verschlüsselt mit der Kamera verbinden?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Ja, wenn die Kamera RTSP über TLS anbietet: Trag ihre Adresse mit rtsps:// ein (ohne Angabe Port 322). Kameras zeigen oft ein selbst ausgestelltes Zertifikat. Die erste Prüfung zeigt seinen Fingerabdruck und fragt, ob die App es sich merken soll; danach verbindet sie sich nur, solange die Kamera dasselbe zeigt, und ändert es sich, verbindet sich die Überwachung nicht und die App nennt den Grund: beim Start als Hinweis, während der Überwachung im Alarm. Bild, Ton und Passwort gehen dann verschlüsselt durch dein Netz; die Kamera selbst schützt das nicht, und es hilft nur, wenn das gemerkte Zertifikat wirklich das der Kamera ist. Die Frage nach den Streams der Kamera ist nicht verschlüsselt; das Passwort selbst schickt sie nie. Mit echten Kameras ist rtsps noch nicht ausprobiert, bisher nur mit einer Testkamera."
+        }
       }
     ]
   }
@@ -240,6 +248,18 @@
       Kamera bleiben auf dem Handy, Benutzername und Passwort verschlüsselt, und das Diagnose-Log
       verlässt das Handy nur, wenn du es teilst. Die Einzelheiten stehen in der
       <a href="datenschutz.html">Datenschutzerklärung</a>.</p>
+
+    <h2 id="verschluesselt">Kann sich die App verschlüsselt mit der Kamera verbinden?</h2>
+    <p>Ja, wenn die Kamera RTSP über TLS anbietet: Trag ihre Adresse mit
+      <code>rtsps://</code> ein (ohne Angabe Port 322). Kameras zeigen oft ein selbst
+      ausgestelltes Zertifikat. Die erste Prüfung zeigt seinen Fingerabdruck und fragt, ob die
+      App es sich merken soll; danach verbindet sie sich nur, solange die Kamera dasselbe
+      zeigt, und ändert es sich, verbindet sich die Überwachung nicht und die App nennt den
+      Grund: beim Start als Hinweis, während der Überwachung im Alarm. Bild, Ton und Passwort
+      gehen dann verschlüsselt durch dein Netz; die Kamera selbst schützt das nicht, und es
+      hilft nur, wenn das gemerkte Zertifikat wirklich das der Kamera ist. Die Frage nach den
+      Streams der Kamera ist nicht verschlüsselt; das Passwort selbst schickt sie nie. Mit
+      echten Kameras ist rtsps noch nicht ausprobiert, bisher nur mit einer Testkamera.</p>
 
     <h2 id="mehr">Mehr</h2>
     <ul>

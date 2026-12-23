@@ -2,7 +2,9 @@ package io.github.sanieldous.napreceiver.core.reconnect
 
 import io.github.sanieldous.napreceiver.core.stream.anyInChain
 import io.github.sanieldous.napreceiver.core.stream.connectTimedOut
+import io.github.sanieldous.napreceiver.core.stream.TlsProblem
 import io.github.sanieldous.napreceiver.core.stream.homeNetworkMissing
+import io.github.sanieldous.napreceiver.core.stream.tlsProblem
 import io.github.sanieldous.napreceiver.core.stream.vpnBlocksHomeNetwork
 import io.github.sanieldous.napreceiver.core.stream.vpnWithoutNameServer
 import java.net.ConnectException
@@ -38,6 +40,12 @@ public enum class FailureKind(public val words: String) {
     /** The stream was described, but no sound came within the time of the attempt. */
     NO_SOUND("no sound in time"),
 
+    /** F4b: the camera's certificate was refused (changed, or never confirmed); nothing of RTSP was sent. */
+    CERTIFICATE("certificate refused"),
+
+    /** F4b: the TLS handshake failed, or the port speaks no TLS. */
+    TLS("TLS failed"),
+
     /** Any other error of the player. */
     PLAYER_ERROR("player error"),
     ;
@@ -55,6 +63,8 @@ public enum class FailureKind(public val words: String) {
          */
         public fun of(error: Throwable, rtspStatus: Int? = null, loginRefused: Boolean = false): FailureKind = when {
             error.homeNetworkMissing() || error.vpnBlocksHomeNetwork() || error.vpnWithoutNameServer() -> NO_WAY
+            error.tlsProblem() == TlsProblem.CHANGED || error.tlsProblem() == TlsProblem.NOT_CONFIRMED -> CERTIFICATE
+            error.tlsProblem() != null -> TLS
             error.connectTimedOut() -> TIMEOUT
             error.anyInChain { it is NoRouteToHostException || it.says("EHOSTUNREACH") || it.says("ENETUNREACH") } -> NO_ROUTE
             error.anyInChain { it is ConnectException } -> REFUSED

@@ -1,0 +1,29 @@
+# F4b: the test camera once more, with another certificate: a second MediaMTX that pulls the path
+# "cam" of the first (mediamtx.yml) and serves it over TLS at port 8323. RtspsE2eTest leads the
+# app to it as to a camera that came back with another certificate. Its plain port 8556 is only
+# there because MediaMTX serves RTSPS beside RTSP. The key pair is made by start-camera.sh.
+# The credentials below exist only for this test server.
+
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+
+protocols: [tcp]
+encryption: "optional"
+rtspAddress: :8556
+rtspsAddress: :8323
+serverKey: /camera/tls/other.key
+serverCert: /camera/tls/other.crt
+
+authInternalUsers:
+  - user: tester
+    pass: secret
+    ips: []
+    permissions:
+      - action: read
+        path: cam
+
+paths:
+  cam:
+    source: rtsp://tester:secret@localhost:8554/cam

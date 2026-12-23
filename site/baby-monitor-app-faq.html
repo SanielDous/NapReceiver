@@ -129,6 +129,14 @@
           "@type": "Answer",
           "text": "Picture and sound are played, never recorded and never stored. Your camera's details stay on the phone, with user name and password stored encrypted, and the diagnostic log leaves the phone only when you share it. The details are in the privacy policy."
         }
+      },
+      {
+        "@type": "Question",
+        "name": "Can the app connect to the camera encrypted?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes, if the camera offers RTSP over TLS: enter its address with rtsps:// (port 322 if none is given). Cameras often show a certificate they made themselves. The first check shows its fingerprint and asks whether to remember it; from then on the app connects only while the camera shows the same one, and if it changes, monitoring does not connect and the app says why: as a notice at the start, in the alarm while monitoring runs. Picture, sound and password are then encrypted on their way through your network; the camera itself is not protected by that, and it only helps if the remembered certificate is really the camera's. Asking the camera for its streams is not encrypted; it never sends the password itself. So far rtsps has been tried only with a test camera, not yet with real cameras."
+        }
       }
     ]
   }
@@ -237,6 +245,18 @@
       the phone, with user name and password stored encrypted, and the diagnostic log leaves the
       phone only when you share it. The details are in the <a href="privacy.html">privacy
       policy</a>.</p>
+
+    <h2 id="encrypted">Can the app connect to the camera encrypted?</h2>
+    <p>Yes, if the camera offers RTSP over TLS: enter its address with <code>rtsps://</code>
+      (port 322 if none is given). Cameras often show a certificate they made themselves. The
+      first check shows its fingerprint and asks whether to remember it; from then on the app
+      connects only while the camera shows the same one, and if it changes, monitoring does
+      not connect and the app says why: as a notice at the start, in the alarm while
+      monitoring runs. Picture, sound and password are then encrypted on their way through
+      your network; the camera itself is not protected by that, and it only helps if the
+      remembered certificate is really the camera's. Asking the camera for its streams is not
+      encrypted; it never sends the password itself. So far rtsps has been tried only with a
+      test camera, not yet with real cameras.</p>
 
     <h2 id="more">More</h2>
     <ul>

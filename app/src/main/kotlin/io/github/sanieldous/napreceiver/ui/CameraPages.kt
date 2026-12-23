@@ -348,6 +348,7 @@ internal fun SignInPage(
         state.host = parts.host
         state.port = parts.port
         state.path = parts.path
+        state.secure = parts.secure
         state.composeUrl(form)
     }
 
@@ -544,6 +545,7 @@ internal fun SignInPage(
                         state.host = parts.host
                         state.port = parts.port
                         state.path = parts.path
+                        state.secure = parts.secure
                     }
                     state.wholeUrl = false
                     state.composeUrl(form)
