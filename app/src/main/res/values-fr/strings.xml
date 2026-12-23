@@ -369,8 +369,8 @@
     <string name="setup_allowed">Autorisé.</string>
     <string name="setup_not_allowed">Pas encore autorisé.</string>
     <string name="setup_network_title">Appareils du réseau local</string>
-    <string name="setup_network_why">La caméra est un appareil de ton réseau domestique. Sans cet accès, l’appli ne peut pas la joindre. Rien ne va sur Internet.</string>
-    <string name="setup_network_detail">L’appli se connecte à l’adresse de caméra que tu saisis. C’est seulement pendant que tu configures une caméra qu’elle demande aux appareils de ton réseau domestique s’ils sont une caméra : quand « Configurer la caméra » s’ouvre et quand tu appuies sur « Rechercher à nouveau ». Rien ne quitte ton réseau domestique.</string>
+    <string name="setup_network_why">La caméra est un appareil de ton réseau domestique. Sans cet accès, l’appli ne peut pas la joindre. L’appli ne contacte d’elle-même aucun serveur sur Internet.</string>
+    <string name="setup_network_detail">L’appli se connecte à l’adresse de caméra que tu saisis. C’est seulement pendant que tu configures une caméra qu’elle demande aux appareils de ton réseau domestique s’ils sont une caméra : quand « Configurer la caméra » s’ouvre et quand tu appuies sur « Rechercher à nouveau ».</string>
     <string name="setup_camera_title">Ta caméra</string>
     <string name="setup_camera_why">L’appli a besoin de l’adresse de la caméra pour l’écouter. La plupart du temps, sa recherche trouve la caméra toute seule.</string>
     <string name="setup_camera_none">Aucune caméra configurée pour l’instant.</string>
