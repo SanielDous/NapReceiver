@@ -120,7 +120,7 @@ jobs:
       - name: Check the summary of the test results
         run: python3 -I e2e/test_junit_summary.py
       - name: Check the shell scripts
-        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/big-run/*.sh
+        run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh e2e/emulator-audio-failed.sh e2e/big-run/*.sh
       - name: Check the scripts of the big run
         run: python3 -I e2e/big-run/test_verdict.py
       # Review T3: the versionCode scheme in the scripts, play.py and the docs, and last-tag.sh.
@@ -261,8 +261,15 @@ jobs:
       # six shards at the same time, which Maven Central answers with 429 Too Many Requests.
       # Without a sound server the sound device of the API 35/36 images fails its writes and the
       # player stalls now and then (e2e/emulator-audio.sh). Sets EMULATOR_OPTIONS.
+      # Its own time limit: the packages come from the runners' apt mirror, which sometimes
+      # crawls; the next step then names the job's failure as the environment's.
       - name: Give the emulator a working audio path
+        id: audio
+        timeout-minutes: 6
         run: bash e2e/emulator-audio.sh "$RUNNER_TEMP/emulator-audio"
+      - name: Name a failed audio setup
+        if: failure() && steps.audio.outcome == 'failure'
+        run: bash e2e/emulator-audio-failed.sh "$RUNNER_TEMP/emulator-audio"
       - name: Run the tests in the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -370,8 +377,15 @@ jobs:
         run: bash e2e/big-run/check-no-faults.sh release app/build/outputs/apk/play/release/*.apk
       - name: Start the test camera
         run: bash e2e/start-camera.sh
+      # Its own time limit: the packages come from the runners' apt mirror, which sometimes
+      # crawls; the next step then names the job's failure as the environment's.
       - name: Give the emulator a working audio path
+        id: audio
+        timeout-minutes: 6
         run: bash e2e/emulator-audio.sh "$RUNNER_TEMP/emulator-audio"
+      - name: Name a failed audio setup
+        if: failure() && steps.audio.outcome == 'failure'
+        run: bash e2e/emulator-audio-failed.sh "$RUNNER_TEMP/emulator-audio"
       - name: Run the smoke test in the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:

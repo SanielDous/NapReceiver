@@ -95,6 +95,16 @@ action's default options without `-noaudio` and `-no-window`.
 - It costs no measurable time: the shards took 1060 to 1199 s with it (the two CIs above) and
   1103 to 1335 s without (six CIs of other pull requests on the same day, 51284818588 to
   51305855715); the release smoke test 340 and 361 s against 261 to 367 s.
+- Its packages come from the runners' apt mirror, which sometimes crawls (25 KB/s, single
+  packages stalling for minutes; the release smoke test of run 51404730916 hit its job limit
+  after 22 minutes in this step, and no test ran). So the step downloads as little as it can:
+  `pulseaudio` depends on `libasound2-plugins`, which pulls in FFmpeg's codecs (about 30 of the
+  40 MB). Nothing of the path uses ALSA (QEMU talks to PulseAudio itself, `host-ear.py` records
+  with `parec`), so an empty package that provides `libasound2-plugins` stands in for it. apt
+  retries a stalled download (`Acquire::Retries=3`, `Acquire::http::Timeout=30`), and the step
+  has a limit of 6 minutes. When it fails, `emulator-audio-failed.sh` names the job's failure in
+  an annotation and the job summary: "environment: the apt mirror was too slow ..." while the
+  packages were not yet in place, otherwise a failed audio setup. The job stays red: no test ran.
 
 ## Screens: sizes, fonts, languages
 
