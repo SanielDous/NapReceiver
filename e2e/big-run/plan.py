@@ -41,7 +41,7 @@ class Block:
     name: str  # used in the input "blocks" and in the known failures
     number: str  # the number of the owner's list of 22 Dec 2026 (issue #264)
     title: str
-    kind: str  # suite: instrumented tests; lifecycle: e2e/big-run/lifecycle.sh
+    kind: str  # suite: instrumented tests; lifecycle: e2e/big-run/lifecycle.sh; called: its own workflow
     apis: list = field(default_factory=lambda: [NEWEST])
     sharded: bool = False  # the whole suite in the shards of e2e/shard-args.sh
     arguments: list = field(default_factory=list)  # Gradle arguments that pick the tests
@@ -58,6 +58,9 @@ BLOCKS = [
         repeats=False, timeout=200,
     ),
     Block("lifecycle", "3", "Real lifecycle", "lifecycle", timeout=90),
+    # Block 7 is a workflow of its own (it needs a windowed emulator and PulseAudio on the runner):
+    # big-run.yml calls it and judges its results like a job of the matrix.
+    Block("audible", "7", "Audible sound", "called", repeats=True),
     Block(
         "release", "8", "Release build", "suite", sharded=True, build="release",
         arguments=[f"{RUNNER_ARGUMENT}.releaseSmoke=true"],
@@ -212,6 +215,8 @@ def plan(arguments, root=HERE.parent.parent):
         if name == "counter-proof":
             continue
         block = by_name[name]
+        if block.kind == "called":
+            continue
         apis = apis_override or block.apis
         runs = arguments.repeats if block.repeats else 1
         if block.kind == "lifecycle":
@@ -264,10 +269,12 @@ def main(argv=None):
     if arguments.repeats < 1:
         raise SystemExit("--repeats must be 1 or more")
     chosen, jobs = plan(arguments)
-    if not jobs:
+    called = [name for name in chosen if name in {b.name for b in BLOCKS if b.kind == "called"}]
+    if not jobs and not called:
         raise SystemExit("the choice leaves no job to run")
     print(f"blocks={' '.join(chosen)}")
     print("matrix=" + json.dumps({"include": jobs}, separators=(",", ":")))
+    print(f"audible={'true' if 'audible' in called else 'false'}")
     print(f"summary=Blocks: {', '.join(chosen)}; {len(jobs)} jobs; each test {arguments.repeats} times "
           "(the soak and the counter-proof once).")
     _, left_out = release_classes(HERE.parent.parent)

@@ -178,7 +178,7 @@ workflow with `workflow_call`, or on a pull request that changes this block):
 
 `big-run/` holds the big emulator run, `.github/workflows/big-run.yml`: weekly on `main` and by hand
 on any branch, in blocks (the whole suite on Android 13, 15, 16 and 17, a two-hour soak, the real
-lifecycle, the suite against the release build, and the counter-proof with builds broken on
+lifecycle, the audible sound, the suite against the release build, and the counter-proof with builds broken on
 purpose). Each test runs three times; a flaky or unexpectedly skipped test fails it. To run it on a
 branch before a merge:
 
@@ -187,7 +187,9 @@ gh workflow run big-run.yml --ref <branch>                                # ever
 gh workflow run big-run.yml --ref <branch> -f blocks=versions -f apis=37.2 -f repeats=1
 ```
 
-How it works, how to read its verdict and how to add a block: [big-run/README.md](big-run/README.md).
+It runs at most 8 jobs at once, so that the pull requests keep runners (the account has about 20);
+start one big run at a time and cancel one you no longer need. How it works, how to read its
+verdict and how to add a block: [big-run/README.md](big-run/README.md).
 
 ## Store screenshots
 

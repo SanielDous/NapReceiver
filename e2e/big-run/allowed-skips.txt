@@ -4,6 +4,7 @@
 #
 # scope (block@api, * for any)   test (Class.method or Class.*)   reason
 *@*              StoreScreenshotsTest.*                                  runs only in the store screenshot workflow
+*@*              AudibleSoundE2eTest.*                                   runs only in block 7 (audible-sound.yml, audibleSound=true)
 versions@*       ReleaseSmokeTest.*                                      runs only against the release build (block 8)
 counter-proof@*  ReleaseSmokeTest.*                                      runs only against the release build (block 8)
 versions@33      SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission for the local network exists from Android 17
