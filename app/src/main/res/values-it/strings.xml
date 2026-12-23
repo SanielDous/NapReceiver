@@ -539,7 +539,7 @@
     <string name="channel_monitoring_text">La notifica discreta mentre il monitoraggio è attivo, con i pulsanti per silenziare e terminare.</string>
     <string name="channel_alarm_text">Tutti gli allarmi dell\'app: quando la connessione con la telecamera si perde, quando il monitoraggio si è interrotto o è terminato, e l\'allarme di prova. Apre la schermata di allarme sopra la schermata di blocco. Il suono lo riproduce l\'app al volume della sveglia. Se disattivi o silenzi queste notifiche, l\'allarme suona comunque, ma la schermata di allarme non compare.</string>
     <string name="channel_notices">Informazioni</string>
-    <string name="channel_notices_text">Notifiche solo informative, senza un suono proprio: la connessione è tornata, il monitoraggio non è partito, la telecamera ha un nuovo indirizzo.</string>
+    <string name="channel_notices_text">Notifiche solo informative, senza un suono proprio: la connessione è tornata, il monitoraggio non è partito, la telecamera ha un nuovo indirizzo, una modalità come «Non disturbare» silenzia gli allarmi.</string>
     <string name="channel_warning_text">Avvisi durante il monitoraggio, come la batteria bassa. L\'app riproduce da sé un breve tono.</string>
     <string name="channel_resumed_text">Compare quando il monitoraggio si è interrotto ed è di nuovo attivo, per esempio dopo un aggiornamento dell\'app.</string>
     <string name="channel_restart_text">Il promemoria per avviare di nuovo il monitoraggio dopo che il telefono si è riavviato.</string>

@@ -540,7 +540,7 @@
     <string name="channel_monitoring_text">La notification discrète pendant la surveillance, avec les boutons pour couper le son et terminer.</string>
     <string name="channel_alarm_text">Toutes les alarmes de l’appli : quand la connexion à la caméra est perdue, quand la surveillance a été interrompue ou s’est terminée, et l’alarme de test. Ouvre l’écran d’alarme par-dessus l’écran de verrouillage. Le son vient de l’appli, au volume des alarmes. Si tu désactives ces notifications ou les rends silencieuses, l’alarme sonne quand même, mais aucun écran d’alarme n’apparaît.</string>
     <string name="channel_notices">Informations</string>
-    <string name="channel_notices_text">Des notifications qui informent seulement, sans signal sonore particulier : la connexion est rétablie, la surveillance n’a pas démarré, la caméra a une nouvelle adresse.</string>
+    <string name="channel_notices_text">Des notifications qui informent seulement, sans signal sonore particulier : la connexion est rétablie, la surveillance n’a pas démarré, la caméra a une nouvelle adresse, un mode comme « Ne pas déranger » coupe les alarmes.</string>
     <string name="channel_warning_text">Avertissements pendant la surveillance, comme une batterie faible. L’appli émet elle-même un bref signal sonore.</string>
     <string name="channel_resumed_text">Affichée quand la surveillance a été interrompue et fonctionne de nouveau, par exemple après une mise à jour de l’appli.</string>
     <string name="channel_restart_text">Le rappel pour relancer la surveillance après un redémarrage du téléphone.</string>

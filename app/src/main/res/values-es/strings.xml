@@ -538,7 +538,7 @@
     <string name="channel_monitoring_text">La notificación discreta mientras la vigilancia está activa, con los botones para silenciar y detener.</string>
     <string name="channel_alarm_text">Todas las alarmas de la app: cuando se pierde la conexión con la cámara, cuando la vigilancia se interrumpió o terminó, y la alarma de prueba. Abre la pantalla de alarma sobre la pantalla de bloqueo. El sonido lo reproduce la app al volumen de alarma. Si desactivas o silencias estas notificaciones, la alarma suena igualmente, pero no aparece la pantalla de alarma.</string>
     <string name="channel_notices">Avisos</string>
-    <string name="channel_notices_text">Avisos solo informativos, sin sonido propio: la conexión ha vuelto, la vigilancia no se ha iniciado, la cámara tiene una dirección nueva.</string>
+    <string name="channel_notices_text">Avisos solo informativos, sin sonido propio: la conexión ha vuelto, la vigilancia no se ha iniciado, la cámara tiene una dirección nueva, un modo como «No molestar» silencia las alarmas.</string>
     <string name="channel_warning_text">Advertencias durante la vigilancia, como la batería baja. La app reproduce ella misma un tono breve.</string>
     <string name="channel_resumed_text">Aparece cuando la vigilancia se interrumpió y vuelve a estar activa, por ejemplo tras una actualización de la app.</string>
     <string name="channel_restart_text">El recordatorio para volver a iniciar la vigilancia después de que el teléfono se reiniciara.</string>

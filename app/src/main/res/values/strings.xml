@@ -531,7 +531,7 @@
     <string name="channel_monitoring_text">The quiet notification while monitoring runs, with the buttons to mute and stop.</string>
     <string name="channel_alarm_text">Every alarm of the app: when the connection to the camera is lost, when monitoring was interrupted or has ended, and the test alarm. Opens the alarm screen over the lock screen. The sound comes from the app at the alarm volume. Switched off or turned down, the alarm still sounds, but no alarm screen appears.</string>
     <string name="channel_notices">Notices</string>
-    <string name="channel_notices_text">Notices that only inform, without a sound of their own: the connection is back, monitoring did not start, the camera has a new address.</string>
+    <string name="channel_notices_text">Notices that only inform, without a sound of their own: the connection is back, monitoring did not start, the camera has a new address, a mode such as Do Not Disturb is silencing alarms.</string>
     <string name="channel_warning_text">Warnings during monitoring, such as a low battery. The app plays a short tone itself.</string>
     <string name="channel_resumed_text">Shown after monitoring was interrupted and runs again, for example after an update of the app.</string>
     <string name="channel_restart_text">The reminder to start monitoring again after the phone restarted.</string>

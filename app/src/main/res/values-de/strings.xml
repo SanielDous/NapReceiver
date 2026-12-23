@@ -527,7 +527,7 @@
     <string name="channel_monitoring_text">Die ruhige Benachrichtigung, solange die Überwachung läuft, mit den Knöpfen zum Stummschalten und Beenden.</string>
     <string name="channel_alarm_text">Jeder Alarm der App: wenn die Verbindung zur Kamera weg ist, wenn die Überwachung unterbrochen war oder beendet ist, und der Probealarm. Öffnet den Alarmbildschirm über dem Sperrbildschirm. Der Ton kommt von der App in der Alarmlautstärke. Ausgeschaltet oder gedämpft ertönt der Alarm trotzdem, aber kein Alarmbildschirm erscheint.</string>
     <string name="channel_notices">Hinweise</string>
-    <string name="channel_notices_text">Hinweise, die nur informieren, ohne eigenen Ton: Die Verbindung ist wieder da, die Überwachung ist nicht gestartet, die Kamera hat eine neue Adresse.</string>
+    <string name="channel_notices_text">Hinweise, die nur informieren, ohne eigenen Ton: Die Verbindung ist wieder da, die Überwachung ist nicht gestartet, die Kamera hat eine neue Adresse, ein Modus wie „Bitte nicht stören“ schaltet Alarme stumm.</string>
     <string name="channel_warning_text">Warnungen während der Überwachung, etwa ein schwacher Akku. Einen kurzen Ton spielt die App selbst.</string>
     <string name="channel_resumed_text">Kommt, wenn die Überwachung unterbrochen war und wieder läuft, zum Beispiel nach einem Update der App.</string>
     <string name="channel_restart_text">Die Erinnerung, die Überwachung nach einem Neustart des Handys wieder zu starten.</string>

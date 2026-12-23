@@ -534,7 +534,7 @@
     <string name="channel_monitoring_text">De rustige melding zolang de bewaking loopt, met de knoppen om te dempen en te beëindigen.</string>
     <string name="channel_alarm_text">Elk alarm van de app: als de verbinding met de camera wegvalt, als de bewaking onderbroken was of is beëindigd, en het testalarm. Opent het alarmscherm boven het vergrendelscherm. Het geluid komt van de app, op het alarmvolume. Zet je deze meldingen uit of op stil, dan klinkt het alarm toch, maar verschijnt er geen alarmscherm.</string>
     <string name="channel_notices">Mededelingen</string>
-    <string name="channel_notices_text">Mededelingen die alleen informeren, zonder eigen geluid: de verbinding is terug, de bewaking is niet gestart, de camera heeft een nieuw adres.</string>
+    <string name="channel_notices_text">Mededelingen die alleen informeren, zonder eigen geluid: de verbinding is terug, de bewaking is niet gestart, de camera heeft een nieuw adres, een modus zoals “Niet storen” dempt alarmen.</string>
     <string name="channel_warning_text">Waarschuwingen tijdens de bewaking, zoals een bijna lege batterij. De app speelt zelf een korte toon.</string>
     <string name="channel_resumed_text">Verschijnt als de bewaking onderbroken was en weer loopt, bijvoorbeeld na een update van de app.</string>
     <string name="channel_restart_text">De herinnering om de bewaking na een herstart van de telefoon opnieuw te starten.</string>

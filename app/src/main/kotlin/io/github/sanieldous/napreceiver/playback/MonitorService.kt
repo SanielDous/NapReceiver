@@ -461,6 +461,50 @@ class MonitorService : MediaSessionService() {
         )
     }
 
+    /**
+     * Owner decision of 23.12.2026 (issue #261): whether the notification stands that a mode which
+     * silences alarms came on during this run. One per switch-on: it goes when the mode goes off or
+     * monitoring stops, and comes again only with the next switch-on. On the channel of the notices,
+     * without a sound of its own: a sound would pretend that something gets through the mode, and
+     * under total silence nothing does, this notification included.
+     */
+    private var dndNoticePosted = false
+
+    private fun updateDndNotice(silenced: Boolean) {
+        if (silenced == dndNoticePosted) return
+        dndNoticePosted = silenced
+        val notifications = getSystemService(NotificationManager::class.java)
+        if (!silenced) {
+            notifications.cancel(NOTIFICATION_DND)
+            return
+        }
+        DiagnosticLog.add(LOG_TAG, "a mode that silences alarms came on: notification posted")
+        // A phone that refuses the notification still has the note on the screens.
+        runCatching { notifications.notify(NOTIFICATION_DND, buildDndNotification()) }
+    }
+
+    /** The texts of the check before a start, which say the same; "open setting" opens the modes. */
+    private fun buildDndNotification(): Notification {
+        val text = getString(R.string.start_problem_dnd_text)
+        val openSetting = PendingIntent.getActivity(
+            this,
+            REQUEST_DND_SETTINGS,
+            DeviceChecks.doNotDisturbSettings().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Builder(this, CHANNEL_NOTICES)
+            .setSmallIcon(R.drawable.ic_stat_monitor)
+            .setColor(getColor(R.color.notification_warning))
+            .setContentTitle(getString(R.string.start_problem_dnd_title))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(openApp())
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null, getString(R.string.action_open_setting), openSetting).build())
+            .build()
+    }
+
     /** Whether the app and the media card said last that a noise makes the phone vibrate. */
     private var vibrationShown = false
 
@@ -2273,6 +2317,7 @@ class MonitorService : MediaSessionService() {
         if (notes != notesShown) DiagnosticLog.add(LOG_TAG, "notes about the phone: " + (if (notes.isEmpty()) "none" else notes.toString()))
         notesShown = notes
         MonitorMode.alarmSilencedByDnd = DeviceNote.ALARM_SILENCED_BY_DND in notes
+        updateDndNotice(MonitorMode.alarmSilencedByDnd)
         MonitorMode.soundOnBluetooth = DeviceNote.SOUND_ON_BLUETOOTH in notes
         // Owner decisions of 23.12.2026 (issue #261): total silence, or priority mode without
         // media, mutes the camera; the hint then names the mode instead of offering to turn up.
@@ -3814,6 +3859,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.soundOnBluetooth = false
         MonitorMode.volumeZeroByDnd = false
         alarmsSilencedNow = false
+        updateDndNotice(false)
         notesShown = emptyList()
         MonitorMode.hearing = Hearing.HEARD
         MonitorMode.inCall = false
@@ -4322,6 +4368,9 @@ class MonitorService : MediaSessionService() {
         private const val REQUEST_CONFIRM = 8
         private const val REQUEST_CANCEL = 9
 
+        /** Issue #261: "open setting" in the notification about a mode that silences alarms. */
+        private const val REQUEST_DND_SETTINGS = 11
+
         /** O12: acknowledges the test alarm only; see [acknowledgeTestAlarm]. */
         private const val ACTION_ACKNOWLEDGE_TEST = "io.github.sanieldous.napreceiver.action.ACKNOWLEDGE_TEST"
 
@@ -4367,6 +4416,10 @@ class MonitorService : MediaSessionService() {
         @VisibleForTesting
         const val NOTIFICATION_BACK = 8
         private const val NOTIFICATION_START_FAILURE = 3
+
+        /** Issue #261: a mode that silences alarms came on during monitoring. */
+        @VisibleForTesting
+        const val NOTIFICATION_DND = 9
         private const val LOG_TAG = "Monitor"
         private const val LOG_WATCHDOG = "Watchdog"
         private const val MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY = 50

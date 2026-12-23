@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -35,11 +36,13 @@ import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -215,6 +218,49 @@ class DeviceNotesE2eTest {
             instrumentation.runOnMainSync { card.release() }
         }
     }
+
+    /**
+     * Owner decision of 23.12.2026 (issue #261): a mode that silences alarms coming on while
+     * monitoring runs posts one notification on the channel of the notices, with "open setting".
+     * It stays one while the mode stays on, goes when the mode goes off, comes again with the next
+     * switch-on and goes at the stop.
+     */
+    @Test
+    fun aModeThatSilencesAlarmsComingOnPostsOneNotificationThatGoesWithIt() {
+        start()
+        settle(SystemClock.elapsedRealtime() + NOTICE_SETTLE_MS)
+        assertNull("no notification about a mode while none is on", dndNotice())
+
+        setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
+        waitUntil("the notification about the mode is posted", UI_MS) { dndNotice() != null }
+        val posted = checkNotNull(dndNotice()).notification
+        assertEquals(NotificationChannels.NOTICES, posted.channelId)
+        assertEquals(context.getString(R.string.start_problem_dnd_title), posted.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertEquals(context.getString(R.string.start_problem_dnd_text), posted.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+        assertEquals(listOf(context.getString(R.string.action_open_setting)), posted.actions.orEmpty().map { it.title.toString() })
+
+        // One per switch-on: the mode staying on for several ticks of the service posts no other.
+        settle(SystemClock.elapsedRealtime() + NOTICE_SETTLE_MS)
+        assertEquals(DiagnosticLog.text(), 1, postedNotices())
+        assertEquals(1, notifications.activeNotifications.count { it.id == MonitorService.NOTIFICATION_DND })
+        assertQuietAndConnected()
+
+        setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
+        waitUntil("the notification goes with the mode", UI_MS) { dndNotice() == null }
+
+        setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
+        waitUntil("the next switch-on posts it again", UI_MS) { dndNotice() != null }
+        assertEquals(DiagnosticLog.text(), 2, postedNotices())
+
+        Cleanup.stopMonitoring(context)
+        waitUntil("the notification goes at the stop", UI_MS) { dndNotice() == null }
+    }
+
+    private fun dndNotice(): StatusBarNotification? =
+        notifications.activeNotifications.firstOrNull { it.id == MonitorService.NOTIFICATION_DND }
+
+    private fun postedNotices(): Int =
+        DiagnosticLog.text().lines().count { "a mode that silences alarms came on: notification posted" in it }
 
     /**
      * Issue #261, point 4: the sound moves to a Bluetooth device while monitoring runs. A note
@@ -436,6 +482,9 @@ class DeviceNotesE2eTest {
     }
 
     private companion object {
+        /** Three ticks of the service, which reads the mode once a second. */
+        const val NOTICE_SETTLE_MS = 3_000L
+
         const val TAG = "DeviceNotesE2eTest"
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
 

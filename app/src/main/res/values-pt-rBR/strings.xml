@@ -541,7 +541,7 @@
     <string name="channel_monitoring_text">A notificação discreta enquanto o monitoramento está ativo, com os botões para silenciar e encerrar.</string>
     <string name="channel_alarm_text">Todos os alarmes do app: quando a conexão com a câmera é perdida, quando o monitoramento foi interrompido ou terminou, e o alarme de teste. Abre a tela de alarme sobre a tela de bloqueio. O som vem do app, no volume do alarme. Se você desativar ou silenciar estas notificações, o alarme toca mesmo assim, mas a tela de alarme não aparece.</string>
     <string name="channel_notices">Avisos</string>
-    <string name="channel_notices_text">Avisos que só informam, sem som próprio: a conexão voltou, o monitoramento não começou, a câmera tem um novo endereço.</string>
+    <string name="channel_notices_text">Avisos que só informam, sem som próprio: a conexão voltou, o monitoramento não começou, a câmera tem um novo endereço, um modo como o “Não perturbe” silencia os alarmes.</string>
     <string name="channel_warning_text">Alertas durante o monitoramento, como bateria baixa. O próprio app toca um sinal sonoro curto.</string>
     <string name="channel_resumed_text">Aparece depois que o monitoramento foi interrompido e voltou a ficar ativo, por exemplo após uma atualização do app.</string>
     <string name="channel_restart_text">O lembrete para iniciar o monitoramento de novo depois que o celular reiniciou.</string>

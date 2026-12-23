@@ -543,7 +543,7 @@
     <string name="channel_monitoring_text">Dyskretne powiadomienie podczas monitorowania, z przyciskami do wyciszania i kończenia.</string>
     <string name="channel_alarm_text">Wszystkie alarmy aplikacji: gdy połączenie z kamerą zostanie utracone, gdy monitorowanie zostało przerwane lub się zakończyło, oraz alarm testowy. Otwiera ekran alarmu nad ekranem blokady. Dźwięk odtwarza aplikacja z głośnością alarmu. Jeśli wyłączysz lub wyciszysz te powiadomienia, alarm i tak zabrzmi, ale ekran alarmu się nie pojawi.</string>
     <string name="channel_notices">Informacje</string>
-    <string name="channel_notices_text">Informacje bez własnego dźwięku: połączenie wróciło, monitorowanie się nie włączyło, kamera ma nowy adres.</string>
+    <string name="channel_notices_text">Informacje bez własnego dźwięku: połączenie wróciło, monitorowanie się nie włączyło, kamera ma nowy adres, tryb taki jak „Nie przeszkadzać” wycisza alarmy.</string>
     <string name="channel_warning_text">Ostrzeżenia podczas monitorowania, na przykład o słabej baterii. Krótki sygnał odtwarza sama aplikacja.</string>
     <string name="channel_resumed_text">Pojawia się, gdy monitorowanie zostało przerwane i znowu działa, na przykład po aktualizacji aplikacji.</string>
     <string name="channel_restart_text">Przypomnienie o ponownym włączeniu monitorowania po ponownym uruchomieniu telefonu.</string>
