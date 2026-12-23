@@ -370,7 +370,10 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
             val density = node.layoutInfo.density.density
             val width = max(node.size.width, node.layoutInfo.width) / density
             val height = max(node.size.height, node.layoutInfo.height) / density
-            if (width < MIN_TOUCH_DP - DP_SLACK || height < MIN_TOUCH_DP - DP_SLACK) {
+            // Up to a pixel and a half less is rounding: 48 dp at the fractional density of a
+            // simulated window (run 51290904635: 47.3 and 47.5 dp for buttons of 48 dp).
+            val slack = max(DP_SLACK, TOUCH_SLACK_PX / density)
+            if (width < MIN_TOUCH_DP - slack || height < MIN_TOUCH_DP - slack) {
                 add("touch target", "${describe(node)} is ${"%.1f".format(width)} x ${"%.1f".format(height)} dp, less than $MIN_TOUCH_DP x $MIN_TOUCH_DP dp")
             }
             val described = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.isNotBlank() }
@@ -445,6 +448,7 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         const val LOG_TAG = "ScreenChecks"
         const val MIN_TOUCH_DP = 48f
         const val DP_SLACK = 0.5f
+        const val TOUCH_SLACK_PX = 1.5f
 
         /** Rounding of pixels between the bounds Compose reports. */
         const val SLACK_PX = 1.5f

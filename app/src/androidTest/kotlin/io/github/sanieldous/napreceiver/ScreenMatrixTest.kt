@@ -225,7 +225,8 @@ class ScreenMatrixTest(private val run: Run) {
             val note = words.getString(R.string.home_disclaimer).take(NOTE_START)
             assertTrue(
                 "the check finds the safety note cut off in the layout before PR 282; it found: ${findings.list}",
-                findings.list.any { note in it && ("covered" in it || "cut off" in it) },
+                // A line of the note half behind the bottom of the screen, not any finding about it.
+                findings.list.any { note in it && "home_bottom_actions" in it },
             )
             return
         }
