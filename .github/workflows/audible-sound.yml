@@ -34,6 +34,7 @@ on:
       - e2e/host-ear.py
       - e2e/host-ear-setup.sh
       - e2e/emulator-audio.sh
+      - e2e/emulator-audio-failed.sh
       - e2e/audio-driver-errors.py
       - e2e/host-ear-priority.sh
       - e2e/host-ear-watch.sh
@@ -68,8 +69,15 @@ jobs:
           persist-credentials: false
       - name: Prepare the tests
         uses: ./.github/actions/e2e-prepare
+      # Its own time limit: the packages come from the runners' apt mirror, which sometimes
+      # crawls; the next step then names the job's failure as the environment's.
       - name: Give the emulator a speaker and start the ear
+        id: audio
+        timeout-minutes: 6
         run: bash e2e/host-ear-setup.sh "$EAR"
+      - name: Name a failed audio setup
+        if: failure() && steps.audio.outcome == 'failure'
+        run: bash e2e/emulator-audio-failed.sh "$EAR"
       # A larger buffer of QEMU's PulseAudio voice (samples; QEMU's default is 4096), so that a
       # short stall on the runner side does not run QEMU's sound path dry. A trial of the
       # coordinator's decision on block 7; its effect is in the counts of the job summary.
