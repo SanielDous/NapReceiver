@@ -113,10 +113,14 @@ class SoakE2eTest {
         waitFor("the warm-up connects", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         SystemClock.sleep(WARM_UP_SESSION_MS)
         Cleanup.stopMonitoring(context)
+        // The screen keeps a player of its own while it is open (trial run 51194999996: the warm-up's
+        // players stayed until the end), so it closes as at the end of the soak.
+        checkNotNull(scenario).close()
         waitFor("the players of the warm-up are gone", RELEASE_MS) { players() == 0 }
         val before = sample()
         note("after a warm-up monitoring, before the soak: $before")
         DiagnosticLog.clear()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(cameraUrl), ""))
         waitFor("monitoring connects", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         // Scenario 14: in the background, with the screen off.
