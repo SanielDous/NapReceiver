@@ -90,6 +90,14 @@ wait_boot() {
     ((SECONDS < deadline)) || { echo "::error::The emulator did not boot within 10 minutes." >&2; exit 1; }
     sleep 2
   done
+  # A new emulator has no alarm sound set until the media scanner has found its sounds, a minute
+  # or so after the boot: a test of the alarm tone that comes first then hears nothing and fails
+  # in its first run only (trial 13c, run 51339673990: "sound set=false" on API 33, 36, 37.2).
+  # A phone in use has one; wait for it as for the boot.
+  until [[ "$(adb -s "emulator-$port" shell settings get system alarm_alert 2> /dev/null | tr -d '\r')" == content://* ]]; do
+    ((SECONDS < deadline)) || { echo "::error::The emulator set no alarm sound within 10 minutes of its start." >&2; exit 1; }
+    sleep 2
+  done
   # As the action does: past the lock screen, and no animations.
   adb -s "emulator-$port" shell input keyevent 82
   for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
