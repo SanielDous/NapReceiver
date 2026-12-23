@@ -104,7 +104,8 @@ jobs:
           cat "$RUNNER_TEMP/jobs.txt"
 
   # The self-tests of the scripts the pipeline relies on: the sorting and the gates, the plan of
-  # the nightly run and the summary of the end-to-end results. On every pull request, not decided
+  # the nightly run, the summary of the end-to-end results, and the waits of the tests with a
+  # Compose rule. On every pull request, not decided
   # by the sorting it checks; both gates require it to pass.
   scripts:
     name: CI scripts
@@ -119,6 +120,12 @@ jobs:
         run: bash .github/ci/test.sh
       - name: Check the summary of the test results
         run: python3 -I e2e/test_junit_summary.py
+      # A wait loop that only sleeps holds the screens of a test with a Compose rule, and the
+      # picture never comes (e2e/README.md, "Waiting with a Compose rule").
+      - name: Check the waits of the tests with a Compose rule
+        run: |
+          python3 -I e2e/test_compose_waits.py
+          python3 -I e2e/compose-waits.py
       - name: Check the shell scripts
         run: shellcheck .github/ci/*.sh e2e/nightly-plan.sh e2e/emulator-audio.sh
       # Review T3: the versionCode scheme in the scripts, play.py and the docs, and last-tag.sh.

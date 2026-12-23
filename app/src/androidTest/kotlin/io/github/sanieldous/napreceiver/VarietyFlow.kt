@@ -116,7 +116,7 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
         meter.probeHz = TONE_HZ
         waitUntil("the test tone arrives", UI_MS) { meter.probeDbfs > TONE_HEARD_DBFS }
         val buffers = meter.totalBuffers
-        SystemClock.sleep(TONE_LISTEN_MS)
+        pause(TONE_LISTEN_MS)
         assertTrue("$label: sound keeps coming", meter.totalBuffers > buffers)
     }
 
@@ -131,7 +131,7 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
         val until = SystemClock.elapsedRealtime() + ms
         while (SystemClock.elapsedRealtime() < until) {
             assertEquals("$label: connected all the time\n${tail()}", WatchdogState.CONNECTED, MonitorMode.state)
-            SystemClock.sleep(POLL_MS)
+            pause(POLL_MS)
         }
         val log = DiagnosticLog.text().let { if (it.length >= from) it.substring(from) else it }
         assertFalse("$label: no outage: $log", "-> INTERRUPTED" in log)
@@ -185,12 +185,25 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
         compose.waitUntil(timeoutMs) { count(tag) > 0 }
     }
 
+    /**
+     * Lets [ms] pass while the screens of the app keep working. The Compose rule drives the frame
+     * clock of every screen, so a plain sleep would hold every recomposition meanwhile: the
+     * activity's media controller would never reach the picture's view, and no frame would come
+     * (e2e/README.md, "Waiting with a Compose rule"). With no screen open, it sleeps.
+     */
+    fun pause(ms: Long) {
+        val end = SystemClock.elapsedRealtime() + ms
+        runCatching { compose.waitUntil(ms) { false } }
+        val left = end - SystemClock.elapsedRealtime()
+        if (left > 0) SystemClock.sleep(left)
+    }
+
     /** T6: waits against the clock of the device, and says where the app stood when it gave up. */
     fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             if (condition()) return
-            SystemClock.sleep(POLL_MS)
+            pause(POLL_MS)
         }
         val counted = relay?.let {
             "relay: ${it.videoPackets.get()} picture packets, ${it.videoFrames.get()} pictures, ${it.audioPackets.get()} sound packets"

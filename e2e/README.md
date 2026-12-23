@@ -82,7 +82,15 @@ start passed with waits through Compose and failed with sleeps, in a fresh proce
 
 So in a class with a Compose rule, let time pass through the rule, for example
 `runCatching { compose.waitUntil(ms) { false } }`, and sleep only for what is left of the time
-when no screen is open. Classes without a Compose rule are not affected.
+when no screen is open (`VarietyFlow.pause`). Classes without a Compose rule are not affected.
+
+The job `CI scripts` checks this with `compose-waits.py` (its self-test is `test_compose_waits.py`).
+It flags `SystemClock.sleep` or `Thread.sleep` inside a loop (`while`, `do`, `for`, `repeat`) in a
+test source that has a Compose rule and waits for the picture on the screen (the log's "first video
+frame on the screen", the count of shown frames, the `PlayerView`). These are the waits with no
+node of Compose to ask, so nothing else in the loop lets the screens work. A loop that runs while no
+screen of the app is open may keep its sleep, with the comment `compose-waits: no screen` and the
+reason on its line or the line above.
 
 ## The emulator's audio path
 

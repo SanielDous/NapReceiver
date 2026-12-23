@@ -494,6 +494,7 @@ class StoreScreenshotsTest {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             if (condition()) return
+            // compose-waits: no screen in the else branch, the scenario is closed.
             if (scenario != null) settle(POLL_MS) else SystemClock.sleep(POLL_MS)
         }
         // What the screen showed then, next to the pictures (not among them), for the reason.
