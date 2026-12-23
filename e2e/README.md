@@ -65,6 +65,33 @@ reported as not ready before it.
 - A failure lists every wait with its renderers and the audio device's stall lines in logcat
   during the span.
 
+## Waiting with a Compose rule
+
+A test class with a Compose rule (`createEmptyComposeRule`, `createAndroidComposeRule`) takes over
+the frame clock of every screen of the app in its process: the screens recompose only while the
+test synchronizes with Compose (`compose.waitUntil`, `waitForIdle`, a `fetchSemanticsNodes`). A
+test that waits with `SystemClock.sleep` alone holds every change of state on the screen meanwhile.
+
+The picture shows it. `MainActivity` keeps its media controller in a Compose state, and the
+picture's view gets the controller, and with it the screen's surface for the video, only in the
+next recomposition. A class with a Compose rule that opens the app and then waits for the first
+video frame with plain sleeps sees the connection, the sound and a ready video renderer, but no
+surface and never a frame (`PlayerView` with no player, the controller connected). The app is not
+at fault: on a phone, frames come on their own. This was found in the probe of PR #311: the same
+start passed with waits through Compose and failed with sleeps, in a fresh process too.
+
+So in a class with a Compose rule, let time pass through the rule, for example
+`runCatching { compose.waitUntil(ms) { false } }`, and sleep only for what is left of the time
+when no screen is open (`VarietyFlow.pause`). Classes without a Compose rule are not affected.
+
+The job `CI scripts` checks this with `compose-waits.py` (its self-test is `test_compose_waits.py`).
+It flags `SystemClock.sleep` or `Thread.sleep` inside a loop (`while`, `do`, `for`, `repeat`) in a
+test source that has a Compose rule and waits for the picture on the screen (the log's "first video
+frame on the screen", the count of shown frames, the `PlayerView`). These are the waits with no
+node of Compose to ask, so nothing else in the loop lets the screens work. A loop that runs while no
+screen of the app is open may keep its sleep, with the comment `compose-waits: no screen` and the
+reason on its line or the line above.
+
 ## The emulator's audio path
 
 Every emulator of the tests (the shards and the release smoke test in `ci.yml`, the audible-sound
