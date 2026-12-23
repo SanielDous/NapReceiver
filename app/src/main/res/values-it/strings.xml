@@ -369,7 +369,7 @@
     <string name="setup_not_allowed">Non ancora consentito.</string>
     <string name="setup_network_title">Dispositivi della rete locale</string>
     <string name="setup_network_why">La telecamera è un dispositivo della tua rete domestica. Senza questo accesso l\'app non può raggiungerla. L\'app non contatta di sua iniziativa nessun server su internet.</string>
-    <string name="setup_network_detail">L\'app si collega all\'indirizzo della telecamera che inserisci. Solo mentre configuri una telecamera chiede ai dispositivi della tua rete domestica se sono una telecamera: quando si apre «Configura telecamera» e quando tocchi «Cerca di nuovo».</string>
+    <string name="setup_network_detail">L\'app si collega all\'indirizzo della telecamera che inserisci. Chiede ai dispositivi della tua rete domestica se sono una telecamera solo quando cerchi una telecamera: quando si apre «Configura telecamera», quando tocchi «Cerca di nuovo» e quando tocchi «Cerca di nuovo la telecamera» nella pagina di una telecamera. Se una telecamera salvata smette di rispondere al suo indirizzo durante il monitoraggio, l\'app la cerca nella tua rete domestica per ritrovarla a un nuovo indirizzo.</string>
     <string name="setup_camera_title">La tua telecamera</string>
     <string name="setup_camera_why">L\'app ha bisogno dell\'indirizzo della telecamera per ascoltarla. Di solito la sua ricerca trova la telecamera da sola.</string>
     <string name="setup_camera_none">Ancora nessuna telecamera configurata.</string>
@@ -754,4 +754,14 @@
     <string name="certificate_place">A %1$s</string>
     <string name="camera_streams_unencrypted">La telecamera indica questi stream senza cifratura (rtsp://). Se ne scegli uno, l\'app si collega senza cifratura, anche per l\'accesso.</string>
     <string name="camera_url_unencrypted">Questo indirizzo non è cifrato; la password gli viene inviata.</string>
+    <!-- O2b, issue #262: the page of the licences. Licence texts and library names stay English. -->
+    <string name="action_licences">Licenze</string>
+    <string name="settings_licences_text">Librerie dell\'app e le loro licenze</string>
+    <string name="licences_app_text">NapReceiver è software libero. Puoi condividere e modificare l\'app secondo i termini di questa licenza.</string>
+    <!-- GPL section 15, above the text of the app's licence, which stays English. -->
+    <string name="licences_app_warranty">NapReceiver non ha alcuna garanzia, nei limiti consentiti dalla legge.</string>
+    <string name="licences_libraries_title">Librerie</string>
+    <string name="licences_libraries_text">L\'app contiene queste librerie. Toccane una per leggere il testo della sua licenza.</string>
+    <string name="licences_show_text">Mostra il testo della licenza</string>
+    <string name="licences_hide_text">Nascondi il testo della licenza</string>
 </resources>

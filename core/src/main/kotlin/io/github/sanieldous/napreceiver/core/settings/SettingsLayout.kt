@@ -80,6 +80,8 @@ public enum class SettingsItem(
     // G6: the pages of the project site, handed to the browser; the app itself never goes online (N4).
     PRIVACY_POLICY(null),
     LEGAL_NOTICE(null),
+    // O2b, issue #262: the licences of the app and of its libraries, on a page in the app itself.
+    LICENCES(null),
     ;
 
     public companion object {

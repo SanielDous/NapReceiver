@@ -365,7 +365,7 @@
     <string name="setup_not_allowed">Not allowed yet.</string>
     <string name="setup_network_title">Devices in the local network</string>
     <string name="setup_network_why">The camera is a device in your home network. Without this access the app cannot reach it. The app contacts no server on the internet on its own.</string>
-    <string name="setup_network_detail">The app connects to the camera address you enter. Only while you set up a camera does it ask the devices in your home network whether they are a camera: when \"Set up camera\" opens and when you tap \"Search again\".</string>
+    <string name="setup_network_detail">The app connects to the camera address you enter. It asks the devices in your home network whether they are a camera only when you look for a camera: when \"Set up camera\" opens, when you tap \"Search again\" and when you tap \"Search for the camera again\" on the page of a camera. If a saved camera stops answering at its address during monitoring, the app looks for it in your home network to find it again at a new address.</string>
     <string name="setup_camera_title">Your camera</string>
     <string name="setup_camera_why">The app needs the address of the camera to listen to it. Most of the time its search finds the camera by itself.</string>
     <string name="setup_camera_none">No camera set up yet.</string>
@@ -743,4 +743,14 @@
     <string name="certificate_place">At %1$s</string>
     <string name="camera_streams_unencrypted">The camera names these streams without encryption (rtsp://). Choosing one of them connects without encryption, the sign-in included.</string>
     <string name="camera_url_unencrypted">This address is not encrypted; the password is sent to it.</string>
+    <!-- O2b, issue #262: the page of the licences. Licence texts and library names stay English. -->
+    <string name="action_licences">Licences</string>
+    <string name="settings_licences_text">Libraries in the app and their licences</string>
+    <string name="licences_app_text">NapReceiver is free software. You may share and change the app under the terms of this licence.</string>
+    <!-- GPL section 15, above the text of the app's licence, which stays English. -->
+    <string name="licences_app_warranty">There is no warranty for NapReceiver, to the extent permitted by law.</string>
+    <string name="licences_libraries_title">Libraries</string>
+    <string name="licences_libraries_text">The app contains these libraries. Tap one to read the text of its licence.</string>
+    <string name="licences_show_text">Show licence text</string>
+    <string name="licences_hide_text">Hide licence text</string>
 </resources>

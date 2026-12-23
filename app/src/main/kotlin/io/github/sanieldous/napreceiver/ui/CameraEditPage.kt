@@ -26,9 +26,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -101,6 +103,10 @@ internal fun CameraEditPage(
     // F4b: the certificates remembered or just accepted for the camera's rtsps:// addresses.
     certificates: RememberedCertificates = RememberedCertificates(),
 ) {
+    // UI review O2: the stored camera as it is now, for what runs on a tap. The service may store
+    // it anew while the page is open (F38), and a tap must compare with that, not with the camera
+    // the page was first drawn with.
+    val stored by rememberUpdatedState(camera)
     var searching by remember { mutableStateOf(false) }
     // F37: what the search knows about the camera that was picked, for the question about its streams.
     var picked by remember { mutableStateOf<FoundCamera?>(null) }
@@ -146,11 +152,11 @@ internal fun CameraEditPage(
         testResults = emptyList()
         saveCheck = null
         saveInterrupted = false
-        val stored = camera.settings
-        if (form.mainUrl.trim() == stored.mainUrl && form.backgroundUrl.trim() == stored.backgroundUrl) {
+        val settings = stored.settings
+        if (form.mainUrl.trim() == settings.mainUrl && form.backgroundUrl.trim() == settings.backgroundUrl) {
             // Back at the addresses the stored test was made with (F10b): its result holds again,
             // and nothing the user cannot see stays changed.
-            form.audioOnly = stored.audioOnlyInBackground
+            form.audioOnly = settings.audioOnlyInBackground
             audioOnlyNote = null
             return
         }
@@ -175,7 +181,7 @@ internal fun CameraEditPage(
         val found = edited.problems()
         if (!checked(found, found, CheckedAt.SAVE)) return
         val candidate = edited.normalized()
-        if (unchecked || sameStreams(candidate, camera.normalized())) {
+        if (unchecked || sameStreams(candidate, stored.normalized())) {
             onSave(edited)
             return
         }
@@ -576,6 +582,7 @@ internal fun CameraEditPage(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clickable(enabled = !monitoring && !busy && !saveChecking, role = Role.Button, onClick = onAddCamera)
+                        .alpha(if (!monitoring && !busy && !saveChecking) 1f else LOCKED_ALPHA)
                         .padding(vertical = 8.dp)
                         .testTag("camera_add_another"),
                 ) {
@@ -594,6 +601,8 @@ internal fun CameraEditPage(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
                     .clickable(enabled = !monitoring && !busy && !saveChecking, role = Role.Button, onClick = onDelete)
+                    // UI review O5: a row that takes no tap looks so, as Material draws a locked button.
+                    .alpha(if (!monitoring && !busy && !saveChecking) 1f else LOCKED_ALPHA)
                     .padding(vertical = 8.dp)
                     .testTag("camera_delete"),
             ) {
@@ -751,6 +760,7 @@ internal fun CameraEditPage(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clickable(enabled = idle, role = Role.Button) { searching = true }
+                .alpha(if (idle) 1f else LOCKED_ALPHA)
                 .padding(vertical = 8.dp)
                 .testTag("camera_search_start"),
         ) {
@@ -784,7 +794,7 @@ internal fun CameraEditPage(
                 // Back at the stored host, the stored id holds again.
                 val host = PickedAddress.hostOf(it)
                 if (host != PickedAddress.hostOf(form.mainUrl)) {
-                    form.deviceId = camera.settings.takeIf { stored -> PickedAddress.hostOf(stored.mainUrl) == host }?.deviceId
+                    form.deviceId = stored.settings.takeIf { saved -> PickedAddress.hostOf(saved.mainUrl) == host }?.deviceId
                 }
                 form.mainUrl = it
                 pickedNote = false
@@ -886,6 +896,7 @@ private fun StreamRow(title: Int, value: String, enabled: Boolean, tag: String, 
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else LOCKED_ALPHA)
             .padding(vertical = 8.dp)
             .testTag(tag),
     ) {
@@ -1002,3 +1013,6 @@ private fun CheckedStream(url: String) {
         modifier = Modifier.testTag("camera_save_failed_stream"),
     )
 }
+
+/** UI review O5: how a row that takes no tap is drawn, the alpha of a locked Material button. */
+private const val LOCKED_ALPHA = 0.38f

@@ -86,6 +86,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
@@ -445,7 +446,7 @@ fun HomeScreen(
                         Chips(ui, lowBatteryPercent)
                         Notices(ui, credentialsLost, onDismissNotice, onDismissEnded, onEndedHintShown)
                     },
-                    disclaimer = { Text(stringResource(R.string.home_disclaimer), style = MaterialTheme.typography.bodySmall) },
+                    disclaimer = { Text(stringResource(R.string.home_disclaimer), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("home_disclaimer")) },
                     acknowledge = {
                         Acknowledge(ui, compact) {
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -518,7 +519,7 @@ private fun homeInsets(): WindowInsets = LocalHomeInsets.current ?: WindowInsets
 private enum class Part { TOP, PICTURE, REST, DISCLAIMER, BAR }
 
 /** The layers of the home screen: the content that scrolls, what stays above it, and the full screen. */
-private enum class Layer { CONTENT, OVERLAY, PROBE, FULL }
+private enum class Layer { CONTENT, OVERLAY, PROBE, FULL, MORE_BELOW }
 
 /**
  * Issue #141: how the home screen arranges its parts. Each is an arrangement of the same parts in
@@ -672,6 +673,8 @@ private fun HomeLayout(
                 kept = kept,
                 bottomInset = bottomInset,
                 flowHeight = if (pinButtons || whole) 0 else buttonsPart.height,
+                // "Acknowledge alarm" stands: an alarm or a test alarm is shown.
+                alarm = acknowledgePart.height > 0,
                 scroll = scroll,
                 flowAt = flowAt,
                 top = top,
@@ -682,10 +685,26 @@ private fun HomeLayout(
             )
         }.single().measure(Constraints.fixed(width, viewportHeight))
         val shield = overlay[0].measure(Constraints.fixed(actionsWidth, pinned + bottomInset))
+        // O13, F8: while more of the content is below what is in view, a fade at the lower edge of
+        // the view says so; during an alarm on a small phone or with a large font the safety note
+        // would otherwise stay unseen until someone happens to scroll. Still, and nothing for TalkBack,
+        // which reads the content whole. Read here, so that only its change measures again.
+        val moreBelow = if (!whole && scroll.canScrollForward) {
+            subcompose(Layer.MORE_BELOW) {
+                Box(
+                    Modifier
+                        .background(Brush.verticalGradient(listOf(background.copy(alpha = 0f), background)))
+                        .testTag("home_more_below"),
+                )
+            }.single().measure(Constraints.fixed(actionsWidth, MORE_BELOW_DP.dp.roundToPx()))
+        } else {
+            null
+        }
         // Issue #141: the state line and the controls of the full screen, above the picture.
         val fullPart = if (whole) subcompose(Layer.FULL) { full() }.single().measure(Constraints.fixed(width, room)) else null
         layout(width, viewportHeight) {
             content.place(0, 0)
+            moreBelow?.place(actionsX, viewportHeight - shield.height - moreBelow.height)
             // Read here, so that scrolling only places the buttons again.
             if (!pinButtons) buttonsPart.place(actionsX, flowAt.intValue - scroll.value)
             // Above what scrolls behind them. A button to acknowledge higher than the window
@@ -714,6 +733,7 @@ private fun HomeContent(
     kept: Int,
     bottomInset: Int,
     flowHeight: Int,
+    alarm: Boolean,
     scroll: ScrollState,
     flowAt: MutableIntState,
     top: @Composable () -> Unit,
@@ -800,7 +820,33 @@ private fun HomeContent(
                 min(leftWidth, high * PICTURE_WIDTH / PICTURE_HEIGHT)
             }
             HomeArrangement.LOW -> min(leftWidth, (room - edge).coerceAtLeast(0) * PICTURE_WIDTH / PICTURE_HEIGHT)
-            else -> columnWidth
+            else -> {
+                // O13, F8: during an alarm the safety note is read whole without scrolling where
+                // the picture can make room for it. Upright, the picture as wide as the column
+                // pushes the note behind "acknowledge alarm" where the state or its cause takes two
+                // lines (Spanish, Italian, Dutch on a phone 731 dp high). Then the picture gets
+                // smaller, never below [MIN_PICTURE_SHARE] of its height, and only where that makes
+                // everything fit: where it does not (a large font on a small phone), the content
+                // scrolls as before and the note comes whole into view at its end. Without an
+                // alarm the picture keeps its size and the content scrolls where it must (review of
+                // PR 282): the size of the picture changes only when an alarm begins or ends.
+                val full = columnWidth
+                if (flowHeight > 0 || !alarm) {
+                    full
+                } else {
+                    val restExtra = if (restPart.height > 0) gap + restPart.height else 0
+                    val stateTop = edge / 2
+                    val fits = room - kept - (stateTop + topPart.height + gap) - restExtra - 2 * gap - disclaimerPart.height
+                    val fullHeight = full * PICTURE_HEIGHT / PICTURE_WIDTH
+                    // Also never so low that "whole picture" of a zoomed picture would not fit in it.
+                    val least = min(fullHeight, max((fullHeight * MIN_PICTURE_SHARE).toInt(), MIN_PICTURE_HEIGHT_DP.dp.roundToPx()))
+                    when {
+                        fits >= fullHeight -> full
+                        fits >= least -> fits * PICTURE_WIDTH / PICTURE_HEIGHT
+                        else -> full
+                    }
+                }
+            }
         }
         val pictureHeight = pictureWidth * PICTURE_HEIGHT / PICTURE_WIDTH
         val picturePart = part(Part.PICTURE).measure(Constraints.fixed(pictureWidth, pictureHeight))
@@ -847,7 +893,8 @@ private fun HomeContent(
                     else -> disclaimerPart.place(columnX, disclaimerY)
                 }
             } else {
-                picturePart.place(columnX, pictureY)
+                // A picture made smaller for the safety note stands in the middle of the column.
+                picturePart.place(columnX + (columnWidth - pictureWidth) / 2, pictureY)
                 disclaimerPart.place(columnX, disclaimerY)
             }
         }
@@ -1461,7 +1508,11 @@ private fun Picture(
                     painterResource(placeholder.second),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(32.dp),
+                    // O13: in a picture made smaller for the safety note the words keep their room;
+                    // the symbol gets what is left, up to its size.
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .size(32.dp),
                 )
                 // F8a: in the small window the badge says the state in a word; no room for more.
                 if (!pictureInPicture) {
@@ -2200,6 +2251,23 @@ private const val PICTURE_BUTTON_MARGIN_DP = 4
 /** The shape of the picture: 16:9, the one the crop for the notification counts with (issue #241). */
 private const val PICTURE_WIDTH = Zoom.AREA_WIDTH
 private const val PICTURE_HEIGHT = Zoom.AREA_HEIGHT
+
+/**
+ * O13: how small the picture of a phone upright may get, as a share of its height across the
+ * column, so that the safety note stands whole above the buttons without scrolling. Below half the
+ * picture and the words in it are too small; there the content scrolls instead (German during an
+ * alarm on a phone 320 dp wide, for one), and the note comes whole into view at its end.
+ */
+internal const val MIN_PICTURE_SHARE = 0.5f
+
+/** O13, F8: how high the fade is that says more of the home screen is below. */
+private const val MORE_BELOW_DP = 32
+
+/**
+ * Review of PR 282: and never lower than this, so that "whole picture" (two lines of a large label
+ * with its margins) stands whole in a zoomed picture during an alarm.
+ */
+internal const val MIN_PICTURE_HEIGHT_DP = 112
 
 /** The state card of the mock-ups in issue #114. */
 private const val CARD_RADIUS_DP = 16
