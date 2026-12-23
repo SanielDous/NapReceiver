@@ -4398,11 +4398,12 @@ class MonitorService : MediaSessionService() {
     private fun writeOngoing(content: OngoingContent) {
         handler.removeCallbacks(writePendingOngoing)
         pendingOngoing = null
-        // Never later: a picture that has to go (F11a: with an outage, when the screen goes off, N4),
-        // and the "stop" button that has no place beside the alarm (F11). Both are rare.
+        // Never later: a change of the picture, so that the notification shows the card's (F11a);
+        // above all one that has to go (with an outage, when the screen goes off, N4). And the
+        // "stop" button that has no place beside the alarm (F11). All of them are rare.
         val before = ongoingWritten
         val urgent = before != null && (
-            (before.picture != null && content.picture == null) ||
+            before.picture !== content.picture ||
                 (before.buttons != OngoingButtons.NONE && content.buttons == OngoingButtons.NONE)
             )
         val wait = ongoingPacer.waitMs(content, clock(), urgent, ::ongoingStands) ?: return
