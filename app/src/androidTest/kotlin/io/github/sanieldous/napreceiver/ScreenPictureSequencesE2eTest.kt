@@ -253,6 +253,8 @@ class ScreenPictureSequencesE2eTest {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
         waitUntil("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
         assertNewPictureOnScreen("start by intent right after the app opened", mark)
+        note("PROBE s10 surface: ${ScreenSurfaceDump.describe()}")
+        DiagnosticLog.text().lines().chunked(LOG_CHUNK).forEach { note("s10 app log:\n" + it.joinToString("\n")) }
     }
 
     private fun storeCamera() {

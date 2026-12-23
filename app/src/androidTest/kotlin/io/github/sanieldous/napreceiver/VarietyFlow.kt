@@ -196,7 +196,10 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
             "relay: ${it.videoPackets.get()} picture packets, ${it.videoFrames.get()} pictures, ${it.audioPackets.get()} sound packets"
         }.orEmpty()
         writeAppLog("timed out waiting until $what; $counted")
+        val surface = ScreenSurfaceDump.describe()
+        Log.i(TAG, "$label: PROBE surface at the timeout:\n$surface")
         throw AssertionError(
+            "PROBE surface:\n$surface\n" +
             "$label: timed out after $timeoutMs ms waiting until $what. State ${MonitorMode.state}, " +
                 "watchdog \"${MonitorMode.watchdogText}\", cause \"${MonitorMode.causeText}\", notice \"${MonitorMode.notice}\"\n" +
                 tail(),

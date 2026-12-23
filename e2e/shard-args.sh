@@ -78,14 +78,16 @@ probe=ScreenPictureSequencesE2eTest
 s10="$probe#s10_startByIntentRightAfterTheAppOpened"
 before=(AlarmFromServiceE2eTest AlarmGapsTest AlarmLeavesScreensTest AlarmRepeatE2eTest AlarmScreenE2eTest
   AlarmToneE2eTest AppLanguagesTest AppManifestTest AudibleSoundE2eTest)
-# Second probe run: with CameraCredentialsE2eTest of the red run and its own old-start probe.
+# Third probe run: the old start of the variety branch with the dump of the surface.
 old=CameraOldStartProbeE2eTest
+show="$old#theOldStartShowsThePicture"
+pause="$old#theOldStartAfterAPause"
 cred=CameraCredentialsE2eTest
 case "${1:-}" in
-  1) echo "$argument.class=$(classes "${before[@]}" "$cred" CameraPicturesTest "$old" "$s10")" ;;
-  2) echo "$argument.class=$(classes "$cred" "$s10")" ;;
-  3) echo "$argument.class=$(classes "$cred" CameraPicturesTest "$probe")" ;;
-  4) echo "$argument.class=$(classes "$cred" "$old")" ;;
-  5) echo "$argument.class=$(classes "${before[@]}" CameraPicturesTest "$old")" ;;
+  1) echo "$argument.class=$(classes "$cred" "$show")" ;;
+  2) echo "$argument.class=$(classes "$cred" "$pause")" ;;
+  3) echo "$argument.class=$(classes "$show")" ;;
+  4) echo "$argument.class=$(classes "${before[@]}" CameraPicturesTest "$show")" ;;
+  5) echo "$argument.class=$(classes "$s10" "$show")" ;;
   *) echo "usage: $0 1|2|3|4|5" >&2; exit 2 ;;
 esac

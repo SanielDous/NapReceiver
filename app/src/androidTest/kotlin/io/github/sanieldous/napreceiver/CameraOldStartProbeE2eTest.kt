@@ -28,14 +28,25 @@ class CameraOldStartProbeE2eTest {
     }
 
     @Test
-    fun theOldStartShowsThePicture() {
+    fun theOldStartShowsThePicture() = oldStart(pauseMs = 0)
+
+    /** PROBE: the same after a pause, so that whatever the test before left has time to end. */
+    @Test
+    fun theOldStartAfterAPause() = oldStart(pauseMs = 3_000)
+
+    private fun oldStart(pauseMs: Long) {
         flow.prepare(VarietyFlow.SHORT.copy(gracePeriodSeconds = 30))
         val relay = flow.openRelay()
+        android.util.Log.i("SurfaceProbe", "before the pause: ${ScreenSurfaceDump.describe()}")
+        android.os.SystemClock.sleep(pauseMs)
         flow.open()
+        android.util.Log.i("SurfaceProbe", "opened: ${ScreenSurfaceDump.describe()}")
         val context = flow.context
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(flow.cameraUrl("cam")), ""))
         flow.waitUntil("state is CONNECTED", VarietyFlow.CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        android.util.Log.i("SurfaceProbe", "connected: ${ScreenSurfaceDump.describe()}")
         flow.waitForPictureOnScreen()
+        android.util.Log.i("SurfaceProbe", "picture: ${ScreenSurfaceDump.describe()}")
         flow.writeAppLog("old start showed the picture")
     }
 }
