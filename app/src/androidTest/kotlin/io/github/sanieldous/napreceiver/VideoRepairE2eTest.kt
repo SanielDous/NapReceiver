@@ -203,6 +203,33 @@ class VideoRepairE2eTest {
         log.lines().filter { "unexpected sequence number" in it || "Dropping packet" in it }
 
     /**
+     * The relay drops the frames between key frames from the switch on, but what it passed before
+     * is still on its way: in the socket, Media3's buffer and the decoder. Those frames are shown
+     * after the switch at the full rate, about 1.3 s of them in CI run 51393866664 (23 frames in
+     * the first window of 8 s against 4 in the others). This waits until a second passes with no
+     * more frames than key frames only would bring, at most [DRAIN_MAX_MS]; an app that goes on
+     * showing the full rate fails the windows that follow, as before.
+     */
+    private fun drainFullRateFrames() {
+        val start = SystemClock.elapsedRealtime()
+        val samples = ArrayDeque<Pair<Long, Long>>()
+        val seen = mutableListOf<Long>()
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            val frames = MonitorService.shownVideoFrames
+            samples.addLast(now to frames)
+            seen += frames
+            while (samples.size > 1 && now - samples[1].first >= DRAIN_SPAN_MS) samples.removeFirst()
+            val (spanFrom, framesFrom) = samples.first()
+            if (now - spanFrom >= DRAIN_SPAN_MS && frames - framesFrom <= DRAINED_MAX) break
+            if (now - start >= DRAIN_MAX_MS) break
+            SystemClock.sleep(DRAIN_POLL_MS)
+        }
+        val firsts = seen.map { it - seen.first() }
+        Log.i(TAG, "drained after ${SystemClock.elapsedRealtime() - start} ms; frames shown since the switch every $DRAIN_POLL_MS ms: $firsts")
+    }
+
+    /**
      * A decoder that keeps its frames on the screen, as one stuck after a lost key frame: after
      * 6 s it is restarted, the player never waits for it and the sound plays on; once frames come
      * again, the log says the picture moves again.
@@ -507,6 +534,7 @@ class VideoRepairE2eTest {
         val waitsBefore = WaitSpan.begin()
 
         relay().videoKeyFramesOnly = true
+        drainFullRateFrames()
         val shown = mutableListOf<Long>()
         repeat(FEW_FRAMES_WINDOWS) {
             val from = MonitorService.shownVideoFrames
@@ -661,6 +689,12 @@ class VideoRepairE2eTest {
 
         /** Frames in a window with key frames only: about 4 at one every 2 s, with room. */
         const val THINNED_MAX = 12L
+
+        /** The drain after the switch to key frames: a span of 1 s with at most 2 frames, within 4 s. */
+        const val DRAIN_SPAN_MS = 1_000L
+        const val DRAINED_MAX = 2L
+        const val DRAIN_MAX_MS = 4_000L
+        const val DRAIN_POLL_MS = 100L
 
         /**
          * Far above the time between two buffers of sound (the test camera sends about six a
