@@ -728,11 +728,15 @@ class HomeLayoutUiTest {
     fun inEveryWindowTheAlarmCanBeAcknowledged() {
         var words by mutableStateOf(context.resources)
         fun look(window: Window) = Look(window.widthDp, window.heightDp, window.fontScale, window.locale)
+        var cause by mutableStateOf(R.string.cause_no_data)
         screen(look(smallWindows.first())) {
-            alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_no_data))
+            alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(cause))
         }
         for (window in smallWindows) {
-            compose.runOnIdle { words = resources(window.locale) }
+            compose.runOnIdle {
+                words = resources(window.locale)
+                cause = if (window.longCause) longestWordCause(words) else R.string.cause_no_data
+            }
             show(look(window))
             save("small-${window.name}")
             // The words on the button wrap between words, never inside one, however small.
@@ -1297,6 +1301,85 @@ class HomeLayoutUiTest {
     }
 
     /**
+     * Issue #264 (screens check of PR 296): the cause below the state was divided inside a word
+     * ("fehlgeschlagen") beside the symbol, in German on a phone 320 dp wide at twice the font.
+     * Where a word of the cause does not fit beside the symbol, the symbol stands above the texts.
+     */
+    @Test
+    fun theCauseBelowTheStateBreaksBetweenWords() {
+        var ui by mutableStateOf(alarm)
+        for ((locale, cause) in listOf(Locale.GERMAN to R.string.cause_player_error, DUTCH to R.string.cause_authentication_failed)) {
+            val words = resources(locale)
+            val look = Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = locale)
+            if (locale == Locale.GERMAN) screen(look) { ui } else show(look)
+            compose.runOnIdle { ui = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(cause)) }
+            compose.waitForIdle()
+            assertBreaksBetweenWords(ui.stateCause, compose.onNodeWithTag("home_state_detail").fetchSemanticsNode())
+            val symbol = bounds("home_state_icon", unmerged = true)
+            val detail = bounds("home_state_detail")
+            assertTrue("${locale.toLanguageTag()}: the symbol stands above the cause: $symbol, $detail", symbol.bottom <= detail.top)
+            // F8: the first line of the state stays in view above the acknowledge.
+            assertAlarmInReach(stateWhole = false, stateStart = true, what = "cause-font2-${locale.toLanguageTag()}")
+            save("cause-font2-${locale.toLanguageTag()}")
+        }
+    }
+
+    /**
+     * Issue #264, review of PR 297 round 2: a cause with a word too long to stand beside the symbol
+     * moves the symbol above the texts only where the symbol, the camera's name and the first line
+     * of the state then still stand above the buttons at the bottom; the limit is measured, with
+     * the gesture bar and the font. German at twice the font with "fehlgeschlagen", status and
+     * gesture bar of 24 dp. Android scales large text less than small text: at twice the font the
+     * state's line is about 54 dp high and the name's 36 dp, so the stack with the symbol above
+     * needs about 184 dp, with a name of two lines about 220 dp; the view keeps at least two fifths
+     * of the room between the bars. Beside at 320 x 520 dp (163 dp), above at 320 x 620 dp
+     * (203 dp), beside there again with a name of two lines; on the phone of 320 x 568 dp (182 dp,
+     * at the limit) either form, at 1.5 beside, as the word fits there. The first line of the
+     * state stays in view in all of them.
+     */
+    @Test
+    fun theSymbolMovesAboveOnlyWhereTheStateStaysInView() {
+        val words = resources(Locale.GERMAN)
+        val ui = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
+        val bars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)
+        /** [above]: the symbol must stand above (true), beside (false), or either at the limit (null). */
+        class Case(val name: String, val heightDp: Int, val font: Float, val cameraName: String, val above: Boolean?, val widthDp: Int = SMALL_WIDTH_DP)
+        val twoLines = "Kinderzimmer oben am Fenster links"
+        val cases = listOf(
+            Case("320x520-font2", 520, 2f, "Nursery", above = false),
+            Case("320x568-font2", 568, 2f, "Nursery", above = null),
+            Case("320x568-font1.5", 568, 1.5f, "Nursery", above = false),
+            Case("320x620-font2", 620, 2f, "Nursery", above = true),
+            Case("320x620-font2-two-line-name", 620, 2f, twoLines, above = false),
+            // Round 3: a low wide window (a tablet or foldable in landscape split) has no top bar;
+            // the card starts below the row of the symbols, so the symbol always stays beside.
+            // 800 x 440 and 800 x 479 dp are low as well (wide, and under 480 dp high): the same
+            // rule, beside.
+            Case("800x460-font2", 460, 2f, "Nursery", above = false, widthDp = 800),
+        )
+        screen(Look(cases.first().widthDp, cases.first().heightDp, cases.first().font, Locale.GERMAN, bars)) { ui }
+        val failures = mutableListOf<String>()
+        for (case in cases) {
+            compose.runOnIdle { camera = nursery.copy(settings = nursery.settings.copy(name = case.cameraName)) }
+            show(Look(case.widthDp, case.heightDp, case.font, Locale.GERMAN, bars))
+            save("symbol-${case.name}")
+            val symbol = bounds("home_state_icon", unmerged = true)
+            val state = bounds("home_state")
+            val above = symbol.bottom <= state.top
+            val beside = symbol.right <= state.left
+            if (case.above == true && !above) failures += "${case.name}: the symbol $symbol does not stand above the state $state"
+            if (case.above == false && !beside) failures += "${case.name}: the symbol $symbol does not stand beside the state $state"
+            if (case.cameraName == twoLines) {
+                val title = compose.onNodeWithTag("home_title").fetchSemanticsNode()
+                if (layout(title).lineCount < 2) failures += "${case.name}: the camera's name takes ${layout(title).lineCount} line, the case needs two"
+            }
+            runCatching { assertAlarmInReach(stateStart = true, what = case.name) }.onFailure { failures += "${case.name}: ${it.message}" }
+        }
+        compose.runOnIdle { camera = nursery }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
      * Review of PR 119: a tap on the empty room of the buttons at the bottom (their margin, the gap
      * between them) does nothing, also where a button of the content has scrolled behind it.
      */
@@ -1721,7 +1804,17 @@ class HomeLayoutUiTest {
         val fontScale: Float,
         val locale: Locale?,
         val state: StateRoom,
+        /** With the cause of the language whose longest word is longest, not "No data". */
+        val longCause: Boolean = false,
     )
+
+    /**
+     * The cause of an alarm, in the language of [words], whose longest word is the longest
+     * (German "fehlgeschlagen", Dutch "gebruikersnaam"): issue #264, such a word may move the
+     * symbol above the state.
+     */
+    private fun longestWordCause(words: android.content.res.Resources): Int =
+        ALARM_CAUSES.maxBy { id -> words.getString(id).split(' ', '\u00a0').maxOf { it.length } }
 
     /**
      * Split screen upright and in landscape, landscape at twice the font and display size, and the
@@ -1752,7 +1845,17 @@ class HomeLayoutUiTest {
         Window("200x190-font2-fr", 200, 190, 2f, Locale.FRENCH, StateRoom.NONE),
         Window("300x300-font2-it", 300, 300, 2f, ITALIAN, StateRoom.NONE),
         Window("200x190-font2-it", 200, 190, 2f, ITALIAN, StateRoom.NONE),
-    )
+        // Issue #264, review of PR 297: a cause with a long word, which moves the symbol above the
+        // state where the symbol, the name and the first line of the state then still stand above
+        // the buttons, and leaves it beside where they would not (which form, see
+        // theSymbolMovesAboveOnlyWhereTheStateStaysInView); the first line of the state stays in
+        // view above the acknowledge in both.
+        Window("732x330-font2-de-long-cause", 732, 330, 2f, Locale.GERMAN, StateRoom.START, longCause = true),
+        Window("320x400-font2-de-long-cause", 320, 400, 2f, Locale.GERMAN, StateRoom.START, longCause = true),
+        Window("320x560-font2-de-long-cause", 320, 560, 2f, Locale.GERMAN, StateRoom.START, longCause = true),
+    ) + listOf(Locale.ENGLISH, Locale.GERMAN, SPANISH, Locale.FRENCH, ITALIAN, DUTCH, POLISH, PORTUGUESE).map { locale ->
+        Window("320x600-font2-${locale.toLanguageTag()}-long-cause", 320, 600, 2f, locale, StateRoom.START, longCause = true)
+    }
 
     /** Connected and heard, as the service writes it, with the battery and three quiet minutes. */
     private val connected = MonitorUi(
@@ -1781,12 +1884,15 @@ class HomeLayoutUiTest {
         battery = BatteryNow(64, onCharger = false),
     )
 
-    private val camera = Camera(
+    private val nursery = Camera(
         id = "home-layout-test",
         settings = CameraSettings(name = "Nursery", mainUrl = "rtsp://192.0.2.10:554/stream1"),
         // The credentials of the test camera of `e2e/start-camera.sh`, at a documentation address.
         credentials = Credentials("tester", "secret"),
     )
+
+    /** The camera on the screen under test; a test may give it a longer name. */
+    private var camera by mutableStateOf(nursery)
 
     private companion object {
         const val SCREEN_TAG = "test_screen"
@@ -1877,6 +1983,19 @@ class HomeLayoutUiTest {
         val SPANISH: Locale = Locale.forLanguageTag("es")
         /** Issue #228: the app's texts in Dutch (values-nl). */
         val DUTCH: Locale = Locale.forLanguageTag("nl")
+
+        /** The causes an alarm can name, of a connection that failed or broke off (F21, F22a). */
+        val ALARM_CAUSES = listOf(
+            R.string.cause_connect_timeout,
+            R.string.cause_no_data,
+            R.string.cause_no_audio,
+            R.string.cause_player_error,
+            R.string.cause_authentication_failed,
+            R.string.cause_no_audio_track,
+            R.string.cause_local_network_permission,
+            R.string.cause_certificate_changed,
+            R.string.cause_tls_failed,
+        )
         /** Issue #228: the app's texts in Polish (values-pl). */
         val POLISH: Locale = Locale.forLanguageTag("pl")
         /** Issue #228: the app's texts in Brazilian Portuguese (values-pt-rBR). */
