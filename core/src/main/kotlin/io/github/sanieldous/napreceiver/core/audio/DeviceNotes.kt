@@ -40,6 +40,16 @@ public object DoNotDisturb {
             InterruptionFilter.ALARMS -> alarmStreamMuted
             InterruptionFilter.ALL, InterruptionFilter.UNKNOWN -> false
         }
+
+    /**
+     * True when the media volume at zero is the work of "Do not disturb": total silence mutes the
+     * media stream as well (AOSP, `AudioService.updateZenModeAffectedStreams`), and the app reads a
+     * muted media stream as a volume of zero. Turning the volume up cannot help then, so the hint
+     * names "Do not disturb" instead (owner decision of 23.12.2026, Issue #261). Other modes leave
+     * media alone by default; a volume at zero beside them is the user's own.
+     */
+    public fun silencesTheCamera(filter: InterruptionFilter, mediaVolumeZero: Boolean): Boolean =
+        mediaVolumeZero && filter == InterruptionFilter.NONE
 }
 
 /**

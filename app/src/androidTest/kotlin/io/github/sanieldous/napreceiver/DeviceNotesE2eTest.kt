@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -34,6 +36,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -56,6 +59,10 @@ class DeviceNotesE2eTest {
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private lateinit var scenario: ActivityScenario<MainActivity>
     private var mediaVolumeBefore = 0
+
+    /** The home screen of the real app, which the test opens itself (see setUp). */
+    @get:Rule
+    val compose = createEmptyComposeRule()
 
     @Before
     fun setUp() {
@@ -154,6 +161,12 @@ class DeviceNotesE2eTest {
             val zero = context.getString(R.string.watchdog_connected_volume_zero)
             waitUntil("the state says the camera is not heard", UI_MS) { MonitorMode.mediaVolumeZero && titleOf(card) == zero }
             assertEquals(zero, MonitorMode.watchdogText)
+            // Owner decision of 23.12.2026: the home screen names "Do not disturb" as the cause and
+            // offers no "turn up", which cannot help; the way out is the button of the note.
+            waitForTag("home_volume_zero_dnd_hint")
+            assertGone("home_volume_zero_hint")
+            assertGone("home_raise_volume")
+            waitForTag("home_open_dnd")
             waitUntil("the notification says it", UI_MS) { note in ongoingText() }
             assertTrue(DiagnosticLog.text(), "notes about the phone: [ALARM_SILENCED_BY_DND]" in DiagnosticLog.text())
             assertQuietAndConnected()
@@ -163,6 +176,8 @@ class DeviceNotesE2eTest {
             waitUntil("the notification no longer says it", UI_MS) { note !in ongoingText() }
             // Alarms only lets media through: the camera is heard again.
             waitUntil("the camera is heard again", UI_MS) { !MonitorMode.mediaVolumeZero && titleOf(card) == context.getString(R.string.watchdog_connected) }
+            waitForGone("home_volume_zero_dnd_hint")
+            waitForGone("home_open_dnd")
 
             setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
             waitUntil("the note comes back", UI_MS) { MonitorMode.alarmSilencedByDnd && note in subtitleOf(card) }
@@ -239,6 +254,18 @@ class DeviceNotesE2eTest {
 
     private fun shell(command: String) {
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
+    }
+
+    private fun present(tag: String): Boolean =
+        // While a system window covers the app for a moment there is no screen to look at.
+        runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+
+    private fun waitForTag(tag: String) = waitUntil("$tag on the home screen", UI_MS) { present(tag) }
+
+    private fun waitForGone(tag: String) = waitUntil("$tag gone from the home screen", UI_MS) { !present(tag) }
+
+    private fun assertGone(tag: String) {
+        assertTrue("$tag is not on the home screen", compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty())
     }
 
     private fun start() {

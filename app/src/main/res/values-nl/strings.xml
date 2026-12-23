@@ -94,6 +94,7 @@
     <string name="home_muted_hint">Het geluid is op deze telefoon gedempt. Het alarm bij verbindingsverlies blijft aan.</string>
     <string name="home_volume_zero_hint">Het mediavolume van de telefoon staat op nul. Je kunt de camera niet horen.</string>
     <string name="home_dnd_hint">“Niet storen” laat nu geen alarmen door. Als de verbinding wegvalt, hoor je het alarm misschien niet.</string>
+    <string name="home_volume_zero_dnd_hint">“Niet storen” dempt nu ook het geluid van de camera. Je kunt de camera niet horen, en het volume hoger zetten helpt niet.</string>
     <string name="home_bluetooth_hint">Het geluid van de camera gaat naar een Bluetooth-apparaat. Je hoort het alleen daar.</string>
     <string name="home_disclaimer">NapReceiver is geen medisch hulpmiddel en vervangt geen toezicht.</string>
     <string name="camera_title_new">Camera instellen</string>

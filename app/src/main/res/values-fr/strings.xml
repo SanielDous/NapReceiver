@@ -96,6 +96,7 @@
     <string name="home_muted_hint">Le son est coupé sur ce téléphone. L’alarme en cas de perte de connexion reste active.</string>
     <string name="home_volume_zero_hint">Le volume multimédia du téléphone est à zéro. Tu ne peux pas entendre la caméra.</string>
     <string name="home_dnd_hint">« Ne pas déranger » ne laisse passer aucune alarme en ce moment. Si la connexion est perdue, tu risques de ne pas entendre l’alarme.</string>
+    <string name="home_volume_zero_dnd_hint">« Ne pas déranger » coupe aussi le son de la caméra en ce moment. Tu ne peux pas entendre la caméra, et augmenter le volume n’y change rien.</string>
     <string name="home_bluetooth_hint">Le son de la caméra va vers un appareil Bluetooth. Tu ne l’entends que là.</string>
     <string name="home_disclaimer">NapReceiver n’est pas un dispositif médical et ne remplace pas la surveillance d’un adulte.</string>
     <string name="camera_title_new">Configurer la caméra</string>

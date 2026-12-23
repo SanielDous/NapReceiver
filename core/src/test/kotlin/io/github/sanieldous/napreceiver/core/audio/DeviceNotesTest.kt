@@ -14,6 +14,17 @@ class DeviceNotesTest {
     }
 
     @Test
+    fun `a media volume at zero under total silence is the work of do not disturb`() {
+        assertTrue(DoNotDisturb.silencesTheCamera(InterruptionFilter.NONE, mediaVolumeZero = true))
+        // Nothing to explain without a volume at zero.
+        assertFalse(DoNotDisturb.silencesTheCamera(InterruptionFilter.NONE, mediaVolumeZero = false))
+        // Other modes leave media alone: a volume at zero beside them is the user's own.
+        for (filter in listOf(InterruptionFilter.ALL, InterruptionFilter.PRIORITY, InterruptionFilter.ALARMS, InterruptionFilter.UNKNOWN)) {
+            assertFalse(DoNotDisturb.silencesTheCamera(filter, mediaVolumeZero = true), filter.name)
+        }
+    }
+
+    @Test
     fun `alarms only lets the alarm through`() {
         assertFalse(DoNotDisturb.silencesAlarms(InterruptionFilter.ALARMS, priorityAllowsAlarms = false, alarmStreamMuted = false))
     }

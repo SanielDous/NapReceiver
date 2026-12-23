@@ -95,6 +95,7 @@
     <string name="home_muted_hint">Dźwięk jest wyciszony na tym telefonie. Alarm przy utracie połączenia pozostaje włączony.</string>
     <string name="home_volume_zero_hint">Głośność multimediów telefonu jest ustawiona na zero. Nie słyszysz kamery.</string>
     <string name="home_dnd_hint">Tryb „Nie przeszkadzać” nie przepuszcza teraz alarmów. Jeśli połączenie zostanie utracone, możesz nie usłyszeć alarmu.</string>
+    <string name="home_volume_zero_dnd_hint">Tryb „Nie przeszkadzać” wycisza teraz także dźwięk kamery. Nie słyszysz kamery, a zwiększenie głośności nie pomoże.</string>
     <string name="home_bluetooth_hint">Dźwięk z kamery trafia do urządzenia Bluetooth. Słyszysz go tylko tam.</string>
     <string name="home_disclaimer">NapReceiver nie jest wyrobem medycznym i nie zastępuje nadzoru.</string>
     <string name="camera_title_new">Skonfiguruj kamerę</string>

@@ -2255,6 +2255,10 @@ class MonitorService : MediaSessionService() {
         notesShown = notes
         MonitorMode.alarmSilencedByDnd = DeviceNote.ALARM_SILENCED_BY_DND in notes
         MonitorMode.soundOnBluetooth = DeviceNote.SOUND_ON_BLUETOOTH in notes
+        // Owner decision of 23.12.2026 (issue #261): total silence mutes the camera as well; the
+        // hint then names "Do not disturb" instead of offering to turn up the volume.
+        MonitorMode.volumeZeroByDnd = MonitorMode.mediaVolumeZero &&
+            runCatching { deviceChecks.cameraSilencedByDnd(mediaVolumeZero = true) }.getOrDefault(false)
         val hearingText = when (heard) {
             Hearing.HEARD -> ""
             Hearing.MUTED -> getString(R.string.notification_muted)
@@ -3789,6 +3793,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.mediaVolumeZero = false
         MonitorMode.alarmSilencedByDnd = false
         MonitorMode.soundOnBluetooth = false
+        MonitorMode.volumeZeroByDnd = false
         notesShown = emptyList()
         MonitorMode.hearing = Hearing.HEARD
         MonitorMode.inCall = false

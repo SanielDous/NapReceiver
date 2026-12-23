@@ -64,13 +64,7 @@ class DeviceChecks(private val context: Context) {
      * a start and, by the service, once a second. Never from [fixedForTests].
      */
     fun alarmsSilencedByDnd(): Boolean {
-        val filter = when (notifications.currentInterruptionFilter) {
-            NotificationManager.INTERRUPTION_FILTER_ALL -> InterruptionFilter.ALL
-            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> InterruptionFilter.PRIORITY
-            NotificationManager.INTERRUPTION_FILTER_ALARMS -> InterruptionFilter.ALARMS
-            NotificationManager.INTERRUPTION_FILTER_NONE -> InterruptionFilter.NONE
-            else -> InterruptionFilter.UNKNOWN
-        }
+        val filter = interruptionFilter()
         if (filter == InterruptionFilter.ALL || filter == InterruptionFilter.UNKNOWN) return false
         // A phone that refuses the policy is taken as one that lets alarms through: the muted
         // alarm stream still tells the effect.
@@ -78,6 +72,22 @@ class DeviceChecks(private val context: Context) {
             (notifications.consolidatedNotificationPolicy.priorityCategories and NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS) != 0
         }.getOrDefault(true)
         return DoNotDisturb.silencesAlarms(filter, allowsAlarms, audio.isStreamMute(AudioManager.STREAM_ALARM))
+    }
+
+    /**
+     * Owner decision of 23.12.2026 (Issue #261): whether a media volume at zero is the work of
+     * "Do not disturb" (total silence), so that the hint names it instead of the volume.
+     */
+    fun cameraSilencedByDnd(mediaVolumeZero: Boolean): Boolean =
+        DoNotDisturb.silencesTheCamera(interruptionFilter(), mediaVolumeZero)
+
+    /** The filter of "Do not disturb" in effect; reading it needs no access to the policy. */
+    private fun interruptionFilter(): InterruptionFilter = when (notifications.currentInterruptionFilter) {
+        NotificationManager.INTERRUPTION_FILTER_ALL -> InterruptionFilter.ALL
+        NotificationManager.INTERRUPTION_FILTER_PRIORITY -> InterruptionFilter.PRIORITY
+        NotificationManager.INTERRUPTION_FILTER_ALARMS -> InterruptionFilter.ALARMS
+        NotificationManager.INTERRUPTION_FILTER_NONE -> InterruptionFilter.NONE
+        else -> InterruptionFilter.UNKNOWN
     }
 
     private val notifications = context.getSystemService(NotificationManager::class.java)

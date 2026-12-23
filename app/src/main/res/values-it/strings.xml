@@ -95,6 +95,7 @@
     <string name="home_muted_hint">L\'audio è silenziato su questo telefono. L\'allarme per la perdita della connessione resta attivo.</string>
     <string name="home_volume_zero_hint">Il volume multimediale del telefono è a zero. Non puoi sentire la telecamera.</string>
     <string name="home_dnd_hint">«Non disturbare» al momento non lascia passare gli allarmi. Se la connessione si interrompe, potresti non sentire l\'allarme.</string>
+    <string name="home_volume_zero_dnd_hint">«Non disturbare» al momento silenzia anche l\'audio della telecamera. Non puoi sentire la telecamera, e alzare il volume non serve.</string>
     <string name="home_bluetooth_hint">L\'audio della telecamera va a un dispositivo Bluetooth. Lo senti solo lì.</string>
     <string name="home_disclaimer">NapReceiver non è un dispositivo medico e non sostituisce la supervisione.</string>
     <string name="camera_title_new">Configura telecamera</string>

@@ -89,6 +89,7 @@
     <string name="home_muted_hint">Der Ton ist auf diesem Handy stummgeschaltet. Der Alarm bei Verbindungsverlust bleibt an.</string>
     <string name="home_volume_zero_hint">Die Medienlautstärke des Handys ist null. Du hörst die Kamera nicht.</string>
     <string name="home_dnd_hint">„Bitte nicht stören“ lässt gerade keine Alarme durch. Geht die Verbindung verloren, hörst du den Alarm womöglich nicht.</string>
+    <string name="home_volume_zero_dnd_hint">„Bitte nicht stören“ schaltet gerade auch den Ton der Kamera stumm. Du hörst die Kamera nicht, und lauter stellen hilft nicht.</string>
     <string name="home_bluetooth_hint">Der Ton der Kamera geht an ein Bluetooth-Gerät. Du hörst ihn nur dort.</string>
     <string name="home_disclaimer">NapReceiver ist kein Medizinprodukt und ersetzt keine Aufsicht.</string>
     <string name="camera_title_new">Kamera einrichten</string>

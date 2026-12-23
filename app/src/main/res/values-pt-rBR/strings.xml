@@ -96,6 +96,7 @@
     <string name="home_muted_hint">O som está silenciado neste celular. O alarme por perda de conexão continua ativo.</string>
     <string name="home_volume_zero_hint">O volume de mídia do celular está em zero. Você não consegue ouvir a câmera.</string>
     <string name="home_dnd_hint">O “Não perturbe” não está deixando passar alarmes agora. Se a conexão cair, talvez você não ouça o alarme.</string>
+    <string name="home_volume_zero_dnd_hint">O “Não perturbe” também está silenciando o som da câmera agora. Você não consegue ouvir a câmera, e aumentar o volume não adianta.</string>
     <string name="home_bluetooth_hint">O som da câmera vai para um dispositivo Bluetooth. Você só ouve lá.</string>
     <string name="home_disclaimer">O NapReceiver não é um dispositivo médico e não substitui a supervisão.</string>
     <string name="camera_title_new">Configurar câmera</string>

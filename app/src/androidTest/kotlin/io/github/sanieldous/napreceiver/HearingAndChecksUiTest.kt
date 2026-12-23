@@ -361,6 +361,24 @@ class HearingAndChecksUiTest {
         compose.onNodeWithTag("home_volume_zero_hint").performScrollTo().assertExists()
         compose.onNodeWithTag("home_dnd_hint").performScrollTo().assertExists()
         assertTrue(compose.onAllNodesWithTag("home_bluetooth_hint").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("home_volume_zero_dnd_hint").fetchSemanticsNodes().isEmpty())
+
+        // Owner decision of 23.12.2026: when total silence is what mutes the camera, the hint names
+        // "Do not disturb" and offers no "turn up"; the button of the note is the way out.
+        compose.runOnIdle {
+            ui = connected.copy(
+                volumeZero = true,
+                volumeZeroByDnd = true,
+                hearingInState = true,
+                stateText = context.getString(R.string.watchdog_connected_volume_zero),
+                alarmSilencedByDnd = true,
+            )
+        }
+        compose.onNodeWithTag("home_volume_zero_dnd_hint").performScrollTo()
+            .assertTextEquals(context.getString(R.string.home_volume_zero_dnd_hint) + " " + context.getString(R.string.home_call_noise_on))
+        assertTrue(compose.onAllNodesWithTag("home_volume_zero_hint").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithTag("home_raise_volume").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("home_open_dnd").performScrollTo().assertExists()
 
         // Nothing to note: no hint and the calm state.
         compose.runOnIdle { ui = connected }

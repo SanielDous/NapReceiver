@@ -251,6 +251,13 @@ object MonitorMode {
     var soundOnBluetooth: Boolean = false
 
     /**
+     * Owner decision of 23.12.2026 (issue #261): [mediaVolumeZero] is the work of "Do not disturb"
+     * (total silence), so turning up the volume cannot help.
+     */
+    @Volatile
+    var volumeZeroByDnd: Boolean = false
+
+    /**
      * F11, F33: whether the user hears the monitor on this phone, and if not, why, as the state on
      * the screens says it. [Hearing.HEARD] while monitoring is off. Read by the hint when the app is
      * left (F9a).

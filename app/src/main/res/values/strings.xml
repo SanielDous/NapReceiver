@@ -92,6 +92,7 @@
     <string name="home_muted_hint">Sound is muted on this phone. The alarm on connection loss stays on.</string>
     <string name="home_volume_zero_hint">The media volume of the phone is at zero. You cannot hear the camera.</string>
     <string name="home_dnd_hint">Do Not Disturb lets no alarms through right now. If the connection is lost, you may not hear the alarm.</string>
+    <string name="home_volume_zero_dnd_hint">Do Not Disturb is muting the sound of the camera as well right now. You cannot hear the camera, and turning up the volume does not help.</string>
     <string name="home_bluetooth_hint">The sound of the camera goes to a Bluetooth device. You only hear it there.</string>
     <string name="home_disclaimer">NapReceiver is not a medical device and does not replace supervision.</string>
     <string name="camera_title_new">Set up camera</string>

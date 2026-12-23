@@ -94,6 +94,7 @@
     <string name="home_muted_hint">El sonido está silenciado en este teléfono. La alarma por pérdida de conexión sigue activa.</string>
     <string name="home_volume_zero_hint">El volumen multimedia del teléfono está a cero. No puedes oír la cámara.</string>
     <string name="home_dnd_hint">«No molestar» no deja pasar alarmas ahora mismo. Si se pierde la conexión, es posible que no oigas la alarma.</string>
+    <string name="home_volume_zero_dnd_hint">«No molestar» también está silenciando ahora el sonido de la cámara. No puedes oír la cámara, y subir el volumen no ayuda.</string>
     <string name="home_bluetooth_hint">El sonido de la cámara va a un dispositivo Bluetooth. Solo lo oyes allí.</string>
     <string name="home_disclaimer">NapReceiver no es un dispositivo médico y no sustituye la supervisión.</string>
     <string name="camera_title_new">Configurar cámara</string>

@@ -1348,7 +1348,16 @@ internal fun longestWordWidth(measurer: TextMeasurer, text: String, style: TextS
  */
 @Composable
 private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Unit) {
-    if (ui.running && ui.volumeZero) {
+    if (ui.running && ui.volumeZero && ui.volumeZeroByDnd) {
+        // Owner decision of 23.12.2026 (issue #261): total silence of "Do not disturb" mutes the
+        // camera, and turning up the volume cannot help. The hint names the cause; the way out is
+        // the button of the note about "Do not disturb" right below (DeviceNoteHints).
+        Text(
+            (stringResource(R.string.home_volume_zero_dnd_hint) + " " + ui.noiseHint).trim(),
+            color = NapTheme.extended.warning,
+            modifier = Modifier.testTag("home_volume_zero_dnd_hint"),
+        )
+    } else if (ui.running && ui.volumeZero) {
         // F11, F33: the media volume of the phone at zero is silence as well, and the app can help
         // with it: the same way out as in the checks before a start (F27).
         Text(

@@ -36,6 +36,8 @@ data class MonitorUi(
     val silent: Boolean = false,
     /** F11, F33: the media volume of the phone is at zero, and nothing else explains the silence. */
     val volumeZero: Boolean = false,
+    /** Owner decision of 23.12.2026 (issue #261): [volumeZero] comes from "Do not disturb" (total silence). */
+    val volumeZeroByDnd: Boolean = false,
     /** Issue #261, point 2: "Do not disturb" silences alarms; a note of its own, no alarm. */
     val alarmSilencedByDnd: Boolean = false,
     /** Issue #261, point 4: the sound goes to a Bluetooth device; a note of its own, no alarm. */
@@ -112,6 +114,7 @@ private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = Monito
     noiseHint = MonitorMode.noiseText,
     silent = MonitorMode.volume == 0f,
     volumeZero = MonitorMode.mediaVolumeZero,
+    volumeZeroByDnd = MonitorMode.volumeZeroByDnd,
     alarmSilencedByDnd = MonitorMode.alarmSilencedByDnd,
     soundOnBluetooth = MonitorMode.soundOnBluetooth,
     batteryWarning = MonitorMode.batteryText,
