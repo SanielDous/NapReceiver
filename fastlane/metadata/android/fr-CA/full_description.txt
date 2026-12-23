@@ -8,11 +8,11 @@
 - Pensée pour la nuit : sombre par défaut, utilisable d’une main, avec les boutons pour couper le son et terminer la surveillance jusque dans la notification.
 - Achat unique : sans abonnement, rien à acheter dans l’appli.
 
-* NapReceiver lui-même ne se connecte jamais à Internet. Que ta caméra le fasse ou non se décide dans ton routeur : si tu y bloques l’accès à Internet de la caméra, l’image et le son ne quittent pas ta maison. Le guide (en anglais) explique comment : https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+* NapReceiver ne contacte de lui-même aucun serveur sur Internet : il se connecte uniquement à l’adresse de caméra que tu saisis. Que la caméra elle-même aille sur Internet ou non se décide dans ton routeur : si tu y bloques l’accès à Internet de la caméra, l’image et le son ne quittent pas ta maison. Le guide (en anglais) explique comment : https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
 Ce qu’il te faut :
 - Un téléphone sous Android 13 ou plus récent.
-- Une caméra Wi-Fi branchée sur secteur qui propose dans ton réseau domestique un flux local (RTSP) avec du son. L’appli cherche les caméras dans ton Wi-Fi via ONVIF et les ports RTSP. Tu peux aussi saisir l’adresse toi-même. Testée avec l’appli : TP-Link Tapo C110. Devraient fonctionner, pas encore essayées : d’autres caméras Tapo sur secteur (comme les C100, C200, C210 et C220) et les caméras Reolink sur secteur comme la E1 Pro. Les caméras qui ne fonctionnent que par le cloud (Ring, Blink, Arlo, Google Nest), les caméras sur batterie et les moniteurs pour bébé tout faits ne fonctionnent pas. Liste des caméras (en anglais) : https://sanieldous.github.io/NapReceiver/
+- Une caméra Wi-Fi branchée sur secteur qui propose dans ton réseau domestique un flux local (RTSP) avec du son. L’appli cherche les caméras dans ton Wi-Fi via ONVIF et les ports RTSP. Tu peux aussi saisir l’adresse toi-même. Testée avec l’appli : TP-Link Tapo C110. Devraient fonctionner, pas encore essayées : d’autres caméras Tapo sur secteur (comme les C100, C200, C210 et C220) et les caméras Reolink sur secteur comme la E1 Pro. Les caméras qui ne fonctionnent que par le cloud (Ring, Blink, Arlo, Google Nest), les caméras sur batterie et les moniteurs pour bébé tout faits ne fonctionnent pas. NapReceiver est une appli indépendante, sans lien avec aucun de ces fabricants de caméras. Liste des caméras (en anglais) : https://sanieldous.github.io/NapReceiver/
 - Le téléphone et la caméra dans le même réseau Wi-Fi.
 
 L’appli ne détecte ni les pleurs ni les mouvements, n’enregistre pas, ne permet pas de parler à travers la caméra et ne fonctionne pas en dehors de ton réseau domestique. Elle ne lit qu’une caméra à la fois.
