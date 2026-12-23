@@ -93,6 +93,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.Hyphens
@@ -931,12 +932,18 @@ private fun AdvancedRow(category: SettingsCategory, names: List<String>, expande
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.semantics { heading() },
             )
+            // Whole, in as many lines as it takes: it is what tells what "Advanced" holds (S3). Cut
+            // after two lines it lost names in Polish at font 1.3 (issue #264, screens check).
+            // Long words ("Verbindungsversuchen") break at a syllable, by the rules of the language
+            // shown, as the titles of the rows do.
             Text(
                 names.joinToString(", "),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    hyphens = Hyphens.Auto,
+                    localeList = LocaleList(LocalConfiguration.current.locales.toLanguageTags()),
+                ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("settings_advanced_" + category.name.lowercase() + "_names"),
             )
         }
         Icon(
@@ -1912,7 +1919,7 @@ private fun AlarmSoundSetting(soundUri: String?, active: Boolean, onChange: (Str
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.setting_alarm_sound_title), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.setting_alarm_sound_title), style = settingTitleStyle())
         Text(
             if (soundUri == null) stringResource(R.string.setting_alarm_sound_default) else title ?: stringResource(R.string.setting_alarm_sound_own),
             modifier = Modifier.testTag("settings_alarm_sound_value"),
@@ -1957,7 +1964,7 @@ private fun AlarmSoundSetting(soundUri: String?, active: Boolean, onChange: (Str
 @Composable
 private fun NoiseVibrationSetting(value: NoiseVibration, default: NoiseVibration, onChange: (NoiseVibration) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.selectableGroup()) {
-        Text(stringResource(R.string.setting_noise_vibration_title), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.setting_noise_vibration_title), style = settingTitleStyle())
         Text(stringResource(R.string.setting_noise_vibration_text), style = MaterialTheme.typography.bodySmall)
         NoiseVibration.entries.forEach { choice ->
             Row(
@@ -2014,7 +2021,7 @@ private fun SwitchSetting(
                 .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
                 .testTag(tag),
         ) {
-            Text(stringResource(title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(stringResource(title), style = settingTitleStyle(), modifier = Modifier.weight(1f))
             Switch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
         Text(stringResource(description), style = MaterialTheme.typography.bodySmall)
@@ -2028,6 +2035,16 @@ private fun SwitchSetting(
         )
     }
 }
+
+/**
+ * The title of a setting on its page. Long words ("Verbindungsversuchen", "verbindingspogingen")
+ * break at a syllable with a large font, by the rules of the language shown (screens check, #320).
+ */
+@Composable
+private fun settingTitleStyle(): TextStyle = MaterialTheme.typography.titleSmall.copy(
+    hyphens = Hyphens.Auto,
+    localeList = LocaleList(LocalConfiguration.current.locales.toLanguageTags()),
+)
 
 /** The unit of a number setting: short on screen, spelled out for TalkBack. */
 private enum class SettingUnit(val short: Int, val spoken: Int) {
@@ -2058,7 +2075,7 @@ private fun NumberSetting(
     val more = stringResource(R.string.setting_more, name)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(name, style = settingTitleStyle(), modifier = Modifier.weight(1f))
             Text(
                 stringResource(unit.short, shown),
                 style = MaterialTheme.typography.titleSmall,
