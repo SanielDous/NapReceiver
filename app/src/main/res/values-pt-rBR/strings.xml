@@ -22,6 +22,7 @@
     <!-- F18b: the background stream failed; the main stream runs in its place until monitoring ends. -->
     <string name="notification_stream_fallback">stream em segundo plano não responde, usando o principal</string>
     <string name="home_stream_fallback">O stream em segundo plano não responde. Até o fim do monitoramento, o stream principal também é usado em segundo plano, o que gasta mais bateria e dados. Verifique os streams na página da câmera.</string>
+    <string name="home_sound_delayed">O som chega com alguns segundos de atraso porque a conexão com a câmera é lenta demais para o stream dela. O que ajuda: melhor recepção de Wi-Fi ou um stream com taxa de dados menor.</string>
     <string name="camera_background_stream_failed">Durante este monitoramento, o stream em segundo plano não respondeu, então o stream principal é usado no lugar dele. Verifique os streams ou não escolha nenhum para o segundo plano.</string>
     <string name="channel_alarm">Alarme</string>
     <string name="watchdog_connecting">Conectando…</string>

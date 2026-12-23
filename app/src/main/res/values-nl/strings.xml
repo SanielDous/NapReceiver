@@ -20,6 +20,7 @@
     <!-- F18b: the background stream failed; the main stream runs in its place until monitoring ends. -->
     <string name="notification_stream_fallback">achtergrondstream antwoordt niet, hoofdstream in gebruik</string>
     <string name="home_stream_fallback">De achtergrondstream antwoordt niet. Tot de bewaking eindigt, loopt ook op de achtergrond de hoofdstream; dat kost meer batterij en data. Controleer de streams op de camerapagina.</string>
+    <string name="home_sound_delayed">Het geluid komt een paar seconden te laat binnen, omdat de verbinding met de camera te traag is voor de stream. Wat helpt: betere wifi-ontvangst of een stream met een lagere datasnelheid.</string>
     <string name="camera_background_stream_failed">Tijdens deze bewaking antwoordde de achtergrondstream niet, daarom loopt in plaats daarvan de hoofdstream. Controleer de streams, of kies voor de achtergrond geen eigen stream.</string>
     <string name="channel_alarm">Alarm</string>
     <string name="watchdog_connecting">Verbinding maken…</string>

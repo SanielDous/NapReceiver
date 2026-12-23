@@ -1,0 +1,276 @@
+package io.github.sanieldous.napreceiver.core.stream
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SoundLagTest {
+
+    /**
+     * A camera sending G.711 (8 kHz) in packets of 20 ms over a link to a player. Times in ms of
+     * the phone. [cameraPpm] makes the camera's clock run fast (+) or slow (-) against the phone's.
+     * Packets the link does not pass yet wait in [queue], as in the camera's send queue.
+     */
+    private class Stream(val cameraPpm: Double = 0.0) {
+        val lag = SoundLag()
+        var nowMs = 10_000L
+        var timestamp = 4_294_000_000L
+        private var ticks = 0.0
+        val queue = ArrayDeque<Long>()
+
+        /** The player's position: Media3 counts it from a base of its own. */
+        var positionMs = 123_456L
+
+        /** The camera sends a packet; the link passes [pass] of the waiting ones. */
+        private fun packet(pass: Int) {
+            nowMs += PACKET_MS
+            ticks += PACKET_TICKS * (1 + cameraPpm / 1e6)
+            val whole = ticks.toLong()
+            ticks -= whole
+            timestamp = (timestamp + whole) and 0xFFFF_FFFFL
+            queue.addLast(timestamp)
+            repeat(minOf(pass, queue.size)) { lag.audioPacket(nowMs, queue.removeFirst(), CLOCK_HZ) }
+        }
+
+        /** [ms] pass, the link passes everything, and the player plays at [speed] (0: it waits). */
+        fun run(ms: Long, speed: Double = 1.0) = repeat((ms / PACKET_MS).toInt()) {
+            packet(pass = Int.MAX_VALUE)
+            positionMs += (PACKET_MS * speed).toLong()
+        }
+
+        /** [ms] pass and nothing arrives; the player waits once its buffer is gone. */
+        fun stall(ms: Long) = repeat((ms / PACKET_MS).toInt()) { packet(pass = 0) }
+
+        /** [ms] pass with a link that passes 4 of 5 packets, and the player plays what arrives. */
+        fun slowLink(ms: Long) = repeat((ms / PACKET_MS).toInt()) { i ->
+            val pass = if (i % 5 == 0) 0 else 1
+            packet(pass)
+            positionMs += PACKET_MS * pass
+        }
+
+        fun measure(): SoundLag.Measure = checkNotNull(lag.measure(nowMs, positionMs))
+
+        companion object {
+            const val PACKET_MS = 20L
+            const val CLOCK_HZ = 8_000
+            const val PACKET_TICKS = 160
+        }
+    }
+
+    @Test
+    fun `nothing to measure before the first packet`() {
+        assertNull(SoundLag().measure(1_000, 0))
+    }
+
+    @Test
+    fun `a stream that flows has no lag, also across the wrap of the RTP timestamps`() {
+        val s = Stream()
+        repeat(120) {
+            s.run(1_000)
+            val m = s.measure()
+            assertEquals(0, m.heldMs)
+            assertEquals(0, m.networkMs)
+        }
+    }
+
+    @Test
+    fun `held sound after a stall is measured, and playing faster wins it back`() {
+        val s = Stream()
+        s.run(5_000)
+        s.measure()
+        // The link stalls for 4 s, the player waits; then the backlog arrives at once.
+        s.stall(4_000)
+        s.run(Stream.PACKET_MS)
+        val held = s.measure().heldMs
+        assertTrue(held in 3_900..4_100, "held $held")
+        // At 1.1, 0.1 s is won back per second.
+        repeat(10) {
+            s.run(1_000, speed = 1.1)
+            s.measure()
+        }
+        val after = s.measure().heldMs
+        assertTrue(after in held - 1_100..held - 900, "held $after after 10 s at 1.1")
+        assertEquals(0, s.measure().networkMs)
+    }
+
+    @Test
+    fun `a link slower than the stream shows as network lag, not as held sound`() {
+        val s = Stream()
+        s.run(5_000)
+        s.measure()
+        repeat(20) {
+            s.slowLink(1_000)
+            s.measure()
+        }
+        val m = s.measure()
+        assertTrue(m.networkMs in 3_800..4_200, "network ${m.networkMs}")
+        assertTrue(m.heldMs < 300, "held ${m.heldMs}")
+    }
+
+    @Test
+    fun `a delay of the network that stays is forgotten after the window`() {
+        val lag = SoundLag()
+        var now = 0L
+        var timestamp = 0L
+        var position = 0L
+        fun second() {
+            repeat(50) {
+                now += 20
+                timestamp += 160
+                lag.audioPacket(now, timestamp, 8_000)
+                position += 20
+            }
+            lag.measure(now, position)
+        }
+        repeat(5) { second() }
+        // From now on every packet arrives 1.5 s after it was sent, not at once; the player waits once.
+        now += 1_500
+        repeat(5) { second() }
+        val during = checkNotNull(lag.measure(now, position))
+        assertEquals(1_500, during.networkMs)
+        assertEquals(0, during.heldMs)
+        repeat(31) { second() }
+        assertEquals(0, checkNotNull(lag.measure(now, position)).networkMs)
+    }
+
+    @Test
+    fun `a camera clock off by 100 ppm either way adds no network lag over a night`() {
+        for (ppm in listOf(-100.0, 100.0)) {
+            val s = Stream(cameraPpm = ppm)
+            repeat(12 * 3600) {
+                s.run(1_000)
+                if (it % 10 == 0) s.measure()
+            }
+            assertTrue(s.measure().networkMs < 50, "$ppm ppm: ${s.measure()}")
+        }
+    }
+
+    @Test
+    fun `a reordered packet adds nothing`() {
+        val s = Stream()
+        s.run(5_000)
+        val before = s.measure()
+        s.lag.audioPacket(s.nowMs, (s.timestamp - 10 * Stream.PACKET_TICKS) and 0xFFFF_FFFFL, Stream.CLOCK_HZ)
+        assertEquals(before, s.measure())
+    }
+
+    @Test
+    fun `a new session starts from scratch`() {
+        val s = Stream()
+        s.run(5_000)
+        s.measure()
+        s.lag.reset()
+        assertNull(s.lag.measure(s.nowMs, s.positionMs))
+    }
+}
+
+class LagControlTest {
+
+    private fun m(held: Long, network: Long = 0) = SoundLag.Measure(held, network)
+
+    @Test
+    fun `catches up from 1,5 s of held sound down to 0,5 s, and not before`() {
+        val c = LagControl()
+        assertEquals(1f, c.update(0, m(1_400), true, true).speed)
+        assertEquals(1.1f, c.update(1_000, m(1_500), true, true).speed)
+        assertEquals(1.1f, c.update(2_000, m(900), true, true).speed)
+        assertEquals(1f, c.update(3_000, m(500), true, true).speed)
+        // Hysteresis: not again until 1.5 s.
+        assertEquals(1f, c.update(4_000, m(1_200), true, true).speed)
+    }
+
+    @Test
+    fun `sound held by the network is not caught up by playing faster`() {
+        val c = LagControl()
+        assertEquals(1f, c.update(0, m(200, 4_000), true, true).speed)
+    }
+
+    @Test
+    fun `far behind for 10 s reconnects`() {
+        val c = LagControl()
+        for (t in 0..9) assertFalse(c.update(t * 1_000L, m(6_000), true, true).reconnect)
+        val step = c.update(10_000, m(6_000), true, true)
+        assertTrue(step.reconnect)
+        assertEquals(1f, step.speed)
+    }
+
+    @Test
+    fun `behind for 60 s although catching up reconnects`() {
+        val c = LagControl()
+        for (t in 0..59) assertFalse(c.update(t * 1_000L, m(500, 2_000), true, true).reconnect)
+        assertTrue(c.update(60_000, m(500, 2_000), true, true).reconnect)
+    }
+
+    @Test
+    fun `a moment under the limit starts the time anew`() {
+        val c = LagControl()
+        for (t in 0..8) c.update(t * 1_000L, m(6_000), true, true)
+        c.update(9_000, m(4_000), true, true)
+        for (t in 10..19) assertFalse(c.update(t * 1_000L, m(6_000), true, true).reconnect)
+        assertTrue(c.update(20_000, m(6_000), true, true).reconnect)
+    }
+
+    @Test
+    fun `no reconnect while the service may not, and the time starts anew once the stream does not stand`() {
+        val c = LagControl()
+        for (t in 0..30) assertFalse(c.update(t * 1_000L, m(6_000), true, false).reconnect)
+        assertEquals(1f, c.update(31_000, null, false, true).speed)
+        // The time starts anew after the stream did not stand.
+        assertFalse(c.update(32_000, m(6_000), true, true).reconnect)
+    }
+
+    /** A link too slow for the stream: the player waits again and again; the time behind goes on. */
+    @Test
+    fun `ticks at which the player waits neither end the time behind nor the catching up`() {
+        val c = LagControl()
+        assertEquals(1.1f, c.update(0, m(6_000), true, true).speed)
+        for (t in 1..9) {
+            val measure = if (t % 2 == 0) m(6_000) else null
+            val step = c.update(t * 1_000L, measure, true, true)
+            assertFalse(step.reconnect)
+            assertEquals(1.1f, step.speed)
+        }
+        assertTrue(c.update(10_000, m(6_000), true, true).reconnect)
+    }
+
+    @Test
+    fun `at most 3 reconnects in 30 min, then the sound is said to be delayed`() {
+        val c = LagControl()
+        var t = 0L
+        val reconnectsAt = mutableListOf<Long>()
+        var delayedAt: Long? = null
+        while (t < 29 * 60_000L) {
+            val step = c.update(t, m(0, 6_000), true, true)
+            if (step.reconnect) reconnectsAt += t
+            if (step.delayed && delayedAt == null) delayedAt = t
+            t += 1_000
+        }
+        assertEquals(listOf(10_000L, 21_000L, 32_000L), reconnectsAt)
+        assertEquals(0, c.reconnectsLeft)
+        // After the third, 10 s behind with none left: the notice.
+        assertEquals(43_000L, delayedAt)
+    }
+
+    @Test
+    fun `the notice goes once the sound is under 1,5 s for 10 s, and the bound frees after 30 min`() {
+        val c = LagControl()
+        var t = 0L
+        while (!c.update(t, m(0, 6_000), true, true).delayed) t += 1_000
+        for (i in 1..10) {
+            t += 1_000
+            assertTrue(c.update(t, m(0, 1_000), true, true).delayed, "at $i s")
+        }
+        t += 1_000
+        assertFalse(c.update(t, m(0, 1_000), true, true).delayed)
+        // The first reconnect was at 10 s; 30 min later one is free again.
+        t = 10_000 + 30 * 60_000L
+        var reconnected = false
+        for (i in 0..10) {
+            if (c.update(t, m(0, 6_000), true, true).reconnect) reconnected = true
+            t += 1_000
+        }
+        assertTrue(reconnected)
+    }
+}
