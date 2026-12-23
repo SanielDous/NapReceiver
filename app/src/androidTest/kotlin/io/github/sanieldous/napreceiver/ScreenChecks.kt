@@ -501,7 +501,13 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         private fun overflows(layout: TextLayoutResult): Boolean =
             layout.getLineBottom(layout.lineCount - 1) > layout.size.height + SLACK_PX || linesRight(layout) > layout.size.width + SLACK_PX
 
-        private fun linesRight(layout: TextLayoutResult): Float = (0 until layout.lineCount).maxOf { layout.getLineRight(it) }
+        /**
+         * The widest line, by its width and not its right edge: a centred text in a box as wide as
+         * its words is laid out in a paragraph as wide as the room, so its lines stand centred far
+         * right of the box although they fit it (run 51306813604: "Erlauben" 136 px "wide" in a
+         * button label of 59 px, drawn whole).
+         */
+        private fun linesRight(layout: TextLayoutResult): Float = (0 until layout.lineCount).maxOf { layout.getLineRight(it) - layout.getLineLeft(it) }
 
         private fun layoutOf(node: SemanticsNode): TextLayoutResult? {
             val layouts = mutableListOf<TextLayoutResult>()

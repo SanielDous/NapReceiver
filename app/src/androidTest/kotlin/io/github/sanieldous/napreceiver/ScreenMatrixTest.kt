@@ -617,8 +617,10 @@ class ScreenMatrixTest(private val run: Run) {
          */
         val SMOKE = listOf(
             Run("es", STORE_PHONE, 1f, listOf(Case.HOME_ALARM), subset = true),
-            // The same with the layout of main before PR 282: the check must find the note cut off.
-            Run("es", STORE_PHONE, 1f, listOf(Case.HOME_ALARM), subset = true, counterProof = true),
+            // The layout of main before PR 282: the check must find the note behind the buttons. On
+            // the store phone without a camera picture the note now fits even so (run 51306813604,
+            // nothing more below); on the small phone at 1.3 it stands wholly below the fold.
+            Run("es", SMALL_PHONE, 1.3f, listOf(Case.HOME_ALARM), subset = true, counterProof = true),
             Run("de", STORE_PHONE, 1f, listOf(Case.HOME_ALARM), subset = true),
             Run("fr", SMALL_PHONE, 2f, listOf(Case.ALARM_SCREEN, Case.SETUP_SAFETY_NOTE), subset = true),
             Run("pl", PHONE, 1.3f, listOf(Case.SETTINGS_ALARM), subset = true),
