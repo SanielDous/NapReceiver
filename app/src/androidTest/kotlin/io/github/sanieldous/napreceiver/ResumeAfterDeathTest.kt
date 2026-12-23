@@ -742,6 +742,10 @@ class ResumeAfterDeathTest {
         marker.counted(deathsInRow = 2, crashesInRow = 1, nowMs = SystemClock.elapsedRealtime() - 30_000)
         open()
         waitForTag("home_ended_hint")
+        // The hint stands at once, the start button only once the stored camera is loaded, off the
+        // main thread and unseen by Compose's idle state (big run 51234775766, API 35: the tap
+        // found no button in one of three runs).
+        waitForTag("home_start")
 
         compose.onNodeWithTag("home_start").performClick()
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }

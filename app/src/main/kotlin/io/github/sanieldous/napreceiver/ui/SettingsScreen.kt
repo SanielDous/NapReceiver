@@ -162,6 +162,8 @@ fun SettingsScreen(
     leaving: Boolean = false,
     // F8a, issue #242: whether the phone, and Android for this app, offer picture-in-picture.
     pictureInPictureSupport: PictureInPictureSupport = PictureInPictureSupport.AVAILABLE,
+    // O2b, issue #262: the page of the licences, a screen of its own above the settings.
+    onOpenLicences: () -> Unit = {},
 ) {
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) onExport(uri)
@@ -247,6 +249,7 @@ fun SettingsScreen(
         onAcknowledgeTestAlarm = { go(onAcknowledgeTestAlarm) },
         onAskVpnOverMobileData = { go { confirmVpnOverMobileData = true } },
         pictureInPictureSupport = pictureInPictureSupport,
+        onOpenLicences = { go(onOpenLicences) },
     )
 
     val category = page.category
@@ -524,6 +527,7 @@ private class Rows(
     // N4a: switching the way through a VPN app over mobile data on asks first (S5).
     val onAskVpnOverMobileData: () -> Unit,
     val pictureInPictureSupport: PictureInPictureSupport,
+    val onOpenLicences: () -> Unit,
 )
 
 /** The first page: the categories with their values, then the setup and the safety note. */
@@ -1376,7 +1380,7 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
                     Text(
                         stringResource(R.string.setting_vpn_mobile_running),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = NapTheme.extended.warning,
                         modifier = Modifier.testTag("settings_vpn_mobile_running"),
                     )
                 }
@@ -1480,6 +1484,14 @@ private fun ItemContent(item: SettingsItem, rows: Rows) {
         )
         SettingsItem.PRIVACY_POLICY -> BrowserRow(item, rows, R.string.url_privacy_policy, R.drawable.ic_lock)
         SettingsItem.LEGAL_NOTICE -> BrowserRow(item, rows, R.string.url_legal_notice, R.drawable.ic_info)
+        // O2b: a page in the app, not the browser; nothing on it goes online (N4).
+        SettingsItem.LICENCES -> ActionRow(
+            title = stringResource(item.title),
+            text = stringResource(R.string.settings_licences_text),
+            tag = item.tag,
+            onClick = rows.onOpenLicences,
+            icon = R.drawable.ic_info,
+        )
     }
 }
 
@@ -1623,7 +1635,14 @@ private fun ShareLogRow(tag: String) {
         )
         note?.let {
             Padded {
-                Text(stringResource(it), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_share_log_note"))
+                // UI review O4: said by TalkBack when it appears, as the notes beside it.
+                Text(
+                    stringResource(it),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("settings_share_log_note"),
+                )
             }
         }
     }
@@ -1754,6 +1773,7 @@ val SettingsItem.title: Int
         SettingsItem.SAFETY_NOTE -> R.string.action_safety_note
         SettingsItem.PRIVACY_POLICY -> R.string.action_privacy_policy
         SettingsItem.LEGAL_NOTICE -> R.string.action_legal_notice
+        SettingsItem.LICENCES -> R.string.action_licences
     }
 
 /** The other texts a row shows under its title. */
@@ -1804,6 +1824,7 @@ val SettingsItem.texts: List<Int>
         SettingsItem.SHOW_SETUP -> listOf(R.string.settings_setup_title, R.string.settings_setup_text)
         SettingsItem.SAFETY_NOTE -> emptyList()
         SettingsItem.PRIVACY_POLICY, SettingsItem.LEGAL_NOTICE -> listOf(R.string.settings_opens_in_browser)
+        SettingsItem.LICENCES -> listOf(R.string.settings_licences_text)
     }
 
 /** The test tag of a row; the parts of a row begin with it (for example `settings_ramp_seconds`). */

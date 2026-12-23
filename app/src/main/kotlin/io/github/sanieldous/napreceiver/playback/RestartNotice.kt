@@ -13,6 +13,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.StartTicketStore
 
 /**
  * Section 14.3: the notification after a restart of the phone. Since Android 15 an app may not
@@ -24,7 +25,11 @@ object RestartNotice {
     /** The service uses the numbers 1 to 5. */
     const val NOTIFICATION_ID = 6
 
-    /** Set on the intent that a tap on the notification sends to the activity. */
+    /**
+     * Set on the intent that a tap on the notification sends to the activity. Issue #261 (10): it
+     * holds the ticket of [StartTicketStore], not just "true", because any app may open the
+     * activity with any extra; only the ticket makes it a start.
+     */
     const val EXTRA_START = "io.github.sanieldous.napreceiver.extra.START_AFTER_RESTART"
 
     private const val CHANNEL = NotificationChannels.RESTART
@@ -96,11 +101,19 @@ object RestartNotice {
         )
     }
 
-    /** What a tap on the notification sends: the app opens and is asked to start monitoring. */
-    fun tapIntent(context: Context): Intent =
-        Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra(EXTRA_START, true)
+    /**
+     * What a tap on the notification sends: the app opens and is asked to start monitoring. Only
+     * for the app's own notifications: the intent carries the secret ticket (issue #261 (10)).
+     * Never throws: the notice "monitoring ended" is built ahead of its alarm. Without a ticket the
+     * tap only opens the app.
+     */
+    fun tapIntent(context: Context): Intent {
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { StartTicketStore(context).issue() }
+            .onSuccess { intent.putExtra(EXTRA_START, it) }
+            .onFailure { DiagnosticLog.add(LOG_TAG, "no ticket for the tap: ${it.javaClass.simpleName}; the tap only opens the app") }
+        return intent
+    }
 
     /** Monitoring runs again, or the user has the app in front of them: the hint has done its job. */
     fun cancel(context: Context) {

@@ -4,6 +4,7 @@
 # tells it apart from a test that always fails.
 #
 # Usage: repeat-tests.sh <runs> <output directory> [Gradle argument ...]
+# With AFTER_EACH_RUN set to a script, that script runs after each run with <output>/rep-k.
 #
 # The results of run k land in <output directory>/rep-k: the JUnit XML with a logcat per test
 # and the HTML report. Every run is started, also after a failed one. Exits with 1 if any run
@@ -32,6 +33,7 @@ for k in $(seq 1 "$runs"); do
   mkdir -p "$out/rep-$k"
   [[ -d "$results" ]] && mv "$results" "$out/rep-$k/results"
   [[ -d "$reports" ]] && mv "$reports" "$out/rep-$k/report"
+  [[ -n "${AFTER_EACH_RUN:-}" ]] && { bash "$AFTER_EACH_RUN" "$out/rep-$k" || echo "$AFTER_EACH_RUN failed."; }
   echo "::endgroup::"
 done
 exit "$status"

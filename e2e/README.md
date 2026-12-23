@@ -39,6 +39,50 @@ of the emulator image. Now and then they made Settings search for Wi-Fi networks
 the virtual Wi-Fi then stalled the camera's stream, and the sparse AAC sound got nothing for 5 to
 6 s, an outage in tests that expect none.
 
+## Waits of the player
+
+Tests that want the sound to play on read the player's waits (state 2) from the detailed log,
+through `WaitSpan` in `PlayerWaits.kt`. For each wait it names the renderer that Media3 last
+reported as not ready before it.
+
+- Where a stream starts or changes (a decoder set up, the picture's surface gone or back, the
+  return to the app), N8 allows an interruption under 1 s.
+- `assertVideoNeverHeldTheSound` in `NotificationPictureE2eTest` tolerates only one kind of wait:
+  a wait under 1 s whose named cause is the audio renderer. That is the emulator's audio stall
+  (AudioTrack `device stall time corrected`, the HAL's `pcm_writei failed`; see #288). Anything
+  else fails: a wait of 1 s or more, any report of the video renderer as not ready, a wait with
+  the video named, and a wait with no renderer named.
+- In `aVideoRendererThatIsNotReadyNeverHoldsTheSoundInTheBackground` (both spans) and in the other
+  waits of `theFirstWaitForTheVideoEndsThePicture`, nothing happens at a decoder or at the
+  picture's surface. N8 does not cover them, and by N8 any interruption there is a defect. The
+  tolerance of the audio renderer's short wait rests there on a decision taken for PR #287, not
+  on N8. Once the emulator's audio path runs without driver errors (#288), it can be tightened.
+- A failure lists every wait with its renderers and the audio device's stall lines in logcat
+  during the span.
+
+## The emulator's audio path
+
+Every emulator of the tests (the shards and the release smoke test in `ci.yml`, the audible-sound
+block, the big run) starts with the same audio path: `emulator-audio.sh` starts PulseAudio on the
+runner with a null sink as the speaker and a virtual display, and sets `EMULATOR_OPTIONS`, the
+action's default options without `-noaudio` and `-no-window`.
+
+- The sound server does not remove the driver errors of the API 35 and 36 images ("pcm_writei
+  failed ... I/O error" in logcat). Per job of three runs, shards 1/2/3/4 and the release smoke
+  test: 1736/1546/3226/1324 and 100 (CI 51268465538), 2033/5513/2236/2176 and 65 (CI 51296566536).
+  The images of API 33 and 37.2 showed none.
+- The errors sit below Android, in the emulator's sound device (virtio-snd). The app's AudioTrack
+  never ran dry; it reports a stall ("device stall time corrected"), and Media3's audio renderer
+  is "not ready" for a moment (see "Waits of the player").
+- What the path brings, as measured: every emulator has the same audio path as the audible-sound
+  block, which needs it to hear the speaker, and after each run `audio-driver-errors.py` counts
+  the driver errors in the job summary. Elsewhere it only reports until three full runs in a row
+  have shown none; the audible-sound block judges them itself (below). Fewer flaky player tests
+  are not shown.
+- It costs no measurable time: the shards took 1060 to 1199 s with it (the two CIs above) and
+  1103 to 1335 s without (six CIs of other pull requests on the same day, 51284818588 to
+  51305855715); the release smoke test 340 and 361 s against 261 to 367 s.
+
 ## Audible sound
 
 Every other test reads the app's own level meter and flags, which sit in front of the player's
@@ -46,8 +90,19 @@ volume, the stream volumes and Android's mixer. `AudibleSoundE2eTest` listens at
 speaker instead (`.github/workflows/audible-sound.yml`; by hand on any branch, called by another
 workflow with `workflow_call`, or on a pull request that changes this block):
 
-- `host-ear-setup.sh` starts PulseAudio on the runner with a null sink `ear` as the emulator's
-  speaker, a virtual display, and `host-ear.py`, which records the monitor of `ear` and answers
+- It runs on API 37.2 (the input `api` picks another). The block proves the app's audible path,
+  not every Android version's sound driver: the emulator's audio driver of the API 35 and 36
+  images failed hundreds to thousands of writes per run ("pcm_writei failed ... I/O error"; the
+  guest's virtio-snd device then plays nothing until the stream closes), the images of API 33 and
+  37.2 none (runs 51270493699, 51273484357, 51278318087 and 51283076681 of #285, December 2026).
+  The app's own log showed no underrun at those breaks ("sound output ran dry"): the loss was
+  below Android's mixer, not in the app's player. Of the two clean images 37.2 is the steady one:
+  the alarm's loop restart stayed at 0.5 to 0.6 s over three runs, while on API 33 it grew from
+  run to run (0.6, 1.0, 1.5 s in 51283076681). API 33, the oldest version the app supports, can
+  join as a second image once that growth is understood; `audio-objects.sh` keeps Android's audio
+  objects after each run for it.
+- `host-ear-setup.sh` sets up the audio path above, whose null sink `ear` is the emulator's
+  speaker, and starts `host-ear.py`, which records the monitor of `ear` and answers
   the tests on 10.0.2.2:8766 with the level of what it heard, the level of the 1000 Hz test tone
   and of 1500 Hz as a control.
 - The emulator starts without `-noaudio` and without `-no-window`: with `-no-window` it runs its
@@ -60,10 +115,58 @@ workflow with `workflow_call`, or on a pull request that changes this block):
 - Before the class and before each test a tone of the test itself must be heard steadily without
   a driver error, so that a silence in a test is the app's. A failure names the driver errors
   seen meanwhile.
+- Once the driver fails, the guest's sound device plays nothing until Android closes the stream
+  (3 s without sound); the ear then hears the open stream's silence, about -100 dBFS. When the ear
+  misses a sound (a tone, the alarm) and the driver failed writes inside that listening span, the
+  test fails with `HostAudioBroken`, "Host audio broken: ...": the instrument's failure. A sound
+  missed without a driver error in its span, and any other failure, is a finding about the app
+  and is never relabelled. Sound where silence was expected counts as host audio only if the
+  driver's errors began before that span and went on into it (a broken device lets out stale
+  sound late); errors that begin only inside it leave the failure the app's (`HostAudioSpans`).
+- The app's own log shows no underrun ("sound output ran dry") at these breaks: the loss is below
+  Android's mixer, in the guest's sound device, not in the app's player.
+- The alarm plays as a looping `Ringtone`, a `MediaPlayer`: the phone's alarm sound (on the
+  emulator about 1 s of beep in a 1.9 s file) and then the player's restart of the loop, 0.7 to
+  1.6 s on the emulator. The ear hears beep, gap, beep, with gaps of up to about 2.5 s (run
+  51273484357). Because of Android's looping player the alarm tests therefore ask for a loud
+  quarter second at least every 3.5 s, over 11 s (at least three loops), not for sound all
+  through (`AlarmGaps.MAX_GAP_MS`, checked by `AlarmGapsTest`). Once the alarm plays on the app's
+  own track with a gapless loop (issue #292), set that constant to 0: no quarter second below the
+  alarm's level. The job summary shows the longest gap of each alarm test and the player's loop
+  restarts from the logcat; the rest of a gap is the file's own silence. "Quieter at the lowest
+  alarm volume" compares the loudest quarter seconds (the beeps), at least 10 dB apart, from the
+  first beep heard at the new volume on: on this path the level changes only at the next loop of
+  Android's looping player, and Android applies a stream volume to the mixer after
+  `getStreamVolume` reports it, on the emulator once about 3 s later (run 51292419061). The new
+  level must be heard within 10 s (`VOLUME_EFFECT_MS`; 1 s once the alarm has its own track,
+  issue #292), and the summary shows the time it took in each run.
+- Measured in the first green run with these rules (51278318087, API 37.2): longest alarm gap
+  1250 ms, loop restarts 0.50 to 0.61 s; at full alarm volume an 11 s rms of -26.9 dBFS and a
+  loudest quarter of -21.1 dBFS, at alarm volume 1 -56.6 and -50.8 dBFS: about 30 dB apart.
+- The tests reach the ear through the emulator's network to the host. Only the connection is
+  tried again, up to three times of 5 s (`EarConnection`, checked by `EarConnectionTest`); a
+  request is never repeated, and until one is sent nothing is measured. The summary counts the
+  further tries. When no try answers, the test fails with `EarUnreachable`, "Harness: ear
+  unreachable: ...": nothing was measured, so it says nothing about the app.
+- `host-ear-report.py` splits the driver's errors of each run by when they came (while the ear
+  listened, at a stream's close, which is expected, or other) and gives the verdict. When every
+  failure was one of the environment ("Host audio broken" or "Harness: ear unreachable"), the
+  workflow boots a fresh emulator and runs the class once more (an environment retry; the summary
+  says "The emulator broke N times ..., repeated on a fresh emulator"); the job is green only if
+  that repeat is clean. Two broken emulators in a row
+  are red, and a failure of the app is never repeated. A run whose tests passed may have at most
+  3 x 62 driver errors (62: the worst passing run measured, run 1 of 51259374259); more fails the
+  job, so that a worse driver shows.
+- QEMU's PulseAudio voice has a buffer of 8192 samples. The emulator has four CPUs on API 35
+  and 36, where with two the driver broke more often, and three on the clean images (33, 37.2):
+  with four of the runner's four the host was about 95 % busy and the ear once unreachable (see
+  the comment in the workflow).
+- `host-ear-watch.sh` keeps the emulator's kernel log (`ear/dmesg.txt`), the runner's load
+  (`ear/vmstat.txt`) and the busiest processes and QEMU threads (`ear/top*.txt`) of the run.
 - The tests: the G.711 and the AAC camera's tone heard while connected and nothing after the
   stop; the app's mute silences the speaker and unmute brings the tone back; the alarm of an
-  outage heard all the time until acknowledged and then nothing; at a media volume of zero no
-  camera but the alarm, which is much quieter at the lowest alarm volume step (alarm stream).
+  outage heard with no gap over the bound above until acknowledged and then nothing; at a media
+  volume of zero no camera but the alarm, which is much quieter at the lowest alarm volume step (alarm stream).
 - They run only with the instrumentation argument `audibleSound=true`; in the shards they are
   skipped. The artifact `audible-results` holds the recording (`ear/heard.wav`) and its marks.
 

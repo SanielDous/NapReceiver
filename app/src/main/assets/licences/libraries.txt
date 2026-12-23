@@ -1,0 +1,129 @@
+# The libraries in the release build of NapReceiver, shown under Settings -> Licences (issue #262,
+# question 4; spec O2b). One line per module of the runtime classpath of fossRelease and
+# playRelease, transitive ones included:
+#
+#   group:name | name shown in the app | SPDX id of the licence
+#
+# The text of each licence is the file <SPDX id>.txt next to this one, verbatim. Versions are left
+# out on purpose: an update of a library keeps its line. Platforms (BOMs) carry no code and are not
+# listed. The task :app:checkLicences fails the build when a module of the release build has no
+# line here or a line names a module the release build no longer has; its message lists both.
+# ./gradlew :app:updateLicences writes this list anew for the release build (see CONTRIBUTING.md).
+# Lines that share a name are shown as one library in the app. A line that begins with "bundled/"
+# names a work that is copied into the app itself rather than a module (the shapes of the Material
+# icons in res/drawable); the check leaves it out of the comparison.
+androidx.activity:activity                                | AndroidX Activity | Apache-2.0
+androidx.activity:activity-compose                        | AndroidX Activity | Apache-2.0
+androidx.activity:activity-ktx                            | AndroidX Activity | Apache-2.0
+androidx.annotation:annotation                            | AndroidX Annotation | Apache-2.0
+androidx.annotation:annotation-experimental               | AndroidX Annotation | Apache-2.0
+androidx.annotation:annotation-jvm                        | AndroidX Annotation | Apache-2.0
+androidx.arch.core:core-common                            | AndroidX Arch Core | Apache-2.0
+androidx.arch.core:core-runtime                           | AndroidX Arch Core | Apache-2.0
+androidx.autofill:autofill                                | AndroidX Autofill | Apache-2.0
+androidx.collection:collection                            | AndroidX Collection | Apache-2.0
+androidx.collection:collection-jvm                        | AndroidX Collection | Apache-2.0
+androidx.collection:collection-ktx                        | AndroidX Collection | Apache-2.0
+androidx.compose.animation:animation                      | Jetpack Compose Animation | Apache-2.0
+androidx.compose.animation:animation-android              | Jetpack Compose Animation | Apache-2.0
+androidx.compose.animation:animation-core                 | Jetpack Compose Animation | Apache-2.0
+androidx.compose.animation:animation-core-android         | Jetpack Compose Animation | Apache-2.0
+androidx.compose.foundation:foundation                    | Jetpack Compose Foundation | Apache-2.0
+androidx.compose.foundation:foundation-android            | Jetpack Compose Foundation | Apache-2.0
+androidx.compose.foundation:foundation-layout             | Jetpack Compose Foundation | Apache-2.0
+androidx.compose.foundation:foundation-layout-android     | Jetpack Compose Foundation | Apache-2.0
+androidx.compose.material3:material3                      | Jetpack Compose Material 3 | Apache-2.0
+androidx.compose.material3:material3-android              | Jetpack Compose Material 3 | Apache-2.0
+androidx.compose.material3:material3-ripple               | Jetpack Compose Material 3 | Apache-2.0
+androidx.compose.material3:material3-ripple-android       | Jetpack Compose Material 3 | Apache-2.0
+androidx.compose.material:material-ripple                 | Jetpack Compose Material Ripple | Apache-2.0
+androidx.compose.material:material-ripple-android         | Jetpack Compose Material Ripple | Apache-2.0
+androidx.compose.runtime:runtime                          | Jetpack Compose Runtime | Apache-2.0
+androidx.compose.runtime:runtime-android                  | Jetpack Compose Runtime | Apache-2.0
+androidx.compose.runtime:runtime-annotation               | Jetpack Compose Runtime | Apache-2.0
+androidx.compose.runtime:runtime-annotation-android       | Jetpack Compose Runtime | Apache-2.0
+androidx.compose.runtime:runtime-retain                   | Jetpack Compose Runtime | Apache-2.0
+androidx.compose.runtime:runtime-retain-android           | Jetpack Compose Runtime | Apache-2.0
+androidx.compose.runtime:runtime-saveable                 | Jetpack Compose Runtime | Apache-2.0
+androidx.compose.runtime:runtime-saveable-android         | Jetpack Compose Runtime | Apache-2.0
+androidx.compose.ui:ui                                    | Jetpack Compose UI | Apache-2.0
+androidx.compose.ui:ui-android                            | Jetpack Compose UI | Apache-2.0
+androidx.compose.ui:ui-geometry                           | Jetpack Compose UI | Apache-2.0
+androidx.compose.ui:ui-geometry-android                   | Jetpack Compose UI | Apache-2.0
+androidx.compose.ui:ui-graphics                           | Jetpack Compose UI | Apache-2.0
+androidx.compose.ui:ui-graphics-android                   | Jetpack Compose UI | Apache-2.0
+androidx.compose.ui:ui-text                               | Jetpack Compose UI | Apache-2.0
+androidx.compose.ui:ui-text-android                       | Jetpack Compose UI | Apache-2.0
+androidx.compose.ui:ui-unit                               | Jetpack Compose UI | Apache-2.0
+androidx.compose.ui:ui-unit-android                       | Jetpack Compose UI | Apache-2.0
+androidx.compose.ui:ui-util                               | Jetpack Compose UI | Apache-2.0
+androidx.compose.ui:ui-util-android                       | Jetpack Compose UI | Apache-2.0
+androidx.concurrent:concurrent-futures                    | AndroidX Concurrent | Apache-2.0
+androidx.core:core                                        | AndroidX Core | Apache-2.0
+androidx.core:core-ktx                                    | AndroidX Core | Apache-2.0
+androidx.core:core-viewtree                               | AndroidX Core | Apache-2.0
+androidx.customview:customview                            | AndroidX Custom View | Apache-2.0
+androidx.customview:customview-poolingcontainer           | AndroidX Custom View | Apache-2.0
+androidx.emoji2:emoji2                                    | AndroidX Emoji2 | Apache-2.0
+androidx.exifinterface:exifinterface                      | AndroidX ExifInterface | Apache-2.0
+androidx.graphics:graphics-path                           | AndroidX Graphics | Apache-2.0
+androidx.graphics:graphics-shapes                         | AndroidX Graphics | Apache-2.0
+androidx.graphics:graphics-shapes-android                 | AndroidX Graphics | Apache-2.0
+androidx.interpolator:interpolator                        | AndroidX Interpolator | Apache-2.0
+androidx.lifecycle:lifecycle-common                       | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-common-java8                 | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-common-jvm                   | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-livedata-core                | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-process                      | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-runtime                      | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-runtime-android              | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-runtime-compose              | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-runtime-compose-android      | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-runtime-ktx                  | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-runtime-ktx-android          | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-service                      | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-viewmodel                    | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-viewmodel-android            | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-viewmodel-ktx                | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-viewmodel-savedstate         | AndroidX Lifecycle | Apache-2.0
+androidx.lifecycle:lifecycle-viewmodel-savedstate-android | AndroidX Lifecycle | Apache-2.0
+androidx.media3:media3-common                             | AndroidX Media3 | Apache-2.0
+androidx.media3:media3-container                          | AndroidX Media3 | Apache-2.0
+androidx.media3:media3-database                           | AndroidX Media3 | Apache-2.0
+androidx.media3:media3-datasource                         | AndroidX Media3 | Apache-2.0
+androidx.media3:media3-decoder                            | AndroidX Media3 | Apache-2.0
+androidx.media3:media3-exoplayer                          | AndroidX Media3 | Apache-2.0
+androidx.media3:media3-exoplayer-rtsp                     | AndroidX Media3 | Apache-2.0
+androidx.media3:media3-extractor                          | AndroidX Media3 | Apache-2.0
+androidx.media3:media3-session                            | AndroidX Media3 | Apache-2.0
+androidx.media3:media3-ui                                 | AndroidX Media3 | Apache-2.0
+androidx.media:media                                      | AndroidX Media | Apache-2.0
+androidx.navigationevent:navigationevent                  | AndroidX NavigationEvent | Apache-2.0
+androidx.navigationevent:navigationevent-android          | AndroidX NavigationEvent | Apache-2.0
+androidx.navigationevent:navigationevent-compose          | AndroidX NavigationEvent | Apache-2.0
+androidx.navigationevent:navigationevent-compose-android  | AndroidX NavigationEvent | Apache-2.0
+androidx.profileinstaller:profileinstaller                | AndroidX Profile Installer | Apache-2.0
+androidx.recyclerview:recyclerview                        | AndroidX RecyclerView | Apache-2.0
+androidx.savedstate:savedstate                            | AndroidX SavedState | Apache-2.0
+androidx.savedstate:savedstate-android                    | AndroidX SavedState | Apache-2.0
+androidx.savedstate:savedstate-compose                    | AndroidX SavedState | Apache-2.0
+androidx.savedstate:savedstate-compose-android            | AndroidX SavedState | Apache-2.0
+androidx.savedstate:savedstate-ktx                        | AndroidX SavedState | Apache-2.0
+androidx.startup:startup-runtime                          | AndroidX App Startup | Apache-2.0
+androidx.tracing:tracing                                  | AndroidX Tracing | Apache-2.0
+androidx.versionedparcelable:versionedparcelable          | AndroidX VersionedParcelable | Apache-2.0
+androidx.window:window                                    | AndroidX WindowManager | Apache-2.0
+androidx.window:window-core                               | AndroidX WindowManager | Apache-2.0
+androidx.window:window-core-android                       | AndroidX WindowManager | Apache-2.0
+com.google.guava:failureaccess                            | Guava | Apache-2.0
+com.google.guava:guava                                    | Guava | Apache-2.0
+com.google.guava:listenablefuture                         | Guava | Apache-2.0
+org.jetbrains.kotlin:kotlin-stdlib                        | Kotlin Standard Library | Apache-2.0
+org.jetbrains.kotlinx:kotlinx-coroutines-android          | kotlinx.coroutines | Apache-2.0
+org.jetbrains.kotlinx:kotlinx-coroutines-core             | kotlinx.coroutines | Apache-2.0
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm         | kotlinx.coroutines | Apache-2.0
+org.jetbrains.kotlinx:kotlinx-serialization-core          | kotlinx.serialization | Apache-2.0
+org.jetbrains.kotlinx:kotlinx-serialization-core-jvm      | kotlinx.serialization | Apache-2.0
+org.jetbrains:annotations                                 | JetBrains Java Annotations | Apache-2.0
+org.jspecify:jspecify                                     | JSpecify | Apache-2.0
+bundled/material-icons                                    | Material Design Icons | Apache-2.0

@@ -86,6 +86,7 @@ import io.github.sanieldous.napreceiver.ui.HomeChipWarning
 import io.github.sanieldous.napreceiver.ui.HomeScreen
 import io.github.sanieldous.napreceiver.ui.HomeStateTone
 import io.github.sanieldous.napreceiver.ui.LocalHomeInsets
+import io.github.sanieldous.napreceiver.ui.MIN_PICTURE_SHARE
 import io.github.sanieldous.napreceiver.ui.MonitorUi
 import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
@@ -537,6 +538,185 @@ class HomeLayoutUiTest {
         assertAlarmInReach(stateWhole = true)
         val card = bounds("home_state_tone")
         assertTrue("the card is not covered", card.bottom <= bounds("home_acknowledge").top)
+    }
+
+    /**
+     * O13, store pictures of PR 256: during an alarm the safety note stands whole above "acknowledge
+     * alarm", in every language of the app. On the phone of the store pictures (411 x 731 dp with
+     * a status bar and a gesture bar) the cause of a failed connection takes two lines in Spanish,
+     * Italian and Dutch, and the note stood behind the button with half its first line in view.
+     * At the normal font size on these phones the picture makes room and the note is whole without
+     * scrolling. On a small phone and with a larger font, where even the picture at half its height
+     * leaves no room, the note comes whole into view at the end of the content, above the button. All cases are looked
+     * at before the test fails, so that one run names every language that fails.
+     */
+    @Test
+    fun duringAnAlarmTheSafetyNoteStandsWholeInEveryLanguage() {
+        class Case(val widthDp: Int, val heightDp: Int, val fontScale: Float, val insets: WindowInsets, val withoutScrolling: Boolean)
+        val storeBars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)
+        val cases = listOf(
+            Case(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1f, storeBars, withoutScrolling = true),
+            Case(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, 1f, storeBars, withoutScrolling = true),
+            // German needs more room than half the picture gives on a phone this small: scrolling.
+            Case(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 1f, WindowInsets(0), withoutScrolling = false),
+            Case(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1.3f, storeBars, withoutScrolling = false),
+            Case(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 2f, WindowInsets(0), withoutScrolling = false),
+        )
+        var words by mutableStateOf(context.resources)
+        fun look(case: Case, locale: Locale) = Look(case.widthDp, case.heightDp, case.fontScale, locale, case.insets)
+        screen(look(cases.first(), Locale.ENGLISH)) {
+            alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
+        }
+        val failures = mutableListOf<String>()
+        for (locale in APP_LOCALES) {
+            for (case in cases) {
+                compose.runOnIdle { words = resources(locale) }
+                show(look(case, locale))
+                val what = "${locale.toLanguageTag()} ${case.widthDp}x${case.heightDp} font ${case.fontScale}"
+                save("alarm-note-${locale.toLanguageTag()}-${case.widthDp}x${case.heightDp}-${case.fontScale}")
+                val note = compose.onNodeWithTag("home_disclaimer").fetchSemanticsNode()
+                val expected = words.getString(R.string.home_disclaimer)
+                if (note.config.getOrNull(SemanticsProperties.Text)?.joinToString("") != expected) failures += "$what: the note says something else"
+                val text = layout(note)
+                if ((0 until text.lineCount).any { text.isLineEllipsized(it) } || text.getLineBottom(text.lineCount - 1) > text.size.height + 1f) {
+                    failures += "$what: the note is not laid out whole"
+                }
+                fun whole(): Boolean {
+                    val shown = unclipped("home_disclaimer")
+                    return shown.top >= viewTop() - 1f && shown.bottom <= unclipped("home_acknowledge").top + 1f
+                }
+                if (whole()) continue
+                if (case.withoutScrolling) {
+                    failures += "$what: the note ${unclipped("home_disclaimer")} is not whole between ${viewTop()} and the acknowledge ${unclipped("home_acknowledge")}"
+                    continue
+                }
+                scrollBy(FAR)
+                if (!whole()) failures += "$what: scrolled to the end, the note ${unclipped("home_disclaimer")} is not whole above the acknowledge ${unclipped("home_acknowledge")}"
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
+     * O13, F8: while more of the home screen is below what is in view, a fade at the lower edge of
+     * the view says so, right above what stays at the bottom; scrolled to the end, and where
+     * everything fits, there is none. During an alarm in German at twice the font on a small phone
+     * the safety note is below; connected on a large phone everything fits.
+     */
+    @Test
+    fun aFadeSaysThatMoreIsBelowWhileTheContentDoesNotFit() {
+        val german = Locale.GERMAN
+        val words = resources(german)
+        var ui by mutableStateOf(alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error)))
+        screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 2f, german)) { ui }
+        assertTrue("the content does not fit", scrolled().second > 0f)
+        val fade = unclipped("home_more_below")
+        val bottom = bounds("home_bottom_actions")
+        assertEquals("the fade ends where what stays at the bottom begins", bottom.top, fade.bottom, PIXEL_SLACK)
+        assertTrue("the fade is no element for TalkBack", compose.onNodeWithTag("home_more_below").fetchSemanticsNode().config.none { (key, _) ->
+            key == SemanticsProperties.Text || key == SemanticsProperties.ContentDescription || key == SemanticsActions.OnClick
+        })
+        scrollBy(FAR)
+        assertGone("home_more_below")
+
+        // Everything fits: no fade.
+        compose.runOnIdle { ui = connected }
+        show(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP))
+        assertEquals("everything fits", 0f, scrolled().second, 0f)
+        assertGone("home_more_below")
+    }
+
+    /**
+     * Review of PR 282, F8: the picture gives way to the safety note only while an alarm is shown.
+     * Without one it keeps its size even where the content then has to scroll; during the alarm,
+     * in Spanish on the store phone, it gets smaller, never below half its height.
+     */
+    @Test
+    fun thePictureMakesRoomOnlyDuringAnAlarm() {
+        val spanish = Locale.forLanguageTag("es")
+        val words = resources(spanish)
+        val cause = words.getString(R.string.cause_player_error)
+        val notice = words.getString(R.string.notice_back_text, "42 s")
+        // The same content with more and more below the state: the media volume at zero, a notice.
+        val extras: List<(MonitorUi) -> MonitorUi> = listOf(
+            { it },
+            { it.copy(volumeZero = true) },
+            { it.copy(notice = notice) },
+            { it.copy(volumeZero = true, notice = notice) },
+        )
+        val outage = interrupted.copy(stateText = words.getString(R.string.card_interrupted), stateCause = cause)
+        val during = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = cause)
+        var ui by mutableStateOf(connected)
+        screen(Look(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1f, spanish, WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp))) { ui }
+        val full = unclipped("video")
+        var scrolls = false
+        var smaller = false
+        for ((index, extra) in extras.withIndex()) {
+            // Without an alarm the picture keeps its size, also where the content then scrolls.
+            compose.runOnIdle { ui = extra(outage) }
+            compose.waitForIdle()
+            if (scrolled().second > 0f) scrolls = true
+            assertEquals("without an alarm the picture keeps its size ($index)", full.width, unclipped("video").width, 1f)
+            // During the alarm it may make room, never below half its height.
+            compose.runOnIdle { ui = extra(during) }
+            compose.waitForIdle()
+            val picture = unclipped("video")
+            if (picture.width < full.width - 1f) smaller = true
+            assertTrue("never below half its height ($index): $picture, full $full", picture.height >= full.height * MIN_PICTURE_SHARE - 1f)
+        }
+        assertTrue("without an alarm the content had to scroll in one of the cases", scrolls)
+        assertTrue("during the alarm the picture made room in one of the cases", smaller)
+    }
+
+    /**
+     * Review of PR 282 (S4): where the picture has made room during an alarm, at half its height or
+     * near it, its buttons still fit: there is no "full screen" during an alarm, and "whole picture"
+     * of a zoomed picture stands whole inside it, at least 48 dp to tap, clear of "acknowledge
+     * alarm". Every language on phones 320 to 411 dp wide.
+     */
+    @Test
+    fun duringAnAlarmTheButtonOfTheZoomFitsTheSmallerPicture() {
+        var words by mutableStateOf(context.resources)
+        val bars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)
+        val looks = listOf(
+            Triple(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, WindowInsets(0)),
+            Triple(MEDIUM_WIDTH_DP, MEDIUM_PHONE_HEIGHT_DP, bars),
+            Triple(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, bars),
+        )
+        fun look(index: Int, locale: Locale) = looks[index].let { (width, height, insets) -> Look(width, height, 1f, locale, insets) }
+        screen(look(0, Locale.ENGLISH)) {
+            alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
+        }
+        val failures = mutableListOf<String>()
+        var smaller = 0
+        for (locale in APP_LOCALES) {
+            for (index in looks.indices) {
+                compose.runOnIdle { words = resources(locale) }
+                show(look(index, locale))
+                val what = "${locale.toLanguageTag()} ${look(index, locale).widthDp}x${look(index, locale).heightDp}"
+                val picture = unclipped("video")
+                if (picture.width < bounds(SCREEN_TAG).width - 2 * EDGE_DP * density - 2f) smaller++
+                if (compose.onAllNodesWithTag("video_zoom_reset").fetchSemanticsNodes().isEmpty()) {
+                    compose.onNodeWithTag("video").performTouchInput { doubleClick(center) }
+                    compose.waitForIdle()
+                }
+                if (compose.onAllNodesWithTag("home_fullscreen").fetchSemanticsNodes().isNotEmpty()) failures += "$what: a full-screen button during the alarm"
+                val reset = compose.onAllNodesWithTag("video_zoom_reset").fetchSemanticsNodes().singleOrNull()
+                if (reset == null) {
+                    failures += "$what: no \"whole picture\" after a double tap"
+                    continue
+                }
+                val touch = reset.touchBoundsInRoot
+                if (touch.height < MIN_TOUCH_DP * density - 1f || touch.width < MIN_TOUCH_DP * density - 1f) failures += "$what: \"whole picture\" $touch is under 48 dp"
+                val shown = reset.boundsInRoot
+                if (shown.top < picture.top - 1f || shown.bottom > picture.bottom + 1f || shown.left < picture.left - 1f || shown.right > picture.right + 1f) {
+                    failures += "$what: \"whole picture\" $shown is not whole inside the picture $picture"
+                }
+                if (shown.overlaps(unclipped("home_acknowledge"))) failures += "$what: \"whole picture\" $shown stands on the acknowledge"
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        assertTrue("the picture made room in some of the cases: $smaller", smaller > 0)
     }
 
     /**
@@ -1678,8 +1858,21 @@ class HomeLayoutUiTest {
         const val CONTROLS_MS = 5_000L
         const val SECOND_MS = 1_000L
         const val DOUBLE_TAP_WAIT_MS = 500L
+        /** A phone 360 dp wide, 800 dp high (the outer screen of a foldable, many small phones). */
+        const val MEDIUM_PHONE_HEIGHT_DP = 800
+
+        /** The least size of a touch target. */
+        const val MIN_TOUCH_DP = 48
+
         const val SMALL_WIDTH_DP = 320
         const val SMALL_HEIGHT_DP = 640
+
+        /** O13: the phone of the store pictures, 1080 x 1920 px at 420 dpi. */
+        const val STORE_PHONE_WIDTH_DP = 411
+        const val STORE_PHONE_HEIGHT_DP = 731
+
+        /** The eight languages of the app (values, values-de, values-es, ...). */
+        val APP_LOCALES: List<Locale> = listOf("en", "de", "es", "fr", "it", "nl", "pl", "pt-BR").map(Locale::forLanguageTag)
         /** Issue #228: the app's texts in Spanish (values-es). */
         val SPANISH: Locale = Locale.forLanguageTag("es")
         /** Issue #228: the app's texts in Dutch (values-nl). */

@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -82,7 +83,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { HOME, CAMERA, SETTINGS, LOG, SETUP, CAMERAS }
+enum class Screen { HOME, CAMERA, SETTINGS, LOG, SETUP, CAMERAS, LICENCES }
 
 /**
  * Kept by name: a screen an older version saved and this one no longer has (the debug screen,
@@ -504,6 +505,7 @@ fun AppScreen(
             Screen.CAMERA -> leaveCamera()
             Screen.CAMERAS -> screen = Screen.HOME
             Screen.LOG -> screen = Screen.SETTINGS
+            Screen.LICENCES -> screen = Screen.SETTINGS
             // Within the settings back leads one page back, from the list home.
             Screen.SETTINGS -> if (!settingsNav.back()) screen = Screen.HOME
             else -> screen = Screen.HOME
@@ -788,6 +790,7 @@ fun AppScreen(
                             },
                             onShowSetup = ::openSetup,
                             onOpenLog = { screen = Screen.LOG },
+                            onOpenLicences = { screen = Screen.LICENCES },
                             onBack = { screen = Screen.HOME },
                             testAlarmSounding = ui.testAlarmSounding,
                             testAlarmEnded = ui.testAlarmEnded,
@@ -863,13 +866,18 @@ fun AppScreen(
                             val lastCheck = remember { showing.camera?.id?.let { id -> runCatching { cameras.lastCheck(id) }.getOrNull() } }
                             var passedCheck by remember { mutableStateOf<LastCheck?>(null) }
                             // F4b: the certificates remembered for the camera, one for each place (host
-                            // and port), with those accepted on this visit in place of them.
-                            var certificates by remember(showing.camera?.id) {
-                                mutableStateOf(
-                                    showing.camera?.let { saved -> runCatching { cameras.certificates(saved.id) }.getOrNull() }
-                                        ?: RememberedCertificates(),
-                                )
+                            // and port), with those accepted on this visit in place of them. Read again
+                            // when the service stores the camera at another address (F38, review of
+                            // PR 282): it remembers the certificate there, and the page, whose fields
+                            // follow the camera, must not ask for it again.
+                            val savedSettings = showing.camera?.settings
+                            val remembered = remember(showing.camera?.id, savedSettings?.mainUrl, savedSettings?.backgroundUrl) {
+                                showing.camera?.let { saved -> runCatching { cameras.certificates(saved.id) }.getOrNull() }
+                                    ?: RememberedCertificates()
                             }
+                            var acceptedHere by remember(showing.camera?.id) { mutableStateOf(RememberedCertificates()) }
+                            // Read at the moment of a test or a save, not when a closure was made.
+                            val certificates by rememberUpdatedState(RememberedCertificates(remembered.pins + acceptedHere.pins))
                             // F4b: a test of an rtsps:// address takes the certificate of its place.
                             fun pinFor(url: String): String = certificates.pinFor(url)
                             CameraScreen(
@@ -926,7 +934,7 @@ fun AppScreen(
                                 onAcceptCertificate = accept@{ accepted ->
                                     // F4b: never while monitoring runs, whatever the screen shows.
                                     if (MonitorMode.state != WatchdogState.OFF) return@accept
-                                    certificates = certificates.with(accepted)
+                                    acceptedHere = acceptedHere.with(accepted)
                                     // F4b: for a stored camera with an address at that place it holds at
                                     // once; for a new camera, or a new address, with the next save.
                                     val saved = showing.camera
@@ -954,6 +962,13 @@ fun AppScreen(
 
                     // Issue #142: the log, above the page "Diagnostics" of the settings.
                     Screen.LOG -> LogScreen(onBack = { screen = Screen.SETTINGS })
+
+                    // O2b, issue #262: the licences, above the list of the settings.
+                    Screen.LICENCES -> LicencesScreen(
+                        onBack = { screen = Screen.SETTINGS },
+                        testAlarmSounding = ui.testAlarmSounding,
+                        onAcknowledgeTestAlarm = ::acknowledgeTestAlarm,
+                    )
                 }
             }
         }
@@ -1001,7 +1016,7 @@ private fun CameraEntry.choice(): CameraChoice =
 private class Kept<T>(var value: T)
 
 /** The screens that give way to the home screen when an alarm sounds. */
-private val ALARM_LEAVES = setOf(Screen.SETUP, Screen.SETTINGS, Screen.LOG)
+private val ALARM_LEAVES = setOf(Screen.SETUP, Screen.SETTINGS, Screen.LOG, Screen.LICENCES)
 
 /** Issue #114: the ways that open a screen above another; back goes them the other way. */
 /**
@@ -1016,6 +1031,7 @@ private val OPENS_ABOVE = setOf(
     Screen.CAMERAS to Screen.CAMERA,
     Screen.HOME to Screen.SETTINGS,
     Screen.SETTINGS to Screen.LOG,
+    Screen.SETTINGS to Screen.LICENCES,
     Screen.SETTINGS to Screen.SETUP,
     Screen.SETUP to Screen.CAMERA,
 )
