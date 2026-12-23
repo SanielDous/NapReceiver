@@ -3,10 +3,13 @@ package io.github.sanieldous.napreceiver
 import android.content.Context
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -26,6 +29,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -59,16 +63,21 @@ import io.github.sanieldous.napreceiver.core.start.FirstStart
 import io.github.sanieldous.napreceiver.core.start.SetupSituation
 import io.github.sanieldous.napreceiver.core.start.SetupStep
 import io.github.sanieldous.napreceiver.core.view.PictureInPictureSupport
+import io.github.sanieldous.napreceiver.discovery.FoundStream
 import io.github.sanieldous.napreceiver.discovery.SearchProblem
 import io.github.sanieldous.napreceiver.discovery.SearchState
 import io.github.sanieldous.napreceiver.discovery.StreamsResult
 import io.github.sanieldous.napreceiver.ui.CameraScreen
 import io.github.sanieldous.napreceiver.ui.FilledButton
+import io.github.sanieldous.napreceiver.ui.NapColors
+import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.SettingsScreen
 import io.github.sanieldous.napreceiver.ui.SetupScreen
+import io.github.sanieldous.napreceiver.ui.StreamPickDialog
 import io.github.sanieldous.napreceiver.ui.TestResult
 import io.github.sanieldous.napreceiver.ui.tag
 import io.github.sanieldous.napreceiver.ui.title
+import kotlin.math.abs
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -168,11 +177,97 @@ class ScreensUiTest {
         // TalkBack reaches it first, although it stands at the bottom.
         compose.onNodeWithTag("alarm_screen").assert(SemanticsMatcher.expectValue(SemanticsProperties.IsTraversalGroup, true))
         button.assert(SemanticsMatcher.expectValue(SemanticsProperties.TraversalIndex, -1f))
+        // Issue #261, question 11: the title is a heading for TalkBack, as the state on the home screen.
+        compose.onNodeWithTag("alarm_title")
+            .assertTextEquals(context.getString(R.string.alarm_title))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
 
         // Minutes and seconds instead of "754 s"; the rest scrolls into view.
         val since = context.getString(R.string.alarm_since, context.getString(R.string.duration_minutes, 12, 34))
         compose.onNodeWithText(since).performScrollTo().assertIsDisplayed()
         button.assertIsDisplayed()
+    }
+
+    /**
+     * UI review O3: every row of the stream list is at least 48 dp high, also "No background
+     * stream" with one line, so that a tap does not pick the neighbouring stream.
+     */
+    @Test
+    fun everyRowOfTheStreamListIsLargeEnoughToTap() {
+        compose.setContent {
+            StreamPickDialog(
+                load = {
+                    StreamsResult.Found(
+                        listOf(
+                            FoundStream("small", 640, 360, "rtsp://192.0.2.10:554/stream2"),
+                            FoundStream("large", 1920, 1080, "rtsp://192.0.2.10:554/stream1"),
+                        ),
+                    )
+                },
+                currentMain = "",
+                currentBackground = "",
+                onApply = { _, _ -> },
+                onAllowLocalNetwork = { },
+                onClose = { },
+            )
+        }
+        compose.waitUntil(UI_WAIT_MS) { compose.onAllNodesWithTag("camera_streams_background_none").fetchSemanticsNodes().isNotEmpty() }
+        val rows = compose.onAllNodes(
+            SemanticsMatcher("a row of the stream list") { node ->
+                val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
+                tag.startsWith("camera_streams_main_") || tag.startsWith("camera_streams_background_")
+            },
+        ).fetchSemanticsNodes()
+        assertEquals("two main streams, two background streams and none", 5, rows.size)
+        val least = with(compose.density) { MIN_TOUCH_DP.dp.toPx() }
+        for (row in rows) {
+            assertTrue("${row.config[SemanticsProperties.TestTag]}: ${row.size.height} px", row.size.height >= least - 0.5f)
+        }
+    }
+
+    /**
+     * UI review O5: while monitoring runs, the rows of the camera page that take no tap (the two
+     * streams, "Search for the camera again", "Delete camera") look locked, as Material draws its
+     * locked buttons: none of them keeps the full colour of its words.
+     */
+    @Test
+    fun whileMonitoringTheRowsThatTakeNoTapLookLocked() {
+        var monitoring by mutableStateOf(false)
+        compose.setContent { NapColors(dark = true) { NewCameraScreen(camera = STORED, monitoring = monitoring) } }
+        val rows = listOf("camera_streams_start", "camera_streams_background", "camera_search_start", "camera_delete")
+        val strongest = rows.associateWith { tag ->
+            compose.onNodeWithTag(tag).performScrollTo().assertIsEnabled()
+            strongestColour(tag)
+        }
+        compose.runOnIdle { monitoring = true }
+        for (tag in rows) {
+            compose.onNodeWithTag(tag).performScrollTo().assertIsNotEnabled()
+            val colour = strongest.getValue(tag)
+            val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+            var full = 0
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) if (sameColour(colour, pixels[x, y])) full++
+            assertEquals("$tag: pixels in the full colour $colour while locked", 0, full)
+        }
+    }
+
+    /** The colour of [tag] that stands out most from its background (the pixel at its corner): its words. */
+    private fun strongestColour(tag: String): Color {
+        val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+        val ground = pixels[0, 0]
+        var strongest = ground
+        var most = 0f
+        for (y in 0 until pixels.height) {
+            for (x in 0 until pixels.width) {
+                val pixel = pixels[x, y]
+                val distance = abs(pixel.red - ground.red) + abs(pixel.green - ground.green) + abs(pixel.blue - ground.blue)
+                if (distance > most) {
+                    most = distance
+                    strongest = pixel
+                }
+            }
+        }
+        assertTrue("$tag shows words on its ground $ground", most > MIN_WORDS_CONTRAST)
+        return strongest
     }
 
     /** O11: the switch of the camera screen is one element with its name, its role and its state. */
@@ -391,6 +486,43 @@ class ScreensUiTest {
         compose.onNodeWithTag("camera_back").performClick()
         assertTrue(compose.onAllNodesWithTag("camera_discard").fetchSemanticsNodes().isEmpty())
         compose.runOnIdle { assertEquals(1, left) }
+    }
+
+    /**
+     * UI review O2, F38: while the page of a stored camera is open, the service stores the camera
+     * anew (found again at another address, or its device id learnt). The page follows what the user
+     * did not change, so that saving a new name keeps the newer address and id instead of writing
+     * the old ones back; a name the user typed stays.
+     */
+    @Test
+    fun aCameraStoredAnewWhileItsPageIsOpenIsFollowed() {
+        var camera by mutableStateOf(STORED)
+        var saved: Camera? = null
+        compose.setContent { NewCameraScreen(camera = camera, onSave = { saved = it }) }
+        // Found again at another address, with the id read there.
+        val moved = STORED.copy(
+            settings = STORED.settings.copy(
+                mainUrl = "rtsp://192.0.2.11:554/stream1",
+                backgroundUrl = "rtsp://192.0.2.11:554/stream2",
+                deviceId = "urn:uuid:00000000-0000-0000-0000-000000000002",
+            ),
+        )
+        compose.runOnIdle { camera = moved }
+        compose.onNodeWithTag("camera_main_url").performScrollTo().assert(hasEditableText(moved.settings.mainUrl))
+        compose.onNodeWithTag("camera_background_url").performScrollTo().assert(hasEditableText(moved.settings.backgroundUrl))
+        compose.onNodeWithTag("camera_name").performScrollTo().performTextReplacement("Nursery")
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.runOnIdle {
+            assertEquals(moved.copy(settings = moved.settings.copy(name = "Nursery")), saved)
+            saved = null
+        }
+
+        // The id learnt at the same address; the name typed before stays.
+        val learnt = moved.copy(settings = moved.settings.copy(deviceId = "urn:uuid:00000000-0000-0000-0000-000000000003"))
+        compose.runOnIdle { camera = learnt }
+        compose.onNodeWithTag("camera_name").performScrollTo().assert(hasEditableText("Nursery"))
+        compose.onNodeWithTag("camera_save").inReach().performClick()
+        compose.runOnIdle { assertEquals(learnt.copy(settings = learnt.settings.copy(name = "Nursery")), saved) }
     }
 
     /**
@@ -799,22 +931,40 @@ class ScreensUiTest {
     @Test
     fun theSwitchForTheVpnOverMobileDataSaysWhenItHoldsForARunningMonitoring() {
         var settings by mutableStateOf(AppSettings(vpnOverMobileData = true))
+        var warning = Color.Unspecified
+        var alarmRed = Color.Unspecified
         compose.setContent {
-            SettingsScreen(
-                settings = settings,
-                monitoring = true,
-                onChange = { change -> settings = change(settings) },
-                fileNote = null,
-                fileNoteNames = "",
-                onExport = { },
-                onImport = { },
-                onShowSetup = { },
-                onBack = { },
-            )
+            NapColors(dark = true) {
+                warning = NapTheme.extended.warning
+                alarmRed = MaterialTheme.colorScheme.error
+                SettingsScreen(
+                    settings = settings,
+                    monitoring = true,
+                    onChange = { change -> settings = change(settings) },
+                    fileNote = null,
+                    fileNoteNames = "",
+                    onExport = { },
+                    onImport = { },
+                    onShowSetup = { },
+                    onBack = { },
+                )
+            }
         }
         compose.openSetting("settings_vpn_mobile").assertIsOn()
         compose.onNodeWithTag("settings_vpn_mobile_running").performScrollTo()
             .assertTextEquals(context.getString(R.string.setting_vpn_mobile_running))
+        // UI review O1, F8: in the colour of a warning; the red belongs to the alarm alone.
+        val pixels = compose.onNodeWithTag("settings_vpn_mobile_running").captureToImage().toPixelMap()
+        var inWarning = 0
+        var inRed = 0
+        for (y in 0 until pixels.height) {
+            for (x in 0 until pixels.width) {
+                if (sameColour(warning, pixels[x, y])) inWarning++
+                if (sameColour(alarmRed, pixels[x, y])) inRed++
+            }
+        }
+        assertEquals("pixels of the note in the alarm red", 0, inRed)
+        assertTrue("the note is drawn in the warning colour", inWarning > 0)
         // Switched off during the run: stored at once, the note stays.
         compose.onNodeWithTag("settings_vpn_mobile").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(AppSettings(), settings) }
@@ -973,6 +1123,12 @@ class ScreensUiTest {
 
     private fun top(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().top
 
+    /** The colour of a drawn pixel, within the rounding of the capture. */
+    private fun sameColour(expected: Color, actual: Color): Boolean =
+        abs(expected.red - actual.red) < COLOUR_TOLERANCE &&
+            abs(expected.green - actual.green) < COLOUR_TOLERANCE &&
+            abs(expected.blue - actual.blue) < COLOUR_TOLERANCE
+
     private fun hasEditableText(text: String) = SemanticsMatcher("has the editable text \"$text\"") { node ->
         node.config.getOrNull(SemanticsProperties.EditableText)?.text == text
     }
@@ -982,6 +1138,17 @@ class ScreensUiTest {
     }
 
     private companion object {
+        /** Two colours count as one within this distance per channel (0 to 1). */
+        const val COLOUR_TOLERANCE = 0.02f
+
+        /** Words stand out from their ground by more than this, summed over the three channels. */
+        const val MIN_WORDS_CONTRAST = 0.5f
+
+        /** The least size of what can be tapped (O11, Material). */
+        const val MIN_TOUCH_DP = 48
+
+        /** How long the stream list may take to show what the made-up camera offers. */
+        const val UI_WAIT_MS = 5_000L
         /** A stored camera with a device id (F38) and "audio only in the background". */
         val STORED = Camera(
             "stored",
@@ -1046,6 +1213,8 @@ class ScreensUiTest {
             // G6: added after the categories, on the list itself.
             "settings_privacy_policy",
             "settings_legal_notice",
+            // O2b, issue #262: added after the categories, on the list itself.
+            "settings_licences",
         )
         val READY = DeviceState(
             mediaVolumePercent = 80,

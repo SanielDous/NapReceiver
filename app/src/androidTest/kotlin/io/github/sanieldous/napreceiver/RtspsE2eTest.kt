@@ -6,6 +6,9 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -250,6 +253,46 @@ class RtspsE2eTest {
         waitForTag("camera_url_unencrypted")
         compose.onNodeWithTag("camera_background_url").performScrollTo().performTextReplacement("rtsps://192.0.2.10/sub")
         waitUntilGone("camera_url_unencrypted")
+    }
+
+    /**
+     * F4b, F38, review of PR 282: while the page of an `rtsps://` camera is open, the service finds
+     * the camera at another address and remembers its certificate there. The page's fields follow,
+     * and so does what it shows and tests with: the certificate remembered at the new place, not
+     * "none yet" (which would ask the user again for a certificate that is already remembered).
+     */
+    @Test
+    fun thePageOfAMovedCameraKnowsTheCertificateRememberedAtItsNewPlace() {
+        val store = CameraStore(context)
+        val first = "rtsps://192.0.2.10:322/live"
+        val moved = "rtsps://192.0.2.11:322/live"
+        val camera = Camera(
+            id = store.newId(),
+            settings = CameraSettings(name = "Test camera", mainUrl = first),
+            credentials = Credentials(USER, PASSWORD),
+        )
+        store.save(camera)
+        store.rememberCertificate(camera.id, checkNotNull(AcceptedCertificate.at(first, FINGERPRINT_A)))
+        open()
+        waitForTag("home_camera")
+        compose.onNodeWithTag("home_camera").performClick()
+        waitForTag("camera_certificate_fingerprint")
+        assertEquals(0, count("camera_certificate_none"))
+
+        // As the service does (MonitorService, F38): the camera stored at its new address, then
+        // the certificate it showed there remembered, then the screens told.
+        val changed = camera.copy(settings = camera.settings.copy(mainUrl = moved))
+        store.save(changed)
+        store.rememberCertificate(camera.id, checkNotNull(AcceptedCertificate.at(moved, FINGERPRINT_B)))
+        MonitorMode.storedCameraVersion++
+
+        compose.waitUntil(UI_MS) {
+            runCatching { compose.onNodeWithTag("camera_main_url").fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text == moved }
+                .getOrDefault(false)
+        }
+        waitForTag("camera_certificate_fingerprint")
+        assertEquals("no question for a certificate already remembered", 0, count("camera_certificate_none"))
+        compose.onNodeWithTag("camera_certificate_fingerprint").assertTextContains(FINGERPRINT_B.take(2).uppercase(), substring = true, ignoreCase = true)
     }
 
     /**
@@ -510,6 +553,10 @@ class RtspsE2eTest {
             localNetworkAllowed = true,
             notificationsAllowed = true,
         )
+
+        /** Two made-up fingerprints, 64 hex digits each, for the page alone (no connection is made). */
+        val FINGERPRINT_A = "a1".repeat(32)
+        val FINGERPRINT_B = "b2".repeat(32)
 
         fun secureUrl(host: String, port: Int): String = "rtsps://$USER:$PASSWORD@$host:$port/cam"
     }

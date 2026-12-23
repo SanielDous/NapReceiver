@@ -372,7 +372,7 @@
     <string name="setup_not_allowed">Pas encore autorisé.</string>
     <string name="setup_network_title">Appareils du réseau local</string>
     <string name="setup_network_why">La caméra est un appareil de ton réseau domestique. Sans cet accès, l’appli ne peut pas la joindre. L’appli ne contacte d’elle-même aucun serveur sur Internet.</string>
-    <string name="setup_network_detail">L’appli se connecte à l’adresse de caméra que tu saisis. C’est seulement pendant que tu configures une caméra qu’elle demande aux appareils de ton réseau domestique s’ils sont une caméra : quand « Configurer la caméra » s’ouvre et quand tu appuies sur « Rechercher à nouveau ».</string>
+    <string name="setup_network_detail">L’appli se connecte à l’adresse de caméra que tu saisis. Elle ne demande aux appareils de ton réseau domestique s’ils sont une caméra que quand tu cherches une caméra : quand « Configurer la caméra » s’ouvre, quand tu appuies sur « Rechercher à nouveau » et quand tu appuies sur « Rechercher de nouveau la caméra » sur la page d’une caméra. Si une caméra enregistrée ne répond plus à son adresse pendant la surveillance, l’appli la cherche dans ton réseau domestique pour la retrouver à une nouvelle adresse.</string>
     <string name="setup_camera_title">Ta caméra</string>
     <string name="setup_camera_why">L’appli a besoin de l’adresse de la caméra pour l’écouter. La plupart du temps, sa recherche trouve la caméra toute seule.</string>
     <string name="setup_camera_none">Aucune caméra configurée pour l’instant.</string>
@@ -757,4 +757,14 @@
     <string name="certificate_place">À %1$s</string>
     <string name="camera_streams_unencrypted">La caméra indique ces flux sans chiffrement (rtsp://). Si tu en choisis un, l’appli se connecte sans chiffrement, identification comprise.</string>
     <string name="camera_url_unencrypted">Cette adresse n’est pas chiffrée ; le mot de passe lui est envoyé.</string>
+    <!-- O2b, issue #262: the page of the licences. Licence texts and library names stay English. -->
+    <string name="action_licences">Licences</string>
+    <string name="settings_licences_text">Bibliothèques de l’appli et leurs licences</string>
+    <string name="licences_app_text">NapReceiver est un logiciel libre. Tu peux partager et modifier l’appli selon les conditions de cette licence.</string>
+    <!-- GPL section 15, above the text of the app's licence, which stays English. -->
+    <string name="licences_app_warranty">NapReceiver est fourni sans aucune garantie, dans la mesure permise par la loi.</string>
+    <string name="licences_libraries_title">Bibliothèques</string>
+    <string name="licences_libraries_text">L’appli contient ces bibliothèques. Appuie sur l’une d’elles pour lire le texte de sa licence.</string>
+    <string name="licences_show_text">Afficher le texte de la licence</string>
+    <string name="licences_hide_text">Masquer le texte de la licence</string>
 </resources>
