@@ -36,6 +36,18 @@ of the emulator image. Now and then they made Settings search for Wi-Fi networks
 the virtual Wi-Fi then stalled the camera's stream, and the sparse AAC sound got nothing for 5 to
 6 s, an outage in tests that expect none.
 
+## The emulator's audio path
+
+Every emulator of the tests (the shards and the release smoke test in `ci.yml`, the audible-sound
+block, the big run) starts with a working audio path: `emulator-audio.sh` starts PulseAudio on the
+runner with a null sink as the speaker and a virtual display, and sets `EMULATOR_OPTIONS`, the
+action's default options without `-noaudio` and `-no-window`. Without a sound server the sound
+device of the API 35 and 36 images fails its writes ("pcm_writei failed ... I/O error" in logcat,
+1400 to 4000 times a run); the app's AudioTrack then stalls and the player reports "not ready"
+for a moment, which made player tests flaky. After each run `audio-driver-errors.py` counts these
+lines in the logcat of the tests and puts the number in the job summary. It fails the
+audible-sound block; elsewhere it only reports until three full runs in a row have shown none.
+
 ## Audible sound
 
 Every other test reads the app's own level meter and flags, which sit in front of the player's
@@ -43,8 +55,8 @@ volume, the stream volumes and Android's mixer. `AudibleSoundE2eTest` listens at
 speaker instead (`.github/workflows/audible-sound.yml`; by hand on any branch, called by another
 workflow with `workflow_call`, or on a pull request that changes this block):
 
-- `host-ear-setup.sh` starts PulseAudio on the runner with a null sink `ear` as the emulator's
-  speaker, a virtual display, and `host-ear.py`, which records the monitor of `ear` and answers
+- `host-ear-setup.sh` sets up the audio path above, whose null sink `ear` is the emulator's
+  speaker, and starts `host-ear.py`, which records the monitor of `ear` and answers
   the tests on 10.0.2.2:8766 with the level of what it heard, the level of the 1000 Hz test tone
   and of 1500 Hz as a control.
 - The emulator starts without `-noaudio` and without `-no-window`: with `-no-window` it runs its
