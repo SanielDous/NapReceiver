@@ -2230,9 +2230,11 @@ private const val PICTURE_HEIGHT = Zoom.AREA_HEIGHT
 
 /**
  * O13: how small the picture of a phone upright may get, as a share of its height across the
- * column, so that the safety note stands whole above the buttons without scrolling.
+ * column, so that the safety note stands whole above the buttons without scrolling. German on a
+ * phone 320 dp wide needs a little less than half during an alarm, when the picture only says
+ * that there is none.
  */
-internal const val MIN_PICTURE_SHARE = 0.5f
+internal const val MIN_PICTURE_SHARE = 0.4f
 
 /** The state card of the mock-ups in issue #114. */
 private const val CARD_RADIUS_DP = 16
