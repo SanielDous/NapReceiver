@@ -146,6 +146,20 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
     }
 
     /**
+     * The player plays a picture of [size] ("widthxheight"), as a media controller of the app sees it.
+     * The controller is open only for this look: opened before the picture is on the screen, it
+     * kept the first picture of a session from the screen (CI run 51325121759).
+     */
+    fun assertPlayerSize(size: String) {
+        val card = MediaCard(instrumentation)
+        try {
+            waitUntil("the player knows the size $size (it says ${card.videoSize})", UI_MS) { card.videoSize == size }
+        } finally {
+            card.close()
+        }
+    }
+
+    /**
      * Scenario 5, F17, F20: the camera is switched off. The outage is seen within the detection time,
      * and the alarm sounds after the grace period ([graceMs]), not before.
      */
@@ -178,6 +192,7 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
             if (condition()) return
             SystemClock.sleep(POLL_MS)
         }
+        writeAppLog("timed out waiting until $what")
         throw AssertionError(
             "$label: timed out after $timeoutMs ms waiting until $what. State ${MonitorMode.state}, " +
                 "watchdog \"${MonitorMode.watchdogText}\", cause \"${MonitorMode.causeText}\", notice \"${MonitorMode.notice}\"\n" +
@@ -188,6 +203,12 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
     /** Writes [what] to the test output (logcat), for the summary of the run. */
     fun note(what: String) {
         Log.i(TAG, "$label: $what")
+    }
+
+    /** The whole app log in the test output (logcat), in pieces that logcat does not cut. */
+    fun writeAppLog(why: String) {
+        Log.i(TAG, "$label: $why; the app's log follows")
+        DiagnosticLog.text().lines().chunked(LOG_CHUNK_LINES).forEach { Log.i(TAG, "$label app log:\n" + it.joinToString("\n")) }
     }
 
     private fun tail(): String = DiagnosticLog.text().lines().takeLast(LOG_LINES).joinToString("\n")
@@ -238,6 +259,7 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
         const val TONE_LISTEN_MS = 3_000L
         const val POLL_MS = 100L
         private const val LOG_LINES = 40
+        private const val LOG_CHUNK_LINES = 20
 
         val READY = DeviceState(
             mediaVolumePercent = 80,

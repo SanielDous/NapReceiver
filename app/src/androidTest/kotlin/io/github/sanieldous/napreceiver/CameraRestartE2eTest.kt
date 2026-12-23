@@ -3,7 +3,6 @@ package io.github.sanieldous.napreceiver
 import android.os.SystemClock
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.core.content.ContextCompat
-import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -45,15 +44,10 @@ class CameraRestartE2eTest(private val story: Story) {
     val compose = createEmptyComposeRule()
 
     private val flow = VarietyFlow(compose, story.name)
-    private var card: MediaCard? = null
 
     @After
     fun tearDown() {
-        try {
-            card?.close()
-        } finally {
-            flow.finish()
-        }
+        flow.finish()
     }
 
     @Test
@@ -131,7 +125,6 @@ class CameraRestartE2eTest(private val story: Story) {
         val context = flow.context
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(flow.cameraUrl(path)), ""))
         flow.waitUntil("state is CONNECTED", VarietyFlow.CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-        card = MediaCard(InstrumentationRegistry.getInstrumentation())
     }
 
     /**
@@ -172,8 +165,7 @@ class CameraRestartE2eTest(private val story: Story) {
         assertTrue("the picture plays: $tracks", "video/avc selected=true" in tracks)
         flow.assertToneArrives()
         flow.waitForPictureOnScreen()
-        val card = checkNotNull(card)
-        flow.waitUntil("the player knows the size $size", VarietyFlow.UI_MS) { card.videoSize == size }
+        flow.assertPlayerSize(size)
         flow.note("plays $size: $tracks")
     }
 

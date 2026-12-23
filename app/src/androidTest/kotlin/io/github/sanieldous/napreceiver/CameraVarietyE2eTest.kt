@@ -4,7 +4,6 @@ import android.os.SystemClock
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
@@ -62,7 +61,6 @@ class CameraVarietyE2eTest(private val camera: Kind) {
     val compose = createEmptyComposeRule()
 
     private val flow = VarietyFlow(compose, camera.name)
-    private var card: MediaCard? = null
 
     @Before
     fun setUp() {
@@ -71,11 +69,7 @@ class CameraVarietyE2eTest(private val camera: Kind) {
 
     @After
     fun tearDown() {
-        try {
-            card?.close()
-        } finally {
-            flow.finish()
-        }
+        flow.finish()
     }
 
     @Test
@@ -143,10 +137,7 @@ class CameraVarietyE2eTest(private val camera: Kind) {
 
     /** The player plays the camera's size, and the camera sends at its rate (counted in the relay). */
     private fun assertPicture(picture: Picture) {
-        val card = MediaCard(InstrumentationRegistry.getInstrumentation()).also { card = it }
-        flow.waitUntil("the player knows the size ${picture.width}x${picture.height}", VarietyFlow.UI_MS) {
-            card.videoSize == "${picture.width}x${picture.height}"
-        }
+        flow.assertPlayerSize("${picture.width}x${picture.height}")
         val frames = flow.relay().videoFrames.get()
         val bytes = flow.relay().videoBytes.get()
         val from = SystemClock.elapsedRealtime()
@@ -154,7 +145,7 @@ class CameraVarietyE2eTest(private val camera: Kind) {
         val ms = SystemClock.elapsedRealtime() - from
         val fps = (flow.relay().videoFrames.get() - frames) * 1000.0 / ms
         val mbit = (flow.relay().videoBytes.get() - bytes) * 8.0 / 1000.0 / ms
-        flow.note("picture ${card.videoSize}, ${"%.1f".format(fps)} fps and ${"%.2f".format(mbit)} Mbit/s at the relay")
+        flow.note("picture ${picture.width}x${picture.height}, ${"%.1f".format(fps)} fps and ${"%.2f".format(mbit)} Mbit/s at the relay")
         assertTrue("${camera.name}: the camera sends at least ${picture.minMbit} Mbit/s: ${"%.2f".format(mbit)}", mbit >= picture.minMbit)
         assertTrue(
             "${camera.name}: the camera sends about ${picture.fps} fps: ${"%.1f".format(fps)}",
@@ -172,7 +163,7 @@ class CameraVarietyE2eTest(private val camera: Kind) {
         private const val RATE_TOLERANCE = 0.25
         private const val SETTLE_MS = 3_000L
 
-        private val SAMPLE = Kind("2K 2560x1440 15 fps, G.711", "variety-2k", Picture(2560, 1440, 15))
+        private val SAMPLE = Kind("2K 2560x1440 15 fps G.711", "variety-2k", Picture(2560, 1440, 15))
 
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
@@ -181,12 +172,12 @@ class CameraVarietyE2eTest(private val camera: Kind) {
         } else {
             listOf(
                 SAMPLE,
-                Kind("Full HD 1920x1080 25 fps 6 Mbit/s, AAC", "variety-1080p-busy", Picture(1920, 1080, 25, minMbit = 4.0)),
-                Kind("odd size 718x404 10 fps, G.711 mu-law", "variety-odd", Picture(718, 404, 10)),
-                Kind("upright 360x640 30 fps, G.711", "variety-upright", Picture(360, 640, 30)),
-                Kind("small 320x240 5 fps, key frame every 4 s, G.711", "variety-slow", Picture(320, 240, 5)),
-                Kind("sound only, AAC", "aac", picture = null, onDemand = false),
-                Kind("picture only, no sound track", "silent", Picture(1280, 720, 15), sound = false, onDemand = false),
+                Kind("Full HD 1920x1080 25 fps 6 Mbit per s AAC", "variety-1080p-busy", Picture(1920, 1080, 25, minMbit = 4.0)),
+                Kind("odd size 718x404 10 fps G.711 mu-law", "variety-odd", Picture(718, 404, 10)),
+                Kind("upright 360x640 30 fps G.711", "variety-upright", Picture(360, 640, 30)),
+                Kind("small 320x240 5 fps key frame every 4 s G.711", "variety-slow", Picture(320, 240, 5)),
+                Kind("sound only AAC", "aac", picture = null, onDemand = false),
+                Kind("picture only without a sound track", "silent", Picture(1280, 720, 15), sound = false, onDemand = false),
             )
         }
     }
