@@ -32,26 +32,30 @@ public class AlarmToneCheck {
     private var lastAttemptMs = 0L
     private var checks = 0
 
-    /** The alarm began, and its tone [playing] started or did not. */
-    public fun started(playing: Boolean, nowMs: Long): Verdict {
+    /**
+     * The alarm began, and its tone [playing] started or did not. [volumeZero]: the alarm volume of
+     * the phone is at zero, the reason Android gives no tone; the log says so instead of blaming
+     * the sound.
+     */
+    public fun started(playing: Boolean, nowMs: Long, volumeZero: Boolean = false): Verdict {
         attempts = 0
         checks = 0
         lastAttemptMs = nowMs
         missing = !playing
-        return Verdict(
-            restart = false,
-            missing = missing,
-            nextCheckMs = CONFIRM_MS,
-            log = if (playing) null else "alarm sound could not be started, vibrating; trying again in ${CONFIRM_MS / 1000} s",
-        )
+        val log = when {
+            playing -> null
+            volumeZero -> "alarm sound did not start: the alarm volume is 0, vibrating; trying again in ${CONFIRM_MS / 1000} s"
+            else -> "alarm sound could not be started, vibrating; trying again in ${CONFIRM_MS / 1000} s"
+        }
+        return Verdict(restart = false, missing = missing, nextCheckMs = CONFIRM_MS, log = log)
     }
 
     /**
      * A check found the tone [playing] or not. [newChance]: something that kept the tone silent has
      * changed since the last start (the alarm volume left zero), so a new start is worth it now,
-     * not only at the next minute.
+     * not only at the next minute. [volumeZero]: the alarm volume is at zero now (see [started]).
      */
-    public fun checked(playing: Boolean, nowMs: Long, newChance: Boolean = false): Verdict {
+    public fun checked(playing: Boolean, nowMs: Long, newChance: Boolean = false, volumeZero: Boolean = false): Verdict {
         checks++
         if (playing) {
             val log = if (missing) "alarm sound plays again (after $attempts new start${if (attempts == 1) "" else "s"})" else null
@@ -67,6 +71,7 @@ public class AlarmToneCheck {
         lastAttemptMs = nowMs
         val log = buildString {
             append(if (wasMissing) "alarm sound still not playing" else "alarm sound is not playing (check $checks)")
+            if (volumeZero) append(": the alarm volume is 0")
             append(", vibrating, starting it again (attempt $attempts)")
             if (attempts == QUICK_ATTEMPTS) append("; from now on once a minute")
         }

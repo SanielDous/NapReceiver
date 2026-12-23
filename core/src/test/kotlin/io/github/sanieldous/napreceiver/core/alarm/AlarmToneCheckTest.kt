@@ -127,4 +127,14 @@ class AlarmToneCheckTest {
         assertFalse(check.missing)
         assertTrue(check.checked(playing = false, nowMs = 102_000).restart)
     }
+
+    @Test
+    fun atAlarmVolumeZeroTheLogNamesTheVolumeNotTheSound() {
+        val check = AlarmToneCheck()
+        val start = check.started(playing = false, nowMs = 0, volumeZero = true)
+        assertTrue(start.missing)
+        assertEquals("alarm sound did not start: the alarm volume is 0, vibrating; trying again in 2 s", start.log)
+        val first = check.checked(playing = false, nowMs = CONFIRM_MS, volumeZero = true)
+        assertEquals("alarm sound still not playing: the alarm volume is 0, vibrating, starting it again (attempt 1)", first.log)
+    }
 }

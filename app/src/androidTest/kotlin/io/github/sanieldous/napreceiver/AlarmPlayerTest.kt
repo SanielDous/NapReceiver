@@ -123,6 +123,68 @@ class AlarmPlayerTest {
         waitUntil("the alarm sound has stopped", PLAY_MS) { !alarmPlays() }
     }
 
+    /**
+     * Review of #281, S1: a tone that plays is left alone over several checks, also while it grows
+     * slowly. No new start, never a second alarm player, never a gap, never reported missing.
+     */
+    @Test
+    fun aPlayingToneIsLeftAloneOverSeveralChecks() {
+        val missing = mutableListOf<Boolean>()
+        onMain { player.onToneMissing = { missing += it } }
+        assertTrue("the alarm sound starts", start(rampSeconds = LONG_RAMP_SECONDS))
+        waitUntil("the alarm sound plays", PLAY_MS) { alarmPlays() }
+        // The first check and two more: 2 s, 12 s, 22 s.
+        val until = SystemClock.elapsedRealtime() + AlarmToneCheck.CONFIRM_MS + 2 * AlarmToneCheck.INTERVAL_MS + CHECK_SLACK_MS
+        var most = 0
+        var fewest = Int.MAX_VALUE
+        while (SystemClock.elapsedRealtime() < until) {
+            val players = alarmPlayers()
+            most = maxOf(most, players)
+            fewest = minOf(fewest, players)
+            SystemClock.sleep(POLL_MS)
+        }
+        val log = DiagnosticLog.text()
+        assertFalse("no new start: $log", "starting it again" in log)
+        assertFalse("never said to be missing: $log", "not playing" in log)
+        assertEquals("never reported missing", emptyList<Boolean>(), onMain { missing.toList() })
+        assertEquals("never a second alarm player", 1, most)
+        assertEquals("never a gap", 1, fewest)
+        assertFalse(onMain { player.toneMissing })
+        onMain { player.stop() }
+        waitUntil("the alarm sound has stopped", PLAY_MS) { !alarmPlays() }
+    }
+
+    /** Review of #281, S2: stopped while its tone is missing, nothing starts afterwards. */
+    @Test
+    fun anAlarmStoppedWhileItsToneIsMissingStartsNothingAfterwards() {
+        AlarmPlayer.failingTonesForTests = MANY_FAILURES
+        assertFalse("no tone started", start())
+        // Past the first check, which plans the next new start.
+        SystemClock.sleep(AlarmToneCheck.CONFIRM_MS + CHECK_SLACK_MS)
+        assertTrue(onMain { player.toneMissing })
+        onMain { player.stop() }
+        val triesLeft = AlarmPlayer.failingTonesForTests
+        assertFalse(onMain { player.isActive })
+        assertFalse(onMain { player.toneMissing })
+
+        SystemClock.sleep(AFTER_STOP_MS)
+        assertEquals("no new start was tried after the stop: ${DiagnosticLog.text()}", triesLeft, AlarmPlayer.failingTonesForTests)
+        assertFalse("no alarm player", alarmPlays())
+    }
+
+    /** Review of #281, S2: stopped inside the first 2 s, before the first check. */
+    @Test
+    fun anAlarmStoppedBeforeItsFirstCheckLeavesNoToneBehind() {
+        assertTrue("the alarm sound starts", start())
+        SystemClock.sleep(EARLY_STOP_MS)
+        onMain { player.stop() }
+        waitUntil("the alarm sound has stopped", PLAY_MS) { !alarmPlays() }
+        SystemClock.sleep(AFTER_STOP_MS)
+        val log = DiagnosticLog.text()
+        assertFalse("no tone came back: $log", alarmPlays())
+        assertFalse("no check ran after the stop: $log", "starting it again" in log || "plays again" in log)
+    }
+
     private fun start(rampSeconds: Int? = null, alwaysMaximum: Boolean = false): Boolean =
         onMain { player.start(vibrate = false, rampSeconds = rampSeconds, alwaysMaximum = alwaysMaximum) }
 
@@ -133,8 +195,10 @@ class AlarmPlayerTest {
         return checkNotNull(result).getOrThrow()
     }
 
-    private fun alarmPlays(): Boolean =
-        audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
+    private fun alarmPlays(): Boolean = alarmPlayers() > 0
+
+    private fun alarmPlayers(): Int =
+        audio.activePlaybackConfigurations.count { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
 
     private fun waitUntil(what: String, timeoutMs: Long, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
@@ -154,5 +218,11 @@ class AlarmPlayerTest {
         const val PLAY_MS = 3_000L
         const val CHECK_SLACK_MS = 1_000L
         const val POLL_MS = 100L
+        const val LONG_RAMP_SECONDS = 30
+        const val MANY_FAILURES = 100
+        const val EARLY_STOP_MS = 500L
+
+        /** Longer than the quick new starts take (three times the confirmation time). */
+        const val AFTER_STOP_MS = 3 * AlarmToneCheck.CONFIRM_MS + 2_000L
     }
 }

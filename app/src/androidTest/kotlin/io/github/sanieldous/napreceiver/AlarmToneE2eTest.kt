@@ -26,6 +26,7 @@ import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -143,6 +144,30 @@ class AlarmToneE2eTest {
         assertFalse(MonitorMode.alarmToneMissing)
     }
 
+    /**
+     * Review of #281, S2: acknowledging while the tone is missing and a new start is planned ends
+     * it all. No tone starts afterwards: no alarm player, and no further start is even tried.
+     */
+    @Test
+    fun acknowledgingWhileTheToneIsMissingLeavesNoToneBehind() {
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
+        waitUntil("state is CONNECTED", CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        AlarmPlayer.failingTonesForTests = MANY_FAILURES
+
+        relay().cut()
+        waitUntil("the alarm", ALARM_MS) { MonitorMode.state == WatchdogState.ALARM && MonitorMode.alarmSounding }
+        waitUntil("the tone is reported missing", UI_MS) { MonitorMode.alarmToneMissing }
+        // Inside the first quick new start, while the next one is planned.
+        context.startService(MonitorService.acknowledgeIntent(context))
+        waitUntil("acknowledged", UI_MS) { !MonitorMode.alarmSounding }
+        val triesLeft = AlarmPlayer.failingTonesForTests
+
+        SystemClock.sleep(AFTER_STOP_MS)
+        assertFalse("no alarm player after the acknowledge: ${players()}", alarmPlays())
+        assertFalse("the tone is no longer said to be missing", MonitorMode.alarmToneMissing)
+        assertEquals("no new start was tried after the acknowledge: ${log()}", triesLeft, AlarmPlayer.failingTonesForTests)
+    }
+
     private fun relay(): TcpRelay = checkNotNull(relay)
 
     private fun alarmPlays(): Boolean =
@@ -180,6 +205,12 @@ class AlarmToneE2eTest {
         /** The slow new start comes at the first check after the minute: up to one interval later. */
         const val RESTART_MARGIN_MS = AlarmToneCheck.INTERVAL_MS + 10_000L
         const val TIMING_SLACK_MS = 2_000L
+
+        /** More failing starts than the test can use up: any start after the end would show. */
+        const val MANY_FAILURES = 100
+
+        /** Longer than the quick new starts take (three times the confirmation time). */
+        const val AFTER_STOP_MS = 3 * AlarmToneCheck.CONFIRM_MS + 2_000L
         const val POLL_MS = 100L
         const val LOG_LINES = 40
     }

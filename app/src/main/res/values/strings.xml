@@ -55,6 +55,7 @@
     <string name="notice_start_failed_text">%1$s. Monitoring did not start. Tap to open the app.</string>
     <string name="alarm_since">For %1$s</string>
     <string name="alarm_tone_missing">The alarm sound is not playing right now. The phone vibrates, and the app starts the sound again.</string>
+    <string name="alarm_tone_missing_volume_zero">The alarm sound is not playing because the alarm volume is off. The phone vibrates. Turn up the alarm volume, and the sound starts within a few seconds.</string>
     <string name="alarm_hint">The app keeps trying to reconnect. If the connection does not come back, the alarm returns after %1$d min.</string>
     <string name="action_open_app">Open app</string>
     <string name="action_dismiss">OK</string>
