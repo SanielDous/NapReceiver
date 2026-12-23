@@ -253,6 +253,10 @@ jobs:
         run: |
           bash e2e/big-run/emulator.sh install "$API"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      # The same audio path as the pull requests (e2e/README.md, "The emulator's audio path"). Sets
+      # EMULATOR_OPTIONS, which emulator.sh starts the emulator with.
+      - name: Give the emulator a working audio path
+        run: bash e2e/emulator-audio.sh "$RUNNER_TEMP/emulator-audio"
       - name: Start the emulator
         run: |
           set -o pipefail
@@ -303,12 +307,14 @@ jobs:
 
   # Block 7, audible sound: a workflow of its own, called like a job.
   audible:
-    name: 7 Audible sound, API 36
+    name: 7 Audible sound, API 37.2
     needs: plan
     if: needs.plan.outputs.audible == 'true'
     uses: ./.github/workflows/audible-sound.yml
     with:
       runs: ${{ needs.plan.outputs.repeats }}
+      # The image without the driver errors of 35 and 36 (e2e/README.md, "Audible sound").
+      api: "37.2"
 
   report:
     name: Report
@@ -342,7 +348,7 @@ jobs:
           RUNS: ${{ needs.plan.outputs.repeats }}
         run: |
           mkdir -p audible-results verdicts/audible
-          python3 -I e2e/big-run/verdict.py job audible-results --name "7 Audible sound, API 36" --scope audible@36 \
+          python3 -I e2e/big-run/verdict.py job audible-results --name "7 Audible sound, API 37.2" --scope audible@37.2 \
             --runs "$RUNS" --out verdicts/audible || true
       - name: Judge the run
         id: judge

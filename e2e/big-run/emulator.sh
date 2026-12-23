@@ -112,8 +112,11 @@ start() {
   # set it the same way.
   printf 'hw.cpu.ncore=2\nhw.mainKeys=no\n' >> "$HOME/.android/avd/$avd.avd/config.ini"
   mkdir -p "${BIG_RUN_OUT:-big-run-out}"
-  nohup "$sdk/emulator/emulator" -port "$port" -avd "$avd" \
-    -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim \
+  # EMULATOR_OPTIONS from e2e/emulator-audio.sh: a hidden window and sound, as on the pull
+  # requests. Without it (a run outside the workflow), no window and no sound.
+  local options
+  read -r -a options <<< "${EMULATOR_OPTIONS:--no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim}"
+  nohup "$sdk/emulator/emulator" -port "$port" -avd "$avd" "${options[@]}" \
     > "${BIG_RUN_OUT:-big-run-out}/emulator.log" 2>&1 &
   wait_boot
   describe

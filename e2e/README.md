@@ -14,17 +14,16 @@ The tests in `app/src/androidTest` run the real app in an Android emulator again
 - Another camera address can be passed with
   `-Pandroid.testInstrumentationRunnerArguments.cameraUrl=rtsp://...`.
 
-The pipeline runs both steps in four shards in parallel, each with its own emulator and test
-camera. `shard-args.sh` names the classes of shards 1 to 3; shard 4 runs all others, so a new
+The pipeline runs both steps in five shards in parallel, each with its own emulator and test
+camera. `shard-args.sh` names the classes of shards 1 to 4; shard 5 runs all others, so a new
 test class lands there. Each shard keeps its results as the artifact `e2e-results-1` to
-`e2e-results-4` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
+`e2e-results-5` (HTML report, JUnit XML with a logcat per test, `camera.log`); the summary of the
 run lists the failed tests, written by `junit-summary.py`. A skipped test fails its shard unless
 `expected-skips.txt` names it with its reason (issue #183): an assumption that stops holding on the
 emulator must not switch a test off unseen. What the pipeline's emulator (API 36) must provide, a
 test asks with `assumeOnPhonesRequireOnThePipeline`: a failure there, a skip on other devices. The
-check `End-to-end tests` passes only when all four shards passed, or when they were skipped because
-the pull request changes
-nothing they test (only documentation, the site or the store texts, for example; the rules are in
+check `End-to-end tests` passes only when all five shards passed, or when they were skipped because
+the pull request changes nothing they test (only documentation, the site or the store texts, for example; the rules are in
 `.github/ci/changes.sh`, their cases in `.github/ci/test.sh`).
 
 Beside the shards, the job `Release build smoke` of `ci.yml` builds the release build of the
