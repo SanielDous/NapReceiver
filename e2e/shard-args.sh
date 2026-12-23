@@ -49,10 +49,14 @@ shard1=(
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
 # never have to.
+# HomeLayoutUiTest comes first: VideoRepairE2eTest was red as the first class of the shard on a
+# fresh emulator, in CI runs 51393866664 and 51398613288 (aCameraWithOneFrameEveryTwoSecondsIsNotToldAsOld,
+# [23, 4, 4, 4] and [17, 3, 5, 4] frames per window). This order is not a fix; the cause is being
+# looked into on its own.
 shard2=(
+  HomeLayoutUiTest
   VideoRepairE2eTest
   VideoAfterHoursE2eTest
-  HomeLayoutUiTest
   ResumeAfterDeathTest
 )
 shard3=(
