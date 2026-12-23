@@ -1,0 +1,7 @@
+{
+  "name": "npm",
+  "version": "9999.0.0",
+  "private": true,
+  "description": "Stands in for the npm CLI that @semantic-release/npm would run. .releaserc.json does not load that plugin, so nothing calls it. See docs/releasing.md.",
+  "license": "GPL-3.0-or-later"
+}

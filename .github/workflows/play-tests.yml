@@ -9,7 +9,9 @@ name: Play scripts
 #   requests write, the commit and review handling, and that untrusted text stays out of the log.
 # - verify-bundle.sh against real, unsigned bundles of the play variant: a good one, a debuggable
 #   one and one with another package name (test-bundle-variant.gradle), signed here with
-#   throw-away keys and with the public debug key (test-verify-bundle.sh).
+#   throw-away keys and with the public debug key (test-verify-bundle.sh). The good one also
+#   passes the check of its manifest against the spec (check_manifest.py, test_check_manifest.py),
+#   which is why a change of the manifest or of the libraries runs this workflow too.
 
 on:
   pull_request:
@@ -20,6 +22,9 @@ on:
       - .github/workflows/*.yml # test_play.py checks every workflow for Play settings and OIDC
       - .github/release/version-code.sh # verify-bundle.sh computes the versionCode with it
       - app/build.gradle.kts
+      - app/src/main/AndroidManifest.xml
+      - app/src/main/res/xml/**
+      - gradle/libs.versions.toml # a library can add a permission or an exported component
       - gradle/wrapper/**
       # Review O6: the bundle of a dependency, plugin or Gradle update is built before the merge.
       - gradle/libs.versions.toml
@@ -51,6 +56,8 @@ jobs:
           persist-credentials: false
       - name: Test play.py
         run: python3 -I .github/play/test_play.py
+      - name: Test check_manifest.py
+        run: python3 -I .github/play/test_check_manifest.py
       - name: Check the shell scripts
         run: shellcheck .github/play/*.sh .github/release/next-version.sh
 

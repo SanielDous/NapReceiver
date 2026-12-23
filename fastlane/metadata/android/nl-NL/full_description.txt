@@ -8,11 +8,11 @@ Hoor wat er in de kinderkamer gebeurt terwijl je kookt, uitrust of zelf slaapt. 
 - Gemaakt voor de nacht: standaard donker, met één hand te bedienen; dempen en stoppen kan ook vanuit de melding.
 - Eenmalige aankoop: geen abonnement, niets te kopen in de app.
 
-* NapReceiver zelf maakt nooit verbinding met het internet. Of je camera dat doet, bepaal je in je router: blokkeer daar de internettoegang van de camera, dan verlaten beeld en geluid je huis niet. De handleiding (in het Engels) laat zien hoe: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+* NapReceiver neemt uit zichzelf geen contact op met een server op het internet: de app maakt alleen verbinding met het camera-adres dat je invoert. Of de camera zelf online gaat, bepaal je in je router: blokkeer daar de internettoegang van de camera, dan verlaten beeld en geluid je huis niet. De handleiding (in het Engels) laat zien hoe: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
 Wat je nodig hebt:
 - Een telefoon met Android 13 of nieuwer.
-- Een wificamera op netstroom die in je thuisnetwerk een lokale stream (RTSP) met geluid aanbiedt. De app zoekt camera's in je wifinetwerk via ONVIF en de RTSP-poorten; je kunt het adres ook zelf invoeren. Getest met de app: TP-Link Tapo C110. Zou moeten werken, nog niet uitgeprobeerd: andere Tapo-camera's op netstroom (zoals de C100, C200, C210 en C220) en Reolink-camera's op netstroom zoals de E1 Pro. Camera's die alleen via de cloud werken (Ring, Blink, Arlo, Google Nest), camera's op batterijen en kant-en-klare babyfoons werken niet. Lijst met camera's (in het Engels): https://sanieldous.github.io/NapReceiver/
+- Een wificamera op netstroom die in je thuisnetwerk een lokale stream (RTSP) met geluid aanbiedt. De app zoekt camera's in je wifinetwerk via ONVIF en de RTSP-poorten; je kunt het adres ook zelf invoeren. Getest met de app: TP-Link Tapo C110. Zou moeten werken, nog niet uitgeprobeerd: andere Tapo-camera's op netstroom (zoals de C100, C200, C210 en C220) en Reolink-camera's op netstroom zoals de E1 Pro. Camera's die alleen via de cloud werken (Ring, Blink, Arlo, Google Nest), camera's op batterijen en kant-en-klare babyfoons werken niet. NapReceiver is een onafhankelijke app en heeft geen banden met deze camerafabrikanten. Lijst met camera's (in het Engels): https://sanieldous.github.io/NapReceiver/
 - Telefoon en camera in hetzelfde wifinetwerk.
 
 De app herkent geen huilen of beweging, neemt niets op, heeft geen terugspreekfunctie en werkt niet van buiten je thuisnetwerk. Hij speelt één camera tegelijk af.

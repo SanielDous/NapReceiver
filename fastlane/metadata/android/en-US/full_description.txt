@@ -8,11 +8,11 @@ Hear your child's room while you cook, relax or sleep yourself. NapReceiver turn
 - Made for the night: dark by default, usable with one hand, mute and stop also from the notification.
 - One-time purchase: no subscription, nothing to buy inside the app.
 
-* NapReceiver itself never connects to the internet. Whether your camera does is decided in your router: block the camera's internet access there, and picture and sound do not leave your home. The guide shows how: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
+* NapReceiver contacts no server on the internet on its own: it connects only to the camera address you enter. Whether the camera itself goes online is decided in your router: block the camera's internet access there, and picture and sound do not leave your home. The guide shows how: https://sanieldous.github.io/NapReceiver/build-your-own-baby-monitor.html#internet
 
 What you need:
 - A phone with Android 13 or newer.
-- A Wi-Fi camera on mains power that offers a local stream (RTSP) with sound in your home network. The app searches your Wi-Fi for cameras through ONVIF and the RTSP ports; you can also enter the address yourself. Tested with the app: TP-Link Tapo C110. Should work, not tried yet: other Tapo cameras on mains power (such as the C100, C200, C210 and C220) and Reolink cameras on mains power such as the E1 Pro. Cloud-only cameras (Ring, Blink, Arlo, Google Nest), battery cameras and ready-made baby monitors do not work. Camera list: https://sanieldous.github.io/NapReceiver/
+- A Wi-Fi camera on mains power that offers a local stream (RTSP) with sound in your home network. The app searches your Wi-Fi for cameras through ONVIF and the RTSP ports; you can also enter the address yourself. Tested with the app: TP-Link Tapo C110. Should work, not tried yet: other Tapo cameras on mains power (such as the C100, C200, C210 and C220) and Reolink cameras on mains power such as the E1 Pro. Cloud-only cameras (Ring, Blink, Arlo, Google Nest), battery cameras and ready-made baby monitors do not work. NapReceiver is an independent app, not affiliated with any of these camera makers. Camera list: https://sanieldous.github.io/NapReceiver/
 - Phone and camera in the same Wi-Fi network.
 
 The app does not detect crying or movement, does not record, has no talk-back and does not work from outside your home network. It plays one camera at a time.

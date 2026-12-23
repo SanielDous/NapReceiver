@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Spec N5. INTERNET is only used for the local network; the app never talks to the internet. -->
+    <!-- Spec N5. INTERNET is needed for any connection, also to a camera at home; the app contacts no server on its own (N4). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- N5: the camera search listens for answers to its question to all devices. -->
@@ -18,8 +19,12 @@
     <!-- 14.3: after a restart of the phone the app offers to start monitoring again. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- S7: nothing of the app goes into a cloud backup or to a new phone (Android 12 and newer
+         copy app data to a new phone despite allowBackup="false", unless the rules say no). -->
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -88,5 +93,20 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- N4: the start-up initializer of androidx.emoji2 (brought by Compose) asks the font
+             provider of Google Play services for an emoji font when the app starts, and that may
+             download it. The app shows no emoji that need it; Compose uses EmojiCompat only when
+             it was set up. androidx.startup comes only at run time, hence MissingClass. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:ignore="MissingClass"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
     </application>
 </manifest>

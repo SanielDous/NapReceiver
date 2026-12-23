@@ -120,6 +120,50 @@ class RestartNoticeTest {
         assertEquals(WatchdogState.OFF, MonitorMode.state)
     }
 
+    /**
+     * Since Android 15 an app that leaves the stopped state (after "Force stop") gets the broadcast
+     * of a restart as well, although the phone did not restart (run 51191354763). A run of this
+     * start of the phone gives no notice; a flag without run data still does (above).
+     */
+    @Test
+    fun aRunOfThisStartOfThePhoneGivesNoNotice() {
+        storeCamera()
+        SettingsStore(context).save(AppSettings(startAfterBoot = true))
+        marker.startRun("", SystemClock.elapsedRealtime() - 3_000)
+        DiagnosticLog.clear()
+        instrumentation.runOnMainSync { boot() }
+
+        assertTrue(DiagnosticLog.text(), "the phone did not restart since the run: no notice" in DiagnosticLog.text())
+        settle(1_500)
+        assertFalse("no notice without a restart", noticeShown())
+        // Only reads: the run is left for the hint of F42.
+        assertTrue(marker.wasMonitoring)
+    }
+
+    /**
+     * What a real restart leaves behind: a full run of an earlier start of the phone, with its
+     * count of the starts. That path through the stored run must always give the notice.
+     */
+    @Test
+    fun aRunOfAnEarlierStartOfThePhoneGivesTheNotice() {
+        storeCamera()
+        SettingsStore(context).save(AppSettings(startAfterBoot = true))
+        val bootCount = checkNotNull(marker.bootCount()) { "the emulator counts the starts of the phone" }
+        val heartbeat = SystemClock.elapsedRealtime() - 60_000
+        context.getSharedPreferences("monitoring", Context.MODE_PRIVATE).edit()
+            .clear()
+            .putBoolean("wasMonitoring", true)
+            .putString("cameraId", "")
+            .putInt("bootCount", bootCount - 1)
+            .putLong("heartbeatMs", heartbeat)
+            .putLong("startedMs", heartbeat)
+            .commit()
+        check(marker.record().heartbeatMs > 0) { "the run data is stored" }
+
+        boot()
+        waitUntil("the notification is shown", 10_000) { noticeShown() }
+    }
+
     /** A start sets the marker and takes the notification away, a stop by the user clears the marker. */
     @Test
     fun aStartSetsTheMarkerAndAStopClearsIt() {

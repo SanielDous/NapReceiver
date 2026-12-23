@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy policy | NapReceiver</title>
-  <meta name="description" content="Privacy policy of the NapReceiver app and this website: no account, no analytics, no internet connection of the app, no cookies.">
+  <meta name="description" content="Privacy policy of the NapReceiver app and this website: no account, no analytics, the app contacts no server on its own, no cookies.">
   <link rel="canonical" href="https://sanieldous.github.io/NapReceiver/privacy.html">
   <link rel="alternate" hreflang="en" href="https://sanieldous.github.io/NapReceiver/privacy.html">
   <link rel="alternate" hreflang="de" href="https://sanieldous.github.io/NapReceiver/de/datenschutz.html">
@@ -12,7 +12,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NapReceiver">
   <meta property="og:title" content="Privacy policy">
-  <meta property="og:description" content="Privacy policy of the NapReceiver app and this website: no account, no analytics, no internet connection of the app, no cookies.">
+  <meta property="og:description" content="Privacy policy of the NapReceiver app and this website: no account, no analytics, the app contacts no server on its own, no cookies.">
   <meta property="og:url" content="https://sanieldous.github.io/NapReceiver/privacy.html">
   <meta property="og:locale" content="en_GB">
   <meta property="og:locale:alternate" content="de_DE">
@@ -49,10 +49,13 @@
 
   <main id="content" tabindex="-1">
     <h1>Privacy policy</h1>
-    <p class="status">As of 22 December 2026</p>
+    <p class="status">As of 23 December 2026</p>
     <p class="lead">In short: NapReceiver keeps what you enter on your phone. The app has no
-      account, no analytics, no advertising and no server of its own, and it makes no connection
-      to the internet. This website sets no cookies and runs no scripts (some pages carry a data block for
+      account, no analytics, no advertising and no server of its own. On its own it contacts no
+      server on the internet: it connects only to the camera address you enter. With a camera at
+      home, nothing the app sends leaves your home network, apart from the exceptions under
+      <a href="#connections">What the app connects to</a> (a VPN app on the phone, a camera
+      entered by its name). This website sets no cookies and runs no scripts (some pages carry a data block for
       search engines; it describes the page and executes nothing).</p>
     <p class="jump"><a href="#who">Who is responsible</a>&nbsp;· <a href="#app">The app</a>&nbsp;·
       <a href="#permissions">Permissions</a>&nbsp;· <a href="#play">Google Play</a>&nbsp;·
@@ -82,7 +85,12 @@
         of its video, no picture. These files hold no addresses and no credentials.</li>
       <li><strong>The diagnostic log:</strong> a list of recent events, kept only in the memory
         of the phone and lost when the app ends. It contains the addresses and host names of your
-        camera and the models of phone and camera. The app removes user names and passwords from it wherever
+        camera, the models of phone and camera, the version of the app and the package names of
+        other apps that connect to the media controls of NapReceiver, such as a watch or car app.
+        A shared or saved file also starts with the version of the app, the Android version, the
+        phone model and the time zone of the phone. With
+        “<span class="app">Detailed diagnostic log</span>” switched on, the log also holds every
+        message the app and the camera exchange. The app removes user names and passwords from it wherever
         it recognises them; that is not a guarantee, so read the log before you pass it on. It
         leaves the phone only when you share or save it from the settings. To share it as a
         file, the app writes a copy into its own cache, readable only by the app you pick; the
@@ -99,8 +107,9 @@
         appears only if you also switch on “<span class="app">Picture also on the lock screen</span>”.
         The app itself does not save the picture and sends it to no server.</li>
     </ul>
-    <p>Android backup is switched off for the app, so none of this goes into a backup of the
-      phone. Uninstalling the app removes all of it.</p>
+    <p>Android's backup and Android's transfer to a new phone are switched off for the app, so
+      none of this goes into a backup of the phone or onto a new phone that way. To move to a new phone, use the
+      <a href="#file">settings file</a>. Uninstalling the app removes all of it.</p>
 
     <h3 id="connections">What the app connects to</h3>
     <ul>
@@ -122,6 +131,11 @@
         router of your own Wi-Fi whether it answers. Each time it opens a connection and closes
         it at once, without sending anything; nothing goes past your router. The answers only
         go into the diagnostic log on the phone.</li>
+      <li><strong>Through a VPN app on the phone, if you run one.</strong> Most VPN apps do not let
+        other apps go past them. The connection to the camera and the lookup of a camera's name
+        then go the way the VPN app decides: straight into your Wi-Fi if it leaves the local
+        network out, otherwise into its tunnel, where the camera is not. NapReceiver cannot tell
+        which.</li>
       <li><strong>A VPN app over mobile data, only if you allow it</strong> with
         “<span class="app">Also reach the camera through a VPN app over mobile data</span>” (off by
         default). Otherwise the app reaches the camera only over Wi-Fi, a network cable or the
@@ -129,9 +143,15 @@
         there, picture, sound and the sign-in to the camera may travel through the tunnel of the
         VPN app over the mobile network. NapReceiver cannot check what the VPN app does with
         them.</li>
+      <li><strong>A name server, only if you enter the camera by its name</strong> instead of a
+        number. Android then asks the name server it uses for that network for the camera's
+        address, usually your router, which may pass the question on to the internet. So the
+        camera's name may leave your home network. Through a VPN app over mobile data the app
+        looks the name up only if the VPN app names a name server of its own.</li>
     </ul>
     <p>Apart from that the app connects to nothing: no server of the developers, no analytics, no
-      crash reporting, no advertising.</p>
+      crash reporting of its own (for the crash reports Google collects, see
+      <a href="#play">Google Play</a>), no advertising.</p>
 
     <h3 id="file">The settings file</h3>
     <p>In the settings you can save the settings to a text file and read them in again, for
@@ -173,8 +193,15 @@
         that, the <a href="https://policies.google.com/privacy">privacy policy of Google</a>
         applies.</li>
       <li>The app contains no code for payments and does not check whether it was bought. It
-        uses no Google Play services, so the app from Google Play also makes no connection to the
-        internet.</li>
+        uses no Google Play services, so the app from Google Play also contacts no server on its
+        own.</li>
+      <li><strong>Statistics and crash reports:</strong> Google Play gives the developer
+        statistics about the app, such as the number of installations. If the app crashes or stops
+        responding on a phone that shares usage and diagnostics data with Google, Android sends a
+        report to Google, and Google Play shows it to the developer with the phone model and the
+        Android version, and probably with the error text; in rare cases an error text can contain the address
+        of a camera. Google collects this, not the app, which contains no code for it. Whether
+        your phone shares diagnostics data with Google is set in its Google settings.</li>
       <li>If you ask the developer for a refund, the developer uses what you send, such as your
         e-mail address and the order number, only to answer and to refund the purchase in Google
         Play.</li>
@@ -196,7 +223,8 @@
     <h2 id="rights">Your rights</h2>
     <p>Neither the app nor this website sends data about you to the developer, so there is nothing
       the developer could show you or delete, apart from what Google Play reports about a purchase
-      (such as the order number) and a refund request you sent yourself. Data that GitHub or Google process is covered by
+      (such as the order number), the statistics and crash reports Google Play shows (see
+      <a href="#play">Google Play</a>) and a refund request you sent yourself. Data that GitHub or Google process is covered by
       their privacy statements, where you can also exercise your rights. You can complain to a
       data protection supervisory authority.</p>
 
