@@ -54,26 +54,41 @@ class Block:
     build: str = "debug"  # debug or release
     repeats: bool = True  # each test runs --repeats times; False for the long ones
     timeout: int = 150  # minutes for the job
+    # Classes of app/src/androidTestBigRun that run with a sharded block, in a job of their own
+    # per Android version (the shards never run them, see without_big_run_classes).
+    own_classes: list = field(default_factory=list)
 
 
 BLOCKS = [
-    Block("versions", "1", "Android versions", "suite", apis=APIS, sharded=True),
+    # The sequences of a user on the screen (start, stop, turn, language, picture in picture, back
+    # and reopen, ended from the notification, ...) with the picture checked after each (#315),
+    # about two minutes, too long for the pull requests.
+    Block("versions", "1", "Android versions", "suite", apis=APIS, sharded=True,
+          own_classes=["ScreenPictureSequencesE2eTest"]),
     Block(
         "soak", "2", "Soak, two hours", "suite",
         arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.SoakE2eTest"],
         repeats=False, timeout=200,
     ),
     Block("lifecycle", "3", "Real lifecycle", "lifecycle", timeout=90),
+    # Block 4: every network fault on the camera's leg (scenario 11, #298); the pull requests run a
+    # sample of three cases.
+    Block(
+        "network", "4", "Network faults", "suite",
+        arguments=[f"{RUNNER_ARGUMENT}.class={PACKAGE}.NetworkFaultsE2eTest", f"{RUNNER_ARGUMENT}.networkFaults=all"],
+        timeout=90,
+    ),
     # Block 5: the cameras of a household. The formats of sound and picture (StreamFormatsE2eTest,
     # #269, with H.265 open GOP pinned to the open defect #280), rtsps:// and several cameras, on the
     # oldest, the pull requests' and the newest Android. What a later change adds for the variety
-    # of cameras joins this list.
+    # of cameras joins this list. The cameras of a household on the user's way (scenario 31, #299)
+    # run their full set here (cameraVariety=all), a sample in the pull requests.
     Block(
         "cameras", "5", "Camera variety", "suite", apis=["33", "36", "37.2"],
         arguments=[f"{RUNNER_ARGUMENT}.class=" + ",".join(f"{PACKAGE}.{name}" for name in (
             "StreamFormatsE2eTest", "RtspsE2eTest", "SeveralCamerasE2eTest", "SeveralCamerasUiTest",
-            "StreamProofE2eTest",
-        ))],
+            "StreamProofE2eTest", "CameraVarietyE2eTest", "CameraRestartE2eTest", "CameraCredentialsE2eTest",
+        )), f"{RUNNER_ARGUMENT}.cameraVariety=all"],
     ),
     # Block 7 is a workflow of its own (it needs a windowed emulator and PulseAudio on the runner):
     # big-run.yml calls it and judges its results like a job of the matrix.
@@ -207,6 +222,9 @@ def suite_jobs(block, apis, shards, runs, root, fault="", tests=()):
                         continue
                     arguments = [f"{RUNNER_ARGUMENT}.class=" + ",".join(f"{PACKAGE}.{name}" for name in sorted(picked))]
                 jobs.append(job(block, api, shard, arguments + block.arguments, runs, fault))
+            if block.own_classes and not fault:
+                jobs.append(job(block, api, "", [selected_argument(block.own_classes)] + block.arguments, runs, fault,
+                                "own classes"))
         else:
             jobs.append(job(block, api, "", block.arguments, runs, fault))
     return jobs
