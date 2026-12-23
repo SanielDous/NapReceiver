@@ -99,7 +99,9 @@ together in one failure. `SetupPicturesTest` and `CameraPicturesTest` run the sa
 picture they take.
 
 The screens: the home screen without a camera, off, connecting, connected, interrupted, during an
-alarm and a test alarm, with the notice that monitoring ended, and its choice of the camera; the
+alarm and a test alarm, with the notice that monitoring ended, with the notes about the phone
+("Do not disturb" would silence the alarm, sound on Bluetooth, the media volume at zero under "Do
+not disturb", #284), and its choice of the camera; the
 checks before the start with every problem; the alarm screen (also of the test alarm); every page
 of the setup, also with the test alarm sounding; the list of cameras, also locked during an alarm;
 the assistant's pages find, sign in and check; the camera search and the choice of streams; the
@@ -113,12 +115,13 @@ The matrix is the eight languages, the font scales 1.0, 1.3 and 2.0, and seven w
 simulated in a box of that size at a density that fits it on the emulator, with the bars of a
 phone (24 dp at the top, 48 dp at the bottom); dialogs keep the width of the emulator's window.
 
-- In every pull request (shard 5) the class runs a sample only, without arguments: the home
+- In every pull request (shard 6) the class runs a sample only, without arguments: the home
   screen during an alarm on the store phone in Spanish and German at font scale 1.0; the home
   screen in Spanish on the small phone at 1.3 drawn as before PR 282, without the room the picture
   makes and without the fade (the counter-proof: the check must find the safety note behind the
   buttons there); the alarm screen and the safety note of the setup on the small phone in French
-  at 2.0; a page of the settings; a tablet; and the home screen during an alarm on the small phone
+  at 2.0; a page of the settings; a tablet; the notes about the phone of #284 in German at 2.0 and Polish at 1.3 on the small
+  phone, with the check before the start; and the home screen during an alarm on the small phone
   at 1.3 and 2.0 in all eight languages, where the safety note is reached only by scrolling (the
   logcat line `at rest:` of `ScreenChecks` says how many of its lines stand in view). On the
   home screen the check also expects the fade `home_more_below` exactly while more is below.

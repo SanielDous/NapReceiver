@@ -143,6 +143,10 @@ class ScreenMatrixTest(private val run: Run) {
         HOME_OFF("home-off"),
         HOME_CONNECTING("home-connecting"),
         HOME_CONNECTED("home-connected"),
+        /** #284: "Do not disturb" would silence the alarm, and the sound goes to Bluetooth. */
+        HOME_DEVICE_NOTES("home-device-notes"),
+        /** #284: the media volume at zero because of "Do not disturb". */
+        HOME_DND_VOLUME("home-dnd-volume"),
         HOME_INTERRUPTED("home-interrupted"),
         HOME_ALARM("home-alarm"),
         HOME_TEST_ALARM("home-test-alarm"),
@@ -256,6 +260,29 @@ class ScreenMatrixTest(private val run: Run) {
                     levelDbfs = LEVEL_DBFS,
                     battery = BATTERY,
                     quietMinutes = QUIET_MINUTES,
+                ),
+            )
+            Case.HOME_DEVICE_NOTES -> Home(
+                MonitorUi(
+                    state = WatchdogState.CONNECTED,
+                    stateText = words.getString(R.string.watchdog_connected),
+                    levelDbfs = LEVEL_DBFS,
+                    battery = BATTERY,
+                    quietMinutes = QUIET_MINUTES,
+                    alarmSilencedByDnd = true,
+                    soundOnBluetooth = true,
+                ),
+            )
+            Case.HOME_DND_VOLUME -> Home(
+                MonitorUi(
+                    state = WatchdogState.CONNECTED,
+                    stateText = words.getString(R.string.watchdog_connected),
+                    levelDbfs = LEVEL_DBFS,
+                    battery = BATTERY,
+                    quietMinutes = QUIET_MINUTES,
+                    volumeZero = true,
+                    volumeZeroByDnd = true,
+                    alarmSilencedByDnd = true,
                 ),
             )
             Case.HOME_INTERRUPTED -> Home(
@@ -381,6 +408,27 @@ class ScreenMatrixTest(private val run: Run) {
     private fun rules(case: Case): ScreenRules = when (case) {
         Case.HOME_NO_CAMERA, Case.HOME_OFF, Case.HOME_CONNECTING, Case.HOME_CONNECTED, Case.HOME_INTERRUPTED, Case.HOME_ENDED ->
             ScreenRules(covers = listOf(HOME_COVER), musts = homeMusts(), moreBelow = HOME_MORE_BELOW)
+        // #284: the notes about the phone and the way to Android's page of "Do not disturb".
+        Case.HOME_DEVICE_NOTES ->
+            ScreenRules(
+                covers = listOf(HOME_COVER),
+                musts = homeMusts() + listOf(
+                    Must.tag("the note on Do not disturb", "home_dnd_hint", Room.REACHABLE),
+                    Must.tag("the way to Do not disturb", "home_open_dnd", Room.REACHABLE),
+                    Must.tag("the note on Bluetooth", "home_bluetooth_hint", Room.REACHABLE),
+                ),
+                moreBelow = HOME_MORE_BELOW,
+            )
+        Case.HOME_DND_VOLUME ->
+            ScreenRules(
+                covers = listOf(HOME_COVER),
+                musts = homeMusts() + listOf(
+                    Must.tag("the note on the volume under Do not disturb", "home_volume_zero_dnd_hint", Room.REACHABLE),
+                    Must.tag("the way to Do not disturb", "home_volume_zero_open_dnd", Room.REACHABLE),
+                    Must.tag("the note on Do not disturb", "home_dnd_hint", Room.REACHABLE),
+                ),
+                moreBelow = HOME_MORE_BELOW,
+            )
         Case.HOME_ALARM, Case.HOME_TEST_ALARM ->
             ScreenRules(
                 covers = listOf(HOME_COVER),
@@ -625,6 +673,10 @@ class ScreenMatrixTest(private val run: Run) {
             Run("fr", SMALL_PHONE, 2f, listOf(Case.ALARM_SCREEN, Case.SETUP_SAFETY_NOTE), subset = true),
             Run("pl", PHONE, 1.3f, listOf(Case.SETTINGS_ALARM), subset = true),
             Run("it", TABLET_LANDSCAPE, 1f, listOf(Case.HOME_ALARM), subset = true),
+            // #284: the warning lines about the phone, at twice the font on the small phone, and
+            // the check before the start with every problem, among them "Do not disturb".
+            Run("de", SMALL_PHONE, 2f, listOf(Case.HOME_DEVICE_NOTES, Case.HOME_DND_VOLUME, Case.START_CHECK), subset = true),
+            Run("pl", SMALL_PHONE, 1.3f, listOf(Case.HOME_DEVICE_NOTES, Case.HOME_DND_VOLUME), subset = true),
         ) +
             // Where the safety note is reached only by scrolling during an alarm (PR 282): the
             // acknowledge and the state must stand at rest; the log says how much of the note does.
