@@ -437,6 +437,25 @@ class TimedSocketFactoryTest {
         }
     }
 
+    @Test
+    fun `F1 a Basic sign-in that Media3 broke into lines reaches the camera on one line`() {
+        val sign = "viewer:" + "p".repeat(70)
+        val base64 = java.util.Base64.getEncoder().encodeToString(sign.toByteArray())
+        // As Media3 1.11.1 sends it: Android's Base64.DEFAULT, the last line break trimmed.
+        val broken = base64.chunked(76).joinToString("\n")
+        val request = "DESCRIBE rtsp://192.0.2.10/live RTSP/1.0\r\nCSeq: 2\r\nAuthorization: Basic $broken\r\n\r\n"
+        ServerSocket(0, 1, ipv4).use { server ->
+            TimedSocketFactory(LIMIT_MS) { plain }.createSocket(ipv4.hostAddress, server.localPort).use { socket ->
+                server.accept().use { camera ->
+                    socket.getOutputStream().apply { write(request.toByteArray()); flush() }
+                    val expected = "DESCRIBE rtsp://192.0.2.10/live RTSP/1.0\r\nCSeq: 2\r\nAuthorization: Basic $base64\r\n\r\n"
+                    val read = ByteArray(expected.length).also(DataInputStream(camera.getInputStream())::readFully)
+                    assertEquals(expected, read.toString(Charsets.US_ASCII))
+                }
+            }
+        }
+    }
+
     /** Two interleaved RTP packets of two frames, near the wrap of their sequence numbers. */
     private val nearTheWrap: ByteArray = listOf(65_100 to 1, 65_101 to 2).fold(ByteArray(0)) { bytes, (sequence, timestamp) ->
         val packet = ByteArray(20).also {
