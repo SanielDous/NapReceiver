@@ -57,6 +57,7 @@
     <string name="notice_start_failed_title">Il monitoraggio non è attivo</string>
     <string name="notice_start_failed_text">%1$s. Il monitoraggio non è partito. Tocca per aprire l\'app.</string>
     <string name="alarm_since">Da %1$s</string>
+    <string name="alarm_tone_missing">Il suono dell\'allarme non è in riproduzione. Il telefono vibra e l\'app riavvia il suono.</string>
     <string name="alarm_hint">L\'app continua a tentare di riconnettersi. Se la connessione non torna, l\'allarme suona di nuovo dopo %1$d min.</string>
     <string name="action_open_app">Apri app</string>
     <string name="action_dismiss">OK</string>

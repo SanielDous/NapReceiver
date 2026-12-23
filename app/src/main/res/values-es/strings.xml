@@ -57,6 +57,7 @@
     <string name="notice_start_failed_text">%1$s. La vigilancia no se ha iniciado. Toca para abrir la app.</string>
     <string name="alarm_since">Desde hace %1$s</string>
     <string name="alarm_hint">La app sigue intentando reconectarse. Si la conexión no vuelve, la alarma volverá a sonar al cabo de %1$d min.</string>
+    <string name="alarm_tone_missing">El sonido de alarma no está sonando ahora. El teléfono vibra y la app vuelve a iniciar el sonido.</string>
     <string name="action_open_app">Abrir app</string>
     <string name="action_dismiss">Aceptar</string>
     <string name="card_interrupted">Interrumpido</string>

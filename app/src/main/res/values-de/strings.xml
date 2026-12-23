@@ -51,6 +51,7 @@
     <string name="notice_start_failed_title">Die Überwachung läuft nicht</string>
     <string name="notice_start_failed_text">%1$s. Die Überwachung wurde nicht gestartet. Tippe, um die App zu öffnen.</string>
     <string name="alarm_since">Seit %1$s</string>
+    <string name="alarm_tone_missing">Der Alarmton spielt gerade nicht. Das Handy vibriert, und die App startet den Ton neu.</string>
     <string name="alarm_hint">Die App versucht weiter, die Verbindung herzustellen. Bleibt sie weg, kommt der Alarm nach %1$d min wieder.</string>
     <string name="action_open_app">App öffnen</string>
     <string name="action_dismiss">OK</string>

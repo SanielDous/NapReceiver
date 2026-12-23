@@ -45,6 +45,18 @@ class AlarmPlayer(private val context: Context) {
     val isActive: Boolean
         get() = ringtone != null
 
+    // Red commit of PR "check the alarm tone": the seams of the tests only, no new behaviour.
+    val toneMissing: Boolean
+        get() = false
+    var onToneMissing: ((Boolean) -> Unit)? = null
+    private val debuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    @androidx.annotation.VisibleForTesting
+    fun stopToneForTests() {
+        handler.removeCallbacks(ramp)
+        ringtone?.let { runCatching { it.stop() } }
+    }
+
     /**
      * Starts the alarm and returns false if no sound could be started.
      *
@@ -126,6 +138,10 @@ class AlarmPlayer(private val context: Context) {
 
     /** Starts [uri] as the looping alarm sound. Null if it cannot be played. */
     private fun play(uri: Uri, rampSeconds: Int?): Ringtone? {
+        if (debuggable && failingTonesForTests > 0) {
+            failingTonesForTests--
+            return null
+        }
         val tone = runCatching { RingtoneManager.getRingtone(context, uri) }.getOrNull() ?: return null
         return runCatching {
             tone.audioAttributes = AudioAttributes.Builder()
@@ -223,8 +239,12 @@ class AlarmPlayer(private val context: Context) {
         restoreAlarmVolume()
     }
 
-    private companion object {
-        const val RAMP_STEP_MS = 250L
-        const val SOUND_CHECK_MS = 2_000L
+    companion object {
+        private const val RAMP_STEP_MS = 250L
+        private const val SOUND_CHECK_MS = 2_000L
+
+        @Volatile
+        @androidx.annotation.VisibleForTesting
+        var failingTonesForTests: Int = 0
     }
 }

@@ -57,6 +57,7 @@
     <string name="notice_start_failed_title">Monitorowanie nie działa</string>
     <string name="notice_start_failed_text">%1$s. Monitorowanie nie zostało włączone. Dotknij, aby otworzyć aplikację.</string>
     <string name="alarm_since">Od %1$s</string>
+    <string name="alarm_tone_missing">Dźwięk alarmu teraz nie gra. Telefon wibruje, a aplikacja ponownie uruchamia dźwięk.</string>
     <string name="alarm_hint">Aplikacja nadal próbuje ponownie się połączyć. Jeśli połączenie nie wróci, alarm włączy się znowu po %1$d min.</string>
     <string name="action_open_app">Otwórz aplikację</string>
     <string name="action_dismiss">OK</string>

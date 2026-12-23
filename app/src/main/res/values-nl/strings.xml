@@ -56,6 +56,7 @@
     <string name="notice_start_failed_title">De bewaking loopt niet</string>
     <string name="notice_start_failed_text">%1$s. De bewaking is niet gestart. Tik om de app te openen.</string>
     <string name="alarm_since">Al %1$s</string>
+    <string name="alarm_tone_missing">Het alarmgeluid speelt nu niet. De telefoon trilt en de app start het geluid opnieuw.</string>
     <string name="alarm_hint">De app blijft proberen opnieuw verbinding te maken. Komt de verbinding niet terug, dan gaat het alarm na %1$d min opnieuw af.</string>
     <string name="action_open_app">App openen</string>
     <string name="action_dismiss">OK</string>
