@@ -166,7 +166,7 @@ object NotificationChannels {
 
     /** Posts what stands on the old channel on its new one. Whether there was anything to move. */
     private fun move(context: Context, notifications: NotificationManager): Boolean {
-        val left = notifications.activeNotifications.filter { it.notification.channelId == ALARM_AND_NOTICES_BEFORE }
+        val left = onOldChannel(notifications)
         left.forEach { shown ->
             val alarm = shown.notification.category == Notification.CATEGORY_ALARM
             runCatching {
@@ -186,7 +186,7 @@ object NotificationChannels {
             val notifications = app.getSystemService(NotificationManager::class.java)
             when {
                 notifications.getNotificationChannel(ALARM_AND_NOTICES_BEFORE) == null -> Unit
-                notifications.activeNotifications.none { it.notification.channelId == ALARM_AND_NOTICES_BEFORE } ->
+                onOldChannel(notifications).isEmpty() ->
                     deleteOldChannel(notifications)
                 attemptsLeft > 1 -> {
                     DiagnosticLog.add(LOG_TAG, "a notification is still on the old channel, moved again")
@@ -196,6 +196,16 @@ object NotificationChannels {
                 else -> DiagnosticLog.add(LOG_TAG, "a notification is still on the old channel, kept until the next start")
             }
         }, MOVE_CHECK_MS)
+    }
+
+    /**
+     * What the app shows on the old channel. Not the summaries Android makes itself when an app
+     * shows several notifications (`AUTOGROUP_SUMMARY`, from Android 16 one per section, on the
+     * channel of a notification of the group): the app posts no groups, Android keeps them in step
+     * by itself, and moving one would post a copy (CI 51382583839).
+     */
+    private fun onOldChannel(notifications: NotificationManager) = notifications.activeNotifications.filter {
+        it.notification.channelId == ALARM_AND_NOTICES_BEFORE && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
     }
 
     private fun deleteOldChannel(notifications: NotificationManager) {
