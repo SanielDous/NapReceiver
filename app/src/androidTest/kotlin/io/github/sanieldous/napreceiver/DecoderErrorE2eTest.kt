@@ -75,7 +75,7 @@ class DecoderErrorE2eTest {
             scenario?.close()
             Cleanup.clearStores(context)
             MonitorService.failVideoDecoderForTests = false
-            MonitorService.videoDecoderKeepsFailingForTests = false
+            keepFailing(false)
             MonitorService.newVideoDecoderFailsForTests = false
             MonitorService.videoDecoderSetupDelayForTestsMs = null
             MonitorService.videoDecoderReleaseDelayForTestsMs = null
@@ -127,14 +127,14 @@ class DecoderErrorE2eTest {
         val waitsBefore = WaitSpan.begin()
 
         val watch = Watch()
-        MonitorService.videoDecoderKeepsFailingForTests = true
+        keepFailing(true)
         try {
             watch.until("the decoder goes off", UI_MS) { watch.offs.isNotEmpty() }
             watch.until("the home screen says the picture is stuck", OLD_MS) { MonitorMode.pictureOld && MonitorMode.videoDecoderFailing }
             watch.during(watch.offs.first() + FAILING_MS - watch.elapsed())
             assertTrue("the notice stayed: ${DiagnosticLog.text()}", MonitorMode.pictureOld && MonitorMode.videoDecoderFailing)
         } finally {
-            MonitorService.videoDecoderKeepsFailingForTests = false
+            keepFailing(false)
         }
         val triesWhileFailing = watch.tries.size
         watch.until("the picture moves again", LAST_TRY_MS) { watch.moves.isNotEmpty() }
@@ -302,11 +302,11 @@ class DecoderErrorE2eTest {
         assertTrue("the hook was used: ${DiagnosticLog.text()}", !MonitorService.failVideoDecoderForTests)
 
         // Failing for a while, and the app goes and comes back within the rest of 6 s.
-        MonitorService.videoDecoderKeepsFailingForTests = true
+        keepFailing(true)
         try {
             watch.until("the first try fails as well", RETRY_MS) { watch.tries.size >= 2 && watch.offs.size >= 3 }
         } finally {
-            MonitorService.videoDecoderKeepsFailingForTests = false
+            keepFailing(false)
         }
         val triesBefore = watch.tries.size
         val restsSinceMs = watch.offs.last()
@@ -347,6 +347,22 @@ class DecoderErrorE2eTest {
         // from a moment later, a millisecond or so.
         assertTrue("the set-up took its time off the playback thread: $log", tookMs != null && tookMs >= SLOW_SETUP_MS - TIMER_SLACK_MS)
         assertNothingReachedThePlayer(watch, log, waitsBefore)
+    }
+
+    /**
+     * Every decoder fails, or works again. The hook breaks a new decoder at its first render with
+     * an input buffer MediaCodec never gave out, and that error reaches the renderer only with a
+     * later call to the codec: on the API 33 emulator a new decoder once drew a frame before it
+     * (big run 51431681826, API 33 shard 3). By F5a that frame ends the tries ("Das erste Bild
+     * beendet alles; der nächste Fehler beginnt wieder bei 3 Sekunden"), so the app was right and
+     * the hook let through what it must not. While the decoders fail, every frame therefore stays
+     * in the decoder ([MonitorService.videoWithholdsFramesForTests]): the renderer still takes the
+     * hook at each render and sees each failure, as that hook keeps only the output back, but no
+     * frame reaches the screen.
+     */
+    private fun keepFailing(on: Boolean) {
+        MonitorService.videoDecoderKeepsFailingForTests = on
+        MonitorService.videoWithholdsFramesForTests = on
     }
 
     /** Starts monitoring and gives the time until the player plays. */

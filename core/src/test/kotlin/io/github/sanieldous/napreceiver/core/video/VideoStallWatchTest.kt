@@ -580,6 +580,64 @@ class VideoStallWatchTest {
         assertEquals(0, watch.triesInFront)
     }
 
+    /**
+     * The decoder fails at [failAtMs], the next try comes when due and brings one frame; the time
+     * of that frame. Each call is one "fails, tried, a frame" round.
+     */
+    private fun VideoStallWatch.failThenFrame(failAtMs: Long, frames: Long): Long {
+        failed(failAtMs, "error")
+        val tryAtMs = failAtMs + nextTryInMs(failAtMs)
+        assertEquals(true, retry(tryAtMs))
+        assertEquals(VideoStallAction.NONE, next(tryAtMs + 10, true, frames, frames, true))
+        assertEquals(VideoStallAction.RECOVERED, next(tryAtMs + 500, true, frames + 1, frames + 1, true))
+        return tryAtMs + 500
+    }
+
+    @Test
+    fun `after 20 tries in front a frame in between still leaves the rest at 5 minutes`() {
+        // F5a: "Nach 20 Versuchen seit dem letzten Wechsel nach vorne ... kommt nur noch alle 5
+        // Minuten einer ...; ein Bild dazwischen setzt diese Zahl nicht zurück".
+        val watch = VideoStallWatch()
+        var now = 0L
+        repeat(20) { round -> now = watch.failThenFrame(now + 1_000, round * 10L) }
+        assertEquals(20, watch.triesInFront)
+        assertEquals(0, watch.tries)
+        watch.failed(now + 1_000, "error")
+        assertEquals(5.minutes.inWholeMilliseconds, watch.nextTryInMs(now + 1_000))
+        // Only the return to the front ends it; the session's 20 restarts and tries keep 30 s.
+        watch.tryAtOnce()
+        now = watch.failThenFrame(now + 2_000, 1_000)
+        watch.failed(now + 1_000, "error")
+        assertEquals(30_000, watch.nextTryInMs(now + 1_000))
+    }
+
+    @Test
+    fun `after 10 restarts and tries in the session a frame in between still leaves every rest at 30 s`() {
+        // F5a: "Hat die Sitzung schon 10 Neustarts und Versuche gebraucht, ist jede Pause 30
+        // Sekunden lang"; the first frame resets the next rest to 3 s only below that.
+        val watch = VideoStallWatch()
+        var now = 0L
+        repeat(9) { round -> now = watch.failThenFrame(now + 1_000, round * 10L) }
+        assertEquals(9, watch.sessionRestarts)
+        // Below the limit a frame brings the rest back to 3 s.
+        watch.failed(now + 1_000, "error")
+        assertEquals(3_000, watch.nextTryInMs(now + 1_000))
+        val tryAtMs = now + 1_000 + 3_000
+        assertEquals(true, watch.retry(tryAtMs))
+        assertEquals(VideoStallAction.NONE, watch.next(tryAtMs + 10, true, 100, 100, true))
+        assertEquals(VideoStallAction.RECOVERED, watch.next(tryAtMs + 500, true, 101, 101, true))
+        assertEquals(10, watch.sessionRestarts)
+        assertEquals(0, watch.tries)
+        // Ten in the session, with a frame after the last: the next rest is 30 s, not 3 s.
+        watch.failed(tryAtMs + 1_000, "error")
+        assertEquals(30_000, watch.nextTryInMs(tryAtMs + 1_000))
+        // And it stays 30 s after the next frame as well, while under 20 tries in front.
+        now = watch.failThenFrame(tryAtMs + 40_000, 200)
+        assertEquals(11, watch.triesInFront)
+        watch.failed(now + 1_000, "error")
+        assertEquals(30_000, watch.nextTryInMs(now + 1_000))
+    }
+
     @Test
     fun `a tried decoder that gives no frame for 10 s while video comes in rests again`() {
         val watch = VideoStallWatch()
