@@ -15,11 +15,12 @@ class VideoStallWatchTest {
         frames: (Long) -> Long,
         inputs: (Long) -> Long = { it / 66 },
         sourceReady: Boolean = true,
+        playerWaiting: (Long) -> Boolean = { false },
     ): List<Pair<Long, VideoStallAction>> {
         val actions = mutableListOf<Pair<Long, VideoStallAction>>()
         var now = fromMs
         while (now <= toMs) {
-            val action = next(now, watching, frames(now), inputs(now), sourceReady)
+            val action = next(now, watching, frames(now), inputs(now), sourceReady, playerWaiting = playerWaiting(now))
             if (action != VideoStallAction.NONE) actions += now to action
             now += 10
         }
@@ -333,6 +334,88 @@ class VideoStallWatchTest {
         // Its decoder comes at 16.5 s and gives no frame: the first wait of 6 s, from then.
         assertEquals(listOf(22_500L to VideoStallAction.RESTART_DECODER), watch.run(16_500, 23_000, frames = { 151 }))
         assertEquals(1, watch.restarts)
+    }
+
+    /** Restarted at 15.97 s after the last frame at 10 s, with a decoder that stays stuck. */
+    private fun restartedOnce(): VideoStallWatch {
+        val watch = VideoStallWatch()
+        assertEquals(listOf(15_970L to VideoStallAction.RESTART_DECODER), watch.run(0, 20_000, frames = { minOf(it, 10_000) / 66 }))
+        return watch
+    }
+
+    @Test
+    fun `a wait of the player of 10 ms keeps the count and its back-off`() {
+        val watch = restartedOnce()
+        assertEquals(VideoStallAction.NONE, watch.next(20_010, true, 151, 400, true, playerWaiting = true))
+        assertEquals(false, watch.buffering(20_020))
+        assertEquals(VideoStallAction.NONE, watch.next(20_020, true, 151, 400, true))
+        assertEquals(1, watch.restarts)
+        assertEquals(10_050, watch.sinceLastFrameMs(20_020))
+        // The second restart after the 10 s from the first, as without the wait.
+        assertEquals(listOf(25_970L to VideoStallAction.RESTART_DECODER), watch.run(20_030, 30_000, frames = { 151 }))
+        assertEquals(2, watch.restarts)
+    }
+
+    @Test
+    fun `a wait of the player of 999 ms keeps the count and its back-off`() {
+        val watch = restartedOnce()
+        assertEquals(VideoStallAction.NONE, watch.next(20_010, true, 151, 400, true, playerWaiting = true))
+        assertEquals(VideoStallAction.NONE, watch.next(21_009, true, 151, 400, true, playerWaiting = true))
+        assertEquals(false, watch.buffering(21_009))
+        assertEquals(1, watch.restarts)
+        assertEquals(listOf(25_970L to VideoStallAction.RESTART_DECODER), watch.run(21_010, 30_000, frames = { 151 }))
+        assertEquals(2, watch.restarts)
+    }
+
+    @Test
+    fun `a wait of the player of 1 s or more is buffering, and the clock and the count start anew`() {
+        val watch = restartedOnce()
+        assertEquals(VideoStallAction.NONE, watch.next(20_010, true, 151, 400, true, playerWaiting = true))
+        assertEquals(false, watch.buffering(21_009))
+        assertEquals(true, watch.buffering(21_010))
+        assertEquals(VideoStallAction.NONE, watch.next(21_010, true, 151, 400, true, playerWaiting = true))
+        assertEquals(0, watch.restarts)
+        assertEquals(0, watch.sinceLastFrameMs(21_010))
+        // No restart while the player waits on, however long.
+        assertEquals(emptyList(), watch.run(21_020, 60_000, frames = { 151 }, playerWaiting = { true }))
+        // It plays again, still without frames: the first wait of 6 s, from then.
+        assertEquals(listOf(66_010L to VideoStallAction.RESTART_DECODER), watch.run(60_010, 70_000, frames = { 151 }))
+        assertEquals(1, watch.restarts)
+        assertEquals(false, watch.buffering(70_000))
+    }
+
+    @Test
+    fun `short waits of the player do not keep a decoder that stays stuck from giving up`() {
+        val watch = VideoStallWatch()
+        // Every 2 s the player waits for 500 ms; the last frame at 10 s.
+        val actions = watch.run(0, 200_000, frames = { minOf(it, 10_000) / 66 }, playerWaiting = { it % 2_000 in 1_000 until 1_500 })
+        assertEquals(
+            listOf(
+                15_970L to VideoStallAction.RESTART_DECODER,
+                25_970L to VideoStallAction.RESTART_DECODER,
+                45_970L to VideoStallAction.RESTART_DECODER,
+                85_970L to VideoStallAction.RESTART_DECODER,
+                165_970L to VideoStallAction.GIVE_UP,
+            ),
+            actions,
+        )
+    }
+
+    @Test
+    fun `a restart that falls due during a short wait comes with the first render after it`() {
+        val watch = VideoStallWatch()
+        val actions = watch.run(0, 20_000, frames = { minOf(it, 10_000) / 66 }, playerWaiting = { it in 15_900 until 16_400 })
+        assertEquals(listOf(16_400L to VideoStallAction.RESTART_DECODER), actions)
+        assertEquals(1, watch.restarts)
+    }
+
+    @Test
+    fun `short waits of the player bring no restarts of their own`() {
+        val watch = VideoStallWatch()
+        // Frames come between the waits; the player waits for 900 ms every 3 s.
+        val waits = { t: Long -> t % 3_000 >= 2_100 }
+        assertEquals(emptyList(), watch.run(0, 600_000, frames = { t -> if (waits(t)) t / 3_000 * 45 + 31 else t / 66 }, playerWaiting = waits))
+        assertEquals(0, watch.sessionRestarts)
     }
 
     @Test

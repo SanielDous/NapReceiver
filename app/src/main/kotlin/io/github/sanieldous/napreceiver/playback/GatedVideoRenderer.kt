@@ -43,8 +43,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *   for.
  * - An error of the decoder never reaches the player (see below): the decoder is released and
  *   stays off on the tap, and [tapFailed] is told. So is a decoder that takes input but gives no
- *   frame for [PictureSchedule.DECODER_STALL_LIMIT] of playing (the time the player waits does not
- *   count).
+ *   frame for [PictureSchedule.DECODER_STALL_LIMIT] of playing (a wait of the player of
+ *   [VideoStallWatch.SHORTEST_BUFFERING] or more starts that time anew, a shorter one does not).
  *
  * Sound first, also on the screen: once the player of a session has played ([startedInSession]),
  * the renderer counts as ready whatever the video does. A decoder set up during playback (the app
@@ -583,15 +583,27 @@ internal class GatedVideoRenderer(
             keyFramesAtFrame = keyFrames.get()
         }
         val hasOutput = if (tap != null) onTap else appliedOutput != null
-        val playing = state == Renderer.STATE_STARTED && hasOutput && decodingWanted() && !tapBroken
-        val watching = playing && codec != null
-        watchPicture(now, frames)
+        val shown = hasOutput && decodingWanted() && !tapBroken
+        val started = state == Renderer.STATE_STARTED
+        val watching = started && shown && codec != null
         val inputs = (counters.queuedInputBufferCount + counters.skippedInputBufferCount).toLong()
         // Without a decoder the watch starts anew, except while the decoder of its restart is set up
         // (on a slow software decoder that takes a few renders): the count and its clock go on. So the
-        // watch gets [playing], not [watching], which is false without a decoder (VideoRepairE2eTest,
-        // aDecoderThatIsSlowToSetUpAfterARestartKeepsTheCount).
-        when (stallWatch.next(now, playing, frames.toLong(), inputs, isSourceReady(), decoderRunning = codec != null)) {
+        // watch gets [shown] and the decoder apart, not [watching], which is false without a decoder
+        // (VideoRepairE2eTest, aDecoderThatIsSlowToSetUpAfterARestartKeepsTheCount). Likewise the wait
+        // of the player (the renderer is not started then) goes apart: one shorter than
+        // VideoStallWatch.SHORTEST_BUFFERING is no event (N8), and the schedule goes on after it.
+        val action = stallWatch.next(
+            now,
+            shown,
+            frames.toLong(),
+            inputs,
+            isSourceReady(),
+            decoderRunning = codec != null,
+            playerWaiting = !started,
+        )
+        watchPicture(now, frames)
+        when (action) {
             VideoStallAction.RESTART_DECODER -> restartDecoder(now)
             VideoStallAction.RECOVERED -> {
                 log(
@@ -621,10 +633,13 @@ internal class GatedVideoRenderer(
      * the screen shows the picture and the player plays: not on Media3's placeholder (no output of
      * the screen), not with the decoder off by design (the background, sound alone), not on the
      * picture surface (whose pictures carry their time), and not before the session first played.
+     * A wait of the player shorter than [VideoStallWatch.SHORTEST_BUFFERING] is no event (N8): the
+     * clock runs on through it and the notice stays; only a longer one ([VideoStallWatch.buffering])
+     * ends the watch, as before. Asked after the stall watch, which times the wait.
      */
     private fun watchPicture(now: Long, frames: Int) {
-        val shown = state == Renderer.STATE_STARTED && startedInSession && tap == null && appliedOutput != null &&
-            decodingWanted()
+        val playing = state == Renderer.STATE_STARTED || !stallWatch.buffering(now)
+        val shown = playing && startedInSession && tap == null && appliedOutput != null && decodingWanted()
         if (!shown) {
             notWatchingPicture()
             return

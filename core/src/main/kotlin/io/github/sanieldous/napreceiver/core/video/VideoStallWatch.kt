@@ -50,6 +50,15 @@ public enum class VideoStallAction {
  * only after a long set-up gets at least [firstRestartAfter] from its arrival before the next
  * restart or the end, room for a key frame.
  *
+ * **A short wait of the player.** The player that waits ([playerWaiting], it buffers) is not
+ * watched; but a wait shorter than [shortestBuffering] says nothing about the picture and is no
+ * event (N8): the clock runs on, the count and its back-off stay, and no restart comes while it
+ * lasts; the first render after it goes on with the schedule. Only a wait of [shortestBuffering]
+ * or more counts as buffering ([buffering]) and starts the clock and the count anew, as anything
+ * else that is not [watching] does at once. So short waits neither keep a decoder that stays stuck
+ * from giving up nor bring restarts of their own; the renderer keeps the notice of an old picture
+ * through them the same way.
+ *
  * **A decoder that rests.** A decoder that failed ([failed]: an error of MediaCodec, at its set-up
  * or later) or that the watch gave up on rests: none runs. A reconnect would interrupt the sound,
  * and the video is never worth that; so the renderer tries a new decoder instead, once [retryDue]
@@ -78,6 +87,7 @@ public class VideoStallWatch(
     private val longestRest: Duration = LONGEST_REST,
     private val maxTriesInFront: Int = MAX_TRIES_IN_FRONT,
     private val longRest: Duration = LONG_REST,
+    private val shortestBuffering: Duration = SHORTEST_BUFFERING,
 ) {
     /** Tries since the session began or the app last came to the front ([tryAtOnce]). */
     public var triesInFront: Int = 0
@@ -93,6 +103,9 @@ public class VideoStallWatch(
 
     /** When the decoder of the last restart first ran, until the next frame; see [next]. */
     private var newDecoderAtMs: Long? = null
+
+    /** Since when the player waits, while it does; see [buffering]. */
+    private var playerWaitsSinceMs: Long? = null
 
     /** When the decoder rests, when the next try is due; see [retryDue]. */
     private var tryAtMs = 0L
@@ -128,6 +141,13 @@ public class VideoStallWatch(
     public var recoveryMs: Long = 0
         private set
 
+    /**
+     * Whether the player has waited for [shortestBuffering] or more by [nowMs], as last told to
+     * [next]: buffering in the sense of F5a. A shorter wait is not.
+     */
+    public fun buffering(nowMs: Long): Boolean =
+        playerWaitsSinceMs?.let { nowMs - it >= shortestBuffering.inWholeMilliseconds } ?: false
+
     /** Time since the last frame, or since the watch began; 0 while not watching. */
     public fun sinceLastFrameMs(nowMs: Long): Long = lastFrameAtMs?.let { nowMs - it } ?: 0
 
@@ -138,9 +158,16 @@ public class VideoStallWatch(
         inputs: Long,
         sourceReady: Boolean,
         decoderRunning: Boolean = true,
+        playerWaiting: Boolean = false,
     ): VideoStallAction {
+        playerWaitsSinceMs = if (playerWaiting) playerWaitsSinceMs ?: nowMs else null
         if (!watching || offBecause != null) {
             reset()
+            return VideoStallAction.NONE
+        }
+        if (playerWaiting) {
+            // N8: a short wait is no event; the schedule goes on after it. A long one starts it anew.
+            if (buffering(nowMs)) reset()
             return VideoStallAction.NONE
         }
         if (!decoderRunning) {
@@ -310,6 +337,7 @@ public class VideoStallWatch(
     /** The session ended: the next one starts with no restarts, no tries and no rest. */
     public fun endSession() {
         reset()
+        playerWaitsSinceMs = null
         sessionRestarts = 0
         offBecause = null
         tries = 0
@@ -363,5 +391,11 @@ public class VideoStallWatch(
 
         /** After that a try every 5 minutes, until the app comes to the front again. */
         public val LONG_REST: Duration = 5.minutes
+
+        /**
+         * N8: an interruption shorter than this is acceptable and no event; a wait of the player
+         * that long or longer is buffering (F5a, an interpretation the owner is to confirm, #264).
+         */
+        public val SHORTEST_BUFFERING: Duration = 1.seconds
     }
 }
