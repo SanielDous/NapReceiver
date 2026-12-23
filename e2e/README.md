@@ -60,15 +60,25 @@ reported as not ready before it.
 ## The emulator's audio path
 
 Every emulator of the tests (the shards and the release smoke test in `ci.yml`, the audible-sound
-block, the big run) starts with a working audio path: `emulator-audio.sh` starts PulseAudio on the
+block, the big run) starts with the same audio path: `emulator-audio.sh` starts PulseAudio on the
 runner with a null sink as the speaker and a virtual display, and sets `EMULATOR_OPTIONS`, the
-action's default options without `-noaudio` and `-no-window`. Without a sound server the sound
-device of the API 35 and 36 images fails its writes ("pcm_writei failed ... I/O error" in logcat,
-1400 to 4000 times a run); the app's AudioTrack then stalls and the player reports "not ready"
-for a moment, which made player tests flaky. After each run `audio-driver-errors.py` counts these
-lines in the logcat of the tests and puts the number in the job summary. Elsewhere it only
-reports until three full runs in a row have shown none; the audible-sound block judges them
-itself (below).
+action's default options without `-noaudio` and `-no-window`.
+
+- The sound server does not remove the driver errors of the API 35 and 36 images ("pcm_writei
+  failed ... I/O error" in logcat). Per job of three runs, shards 1/2/3/4 and the release smoke
+  test: 1736/1546/3226/1324 and 100 (CI 51268465538), 2033/5513/2236/2176 and 65 (CI 51296566536).
+  The images of API 33 and 37.2 showed none.
+- The errors sit below Android, in the emulator's sound device (virtio-snd). The app's AudioTrack
+  never ran dry; it reports a stall ("device stall time corrected"), and Media3's audio renderer
+  is "not ready" for a moment (see "Waits of the player").
+- What the path brings, as measured: every emulator has the same audio path as the audible-sound
+  block, which needs it to hear the speaker, and after each run `audio-driver-errors.py` counts
+  the driver errors in the job summary. Elsewhere it only reports until three full runs in a row
+  have shown none; the audible-sound block judges them itself (below). Fewer flaky player tests
+  are not shown.
+- It costs no measurable time: the shards took 1060 to 1199 s with it (the two CIs above) and
+  1103 to 1335 s without (six CIs of other pull requests on the same day, 51284818588 to
+  51305855715); the release smoke test 340 and 361 s against 261 to 367 s.
 
 ## Audible sound
 

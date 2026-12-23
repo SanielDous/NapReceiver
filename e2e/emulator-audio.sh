@@ -3,11 +3,20 @@
 # Used by every emulator of the tests: the end-to-end shards and the release smoke test (ci.yml),
 # the audible-sound block (audible-sound.yml, through host-ear-setup.sh) and the big run.
 #
-# Why: with -noaudio, or without a sound server, the sound device of the API 35 and 36 images
-# fails its writes ("pcm_writei failed ... I/O error" in logcat, 1400 to 4000 times a run). The
-# app's AudioTrack then stalls ("device stall time corrected"), Media3's audio renderer reports
-# "not ready" for a moment, and tests that watch the player became flaky (run 51259227184,
-# NotificationPictureE2eTest). API 33 and 37.2 showed none.
+# Why: the sound device of the API 35 and 36 images fails its writes ("pcm_writei failed ... I/O
+# error" in logcat), with -noaudio and with this sound server alike; the server does not remove
+# the errors. Per job (three runs each), shards 1/2/3/4 and the release smoke test:
+#   CI 51268465538 (PR #288):  1736 / 1546 / 3226 / 1324, smoke 100
+#   CI 51296566536 (6ab47343): 2033 / 5513 / 2236 / 2176, smoke 65
+# The errors sit below Android, in the emulator's sound device (virtio-snd): the app's AudioTrack
+# never ran dry ("sound output ran dry" in its log), it only reported a stall ("device stall time
+# corrected"). The images of API 33 and 37.2 showed none (audible-sound runs of #285).
+# What the server brings that is measured: the driver errors become countable in every job
+# (audio-driver-errors.py), and every emulator has the same audio path as the audible-sound block,
+# which needs it to hear the speaker. Fewer flaky player tests are not shown: the shards are green
+# with it as without it. It costs no measurable time: the shards took 1060 to 1199 s with it (the
+# two CIs above) and 1103 to 1335 s without (six CIs of other pull requests on the same day,
+# 51284818588 to 51305855715).
 #
 # What it does:
 # - PulseAudio with two null sinks: "ear", the emulator's speaker (host-ear.py records its
