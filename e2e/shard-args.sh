@@ -83,11 +83,12 @@ old=CameraOldStartProbeE2eTest
 show="$old#theOldStartShowsThePicture"
 pause="$old#theOldStartAfterAPause"
 cred=CameraCredentialsE2eTest
+# Fourth probe run: the same with VarietyFlow.waitUntil letting Compose work while it waits.
 case "${1:-}" in
-  1) echo "$argument.class=$(classes "$cred" "$show")" ;;
-  2) echo "$argument.class=$(classes "$cred" "$pause")" ;;
-  3) echo "$argument.class=$(classes "$show")" ;;
-  4) echo "$argument.class=$(classes "${before[@]}" CameraPicturesTest "$show")" ;;
-  5) echo "$argument.class=$(classes "$s10" "$show")" ;;
+  1) echo "$argument.class=$(classes "$show")" ;;
+  2) echo "$argument.class=$(classes "$cred" "$show")" ;;
+  3) echo "$argument.class=$(classes "${before[@]}" CameraPicturesTest "$show")" ;;
+  4) echo "$argument.class=$(classes "$pause")" ;;
+  5) echo "$argument.class=$(classes "$cred" "$pause")" ;;
   *) echo "usage: $0 1|2|3|4|5" >&2; exit 2 ;;
 esac

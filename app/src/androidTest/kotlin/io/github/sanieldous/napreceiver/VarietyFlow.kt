@@ -190,7 +190,7 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             if (condition()) return
-            SystemClock.sleep(POLL_MS)
+            pause(POLL_MS)
         }
         val counted = relay?.let {
             "relay: ${it.videoPackets.get()} picture packets, ${it.videoFrames.get()} pictures, ${it.audioPackets.get()} sound packets"
@@ -204,6 +204,18 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
                 "watchdog \"${MonitorMode.watchdogText}\", cause \"${MonitorMode.causeText}\", notice \"${MonitorMode.notice}\"\n" +
                 tail(),
         )
+    }
+
+    /**
+     * PROBE FIX: lets [ms] pass while the screens of the app keep working. The test clock of Compose
+     * moves only while the rule waits, so a plain sleep holds every recomposition: the activity's
+     * media controller arrives, and the picture's view never gets it. Without a screen, it sleeps.
+     */
+    private fun pause(ms: Long) {
+        val end = SystemClock.elapsedRealtime() + ms
+        runCatching { compose.waitUntil(ms) { false } }
+        val left = end - SystemClock.elapsedRealtime()
+        if (left > 0) SystemClock.sleep(left)
     }
 
     /** Writes [what] to the test output (logcat), for the summary of the run. */
