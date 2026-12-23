@@ -507,6 +507,13 @@ class VideoRepairE2eTest {
         val waitsBefore = WaitSpan.begin()
 
         relay().videoKeyFramesOnly = true
+        // The frames the relay passed before the switch are still on their way: the player shows
+        // them as far behind the camera as it plays, at the full rate, and the service adds shown
+        // frames to its count only once a second. Right after a slow start that delay is close to
+        // the 2 s of N3 (1.97 s on a fresh emulator in CI run 51410251556, where those frames were
+        // 18 in the first window), so the windows begin once both have passed. An app that went on
+        // showing the full rate still fails every window.
+        SystemClock.sleep(STALE_FRAMES_MS)
         val shown = mutableListOf<Long>()
         repeat(FEW_FRAMES_WINDOWS) {
             val from = MonitorService.shownVideoFrames
@@ -661,6 +668,12 @@ class VideoRepairE2eTest {
 
         /** Frames in a window with key frames only: about 4 at one every 2 s, with room. */
         const val THINNED_MAX = 12L
+
+        /**
+         * After the switch to key frames: the 2 s by which the player may be behind the camera
+         * (N3), the second in which the service counts the frames shown, and room for a slow tick.
+         */
+        const val STALE_FRAMES_MS = 3_500L
 
         /**
          * Far above the time between two buffers of sound (the test camera sends about six a
