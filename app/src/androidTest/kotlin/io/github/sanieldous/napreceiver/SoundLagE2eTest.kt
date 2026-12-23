@@ -112,20 +112,20 @@ class SoundLagE2eTest {
 
     /**
      * Probe of run 51410251556: a slow start leaves the sound behind for good (0.6 to 1.97 s there,
-     * by how slow the start was; 2.3 s once the camera thinned its picture). Here the relay withholds
-     * the picture for its first [SLOW_START_PICTURE_MS], so the player waits for a key frame (one
-     * every 2 s) while the sound arrives: it starts 2 to 4 s behind. The app catches that up at
+     * by how slow the start was; 2.3 s once the camera thinned its picture). Here the link holds
+     * picture and sound for the first [SLOW_START_LINK_MS] of the connection, then passes all of it
+     * at once, as a slow network at the start does: the player begins with that much buffered and
+     * stays as far behind. The app catches that up at
      * 1.1x, without a new connection and without an outage, and holds no more than
      * [HELD_AFTER_SLOW_START_MS] afterwards. Before, the start delay was the session's emptiest
      * buffer and counted as no lag at all: no line "catching up", and the delay stayed.
      *
-     * Needs the player to wait for the picture at its start (issue #179). Once the sound starts
-     * without waiting for it (#304), this way makes no slow start any more and the test must make
-     * one otherwise.
+     * The delay does not come from the player waiting for the picture (issue #179), so the test
+     * holds the same before and after the sound starts without waiting for it (#304).
      */
     @Test
     fun aSlowStartThatLeftTheSoundBehindIsCaughtUp() {
-        relay().videoDelayMs = SLOW_START_PICTURE_MS
+        relay().mediaDelayMs = SLOW_START_LINK_MS
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
         val connections = relay().openedConnections.get()
@@ -292,15 +292,19 @@ class SoundLagE2eTest {
          */
         const val CAUGHT_UP_MS = 50_000L
 
-        /** The picture withheld at the start: the next key frame comes 0 to 2 s later (`-g 30` at 15 frames a second). */
-        const val SLOW_START_PICTURE_MS = 2_000L
+        /**
+         * The link holds the media this long after the connection opened. Over the 1.5 s at which
+         * catching up starts, under the 5 s at which a new connection would come instead, and
+         * within the time of an attempt.
+         */
+        const val SLOW_START_LINK_MS = 3_000L
 
-        /** Up to 4 s caught up to 0.5 s at 1.1x: some 35 s, from the first measure; with room. */
-        const val SLOW_START_CAUGHT_UP_MS = 60_000L
+        /** 3 s caught up to 0.5 s at 1.1x: some 25 s, from the first measure; with room. */
+        const val SLOW_START_CAUGHT_UP_MS = 50_000L
 
         /**
          * After catching up the player holds 0.5 s and what arrived since the last tick; with room.
-         * Without catching up it held the start delay, 2 s or more.
+         * Without catching up it held the start delay, 3 s.
          */
         const val HELD_AFTER_SLOW_START_MS = 1_500L
 
