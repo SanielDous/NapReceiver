@@ -26,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.concurrent.thread
 
 /**
  * N6 and section 8.1 on a phone that Android puts to sleep: screen off, on battery, and Doze
@@ -44,6 +45,11 @@ class IdlePhoneE2eTest {
     private val power = context.getSystemService(PowerManager::class.java)
     private var relay: TcpRelay? = null
     private var scenario: ActivityScenario<MainActivity>? = null
+
+    // TEMPORARY, Doze trial 10 (see [netDiag]).
+    private var whitelisted = false
+    private var screenOffAtMs = 0L
+    private var diagThread: Thread? = null
 
     @Before
     fun setUp() {
@@ -74,7 +80,17 @@ class IdlePhoneE2eTest {
         dumpLog("at the end")
         relay?.let { Log.i(TAG, "relay: ${it.audioPackets.get()} sound packets, ${it.videoPackets.get()} picture packets passed on") }
         try {
+            diagThread?.join(DIAG_JOIN_MS)
+            if (screenOffAtMs > 0) {
+                netDiag("at the end, still in Doze: ${power.isDeviceIdleMode}")
+                relay?.let(::dumpPumpLog)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "diagnostics at the end failed", e)
+        }
+        try {
             Phone.shell("dumpsys deviceidle unforce")
+            if (whitelisted) Phone.shell("dumpsys deviceidle whitelist -${context.packageName}")
             Phone.shell("dumpsys battery reset")
             Phone.screenOnAndUnlocked()
         } finally {
@@ -106,7 +122,14 @@ class IdlePhoneE2eTest {
         // TEMPORARY with the probe: the big run runs this test with and without "audio only in the
         // background" (argument audioOnlyInBackground), to see whether the gap needs a video track.
         val audioOnly = InstrumentationRegistry.getArguments().getString("audioOnlyInBackground") == "true"
-        Log.i(TAG, "audio only in background: $audioOnly")
+        // TEMPORARY, Doze trial 10: the app on the Doze allow-list as the set-up's battery step
+        // leaves it (argument deviceIdleWhitelist), and Doze reached step by step instead of forced
+        // (argument dozeBy=step).
+        whitelisted = InstrumentationRegistry.getArguments().getString("deviceIdleWhitelist") == "true"
+        val stepped = InstrumentationRegistry.getArguments().getString("dozeBy") == "step"
+        Log.i(TAG, "audio only in background: $audioOnly, on the Doze allow-list: $whitelisted, Doze by steps: $stepped")
+        if (whitelisted) Log.i(TAG, "allow-list: " + Phone.shell("dumpsys deviceidle whitelist +${context.packageName}").trim())
+        netDiag("before the start")
         ContextCompat.startForegroundService(
             context,
             MonitorService.startIntent(context, relay().route(cameraUrl), "", audioOnlyInBackground = audioOnly),
@@ -117,13 +140,37 @@ class IdlePhoneE2eTest {
         waitUntil("the test tone arrives", UI_MS) { meter.probeDbfs > TONE_HEARD_DBFS }
 
         // From the screen going off on: the gap of trial 8 came 1.3 s after it.
+        netDiag("connected, screen on")
         val probe = Probe(meter)
+        screenOffAtMs = SystemClock.elapsedRealtime()
+        Log.i(TAG, "screen off at $screenOffAtMs")
         Phone.screenOff()
         Phone.shell("dumpsys battery unplug")
-        val forced = Phone.shell("dumpsys deviceidle force-idle")
+        val forced = if (stepped) {
+            val steps = StringBuilder()
+            repeat(DOZE_STEPS) {
+                if (power.isDeviceIdleMode) return@repeat
+                val step = Phone.shell("dumpsys deviceidle step deep").trim()
+                Log.i(TAG, "step at +${SystemClock.elapsedRealtime() - screenOffAtMs} ms: $step")
+                steps.append(step).append("; ")
+                probe.sample()
+                SystemClock.sleep(STEP_PAUSE_MS)
+            }
+            steps.toString()
+        } else {
+            Phone.shell("dumpsys deviceidle force-idle")
+        }
+        Log.i(TAG, "Doze asked for until +${SystemClock.elapsedRealtime() - screenOffAtMs} ms: ${forced.trim()}")
         waitUntil("the phone is in Doze ($forced)", UI_MS) {
             probe.sample()
             power.isDeviceIdleMode
+        }
+        Log.i(TAG, "in Doze at +${SystemClock.elapsedRealtime() - screenOffAtMs} ms")
+        // On the side, so that the watch begins as before and the gap falls into it as before.
+        diagThread = thread(name = "doze-diag") {
+            netDiag("in Doze, at once")
+            SystemClock.sleep((screenOffAtMs + LATE_DIAG_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+            netDiag("in Doze, +${LATE_DIAG_MS} ms after screen off")
         }
         // The log is cleared so that only Doze counts; what came before goes to logcat first.
         dumpLog("before Doze")
@@ -213,6 +260,64 @@ class IdlePhoneE2eTest {
         }
     }
 
+    /**
+     * TEMPORARY, Doze trial 10: what Android says about Doze and the network of the app, to logcat.
+     * Whether the app is on the Doze allow-list, the policy rules of its uid, the Doze firewall chain
+     * (BPF and iptables, the latter through `su`, which the userdebug images allow) and the TCP
+     * counters and sockets to the camera, so that a gap can be put on a leg and a cause.
+     */
+    private fun netDiag(label: String) {
+        val uid = context.applicationInfo.uid
+        val pkg = context.packageName
+        val at = if (screenOffAtMs > 0) "+${SystemClock.elapsedRealtime() - screenOffAtMs} ms" else "-"
+        Log.i(TAG, "net [$label] at $at, uid $uid, idle ${power.isDeviceIdleMode}, " +
+            "ignoring optimisations ${power.isIgnoringBatteryOptimizations(pkg)}")
+        fun log(command: String, keep: (String) -> Boolean = { true }, max: Int = DIAG_LINES) {
+            val output = runCatching { Phone.shell(command) }.getOrElse { "failed: $it" }
+            val lines = output.lines().filter { it.isNotBlank() && keep(it) }
+            Log.i(TAG, "net [$label] $ $command: ${lines.size} lines")
+            lines.take(max).forEach { Log.i(TAG, "net [$label] | ${it.trimEnd()}") }
+        }
+        val uidWord = Regex("\\b$uid\\b")
+        log("dumpsys deviceidle", {
+            pkg in it || uidWord.containsMatchIn(it) ||
+                Regex("(?i)mState|mLightState|mForceIdle|mDeepEnabled|mScreenOn|mCharging|mNetworkConnected|temp").containsMatchIn(it)
+        })
+        log("dumpsys deviceidle whitelist", { pkg in it })
+        log("dumpsys deviceidle tempwhitelist")
+        log("dumpsys netpolicy", {
+            uidWord.containsMatchIn(it) || Regex("(?i)idle|doze|firewall|chain|restrict").containsMatchIn(it)
+        })
+        log("dumpsys connectivity trafficcontroller", {
+            uidWord.containsMatchIn(it) || Regex("(?i)config|dozable|chain|match").containsMatchIn(it)
+        })
+        for (chain in listOf("fw_dozable", "fw_INPUT", "fw_OUTPUT")) log("su 0 iptables -w -L $chain -v -n -x")
+        log("cat /proc/net/snmp", { it.startsWith("Tcp:") })
+        log("cat /proc/net/netstat", { it.startsWith("TcpExt:") })
+        // The camera's port, 8554 = 0x216A, and the sockets of the relay on the loopback.
+        log("su 0 cat /proc/net/tcp", { ":216A" in it || "0100007F:" in it || "local_address" in it })
+    }
+
+    /**
+     * TEMPORARY, Doze trial 10: the relay's reads from the camera and writes to the app, in ms from
+     * the screen going off: every one from a second before to [PUMP_WINDOW_MS] after, and of the
+     * whole test the waits for the camera over [WAIT_LOG_MS] and the writes over [WRITE_LOG_MS].
+     */
+    private fun dumpPumpLog(relay: TcpRelay) {
+        val entries = relay.pumpLog.toList()
+        fun rel(ms: Long) = ms - screenOffAtMs
+        val waits = entries.filter { it[1] - it[0] >= WAIT_LOG_MS }
+        val writes = entries.filter { it[3] - it[1] >= WRITE_LOG_MS }
+        Log.i(TAG, "pump: ${entries.size} reads; waits for the camera of $WAIT_LOG_MS ms or more: ${waits.size}; " +
+            "writes to the app of $WRITE_LOG_MS ms or more: ${writes.size}")
+        waits.forEach { Log.i(TAG, "pump wait: read waited ${rel(it[0])}..${rel(it[1])} (${it[1] - it[0]} ms), ${it[2]} bytes") }
+        writes.forEach { Log.i(TAG, "pump write: read at ${rel(it[1])}, write took ${it[3] - it[1]} ms, ${it[2]} bytes") }
+        entries.filter { rel(it[1]) in -1_000L..PUMP_WINDOW_MS }
+            .map { "${rel(it[0])}>${rel(it[1])}:${it[2]}w${it[3] - it[1]}" }
+            .chunked(PUMP_PER_LINE)
+            .forEach { Log.i(TAG, "pump: ${it.joinToString(" ")}") }
+    }
+
     /** The whole diagnostic log, verbose, line by line to logcat, where a later clear cannot reach it. */
     private fun dumpLog(what: String) {
         val lines = DiagnosticLog.text().lines()
@@ -272,5 +377,16 @@ class IdlePhoneE2eTest {
         /** No decoded buffer for this long, and the probe looks at the playback thread. */
         const val STALL_SAMPLE_MS = 200L
         const val STACK_FRAMES = 25
+
+        // TEMPORARY, Doze trial 10.
+        const val DOZE_STEPS = 12
+        const val STEP_PAUSE_MS = 300L
+        const val LATE_DIAG_MS = 4_000L
+        const val DIAG_JOIN_MS = 30_000L
+        const val DIAG_LINES = 80
+        const val PUMP_WINDOW_MS = 8_000L
+        const val PUMP_PER_LINE = 30
+        const val WAIT_LOG_MS = 250L
+        const val WRITE_LOG_MS = 50L
     }
 }

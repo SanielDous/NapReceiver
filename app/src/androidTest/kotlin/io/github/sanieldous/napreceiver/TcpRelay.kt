@@ -307,6 +307,16 @@ class TcpRelay(
     val audioPackets = AtomicInteger()
     val videoPackets = AtomicInteger()
 
+    /**
+     * TEMPORARY with the Doze probe of IdlePhoneE2eTest: with [countingPackets], for every read from
+     * the camera and the write of it to the app, in [SystemClock.elapsedRealtime]: when the read
+     * began waiting, when it returned, how many bytes, and when the write to the app returned. A
+     * gap with a long wait in the read lies on the camera's side; one with a long write, on the app's.
+     * At most [PUMP_LOG_LIMIT] entries, the first ones kept.
+     */
+    val pumpLog = java.util.concurrent.ConcurrentLinkedQueue<LongArray>()
+    private val pumpLogSize = AtomicInteger()
+
     /** With [countingPackets]: the counting of a connection failed, so the counts above are short. */
     @Volatile
     var countingFailed: Boolean = false
@@ -678,12 +688,17 @@ class TcpRelay(
             val input = from.getInputStream()
             val output = to.getOutputStream()
             while (true) {
+                val readFrom = SystemClock.elapsedRealtime()
                 val read = input.read(buffer)
                 if (read < 0) break
+                val readAt = SystemClock.elapsedRealtime()
                 // A hang holds what came in, and the connection stays open.
                 while (holding() && !closed && !from.isClosed) Thread.sleep(HANG_POLL_MS)
                 if (from.isClosed || to.isClosed) break
                 output.write(buffer, 0, read)
+                if (counter != null && pumpLogSize.incrementAndGet() <= PUMP_LOG_LIMIT) {
+                    pumpLog += longArrayOf(readFrom, readAt, read.toLong(), SystemClock.elapsedRealtime())
+                }
                 // Only counts: whatever it throws ends the counting, never the pump's thread, whose
                 // uncaught exception would end the whole instrumentation process.
                 if (counter != null && !counterBroken) {
@@ -827,6 +842,7 @@ class TcpRelay(
         private const val INTERLEAVED = '$'.code
         private const val BACKLOG = 50
         private const val BUFFER_BYTES = 16 * 1024
+        private const val PUMP_LOG_LIMIT = 50_000
 
         /** Far more than any RTSP body of the test camera, a session description of a few hundred bytes. */
         private const val MAX_BODY_BYTES = 64 * 1024
