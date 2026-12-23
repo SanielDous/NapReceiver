@@ -1329,22 +1329,28 @@ class HomeLayoutUiTest {
      * moves the symbol above the texts only where the symbol, the camera's name and the first line
      * of the state then still stand above the buttons at the bottom; the limit is measured, with
      * the gesture bar and the font. German at twice the font with "fehlgeschlagen", status and
-     * gesture bar of 24 dp: beside on the phone of 320 x 568 dp (at 1.5 the word fits beside
-     * anyway), above at 320 x 680 dp, and beside again there when the camera's name takes two
-     * lines. The first line of the state stays in view in all of them.
+     * gesture bar of 24 dp. Android scales large text less than small text: at twice the font the
+     * state's line is about 54 dp high and the name's 36 dp, so the stack with the symbol above
+     * needs about 184 dp, with a name of two lines about 220 dp; the view keeps at least two fifths
+     * of the room between the bars. Beside at 320 x 520 dp (163 dp), above at 320 x 620 dp
+     * (203 dp), beside there again with a name of two lines; on the phone of 320 x 568 dp (182 dp,
+     * at the limit) either form, at 1.5 beside, as the word fits there. The first line of the
+     * state stays in view in all of them.
      */
     @Test
     fun theSymbolMovesAboveOnlyWhereTheStateStaysInView() {
         val words = resources(Locale.GERMAN)
         val ui = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
         val bars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)
-        class Case(val name: String, val heightDp: Int, val font: Float, val cameraName: String, val above: Boolean)
+        /** [above]: the symbol must stand above (true), beside (false), or either at the limit (null). */
+        class Case(val name: String, val heightDp: Int, val font: Float, val cameraName: String, val above: Boolean?)
         val twoLines = "Kinderzimmer oben am Fenster links"
         val cases = listOf(
-            Case("320x568-font2", 568, 2f, "Nursery", above = false),
+            Case("320x520-font2", 520, 2f, "Nursery", above = false),
+            Case("320x568-font2", 568, 2f, "Nursery", above = null),
             Case("320x568-font1.5", 568, 1.5f, "Nursery", above = false),
-            Case("320x680-font2", 680, 2f, "Nursery", above = true),
-            Case("320x680-font2-two-line-name", 680, 2f, twoLines, above = false),
+            Case("320x620-font2", 620, 2f, "Nursery", above = true),
+            Case("320x620-font2-two-line-name", 620, 2f, twoLines, above = false),
         )
         screen(Look(SMALL_WIDTH_DP, cases.first().heightDp, cases.first().font, Locale.GERMAN, bars)) { ui }
         val failures = mutableListOf<String>()
@@ -1356,8 +1362,8 @@ class HomeLayoutUiTest {
             val state = bounds("home_state")
             val above = symbol.bottom <= state.top
             val beside = symbol.right <= state.left
-            if (case.above && !above) failures += "${case.name}: the symbol $symbol does not stand above the state $state"
-            if (!case.above && !beside) failures += "${case.name}: the symbol $symbol does not stand beside the state $state"
+            if (case.above == true && !above) failures += "${case.name}: the symbol $symbol does not stand above the state $state"
+            if (case.above == false && !beside) failures += "${case.name}: the symbol $symbol does not stand beside the state $state"
             if (case.cameraName == twoLines) {
                 val title = compose.onNodeWithTag("home_title").fetchSemanticsNode()
                 if (layout(title).lineCount < 2) failures += "${case.name}: the camera's name takes ${layout(title).lineCount} line, the case needs two"
