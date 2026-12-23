@@ -53,6 +53,12 @@ on:
         description: Length of the soak in minutes
         type: number
         default: 120
+      tests:
+        description: >-
+          Only these test classes or methods (Class or Class#method), one job per Android version
+          instead of the shards; for checking one finding many times. Empty for all
+        type: string
+        default: ''
   workflow_call:
     inputs:
       blocks:
@@ -73,6 +79,9 @@ on:
       soak_minutes:
         type: number
         default: 120
+      tests:
+        type: string
+        default: ''
       # Set only by a caller: tells the run that it was called, so that it leaves the issue alone.
       caller:
         type: string
@@ -116,11 +125,13 @@ jobs:
           FAULTS: ${{ inputs.faults }}
           SOAK_MINUTES: ${{ inputs.soak_minutes || 120 }}
           SOAK_EVENT_MINUTES: 5
+          TESTS: ${{ inputs.tests }}
           CALLER: ${{ inputs.caller }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && -z "$CALLER" ]]; then set -a; source .github/big-run-trial.env; set +a; fi
           python3 -I e2e/big-run/plan.py --blocks "$BLOCKS" --repeats "$REPEATS" --apis "$APIS" \
-            --shards "$SHARDS" --faults "$FAULTS" --soak-minutes "$SOAK_MINUTES" --soak-event-minutes "$SOAK_EVENT_MINUTES" > "$RUNNER_TEMP/plan.txt"
+            --shards "$SHARDS" --faults "$FAULTS" --soak-minutes "$SOAK_MINUTES" --soak-event-minutes "$SOAK_EVENT_MINUTES" \
+            --tests "$TESTS" > "$RUNNER_TEMP/plan.txt"
           cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
           count=$(sed -n 's/^matrix=//p' "$RUNNER_TEMP/plan.txt" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)["include"]))')
           echo "count=$count" >> "$GITHUB_OUTPUT"

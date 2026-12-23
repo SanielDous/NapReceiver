@@ -17,12 +17,16 @@ gh workflow run big-run.yml --ref <branch>                                # all 
 gh workflow run big-run.yml --ref <branch> -f blocks=versions,lifecycle   # some blocks
 gh workflow run big-run.yml --ref <branch> -f blocks=1 -f apis=37.2 -f shards=2 -f repeats=1
 gh workflow run big-run.yml --ref <branch> -f blocks=counter-proof -f faults=alarm-silent
+gh workflow run big-run.yml --ref <branch> -f blocks=1 -f apis=33 -f repeats=10 \
+  -f tests=IdlePhoneE2eTest#inDozeTheSoundGoesOnAndTheAlarmComesOnTime  # one finding, ten times
 gh run list --workflow big-run.yml --branch <branch>
 ```
 
 Inputs: `blocks` (names or numbers, comma-separated, or `all`), `repeats` (default 3; the soak and
 the counter-proof run once), `apis` and `shards` (narrow a block down), `faults` (some faults of the
-counter-proof), `soak_minutes` (default 120). The plan of the run is in the summary of its job
+counter-proof), `soak_minutes` (default 120), `tests` (test classes or `Class#method`, simple names:
+one job per Android version runs only these instead of the shards, to check one finding many times).
+The plan of the run is in the summary of its job
 "Plan".
 
 ### From another workflow

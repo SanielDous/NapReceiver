@@ -2,7 +2,11 @@
 """Plans the jobs of the big run (.github/workflows/big-run.yml, e2e/big-run/README.md).
 
 Usage: plan.py --blocks <list> --repeats <n> [--apis <list>] [--shards <list>] [--faults <list>]
-               [--soak-minutes <n>]
+               [--soak-minutes <n>] [--tests <list>]
+
+--tests narrows the sharded blocks to the named test classes or methods (Class or Class#method,
+simple names): one job per Android version runs just those, instead of the shards. It is for a run
+by hand that checks one finding many times, not for the weekly run.
 
 Prints lines for $GITHUB_OUTPUT: `matrix=<JSON>` with one entry per job, `blocks=<names>` and
 `summary=<one line>`. Every job of the big run is an entry of the same matrix; the workflow runs each
@@ -152,10 +156,23 @@ def job(block, api, shard, arguments, runs, fault="", label=""):
     }
 
 
-def suite_jobs(block, apis, shards, runs, root, fault=""):
+def selected_argument(tests):
+    """The runner argument that picks the named classes or methods (simple names)."""
+    names = []
+    for item in tests:
+        if not re.fullmatch(r"[A-Z][A-Za-z0-9_]*(#[a-z][A-Za-z0-9_]*)?", item):
+            raise SystemExit(f"--tests: {item!r} is not a class or Class#method by simple name")
+        names.append(f"{PACKAGE}.{item}")
+    return f"{RUNNER_ARGUMENT}.class=" + ",".join(names)
+
+
+def suite_jobs(block, apis, shards, runs, root, fault="", tests=()):
     jobs = []
     for api in apis:
-        if block.sharded:
+        if block.sharded and tests:
+            jobs.append(job(block, api, "", [selected_argument(tests)] + block.arguments, runs, fault,
+                            "selected tests"))
+        elif block.sharded:
             for shard in shards:
                 arguments = [without_big_run_classes(shard_argument(shard), root)]
                 if block.build == "release":
@@ -235,7 +252,8 @@ def plan(arguments, root=HERE.parent.parent):
                 extra = [f"{RUNNER_ARGUMENT}.soakMinutes={arguments.soak_minutes}",
                          f"{RUNNER_ARGUMENT}.soakEventMinutes={getattr(arguments, 'soak_event_minutes', 5)}"]
             jobs += [dict(item, arguments=(item["arguments"] + " " + " ".join(extra)).strip())
-                     for item in suite_jobs(block, apis, shards, runs, root)]
+                     for item in suite_jobs(block, apis, shards, runs, root,
+                                            tests=split(getattr(arguments, "tests", "")))]
 
     if "counter-proof" in chosen:
         known = faults(root)
@@ -273,6 +291,7 @@ def main(argv=None):
     parser.add_argument("--faults", default="")
     parser.add_argument("--soak-minutes", type=int, default=120)
     parser.add_argument("--soak-event-minutes", type=int, default=5)
+    parser.add_argument("--tests", default="")
     arguments = parser.parse_args(argv)
     if arguments.repeats < 1:
         raise SystemExit("--repeats must be 1 or more")
