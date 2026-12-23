@@ -1297,6 +1297,23 @@ class HomeLayoutUiTest {
     }
 
     /**
+     * Issue #264 (screens check of PR 296): the cause below the state was divided inside a word
+     * ("fehlgeschlagen") beside the symbol, in German on a phone 320 dp wide at twice the font.
+     * Where a word of the cause does not fit beside the symbol, the symbol stands above the texts.
+     */
+    @Test
+    fun theCauseBelowTheStateBreaksBetweenWords() {
+        val words = resources(Locale.GERMAN)
+        val ui = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
+        screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = Locale.GERMAN)) { ui }
+        assertBreaksBetweenWords(ui.stateCause, compose.onNodeWithTag("home_state_detail").fetchSemanticsNode())
+        val symbol = compose.onNodeWithTag("home_state_icon", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val detail = compose.onNodeWithTag("home_state_detail").getUnclippedBoundsInRoot()
+        assertTrue("the symbol stands above the cause: $symbol, $detail", symbol.bottom <= detail.top)
+        save("cause-font2-de")
+    }
+
+    /**
      * Review of PR 119: a tap on the empty room of the buttons at the bottom (their margin, the gap
      * between them) does nothing, also where a button of the content has scrolled behind it.
      */

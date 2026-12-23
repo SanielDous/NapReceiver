@@ -1104,7 +1104,7 @@ private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, choosable: 
 
 /**
  * The symbol, the name of the camera small above the state, and the state as the largest text of
- * the screen. Beside each other where the longest word of the state fits beside the symbol, else
+ * the screen. Beside each other where the longest word of the state, and of its cause, fits beside the symbol, else
  * one below the other; a word that fits no line at all gets a smaller size, and is only then
  * divided (German has long words, and the font may be twice as large).
  *
@@ -1144,11 +1144,16 @@ private fun StateHead(
             hyphens = if (word <= room || smallerWord <= room) Hyphens.None else Hyphens.Auto,
             lineBreak = LineBreak.Heading,
         )
-        val beside = word <= besideRoom
+        // The cause below the state stands in the same column: beside only where its longest word
+        // fits there too (issue #264, screens check: "fehlgeschlagen" divided beside the symbol in
+        // German on a phone 320 dp wide at twice the font).
+        val detailStyle = MaterialTheme.typography.bodyLarge
+        val detailWord = remember(detail, detailStyle, measurer) { if (detail.isEmpty()) 0 else longestWordWidth(measurer, detail, detailStyle) }
+        val beside = word <= besideRoom && detailWord <= besideRoom
         Layout(
             content = {
                 StateBadge(symbol, tone, content, container, alarm = ui.alarm || ui.alarmSounding, size = badge)
-                StateTexts(name, tone, state, detail, style, content, choosable, onChoose)
+                StateTexts(name, tone, state, detail, style, detailStyle.copy(hyphens = if (detailWord <= room) Hyphens.None else Hyphens.Auto), content, choosable, onChoose)
             },
         ) { measurables, constraints ->
             val symbolPart = measurables[0].measure(Constraints())
@@ -1177,6 +1182,7 @@ private fun StateTexts(
     state: String,
     detail: String,
     style: TextStyle,
+    detailStyle: TextStyle,
     content: Color,
     choosable: Boolean,
     onChoose: () -> Unit,
@@ -1223,7 +1229,7 @@ private fun StateTexts(
         if (detail.isNotEmpty()) {
             Text(
                 text = detail,
-                style = MaterialTheme.typography.bodyLarge,
+                style = detailStyle,
                 color = content,
                 modifier = Modifier
                     .semantics { hideFromAccessibility() }
