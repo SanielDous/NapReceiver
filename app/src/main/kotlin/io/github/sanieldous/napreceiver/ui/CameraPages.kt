@@ -441,6 +441,7 @@ internal fun SignInPage(
             error = R.string.camera_problem_name.takeIf { CameraProblem.NAME_MISSING in form.problems },
             modifier = with(focus) { Modifier.target(CameraProblem.NAME_MISSING) },
         )
+        NameTakenHint(form.name)
 
         if (byHand && !state.wholeUrl) {
             // e: the manufacturers whose paths the app knows (RtspProbe.TEMPLATES), and "Other".

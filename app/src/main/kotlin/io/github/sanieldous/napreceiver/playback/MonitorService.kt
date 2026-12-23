@@ -1504,11 +1504,13 @@ class MonitorService : MediaSessionService() {
      * Issue #241: the section the app's picture showed last, if the setting wants it; read for
      * every picture, because the screen writes it whenever the zoom changes, also during a run.
      * Another camera, or a frame of another shape than the video the user zoomed in, gets the
-     * whole picture (SavedZoom.cropFor). The log says which, whenever that changes.
+     * whole picture (SavedZoom.cropFor). The log says which, whenever that changes. Issue #250, F6:
+     * the section is the one stored for the run's camera, not the one stored last, so a run that
+     * Android resumed by itself shows its own camera's section before the home screen opens.
      */
     private fun pictureSection(): Section? {
-        val saved = if (settings.pictureFollowsZoom) PictureZoomStore(this).load() else null
         val camera = cameraId
+        val saved = if (settings.pictureFollowsZoom) PictureZoomStore(this).load(camera) else null
         val tap = frameTap
         val said = when {
             !settings.pictureFollowsZoom -> "whole (the zoom is not followed)"
@@ -2051,6 +2053,10 @@ class MonitorService : MediaSessionService() {
                     }
                 }
                 MonitorMode.tellStartFailed(getString(R.string.notice_start_failed_title) + ": " + causeInApp)
+                // Issue #250, F22a: the notification names the camera, so that whoever started the
+                // camera at home while at the grandparents' sees it at once. Read from the store by
+                // the id of the run, on the screen only: N4, a name never goes into the log.
+                val cameraName = runCatching { CameraStore(this).name(cameraId) }.getOrDefault("")
                 // F22a: said clearly, but without a tone or a vibration: whoever tapped start may
                 // still stand in the child's room. The channel of the notices shows it at the top
                 // of the screen without a sound; it stays until tapped or swiped away.
@@ -2058,7 +2064,11 @@ class MonitorService : MediaSessionService() {
                     NOTIFICATION_START_FAILURE,
                     buildNoticeNotification(
                         getString(R.string.notice_start_failed_title),
-                        getString(R.string.notice_start_failed_text, cause),
+                        if (cameraName.isBlank()) {
+                            getString(R.string.notice_start_failed_text, cause)
+                        } else {
+                            getString(R.string.notice_start_failed_text_camera, cameraName, cause)
+                        },
                         warning = true,
                     ),
                 )
@@ -3129,6 +3139,10 @@ class MonitorService : MediaSessionService() {
             return
         }
         DiagnosticLog.add(LOG_TAG, "resuming monitoring after ${decision.gapMs / 1000} s without it")
+        // Issue #250, F1a: the camera of the run becomes the chosen one again, should another have
+        // been chosen in the gap before Android restarted the service.
+        runCatching { CameraStore(this).selectedId = camera.id }
+        MonitorMode.storedCameraVersion++
         resumedAfterError = afterError
         startMonitoring(
             camera.mainStreamUrl,
@@ -3480,6 +3494,8 @@ class MonitorService : MediaSessionService() {
         looking = false
         pendingMove = null
         cameraId = camera
+        // Issue #250: the screens show the camera of the run.
+        MonitorMode.runCameraId = camera
         deviceId = device
         deviceIdAsked = false
         relocation = RelocationPolicy()
@@ -3654,6 +3670,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.hearing = Hearing.HEARD
         MonitorMode.inCall = false
         MonitorMode.connectedOnce = false
+        MonitorMode.runCameraId = ""
         MonitorMode.state = WatchdogState.OFF
         MonitorMode.stateWords = StateWords.NONE
         MonitorMode.hearingInState = false

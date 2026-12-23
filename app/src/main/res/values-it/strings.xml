@@ -114,7 +114,7 @@
     <string name="settings_default">Predefinito: %1$s</string>
     <string name="settings_apply_on_next_start">Il monitoraggio è attivo. Le modifiche valgono dal prossimo avvio.</string>
     <string name="settings_file_title">Impostazioni in un file</string>
-    <string name="settings_file_hint">Il file contiene le impostazioni e le telecamere, ma nessuna password. Caricarlo sostituisce le impostazioni e riporta la telecamera che era in uso quando il file è stato salvato, che diventa la telecamera in uso. La sua password resta solo se la telecamera, il suo indirizzo e il nome utente sono gli stessi.</string>
+    <string name="settings_file_hint">Il file contiene le impostazioni e le telecamere, ma nessuna password. Caricarlo sostituisce le impostazioni e carica tutte le telecamere del file: una telecamera già presente su questo telefono viene sostituita, le altre vengono aggiunte e quelle che non sono nel file restano. La telecamera che era in uso quando il file è stato salvato diventa la telecamera in uso. Una password resta solo se la telecamera, il suo indirizzo e il nome utente sono gli stessi.</string>
     <string name="action_save_settings_file">Salva in un file</string>
     <string name="action_read_settings_file">Carica da file</string>
     <string name="settings_file_not_while_monitoring">Un file si può caricare solo con il monitoraggio disattivato.</string>
@@ -708,4 +708,24 @@
     <string name="settings_log_saved">Il registro è stato salvato.</string>
     <string name="settings_log_not_saved">Non è stato possibile salvare il registro.</string>
     <string name="settings_summary_log">Mostra, condividi e cancella il registro</string>
+    <!-- Issue #250: several cameras. -->
+    <string name="notice_start_failed_text_camera">Telecamera «%1$s»: %2$s. Il monitoraggio non è partito. Tocca per aprire l\'app.</string>
+    <string name="action_cameras">Telecamere</string>
+    <string name="cameras_title">Telecamere</string>
+    <string name="cameras_intro">Viene monitorata la telecamera in uso. Sceglila nella schermata principale toccando il suo nome.</string>
+    <string name="action_add_camera">Aggiungi telecamera</string>
+    <string name="cameras_limit_reached">Sono già salvate %1$d telecamere, non ce ne stanno altre. Eliminane una per aggiungerne una nuova.</string>
+    <string name="cameras_open_label">Apri telecamera</string>
+    <string name="cameras_in_use">In uso</string>
+    <string name="cameras_monitored">Monitorata ora</string>
+    <string name="cameras_credentials_lost">Inserisci di nuovo la password</string>
+    <string name="home_choose_camera_title">Scegli telecamera</string>
+    <string name="home_choose_camera">Scegli un\'altra telecamera</string>
+    <string name="camera_name_taken">Un\'altra telecamera ha già questo nome. Puoi salvare comunque; nell\'elenco l\'indirizzo compare sotto il nome.</string>
+    <string name="action_add_another_camera">Aggiungi un\'altra telecamera</string>
+    <string name="camera_add_another_text">Per esempio la telecamera a casa dei nonni. Poi scegli nella schermata principale quale monitorare.</string>
+    <string name="settings_file_cameras_read">Telecamere caricate: %1$s.</string>
+    <string name="settings_file_passwords">Inserisci la password di queste telecamere nella loro pagina: %1$s.</string>
+    <string name="settings_file_over_limit">Non caricate, perché si possono salvare al massimo %1$d telecamere: %2$s.</string>
+    <string name="settings_file_some_failed">Alcune telecamere del file non si sono potute salvare.</string>
 </resources>

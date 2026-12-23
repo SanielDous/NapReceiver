@@ -21,6 +21,8 @@ package=io.github.sanieldous.napreceiver
 #   shard 4: all others, among them the new classes                             = about 900 s
 # The first green run with these lists (51167900071) had tests of 947 / 886 / 835 / 900 s and
 # took 20m / 19m50 / 17m35 / 18m40 on the clock.
+# SeveralCamerasE2eTest and SeveralCamerasUiTest (issue #250) are new as well and run in shard 4
+# until a later change names them with their measured times.
 shard1=(
   OutageE2eTest
   NotificationPictureE2eTest

@@ -3,6 +3,7 @@ package io.github.sanieldous.napreceiver.data
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.CameraList
 import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
@@ -33,6 +34,16 @@ class CameraStore(
     fun all(): List<Camera> = ids().mapNotNull(::get)
 
     fun isEmpty(): Boolean = ids().isEmpty()
+
+    /** Issue #250: whether a camera with this id is stored. */
+    operator fun contains(id: String): Boolean = id in ids()
+
+    /**
+     * Issue #250: the name of the camera, without reading its credentials (no keystore); empty if
+     * there is no such camera. N4: the name is for the user's eyes, never for the log.
+     */
+    fun name(id: String): String =
+        if (id.isEmpty() || id !in ids()) "" else preferences.getString(key(id, NAME), "").orEmpty()
 
     fun get(id: String): Camera? {
         if (id !in ids()) return null
@@ -76,6 +87,8 @@ class CameraStore(
         val user = cipher.encrypt(normalized.credentials.user)
         val password = cipher.encrypt(normalized.credentials.password)
         val ids = ids()
+        // Issue #250, F1a: at most 20 cameras; the screens and the settings file keep to it first.
+        check(id in ids || CameraList.canAdd(ids.size)) { "no room for another camera" }
         preferences.edit().apply {
             if (id !in ids) putString(IDS, (ids + id).joinToString(SEPARATOR))
             putString(key(id, NAME), settings.name)
@@ -150,10 +163,13 @@ class CameraStore(
         }.apply()
     }
 
-    /** The camera that monitoring uses. Version 1 monitors one camera at a time. */
+    /**
+     * The camera that monitoring uses, the one chosen last (F1a, issue #250): it stays chosen until
+     * another is chosen, a new camera is added, or it is deleted. One camera is monitored at a time.
+     */
     var selectedId: String?
         get() = preferences.getString(SELECTED, null)?.takeIf { it in ids() }
-        set(value) {
+        set(value) = synchronized(LOCK) {
             preferences.edit().apply {
                 if (value != null && value in ids()) putString(SELECTED, value) else remove(SELECTED)
             }.apply()

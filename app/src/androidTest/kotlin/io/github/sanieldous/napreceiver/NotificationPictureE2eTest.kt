@@ -197,7 +197,8 @@ class NotificationPictureE2eTest {
      * 320 x 180 from (20, 30). At twice the size the section has the pixels of the whole picture
      * one to one, so a grid of it is compared with the whole picture at that place and at places
      * shifted, mirrored or with a wrong sign: that place must match best. The section is read for
-     * every picture: once it belongs to another camera, the next picture is whole again. The
+     * every picture, from the entry of the run's camera (issue #250): a section stored for another
+     * camera changes nothing, one of this camera for a video of another shape makes it whole. The
      * screen is gone by then, as at night; the store is what the home screen writes (see
      * HomeLayoutUiTest for that part).
      */
@@ -213,8 +214,14 @@ class NotificationPictureE2eTest {
             waitUntil("a picture of the section on the card", PICTURE_MS) { card.size() == SECTION_SIZE }
             val section = checkNotNull(card.picture())
 
-            zoomStore.save(SavedZoom("another camera", ZOOMED, FRAME_WIDTH, FRAME_HEIGHT))
-            waitUntil("the whole picture for another camera", PICTURE_MS) { card.size() == FRAME_WIDTH to FRAME_HEIGHT }
+            // Issue #250, F6: the section of another camera, stored last, leaves this camera's
+            // picture alone; several pictures later it is still the section.
+            zoomStore.save(SavedZoom("another camera", ZoomSection(), FRAME_WIDTH, FRAME_HEIGHT))
+            SystemClock.sleep(3 * INTERVAL_MS)
+            assertEquals("still the section after another camera was unzoomed", SECTION_SIZE, card.size())
+            // A section stored for this camera with a video of another shape gives the whole picture.
+            zoomStore.save(SavedZoom(TEST_CAMERA, ZOOMED, FRAME_WIDTH, FRAME_WIDTH))
+            waitUntil("the whole picture for a video of another shape", PICTURE_MS) { card.size() == FRAME_WIDTH to FRAME_HEIGHT }
             val whole = checkNotNull(card.picture())
             try {
                 assertSectionAt(section, whole, SECTION_LEFT, SECTION_TOP)
@@ -224,7 +231,10 @@ class NotificationPictureE2eTest {
             }
             val log = DiagnosticLog.text()
             assertTrue("the log names the section: $log", "picture section: the app's zoom, 320x180 of 640x360" in log)
-            assertTrue("and the whole picture for another camera: $log", "picture section: whole (zoomed for another camera" in log)
+            val afterSection = log.substringAfter("picture section: the app's zoom, 320x180 of 640x360")
+                .substringBefore("picture section: whole (zoomed for another camera")
+            assertFalse("another camera never unzoomed it: $log", "picture section: whole" in afterSection)
+            assertTrue("and the whole picture for another shape: $log", "picture section: whole (zoomed for another camera, a video of another shape" in log)
             assertFalse("no picture failed: $log", PICTURE_OFF in log)
             assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         }

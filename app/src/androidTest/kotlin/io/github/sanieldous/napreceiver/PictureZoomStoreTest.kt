@@ -42,6 +42,45 @@ class PictureZoomStoreTest {
         assertEquals(whole, store.load())
     }
 
+    /** Issue #250, F6: the section goes with its camera, and only with its camera. */
+    @Test
+    fun deletingACameraTakesOnlyItsSection() {
+        val zoom = SavedZoom("cam-1", ZoomSection(2.5f, 0.31f, 0.72f), 2304, 1296)
+        val other = SavedZoom("cam-2", ZoomSection(1.5f, 0.6f, 0.4f), 1920, 1080)
+        store.save(zoom)
+        store.save(other)
+        store.delete("cam-2")
+        assertNull(store.load("cam-2"))
+        assertNull("the last one was cam-2's", store.load())
+        assertEquals("another camera's stays", zoom, store.load("cam-1"))
+        store.delete("cam-1")
+        assertNull(store.load("cam-1"))
+    }
+
+    /** Issue #250, F6: every camera keeps its last section, also in a new store; the last one stays for the service. */
+    @Test
+    fun everyCameraKeepsItsOwnSection() {
+        val first = SavedZoom("cam-1", ZoomSection(2.5f, 0.31f, 0.72f), 2304, 1296)
+        val second = SavedZoom("cam-2", ZoomSection(1.5f, 0.6f, 0.4f), 1920, 1080)
+        store.save(first)
+        store.save(second)
+        val again = PictureZoomStore(context)
+        assertEquals(first, again.load("cam-1"))
+        assertEquals(second, again.load("cam-2"))
+        assertEquals("the service reads the last one", second, again.load())
+        assertNull(again.load("cam-3"))
+    }
+
+    /** Issue #250, F6: a file of an older version holds only the last section; it counts for its camera. */
+    @Test
+    fun anOlderFileCountsForItsCamera() {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putString("camera", "cam-1").putFloat("scale", 2f).putFloat("centerX", 0.4f).putFloat("centerY", 0.6f)
+            .putInt("videoWidth", 1920).putInt("videoHeight", 1080).commit()
+        assertEquals(SavedZoom("cam-1", ZoomSection(2f, 0.4f, 0.6f), 1920, 1080), store.load("cam-1"))
+        assertNull(store.load("cam-2"))
+    }
+
     @Test
     fun anUnreadableEntryIsNothing() {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putString("scale", "2").commit()

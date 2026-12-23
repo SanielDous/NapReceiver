@@ -169,6 +169,11 @@ internal fun VideoView(
                 // A size with a zero side shows nothing; taken, it would centre the zoom and that
                 // section would be stored. The next real size scales from the last real one.
                 if (new.width == 0 || new.height == 0) return@onSizeChanged
+                // Issue #250, F6: the section stored for this camera, once the size is known.
+                state.restore?.let { section ->
+                    state.restore = null
+                    if (!zoom.isZoomed) zoom = Zoom.fromSection(section, new.width.toFloat(), new.height.toFloat())
+                }
                 // Rotation and resizing keep the same part of the picture in view.
                 if (size != IntSize.Zero) {
                     zoom = zoom.resizedTo(
@@ -259,11 +264,23 @@ internal fun VideoView(
  * layout). In memory only.
  */
 @Stable
-class PictureZoom {
+class PictureZoom() {
     var zoom: Zoom by mutableStateOf(Zoom())
         internal set
     var size: IntSize by mutableStateOf(IntSize.Zero)
         internal set
+
+    /**
+     * Issue #250, F6: a section stored for the camera, taken as the zoom once the picture has its
+     * size (the zoom counts in pixels of the area). Null once taken, or when the user zoomed first.
+     */
+    var restore: ZoomSection? = null
+        internal set
+
+    /** A holder that shows [section] as soon as the picture has a size. */
+    constructor(section: ZoomSection?) : this() {
+        restore = section?.takeUnless { it.isWhole }
+    }
 }
 
 /** Issue #241: how long the zoom rests before the section is told (see VideoView). */

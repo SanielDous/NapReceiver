@@ -115,7 +115,7 @@
     <string name="settings_default">Par défaut : %1$s</string>
     <string name="settings_apply_on_next_start">La surveillance est active. Les modifications s’appliquent au prochain démarrage.</string>
     <string name="settings_file_title">Conserver les paramètres dans un fichier</string>
-    <string name="settings_file_hint">Le fichier contient les paramètres et les caméras, mais aucun mot de passe. Le charger remplace les paramètres et rétablit la caméra qui était utilisée quand le fichier a été enregistré ; elle devient la caméra utilisée. Son mot de passe n’est conservé que si la caméra, son adresse et le nom d’utilisateur sont les mêmes.</string>
+    <string name="settings_file_hint">Le fichier contient les paramètres et les caméras, mais aucun mot de passe. Le charger remplace les paramètres et charge toutes les caméras du fichier : une caméra déjà présente sur ce téléphone est remplacée, les autres sont ajoutées, et les caméras absentes du fichier restent. La caméra utilisée quand le fichier a été enregistré devient la caméra utilisée. Un mot de passe n’est conservé que si la caméra, son adresse et le nom d’utilisateur sont les mêmes.</string>
     <string name="action_save_settings_file">Enregistrer dans un fichier</string>
     <string name="action_read_settings_file">Charger un fichier</string>
     <string name="settings_file_not_while_monitoring">Un fichier ne peut être chargé que lorsque la surveillance est désactivée.</string>
@@ -709,4 +709,24 @@
     <string name="settings_log_saved">Le journal a été enregistré.</string>
     <string name="settings_log_not_saved">Le journal n’a pas pu être enregistré.</string>
     <string name="settings_summary_log">Afficher, partager et effacer le journal</string>
+    <!-- Issue #250: several cameras. -->
+    <string name="notice_start_failed_text_camera">Caméra « %1$s » : %2$s. La surveillance n’a pas démarré. Appuie pour ouvrir l’appli.</string>
+    <string name="action_cameras">Caméras</string>
+    <string name="cameras_title">Caméras</string>
+    <string name="cameras_intro">La surveillance porte sur la caméra utilisée. Choisis-la sur l’écran principal en appuyant sur son nom.</string>
+    <string name="action_add_camera">Ajouter une caméra</string>
+    <string name="cameras_limit_reached">%1$d caméras sont déjà enregistrées, il n’y a pas de place pour plus. Supprimes-en une pour en ajouter une nouvelle.</string>
+    <string name="cameras_open_label">Ouvrir la caméra</string>
+    <string name="cameras_in_use">Utilisée</string>
+    <string name="cameras_monitored">Sous surveillance</string>
+    <string name="cameras_credentials_lost">Saisis de nouveau le mot de passe</string>
+    <string name="home_choose_camera_title">Choisir la caméra</string>
+    <string name="home_choose_camera">Choisir une autre caméra</string>
+    <string name="camera_name_taken">Une autre caméra porte déjà ce nom. Tu peux quand même enregistrer ; la liste affiche l’adresse sous le nom.</string>
+    <string name="action_add_another_camera">Ajouter une autre caméra</string>
+    <string name="camera_add_another_text">Par exemple la caméra chez les grands-parents. Tu choisis ensuite sur l’écran principal laquelle est surveillée.</string>
+    <string name="settings_file_cameras_read">Caméras chargées : %1$s.</string>
+    <string name="settings_file_passwords">Saisis le mot de passe de ces caméras sur leur page : %1$s.</string>
+    <string name="settings_file_over_limit">Non chargées, car au plus %1$d caméras peuvent être enregistrées : %2$s.</string>
+    <string name="settings_file_some_failed">Certaines caméras du fichier n’ont pas pu être enregistrées.</string>
 </resources>
