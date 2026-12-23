@@ -21,8 +21,6 @@ package=io.github.sanieldous.napreceiver
 #            DecoderErrorE2eTest 130 s and smaller                                  = about 850 s
 #   shard 4: NotificationPictureE2eTest 296 s, AlarmToneE2eTest 106 s and smaller   = about 820 s
 #   shard 5: all others, StreamFormatsE2eTest 246 s the longest, and new classes    = about 845 s
-# ShortHoldE2eTest (#286, 110 s in run 51321118532) went to shard 2, the shortest in the first
-# green run of the five on main (run 51358757223: 829 / 796 / 825 / 863 / 877 s of tests).
 # The first run with five shards (CI 51318352743, before StreamFormatsE2eTest) took 15 to 20
 # minutes on the clock.
 # DeviceNotesE2eTest (#284, about 150 s: 131 s for its seven tests in CI 51345084468 and one more)
@@ -35,8 +33,8 @@ package=io.github.sanieldous.napreceiver
 # (five shards of 855 / 951 / 953 / 858 / 885 s of tests; shards 2 and 3 were full) and the three
 # classes of #299 (CameraVarietyE2eTest 38 s, CameraRestartE2eTest 28 s, CameraCredentialsE2eTest
 # 17 s, their samples). Expected: 686 / 790 / 814 / 814 / 805 / 676 s.
-# Two shards keep about 100 s free, so that the pull requests still open join without a rebalance:
-#   shard 1 for ShortHoldE2eTest of #286 (about 110 s): name it at the end of shard1;
+# Two shards kept about 100 s free, so that the pull requests then open joined without a rebalance:
+#   shard 1 for ShortHoldE2eTest of #286 (about 110 s in run 51321118532), named at its end;
 #   shard 6, the catch-all, for ScreenMatrixTest of #296 (21 s in CI 51372116996, where #296 also
 #   made CameraPicturesTest about 30 s longer): it lands there by itself.
 shard1=(
@@ -47,6 +45,7 @@ shard1=(
   SystemBarsE2eTest
   RtspsE2eTest
   IdlePhoneE2eTest
+  ShortHoldE2eTest
 )
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
@@ -59,7 +58,6 @@ shard2=(
   HomeLayoutUiTest
   VideoRepairE2eTest
   VideoAfterHoursE2eTest
-  ShortHoldE2eTest
   ResumeAfterDeathTest
 )
 shard3=(
