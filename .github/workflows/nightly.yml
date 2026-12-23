@@ -57,7 +57,7 @@ jobs:
           sed -n 's/^reason=//p' "$RUNNER_TEMP/plan.txt" >> "$GITHUB_STEP_SUMMARY"
 
   tests:
-    name: API ${{ matrix.api }}${{ matrix.optional && ' (may fail)' || '' }}, shard ${{ matrix.shard }} of 4
+    name: API ${{ matrix.api }}${{ matrix.optional && ' (may fail)' || '' }}, shard ${{ matrix.shard }} of 5
     # Only main, the default branch: a manual start on another branch does nothing. (The payload of
     # a scheduled run names no repository, so the name stands here.) A pull request that changes
     # this workflow may add a pull_request trigger for a trial run; the issue step then only
@@ -100,7 +100,7 @@ jobs:
           script: bash e2e/repeat-tests.sh "$RUNS" nightly-results --offline "$SHARD_ARGS"
       - name: List the failed and flaky tests
         if: always()
-        run: python3 -I e2e/junit-summary.py --repeats "API ${{ matrix.api }}, shard ${{ matrix.shard }} of 4" nightly-results
+        run: python3 -I e2e/junit-summary.py --repeats "API ${{ matrix.api }}, shard ${{ matrix.shard }} of 5" nightly-results
       - name: Save the camera log
         if: always()
         run: mkdir -p nightly-results && { docker logs napreceiver-camera > nightly-results/camera.log 2>&1 || true; }
@@ -141,7 +141,7 @@ jobs:
         run: |
           echo "## Nightly end-to-end tests: $RESULT" > report.md
           echo >> report.md
-          echo "$RUNS runs of the whole suite per Android version, in four shards. Results and logcats: artifacts \`nightly-results-<api>-shard-<n>\` of $RUN_URL." >> report.md
+          echo "$RUNS runs of the whole suite per Android version, in five shards. Results and logcats: artifacts \`nightly-results-<api>-shard-<n>\` of $RUN_URL." >> report.md
           echo >> report.md
           if [[ " $APIS " == *" 37.0 "* ]]; then
             echo "API 37.0 may fail without turning the night red: the H.264 decoder of its emulator image fails (see nightly.yml). Its results are listed all the same; its tests stop after 60 minutes, so a shard may list fewer runs." >> report.md

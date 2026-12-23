@@ -93,7 +93,10 @@ class AlarmPlayerTest {
         waitUntil("the tone has stopped", PLAY_MS) { !alarmPlays() }
 
         waitUntil("the tone is started again", AlarmToneCheck.INTERVAL_MS + PLAY_MS) { alarmPlays() }
-        assertTrue("the log says why: ${DiagnosticLog.text()}", "alarm sound is not playing" in DiagnosticLog.text())
+        // The check starts the tone and then writes its line, a few milliseconds apart: the tone
+        // can be heard before the line is there (big run 51332996475, API 33: the tone at
+        // 37.919, the line at 37.922, read at 37.920).
+        waitUntil("the log says why", LOG_MS) { "alarm sound is not playing" in DiagnosticLog.text() }
         waitUntil("the next check confirms the tone", AlarmToneCheck.CONFIRM_MS + PLAY_MS) { onMain { !player.toneMissing } }
         assertEquals("missing, then back", listOf(true, false), onMain { missing.toList() })
         assertTrue("the alarm still runs", onMain { player.isActive })
@@ -215,6 +218,7 @@ class AlarmPlayerTest {
     private companion object {
         const val QUIET = 1
         const val PLAY_MS = 3_000L
+        const val LOG_MS = 1_000L
         const val CHECK_SLACK_MS = 1_000L
         const val POLL_MS = 100L
         const val LONG_RAMP_SECONDS = 30
