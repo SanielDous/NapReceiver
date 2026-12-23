@@ -931,12 +931,13 @@ private fun AdvancedRow(category: SettingsCategory, names: List<String>, expande
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.semantics { heading() },
             )
+            // Whole, in as many lines as it takes: it is what tells what "Advanced" holds (S3). Cut
+            // after two lines it lost names in Polish at font 1.3 (issue #264, screens check).
             Text(
                 names.joinToString(", "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("settings_advanced_" + category.name.lowercase() + "_names"),
             )
         }
         Icon(
