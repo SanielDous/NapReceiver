@@ -209,7 +209,13 @@ class AudibleSoundE2eTest {
         val lowest = audio.getStreamMinVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
         HostEar.mark("alarm volume to $lowest")
         setVolume(AudioManager.STREAM_ALARM, lowest)
-        SystemClock.sleep(VOLUME_SETTLE_MS)
+        // Android applies a new stream volume to the mixer on its own thread, after
+        // getStreamVolume already reports it: on the emulator once only about 3 s later, so that
+        // the next loop of the alarm still came at full level (run 51292419061, run 3; in the 8
+        // other cases the change was heard within 2.5 s). Measured from the first beep at the new level.
+        HostEar.waitUntilHeard("the alarm at alarm volume $lowest", HEARD_MS) {
+            it.loudestDbfs > HostEar.SILENT_DBFS && it.loudestDbfs <= full.loudestDbfs - QUIETER_DB
+        }
         val low = HostEar.listen(AlarmGaps.SPAN_MS)
         Log.i(TAG, "alarm at alarm volume $lowest: $low")
         assertAlarmGoesOn("the alarm is still heard at alarm volume $lowest", low, HostEar.SILENT_DBFS)
@@ -349,7 +355,6 @@ class AudibleSoundE2eTest {
 
         /** The lowest alarm volume step is at least this much quieter than the highest. */
         private const val QUIETER_DB = 10.0
-        private const val VOLUME_SETTLE_MS = 500L
         private const val AUDIO_FLINGER_LINES = 80
         private const val ANDROID_17 = 37
         private const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
