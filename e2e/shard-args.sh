@@ -33,8 +33,8 @@ package=io.github.sanieldous.napreceiver
 # (five shards of 855 / 951 / 953 / 858 / 885 s of tests; shards 2 and 3 were full) and the three
 # classes of #299 (CameraVarietyE2eTest 38 s, CameraRestartE2eTest 28 s, CameraCredentialsE2eTest
 # 17 s, their samples). Expected: 686 / 790 / 814 / 814 / 805 / 676 s.
-# Two shards keep about 100 s free, so that the pull requests still open join without a rebalance:
-#   shard 1 for ShortHoldE2eTest of #286 (about 110 s): name it at the end of shard1;
+# Two shards kept about 100 s free, so that the pull requests then open joined without a rebalance:
+#   shard 1 for ShortHoldE2eTest of #286 (about 110 s in run 51321118532), named at its end;
 #   shard 6, the catch-all, for ScreenMatrixTest of #296 (21 s in CI 51372116996, where #296 also
 #   made CameraPicturesTest about 30 s longer): it lands there by itself.
 shard1=(
@@ -45,6 +45,7 @@ shard1=(
   SystemBarsE2eTest
   RtspsE2eTest
   IdlePhoneE2eTest
+  ShortHoldE2eTest
 )
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
@@ -96,6 +97,12 @@ shard5=(
   SetupPagesUiTest
 )
 
+# Classes that only the big run runs (e2e/big-run on the branch ci/big-run), never a shard of a
+# pull request: the extra sessions of the short holds of issue #290.
+bigRunOnly=(
+  ShortHoldAllSessionsE2eTest
+)
+
 classes() {
   local IFS=,
   echo "${*/#/$package.}"
@@ -108,6 +115,6 @@ case "${1:-}" in
   3) echo "$argument.class=$(classes "${shard3[@]}")" ;;
   4) echo "$argument.class=$(classes "${shard4[@]}")" ;;
   5) echo "$argument.class=$(classes "${shard5[@]}")" ;;
-  6) echo "$argument.notClass=$(classes "${shard1[@]}" "${shard2[@]}" "${shard3[@]}" "${shard4[@]}" "${shard5[@]}")" ;;
+  6) echo "$argument.notClass=$(classes "${shard1[@]}" "${shard2[@]}" "${shard3[@]}" "${shard4[@]}" "${shard5[@]}" "${bigRunOnly[@]}")" ;;
   *) echo "usage: $0 1|2|3|4|5|6" >&2; exit 2 ;;
 esac
