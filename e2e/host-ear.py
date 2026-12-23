@@ -18,6 +18,7 @@ The measures of a recording (dBFS, -120 for digital silence):
     otherDbfs    the RMS of everything but the 1000 Hz tone
     quietestDbfs / loudestDbfs  the RMS of the quietest and loudest 250 ms of the recording
     peak         the largest sample, of 32768
+    atS / endEpoch  where the recording starts in heard.raw (s), and when it ended (Unix time)
 
 Everything heard is also written to <out>/heard.raw (16 kHz, mono, s16le) and every request to
 <out>/marks.txt, kept as an artifact of the run; "host-ear.py --wav <raw> <wav>" turns the
@@ -179,6 +180,9 @@ def serve(source, out, port):
                     samples, at = ear.listen(ms)
                     result = measure(samples)
                     result["atS"] = round(at, 2)
+                    # When the recording ended, on the runner's clock: host-ear-report.py tells by
+                    # it which errors of the emulator's driver fell while the ear listened.
+                    result["endEpoch"] = round(time.time(), 3)
                     answer = json.dumps(result)
                     marks.write(f"{time.strftime('%H:%M:%S')} heard at {at:8.2f} s: {answer}\n")
                 elif command == "mark":

@@ -45,7 +45,7 @@ jobs:
   audible:
     name: Audible sound, API 36
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     permissions:
       contents: read
     env:
@@ -59,9 +59,16 @@ jobs:
         uses: ./.github/actions/e2e-prepare
       - name: Give the emulator a speaker and start the ear
         run: bash e2e/host-ear-setup.sh "$EAR"
+      # A larger buffer of QEMU's PulseAudio voice (samples; QEMU's default is 4096), so that a
+      # short stall on the runner side does not run QEMU's sound path dry. A trial of the
+      # coordinator's decision on block 7; its effect is in the counts of the job summary.
+      - name: Give QEMU's audio a larger buffer
+        run: echo "QEMU_PA_SAMPLES=8192" >> "$GITHUB_ENV"
       # The same emulator as the pull requests, with the audio path of e2e/emulator-audio.sh
-      # (called by host-ear-setup.sh), which also sets EMULATOR_OPTIONS.
+      # (called by host-ear-setup.sh), which also sets EMULATOR_OPTIONS. The tests' result is
+      # judged below, after the emulator is gone (host-ear-report.py), hence continue-on-error.
       - name: Run the audible-sound tests in the emulator, ${{ env.RUNS }} times
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
@@ -70,9 +77,10 @@ jobs:
           disable-animations: true
           # Four virtual CPUs instead of the action's two. The H.264 decoder of the emulator
           # (c2.goldfish.h264.decoder) decodes on the runner, and a virtual CPU waits for it; with
-          # two, the guest's sound device then missed its deadline ("pcm_writei failed ... I/O
-          # error") and stayed silent until the stream closed. It broke only while the camera's
-          # picture played, never with the AAC camera without picture (PR runs 51234775766, 51259374259).
+          # two, the guest's sound device more often missed its deadline ("pcm_writei failed ...
+          # I/O error") and stayed silent until the stream closed. It broke only after the
+          # camera's picture started, never with the AAC camera without picture (runs
+          # 51234775766 and 51259374259: 2 cores, 62/252/52 errors; 51263018089: 4 cores, 7/7/94).
           cores: 4
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           script: |
@@ -82,14 +90,56 @@ jobs:
             bash e2e/repeat-tests.sh "$RUNS" audible-results --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
       - name: List the failed and flaky tests
         if: always()
-        run: python3 -I e2e/junit-summary.py --repeats "Audible sound, API 36" audible-results
-      # Here a failure: the block must hear the speaker, and a failing driver plays nothing.
-      - name: Count the write errors of the emulator's audio driver
+        run: python3 -I e2e/junit-summary.py --repeats "Audible sound, API 36" audible-results || true
+      # The driver's errors split by when they came, and the verdict FIRST: green, host-audio
+      # (only failures marked "Host audio broken"), bound or app.
+      - name: Judge the runs
         if: always()
-        run: python3 -I e2e/audio-driver-errors.py --fail "Audible sound, API 36" audible-results
-      - name: Count the failures of the emulator's audio driver
+        run: python3 -I e2e/host-ear-report.py audible-results "$EAR/marks.txt" --verdict FIRST
+      # Environment retry, never a test retry: when every failure was the emulator's audio, the
+      # class runs once more on a freshly booted emulator. A failure of the app is never repeated.
+      - name: Repeat the class once on a fresh emulator
+        if: always() && env.FIRST == 'host-audio'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          cores: 4
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
+          script: |
+            HOST_EAR_THREADS="$EAR/qemu-threads-retry.txt" bash e2e/host-ear-priority.sh
+            bash e2e/host-ear-watch.sh "$EAR/retry"
+            bash e2e/repeat-tests.sh 1 audible-retry --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
+      - name: Judge the repeat
+        if: always() && env.FIRST == 'host-audio'
+        run: |
+          python3 -I e2e/junit-summary.py --repeats "Audible sound, API 36, repeat on a fresh emulator" audible-retry || true
+          python3 -I e2e/host-ear-report.py audible-retry "$EAR/marks.txt" --verdict RETRY
+      - name: Verdict
         if: always()
-        run: python3 -I e2e/host-ear-report.py audible-results
+        run: |
+          say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          case "${FIRST:-app}" in
+            green) say "All runs passed." ;;
+            host-audio)
+              if [[ "${RETRY:-}" == green ]]; then
+                say "Emulator audio broke ${FIRST_BROKEN} times, repeated on a fresh emulator: the repeat passed."
+                echo "::warning title=Emulator audio broke::emulator audio broke ${FIRST_BROKEN} times, repeated on a fresh emulator"
+              elif [[ "${RETRY:-}" == host-audio ]]; then
+                say "Emulator audio broke ${FIRST_BROKEN} times, and again on a fresh emulator (${RETRY_BROKEN} times): two broken emulators in a row."
+                echo "::error title=Emulator audio broke twice::two broken emulators in a row"
+                exit 1
+              else
+                say "Emulator audio broke ${FIRST_BROKEN} times; the repeat on a fresh emulator gave '${RETRY:-nothing}'."
+                echo "::error title=Repeat failed::the repeat on a fresh emulator gave '${RETRY:-nothing}'"
+                exit 1
+              fi ;;
+            bound) echo "::error title=Audio driver worse::a passing run had more driver errors than the bound"; exit 1 ;;
+            *) echo "::error title=Audible sound failed::a test failed without a driver error while the ear listened: a finding about the app"; exit 1 ;;
+          esac
       - name: Keep the recording
         if: always()
         run: |
@@ -104,6 +154,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: audible-results
-          path: audible-results/
+          path: |
+            audible-results/
+            audible-retry/
           if-no-files-found: warn
           retention-days: 14

@@ -66,8 +66,9 @@ action's default options without `-noaudio` and `-no-window`. Without a sound se
 device of the API 35 and 36 images fails its writes ("pcm_writei failed ... I/O error" in logcat,
 1400 to 4000 times a run); the app's AudioTrack then stalls and the player reports "not ready"
 for a moment, which made player tests flaky. After each run `audio-driver-errors.py` counts these
-lines in the logcat of the tests and puts the number in the job summary. It fails the
-audible-sound block; elsewhere it only reports until three full runs in a row have shown none.
+lines in the logcat of the tests and puts the number in the job summary. Elsewhere it only
+reports until three full runs in a row have shown none; the audible-sound block judges them
+itself (below).
 
 ## Audible sound
 
@@ -91,10 +92,21 @@ workflow with `workflow_call`, or on a pull request that changes this block):
   a driver error, so that a silence in a test is the app's. A failure names the driver errors
   seen meanwhile.
 - Once the driver fails, the guest's sound device plays nothing until Android closes the stream
-  (3 s without sound); the ear then hears the open stream's silence, about -100 dBFS. A test that
-  fails while the driver failed fails all the same, but its message starts with "Host audio
-  broken": the instrument's failure, not a finding about the app. `host-ear-report.py` counts
-  the driver errors per run and these failures apart, in the job summary.
+  (3 s without sound); the ear then hears the open stream's silence, about -100 dBFS. When the ear
+  misses a sound (a tone, the alarm) and the driver failed writes inside that listening span, the
+  test fails with `HostAudioBroken`, "Host audio broken: ...": the instrument's failure. A sound
+  missed without a driver error in its span, and any other failure, is a finding about the app
+  and is never relabelled.
+- `host-ear-report.py` splits the driver's errors of each run by when they came (while the ear
+  listened, at a stream's close, which is expected, or other) and gives the verdict. When every
+  failure was marked "Host audio broken", the workflow boots a fresh emulator and runs the class
+  once more (an environment retry; the summary says "Emulator audio broke N times, repeated on a
+  fresh emulator"); the job is green only if that repeat is clean. Two broken emulators in a row
+  are red, and a failure of the app is never repeated. A run whose tests passed may have at most
+  3 x 62 driver errors (62: the worst passing run measured, run 1 of 51259374259); more fails the
+  job, so that a worse driver shows.
+- The emulator has four CPUs, and QEMU's PulseAudio voice a buffer of 8192 samples: with two
+  CPUs the driver broke more often (see the comment in the workflow).
 - `host-ear-watch.sh` keeps the emulator's kernel log (`ear/dmesg.txt`), the runner's load
   (`ear/vmstat.txt`) and the busiest processes and QEMU threads (`ear/top*.txt`) of the run.
 - The tests: the G.711 and the AAC camera's tone heard while connected and nothing after the

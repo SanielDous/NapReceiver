@@ -25,7 +25,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.BeforeClass
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -59,10 +58,6 @@ class AudibleSoundE2eTest {
     private var mediaVolumeBefore: Int? = null
     private var alarmVolumeBefore: Int? = null
 
-    /** A failure while the emulator's audio driver failed is marked as the instrument's, not the app's. */
-    @get:Rule
-    val hostAudio = HostAudioCheck()
-
     @Before
     fun setUp() {
         assumeTrue("the audible-sound tests run in audible-sound.yml only", arguments.getString("audibleSound") == "true")
@@ -84,11 +79,16 @@ class AudibleSoundE2eTest {
         HostEar.waitUntilTheSpeakerIsSteady(context, seconds = SPEAKER_CHECK_S, settleMs = SPEAKER_CHECK_MS)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         DiagnosticLog.clear()
+        // The detailed log, for "sound output ran dry": a gap of the app's own output at a break
+        // of the emulator's driver would be a question of N8, not of the emulator.
+        DiagnosticLog.verbose = true
     }
 
     @After
     fun tearDown() {
         if (arguments.getString("audibleSound") != "true") return
+        DiagnosticLog.text().lines().filter { "ran dry" in it }.forEach { Log.i(TAG, "app log: $it") }
+        DiagnosticLog.verbose = false
         try {
             Cleanup.stopMonitoring(context)
         } finally {
@@ -111,14 +111,14 @@ class AudibleSoundE2eTest {
     @Test
     fun theEarHearsAToneOnTheMediaStreamAndFollowsItsVolume() {
         HostEar.mark("test tone of the test itself")
-        HostEar.waitUntilHeard("the ear hears silence before the tone", QUIET_MS) { it.silent }
+        HostEar.waitUntilHeard("the ear hears silence before the tone", QUIET_MS, sound = false) { it.silent }
         val track = HostEar.testTone()
         try {
             track.play()
             val heard = HostEar.waitUntilHeard("the ear hears the tone of the test", HEARD_MS) { it.toneHeard }
             Log.i(TAG, "test tone at full media volume: $heard")
             setVolume(AudioManager.STREAM_MUSIC, 0)
-            HostEar.waitUntilHeard("the tone is gone at a media volume of zero", HEARD_MS) { it.silent }
+            HostEar.waitUntilHeard("the tone is gone at a media volume of zero", HEARD_MS, sound = false) { it.silent }
         } finally {
             track.stop()
             track.release()
@@ -143,7 +143,7 @@ class AudibleSoundE2eTest {
             card.tap(MonitorService.ACTION_MUTE)
             card.tap(MonitorService.ACTION_CONFIRM)
             waitUntil("the monitor is muted", UI_MS) { MonitorMode.volume == 0f }
-            HostEar.waitUntilHeard("the speaker is silent while muted", QUIET_MS) { it.silent }
+            HostEar.waitUntilHeard("the speaker is silent while muted", QUIET_MS, sound = false) { it.silent }
             // It stays silent, also while the stream goes on.
             val muted = HostEar.listen(STEADY_MS)
             assertTrue("silent while muted: $muted", muted.silent)
@@ -171,14 +171,14 @@ class AudibleSoundE2eTest {
             // It goes on: every stretch of the next seconds is loud, none is silent.
             repeat(ALARM_STRETCHES) { stretch ->
                 val heard = HostEar.listen(STRETCH_MS)
-                assertTrue("stretch ${stretch + 1} of the alarm is loud: $heard", heard.rmsDbfs >= ALARM_AUDIBLE_DBFS)
+                HostEar.assertSound("stretch ${stretch + 1} of the alarm is loud", heard) { it.rmsDbfs >= ALARM_AUDIBLE_DBFS }
             }
             assertEquals(WatchdogState.ALARM, MonitorMode.state)
 
             waitUntil("the card offers only to acknowledge", UI_MS) { card.buttons.size == 1 }
             HostEar.mark("acknowledge")
             card.tap(card.buttons.single())
-            HostEar.waitUntilHeard("the alarm is no longer heard after acknowledging", QUIET_MS) { it.silent }
+            HostEar.waitUntilHeard("the alarm is no longer heard after acknowledging", QUIET_MS, sound = false) { it.silent }
             val after = HostEar.listen(STEADY_MS)
             assertTrue("it stays silent after acknowledging: $after", after.silent)
             assertEquals("acknowledged is not over: the camera is still away", WatchdogState.ALARM, MonitorMode.state)
@@ -195,7 +195,7 @@ class AudibleSoundE2eTest {
         setVolume(AudioManager.STREAM_MUSIC, 0)
         startThroughTheRelay()
         // The control: the media stream is silent, the ear hears no camera.
-        HostEar.waitUntilHeard("the camera is not heard at a media volume of zero", QUIET_MS) { it.silent }
+        HostEar.waitUntilHeard("the camera is not heard at a media volume of zero", QUIET_MS, sound = false) { it.silent }
         val quiet = HostEar.listen(STEADY_MS)
         assertTrue("no camera at a media volume of zero: $quiet", quiet.silent)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
@@ -205,7 +205,7 @@ class AudibleSoundE2eTest {
             it.rmsDbfs >= ALARM_AUDIBLE_DBFS
         }
         val full = HostEar.listen(STRETCH_MS)
-        assertTrue("the alarm goes on: $full", full.rmsDbfs >= ALARM_AUDIBLE_DBFS)
+        HostEar.assertSound("the alarm goes on", full) { it.rmsDbfs >= ALARM_AUDIBLE_DBFS }
         Log.i(TAG, "alarm at full alarm volume and media volume 0: $loud, then $full")
 
         // The alarm volume governs it: at the lowest step above zero it is much quieter, still heard.
@@ -215,7 +215,7 @@ class AudibleSoundE2eTest {
         SystemClock.sleep(VOLUME_SETTLE_MS)
         val low = HostEar.listen(STRETCH_MS)
         Log.i(TAG, "alarm at alarm volume $lowest: $low")
-        assertTrue("the alarm is still heard at alarm volume $lowest: $low", low.rmsDbfs > HostEar.SILENT_DBFS)
+        HostEar.assertSound("the alarm is still heard at alarm volume $lowest", low) { it.rmsDbfs > HostEar.SILENT_DBFS }
         assertTrue(
             "the alarm is quieter at alarm volume $lowest than at full alarm volume: $low against $full",
             low.rmsDbfs <= full.rmsDbfs - QUIETER_DB,
@@ -230,12 +230,14 @@ class AudibleSoundE2eTest {
         Log.i(TAG, "$what at full media volume: $heard")
         // It stays: a longer stretch, with the tone all through and at a steady level.
         val steady = HostEar.listen(STEADY_MS)
-        assertTrue("the $what's tone goes on: $steady", steady.toneHeard)
-        assertTrue("the $what's tone does not fall silent in between: $steady", steady.quietestDbfs >= HostEar.SOUND_AUDIBLE_DBFS)
+        HostEar.assertSound("the $what's tone goes on", steady) { it.toneHeard }
+        HostEar.assertSound("the $what's tone does not fall silent in between", steady) {
+            it.quietestDbfs >= HostEar.SOUND_AUDIBLE_DBFS
+        }
 
         HostEar.mark("$what: stop")
         Cleanup.stopMonitoring(context)
-        HostEar.waitUntilHeard("nothing is heard after the stop", QUIET_MS) { it.silent }
+        HostEar.waitUntilHeard("nothing is heard after the stop", QUIET_MS, sound = false) { it.silent }
     }
 
     private fun start(url: String) {
