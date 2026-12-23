@@ -15,7 +15,7 @@ nothing is retried. A red run is a finding to fix, not to start again.
 ```sh
 gh workflow run big-run.yml --ref <branch>                                # all blocks, each test 3 times
 gh workflow run big-run.yml --ref <branch> -f blocks=versions,lifecycle   # some blocks
-gh workflow run big-run.yml --ref <branch> -f blocks=1 -f apis=37.0 -f shards=2 -f repeats=1
+gh workflow run big-run.yml --ref <branch> -f blocks=1 -f apis=37.2 -f shards=2 -f repeats=1
 gh workflow run big-run.yml --ref <branch> -f blocks=counter-proof -f faults=alarm-silent
 gh run list --workflow big-run.yml --branch <branch>
 ```
@@ -29,7 +29,7 @@ counter-proof), `soak_minutes` (default 120). The plan of the run is in the summ
 
 | Block | Name | What | Android | Jobs |
 |---|---|---|---|---|
-| 1 | `versions` | the whole suite of `app/src/androidTest`, in the shards of `e2e/shard-args.sh` | 33, 35, 36, 37.0 | one per version and shard |
+| 1 | `versions` | the whole suite of `app/src/androidTest`, in the shards of `e2e/shard-args.sh` | 33, 35, 36, 37.2 | one per version and shard |
 | 2 | `soak` | `SoakE2eTest`: two hours of monitoring in the background with the screen off, outages on a script, bounds on memory, threads, players, open files and wake locks | 36 | one |
 | 3 | `lifecycle` | `lifecycle.sh`: real process death, reboot, update from the last release, Doze, app standby, battery saver, driven by adb from the runner | 36 | one |
 | 8 | `release` | the suite against the release build of the `play` variant, as `ReleaseSmokeTest` of `ci.yml` (`e2e/release-smoke.gradle`) | 36 | one per shard |
@@ -70,7 +70,7 @@ into the summary of the run. A test is
 - **missing in a run** when it did not run in a run in which others did: the run broke off.
 
 A run whose Gradle failed without a failed test (the instrumentation crashed) or without any
-result is red as well. The scope of a job is `<block>@<api>`, for example `versions@37.0`.
+result is red as well. The scope of a job is `<block>@<api>`, for example `versions@37.2`.
 
 `known-failures.txt` lists tests that fail for a reason outside the app, with the scope, a reason
 and an expiry date. A listed test that passes is named in the summary so that its line can go; an

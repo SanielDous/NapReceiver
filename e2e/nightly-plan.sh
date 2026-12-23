@@ -9,7 +9,7 @@
 # Usage: nightly-plan.sh <event>   (schedule, workflow_dispatch or pull_request)
 #
 # Every night runs API 36, changed or not: repeated nights on the same commit are how flaky tests
-# show. The other Android versions (33, 35, 37.0) run in block 1 of the weekly big run
+# show. The other Android versions (33, 35, 37 on its image 37.2) run in block 1 of the weekly big run
 # (big-run.yml, e2e/big-run/README.md), which replaced the weekly night with API 37.0.
 set -euo pipefail
 

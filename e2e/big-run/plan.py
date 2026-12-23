@@ -28,8 +28,11 @@ PACKAGE = "io.github.sanieldous.napreceiver"
 RUNNER_ARGUMENT = "-Pandroid.testInstrumentationRunnerArguments"
 
 # The Android versions of the big run: the minimum (API 33, Android 13), the two before the target
-# and the target (37.0, Android 17). The pull requests run API 36 (ci.yml).
-APIS = ["33", "35", "36", "37.0"]
+# and the target (Android 17, API 37). The pull requests run API 36 (ci.yml). Android 17 runs on the
+# image of 37.2: on the image of 37.0 the emulator's H.264 decoder fails (SELinux keeps mediacodec
+# from the app's memfd, about 45 failing tests with a picture, trial run 51190748227); 37.2 has
+# the same API level and decodes (trial run 51196642933). 37.0 stays pinned for a run by hand.
+APIS = ["33", "35", "36", "37.2"]
 NEWEST = "36"
 
 

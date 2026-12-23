@@ -33,7 +33,7 @@ on:
         type: number
         default: 3
       apis:
-        description: Only these Android versions (for example "36" or "33 37.0"); empty for the block's own
+        description: Only these Android versions (for example "36" or "33 37.2"); empty for the block's own
         type: string
         default: ''
       shards:

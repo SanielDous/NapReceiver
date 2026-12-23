@@ -4,8 +4,8 @@ name: Nightly
 # row, so that a flaky test shows as flaky instead of as a red pull request now and then. The pull
 # request checks (ci.yml) stay as they are. A red night opens or updates one issue; the next green
 # night closes it. Issue #156: API 36 runs every night, changed or not. The other Android versions
-# (33, 35, 37.0) run in block 1 of the weekly big run (big-run.yml), which replaced the weekly
-# night with API 37.0.
+# (33, 35, and 37 on its image 37.2) run in block 1 of the weekly big run (big-run.yml), which
+# replaced the weekly night with API 37.0.
 on:
   schedule:
     # 02:37 UTC, off the full hour, when the scheduled runs of others crowd GitHub less.

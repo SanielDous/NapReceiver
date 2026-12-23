@@ -184,7 +184,7 @@ branch before a merge:
 
 ```sh
 gh workflow run big-run.yml --ref <branch>                                # every block
-gh workflow run big-run.yml --ref <branch> -f blocks=versions -f apis=37.0 -f repeats=1
+gh workflow run big-run.yml --ref <branch> -f blocks=versions -f apis=37.2 -f repeats=1
 ```
 
 How it works, how to read its verdict and how to add a block: [big-run/README.md](big-run/README.md).
@@ -210,7 +210,7 @@ artifact `nightly-results-<api>-shard-<n>`. `junit-summary.py --repeats` lists t
 in every run apart from the flaky ones that failed in some runs only, per shard and for the whole
 night. A red night opens the issue "Nightly tests failing" (label `nightly`) or adds a comment to
 the open one; the next green night closes it (`nightly-issue.sh`, which with `--dry-run` only says
-what it would do). The other Android versions (33, 35 and 37.0, the `targetSdk`) run in block 1 of
+what it would do). The other Android versions (33, 35 and 37, the `targetSdk`, on its image 37.2) run in block 1 of
 the weekly big run (see above), which replaced the weekly night with API 37.0. The summary also
 says whether Docker Hub has a newer test camera image (`camera-image-check.py`); the pinned image
 changes only by hand.

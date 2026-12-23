@@ -110,11 +110,18 @@ start() {
     -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim \
     > "${BIG_RUN_OUT:-big-run-out}/emulator.log" 2>&1 &
   wait_boot
+  # The images of Android 17 hide the bar of gesture navigation: the window has no inset at the
+  # bottom, and NavigationUiTest, which checks that the buttons keep clear of that bar, has nothing
+  # to check (trial run 51196642933). Three buttons give them a bar, as on the older images.
+  if [[ "$api" == 37* ]]; then
+    adb -s "emulator-$port" shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton
+  fi
   describe
 }
 
 describe() {
-  echo "emulator: $("$sdk/emulator/emulator" -version 2>&1 | grep -m 1 -i 'version' || true)"
+  echo "emulator: $(installed_revision "$sdk/emulator/package.xml")"
+  echo "navigation: $(adb -s "emulator-$port" shell cmd overlay list | grep -E '^\[x\].*navbar' | tr -d '\r' | xargs)"
   echo "fingerprint: $(adb -s "emulator-$port" shell getprop ro.build.fingerprint | tr -d '\r')"
 }
 
