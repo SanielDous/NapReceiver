@@ -483,6 +483,17 @@ class MonitorService : MediaSessionService() {
         runCatching { notifications.notify(NOTIFICATION_DND, buildDndNotification()) }
     }
 
+    /**
+     * Review of #284, round 3, N1: removes the notification whatever [dndNoticePosted] says. After a
+     * process death the notification stands while the flag of the new process is false, and it
+     * would go on saying that a mode silences alarms. So: when the service is created, at the start
+     * of every run and at every stop.
+     */
+    private fun cancelDndNotice() {
+        dndNoticePosted = false
+        runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_DND) }
+    }
+
     /** The texts of the check before a start, which say the same; "open setting" opens the modes. */
     private fun buildDndNotification(): Notification {
         val text = getString(R.string.start_problem_dnd_text)
@@ -2813,6 +2824,8 @@ class MonitorService : MediaSessionService() {
         // F43: a crash leaves one line behind for the service that Android starts again.
         CrashNote.install(this)
         DiagnosticLog.captureMedia3()
+        // N1: no run belongs to this new service yet; a notification about a mode is left over.
+        cancelDndNotice()
         // N4, issue #142: also when Android starts the service without the app: no old shared log stays.
         val appContext = applicationContext
         Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
@@ -3600,6 +3613,9 @@ class MonitorService : MediaSessionService() {
         endTestAlarm(TestAlarm.End.MONITORING_STARTED, leaveFront = false)
         // F41: a start of the user ends the alarm that said monitoring had ended.
         endEndedAlarm(acknowledged = false)
+        // N1: a notification about a mode left by a process that died; the first reading of this run
+        // posts it again if the mode is still on.
+        cancelDndNotice()
         wakeLock.acquire()
         MonitorMode.notice = ""
         startForeground(
@@ -3859,7 +3875,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.soundOnBluetooth = false
         MonitorMode.volumeZeroByDnd = false
         alarmsSilencedNow = false
-        updateDndNotice(false)
+        cancelDndNotice()
         notesShown = emptyList()
         MonitorMode.hearing = Hearing.HEARD
         MonitorMode.inCall = false

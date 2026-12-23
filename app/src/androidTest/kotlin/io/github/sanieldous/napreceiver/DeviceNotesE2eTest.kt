@@ -256,6 +256,41 @@ class DeviceNotesE2eTest {
         waitUntil("the notification goes at the stop", UI_MS) { dndNotice() == null }
     }
 
+    /**
+     * Review of #284, round 3, N1: a notification about a mode that a process left behind when it
+     * died, with the flag of the new process false. The test posts it itself, from the app's
+     * process, with the service's id, as the dead process had. With the mode off, the start of a
+     * run removes it (or already the creation of the service, if the open home screen has not
+     * created it yet), and so does the stop of a run, also when this run never posted one.
+     */
+    @Test
+    fun aNotificationAboutAModeLeftByADeadProcessGoesAtTheStartAndAtTheStop() {
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, notifications.currentInterruptionFilter)
+        postLeftOverNotice()
+        assertTrue(dndNotice() != null)
+        start()
+        waitUntil("the start (or the new service) removes the left-over notification", UI_MS) { dndNotice() == null }
+        settle(SystemClock.elapsedRealtime() + NOTICE_SETTLE_MS)
+        assertNull("with the mode off the run posts none", dndNotice())
+
+        postLeftOverNotice()
+        Cleanup.stopMonitoring(context)
+        waitUntil("the stop removes it, though this run never posted it", UI_MS) { dndNotice() == null }
+        assertEquals(DiagnosticLog.text(), 0, postedNotices())
+    }
+
+    private fun postLeftOverNotice() {
+        NotificationChannels.ensure(context)
+        notifications.notify(
+            MonitorService.NOTIFICATION_DND,
+            Notification.Builder(context, NotificationChannels.NOTICES)
+                .setSmallIcon(R.drawable.ic_stat_monitor)
+                .setContentTitle(context.getString(R.string.start_problem_dnd_title))
+                .build(),
+        )
+        waitUntil("the left-over notification stands", UI_MS) { dndNotice() != null }
+    }
+
     private fun dndNotice(): StatusBarNotification? =
         notifications.activeNotifications.firstOrNull { it.id == MonitorService.NOTIFICATION_DND }
 
