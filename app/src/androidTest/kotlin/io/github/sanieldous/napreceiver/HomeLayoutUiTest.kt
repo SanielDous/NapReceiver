@@ -1343,7 +1343,7 @@ class HomeLayoutUiTest {
         val ui = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
         val bars = WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp)
         /** [above]: the symbol must stand above (true), beside (false), or either at the limit (null). */
-        class Case(val name: String, val heightDp: Int, val font: Float, val cameraName: String, val above: Boolean?)
+        class Case(val name: String, val heightDp: Int, val font: Float, val cameraName: String, val above: Boolean?, val widthDp: Int = SMALL_WIDTH_DP)
         val twoLines = "Kinderzimmer oben am Fenster links"
         val cases = listOf(
             Case("320x520-font2", 520, 2f, "Nursery", above = false),
@@ -1351,12 +1351,17 @@ class HomeLayoutUiTest {
             Case("320x568-font1.5", 568, 1.5f, "Nursery", above = false),
             Case("320x620-font2", 620, 2f, "Nursery", above = true),
             Case("320x620-font2-two-line-name", 620, 2f, twoLines, above = false),
+            // Round 3: a low wide window (a tablet or foldable in landscape split) has no top bar;
+            // the card starts below the row of the symbols, so the symbol always stays beside.
+            // 800 x 440 and 800 x 479 dp are low as well (wide, and under 480 dp high): the same
+            // rule, beside.
+            Case("800x460-font2", 460, 2f, "Nursery", above = false, widthDp = 800),
         )
-        screen(Look(SMALL_WIDTH_DP, cases.first().heightDp, cases.first().font, Locale.GERMAN, bars)) { ui }
+        screen(Look(cases.first().widthDp, cases.first().heightDp, cases.first().font, Locale.GERMAN, bars)) { ui }
         val failures = mutableListOf<String>()
         for (case in cases) {
             compose.runOnIdle { camera = nursery.copy(settings = nursery.settings.copy(name = case.cameraName)) }
-            show(Look(SMALL_WIDTH_DP, case.heightDp, case.font, Locale.GERMAN, bars))
+            show(Look(case.widthDp, case.heightDp, case.font, Locale.GERMAN, bars))
             save("symbol-${case.name}")
             val symbol = bounds("home_state_icon", unmerged = true)
             val state = bounds("home_state")

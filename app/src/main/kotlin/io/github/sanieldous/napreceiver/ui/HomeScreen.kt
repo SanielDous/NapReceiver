@@ -400,8 +400,15 @@ fun HomeScreen(
                 val compact = maxHeight < COMPACT_HEIGHT_DP.dp
                 // The least the view keeps above the buttons at the bottom: the layout pins mute and
                 // stop with "Acknowledge alarm" only while they take at most this share of the room
-                // between the top bar and the gesture bar, and lets them scroll otherwise.
-                val aboveButtons = ((constraints.maxHeight - insets.getBottom(density)).coerceAtLeast(0) * (1 - MAX_PINNED_SHARE)).toInt()
+                // between the top bar and the gesture bar, and lets them scroll otherwise. In a low
+                // wide window the card starts below the row of the symbols, which the state card
+                // does not measure: there none is counted, and the symbol stays beside the state
+                // (review of PR 297, round 3).
+                val aboveButtons = if (arrangement == HomeArrangement.LOW) {
+                    0
+                } else {
+                    ((constraints.maxHeight - insets.getBottom(density)).coerceAtLeast(0) * (1 - MAX_PINNED_SHARE)).toInt()
+                }
                 HomeLayout(
                     arrangement = arrangement,
                     // Issue #161: one column on a large tablet upright stays readable.
@@ -2232,7 +2239,6 @@ private const val QUIET_DBFS = -70
  * have less room around them. A phone in landscape with its bars leaves about 320 dp.
  */
 private const val COMPACT_HEIGHT_DP = 400
-
 
 /** What stays at the bottom takes at most this share of the window; more scrolls with the rest. */
 private const val MAX_PINNED_SHARE = 0.6f
