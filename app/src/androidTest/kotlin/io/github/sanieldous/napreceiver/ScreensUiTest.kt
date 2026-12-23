@@ -219,8 +219,10 @@ class ScreensUiTest {
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNodeWithTag("alarm_app_name").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
             val layout = layouts.single()
-            if (layout.lineCount != 1 || layout.isLineEllipsized(0) || layout.getLineRight(0) > layout.size.width + 1.5f) {
-                failures += "$tag: \"NapReceiver\" in ${layout.lineCount} lines, ${layout.getLineRight(0)} px wide in ${layout.size}"
+            // By the line's width: a centred line stands centred in a paragraph as wide as the room.
+            val width = layout.getLineRight(0) - layout.getLineLeft(0)
+            if (layout.lineCount != 1 || layout.isLineEllipsized(0) || width > layout.size.width + 1.5f) {
+                failures += "$tag: \"NapReceiver\" in ${layout.lineCount} lines, $width px wide in ${layout.size}"
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
