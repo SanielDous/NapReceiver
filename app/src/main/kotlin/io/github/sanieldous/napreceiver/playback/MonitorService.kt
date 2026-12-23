@@ -918,7 +918,7 @@ class MonitorService : MediaSessionService() {
         val snapshot = watchdog.snapshot
         val standing = monitoring && snapshot.state == WatchdogState.CONNECTED && sessionAlive &&
             renewingSinceMs == null && switchingToForeground == null
-        val measure = if (standing && player.isPlaying) soundLag.measure(now, player.currentPosition) else null
+        val measure = if (standing && player.isPlaying) soundLag.measure(now, player.currentPosition, player.totalBufferedDuration) else null
         val mayReconnect = standing && !snapshot.alarmSounding && !MonitorMode.alarm && !MonitorMode.alarmSounding &&
             !testAlarm && !reconnectPending && pendingMove == null
         val step = lagControl.update(now, measure, standing, mayReconnect)

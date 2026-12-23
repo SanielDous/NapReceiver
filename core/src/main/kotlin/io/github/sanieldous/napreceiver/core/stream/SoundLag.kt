@@ -14,11 +14,19 @@ package io.github.sanieldous.napreceiver.core.stream
  *
  * `(now - position) - (arrival - media)` of the newest packet is the media the player received and
  * has not played yet, plus a constant: Media3 counts its position from a base of its own, which
- * may differ from the first packet (F5b, RTP-Info). The constant goes with the smallest value of the
- * session ([heldMs] counts from it): the player starts after a fraction of a second of buffer, so the
- * session's best moment is the normal buffer, and what comes on top of it is held sound. That is
- * what a bandwidth shortage leaves behind once the backlog of the network arrived (PR #298:
- * 5.0 s after 20 s at 80 % of the camera's rate, 10.9 s at 50 %).
+ * may differ from the first packet (F5b, RTP-Info). The constant is found from what the player says
+ * it has loaded and not played (`bufferedMs`, Media3's total buffered duration): the player never
+ * loaded more than arrived, so `raw - buffered` is the constant plus what arrived and was not loaded
+ * yet (Media3 loads up to 3 s and leaves the rest in its RTP queue), never less than the constant.
+ * The smallest such value of the session is taken; it is the constant as soon as the player once
+ * had loaded all that arrived. So [heldMs] is all the sound the player holds, never more,
+ * also what a slow start left behind for good (the probe of run 51410251556: 0.6 to 1.97 s,
+ * depending on how slow the start was), and what a bandwidth shortage leaves behind once the
+ * backlog of the network arrived (PR #298: 5.0 s after 20 s at 80 % of the camera's rate, 10.9 s
+ * at 50 %). Without `bufferedMs` the constant goes with the smallest
+ * `raw` of the session: then only what came on top of the session's emptiest buffer counts.
+ * Media3's buffered duration is the least over picture and sound, so a picture that arrives later
+ * than the sound makes [heldMs] smaller, never larger.
  *
  * While the link carries less than the camera sends, the backlog is not with the player but in
  * the camera's or the network's queue: packets arrive later and later against their media time.
@@ -48,6 +56,9 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
     /** `arrival - media` of the newest packet; null before the first. */
     private var newestOffsetMs: Long? = null
     private var smallestRawMs = Long.MAX_VALUE
+
+    /** The constant of the position, from a moment the player had loaded all that arrived; see the class. */
+    private var baseMs = Long.MAX_VALUE
     private val window = ArrayDeque<Sample>()
 
     /** A packet of the sound arrived at [arrivalMs], with RTP [timestamp] and the track's [clockHz]. */
@@ -73,18 +84,20 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
     }
 
     /**
-     * Once a tick, while the player plays the session: [positionMs] is its position. Null until a
-     * packet of the sound arrived.
+     * Once a tick, while the player plays the session: [positionMs] is its position, [bufferedMs]
+     * what it has loaded and not played (null if unknown). Null until a packet of the sound arrived.
      */
     @Synchronized
-    public fun measure(nowMs: Long, positionMs: Long): Measure? {
+    public fun measure(nowMs: Long, positionMs: Long, bufferedMs: Long? = null): Measure? {
         val offset = newestOffsetMs ?: return null
         val raw = nowMs - positionMs - offset
         if (raw < smallestRawMs) smallestRawMs = raw
+        if (bufferedMs != null && bufferedMs >= 0) baseMs = minOf(baseMs, raw - bufferedMs)
         window.addLast(Sample(nowMs, offset))
         while (window.isNotEmpty() && nowMs - window.first().atMs > networkWindowMs) window.removeFirst()
         val earliest = window.minOf { it.offsetMs }
-        return Measure(heldMs = raw - smallestRawMs, networkMs = offset - earliest)
+        val held = if (baseMs != Long.MAX_VALUE) (raw - baseMs).coerceAtLeast(0) else raw - smallestRawMs
+        return Measure(heldMs = held, networkMs = offset - earliest)
     }
 
     /** A new session: its packets, position and base are its own. */
@@ -97,6 +110,7 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
         clockHz = 0
         newestOffsetMs = null
         smallestRawMs = Long.MAX_VALUE
+        baseMs = Long.MAX_VALUE
         window.clear()
     }
 
@@ -112,6 +126,7 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
     public companion object {
         /** The window of [networkMs]. */
         public const val NETWORK_WINDOW_MS: Long = 30_000
+
         private const val NO_TIMESTAMP = -1L
         private const val TIMESTAMP_MASK = 0xFFFF_FFFFL
         private const val FULL = 1L shl 32

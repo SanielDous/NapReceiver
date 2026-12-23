@@ -111,6 +111,42 @@ class SoundLagE2eTest {
     }
 
     /**
+     * Probe of run 51410251556: a slow start leaves the sound behind for good (0.6 to 1.97 s there,
+     * by how slow the start was; 2.3 s once the camera thinned its picture). Here the relay withholds
+     * the picture for its first [SLOW_START_PICTURE_MS], so the player waits for a key frame (one
+     * every 2 s) while the sound arrives: it starts 2 to 4 s behind. The app catches that up at
+     * 1.1x, without a new connection and without an outage, and holds no more than
+     * [HELD_AFTER_SLOW_START_MS] afterwards. Before, the start delay was the session's emptiest
+     * buffer and counted as no lag at all: no line "catching up", and the delay stayed.
+     *
+     * Needs the player to wait for the picture at its start (issue #179). Once the sound starts
+     * without waiting for it (#304), this way makes no slow start any more and the test must make
+     * one otherwise.
+     */
+    @Test
+    fun aSlowStartThatLeftTheSoundBehindIsCaughtUp() {
+        relay().videoDelayMs = SLOW_START_PICTURE_MS
+        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        val connections = relay().openedConnections.get()
+        DiagnosticLog.clear()
+        val connectedAt = SystemClock.elapsedRealtime()
+        waitUntil("the player catches up the slow start", TICKS_MS) { "catching up at 1.1x" in DiagnosticLog.text() }
+        waitUntil("the sound caught up", SLOW_START_CAUGHT_UP_MS) { "sound caught up" in DiagnosticLog.text() }
+        val caughtUpMs = SystemClock.elapsedRealtime() - connectedAt
+        val log = DiagnosticLog.text()
+        assertEquals("no new connection: $log", connections, relay().openedConnections.get())
+        assertFalse("no outage: $log", "-> INTERRUPTED" in log)
+
+        val held = heldSoundAfterTheLinkStops()
+        assertTrue(
+            "after catching up ($caughtUpMs ms after the connection) the player held $held ms, not more than " +
+                "$HELD_AFTER_SLOW_START_MS: ${DiagnosticLog.text()}",
+            held <= HELD_AFTER_SLOW_START_MS,
+        )
+    }
+
+    /**
      * Sound far behind (8 s) for 10 s gets a new connection, made as a renewal: no outage, no alarm,
      * one new connection, and then the player holds no more than its normal buffer. The gap in the
      * sound at the new connection is measured and named (N8).
@@ -255,6 +291,18 @@ class SoundLagE2eTest {
          * With room for a slow runner.
          */
         const val CAUGHT_UP_MS = 50_000L
+
+        /** The picture withheld at the start: the next key frame comes 0 to 2 s later (`-g 30` at 15 frames a second). */
+        const val SLOW_START_PICTURE_MS = 2_000L
+
+        /** Up to 4 s caught up to 0.5 s at 1.1x: some 35 s, from the first measure; with room. */
+        const val SLOW_START_CAUGHT_UP_MS = 60_000L
+
+        /**
+         * After catching up the player holds 0.5 s and what arrived since the last tick; with room.
+         * Without catching up it held the start delay, 2 s or more.
+         */
+        const val HELD_AFTER_SLOW_START_MS = 1_500L
 
         /** Far behind for 10 s, from the end of the hold, with room for a slow runner. */
         const val FAR_BEHIND_MS = 25_000L

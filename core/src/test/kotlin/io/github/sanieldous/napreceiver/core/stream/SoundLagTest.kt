@@ -156,6 +156,114 @@ class SoundLagTest {
         assertEquals(before, s.measure())
     }
 
+    /**
+     * A player that starts late: G.711 packets of 20 ms flow from the first on, the player begins
+     * to play only after [startMs], from the first sample, and holds what arrived meanwhile for
+     * good. [cap] is the most it loads (Media3: 3 s); the rest waits in its RTP queue.
+     */
+    private class SlowStart(startMs: Long, val cap: Long = 3_000) {
+        val lag = SoundLag()
+        var nowMs = 50_000L
+        private var mediaMs = 0L
+        private var timestamp = 4_294_900_000L
+        private var playedMs = 0L
+
+        /** Media3's position: a base of its own plus what was played. */
+        val positionMs get() = 777_000L + playedMs
+        val bufferedMs get() = minOf(mediaMs - playedMs, cap)
+
+        init {
+            packets(startMs, speed = 0.0)
+        }
+
+        /** [ms] pass with packets as sent; the player plays at [speed] (0: not yet). */
+        fun packets(ms: Long, speed: Double = 1.0, arrive: Boolean = true) = repeat((ms / 20).toInt()) {
+            nowMs += 20
+            if (arrive) {
+                mediaMs += 20
+                timestamp = (timestamp + 160) and 0xFFFF_FFFFL
+                lag.audioPacket(nowMs, timestamp, 8_000)
+            }
+            playedMs = minOf(mediaMs, playedMs + (20 * speed).toLong())
+        }
+
+        /** [ms] of media that waited in the camera's queue arrive at once. */
+        fun burst(ms: Long) = repeat((ms / 20).toInt()) {
+            mediaMs += 20
+            timestamp = (timestamp + 160) and 0xFFFF_FFFFL
+            lag.audioPacket(nowMs, timestamp, 8_000)
+        }
+
+        fun measure() = checkNotNull(lag.measure(nowMs, positionMs, bufferedMs))
+    }
+
+    /**
+     * Probe of run 51410251556: a slow start leaves the player up to 1.97 s behind for good. The
+     * session's emptiest buffer is that delay, so without the buffered duration nothing counts;
+     * with it the whole start delay is held sound, and playing faster wins it back.
+     */
+    @Test
+    fun `a slow start counts as held sound, and playing faster wins it back`() {
+        val s = SlowStart(startMs = 2_000)
+        s.packets(5_000)
+        assertEquals(0, checkNotNull(s.lag.measure(s.nowMs, s.positionMs)).heldMs, "without the buffered duration")
+        val held = s.measure().heldMs
+        assertTrue(held in 1_950..2_050, "held $held")
+        assertEquals(0, s.measure().networkMs)
+        s.packets(10_000, speed = 1.1)
+        val after = s.measure().heldMs
+        assertTrue(after in held - 1_100..held - 900, "held $after after 10 s at 1.1")
+    }
+
+    /**
+     * Probe of run 51410251556, end to end in `core`: a start 1.97 s late is caught up at 1.1 down
+     * to 0.5 s within 15 s, without a reconnect, and the speed is normal again after it.
+     */
+    @Test
+    fun `a slow start is caught up without a reconnect`() {
+        val s = SlowStart(startMs = 1_970)
+        val control = LagControl()
+        var speed = 1f
+        var caughtUpAt = -1L
+        var reconnects = 0
+        for (second in 1..40L) {
+            s.packets(1_000, speed = speed.toDouble())
+            val step = control.update(s.nowMs, s.measure(), standing = true, mayReconnect = true)
+            if (step.reconnect) reconnects++
+            if (speed > 1f && step.speed == 1f && caughtUpAt < 0) caughtUpAt = second
+            speed = step.speed
+        }
+        assertEquals(0, reconnects)
+        assertEquals(1f, speed)
+        assertTrue(caughtUpAt in 14..17, "caught up after $caughtUpAt s")
+        assertTrue(s.measure().heldMs <= 600, "${s.measure()}")
+    }
+
+    /** The buffered duration stops at what Media3 loads (3 s); the rest of a backlog still counts. */
+    @Test
+    fun `a backlog beyond what the player loads still counts in full`() {
+        val s = SlowStart(startMs = 1_000)
+        s.packets(5_000)
+        assertTrue(s.measure().heldMs in 950..1_050, "${s.measure()}")
+        // The link stalls for 4 s; the player plays its buffer of 1 s and waits 3 s. Then the
+        // backlog of 4 s arrives at once: 4 s behind, of which the player loads 3 s.
+        s.packets(4_000, arrive = false)
+        s.burst(4_000)
+        val m = s.measure()
+        assertEquals(3_000, s.bufferedMs)
+        assertTrue(m.heldMs in 3_950..4_050, "$m")
+    }
+
+    /** The buffered duration is never more than arrived, so it never makes the lag larger than it is. */
+    @Test
+    fun `a stream that started at once has no lag with the buffered duration either`() {
+        val s = SlowStart(startMs = 0)
+        repeat(60) {
+            s.packets(1_000)
+            assertEquals(0, s.measure().heldMs)
+        }
+    }
+
     @Test
     fun `a new session starts from scratch`() {
         val s = Stream()
