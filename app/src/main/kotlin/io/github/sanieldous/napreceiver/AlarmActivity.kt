@@ -316,7 +316,6 @@ internal fun AlarmScreen(
     }
 }
 
-/** "12 min 34 s" instead of "754 s"; the units read the same in English and German. */
 /**
  * The app icon and its name. Issue #264 (screens check, French on a phone 320 dp wide at twice the
  * font): as the state on the home screen (F8), the name stands beside the icon where it fits there,
@@ -331,7 +330,7 @@ private fun AppNameHead() {
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val room = constraints.maxWidth
-        val besideRoom = room - with(density) { (APP_ICON_DP + APP_ICON_GAP_DP).dp.roundToPx() }
+        val besideRoom = room - with(density) { APP_ICON_DP.dp.roundToPx() + APP_ICON_GAP_DP.dp.roundToPx() }
         val word = remember(name, large, measurer) { longestWordWidth(measurer, name, large) }
         val smallerWord = remember(name, smaller, measurer) { longestWordWidth(measurer, name, smaller) }
         val style = (if (word <= room) large else smaller).copy(
@@ -344,6 +343,7 @@ private fun AppNameHead() {
                 contentDescription = null,
                 modifier = Modifier
                     .size(APP_ICON_DP.dp)
+                    .testTag("alarm_app_icon")
                     .clip(CircleShape)
                     .background(colorResource(R.color.launcher_background))
                     // A launcher shows the inner two thirds of the drawing; so does this.
@@ -351,7 +351,7 @@ private fun AppNameHead() {
             )
         }
         val text = @Composable {
-            Text(text = name, style = style, textAlign = TextAlign.Center, modifier = Modifier.testTag("alarm_app_name"))
+            Text(text = name, style = style, textAlign = TextAlign.Center)
         }
         if (word <= besideRoom) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(APP_ICON_GAP_DP.dp)) {
@@ -370,6 +370,7 @@ private fun AppNameHead() {
 private const val APP_ICON_DP = 72
 private const val APP_ICON_GAP_DP = 16
 
+/** "12 min 34 s" instead of "754 s"; the units read the same in English and German. */
 @Composable
 internal fun elapsedText(seconds: Long): String = when (val time = ElapsedTime.of(seconds)) {
     is ElapsedTime.Seconds -> stringResource(R.string.duration_seconds, time.seconds)

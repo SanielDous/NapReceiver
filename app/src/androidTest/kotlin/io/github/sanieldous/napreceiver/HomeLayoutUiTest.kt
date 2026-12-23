@@ -728,11 +728,15 @@ class HomeLayoutUiTest {
     fun inEveryWindowTheAlarmCanBeAcknowledged() {
         var words by mutableStateOf(context.resources)
         fun look(window: Window) = Look(window.widthDp, window.heightDp, window.fontScale, window.locale)
+        var cause by mutableStateOf(R.string.cause_no_data)
         screen(look(smallWindows.first())) {
-            alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_no_data))
+            alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(cause))
         }
         for (window in smallWindows) {
-            compose.runOnIdle { words = resources(window.locale) }
+            compose.runOnIdle {
+                words = resources(window.locale)
+                cause = if (window.longCause) longestWordCause(words) else R.string.cause_no_data
+            }
             show(look(window))
             save("small-${window.name}")
             // The words on the button wrap between words, never inside one, however small.
@@ -1303,14 +1307,21 @@ class HomeLayoutUiTest {
      */
     @Test
     fun theCauseBelowTheStateBreaksBetweenWords() {
-        val words = resources(Locale.GERMAN)
-        val ui = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
-        screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = Locale.GERMAN)) { ui }
-        assertBreaksBetweenWords(ui.stateCause, compose.onNodeWithTag("home_state_detail").fetchSemanticsNode())
-        val symbol = bounds("home_state_icon", unmerged = true)
-        val detail = bounds("home_state_detail")
-        assertTrue("the symbol stands above the cause: $symbol, $detail", symbol.bottom <= detail.top)
-        save("cause-font2-de")
+        var ui by mutableStateOf(alarm)
+        for ((locale, cause) in listOf(Locale.GERMAN to R.string.cause_player_error, DUTCH to R.string.cause_authentication_failed)) {
+            val words = resources(locale)
+            val look = Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = locale)
+            if (locale == Locale.GERMAN) screen(look) { ui } else show(look)
+            compose.runOnIdle { ui = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(cause)) }
+            compose.waitForIdle()
+            assertBreaksBetweenWords(ui.stateCause, compose.onNodeWithTag("home_state_detail").fetchSemanticsNode())
+            val symbol = bounds("home_state_icon", unmerged = true)
+            val detail = bounds("home_state_detail")
+            assertTrue("${locale.toLanguageTag()}: the symbol stands above the cause: $symbol, $detail", symbol.bottom <= detail.top)
+            // F8: the first line of the state stays in view above the acknowledge.
+            assertAlarmInReach(stateWhole = false, stateStart = true, what = "cause-font2-${locale.toLanguageTag()}")
+            save("cause-font2-${locale.toLanguageTag()}")
+        }
     }
 
     /**
@@ -1738,7 +1749,17 @@ class HomeLayoutUiTest {
         val fontScale: Float,
         val locale: Locale?,
         val state: StateRoom,
+        /** With the cause of the language whose longest word is longest, not "No data". */
+        val longCause: Boolean = false,
     )
+
+    /**
+     * The cause of an alarm, in the language of [words], whose longest word is the longest
+     * (German "fehlgeschlagen", Dutch "gebruikersnaam"): issue #264, such a word may move the
+     * symbol above the state.
+     */
+    private fun longestWordCause(words: android.content.res.Resources): Int =
+        ALARM_CAUSES.maxBy { id -> words.getString(id).split(' ', '\u00a0').maxOf { it.length } }
 
     /**
      * Split screen upright and in landscape, landscape at twice the font and display size, and the
@@ -1769,7 +1790,15 @@ class HomeLayoutUiTest {
         Window("200x190-font2-fr", 200, 190, 2f, Locale.FRENCH, StateRoom.NONE),
         Window("300x300-font2-it", 300, 300, 2f, ITALIAN, StateRoom.NONE),
         Window("200x190-font2-it", 200, 190, 2f, ITALIAN, StateRoom.NONE),
-    )
+        // Issue #264, review of PR 297: a cause with a long word, which moves the symbol above the
+        // state where the window is high enough, and leaves it beside where it is not; the first
+        // line of the state stays in view above the acknowledge in both.
+        Window("732x330-font2-de-long-cause", 732, 330, 2f, Locale.GERMAN, StateRoom.START, longCause = true),
+        Window("320x400-font2-de-long-cause", 320, 400, 2f, Locale.GERMAN, StateRoom.START, longCause = true),
+        Window("320x560-font2-de-long-cause", 320, 560, 2f, Locale.GERMAN, StateRoom.START, longCause = true),
+    ) + listOf(Locale.ENGLISH, Locale.GERMAN, SPANISH, Locale.FRENCH, ITALIAN, DUTCH, POLISH, PORTUGUESE).map { locale ->
+        Window("320x600-font2-${locale.toLanguageTag()}-long-cause", 320, 600, 2f, locale, StateRoom.START, longCause = true)
+    }
 
     /** Connected and heard, as the service writes it, with the battery and three quiet minutes. */
     private val connected = MonitorUi(
@@ -1894,6 +1923,19 @@ class HomeLayoutUiTest {
         val SPANISH: Locale = Locale.forLanguageTag("es")
         /** Issue #228: the app's texts in Dutch (values-nl). */
         val DUTCH: Locale = Locale.forLanguageTag("nl")
+
+        /** The causes an alarm can name, of a connection that failed or broke off (F21, F22a). */
+        val ALARM_CAUSES = listOf(
+            R.string.cause_connect_timeout,
+            R.string.cause_no_data,
+            R.string.cause_no_audio,
+            R.string.cause_player_error,
+            R.string.cause_authentication_failed,
+            R.string.cause_no_audio_track,
+            R.string.cause_local_network_permission,
+            R.string.cause_certificate_changed,
+            R.string.cause_tls_failed,
+        )
         /** Issue #228: the app's texts in Polish (values-pl). */
         val POLISH: Locale = Locale.forLanguageTag("pl")
         /** Issue #228: the app's texts in Brazilian Portuguese (values-pt-rBR). */

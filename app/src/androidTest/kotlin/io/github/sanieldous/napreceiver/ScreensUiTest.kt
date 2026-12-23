@@ -31,6 +31,9 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -190,18 +193,20 @@ class ScreensUiTest {
     }
 
     /**
-     * Issue #264 (screens check, run 51290904635: "NapReceiver" divided in French on a phone 320
-     * dp wide at twice the font): the app's name on the alarm screen stays one word on one line in
-     * every language, also there; it moves below the icon and takes a font step smaller instead.
+     * Issue #264 (screens check of PR 296, runs 51290904635 and 51306813604: "NapReceiver" divided
+     * on a phone 320 dp wide at twice the font): the app's name on the alarm screen stays one word
+     * on one line at every width of a phone and every font size; where it does not fit beside the
+     * icon it moves below it, and takes a font step smaller where it fits no line. The name is not
+     * translated, so one language is enough. Found by its text, so that the test runs on the code
+     * before the fix and fails there for the divided name.
      */
     @Test
     fun theAppsNameOnTheAlarmScreenStaysWhole() {
-        var language by mutableStateOf("en")
+        var widthDp by mutableStateOf(320)
+        var font by mutableStateOf(1f)
         compose.setContent {
             DeviceConfigurationOverride(
-                DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
-                    DeviceConfigurationOverride.FontScale(2f) then
-                    DeviceConfigurationOverride.Locales(LocaleList(language)),
+                DeviceConfigurationOverride.ForcedSize(DpSize(widthDp.dp, 640.dp)) then DeviceConfigurationOverride.FontScale(font),
             ) {
                 AlarmScreen(
                     cause = context.getString(R.string.cause_no_data),
@@ -212,17 +217,32 @@ class ScreensUiTest {
                 )
             }
         }
+        val name = context.getString(R.string.app_name)
         val failures = mutableListOf<String>()
-        for (tag in listOf("en", "de", "es", "fr", "it", "nl", "pl", "pt-BR")) {
-            compose.runOnIdle { language = tag }
-            compose.waitForIdle()
-            val layouts = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithTag("alarm_app_name").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-            val layout = layouts.single()
-            // By the line's width: a centred line stands centred in a paragraph as wide as the room.
-            val width = layout.getLineRight(0) - layout.getLineLeft(0)
-            if (layout.lineCount != 1 || layout.isLineEllipsized(0) || width > layout.size.width + 1.5f) {
-                failures += "$tag: \"NapReceiver\" in ${layout.lineCount} lines, $width px wide in ${layout.size}"
+        for (width in listOf(320, 360, 411)) {
+            for (scale in listOf(1f, 1.3f, 1.5f, 2f)) {
+                compose.runOnIdle {
+                    widthDp = width
+                    font = scale
+                }
+                compose.waitForIdle()
+                val node = compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag("alarm_content")), useUnmergedTree = true).fetchSemanticsNode()
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                val layout = layouts.single()
+                // By the line's width: a centred line stands centred in a paragraph as wide as the room.
+                val lineWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+                if (layout.lineCount != 1 || layout.isLineEllipsized(0) || lineWidth > layout.size.width + 1f) {
+                    failures += "$width dp, font $scale: \"$name\" in ${layout.lineCount} lines, $lineWidth px wide in ${layout.size}"
+                }
+                if (width == 411 && scale == 1f) {
+                    // Where it fits, the name stands beside the icon, as before.
+                    val nameBounds = node.boundsInRoot
+                    val icon = compose.onAllNodesWithTag("alarm_app_icon", useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+                    if (icon == null || nameBounds.left < icon.right || nameBounds.top >= icon.bottom) {
+                        failures += "411 dp, font 1.0: the name $nameBounds does not stand beside the icon $icon"
+                    }
+                }
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())

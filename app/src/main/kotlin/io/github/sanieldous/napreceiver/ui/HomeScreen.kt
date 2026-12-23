@@ -398,6 +398,7 @@ fun HomeScreen(
                 // A phone in landscape, split screen: less room around the parts, so that the state,
                 // the chips and the buttons fit beside the picture.
                 val compact = maxHeight < COMPACT_HEIGHT_DP.dp
+                val causeMayMoveSymbol = maxHeight >= CAUSE_MOVES_SYMBOL_HEIGHT_DP.dp
                 HomeLayout(
                     arrangement = arrangement,
                     // Issue #161: one column on a large tablet upright stays readable.
@@ -407,7 +408,7 @@ fun HomeScreen(
                     top = {
                         // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
                         // for. The reasons for not hearing the camera follow right below its card.
-                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true })
+                        StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, causeMayMoveSymbol, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true })
                         HearingHints(ui, muted, onRaiseVolume)
                     },
                     // F7: while the picture is on screen, unless switched off in the settings; in the
@@ -1061,7 +1062,7 @@ internal fun stateSymbol(ui: MonitorUi): StateSymbol = when {
  * [compact] window there is less room around it.
  */
 @Composable
-private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, choosable: Boolean = false, onChoose: () -> Unit = {}) {
+private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, causeMayMoveSymbol: Boolean, choosable: Boolean = false, onChoose: () -> Unit = {}) {
     val tone = stateTone(ui)
     val symbol = stateSymbol(ui)
     val colors = MaterialTheme.colorScheme
@@ -1092,7 +1093,7 @@ private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, choosable: 
             verticalArrangement = Arrangement.spacedBy(spacing),
             modifier = Modifier.padding(if (compact) COMPACT_CARD_PADDING_DP.dp else CARD_PADDING_DP.dp),
         ) {
-            StateHead(ui, name, tone, symbol, content, container, compact, choosable, onChoose)
+            StateHead(ui, name, tone, symbol, content, container, compact, causeMayMoveSymbol, choosable, onChoose)
             // F30: only while sound really arrives. The last level of a dead stream would lie.
             if (ui.state == WatchdogState.CONNECTED) {
                 if (!compact) HorizontalDivider(color = content.copy(alpha = DIVIDER_ALPHA))
@@ -1104,9 +1105,15 @@ private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, choosable: 
 
 /**
  * The symbol, the name of the camera small above the state, and the state as the largest text of
- * the screen. Beside each other where the longest word of the state, and of its cause, fits beside the symbol, else
+ * the screen. Beside each other where the longest word of the state fits beside the symbol, else
  * one below the other; a word that fits no line at all gets a smaller size, and is only then
  * divided (German has long words, and the font may be twice as large).
+ *
+ * The cause below the state moves the symbol above the texts too where its longest word does not
+ * fit beside it, but only where the window is high enough ([causeMayMoveSymbol]): the symbol
+ * above pushes the state down by its height, and the first line of the state in view above
+ * "Acknowledge alarm" (F8) outranks an undivided cause. In a lower window the symbol stays beside
+ * and the cause is divided by syllables.
  *
  * One layout places the symbol beside or above the words: the line TalkBack announces stays the
  * same node when the state changes from one form to the other, so that its change is announced.
@@ -1120,6 +1127,7 @@ private fun StateHead(
     content: Color,
     container: Color,
     compact: Boolean,
+    causeMayMoveSymbol: Boolean,
     choosable: Boolean,
     onChoose: () -> Unit,
 ) {
@@ -1135,7 +1143,9 @@ private fun StateHead(
     val badge = if (compact) COMPACT_SYMBOL_DP else SYMBOL_DP
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val room = constraints.maxWidth
-        val besideRoom = room - with(density) { (badge + SYMBOL_GAP_DP).dp.roundToPx() }
+        // Each part rounded as the layout rounds it, so that a word exactly as wide as the room
+        // beside the symbol is not divided by one pixel.
+        val besideRoom = room - with(density) { badge.dp.roundToPx() + SYMBOL_GAP_DP.dp.roundToPx() }
         val word = remember(state, large, measurer) { longestWordWidth(measurer, state, large) }
         // Divided only where a word fits no line even in the smaller size; elsewhere the lines
         // break between words.
@@ -1146,14 +1156,16 @@ private fun StateHead(
         )
         // The cause below the state stands in the same column: beside only where its longest word
         // fits there too (issue #264, screens check: "fehlgeschlagen" divided beside the symbol in
-        // German on a phone 320 dp wide at twice the font).
+        // German on a phone 320 dp wide at twice the font), and only where the window is high
+        // enough that the first line of the state stays in view (see above).
         val detailStyle = MaterialTheme.typography.bodyLarge
         val detailWord = remember(detail, detailStyle, measurer) { if (detail.isEmpty()) 0 else longestWordWidth(measurer, detail, detailStyle) }
-        val beside = word <= besideRoom && detailWord <= besideRoom
+        val beside = word <= besideRoom && (detailWord <= besideRoom || !causeMayMoveSymbol)
+        val detailRoom = if (beside) besideRoom else room
         Layout(
             content = {
                 StateBadge(symbol, tone, content, container, alarm = ui.alarm || ui.alarmSounding, size = badge)
-                StateTexts(name, tone, state, detail, style, detailStyle.copy(hyphens = if (detailWord <= room) Hyphens.None else Hyphens.Auto), content, choosable, onChoose)
+                StateTexts(name, tone, state, detail, style, detailStyle.copy(hyphens = if (detailWord <= detailRoom) Hyphens.None else Hyphens.Auto), content, choosable, onChoose)
             },
         ) { measurables, constraints ->
             val symbolPart = measurables[0].measure(Constraints())
@@ -2203,6 +2215,16 @@ private const val QUIET_DBFS = -70
  * have less room around them. A phone in landscape with its bars leaves about 320 dp.
  */
 private const val COMPACT_HEIGHT_DP = 400
+
+/**
+ * From this height of the content on (the window below the top bar), a word of the cause too long
+ * to stand beside the symbol moves the symbol above the texts (issue #264). Below it the symbol
+ * would push the first line of the state behind "Acknowledge alarm"; the cause is divided by
+ * syllables instead (F8). At twice the font on a phone 320 dp wide, "Acknowledge alarm", mute and
+ * stop take about 270 dp at the bottom, and the first line of the state with the symbol above
+ * ends about 235 dp below the top of the window: at this height about 60 dp stay between them.
+ */
+private const val CAUSE_MOVES_SYMBOL_HEIGHT_DP = 480
 
 /** What stays at the bottom takes at most this share of the window; more scrolls with the rest. */
 private const val MAX_PINNED_SHARE = 0.6f
