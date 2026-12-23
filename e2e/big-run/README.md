@@ -152,6 +152,10 @@ entry past its date turns the run red when a job of its scope ran.
 `python3 -I e2e/big-run/test_verdict.py` checks the scripts on made-up results; "Plan" and the job
 "CI scripts" of `ci.yml` run it.
 
+A skip that only one image forces is allowed with a reason that begins with `image limit:` in
+`allowed-skips.txt`. Such a test must still pass in another job of the same run; if it passed in
+none, the run is red ("Skipped everywhere"), so that an allowed skip never hides a test for good.
+
 ## Evidence
 
 Each job keeps the artifact `big-run-<n>-<block>-<api>[-shard-<s>][-<fault>]` for 14 days:

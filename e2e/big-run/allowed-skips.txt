@@ -11,3 +11,5 @@ versions@33      SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the per
 versions@35      SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission for the local network exists from Android 17
 versions@36      SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission for the local network exists from Android 17
 counter-proof@36 SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission for the local network exists from Android 17
+versions@35      WifiLossE2eTest.withTheWifiOffTheCameraIsNotReachedOverMobileData        image limit: the API 35 image connects no mobile data (connectivity.txt), so there is no network to refuse; runs on 33, 36, 37.2
+versions@35      WifiLossE2eTest.withTheVpnAllowedButNoVpnTheCameraIsNotReachedOverMobileData image limit: the API 35 image connects no mobile data (connectivity.txt), so there is no network to refuse; runs on 33, 36, 37.2

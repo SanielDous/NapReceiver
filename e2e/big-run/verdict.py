@@ -214,6 +214,24 @@ def command_job(arguments):
 
 # --- the whole run -----------------------------------------------------------------------------
 
+def image_limits(jobs, allowed, lines):
+    """Tests skipped under an "image limit" entry that passed in no job; adds a line each."""
+    limited = {}
+    for job in jobs:
+        for name in job["report"]["allowed_skips"]:
+            entry = next((e for e in allowed if matches(e, job["meta"]["scope"], name)), None)
+            if entry and entry["reason"].startswith("image limit"):
+                limited.setdefault(name, []).append(job["meta"]["scope"])
+    red = False
+    for name, scopes in sorted(limited.items()):
+        passed = any("passed" in job["report"]["tests"].get(name, {}).get("outcomes", []) for job in jobs)
+        if not passed:
+            lines.append(f"- **Skipped everywhere**: `{name}` is allowed to skip as an image limit "
+                         f"({', '.join(sorted(set(scopes)))}), but it passed in no job of this run.")
+            red = True
+    return red
+
+
 def counter_proof(jobs, fault_list):
     """Per fault of faults.txt: the tests that caught it, and whether the expected ones did."""
     # A test that fails without any fault as well proves nothing about a fault (trial run
@@ -276,6 +294,10 @@ def command_report(arguments):
     for job in sorted(normal, key=lambda j: j["meta"]["name"]):
         if job["report"]["verdict"] == "red" or job["report"]["known_passing"]:
             lines += job_markdown(job["meta"], job["report"])
+
+    # A skip allowed as a limit of one image ("image limit: ..." in allowed-skips.txt) must not hide
+    # a test that runs nowhere: it has to pass in some job of the run that ran it.
+    red = red or image_limits(normal, allowed_skips(), lines)
 
     # Known failures past their date, for the scopes that ran.
     scopes = {job["meta"]["scope"] for job in jobs}

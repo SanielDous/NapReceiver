@@ -114,6 +114,14 @@ rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent"
 check("a test that is red without the fault too catches nothing",
       rows["alarm-silent"]["verdict"] == "NOT CAUGHT" and rows["alarm-silent"]["red_anyway"] == ["B.b"])
 
+# An image limit hides a test only where another job runs it.
+allowed = [{"scope": "versions@35", "test": "W.*", "reason": "image limit: no mobile data"}]
+w35 = {"meta": {"scope": "versions@35", "fault": ""}, "report": judge([[A, ("W", "w", "skipped")]], scope="versions@35", allowed=allowed)}
+w36 = {"meta": {"scope": "versions@36", "fault": ""}, "report": judge([[A, ("W", "w", "passed")]], scope="versions@36", allowed=allowed)}
+out = []
+check("an image limit with a pass elsewhere is fine", not verdict.image_limits([w35, w36], allowed, out) and not out)
+check("an image limit that passed nowhere is red", verdict.image_limits([w35], allowed, out) and "W.w" in out[0])
+
 # The lists of the repository parse, and the faults have their switches in both Faults.kt.
 verdict.known_failures()
 verdict.allowed_skips()
