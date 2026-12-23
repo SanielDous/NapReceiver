@@ -130,6 +130,21 @@ class NotificationChannelsTest {
         Phone.shell("logcat -d -b events -s notification_cancel notification_cancel_all notification_enqueue")
             .lines().filter { context.packageName in it }.takeLast(REMOVALS).joinToString("\n")
 
+    /**
+     * Android drops an update of a notification without a word to the app when the app posts more
+     * than about five a second, and logs it at most every five seconds, in the system log. The
+     * counts of the drops per app are in `dumpsys notification`.
+     */
+    private fun rateLimit(): String {
+        val stats = Phone.shell("dumpsys notification").lines()
+            .filter { it.contains("rate", ignoreCase = true) || it.contains("quota", ignoreCase = true) }
+            .take(RATE_LINES)
+        val log = Phone.shell("logcat -d -b system -s NotificationService").lines()
+            .filter { it.contains("rate", ignoreCase = true) || it.contains(context.packageName) }
+            .takeLast(RATE_LINES)
+        return (stats + log).joinToString("\n")
+    }
+
     private fun channel(id: String): NotificationChannel = checkNotNull(notifications.getNotificationChannel(id)) { "no channel $id" }
 
     private fun waitUntil(condition: () -> Boolean) {
@@ -141,7 +156,8 @@ class NotificationChannelsTest {
         throw AssertionError(
             "timed out: ${notifications.activeNotifications.map { "${it.id} on ${it.notification.channelId}" }}\n" +
                 "monitoring service running: ${serviceRuns()}\n" +
-                "who removed this app's notifications (events log, pid of the remover, reason):\n${removals()}",
+                "who removed this app's notifications (events log, pid of the remover, reason):\n${removals()}\n" +
+                "Android's limit on updates (dumpsys notification, system log):\n${rateLimit()}",
         )
     }
 
@@ -151,7 +167,8 @@ class NotificationChannelsTest {
         const val NOTICE_ID = 3
         const val WAIT_MS = 10_000L
         const val POLL_MS = 100L
-        const val REMOVALS = 20
+        const val REMOVALS = 40
+        const val RATE_LINES = 30
         val ALL = listOf(
             NotificationChannels.MONITORING,
             NotificationChannels.ALARM,
