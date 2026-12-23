@@ -27,6 +27,8 @@ on:
       - .github/workflows/audible-sound.yml
       - e2e/host-ear.py
       - e2e/host-ear-setup.sh
+      - e2e/emulator-audio.sh
+      - e2e/audio-driver-errors.py
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/AudibleSoundE2eTest.kt
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/HostEar.kt
 
@@ -54,10 +56,8 @@ jobs:
         uses: ./.github/actions/e2e-prepare
       - name: Give the emulator a speaker and start the ear
         run: bash e2e/host-ear-setup.sh "$EAR"
-      # The same emulator as the pull requests, but with sound: the action's default options
-      # include -noaudio, so they are named here without it. Also without -no-window: with it the
-      # emulator runs its headless QEMU, which has no PulseAudio (it fails with "Could not init
-      # `pa' audio driver"); the window goes to the virtual display of host-ear-setup.sh.
+      # The same emulator as the pull requests, with the audio path of e2e/emulator-audio.sh
+      # (called by host-ear-setup.sh), which also sets EMULATOR_OPTIONS.
       - name: Run the audible-sound tests in the emulator, ${{ env.RUNS }} times
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -65,7 +65,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          emulator-options: -qt-hide-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          emulator-options: ${{ env.EMULATOR_OPTIONS }}
           script: |
             HOST_EAR_THREADS="$EAR/qemu-threads.txt" bash e2e/host-ear-priority.sh
             pactl list short sink-inputs
@@ -73,6 +73,10 @@ jobs:
       - name: List the failed and flaky tests
         if: always()
         run: python3 -I e2e/junit-summary.py --repeats "Audible sound, API 36" audible-results
+      # Here a failure: the block must hear the speaker, and a failing driver plays nothing.
+      - name: Count the write errors of the emulator's audio driver
+        if: always()
+        run: python3 -I e2e/audio-driver-errors.py --fail "Audible sound, API 36" audible-results
       - name: Keep the recording
         if: always()
         run: |
