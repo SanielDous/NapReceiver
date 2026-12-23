@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -298,28 +299,35 @@ class OutageE2eTest {
     }
 
     /**
-     * F19, decision of 23.12.2026 (issue #301): the link stops while the player still holds seconds
-     * of sound. The outage counts from the last packet that arrived, not from that sound: it is seen
-     * the detection time after the link stopped, plus at most a tick, also while the held sound
-     * still plays. Before, decoded sound counted as data too and put the outage off by the length of
-     * what the player held (5.0 s after the link with a detection time of 3 s in PR #298).
+     * F19, F22b, decision of 23.12.2026 (issue #301), review of PR #302: the link stops while the
+     * player still holds seconds of sound. The outage counts from the last packet that arrived, not
+     * from that sound: "Unterbrochen" comes the detection time after the link stopped, plus at most
+     * a tick, while the held sound still plays. That held sound brings nothing back: no "Verbunden"
+     * until the camera is back, and the alarm comes the grace period after the outage was seen.
      *
-     * The relay first holds the media twice for a moment, as a stalling link does; the player keeps
-     * that delay (PR #298, finding 1), so it holds some seconds of sound when the link stops. That
-     * makes the old count miss the bound by seconds rather than by the buffer of the moment. The
-     * positive control: sound still reached the speaker for a while after the link stopped.
+     * The delay is made as a bandwidth shortage makes it (PR #298): the relay passes half of what
+     * the camera sends for a while, then all of it; the backlog arrives at once, and the player holds
+     * it. Then the relay stops passing anything.
+     *
+     * On main the outage came the detection time after the last sound the player played, so never
+     * before `lastSoundAt + DETECTION_MS`; this test asserts it comes at least
+     * [BEFORE_LAST_SOUND_MS] before that. The positive control: the player still played at least
+     * [HELD_SOUND_MS] after the link stopped.
      */
     @Test
     fun theOutageCountsFromTheLastPacketNotFromTheSoundThePlayerStillHolds() {
-        SettingsStore(context).save(SHORT.copy(gracePeriodSeconds = LONG_GRACE_S))
+        SettingsStore(context).save(SHORT)
         useRelay(TcpRelay(cameraHost(), cameraPort(), filtering = true))
         startConnected()
-        repeat(BACKLOG_HOLDS) {
-            relay().holdingMedia = true
-            SystemClock.sleep(BACKLOG_HOLD_MS)
-            relay().holdingMedia = false
-            SystemClock.sleep(BACKLOG_PAUSE_MS)
-        }
+        // The camera's rate as it reaches the app; then half of it, then all of it again.
+        val bytesBefore = relay().bytesToApp.get()
+        SystemClock.sleep(RATE_SAMPLE_MS)
+        val rate = (relay().bytesToApp.get() - bytesBefore) * 1_000 / RATE_SAMPLE_MS
+        assertTrue("the camera sends: $rate bytes/s", rate > 0)
+        relay().cameraBytesPerSecond = rate / 2
+        SystemClock.sleep(SHORTAGE_MS)
+        relay().cameraBytesPerSecond = 0
+        SystemClock.sleep(AFTER_SHORTAGE_MS)
         assertFalse("no outage while the delay was built: ${DiagnosticLog.text()}", "-> INTERRUPTED" in DiagnosticLog.text())
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
         val meter = checkNotNull(MonitorMode.levelMeter)
@@ -330,43 +338,46 @@ class OutageE2eTest {
         var buffers = meter.totalBuffers
         var lastSoundAt = hangAt
         var outageAt = 0L
-        val deadline = hangAt + DETECTION_MS + TICKS_MS
-        // Until the outage, and on for as long as the held sound may still play before the next attempt.
-        while (SystemClock.elapsedRealtime() < deadline && (outageAt == 0L || SystemClock.elapsedRealtime() - outageAt < AFTER_OUTAGE_MS)) {
+        var alarmAt = 0L
+        val deadline = hangAt + DETECTION_MS + GRACE_MS + TICKS_MS
+        // Until the alarm: the held sound plays meanwhile, until the first attempt replaces the session.
+        while (SystemClock.elapsedRealtime() < deadline && alarmAt == 0L) {
             val now = SystemClock.elapsedRealtime()
             val count = meter.totalBuffers
             if (count != buffers) {
                 buffers = count
                 lastSoundAt = now
             }
-            if (outageAt == 0L && MonitorMode.state == WatchdogState.INTERRUPTED) outageAt = now
+            val state = MonitorMode.state
+            if (outageAt == 0L && state == WatchdogState.INTERRUPTED) outageAt = now
+            if (state == WatchdogState.ALARM) alarmAt = now
             SystemClock.sleep(SOUND_POLL_MS)
         }
         val log = DiagnosticLog.text()
-        assertTrue("the outage is seen: $log", outageAt > 0)
         val outageMs = outageAt - hangAt
         val heldSoundMs = lastSoundAt - hangAt
+        val numbers = "link stopped at 0, outage at $outageMs ms, last sound at $heldSoundMs ms, alarm at ${alarmAt - hangAt} ms"
+        Log.i(LOG_TAG, "issue #301: $numbers")
+        assertTrue("the outage is seen ($numbers): $log", outageAt > 0)
+        assertTrue("the player still played what it held, $numbers (positive control): $log", heldSoundMs >= HELD_SOUND_MS)
+        assertTrue("not before the detection time, $numbers: $log", outageMs >= DETECTION_MS - CLOCK_TOLERANCE_MS)
+        assertTrue("within the detection time and a tick of the link, $numbers: $log", outageMs <= DETECTION_MS + LAST_PACKET_MARGIN_MS)
         assertTrue(
-            "the player still played what it held, $heldSoundMs ms after the link stopped (positive control): $log",
-            heldSoundMs >= HELD_SOUND_MS,
-        )
-        assertTrue(
-            "the outage $outageMs ms after the link stopped, not before the detection time: $log",
-            outageMs >= DETECTION_MS - CLOCK_TOLERANCE_MS,
-        )
-        assertTrue(
-            "the outage $outageMs ms after the link stopped, within the detection time and a tick " +
-                "(the held sound ran $heldSoundMs ms): $log",
-            outageMs <= DETECTION_MS + LAST_PACKET_MARGIN_MS,
+            "while the held sound still played, not the detection time after it as before, $numbers: $log",
+            outageAt < lastSoundAt + DETECTION_MS - BEFORE_LAST_SOUND_MS,
         )
         assertTrue("an outage of no data, not of no sound: $log", "CONNECTED -> INTERRUPTED, cause NO_DATA" in log)
-        assertFalse("no alarm before the grace period: $log", MonitorMode.alarm)
+        // F22b: the held sound brought nothing back, and the grace period ran once, from the outage.
+        assertFalse("the held sound is no return, $numbers: $log", "INTERRUPTED -> CONNECTED" in log)
+        assertTrue("the alarm comes, $numbers: $log", alarmAt > 0)
+        assertTrue(
+            "the alarm the grace period after the outage, not later, $numbers: $log",
+            alarmAt - outageAt in GRACE_MS - CLOCK_TOLERANCE_MS..GRACE_MS + LAST_PACKET_MARGIN_MS,
+        )
 
         relay().pass()
         waitUntil("the camera is back", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
-        assertFalse("no alarm: ${DiagnosticLog.text()}", "-> ALARM" in DiagnosticLog.text())
     }
-
     /**
      * F16: the camera ends a stream that plays, once, and serves it again at once. The session
      * that ended cannot come back by itself, so the first attempt follows after its wait of one
@@ -889,27 +900,35 @@ class OutageE2eTest {
         const val CLOCK_TOLERANCE_MS = 100L
 
         /**
-         * Issue #301: the relay holds the media this often for this long, so that the player is some
-         * 3 s behind when the link stops. Each hold is well within the detection time, so it is no
-         * outage by itself (the data clock is set once a tick).
+         * Issue #301: the camera's rate is measured this long; then the relay passes half of it for
+         * [SHORTAGE_MS] (PR #298 measured 10.9 s behind after 20 s at 50 %), then all of it, and
+         * the backlog reaches the player within [AFTER_SHORTAGE_MS].
          */
-        const val BACKLOG_HOLDS = 2
-        const val BACKLOG_HOLD_MS = 1_500L
-        const val BACKLOG_PAUSE_MS = 2_000L
+        const val RATE_SAMPLE_MS = 5_000L
+        const val SHORTAGE_MS = 20_000L
+        const val AFTER_SHORTAGE_MS = 3_000L
 
-        /** Issue #301: at least this much held sound after the link stopped, or the test shows nothing. */
-        const val HELD_SOUND_MS = 1_000L
+        /**
+         * Issue #301: at least this much held sound after the link stopped, or the test shows
+         * nothing. The first attempt (6 s after the link) ends the session and its sound.
+         */
+        const val HELD_SOUND_MS = 2_500L
+
+        /**
+         * Review of PR #302: the outage comes at least this long before the detection time after the
+         * last sound played, which is the earliest it came before.
+         */
+        const val BEFORE_LAST_SOUND_MS = 1_000L
 
         /**
          * Issue #301: the data clock is set at the first tick after the last packet (once a second),
          * and the test polls every 50 ms; with room for a slow runner. The old count missed this by
-         * the sound the player held: some 3 s here.
+         * the sound the player held: some seconds here.
          */
         const val LAST_PACKET_MARGIN_MS = 1_500L
 
-        /** Issue #301: how long the sound is watched after the outage, up to the first attempt and beyond. */
-        const val AFTER_OUTAGE_MS = 2_000L
         const val SOUND_POLL_MS = 50L
+        const val LOG_TAG = "OutageE2eTest"
 
         /** What the service and the card need to follow a change; generous for slow runners. */
         const val UI_MS = 15_000L

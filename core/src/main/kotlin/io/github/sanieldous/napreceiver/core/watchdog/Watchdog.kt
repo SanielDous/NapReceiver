@@ -74,6 +74,13 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
      * belongs to an earlier session; see [connected].
      */
     private var dataInAttempt = false
+
+    /**
+     * Review of PR #302: data arrived since the connection broke. Until then the sound that keeps
+     * coming is what the player still holds of the broken connection, and it brings nothing back
+     * ([healthy]).
+     */
+    private var dataSinceBreak = true
     private var connectingSinceMs = 0L
     private var interruptedSinceMs = 0L
     private var acknowledgedAtMs = 0L
@@ -187,6 +194,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             WatchdogEvent.DataReceived -> {
                 lastDataAtMs = nowMs
                 dataInAttempt = true
+                dataSinceBreak = true
                 if (answeredAtMs == null) answeredAtMs = nowMs
                 if (everConnected) {
                     // F19a: data keeps such a format alive; after an outage it only carries on a
@@ -450,6 +458,12 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             if (sound && playedInAttempt) connected(nowMs, nowMs, effects)
             return
         }
+        // Review of PR #302 (decision of 23.12.2026, issue #301): sound the player still holds of a
+        // connection that broke is no return; only sound of a connection whose data arrives again,
+        // or of a new attempt, change of mode or renewal whose data was not counted yet (see
+        // connected). Else the held sound would bring the stream back for a moment and start the
+        // grace period anew.
+        if (dataInAttempt && !dataSinceBreak) return
         // Recovering from an outage: the stream has to stay healthy for a while first. A return
         // begins with sound; data can only carry one on that is under way, and only once the
         // player played in the attempt (issue #179).
@@ -521,6 +535,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
             WatchdogState.CONNECTED -> {
                 interruptedSinceMs = nowMs
                 recoverySinceMs = null
+                dataSinceBreak = false
                 // Data while connected was no answer to anything; what counts begins now.
                 answeredAtMs = null
                 // The last sign of life the outage was judged by (issue #301): for "no data" the last

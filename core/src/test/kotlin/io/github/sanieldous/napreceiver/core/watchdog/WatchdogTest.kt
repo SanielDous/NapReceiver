@@ -214,6 +214,105 @@ class WatchdogTest {
     }
 
     /**
+     * Review of PR #302: the sound the player still holds once the outage was seen brings nothing
+     * back. Before, it began a return, the stream counted as connected for a moment, "no data"
+     * came again and the grace period started anew: the alarm at 21 s instead of 13 s with 11 s
+     * held (3 s / 10 s). Now "Unterbrochen" comes the detection time after the last packet and
+     * the alarm the grace period after that, exactly, whatever the player holds.
+     */
+    @Test
+    fun `F22b sound held after the last packet is no return, the alarm comes at detection and grace`() {
+        for ((detection, grace) in listOf(3 to 10, 5 to 30)) {
+            for (held in listOf(0, 3, 7, 11)) {
+                val h = Harness(WatchdogConfig(detectionTime = detection.seconds, gracePeriod = grace.seconds))
+                h.connectG711()
+                h.healthy(10)
+                val lastPacketAtMs = h.nowMs
+                val states = mutableListOf<Pair<Long, WatchdogState>>()
+                repeat(detection + grace + 20) { i ->
+                    h.nowMs += 1000
+                    if (i < held) h.send(AudioDecoded)
+                    val before = h.state
+                    h.send(Tick)
+                    if (h.state != before) states += (h.nowMs - lastPacketAtMs) to h.state
+                }
+                val case = "detection $detection s, grace $grace s, $held s held: $states"
+                assertEquals(
+                    listOf(detection * 1000L to WatchdogState.INTERRUPTED, (detection + grace) * 1000L to WatchdogState.ALARM),
+                    states,
+                    case,
+                )
+                assertEquals(listOf<WatchdogEffect>(StartAlarm(OutageCause.NO_DATA, lastPacketAtMs)), h.effects, case)
+                assertEquals(lastPacketAtMs + detection * 1000L, h.watchdog.snapshot.interruptedSinceMs, case)
+            }
+        }
+    }
+
+    /** Review of PR #302: a connection whose data arrives again still comes back, after the stabilisation time. */
+    @Test
+    fun `F22b the same connection comes back once its data arrives again`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(10)
+        // The player holds 12 s; data stops.
+        repeat(6) {
+            h.nowMs += 1000
+            h.send(AudioDecoded)
+            h.send(Tick)
+        }
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        repeat(3) {
+            h.nowMs += 1000
+            h.send(AudioDecoded)
+            h.send(Tick)
+        }
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        // The link carries again.
+        h.healthy(2)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.healthy(2)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.none { it is StartAlarm })
+    }
+
+    /** Review of PR #302: a new attempt comes back with its sound, also before its data was counted. */
+    @Test
+    fun `F22b a new attempt comes back with its sound, counted data or not`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(10)
+        repeat(7) {
+            h.nowMs += 1000
+            h.send(AudioDecoded)
+            h.send(Tick)
+        }
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.send(AttemptStarted)
+        // Its sound arrives a tick before its data is counted.
+        h.nowMs += 1000
+        h.send(AudioDecoded)
+        h.send(Tick)
+        h.healthy(3)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.healthy(60)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.none { it is StartAlarm })
+    }
+
+    /** Review of PR #302: the AAC rule of #269 (data, no sound) still comes back once sound does. */
+    @Test
+    fun `F22b data without sound comes back once its sound does`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(10)
+        h.dataOnly(5)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        h.healthy(4)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+    }
+
+    /**
      * Issue #301: a change of mode that completes with its first sound before the service counted
      * any data of the new session (it counts once a tick, and only once the player knows the
      * tracks) is not ended at once by the data clock of the old session.
