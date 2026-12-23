@@ -252,6 +252,99 @@ class PictureInPictureE2eTest {
     }
 
     /**
+     * Issue #267: on a fresh install, with nothing stored, the setting is on, and once monitoring
+     * runs on the home screen Android knows to open the window; the home key opens it.
+     */
+    @Test
+    fun aFreshInstallHasTheWindowOnAndArmedOnTheHomeScreen() {
+        scenario?.close()
+        Cleanup.clearStores(context)
+        SetupMarker(context).finished = true
+        assertTrue("nothing stored: the setting is on", SettingsStore(context).load().pictureInPicture)
+        DiagnosticLog.clear()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitUntil(UI_MS) { has("home_settings") }
+
+        startAndShowThePicture()
+        waitUntil("Android knows to open the window", UI_MS) { DiagnosticLog.text().endsWithWish(off = false) }
+        pressHome()
+        waitUntil("the window opens by itself", PIP_MS) { inWindow() }
+        assertEquals("no hint for the window", emptyList<LeaveHint>(), hints.toList())
+    }
+
+    /**
+     * F8a: the screen goes off with the window open. Android stops the activity as with an open
+     * app: no hint (nobody would see it), the background stream after the usual delay, the sound
+     * on without an outage and no alarm. Woken and unlocked, the app is in sight again and changes
+     * back to the main stream. The real screen state counts here, not the one the tests set.
+     */
+    @Test
+    fun theScreenGoingOffWithTheWindowOpenChangesToTheBackgroundStreamAndBack() {
+        MonitorService.screenLockedForTests = null
+        startAndShowThePicture()
+        waitUntil("Android knows to open the window", UI_MS) { WISH_ON in DiagnosticLog.text() }
+        pressHome()
+        waitUntil("the window opens by itself", PIP_MS) { inWindow() }
+        try {
+            DiagnosticLog.clear()
+            val offAt = SystemClock.elapsedRealtime()
+            shell("input keyevent KEYCODE_SLEEP")
+            waitUntil("the app is stopped with the screen off", PIP_MS) { !MonitorMode.foreground }
+            waitUntil("the background stream", MODE_CHANGE_MS) {
+                "mode change to the background stream: " in DiagnosticLog.text() && MonitorMode.state == WatchdogState.CONNECTED
+            }
+            assertTrue("not before the delay", SystemClock.elapsedRealtime() - offAt >= BACKGROUND_DELAY_MS - DELAY_SLACK_MS)
+            val meter = checkNotNull(MonitorMode.levelMeter)
+            meter.probeHz = TEST_TONE_HZ
+            val buffers = meter.totalBuffers
+            waitUntil("the sound with the screen off", UI_MS) { meter.totalBuffers > buffers + FRESH_BUFFERS && meter.probeDbfs in TONE_LEVEL_DBFS }
+            assertEquals("no hint with the screen off", emptyList<LeaveHint>(), hints.toList())
+
+            DiagnosticLog.clear()
+            wakeAndUnlock()
+            waitUntil("the app is in sight again", PIP_MS) { MonitorMode.foreground }
+            waitUntil("the main stream again", MODE_CHANGE_MS) {
+                "mode change to the foreground stream: " in DiagnosticLog.text() && MonitorMode.state == WatchdogState.CONNECTED
+            }
+            Log.i(LOG_TAG, "after unlocking, in the window: ${inWindow()}")
+            val log = DiagnosticLog.text()
+            assertFalse("no alarm: $log", "-> ALARM" in log || MonitorMode.alarm)
+            assertEquals("no hint after unlocking", emptyList<LeaveHint>(), hints.toList())
+        } finally {
+            wakeAndUnlock()
+        }
+    }
+
+    /**
+     * Issue #267, the owner's decision: Back on the home screen closes the app, also with the
+     * setting on. No window; the hint says the sound plays on, and after the delay the background
+     * stream brings it.
+     */
+    @Test
+    fun backOnTheHomeScreenOpensNoWindowAndTheSoundPlaysOn() {
+        startAndShowThePicture()
+        waitUntil("Android knows to open the window", UI_MS) { WISH_ON in DiagnosticLog.text() }
+        DiagnosticLog.clear()
+        val leftAt = SystemClock.elapsedRealtime()
+        shell("input keyevent KEYCODE_BACK")
+        waitUntil("the app is out of sight", PIP_MS) { !MonitorMode.foreground }
+        settle(SETTLE_MS)
+        assertFalse("no window after Back", inWindow())
+        assertFalse("no window after Back: ${DiagnosticLog.text()}", "picture-in-picture on" in DiagnosticLog.text())
+        waitUntil("the hint", UI_MS) { hints.isNotEmpty() }
+        assertEquals(listOf(LeaveHint.SOUND_PLAYS), hints.toList())
+        waitUntil("the background stream", MODE_CHANGE_MS) {
+            "mode change to the background stream: " in DiagnosticLog.text() && MonitorMode.state == WatchdogState.CONNECTED
+        }
+        assertTrue("not before the delay", SystemClock.elapsedRealtime() - leftAt >= BACKGROUND_DELAY_MS - DELAY_SLACK_MS)
+        val meter = checkNotNull(MonitorMode.levelMeter)
+        meter.probeHz = TEST_TONE_HZ
+        val buffers = meter.totalBuffers
+        waitUntil("the sound in the background", UI_MS) { meter.totalBuffers > buffers + FRESH_BUFFERS && meter.probeDbfs in TONE_LEVEL_DBFS }
+        assertFalse("no alarm: ${DiagnosticLog.text()}", MonitorMode.alarm || "-> ALARM" in DiagnosticLog.text())
+    }
+
+    /**
      * No window without monitoring, none from another screen than the home screen, none once the
      * setting is switched off: leaving is leaving as before, and with monitoring the background
      * stream follows after the delay.
@@ -480,6 +573,18 @@ class PictureInPictureE2eTest {
         runCatching { compose.waitUntil(ms) { false } }
         val left = end - SystemClock.elapsedRealtime()
         if (left > 0) SystemClock.sleep(left)
+    }
+
+    private fun shell(command: String) {
+        instrumentation.uiAutomation.executeShellCommand(command).close()
+    }
+
+    /** Turns the screen on and takes the lock screen away (the emulator has no secure lock). */
+    private fun wakeAndUnlock() {
+        shell("input keyevent KEYCODE_WAKEUP")
+        settle(POLL_MS * 5)
+        shell("wm dismiss-keyguard")
+        settle(POLL_MS * 5)
     }
 
     private fun pressHome() {

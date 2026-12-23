@@ -13,8 +13,10 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.core.audio.Hearing
+import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.view.LeaveHint
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.data.SetupMarker
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
@@ -55,6 +57,9 @@ class LeaveHintE2eTest {
         }
         Cleanup.clearStores(context)
         SetupMarker(context).finished = true
+        // The hint is about leaving without the small window (F8a, on by default since issue #267);
+        // with it, Android could open the window when the activity is stopped behind another one.
+        SettingsStore(context).save(AppSettings(pictureInPicture = false))
         MonitorMode.notice = ""
         MonitorService.screenLockedForTests = false
         instrumentation.runOnMainSync {

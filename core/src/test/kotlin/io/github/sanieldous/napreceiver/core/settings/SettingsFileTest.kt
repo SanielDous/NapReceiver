@@ -139,12 +139,16 @@ class SettingsFileTest {
     @Test
     fun `picture-in-picture travels in the file both ways`() {
         // F8a, S7: the setting is a preference like the others; a file switches it on and off.
-        val on = SettingsFile.write(SettingsFileContent(app.copy(pictureInPicture = true), listOf(camera)))
+        val on = SettingsFile.write(SettingsFileContent(app, listOf(camera)))
         assertTrue("pictureInPicture=true" in on, on)
         assertTrue(assertNotNull(SettingsFile.read(on)).app.pictureInPicture)
-        val off = SettingsFile.write(SettingsFileContent(app, listOf(camera)))
+        val off = SettingsFile.write(SettingsFileContent(app.copy(pictureInPicture = false), listOf(camera)))
         assertTrue("pictureInPicture=false" in off, off)
         assertFalse(assertNotNull(SettingsFile.read(off)).app.pictureInPicture)
+        // Issue #267: a file from before the setting existed has no line for it and gets the
+        // default, on; a file that says "false" was written so and stays off.
+        val older = on.lines().filterNot { it.startsWith("pictureInPicture=") }.joinToString("\n")
+        assertTrue(assertNotNull(SettingsFile.read(older)).app.pictureInPicture)
     }
 
     @Test

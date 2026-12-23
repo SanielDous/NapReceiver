@@ -4,7 +4,7 @@ Ouça o quarto do seu bebê enquanto você cozinha, descansa ou também dorme. J
 - O som continua tocando com a tela desligada e enquanto você usa outros apps.
 - Um alarme quando a conexão com a câmera é perdida. Depois de um tempo de espera que você escolhe (30 segundos por padrão), uma conexão perdida vira um alarme em vez de silêncio.
 - Imagem e som enquanto o app está aberto, com zoom e tela cheia.
-- Se você quiser, a imagem fica em uma pequena janela (Picture-in-picture) enquanto você usa outros apps.
+- Picture-in-picture: a imagem fica em uma pequena janela enquanto você usa outros apps; você pode desativar isso nas configurações.
 - Feito para a noite: escuro por padrão, dá para usar com uma mão só; silenciar o som e encerrar o monitoramento também pela notificação.
 - Compra única: sem assinatura, nada para comprar dentro do app.
 

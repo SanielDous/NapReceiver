@@ -532,8 +532,11 @@ class DecoderErrorE2eTest {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val TAG = "DecoderErrorE2eTest"
 
-        /** A short detection time, so that a wait of the player would show as an outage. */
-        val QUICK = AppSettings(detectionTimeSeconds = 3, maxReconnectDelaySeconds = 5)
+        /**
+         * A short detection time, so that a wait of the player would show as an outage. Without the
+         * small window (F8a, on by default since issue #267): leaving here is leaving as before.
+         */
+        val QUICK = AppSettings(detectionTimeSeconds = 3, maxReconnectDelaySeconds = 5, pictureInPicture = false)
 
         /** GatedVideoRenderer's lines: a decoder on the screen fails, a new one is tried, the picture moves. */
         const val OFF = "video decoder off: error of the video decoder on the screen"

@@ -4,7 +4,7 @@ Hear your child's room while you cook, relax or sleep yourself. NapReceiver turn
 - Sound keeps playing with the screen off and while you use other apps.
 - An alarm when the connection to the camera is lost. After a waiting time you choose (30 seconds by default), a lost connection becomes an alarm instead of silence.
 - Picture and sound while the app is open, with zoom and full screen.
-- If you like, the picture stays in a small window (picture-in-picture) while you use other apps.
+- Picture-in-picture: the picture stays in a small window while you use other apps; you can switch it off in the settings.
 - Made for the night: dark by default, usable with one hand, mute and stop also from the notification.
 - One-time purchase: no subscription, nothing to buy inside the app.
 

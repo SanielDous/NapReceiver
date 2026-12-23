@@ -4,7 +4,7 @@
 - Le son continue quand l’écran est éteint et pendant que tu utilises d’autres applis.
 - Une alarme quand la connexion à la caméra est perdue. Après un délai que tu choisis (30 secondes par défaut), une connexion perdue devient une alarme au lieu du silence.
 - Image et son quand l’appli est ouverte, avec zoom et plein écran.
-- Si tu le souhaites, l’image reste dans une petite fenêtre (Picture-in-picture) pendant que tu utilises d’autres applis.
+- Picture-in-picture : l’image reste dans une petite fenêtre pendant que tu utilises d’autres applis ; tu peux le désactiver dans les paramètres.
 - Pensée pour la nuit : sombre par défaut, utilisable d’une main, avec les boutons pour couper le son et terminer la surveillance jusque dans la notification.
 - Achat unique : sans abonnement, rien à acheter dans l’appli.
 

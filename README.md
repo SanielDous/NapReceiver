@@ -7,9 +7,10 @@
 A lean Android baby monitor for RTSP cameras on your local network.
 
 - **App open:** video and audio.
-- **App closed or screen locked:** audio, continuously in the background. The
-  picture only if you switch it on: in a small window (picture-in-picture) or as
-  a still picture in the notification.
+- **App closed or screen locked:** audio, continuously in the background.
+  Going to the phone's home screen from the app's home screen keeps the picture
+  in a small window (picture-in-picture, on by default; Back closes the app
+  without it). A still picture in the notification only if you switch it on.
 - **Connection lost:** never silent. After a grace period the phone raises an alarm.
 
 NapReceiver is a pure receiver. It does not control the camera, does not analyse
@@ -37,8 +38,9 @@ Project site with a set-up guide for parents, in English and German:
   whole RTSP address.
 - Monitoring: picture and sound while the app is open, sound while it is
   closed or the screen is locked, with zoom, a sound level, mute and stop, also
-  from the notification. Optional, off by default: picture-in-picture when you
-  leave the app, and a still picture in the notification.
+  from the notification. Picture-in-picture when you go to the phone's home
+  screen or the overview of recent apps (on by default; Back closes the app
+  without a window), and, off by default, a still picture in the notification.
 - The watchdog: reconnects by itself, raises an alarm after the grace period
   (alarm sound on the alarm channel, vibration, a full-screen alarm screen) and
   repeats it while the camera stays away.

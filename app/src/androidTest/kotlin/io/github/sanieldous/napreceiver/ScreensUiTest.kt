@@ -531,12 +531,13 @@ class ScreensUiTest {
     }
 
     /**
-     * F8a, issue #242: picture-in-picture is off by default, named on the list once it is on, and
-     * says so where the phone has none (it cannot be switched on then) or Android switched it off
-     * for the app (it can, and the line says that nothing happens until Android allows it).
+     * F8a, issues #242 and #267: picture-in-picture is on by default and named on the list while
+     * on, and says so where the phone has none (it cannot be switched on then, shows off and is
+     * not named) or Android switched it off for the app (it can, and the line says that nothing
+     * happens until Android allows it).
      */
     @Test
-    fun pictureInPictureIsOffByDefaultNamedOnTheListAndSaysWhatThePhoneAllows() {
+    fun pictureInPictureIsOnByDefaultNamedOnTheListAndSaysWhatThePhoneAllows() {
         var settings by mutableStateOf(AppSettings())
         var support by mutableStateOf(PictureInPictureSupport.AVAILABLE)
         compose.setContent {
@@ -555,29 +556,31 @@ class ScreensUiTest {
         }
         val summary = context.getString(R.string.settings_summary_pip)
         fun value() = compose.onNodeWithTag(SettingsCategory.DISPLAY.tag + "_value", useUnmergedTree = true)
-        assertTrue(
-            "not named while off",
-            value().fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text).orEmpty().none { summary in it.text },
-        )
+        value().assertTextContains(summary, substring = true)
         val row = compose.openSetting("settings_picture_in_picture")
-        row.assertIsOff().assertIsEnabled()
+        row.assertIsOn().assertIsEnabled()
         compose.onNodeWithText(context.getString(R.string.setting_pip_text)).assertExists()
         compose.onAllNodesWithText(context.getString(R.string.setting_pip_not_on_this_phone)).assertCountEquals(0)
         compose.onAllNodesWithText(context.getString(R.string.setting_pip_off_in_android)).assertCountEquals(0)
 
         row.performClick()
-        compose.runOnIdle { assertEquals(AppSettings(pictureInPicture = true), settings) }
-        row.assertIsOn()
+        compose.runOnIdle { assertEquals(AppSettings(pictureInPicture = false), settings) }
+        row.assertIsOff()
         compose.onNodeWithTag("settings_page_back").performClick()
-        value().assertTextContains(summary, substring = true)
+        assertTrue(
+            "not named while off",
+            value().fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text).orEmpty().none { summary in it.text },
+        )
+        compose.openSetting("settings_picture_in_picture").performClick()
+        compose.runOnIdle { assertEquals(AppSettings(), settings) }
 
         // Switched off for the app in Android: it can still be switched, and the line says why nothing happens.
         compose.runOnIdle { support = PictureInPictureSupport.OFF_IN_ANDROID }
         compose.openSetting("settings_picture_in_picture").assertIsEnabled()
         compose.onNodeWithText(context.getString(R.string.setting_pip_off_in_android)).assertExists()
 
-        // A phone without picture-in-picture: it cannot be switched on, and the line says so. Brought
-        // in as on by a file from another phone, it shows off and is not named on the list.
+        // A phone without picture-in-picture: it cannot be switched on, and the line says so. On by
+        // default, it shows off and is not named on the list.
         compose.runOnIdle { support = PictureInPictureSupport.NOT_ON_THIS_PHONE }
         compose.onNodeWithTag("settings_picture_in_picture").assertIsNotEnabled().assertIsOff()
         compose.onNodeWithText(context.getString(R.string.setting_pip_not_on_this_phone)).assertExists()
@@ -852,6 +855,8 @@ class ScreensUiTest {
     fun theSetupFillsTheButtonOfTheStepAndKeepsItsCount() {
         var step by mutableStateOf(SetupStep.CAMERA)
         var camera by mutableStateOf<Camera?>(null)
+        var settings by mutableStateOf(AppSettings())
+        var support by mutableStateOf(PictureInPictureSupport.AVAILABLE)
         val situation = SetupSituation(localNetworkPermission = false)
         val total = FirstStart.steps(situation).size
         compose.setContent {
@@ -859,7 +864,7 @@ class ScreensUiTest {
                 step = step,
                 situation = situation,
                 camera = camera,
-                settings = AppSettings(),
+                settings = settings,
                 monitoring = false,
                 deviceState = { READY },
                 onTest = { ConnectionTestResult.Failed(ConnectionFailure.NO_ANSWER) },
@@ -867,6 +872,7 @@ class ScreensUiTest {
                 onOpenCamera = { },
                 onNext = { },
                 onBack = { },
+                pictureInPictureSupport = support,
             )
         }
         fun count(number: Int) = compose.onNodeWithTag("setup_step_count").assertTextEquals(context.getString(R.string.setup_step_count, number, total))
@@ -905,6 +911,18 @@ class ScreensUiTest {
         count(total)
         compose.onNodeWithTag("setup_media_card").performScrollTo().assertTextEquals(context.getString(R.string.setup_media_card))
         assertOnlyFilled("setup_alarm_start", "setup_skip")
+        // Issue #267: and a word about the small window, on by default, only where it can open.
+        compose.onNodeWithTag("setup_picture_in_picture").performScrollTo()
+            .assertTextEquals(context.getString(R.string.setup_picture_in_picture))
+        compose.runOnIdle { settings = AppSettings(pictureInPicture = false) }
+        compose.onAllNodesWithTag("setup_picture_in_picture").assertCountEquals(0)
+        compose.runOnIdle {
+            settings = AppSettings()
+            support = PictureInPictureSupport.NOT_ON_THIS_PHONE
+        }
+        compose.onAllNodesWithTag("setup_picture_in_picture").assertCountEquals(0)
+        compose.runOnIdle { support = PictureInPictureSupport.OFF_IN_ANDROID }
+        compose.onAllNodesWithTag("setup_picture_in_picture").assertCountEquals(0)
     }
 
     /**

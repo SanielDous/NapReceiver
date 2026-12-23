@@ -64,6 +64,9 @@ class NotificationPictureE2eTest {
         }
         Cleanup.clearStores(context)
         SetupMarker(context).finished = true
+        // Before the activity opens, which reads whether to open the small window (F8a, on by
+        // default since issue #267): these tests stop it behind another activity, without a window.
+        SettingsStore(context).save(QUICK)
         val camera = Uri.parse(cameraUrl)
         relay = TcpRelay(checkNotNull(camera.host), camera.port.takeIf { it > 0 } ?: RTSP_PORT)
         MonitorService.backgroundDelayForTestsMs = BACKGROUND_DELAY_MS
@@ -576,7 +579,7 @@ class NotificationPictureE2eTest {
         val port = camera.port.takeIf { it > 0 } ?: RTSP_PORT
         TcpRelay(host, port, filtering = true).use { mainRelay ->
             TcpRelay(host, port).use { backgroundRelay ->
-                SettingsStore(context).save(AppSettings())
+                SettingsStore(context).save(AppSettings(pictureInPicture = false))
                 val main = mainRelay.route(cameraUrl)
                 val background = backgroundRelay.route(cameraUrl)
                 ContextCompat.startForegroundService(context, MonitorService.startIntent(context, main, background))
@@ -975,8 +978,11 @@ class NotificationPictureE2eTest {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val RTSP_PORT = 554
 
-        /** A short detection time; the default grace period, so that a return needs no hurry. */
-        val QUICK = AppSettings(detectionTimeSeconds = 3, maxReconnectDelaySeconds = 5)
+        /**
+         * A short detection time; the default grace period, so that a return needs no hurry. Without
+         * the small window (F8a, on by default since issue #267): leaving here is leaving as before.
+         */
+        val QUICK = AppSettings(detectionTimeSeconds = 3, maxReconnectDelaySeconds = 5, pictureInPicture = false)
         const val DETECTION_MS = 3_000L
         const val BACKGROUND_DELAY_MS = 500L
         const val INTERVAL_MS = 2_000L

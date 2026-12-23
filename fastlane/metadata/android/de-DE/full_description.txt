@@ -4,7 +4,7 @@ Hör, was im Kinderzimmer los ist, während du kochst, dich ausruhst oder selbst
 - Der Ton läuft weiter, auch wenn der Bildschirm aus ist oder du andere Apps nutzt.
 - Alarm, wenn die Verbindung zur Kamera abreißt: Bleibt sie länger weg als die Wartezeit, die du einstellst (standardmäßig 30 Sekunden), schlägt das Handy Alarm. So wird ein Verbindungsabbruch nicht zu unbemerkter Stille.
 - Solange die App offen ist, siehst du auch das Bild, mit Zoom und Vollbild.
-- Auf Wunsch bleibt das Bild in einem kleinen Fenster (Bild im Bild), während du andere Apps nutzt.
+- Bild im Bild: Das Bild bleibt in einem kleinen Fenster, während du andere Apps nutzt; in den Einstellungen abschaltbar.
 - Für die Nacht gemacht: dunkle Oberfläche (voreingestellt), mit einer Hand zu bedienen; Stummschalten und Beenden gehen auch über die Benachrichtigung.
 - Einmal bezahlen: kein Abo, keine Käufe in der App.
 
