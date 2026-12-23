@@ -8,12 +8,12 @@ package io.github.sanieldous.napreceiver
  * looping `Ringtone`, a `MediaPlayer`: the phone's alarm sound (on the emulator about 1 s of beep in
  * a 1.9 s file) and then the player's restart of the loop, 0.7 to 1.6 s on the emulator (run
  * 51273484357). The ear hears beep, gap, beep; the longest gap measured there was about 2.5 s.
- * Issue #292 moves the alarm to the app's own AudioTrack with a gapless loop; once that lands, set
- * [MAX_GAP_MS] to 0, which means "no quarter second below the alarm's level".
+ * These loop pauses are a known limit of the platform player: by the owner's decision (issue #292,
+ * 23.12.2026) the alarm stays on Android's Ringtone player, so [MAX_GAP_MS] stays at 3.5 s.
  */
 internal object AlarmGaps {
 
-    /** The longest stretch without a loud quarter second the alarm may leave. Tighten to 0 after #292. */
+    /** The longest stretch without a loud quarter second the alarm may leave. A known limit of the platform player (issue #292). */
     const val MAX_GAP_MS = 3_500L
 
     /** One measure of the ear: a quarter second. */
