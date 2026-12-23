@@ -15,8 +15,8 @@ A test is
   flaky       when it failed in some runs and passed in others: a finding to fix, never retried away,
   skipped     unexpectedly, when it was skipped and allowed-skips.txt does not allow it,
   incomplete  when it is missing in a run in which other tests ran: the run broke off.
-A run whose Gradle failed without any failed test (the instrumentation crashed), or that has no
-results at all, makes the job red as well. Entries of known-failures.txt past their date make the
+A run whose Gradle failed without any failed test (the instrumentation crashed), that has no
+results at all, or in which no test passed or failed (every one skipped) makes the job red as well. Entries of known-failures.txt past their date make the
 run red when a job of their scope ran.
 """
 
@@ -76,15 +76,11 @@ def known_failures(path=HERE / "known-failures.txt"):
     return result
 
 
-def allowed_skips(path=HERE / "allowed-skips.txt", pull_requests=HERE.parent / "expected-skips.txt"):
-    result = [{"scope": scope, "test": test, "reason": reason} for scope, test, reason in read_list(path, 3)]
-    # The list of the pull request runs (e2e/expected-skips.txt), one test per line, for every scope.
-    if pull_requests.is_file():
-        for line in pull_requests.read_text(encoding="utf-8").splitlines():
-            text = "" if line.lstrip().startswith("#") else line.strip()
-            if text:
-                result.append({"scope": "*@*", "test": text.split()[0], "reason": "e2e/expected-skips.txt"})
-    return result
+def allowed_skips(path=HERE / "allowed-skips.txt"):
+    # Only this list, each entry for its scopes. The list of the pull requests
+    # (e2e/expected-skips.txt) is not read: it allows its skips everywhere, which voided the scopes
+    # here (review of #275, M1: block 8 green without ReleaseSmokeTest, block 7 without a test).
+    return [{"scope": scope, "test": test, "reason": reason} for scope, test, reason in read_list(path, 3)]
 
 
 def matches(entry, scope, test):
@@ -132,7 +128,8 @@ def read_runs(directory, runs):
         files = sorted(run.rglob("TEST-*.xml")) if run.is_dir() else []
         for classname, method, outcome, lines in SUMMARY.read_cases(files, unreadable):
             name = SUMMARY.short_name(classname, method)
-            # A test that ran twice in one run (two devices, or a retry) counts by its worst result.
+            # A test that ran twice in one run (two devices) counts as failed if it failed once,
+            # otherwise by its later result.
             previous = cases.get(name)
             if previous is None or previous[0] != "failed":
                 cases[name] = (outcome, lines)
@@ -150,6 +147,8 @@ def judge_job(runs, scope, known, allowed, fault=""):
             report["problems"].append(f"run {k}: no results at all (the job broke off before it)")
         elif not run["cases"]:
             report["problems"].append(f"run {k}: no test ran (Gradle exit code {run['status']})")
+        elif not any(outcome in ("passed", "failed") for outcome, _ in run["cases"].values()):
+            report["problems"].append(f"run {k}: no test passed or failed, every one was skipped")
         for item in run["unreadable"]:
             report["problems"].append(f"run {k}: unreadable result file {item}")
         failures = [name for name, (outcome, _) in run["cases"].items() if outcome == "failed"]
@@ -265,34 +264,63 @@ def image_limits(jobs, allowed, lines):
     return red
 
 
-def counter_proof(jobs, fault_list):
-    """Per fault of faults.txt: the tests that caught it, and whether the expected ones did."""
+def caught_by(pattern, text, names, tests):
+    """Whether a test of `names` that matches `pattern` failed with `text` in its message (any text
+    when it is empty)."""
+    for name in names:
+        if fnmatch.fnmatchcase(name, pattern):
+            message = "\n".join(tests.get(name, {}).get("message", []))
+            if not text or text in message:
+                return True
+    return False
+
+
+def counter_proof(jobs, fault_list, narrowed=False):
+    """Per fault of faults.txt: the tests that caught it, and whether the expected ones did.
+
+    A fault is caught only when each of its expected tests ran in a job of the fault and failed (with
+    the expected text of faults.txt, where it names one). An expected test without a result is not
+    caught, unless the run was narrowed (inputs shards or tests) and so may not have run it. A job
+    of the fault with a problem (no results, a run that broke off) makes the row INCOMPLETE: the
+    fault was not shown to be caught (review of #275, M2)."""
     # A test that fails without any fault as well proves nothing about a fault (trial run
     # 51194999996: a broken warm-up of the soak "caught" three faults).
     red_anyway = {name for job in jobs if not job["meta"]["fault"]
                   for name, test in job["report"]["tests"].items() if "failed" in test["outcomes"]}
     rows = []
-    for fault, (targets, expected) in fault_list.items():
+    for fault, entry in fault_list.items():
+        targets, expected = entry[0], entry[1]
+        text = entry[2] if len(entry) > 2 else ""
         own = [job for job in jobs if job["meta"]["fault"] == fault]
         if not own:
             continue
-        failed = {name for job in own for name, test in job["report"]["tests"].items() if "failed" in test["outcomes"]}
-        caught = sorted(failed - red_anyway)
-        caught += [f"(problem) {problem}" for job in own for problem in job["report"]["problems"]]
-        # An expected test counts only where it ran: a run of some shards may not have it.
+        tests = {}
+        for job in own:
+            for name, test in job["report"]["tests"].items():
+                if "failed" in test["outcomes"] and name not in tests:
+                    tests[name] = test
+        failed = set(tests)
+        real = sorted(failed - red_anyway)
+        problems = [f"(problem) {problem}" for job in own for problem in job["report"]["problems"]]
         ran = {name for job in own for name in job["report"]["tests"]}
-        missing = [pattern for pattern in expected
-                   if any(fnmatch.fnmatchcase(name, pattern) for name in ran)
-                   and not any(fnmatch.fnmatchcase(name, pattern) for name in caught)]
-        real = [name for name in caught if not name.startswith("(problem)")]
-        if not real:
+        missing = []
+        for pattern in expected:
+            if not any(fnmatch.fnmatchcase(name, pattern) for name in ran):
+                if not narrowed:
+                    missing.append(f"{pattern} (no result)")
+            elif not caught_by(pattern, text, real, tests):
+                missing.append(pattern if not text else f"{pattern} (not failed with \"{text}\")")
+        if problems:
+            verdict = "INCOMPLETE"
+        elif not real:
             verdict = "NOT CAUGHT"
         elif missing:
-            verdict = "caught, but not by the expected tests"
+            verdict = "caught, but not as expected"
         else:
             verdict = "caught"
-        rows.append({"fault": fault, "targets": targets, "expected": expected, "caught": caught,
-                     "missing": missing, "verdict": verdict, "red_anyway": sorted(failed & red_anyway)})
+        rows.append({"fault": fault, "targets": targets, "expected": expected, "text": text,
+                     "caught": real + problems, "missing": missing, "verdict": verdict,
+                     "red_anyway": sorted(failed & red_anyway)})
     return rows
 
 
@@ -309,6 +337,14 @@ def command_report(arguments):
     if arguments.expected_jobs is not None and len(jobs) < arguments.expected_jobs:
         lines += [f"- **{arguments.expected_jobs - len(jobs)} of {arguments.expected_jobs} jobs left no verdict** "
                   "(cancelled, timed out or broke off before the summary).", ""]
+        red = True
+
+    # Block 7 is judged here from its JUnit XML, and audible-sound.yml judges it too, also by the
+    # driver errors of passing runs (bound) and with its one repeat (review of #275, S4): its red
+    # counts as well.
+    if arguments.audible_result not in ("", "success", "skipped"):
+        lines += [f"- **Block 7: `audible-sound.yml` ended `{arguments.audible_result}`** (see its job; for example "
+                  "more audio driver errors than the bound in a passing run, or a test that failed while the ear listened).", ""]
         red = True
 
     # Per block.
@@ -342,11 +378,11 @@ def command_report(arguments):
     lines.append("")
 
     # The counter-proof.
-    rows = counter_proof(jobs, read_faults())
+    rows = counter_proof(jobs, read_faults(), arguments.narrowed)
     if rows:
         lines += ["### Counter-proof", "",
                   "Each fault is a debug build broken on purpose (Faults.kt). It must turn tests red.", "",
-                  "| Fault | Verdict | Caught by | Expected |", "|---|---|---|---|"]
+                  "| Fault | Verdict | Caught by | Expected | Not caught as expected |", "|---|---|---|---|---|"]
         for row in rows:
             caught = "<br>".join(f"`{name}`" for name in row["caught"][:25]) or "nothing"
             if len(row["caught"]) > 25:
@@ -354,7 +390,11 @@ def command_report(arguments):
             if row["red_anyway"]:
                 caught += "<br>(not counted, red without the fault too: " + ", ".join(f"`{name}`" for name in row["red_anyway"]) + ")"
             verdict = row["verdict"] if row["verdict"] == "caught" else f"**{row['verdict']}**"
-            lines.append(f"| {row['fault']} | {verdict} | {caught} | {', '.join(f'`{e}`' for e in row['expected'])} |")
+            expected = ", ".join(f"`{e}`" for e in row["expected"])
+            if row.get("text"):
+                expected += f" with \"{row['text']}\""
+            missing = ", ".join(f"`{m}`" for m in row["missing"]) or "–"
+            lines.append(f"| {row['fault']} | {verdict} | {caught} | {expected} | {missing} |")
             red = red or row["verdict"] != "caught"
         lines.append("")
         for row in rows:
@@ -370,11 +410,13 @@ def command_report(arguments):
 
 
 def read_faults(path=HERE / "faults.txt"):
+    """{fault: (targets, expected tests, expected text)}; the text follows a " | " and may be empty."""
     result = {}
     for fields in read_list(path, 2):
         name, rest = fields
+        rest, _, text = rest.partition(" | ")
         targets, *expected = rest.split()
-        result[name] = (targets.split(","), expected)
+        result[name] = (targets.split(","), expected, text.strip())
     return result
 
 
@@ -395,6 +437,11 @@ def main(argv=None):
     report.add_argument("--run-url", default="")
     report.add_argument("--expected-jobs", type=int)
     report.add_argument("--today", default="")
+    # The run was narrowed to some shards or tests: an expected test of the counter-proof that has
+    # no result may simply not have been planned.
+    report.add_argument("--narrowed", action="store_true")
+    # needs.audible.result of big-run.yml, when block 7 was planned.
+    report.add_argument("--audible-result", default="")
     arguments = parser.parse_args(argv)
     return command_job(arguments) if arguments.command == "job" else command_report(arguments)
 

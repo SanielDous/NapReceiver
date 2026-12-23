@@ -2,10 +2,13 @@
 # the tests red; a fault that no test notices is a finding. The switches are in
 # app/src/debug/kotlin/io/github/sanieldous/napreceiver/Faults.kt and exist only in debug builds.
 #
-# fault              where it runs        tests that must fail (Class.method or Class.*), at least these
+# fault              where it runs        tests that must fail (Class.method or Class.*), at least these,
+#                                         then " | " and a text each of them must fail with
 #                    suite: the shards of the whole suite on API 36, once
-#                    soak: the soak of block 2, 6 minutes
+#                    soak: the soak of block 2, 10 minutes
 #                    lifecycle: the steps of block 3
+# A fault is caught only when every test named here ran and failed with the text (verdict.py,
+# counter_proof): a test that fails for another reason (the camera did not come up) catches nothing.
 alarm-silent         suite                OutageE2eTest.aCameraThatGoesAwayRaisesTheAlarmAndTheCardOffersOnlyToAcknowledgeIt
 no-reconnect         suite,soak           OutageE2eTest.whenTheCameraComesBackTheAlarmStopsAndTheNoticeStays SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind
 no-audio-watchdog    suite,soak           OutageE2eTest.aHangWithoutADisconnectIsAnOutageAndAShortOneRaisesNoAlarm SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind

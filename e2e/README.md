@@ -241,10 +241,14 @@ workflow with `workflow_call`, or on a pull request that changes this block):
 ## Big run
 
 `big-run/` holds the big emulator run, `.github/workflows/big-run.yml`: weekly on `main` and by hand
-on any branch, in blocks (the whole suite on Android 13, 15, 16 and 17, a two-hour soak, the real
-lifecycle, the audible sound, the suite against the release build, and the counter-proof with builds broken on
-purpose). Each test runs three times; a flaky or unexpectedly skipped test fails it. To run it on a
-branch before a merge:
+on any branch, in blocks: 1 `versions` (the whole suite on Android 13, 15, 16 and 17), 2 `soak`
+(two hours), 3 `lifecycle` (real process death, reboot, update, Doze), 4 `network` (every network
+fault), 5 `cameras` (formats, rtsps, several cameras, the camera variety), 6 `screens` (every screen
+in every language, font scale and window), 7 `audible` (the sound heard), 8 `release` (the suite
+against the release build), and `counter-proof` (builds broken on purpose). The table of
+[big-run/README.md](big-run/README.md) says which test classes each block runs. Each test runs
+three times (the soak and the counter-proof once); a flaky or unexpectedly skipped test fails it. To
+run it on a branch before a merge:
 
 ```sh
 gh workflow run big-run.yml --ref <branch>                                # every block

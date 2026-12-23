@@ -118,12 +118,70 @@ rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent"
 check("a fault that turns its expected test red is caught", rows["alarm-silent"]["verdict"] == "caught")
 check("a fault that no test notices is NOT CAUGHT", rows["no-reconnect"]["verdict"] == "NOT CAUGHT")
 check("a fault without jobs is left out", "unused" not in rows)
+rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent": (["suite"], ["B.*", "Z.notRun"])}, narrowed=True)}
+check("in a narrowed run, an expected test that did not run is not missing", rows["alarm-silent"]["verdict"] == "caught")
+# Review of #275, M2: without a result the expected test caught nothing.
 rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent": (["suite"], ["B.*", "Z.notRun"])})}
-check("an expected test that did not run is not missing", rows["alarm-silent"]["verdict"] == "caught")
+check("in a full run, an expected test without a result is not caught",
+      rows["alarm-silent"]["verdict"] != "caught" and rows["alarm-silent"]["missing"] == ["Z.notRun (no result)"])
 jobs.append({"meta": {"fault": ""}, "report": judge([[A, ("B", "b", "failed")]])})
 rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent": (["suite"], ["B.*"])})}
 check("a test that is red without the fault too catches nothing",
       rows["alarm-silent"]["verdict"] == "NOT CAUGHT" and rows["alarm-silent"]["red_anyway"] == ["B.b"])
+
+# Review of #275, M2: the shard that holds the expected test left no results, another shard of the
+# same fault has a failing test. Before: "caught", the run green.
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    broken = {"meta": {"fault": "alarm-silent"}, "report": verdict.judge_job(verdict.read_runs(root / "none", 1), "counter-proof@36", [], [], "alarm-silent")}
+other = {"meta": {"fault": "alarm-silent"}, "report": judge([[("C", "c", "failed")]], scope="counter-proof@36", fault="alarm-silent")}
+rows = {row["fault"]: row for row in verdict.counter_proof([broken, other], {"alarm-silent": (["suite"], ["Outage.alarm"])})}
+check("a fault job without results makes the fault INCOMPLETE, not caught", rows["alarm-silent"]["verdict"] == "INCOMPLETE")
+
+# Review of #275, S1: the expected test failed, but for another reason than the fault.
+def failing(message):
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "rep-1" / "results"
+        path.mkdir(parents=True)
+        (path / "TEST-device.xml").write_text(
+            f'<testsuite><testcase classname="io.example.Lifecycle" name="kill"><failure>{message}</failure></testcase></testsuite>',
+            encoding="utf-8")
+        (Path(folder) / "rep-1" / "status").write_text("1")
+        return {"meta": {"fault": "not-sticky"}, "report": verdict.judge_job(verdict.read_runs(Path(folder), 1), "counter-proof@36", [], [], "not-sticky")}
+expected = {"not-sticky": (["lifecycle"], ["Lifecycle.kill"], "did not start the service again")}
+rows = {row["fault"]: row for row in verdict.counter_proof([failing("prepare: the camera did not come up")], expected)}
+check("an expected test that failed with another text did not catch the fault", rows["not-sticky"]["verdict"] != "caught")
+rows = {row["fault"]: row for row in verdict.counter_proof([failing("Android did not start the service again within 60 s")], expected)}
+check("an expected test that failed with the expected text caught the fault", rows["not-sticky"]["verdict"] == "caught")
+
+# Review of #275, M1: the scopes of allowed-skips.txt hold; the list of the pull requests does not
+# allow its skips everywhere. Each of these was green before.
+listed = verdict.allowed_skips()
+report = judge([[A, ("SetupUiTest", "aRefusedLocalNetworkSaysSoAndCanBeSkipped", "skipped")]] * 3, scope="versions@37.2", allowed=listed)
+check("the local network test skipped on API 37.2, where it must run, is red", report["verdict"] == "red")
+report = judge([[A, ("ReleaseSmokeTest", "smoke", "skipped")]] * 3, scope="release@36", allowed=listed)
+check("ReleaseSmokeTest skipped in block 8 is red", report["verdict"] == "red")
+report = judge([[("AudibleSoundE2eTest", "tone", "skipped"), ("AudibleSoundE2eTest", "alarm", "skipped")]] * 3,
+               scope="audible@37.2", allowed=listed)
+check("block 7 with every test skipped is red", report["verdict"] == "red")
+report = judge([[("StoreScreenshotsTest", "shots", "skipped")]] * 3, scope="versions@36", allowed=listed)
+check("a job in which every test is an allowed skip is red", report["verdict"] == "red" and report["problems"])
+report = judge([[A, ("StoreScreenshotsTest", "shots", "skipped")]] * 3, scope="versions@36", allowed=listed)
+check("an allowed skip beside a test that ran is green", report["verdict"] == "green")
+
+# Review of #275, S4: the red of audible-sound.yml counts in the report.
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    (root / "verdicts" / "audible").mkdir(parents=True)
+    (root / "verdicts" / "audible" / "verdict.json").write_text(json.dumps(
+        {"meta": {"name": "7 Audible sound, API 37.2", "scope": "audible@37.2", "fault": "", "runs": 3, "url": ""},
+         "report": judge([[A]] * 3, scope="audible@37.2")}), encoding="utf-8")
+    import contextlib, io
+    with contextlib.redirect_stdout(io.StringIO()):
+        green = verdict.main(["report", str(root / "verdicts"), "--out", str(root / "r.md"), "--audible-result", "success"])
+        red = verdict.main(["report", str(root / "verdicts"), "--out", str(root / "r.md"), "--audible-result", "failure"])
+    check("block 7 green in both is green", green == 0)
+    check("block 7 red in audible-sound.yml is red in the report", red == 1 and "audible-sound.yml" in (root / "r.md").read_text(encoding="utf-8"))
 
 # An image limit hides a test only where another job runs it.
 allowed = [{"scope": "versions@35", "test": "W.*", "reason": "image limit: no mobile data"}]
@@ -147,6 +205,12 @@ for line in debug.splitlines():
         name = line.split()[1].rstrip(":")
         check(f"the release Faults.kt has {name} as false", f"const val {name}: Boolean = false" in release)
 check("faults.txt and plan.py agree", set(plan.faults(root)) == set(faults))
+with tempfile.TemporaryDirectory() as folder:
+    path = Path(folder) / "faults.txt"
+    path.write_text("# x\nnot-sticky  lifecycle  Lifecycle.kill | did not start the service again\nalarm-silent suite A.a B.b\n", encoding="utf-8")
+    parsed = verdict.read_faults(path)
+    check("faults.txt: an expected text after |", parsed["not-sticky"] == (["lifecycle"], ["Lifecycle.kill"], "did not start the service again"))
+    check("faults.txt: no text", parsed["alarm-silent"] == (["suite"], ["A.a", "B.b"], ""))
 check("the release Faults.kt names no fault", "counterproof:" not in release)
 
 # The plan: every block plans, a block is found by number, and the shard of "all others" leaves the

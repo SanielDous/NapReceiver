@@ -112,8 +112,8 @@ case is a test case `Lifecycle.<case>` in `<out>/rep-<k>/results/TEST-lifecycle.
 | `update-same` | `adb install -r` of the same build while monitoring | resumed, the notice names the update and has no sound (F44) |
 | `update-from-release` | the debug build of the newest release tag monitors, the current build is installed over it | camera and settings survive, resumed, the notice names the update (F44) |
 | `doze` | screen off, unplugged, `deviceidle force-idle deep` for 90 s | still connected, no outage in the log (N6) |
-| `app-standby` | the standby bucket `restricted`, screen off, unplugged, 90 s | recorded only: the spec says nothing |
-| `battery-saver` | battery saver on, screen off, unplugged, 90 s | recorded only: the spec says nothing |
+| `app-standby` | the standby bucket `restricted`, screen off, unplugged, 90 s | recorded only, not judged (spec T4e); whether it should be able to fail is a question for the owner |
+| `battery-saver` | battery saver on, screen off, unplugged, 90 s | recorded only, not judged (spec T4e); whether it should be able to fail is a question for the owner |
 
 The app is driven by the steps of `LifecycleSteps` (`app/src/androidTestBigRun`): `prepare` stores a
 camera of the test camera and a setting that is not the default, starts monitoring as the start
@@ -147,12 +147,12 @@ into the summary of the run. A test is
 
 - **failed** when it failed in every run (unless `known-failures.txt` lists it for its scope),
 - **flaky** when it failed in some runs and passed in others,
-- **skipped unexpectedly** when it was skipped and `allowed-skips.txt` (or `e2e/expected-skips.txt`
-  of the pull requests) does not allow it for its scope,
+- **skipped unexpectedly** when it was skipped and `allowed-skips.txt` does not allow it for its
+  scope,
 - **missing in a run** when it did not run in a run in which others did: the run broke off.
 
-A run whose Gradle failed without a failed test (the instrumentation crashed) or without any
-result is red as well. The scope of a job is `<block>@<api>`, for example `versions@37.2`.
+A run whose Gradle failed without a failed test (the instrumentation crashed), without any result,
+or in which no test passed or failed (every one skipped, even if allowed) is red as well. The scope of a job is `<block>@<api>`, for example `versions@37.2`.
 
 The summary counts, per run, the taps after typing that `tapAfterTyping` (`CameraPath.kt`) had to
 repeat because the first brought no result ("tapping <tag> again" in logcat). The first tap waits
@@ -162,9 +162,10 @@ them; then `TAP_REPEATS_FAIL` in `verdict.py` turns them red.
 
 Skips: the pull requests' `e2e/expected-skips.txt` has no Android versions, and
 `assumeOnPhonesRequireOnThePipeline` fails on API 36 but skips on the other versions. The big run
-judges with `allowed-skips.txt`, which adds a scope to each entry (for example `versions@37*
-PermissionSettingsTest.*`) and takes every line of `e2e/expected-skips.txt` for every scope; it
-never runs `junit-summary.py`'s check of skips, which knows API 36 only.
+judges with `allowed-skips.txt` alone, which gives each entry a scope (for example `versions@37*
+PermissionSettingsTest.*`); it does not read `e2e/expected-skips.txt`, whose entries would hold in
+every block (block 8 would be green without `ReleaseSmokeTest`, block 7 without a test; review of
+#275), and never runs `junit-summary.py`'s check of skips, which knows API 36 only.
 
 `known-failures.txt` lists tests that fail for a reason outside the app, with the scope, a reason
 and an expiry date. A listed test that passes is named in the summary so that its line can go; an
@@ -214,8 +215,19 @@ Each fault of `faults.txt` is a debug build broken on purpose with `-PcounterPro
 | `no-grace-period` | every outage that is seen is an alarm at once |
 | `not-sticky` | the service does not ask Android to restart it after a process death (F41) |
 
-The job passes only when tests fail for each fault, and at least the tests `faults.txt` expects.
-The summary lists which tests caught which fault; a fault that no test catches is a finding.
+A fault is **caught** only when each test that `faults.txt` expects for it ran in a job of the fault
+and failed there, with the expected text in its failure message where `faults.txt` names one (after
+` | `), and the test does not fail without the fault in the same run as well. Otherwise the row is
+
+- **INCOMPLETE** when a job of the fault has a problem (no results, a run that broke off): nothing
+  was shown;
+- **NOT CAUGHT** when no test failed: a finding about the tests;
+- **caught, but not as expected** when other tests failed, or the expected one failed with another
+  text (the camera did not come up, the emulator broke) or has no result.
+
+Each of these turns the run red. Only a run narrowed with `shards` or `tests` forgives an expected
+test without a result, because it may not have been planned. The summary lists which tests caught
+which fault.
 
 The switches live in `app/src/debug/kotlin/…/Faults.kt` and are read from `BuildConfig.FAULT`,
 which only debug builds have. The release build has its own `Faults.kt` in `app/src/release` with

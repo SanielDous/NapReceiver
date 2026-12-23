@@ -1,10 +1,13 @@
 # Tests that may be skipped in the big run, by block and Android version (e2e/big-run/README.md).
 # Any other skipped test turns the run red: a test that stops running unnoticed proves nothing.
-# The list of the pull request runs, e2e/expected-skips.txt, counts as well where it exists.
+# Each entry holds only for its scopes. The list of the pull requests (e2e/expected-skips.txt) is
+# not read here: it would allow its skips in every block (review of #275, M1).
 #
 # scope (block@api, * for any)   test (Class.method or Class.*)   reason
-*@*              StoreScreenshotsTest.*                                  runs only in the store screenshot workflow
-*@*              AudibleSoundE2eTest.*                                   runs only in block 7 (audible-sound.yml, audibleSound=true)
+versions@*       StoreScreenshotsTest.*                                  runs only in the store screenshot workflow
+counter-proof@*  StoreScreenshotsTest.*                                  runs only in the store screenshot workflow
+versions@*       AudibleSoundE2eTest.*                                   runs only in block 7 (audible-sound.yml, audibleSound=true)
+counter-proof@*  AudibleSoundE2eTest.*                                   runs only in block 7 (audible-sound.yml, audibleSound=true)
 versions@*       ReleaseSmokeTest.*                                      runs only against the release build (block 8)
 counter-proof@*  ReleaseSmokeTest.*                                      runs only against the release build (block 8)
 versions@33      SetupUiTest.aRefusedLocalNetworkSaysSoAndCanBeSkipped   the permission for the local network exists from Android 17

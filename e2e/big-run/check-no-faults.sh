@@ -2,7 +2,7 @@
 # The counter-proof of the big run builds debug builds that are broken on purpose (Faults.kt). This
 # check proves that such a switch cannot reach users:
 #
-#   check-no-faults.sh release <apk>        the APK carries no fault: no "counterproof:" in its code,
+#   check-no-faults.sh release <apk> ...    each APK carries no fault: no "counterproof:" in its code,
 #                                           while a line of the app's own log is found there (so the
 #                                           search reads the code at all)
 #   check-no-faults.sh fault <fault>        the debug build of a counter-proof job was built with its
@@ -18,17 +18,20 @@ strings_of() {
 
 case "${1:-}" in
   release)
-    apk=$2
-    text=$(strings_of "$apk")
-    grep -q 'reconnect attempt ' <<< "$text" || {
-      echo "::error::The search found no line of the app's log in $apk; it cannot prove anything."
-      exit 1
-    }
-    if found=$(grep -o 'counterproof:[a-z-]*' <<< "$text" | sort -u) && [[ -n "$found" ]]; then
-      echo "::error::The release build $apk carries switches of the counter-proof: $found"
-      exit 1
-    fi
-    echo "No switch of the counter-proof in $apk."
+    shift
+    [[ $# -gt 0 ]] || { echo "::error::No APK given."; exit 1; }
+    for apk in "$@"; do
+      text=$(strings_of "$apk")
+      grep -q 'reconnect attempt ' <<< "$text" || {
+        echo "::error::The search found no line of the app's log in $apk; it cannot prove anything."
+        exit 1
+      }
+      if found=$(grep -o 'counterproof:[a-z-]*' <<< "$text" | sort -u) && [[ -n "$found" ]]; then
+        echo "::error::The release build $apk carries switches of the counter-proof: $found"
+        exit 1
+      fi
+      echo "No switch of the counter-proof in $apk."
+    done
     ;;
   fault)
     fault=$2
@@ -42,7 +45,7 @@ case "${1:-}" in
     echo "The debug build has the fault $fault ($config)."
     ;;
   *)
-    echo "usage: $0 release <apk> | fault <fault>" >&2
+    echo "usage: $0 release <apk> ... | fault <fault>" >&2
     exit 2
     ;;
 esac

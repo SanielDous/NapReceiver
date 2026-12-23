@@ -26,8 +26,8 @@
 #                        current build is installed over it: camera and settings survive, resumed (F44)
 #   doze                 screen off, unplugged, `deviceidle force-idle` for HOLD_S seconds: still
 #                        connected, no outage (N6)
-#   app-standby          standby bucket "restricted", screen off, unplugged: recorded only (spec silent)
-#   battery-saver        battery saver on, screen off, unplugged: recorded only (spec silent)
+#   app-standby          standby bucket "restricted", screen off, unplugged: recorded only (spec T4e)
+#   battery-saver        battery saver on, screen off, unplugged: recorded only (spec T4e)
 #
 # The app is driven by the steps of LifecycleSteps (app/src/androidTestBigRun), started with
 # `am instrument --no-restart`: it attaches to the running process and leaves it running, where a
@@ -371,13 +371,13 @@ case_doze() {
 
 case_app-standby() {
   hold_in "standby bucket" "am set-standby-bucket $pkg restricted" "am get-standby-bucket $pkg" || return 1
-  note "spec silent: what happens in the standby bucket restricted is recorded, not judged"
+  note "spec T4e: what happens in the standby bucket restricted is recorded, not judged"
   step expectContinued -e strict false
 }
 
 case_battery-saver() {
   hold_in "battery saver" "cmd power set-mode 1" "settings get global low_power" || return 1
-  note "spec silent: what happens with battery saver on is recorded, not judged"
+  note "spec T4e: what happens with battery saver on is recorded, not judged"
   step expectContinued -e strict false
 }
 

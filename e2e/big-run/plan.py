@@ -11,8 +11,8 @@ plan once per set of instrumentation arguments ("key=value key=value", sets sepa
 empty set for the test's defaults), side by side, so that two settings can be compared in one run.
 
 Prints lines for $GITHUB_OUTPUT: `matrix=<JSON>` with one entry per job, `blocks=<names>` and
-`summary=<one line>`. Every job of the big run is an entry of the same matrix; the workflow runs each
-with e2e/big-run/job.sh, which reads the entry.
+`summary=<one line>`. Every job of the big run is an entry of the same matrix; the job "run" of
+big-run.yml runs each, with e2e/big-run/suite.sh or lifecycle.sh by its kind.
 
 A block is an entry of BLOCKS below. To add one (README, "Adding a block"):
 - write its test class in app/src/androidTestBigRun (built only for the big run, so the pull request
