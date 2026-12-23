@@ -1,12 +1,15 @@
 package io.github.sanieldous.napreceiver
 
+import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.core.content.ContextCompat
+import io.github.sanieldous.napreceiver.core.camera.Camera
+import io.github.sanieldous.napreceiver.core.camera.Credentials
+import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
+import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.MonitorMode
-import io.github.sanieldous.napreceiver.playback.MonitorService
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -118,14 +121,26 @@ class CameraRestartE2eTest(private val story: Story) {
         flow.waitUntil("no alarm sounds", VarietyFlow.UI_MS) { !MonitorMode.alarmSounding }
     }
 
-    /** Monitoring of the camera at [path], through the relay, with the app on the screen. */
+    /**
+     * Monitoring of the camera at [path], through the relay, with the app on the screen: a stored
+     * camera, started with the start button as a parent does. (Started by an intent without a
+     * stored camera, the first picture never reached the screen in CI runs 51331256965 and
+     * 51336385196, while the sound played; see the pull request.)
+     */
     private fun start(path: String) {
         val relay = flow.openRelay()
+        val routed = Uri.parse(relay.route(flow.cameraUrl(path)))
+        val (user, password) = routed.userInfo.orEmpty().split(":", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+        val cameras = CameraStore(flow.context)
+        val camera = Camera(
+            id = "camera-restart-test",
+            settings = CameraSettings(name = "Restart camera", mainUrl = "rtsp://${routed.host}:${routed.port}${routed.path}"),
+            credentials = Credentials(user, password),
+        )
+        cameras.save(camera)
+        cameras.selectedId = camera.id
         flow.open()
-        DiagnosticLog.clear()
-        val context = flow.context
-        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay.route(flow.cameraUrl(path)), ""))
-        flow.waitUntil("state is CONNECTED", VarietyFlow.CONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
+        flow.startMonitoring()
     }
 
     /**
