@@ -141,8 +141,9 @@ class MonitoringE2eTest {
     }
 
     /**
-     * F19a: a camera with AAC sound, a format that is not sent continuously. Its first connection
-     * also comes from decoded sound (issue #102), and the decoded sound reaches the level meter.
+     * A camera with AAC sound and no picture. Its first connection also comes from decoded sound
+     * (issue #102), and the decoded sound reaches the level meter. More formats, and what happens
+     * when their sound stops, are in [StreamFormatsE2eTest].
      */
     @Test
     fun anAacCameraConnectsAndItsToneArrives() {
