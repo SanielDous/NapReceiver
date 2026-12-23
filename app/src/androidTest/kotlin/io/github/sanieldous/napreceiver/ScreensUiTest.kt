@@ -41,6 +41,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.then
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -186,6 +187,43 @@ class ScreensUiTest {
         val since = context.getString(R.string.alarm_since, context.getString(R.string.duration_minutes, 12, 34))
         compose.onNodeWithText(since).performScrollTo().assertIsDisplayed()
         button.assertIsDisplayed()
+    }
+
+    /**
+     * Issue #264 (screens check, run 51290904635: "NapReceiver" divided in French on a phone 320
+     * dp wide at twice the font): the app's name on the alarm screen stays one word on one line in
+     * every language, also there; it moves below the icon and takes a font step smaller instead.
+     */
+    @Test
+    fun theAppsNameOnTheAlarmScreenStaysWhole() {
+        var language by mutableStateOf("en")
+        compose.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(320.dp, 640.dp)) then
+                    DeviceConfigurationOverride.FontScale(2f) then
+                    DeviceConfigurationOverride.Locales(LocaleList(language)),
+            ) {
+                AlarmScreen(
+                    cause = context.getString(R.string.cause_no_data),
+                    seconds = 754,
+                    repeatMinutes = 5,
+                    onAcknowledge = { },
+                    onOpenApp = { },
+                )
+            }
+        }
+        val failures = mutableListOf<String>()
+        for (tag in listOf("en", "de", "es", "fr", "it", "nl", "pl", "pt-BR")) {
+            compose.runOnIdle { language = tag }
+            compose.waitForIdle()
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag("alarm_app_name").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val layout = layouts.single()
+            if (layout.lineCount != 1 || layout.isLineEllipsized(0) || layout.getLineRight(0) > layout.size.width + 1.5f) {
+                failures += "$tag: \"NapReceiver\" in ${layout.lineCount} lines, ${layout.getLineRight(0)} px wide in ${layout.size}"
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
     /**

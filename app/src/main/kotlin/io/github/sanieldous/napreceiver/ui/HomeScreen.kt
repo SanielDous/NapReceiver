@@ -1289,7 +1289,7 @@ private fun StateHeadline(text: String, style: TextStyle, color: Color, spoken: 
 }
 
 /** The width of the longest word of [text] in [style], in pixels. */
-private fun longestWordWidth(measurer: TextMeasurer, text: String, style: TextStyle): Int =
+internal fun longestWordWidth(measurer: TextMeasurer, text: String, style: TextStyle): Int =
     text.split(' ', '\n').filter { it.isNotEmpty() }.maxOfOrNull { word ->
         measurer.measure(word, style = style, softWrap = false, maxLines = 1).size.width
     } ?: 0

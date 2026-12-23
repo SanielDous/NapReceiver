@@ -15,6 +15,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
@@ -53,6 +55,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.sanieldous.napreceiver.core.view.ElapsedTime
@@ -61,6 +66,7 @@ import io.github.sanieldous.napreceiver.playback.Interruption
 import io.github.sanieldous.napreceiver.playback.MonitorMode
 import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.ui.NapColors
+import io.github.sanieldous.napreceiver.ui.longestWordWidth
 import kotlinx.coroutines.delay
 
 /**
@@ -239,25 +245,7 @@ internal fun AlarmScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     // The app icon and name first, so that it is clear at once who is ringing.
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_launcher_foreground),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(CircleShape)
-                                .background(colorResource(R.color.launcher_background))
-                                // A launcher shows the inner two thirds of the drawing; so does this.
-                                .scale(1.5f),
-                        )
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
-                    }
+                    AppNameHead()
                     Text(
                         text = title.ifEmpty { stringResource(R.string.alarm_title) },
                         style = MaterialTheme.typography.headlineLarge,
@@ -329,6 +317,59 @@ internal fun AlarmScreen(
 }
 
 /** "12 min 34 s" instead of "754 s"; the units read the same in English and German. */
+/**
+ * The app icon and its name. Issue #264 (screens check, French on a phone 320 dp wide at twice the
+ * font): as the state on the home screen (F8), the name stands beside the icon where it fits there,
+ * else below it; where it fits no line, a font step smaller, and only then is it divided.
+ */
+@Composable
+private fun AppNameHead() {
+    val name = stringResource(R.string.app_name)
+    val large = MaterialTheme.typography.headlineSmall
+    val smaller = MaterialTheme.typography.titleLarge
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val room = constraints.maxWidth
+        val besideRoom = room - with(density) { (APP_ICON_DP + APP_ICON_GAP_DP).dp.roundToPx() }
+        val word = remember(name, large, measurer) { longestWordWidth(measurer, name, large) }
+        val smallerWord = remember(name, smaller, measurer) { longestWordWidth(measurer, name, smaller) }
+        val style = (if (word <= room) large else smaller).copy(
+            hyphens = if (word <= room || smallerWord <= room) Hyphens.None else Hyphens.Auto,
+            lineBreak = LineBreak.Heading,
+        )
+        val icon = @Composable {
+            Image(
+                painter = painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(APP_ICON_DP.dp)
+                    .clip(CircleShape)
+                    .background(colorResource(R.color.launcher_background))
+                    // A launcher shows the inner two thirds of the drawing; so does this.
+                    .scale(1.5f),
+            )
+        }
+        val text = @Composable {
+            Text(text = name, style = style, textAlign = TextAlign.Center, modifier = Modifier.testTag("alarm_app_name"))
+        }
+        if (word <= besideRoom) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(APP_ICON_GAP_DP.dp)) {
+                icon()
+                text()
+            }
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(APP_ICON_GAP_DP.dp)) {
+                icon()
+                text()
+            }
+        }
+    }
+}
+
+private const val APP_ICON_DP = 72
+private const val APP_ICON_GAP_DP = 16
+
 @Composable
 internal fun elapsedText(seconds: Long): String = when (val time = ElapsedTime.of(seconds)) {
     is ElapsedTime.Seconds -> stringResource(R.string.duration_seconds, time.seconds)
