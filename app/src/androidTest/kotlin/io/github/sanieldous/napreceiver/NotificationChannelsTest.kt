@@ -1,6 +1,7 @@
 package io.github.sanieldous.napreceiver
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +9,7 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.playback.MonitorService
 import io.github.sanieldous.napreceiver.playback.NotificationChannels
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -97,7 +99,14 @@ class NotificationChannelsTest {
 
         NotificationChannels.ensure(context)
 
-        waitUntil { notifications.activeNotifications.none { it.notification.channelId == OLD_CHANNEL } }
+        // Posting is asynchronous, deleting the channel is not: for a moment neither the old
+        // notifications (gone with their channel) nor the moved ones (still queued) are active
+        // (CI 51327251748, 13 ms after the start). Wait for the moved ones, not for the old to go.
+        waitUntil {
+            val active = notifications.activeNotifications
+            active.none { it.notification.channelId == OLD_CHANNEL } &&
+                active.any { it.id == ALARM_ID } && active.any { it.id == NOTICE_ID }
+        }
         val alarm = notifications.activeNotifications.single { it.id == ALARM_ID }.notification
         val notice = notifications.activeNotifications.single { it.id == NOTICE_ID }.notification
         assertEquals(NotificationChannels.ALARM, alarm.channelId)
@@ -107,6 +116,20 @@ class NotificationChannelsTest {
         assertNull(notifications.getNotificationChannel(OLD_CHANNEL))
     }
 
+    /** Whether a monitoring service of an earlier test still runs: it cancels the app's ids 2 and 3. */
+    @Suppress("DEPRECATION") // getRunningServices still lists the app's own services.
+    private fun serviceRuns(): Boolean = context.getSystemService(ActivityManager::class.java)
+        .getRunningServices(Int.MAX_VALUE).any { it.service.className == MonitorService::class.java.name }
+
+    /**
+     * This app's posts and removals from Android's event log, with the pid of the caller and the
+     * reason as NotificationListenerService numbers it (REASON_APP_CANCEL, REASON_CHANNEL_REMOVED,
+     * ...): whether the app itself or Android took a moved notification away.
+     */
+    private fun removals(): String =
+        Phone.shell("logcat -d -b events -s notification_cancel notification_cancel_all notification_enqueue")
+            .lines().filter { context.packageName in it }.takeLast(REMOVALS).joinToString("\n")
+
     private fun channel(id: String): NotificationChannel = checkNotNull(notifications.getNotificationChannel(id)) { "no channel $id" }
 
     private fun waitUntil(condition: () -> Boolean) {
@@ -115,7 +138,11 @@ class NotificationChannelsTest {
             if (condition()) return
             SystemClock.sleep(POLL_MS)
         }
-        throw AssertionError("timed out: ${notifications.activeNotifications.map { "${it.id} on ${it.notification.channelId}" }}")
+        throw AssertionError(
+            "timed out: ${notifications.activeNotifications.map { "${it.id} on ${it.notification.channelId}" }}\n" +
+                "monitoring service running: ${serviceRuns()}\n" +
+                "who removed this app's notifications (events log, pid of the remover, reason):\n${removals()}",
+        )
     }
 
     private companion object {
@@ -124,6 +151,7 @@ class NotificationChannelsTest {
         const val NOTICE_ID = 3
         const val WAIT_MS = 10_000L
         const val POLL_MS = 100L
+        const val REMOVALS = 20
         val ALL = listOf(
             NotificationChannels.MONITORING,
             NotificationChannels.ALARM,

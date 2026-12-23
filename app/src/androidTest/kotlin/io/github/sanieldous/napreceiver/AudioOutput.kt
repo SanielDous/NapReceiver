@@ -1,8 +1,10 @@
 package io.github.sanieldous.napreceiver
 
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 
 /**
@@ -23,9 +25,20 @@ internal object AudioOutput {
     fun waitUntilAudible(what: String, timeoutMs: Long = TIMEOUT_MS) =
         waitFor(what, timeoutMs) { players -> players.any { started(it) && !mutedByVolume(it) } }
 
-    /** Waits until the player of the camera's sound still runs, but at the volume 0 the app set. */
-    fun waitUntilSilencedByTheApp(what: String, timeoutMs: Long = TIMEOUT_MS) = waitFor(what, timeoutMs) { players ->
-        players.any { started(it) && mutedByVolume(it) } && players.none { started(it) && !mutedByVolume(it) }
+    /**
+     * Waits until the player of the camera's sound still runs, but at the volume 0 the app set.
+     * Android 13 lists no "mutedState" (big run 51327240940, API 33): there a muted player looks
+     * like an audible one, so this checks nothing and says so in the log; the test's other checks
+     * (the level meter, the state) still hold. From Android 14 on it is checked.
+     */
+    fun waitUntilSilencedByTheApp(what: String, timeoutMs: Long = TIMEOUT_MS) {
+        if (Build.VERSION.SDK_INT < MUTED_STATE_FROM) {
+            Log.i(LOG_TAG, "not checked below Android 14, which lists no mutedState: $what")
+            return
+        }
+        waitFor(what, timeoutMs) { players ->
+            players.any { started(it) && mutedByVolume(it) } && players.none { started(it) && !mutedByVolume(it) }
+        }
     }
 
     /** This app's players with the usage media, as `dumpsys audio` lists them now: one line each. */
@@ -62,6 +75,8 @@ internal object AudioOutput {
             ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
         }
 
+    private const val LOG_TAG = "AudioOutput"
+    private const val MUTED_STATE_FROM = 34
     private const val MEDIA = "usage=USAGE_MEDIA"
     private const val STARTED = "state:started"
     private const val MUTED_STATE = "mutedState:"

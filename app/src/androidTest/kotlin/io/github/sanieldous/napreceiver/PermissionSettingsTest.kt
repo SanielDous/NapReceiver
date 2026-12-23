@@ -70,6 +70,13 @@ class PermissionSettingsTest {
         }
     }
 
+    /**
+     * Whether [catchSettings] was added. @After runs after a skip in @Before as well, and removing a
+     * monitor that was never added fails while the instrumentation has none (big run 51327240940,
+     * API 37.2: the skip of every test of this class turned into a failure in tearDown).
+     */
+    private var monitoring = false
+
     @Before
     fun setUp() {
         assumeTrue(
@@ -84,6 +91,7 @@ class PermissionSettingsTest {
         MonitorMode.notice = ""
         MainActivity.ForTests.noPromptMs = 0
         instrumentation.addMonitor(catchSettings)
+        monitoring = true
     }
 
     @After
@@ -91,7 +99,7 @@ class PermissionSettingsTest {
         try {
             scenario?.close()
         } finally {
-            instrumentation.removeMonitor(catchSettings)
+            if (monitoring) instrumentation.removeMonitor(catchSettings)
             MainActivity.ForTests.noPromptMs = null
             DeviceChecks.fixedForTests = null
             clear()
