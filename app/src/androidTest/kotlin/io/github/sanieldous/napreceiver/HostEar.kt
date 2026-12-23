@@ -10,6 +10,10 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
+import org.junit.AssumptionViolatedException
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.math.PI
@@ -102,14 +106,49 @@ internal object HostEar {
      * "pcm_writei failed" and the speaker plays nothing, whatever the app does (runs of #272).
      */
     fun driverErrorsSince(sinceMs: Long): String {
-        val seconds = "%d.%03d".format(sinceMs / 1000, sinceMs % 1000)
-        val log = shell("logcat -d -v epoch -T $seconds -s $DRIVER_TAG")
-        val errors = log.lines().count { "pcm_writei failed" in it }
+        val errors = driverErrorCount(sinceMs)
         return if (errors == 0) {
             "The emulator's audio driver reported no write error meanwhile."
         } else {
             "The emulator's audio driver reported $errors write errors meanwhile (\"pcm_writei failed\"): " +
                 "its speaker failed, the app may not be at fault."
+        }
+    }
+
+    /** How often the emulator's audio driver failed a write since [sinceMs] (wall clock). */
+    fun driverErrorCount(sinceMs: Long): Int {
+        val seconds = "%d.%03d".format(sinceMs / 1000, sinceMs % 1000)
+        val log = shell("logcat -d -v epoch -T $seconds -s $DRIVER_TAG")
+        return log.lines().count { "pcm_writei failed" in it }
+    }
+
+    /**
+     * Tells a failure of the instrument from a finding about the app. A test that fails while the
+     * emulator's audio driver failed writes ("pcm_writei failed") fails all the same, but with a
+     * message that starts with [HOST_AUDIO_BROKEN]: once the driver fails, the guest's sound
+     * device plays nothing until the stream closes (runs 51234775766 and #272), so a silence the
+     * test measured says nothing about the app. A failure without any driver error is unchanged.
+     * The workflow counts these failures apart (audible-sound.yml).
+     */
+    class HostAudioCheck : TestRule {
+        override fun apply(base: Statement, description: Description) = object : Statement() {
+            override fun evaluate() {
+                val since = System.currentTimeMillis()
+                try {
+                    base.evaluate()
+                } catch (failure: Throwable) {
+                    val alreadyMarked = failure.message.orEmpty().startsWith(HOST_AUDIO_BROKEN)
+                    if (failure is AssumptionViolatedException || alreadyMarked) throw failure
+                    val errors = runCatching { driverErrorCount(since) }.getOrDefault(0)
+                    if (errors == 0) throw failure
+                    throw AssertionError(
+                        "$HOST_AUDIO_BROKEN: the emulator's audio driver failed $errors writes during this test " +
+                            "(\"pcm_writei failed\" in logcat), and its speaker then plays nothing whatever the app " +
+                            "does. The failure says nothing about the app. It was: $failure",
+                        failure,
+                    )
+                }
+            }
         }
     }
 
@@ -156,7 +195,7 @@ internal object HostEar {
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, volumeBefore, 0)
         }
         check(steady >= seconds) {
-            "The emulator's speaker did not play steadily within $settleMs ms, so nothing can be measured. " +
+            "$HOST_AUDIO_BROKEN: the emulator's speaker did not play steadily within $settleMs ms, so nothing can be measured. " +
                 "Last heard: $last. $errors"
         }
         mark("the speaker is steady after $failures failed seconds")
@@ -199,6 +238,9 @@ internal object HostEar {
             }
             socket.getInputStream().bufferedReader().readLine() ?: error("the ear closed the connection on \"$request\"")
         }
+
+    /** The start of every failure that is the emulator's sound and not the app. */
+    const val HOST_AUDIO_BROKEN = "Host audio broken"
 
     private const val TAG = "HostEar"
     private const val DRIVER_TAG = "android.hardware.audio@7.1-impl.ranchu"

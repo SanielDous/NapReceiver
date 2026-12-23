@@ -29,6 +29,9 @@ on:
       - e2e/host-ear-setup.sh
       - e2e/emulator-audio.sh
       - e2e/audio-driver-errors.py
+      - e2e/host-ear-priority.sh
+      - e2e/host-ear-watch.sh
+      - e2e/host-ear-report.py
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/AudibleSoundE2eTest.kt
       - app/src/androidTest/kotlin/io/github/sanieldous/napreceiver/HostEar.kt
 
@@ -68,6 +71,7 @@ jobs:
           emulator-options: ${{ env.EMULATOR_OPTIONS }}
           script: |
             HOST_EAR_THREADS="$EAR/qemu-threads.txt" bash e2e/host-ear-priority.sh
+            bash e2e/host-ear-watch.sh "$EAR"
             pactl list short sink-inputs
             bash e2e/repeat-tests.sh "$RUNS" audible-results --offline -Pandroid.testInstrumentationRunnerArguments.class=io.github.sanieldous.napreceiver.AudibleSoundE2eTest -Pandroid.testInstrumentationRunnerArguments.audibleSound=true
       - name: List the failed and flaky tests
@@ -77,6 +81,9 @@ jobs:
       - name: Count the write errors of the emulator's audio driver
         if: always()
         run: python3 -I e2e/audio-driver-errors.py --fail "Audible sound, API 36" audible-results
+      - name: Count the failures of the emulator's audio driver
+        if: always()
+        run: python3 -I e2e/host-ear-report.py audible-results
       - name: Keep the recording
         if: always()
         run: |

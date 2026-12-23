@@ -25,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.BeforeClass
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -57,6 +58,10 @@ class AudibleSoundE2eTest {
     private var scenario: ActivityScenario<MainActivity>? = null
     private var mediaVolumeBefore: Int? = null
     private var alarmVolumeBefore: Int? = null
+
+    /** A failure while the emulator's audio driver failed is marked as the instrument's, not the app's. */
+    @get:Rule
+    val hostAudio = HostEar.HostAudioCheck()
 
     @Before
     fun setUp() {
