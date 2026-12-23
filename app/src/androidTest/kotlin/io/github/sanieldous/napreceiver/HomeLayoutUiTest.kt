@@ -1307,8 +1307,8 @@ class HomeLayoutUiTest {
         val ui = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = words.getString(R.string.cause_player_error))
         screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, fontScale = 2f, locale = Locale.GERMAN)) { ui }
         assertBreaksBetweenWords(ui.stateCause, compose.onNodeWithTag("home_state_detail").fetchSemanticsNode())
-        val symbol = compose.onNodeWithTag("home_state_icon", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val detail = compose.onNodeWithTag("home_state_detail").getUnclippedBoundsInRoot()
+        val symbol = bounds("home_state_icon", unmerged = true)
+        val detail = bounds("home_state_detail")
         assertTrue("the symbol stands above the cause: $symbol, $detail", symbol.bottom <= detail.top)
         save("cause-font2-de")
     }
