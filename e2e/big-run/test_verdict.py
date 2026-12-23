@@ -107,6 +107,10 @@ rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent"
 check("a fault that turns its expected test red is caught", rows["alarm-silent"]["verdict"] == "caught")
 check("a fault that no test notices is NOT CAUGHT", rows["no-reconnect"]["verdict"] == "NOT CAUGHT")
 check("a fault without jobs is left out", "unused" not in rows)
+jobs.append({"meta": {"fault": ""}, "report": judge([[A, ("B", "b", "failed")]])})
+rows = {row["fault"]: row for row in verdict.counter_proof(jobs, {"alarm-silent": (["suite"], ["B.*"])})}
+check("a test that is red without the fault too catches nothing",
+      rows["alarm-silent"]["verdict"] == "NOT CAUGHT" and rows["alarm-silent"]["red_anyway"] == ["B.b"])
 
 # The lists of the repository parse, and the faults have their switches in both Faults.kt.
 verdict.known_failures()

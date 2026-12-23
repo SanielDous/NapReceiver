@@ -216,12 +216,17 @@ def command_job(arguments):
 
 def counter_proof(jobs, fault_list):
     """Per fault of faults.txt: the tests that caught it, and whether the expected ones did."""
+    # A test that fails without any fault as well proves nothing about a fault (trial run
+    # 51194999996: a broken warm-up of the soak "caught" three faults).
+    red_anyway = {name for job in jobs if not job["meta"]["fault"]
+                  for name, test in job["report"]["tests"].items() if "failed" in test["outcomes"]}
     rows = []
     for fault, (targets, expected) in fault_list.items():
         own = [job for job in jobs if job["meta"]["fault"] == fault]
         if not own:
             continue
-        caught = sorted({name for job in own for name, test in job["report"]["tests"].items() if "failed" in test["outcomes"]})
+        failed = {name for job in own for name, test in job["report"]["tests"].items() if "failed" in test["outcomes"]}
+        caught = sorted(failed - red_anyway)
         caught += [f"(problem) {problem}" for job in own for problem in job["report"]["problems"]]
         missing = [pattern for pattern in expected if not any(fnmatch.fnmatchcase(name, pattern) for name in caught)]
         real = [name for name in caught if not name.startswith("(problem)")]
@@ -232,7 +237,7 @@ def counter_proof(jobs, fault_list):
         else:
             verdict = "caught"
         rows.append({"fault": fault, "targets": targets, "expected": expected, "caught": caught,
-                     "missing": missing, "verdict": verdict})
+                     "missing": missing, "verdict": verdict, "red_anyway": sorted(failed & red_anyway)})
     return rows
 
 
@@ -287,6 +292,8 @@ def command_report(arguments):
             caught = "<br>".join(f"`{name}`" for name in row["caught"][:25]) or "nothing"
             if len(row["caught"]) > 25:
                 caught += f"<br>and {len(row['caught']) - 25} more"
+            if row["red_anyway"]:
+                caught += "<br>(not counted, red without the fault too: " + ", ".join(f"`{name}`" for name in row["red_anyway"]) + ")"
             verdict = row["verdict"] if row["verdict"] == "caught" else f"**{row['verdict']}**"
             lines.append(f"| {row['fault']} | {verdict} | {caught} | {', '.join(f'`{e}`' for e in row['expected'])} |")
             red = red or row["verdict"] != "caught"
