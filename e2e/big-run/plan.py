@@ -159,13 +159,14 @@ def release_classes(root):
 
 
 def faults(root):
-    """The faults of the counter-proof: name -> (targets, expected catchers)."""
+    """The faults of the counter-proof: name -> (targets, expected catchers). The expected text after
+    " | " is verdict.py's business; its words are no test names."""
     result = {}
     for line in (root / "e2e/big-run/faults.txt").read_text(encoding="utf-8").splitlines():
         line = "" if line.lstrip().startswith("#") else line.strip()
         if not line:
             continue
-        name, targets, *expected = line.split()
+        name, targets, *expected = line.partition(" | ")[0].split()
         result[name] = (targets.split(","), expected)
     return result
 

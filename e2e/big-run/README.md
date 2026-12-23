@@ -229,8 +229,10 @@ and failed there, with the expected text in its failure message where `faults.tx
   text (the camera did not come up, the emulator broke) or has no result.
 
 Each of these turns the run red. Only a run narrowed with `shards` or `tests` forgives an expected
-test without a result, because it may not have been planned. The summary lists which tests caught
-which fault.
+test without a result, because it may not have been planned; report.md says at its top that the run
+was narrowed, since its "caught" may rest on any failing test of the fault. A row of `faults.txt`
+without a text is caught by any failure of its expected tests, and the summary says "caught by test
+name only" for it. The summary lists which tests caught which fault.
 
 The switches live in `app/src/debug/kotlin/…/Faults.kt` and are read from `BuildConfig.FAULT`,
 which only debug builds have. The release build has its own `Faults.kt` in `app/src/release` with

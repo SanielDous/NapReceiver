@@ -149,6 +149,10 @@ jobs:
           CALLER: ${{ inputs.caller }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && -z "$CALLER" ]]; then set -a; source .github/big-run-trial.env; set +a; fi
+          if ! [[ "$PARALLEL" =~ ^[0-9]+$ ]] || (( PARALLEL < 1 || PARALLEL > 16 )); then
+            echo "::error::parallel must be a number from 1 to 16, not '$PARALLEL'"
+            exit 1
+          fi
           python3 -I e2e/big-run/plan.py --blocks "$BLOCKS" --repeats "$REPEATS" --apis "$APIS" \
             --shards "$SHARDS" --faults "$FAULTS" --soak-minutes "$SOAK_MINUTES" --soak-event-minutes "$SOAK_EVENT_MINUTES" \
             --tests "$TESTS" --variants "$VARIANTS" > "$RUNNER_TEMP/plan.txt"
@@ -156,10 +160,6 @@ jobs:
           count=$(sed -n 's/^matrix=//p' "$RUNNER_TEMP/plan.txt" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)["include"]))')
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "repeats=$REPEATS" >> "$GITHUB_OUTPUT"
-          if ! [[ "$PARALLEL" =~ ^[0-9]+$ ]] || (( PARALLEL < 1 || PARALLEL > 16 )); then
-            echo "::error::parallel must be a number from 1 to 16, not '$PARALLEL'"
-            exit 1
-          fi
           echo "parallel=$PARALLEL" >> "$GITHUB_OUTPUT"
           {
             echo "## Plan"

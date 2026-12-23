@@ -154,6 +154,34 @@ check("an expected test that failed with another text did not catch the fault", 
 rows = {row["fault"]: row for row in verdict.counter_proof([failing("Android did not start the service again within 60 s")], expected)}
 check("an expected test that failed with the expected text caught the fault", rows["not-sticky"]["verdict"] == "caught")
 
+check("a catch with the expected text is not by name only", not rows["not-sticky"]["by_name"])
+rows = {row["fault"]: row for row in verdict.counter_proof([failing("prepare: the camera did not come up")],
+                                                          {"not-sticky": (["lifecycle"], ["Lifecycle.kill"], "")})}
+check("without an expected text any failure catches, by test name only",
+      rows["not-sticky"]["verdict"] == "caught" and rows["not-sticky"]["by_name"])
+
+# Review of #275, round 2: the report says "caught by test name only" and marks a narrowed run.
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    (root / "v" / "f").mkdir(parents=True)
+    job_entry = failing("prepare: the camera did not come up")
+    job_entry["meta"].update({"name": "Counter-proof not-sticky, API 36", "scope": "counter-proof@36", "runs": 1, "url": ""})
+    (root / "v" / "f" / "verdict.json").write_text(json.dumps(job_entry), encoding="utf-8")
+    real_faults = verdict.read_faults
+    verdict.read_faults = lambda: {"not-sticky": (["lifecycle"], ["Lifecycle.kill"], "")}
+    import contextlib, io
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            verdict.main(["report", str(root / "v"), "--out", str(root / "r.md")])
+            plain = (root / "r.md").read_text(encoding="utf-8")
+            verdict.main(["report", str(root / "v"), "--out", str(root / "r.md"), "--narrowed"])
+            narrowed = (root / "r.md").read_text(encoding="utf-8")
+    finally:
+        verdict.read_faults = real_faults
+    check("the report marks a catch without a text", "| not-sticky | caught by test name only |" in plain)
+    check("a full run is not marked narrowed", "Narrowed run" not in plain)
+    check("a narrowed run is marked in the report", "**Narrowed run**" in narrowed)
+
 # Review of #275, M1: the scopes of allowed-skips.txt hold; the list of the pull requests does not
 # allow its skips everywhere. Each of these was green before.
 listed = verdict.allowed_skips()
@@ -211,6 +239,12 @@ with tempfile.TemporaryDirectory() as folder:
     parsed = verdict.read_faults(path)
     check("faults.txt: an expected text after |", parsed["not-sticky"] == (["lifecycle"], ["Lifecycle.kill"], "did not start the service again"))
     check("faults.txt: no text", parsed["alarm-silent"] == (["suite"], ["A.a", "B.b"], ""))
+with tempfile.TemporaryDirectory() as folder:
+    (Path(folder) / "e2e/big-run").mkdir(parents=True)
+    (Path(folder) / "e2e/big-run/faults.txt").write_text(
+        "# x\nnot-sticky  lifecycle  Lifecycle.kill | did not start the service again\n", encoding="utf-8")
+    check("plan.py reads no words of the expected text as tests",
+          plan.faults(Path(folder)) == {"not-sticky": (["lifecycle"], ["Lifecycle.kill"])})
 check("the release Faults.kt names no fault", "counterproof:" not in release)
 
 # The plan: every block plans, a block is found by number, and the shard of "all others" leaves the

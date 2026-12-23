@@ -318,7 +318,9 @@ def counter_proof(jobs, fault_list, narrowed=False):
             verdict = "caught, but not as expected"
         else:
             verdict = "caught"
+        # Without an expected text any failure of the expected tests counted (review of #275, S1).
         rows.append({"fault": fault, "targets": targets, "expected": expected, "text": text,
+                     "by_name": verdict == "caught" and not text,
                      "caught": real + problems, "missing": missing, "verdict": verdict,
                      "red_anyway": sorted(failed & red_anyway)})
     return rows
@@ -333,6 +335,11 @@ def command_report(arguments):
     if arguments.run_url:
         lines += [f"Run: {arguments.run_url}. Evidence (JUnit XML, logcat, diagnostic logs, screenshots, screen "
                   "recordings of failed runs) in the artifacts `big-run-<job>`.", ""]
+    if arguments.narrowed:
+        # Review of #275, round 2: a narrowed run does not show that the expected tests failed.
+        lines += ["**Narrowed run** (inputs shards or tests): not every test ran. In the counter-proof an expected "
+                  "test that was not planned is not counted as missing, so its \"caught\" may rest on any failing "
+                  "test of the fault.", ""]
     red = False
     if arguments.expected_jobs is not None and len(jobs) < arguments.expected_jobs:
         lines += [f"- **{arguments.expected_jobs - len(jobs)} of {arguments.expected_jobs} jobs left no verdict** "
@@ -389,7 +396,12 @@ def command_report(arguments):
                 caught += f"<br>and {len(row['caught']) - 25} more"
             if row["red_anyway"]:
                 caught += "<br>(not counted, red without the fault too: " + ", ".join(f"`{name}`" for name in row["red_anyway"]) + ")"
-            verdict = row["verdict"] if row["verdict"] == "caught" else f"**{row['verdict']}**"
+            if row["verdict"] != "caught":
+                verdict = f"**{row['verdict']}**"
+            elif row.get("by_name"):
+                verdict = "caught by test name only"
+            else:
+                verdict = "caught"
             expected = ", ".join(f"`{e}`" for e in row["expected"])
             if row.get("text"):
                 expected += f" with \"{row['text']}\""

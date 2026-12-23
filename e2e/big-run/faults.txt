@@ -7,8 +7,10 @@
 #                    suite: the shards of the whole suite on API 36, once
 #                    soak: the soak of block 2, 10 minutes
 #                    lifecycle: the steps of block 3
-# A fault is caught only when every test named here ran and failed with the text (verdict.py,
-# counter_proof): a test that fails for another reason (the camera did not come up) catches nothing.
+# A fault is caught only when every test named here ran and failed (verdict.py, counter_proof). With
+# a text, the failure must carry it, and a test that fails for another reason (the camera did not
+# come up) catches nothing; without one, any failure counts, and the report says "caught by test
+# name only".
 alarm-silent         suite                OutageE2eTest.aCameraThatGoesAwayRaisesTheAlarmAndTheCardOffersOnlyToAcknowledgeIt
 no-reconnect         suite,soak           OutageE2eTest.whenTheCameraComesBackTheAlarmStopsAndTheNoticeStays SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind
 no-audio-watchdog    suite,soak           OutageE2eTest.aHangWithoutADisconnectIsAnOutageAndAShortOneRaisesNoAlarm SoakE2eTest.twoHoursOfMonitoringWithOutagesLeaveNothingBehind
