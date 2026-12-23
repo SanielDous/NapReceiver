@@ -54,8 +54,26 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     /** The cause "the camera sends no sound" was set by [tellSilentCamera], not by a failure. */
     private var toldSilent = false
     private var continuousAudio = false
+
+    /**
+     * F19 data flow: when data of the session last arrived from the network ([WatchdogEvent.DataReceived]).
+     * The only clock of the outage "no data" (decision of 23.12.2026, issue #301); decoded sound never
+     * sets it, so that the sound the player still holds after the link stopped does not postpone it.
+     */
     private var lastDataAtMs = 0L
+
+    /**
+     * F19 audio progress: when decoded sound last reached the tap before the speaker. The clock of
+     * the outage "no sound" for a format sent continuously ("data arrives, but no sound"), and of
+     * every return; never of "no data".
+     */
     private var lastAudioAtMs = 0L
+
+    /**
+     * Data of the current attempt, change of mode or renewal was counted. Until then [lastDataAtMs]
+     * belongs to an earlier session; see [connected].
+     */
+    private var dataInAttempt = false
     private var connectingSinceMs = 0L
     private var interruptedSinceMs = 0L
     private var acknowledgedAtMs = 0L
@@ -168,6 +186,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         when (event) {
             WatchdogEvent.DataReceived -> {
                 lastDataAtMs = nowMs
+                dataInAttempt = true
                 if (answeredAtMs == null) answeredAtMs = nowMs
                 if (everConnected) {
                     // F19a: data keeps such a format alive; after an outage it only carries on a
@@ -183,7 +202,9 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 }
             }
             WatchdogEvent.AudioDecoded -> {
-                lastDataAtMs = nowMs
+                // Decision of 23.12.2026 (issue #301): sound the player still holds is no data from
+                // the network. The data clock runs from the last packet that arrived, so that the
+                // outage is not postponed by the length of the player's buffer.
                 lastAudioAtMs = nowMs
                 if (soundInAttemptAtMs == null) soundInAttemptAtMs = nowMs
                 healthy(nowMs, effects, sound = true)
@@ -367,6 +388,7 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
     private fun newAttempt() {
         playedInAttempt = false
         soundInAttemptAtMs = null
+        dataInAttempt = false
     }
 
     private val OutageCause?.isSilent: Boolean
@@ -462,6 +484,11 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         }
         // A fresh connection gets a full detection window for audio, whatever arrived first.
         lastAudioAtMs = nowMs
+        // Its sound proves that its data arrived. Should the service not have counted that data yet
+        // (it counts once per tick, and only once the player knows the tracks), the data clock would
+        // still stand at an earlier session and end the new connection at once. Data of this
+        // attempt that was counted keeps its own time: the outage is never put off by the connection.
+        if (!dataInAttempt) lastDataAtMs = nowMs
         answeredAtMs = null
         toldSilent = false
         snapshot = snapshot.copy(
@@ -496,7 +523,9 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
                 recoverySinceMs = null
                 // Data while connected was no answer to anything; what counts begins now.
                 answeredAtMs = null
-                val lastHealthy = if (continuousAudio) lastAudioAtMs else lastDataAtMs
+                // The last sign of life the outage was judged by (issue #301): for "no data" the last
+                // packet, also while the player still played what it held; for "no sound" the last sound.
+                val lastHealthy = if (continuousAudio) minOf(lastDataAtMs, lastAudioAtMs) else lastDataAtMs
                 snapshot = snapshot.copy(
                     state = WatchdogState.INTERRUPTED,
                     cause = cause,

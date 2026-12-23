@@ -137,6 +137,129 @@ class WatchdogTest {
         assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
     }
 
+    /**
+     * Decision of 23.12.2026, issue #301: the link stops, and the player goes on playing the sound it
+     * holds. The outage counts from the last packet that arrived, not from that sound, and it began
+     * with that packet. Before, decoded sound set the data clock too and put the outage off by the
+     * length of the player's buffer (5.0 s after the link with a detection time of 3 s, PR #298).
+     */
+    @Test
+    fun `F19 the outage counts from the last packet, not from the sound the player still holds`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(10)
+        val lastPacketAtMs = h.nowMs
+        // The player plays what it holds, more than the detection time of it.
+        repeat(4) {
+            h.nowMs += 1000
+            h.send(AudioDecoded)
+            h.send(Tick)
+        }
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.nowMs += 1000
+        h.send(AudioDecoded)
+        h.send(Tick)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+        assertEquals(lastPacketAtMs, h.watchdog.snapshot.outageSinceMs)
+        assertEquals(lastPacketAtMs + 5_000, h.watchdog.snapshot.interruptedSinceMs)
+        // Grace period and alarm count from the detection, as for every outage.
+        repeat(29) {
+            h.nowMs += 1000
+            h.send(Tick)
+        }
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.silence(1)
+        assertEquals(WatchdogState.ALARM, h.state)
+        assertEquals(listOf<WatchdogEffect>(StartAlarm(OutageCause.NO_DATA, lastPacketAtMs)), h.effects)
+    }
+
+    /** Issue #301, the same for a format that is not sent continuously (F19a): its sound never kept it either. */
+    @Test
+    fun `F19a the outage counts from the last packet also for a format not sent continuously`() {
+        val h = Harness()
+        h.send(Start)
+        h.send(AudioFormatDetected(continuous = false))
+        h.healthy(10)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        repeat(4) {
+            h.nowMs += 1000
+            h.send(AudioDecoded)
+            h.send(Tick)
+        }
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.nowMs += 1000
+        h.send(AudioDecoded)
+        h.send(Tick)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+    }
+
+    /**
+     * Issue #301, the rule beside it: data arrives, but no sound. It keeps its own clock, from the
+     * last sound, and says so; the outage began with that sound.
+     */
+    @Test
+    fun `F19 data without sound keeps its own clock from the last sound`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(10)
+        val lastSoundAtMs = h.nowMs
+        h.dataOnly(4)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.dataOnly(1)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        assertEquals(lastSoundAtMs, h.watchdog.snapshot.outageSinceMs)
+    }
+
+    /**
+     * Issue #301: a change of mode that completes with its first sound before the service counted
+     * any data of the new session (it counts once a tick, and only once the player knows the
+     * tracks) is not ended at once by the data clock of the old session.
+     */
+    @Test
+    fun `a connection whose data was not counted yet is not ended by the old session's data clock`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(2)
+        h.send(ModeSwitchStarted)
+        h.nowMs += 4_500
+        h.send(AudioDecoded)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.nowMs += 1_000
+        h.send(AudioDecoded)
+        h.send(Tick)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.healthy(60)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        assertTrue(h.effects.isEmpty())
+    }
+
+    /**
+     * Issue #301, the other side: data of the new session that was counted keeps its time. The
+     * connection does not put off an outage whose data stopped before it.
+     */
+    @Test
+    fun `a connection does not put off the outage of data that stopped before it`() {
+        val h = Harness()
+        h.connectG711()
+        h.healthy(2)
+        h.send(ModeSwitchStarted)
+        h.nowMs += 500
+        h.send(DataReceived)
+        val lastPacketAtMs = h.nowMs
+        h.nowMs += 4_000
+        h.send(AudioDecoded)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        h.nowMs += 1_000
+        h.send(AudioDecoded)
+        h.send(Tick)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertEquals(OutageCause.NO_DATA, h.watchdog.snapshot.cause)
+        assertEquals(lastPacketAtMs, h.watchdog.snapshot.outageSinceMs)
+    }
+
     @Test
     fun `F19a discontinuous format tolerates silence while data flows`() {
         val h = Harness()

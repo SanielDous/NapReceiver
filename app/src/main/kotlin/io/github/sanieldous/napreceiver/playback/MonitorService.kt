@@ -946,7 +946,10 @@ class MonitorService : MediaSessionService() {
      * Once per second: tells the watchdog whether data and decoded audio of the current session
      * arrived since the last tick and lets it evaluate its timeouts. Data flow is what the
      * connection of the player received ([SessionTraffic]), audio progress what the level meter in
-     * front of the speaker counted for this session (F19).
+     * front of the speaker counted for this session (F19). The outage "no data" counts from the
+     * data alone, the last packet from the network; the sound the player still holds after it does
+     * not put it off (decision of 23.12.2026, issue #301). The audio progress is the clock of "no
+     * sound" for a format sent continuously.
      */
     private val ticker = object : Runnable {
         override fun run() {
