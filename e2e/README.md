@@ -122,8 +122,11 @@ workflow with `workflow_call`, or on a pull request that changes this block):
   alarm's level. The job summary shows the longest gap of each alarm test and the player's loop
   restarts from the logcat; the rest of a gap is the file's own silence. "Quieter at the lowest
   alarm volume" compares the loudest quarter seconds (the beeps), at least 10 dB apart, from the
-  first beep heard at the new volume on: Android applies a stream volume to the mixer after
-  `getStreamVolume` reports it, on the emulator once about 3 s later (run 51292419061).
+  first beep heard at the new volume on: on this path the level changes only at the next loop of
+  Android's looping player, and Android applies a stream volume to the mixer after
+  `getStreamVolume` reports it, on the emulator once about 3 s later (run 51292419061). The new
+  level must be heard within 10 s (`VOLUME_EFFECT_MS`; 1 s once the alarm has its own track,
+  issue #292), and the summary shows the time it took in each run.
 - Measured in the first green run with these rules (51278318087, API 37.2): longest alarm gap
   1250 ms, loop restarts 0.50 to 0.61 s; at full alarm volume an 11 s rms of -26.9 dBFS and a
   loudest quarter of -21.1 dBFS, at alarm volume 1 -56.6 and -50.8 dBFS: about 30 dB apart.

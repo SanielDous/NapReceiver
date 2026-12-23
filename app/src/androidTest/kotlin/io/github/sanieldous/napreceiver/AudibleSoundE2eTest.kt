@@ -208,14 +208,18 @@ class AudibleSoundE2eTest {
         // The alarm volume governs it: at the lowest step above zero it is much quieter, still heard.
         val lowest = audio.getStreamMinVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
         HostEar.mark("alarm volume to $lowest")
+        val changedAtMs = System.currentTimeMillis()
         setVolume(AudioManager.STREAM_ALARM, lowest)
-        // Android applies a new stream volume to the mixer on its own thread, after
-        // getStreamVolume already reports it: on the emulator once only about 3 s later, so that
-        // the next loop of the alarm still came at full level (run 51292419061, run 3; in the 8
-        // other cases the change was heard within 2.5 s). Measured from the first beep at the new level.
-        HostEar.waitUntilHeard("the alarm at alarm volume $lowest", HEARD_MS) {
+        // On this path the level changes only at the next loop of Android's looping player, and
+        // Android applies a stream volume to the mixer after getStreamVolume already reports it:
+        // on the emulator the next loop once still came at full level, about 3 s after the change
+        // (run 51292419061, run 3; in the 8 other cases within 2.5 s). So the alarm is judged from
+        // the first beep heard at the new level, within VOLUME_EFFECT_MS.
+        val first = HostEar.waitUntilHeard("the alarm at alarm volume $lowest", VOLUME_EFFECT_MS) {
             it.loudestDbfs > HostEar.SILENT_DBFS && it.loudestDbfs <= full.loudestDbfs - QUIETER_DB
         }
+        // At the latest by the end of the recording that heard it.
+        HostEar.mark("volume took effect: within ${first.toMs - changedAtMs} ms of the change")
         val low = HostEar.listen(AlarmGaps.SPAN_MS)
         Log.i(TAG, "alarm at alarm volume $lowest: $low")
         assertAlarmGoesOn("the alarm is still heard at alarm volume $lowest", low, HostEar.SILENT_DBFS)
@@ -355,6 +359,13 @@ class AudibleSoundE2eTest {
 
         /** The lowest alarm volume step is at least this much quieter than the highest. */
         private const val QUIETER_DB = 10.0
+
+        /**
+         * How long a new alarm volume may take until it is heard. 10 s because of Android's
+         * looping player, which changes the level only at its next loop; with the alarm on the
+         * app's own track (issue #292) tighten it to 1_000.
+         */
+        private const val VOLUME_EFFECT_MS = 10_000L
         private const val AUDIO_FLINGER_LINES = 80
         private const val ANDROID_17 = 37
         private const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"

@@ -55,6 +55,7 @@ CLOSE_WINDOW_S = 1.0
 WORST_PASSING_RUN = 62
 BOUND = 3 * WORST_PASSING_RUN
 GAP_MARK = re.compile(r"mark: alarm gap: longest (\d+) ms")
+VOLUME_MARK = re.compile(r"mark: volume took effect: within (\d+) ms")
 LOOP_END = re.compile(r"\s(\d+)\s+(\d+) D AudioTrack: stop\(\d+\): called with ([1-9]\d*) frames delivered")
 LOOP_RESTART = re.compile(r"\s(\d+)\s+(\d+) W AudioTrack: pauseAndWait: timeout expired")
 LOGCAT_TIME = re.compile(r"^(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\.(\d{3})")
@@ -119,13 +120,17 @@ def classify(run, spans, year):
 
 def alarm_loops(run, year):
     """The longest alarm gaps the tests measured, and the restart times (s) of the looping player."""
-    gaps, ends, restarts = [], {}, []
+    gaps, ends, restarts, volume = [], {}, [], []
     lines = set()
     for log in run.rglob("logcat-*.txt"):
         with open(log, encoding="utf-8", errors="replace") as text:
             lines.update(line.rstrip("\n") for line in text
-                         if "alarm gap: longest" in line or "AudioTrack: stop(" in line or "pauseAndWait" in line)
+                         if "alarm gap: longest" in line or "volume took effect" in line or "AudioTrack: stop(" in line or "pauseAndWait" in line)
     for line in sorted(lines):
+        took = VOLUME_MARK.search(line)
+        if took:
+            volume.append(int(took.group(1)))
+            continue
         gap = GAP_MARK.search(line)
         if gap:
             gaps.append(int(gap.group(1)))
@@ -138,7 +143,7 @@ def alarm_loops(run, year):
         restart = LOOP_RESTART.search(line)
         if restart and t is not None and restart.groups() in ends:
             restarts.append(t - ends.pop(restart.groups()))
-    return gaps, restarts
+    return gaps, restarts, volume
 
 
 def failures(run):
@@ -211,8 +216,8 @@ def report(results, marks):
               f"{counts['at close']} at a stream's close, {counts['other']} other); {len(failed)} failed tests, "
               f"{host} of them host audio, {unreachable} ear unreachable{(' ' + str(marked)) if marked else ''}; "
               f"{tries} further connection tries to the ear")
-        gaps, restarts = alarm_loops(run, year)
-        loops.append((number, gaps, restarts))
+        gaps, restarts, volume = alarm_loops(run, year)
+        loops.append((number, gaps, restarts, volume))
         lines.append(f"| {number} | {total} | {counts['listening']} | {counts['at close']} | {counts['other']} "
                      f"| {len(failed)} | {host} | {unreachable} | {tries} |")
     if not found or app:
@@ -233,14 +238,15 @@ def report(results, marks):
               "Longest stretch without a loud quarter second in each alarm test (bound: AlarmGaps.MAX_GAP_MS, "
               "3500 ms, because of Android's looping player; issue #292), and the looping player's restart "
               "from the end of the file to the next loop. The rest of a gap is the file's own silence.", "",
-              "| Run | Longest gaps (ms) | Loop restarts (s) |", "|---|---|---|"]
+              "| Run | Longest gaps (ms) | Loop restarts (s) | New alarm volume heard within (ms) |",
+              "|---|---|---|---|"]
     every_gap = []
-    for number, gaps, restarts in loops:
+    for number, gaps, restarts, volume in loops:
         every_gap += gaps
         shown = ", ".join(f"{r:.2f}" for r in restarts) or "none in the log"
-        lines.append(f"| {number} | {', '.join(map(str, gaps)) or '-'} | {shown} |")
+        lines.append(f"| {number} | {', '.join(map(str, gaps)) or '-'} | {shown} | {', '.join(map(str, volume)) or '-'} |")
         print(f"Run {number}: longest alarm gaps {gaps or '-'} ms; loop restarts "
-              f"{[round(r, 2) for r in restarts] or '-'} s")
+              f"{[round(r, 2) for r in restarts] or '-'} s; new alarm volume heard within {volume or '-'} ms")
     if every_gap:
         print(f"Longest alarm gap of all runs: {max(every_gap)} ms")
         lines += ["", f"Longest alarm gap of all runs: **{max(every_gap)} ms**."]
