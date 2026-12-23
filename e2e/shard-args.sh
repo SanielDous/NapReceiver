@@ -25,13 +25,15 @@ package=io.github.sanieldous.napreceiver
 # minutes on the clock.
 # DeviceNotesE2eTest (#284, about 150 s: 131 s for its seven tests in CI 51345084468 and one more)
 # went to shard 1, the lightest.
+# Rebalanced with the JUnit XML of CI run 51372295357 of #284, whose five shards had 1014 / 771 /
+# 814 / 871 / 843 s of tests. NetworkFaultsE2eTest (#298, its sample of three faults, 38 s) joins
+# shard 3; HomeLayoutUiTest (93 s) moves from shard 1 to 2, AlarmPlayerTest (63 s) from shard 1 to
+# 5, LeaveHintE2eTest (22 s) from shard 5 to 3. Expected: 858 / 864 / 874 / 871 / 884 s.
 shard1=(
   OutageE2eTest
   CameraFlowUiTest
   ReturnSoonerE2eTest
-  HomeLayoutUiTest
   HearingAndChecksUiTest
-  AlarmPlayerTest
   SystemBarsE2eTest
   ScreensUiTest
   RtspsE2eTest
@@ -44,6 +46,7 @@ shard2=(
   CameraSetupUiTest
   VideoRepairE2eTest
   VideoAfterHoursE2eTest
+  HomeLayoutUiTest
   ResumeAfterDeathTest
 )
 shard3=(
@@ -54,6 +57,8 @@ shard3=(
   PictureInPictureE2eTest
   NavigationUiTest
   PictureInPictureLifecycleE2eTest
+  LeaveHintE2eTest
+  NetworkFaultsE2eTest
 )
 shard4=(
   NotificationPictureE2eTest
