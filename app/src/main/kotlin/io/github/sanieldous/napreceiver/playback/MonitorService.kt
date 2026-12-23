@@ -2714,7 +2714,12 @@ class MonitorService : MediaSessionService() {
             // so when a camera's media begins late the picture's timeline lags the sound's by that
             // delay. The buffer then never reached the half second, and a short stall of the
             // stream became an outage while the sound kept arriving. The sound decides (F11a).
-            .setBufferDurationsMs(1_000, 3_000, 250, 0)
+            .run {
+                // EXPERIMENT (issue #290, not to merge): tests may set the thresholds.
+                val forTests = if (debuggable()) bufferDurationsForTestsMs else null
+                if (forTests != null) setBufferDurationsMs(forTests[0], forTests[1], forTests[2], forTests[3])
+                else setBufferDurationsMs(1_000, 3_000, 250, 0)
+            }
             .build()
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -4388,6 +4393,11 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var shownVideoFrames: Long = 0
+
+        /** EXPERIMENT (issue #290, not to merge): the four buffer thresholds of the load control. */
+        @Volatile
+        @VisibleForTesting
+        var bufferDurationsForTestsMs: IntArray? = null
 
         /** F14: tests may let the change to the background stream follow sooner. Debug builds only. */
         @Volatile

@@ -34,6 +34,8 @@ authInternalUsers:
         path: aac
       - action: read
         path: quiet
+      - action: read
+        path: format-h265
   - user: publisher
     pass: publish
     ips: ['127.0.0.1', '::1']
@@ -46,6 +48,8 @@ authInternalUsers:
         path: silent
       - action: publish
         path: quiet
+      - action: publish
+        path: format-h265
 
 paths:
   cam:
@@ -83,6 +87,17 @@ paths:
       -c:a pcm_alaw -ar 8000 -ac 1
       -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/quiet
     runOnInitRestart: yes
+  # EXPERIMENT (issue #290, from PR #269): H.265 in an open GOP (x265's default), key frames CRA.
+  format-h265:
+    runOnDemand: >
+      ffmpeg -hide_banner -loglevel warning -re
+      -f lavfi -i testsrc=size=640x360:rate=15
+      -f lavfi -i sine=frequency=1000:sample_rate=8000
+      -c:v libx265 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30 -x265-params log-level=error
+      -c:a pcm_alaw -ar 8000 -ac 1
+      -f rtsp -rtsp_transport tcp rtsp://publisher:publish@localhost:8554/format-h265
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 20s
   # A path that nobody publishes to: the server answers DESCRIBE with 404, as a camera does
   # for a path it does not know. It also plays a background stream the camera no longer has (F18b).
   empty:

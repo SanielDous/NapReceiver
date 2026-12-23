@@ -124,6 +124,19 @@ class TcpRelay(
             field = value
         }
 
+    /**
+     * EXPERIMENT (issue #290, not to merge): the share of RTP packets, in percent, that the relay
+     * loses on the way, picture and sound alike, chosen at random with a fixed seed. The packets
+     * after a lost one keep their numbers, so the app sees the gap. Needs [filtering].
+     */
+    @Volatile
+    var lossPercent: Int = 0
+
+    /** EXPERIMENT: the RTP packets lost by [lossPercent]. */
+    val lostPackets = AtomicInteger()
+
+    private val lossRandom = java.util.Random(LOSS_SEED)
+
     /** Whether picture and sound of the camera reach the app. */
     @Volatile
     var media: Boolean = media
@@ -535,6 +548,11 @@ class TcpRelay(
                         packet[2] = (renumbered shr 8).toByte()
                         packet[3] = renumbered.toByte()
                     }
+                    val loss = lossPercent
+                    if (rtp && length >= RTP_HEADER && loss > 0 && lossRandom.nextInt(PERCENT) < loss) {
+                        lostPackets.incrementAndGet()
+                        continue
+                    }
                     // A camera that ends the connection a moment after its stream began.
                     val now = System.currentTimeMillis()
                     if (firstMediaAt == 0L) firstMediaAt = now
@@ -690,6 +708,8 @@ class TcpRelay(
         /** The number of a channel's first packet with [wrapSoon] and [packetsToWrap] packets up to the wrap. */
         fun firstNumber(packetsToWrap: Int): Int = SEQUENCES - packetsToWrap
 
+        private const val LOSS_SEED = 290L
+        private const val PERCENT = 100
         private const val RTP_HEADER = 12
         private const val RTP_VERSION_2 = 0x80
         private const val SEQUENCES = 65_536

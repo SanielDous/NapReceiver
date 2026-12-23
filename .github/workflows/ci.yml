@@ -234,7 +234,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # EXPERIMENT (issue #290): only the experiment's shard.
+        shard: [4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the test classes of this shard
@@ -292,7 +293,7 @@ jobs:
     name: Release build smoke
     needs: changes
     if: >-
-      ${{ !cancelled() && github.event_name == 'pull_request' &&
+      ${{ false && !cancelled() && github.event_name == 'pull_request' &&
       (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
