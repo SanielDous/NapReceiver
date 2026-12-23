@@ -59,6 +59,7 @@
     <string name="alarm_since">Od %1$s</string>
     <string name="alarm_tone_missing">Dźwięk alarmu nie jest teraz odtwarzany. Telefon wibruje, a aplikacja ponownie uruchamia dźwięk.</string>
     <string name="alarm_tone_missing_volume_zero">Dźwięk alarmu nie jest odtwarzany, bo głośność alarmu jest ustawiona na zero. Telefon wibruje. Zwiększ głośność alarmu, a dźwięk włączy się w ciągu kilku sekund.</string>
+    <string name="alarm_tone_missing_dnd">Tryb taki jak „Nie przeszkadzać” wycisza alarmy: ten alarm nie dzwoni i nie wibruje. Wyłącz ten tryb, a alarm zadzwoni w ciągu kilku sekund.</string>
     <string name="alarm_hint">Aplikacja nadal próbuje ponownie się połączyć. Jeśli połączenie nie wróci, alarm włączy się znowu po %1$d min.</string>
     <string name="action_open_app">Otwórz aplikację</string>
     <string name="action_dismiss">OK</string>
@@ -94,6 +95,9 @@
     <string name="home_call_noise_off">Teraz nic nie informuje cię o odgłosie z kamery.</string>
     <string name="home_muted_hint">Dźwięk jest wyciszony na tym telefonie. Alarm przy utracie połączenia pozostaje włączony.</string>
     <string name="home_volume_zero_hint">Głośność multimediów telefonu jest ustawiona na zero. Nie słyszysz kamery.</string>
+    <string name="home_dnd_hint">Tryb taki jak „Nie przeszkadzać” wycisza teraz alarmy. Jeśli połączenie zostanie utracone, alarm nie zadzwoni ani nie zawibruje.</string>
+    <string name="home_volume_zero_dnd_hint">Tryb taki jak „Nie przeszkadzać” wycisza teraz dźwięk kamery. Nie słyszysz kamery, a zwiększenie głośności nie pomoże.</string>
+    <string name="home_bluetooth_hint">Dźwięk z kamery trafia do urządzenia Bluetooth. Słyszysz go tylko tam.</string>
     <string name="home_disclaimer">NapReceiver nie jest wyrobem medycznym i nie zastępuje nadzoru.</string>
     <string name="camera_title_new">Skonfiguruj kamerę</string>
     <string name="camera_title_edit">Kamera</string>
@@ -226,6 +230,8 @@
     <string name="notification_level">Dźwięk %1$s</string>
     <string name="notification_muted">wyciszono</string>
     <string name="notification_volume_zero">głośność zero</string>
+    <string name="notification_dnd">alarm wyciszony przez tryb</string>
+    <string name="notification_bluetooth">dźwięk przez Bluetooth</string>
     <string name="setting_keep_screen_on_title">Nie wyłączaj ekranu</string>
     <string name="setting_keep_screen_on_text">Gdy monitorowanie działa, a obraz jest na ekranie. Wyłączone: ekran wyłącza się jak zwykle, a monitorowanie trwa dalej. Działa od razu.</string>
     <!-- F8a, issue #242: the picture in a small window when the user leaves the app. -->
@@ -274,6 +280,8 @@
     <string name="start_problem_volume_text">Możesz nie usłyszeć dziecka. Alarm przy utracie połączenia używa głośności alarmu telefonu.</string>
     <string name="start_problem_bluetooth_title">Dźwięk trafia do urządzenia Bluetooth</string>
     <string name="start_problem_bluetooth_text">Dziecko słyszysz tylko na tym urządzeniu. Jeśli urządzenie się wyłączy lub straci połączenie, dźwięk wróci do telefonu, z głośnością ustawioną dla głośnika telefonu, która może być niższa lub zerowa. Jeśli urządzenie pozostanie połączone, ale nie masz go na sobie, nic nie usłyszysz.</string>
+    <string name="start_problem_dnd_title">„Nie przeszkadzać” lub inny tryb wycisza alarmy</string>
+    <string name="start_problem_dnd_text">Tryb taki jak „Nie przeszkadzać” wycisza teraz alarmy. Dopóki jest włączony, alarm nie zadzwoni ani nie zawibruje, jeśli połączenie z kamerą zostanie utracone. Wyłącz ten tryb albo zezwól w nim na alarmy.</string>
     <string name="start_problem_battery_title">Niski poziom baterii</string>
     <string name="start_problem_battery_text">Telefon się nie ładuje i może nie wytrzymać całej nocy. Jeśli się wyłączy, nie będzie alarmu.</string>
     <string name="channel_warning">Ostrzeżenia</string>
@@ -289,7 +297,7 @@
     <string name="setting_volume_warning_text">Przed włączeniem monitorowania.</string>
     <string name="setting_volume_warning_percent_title">Ostrzegaj poniżej</string>
     <string name="setting_bluetooth_warning_title">Ostrzegaj, gdy dźwięk trafia do urządzenia Bluetooth</string>
-    <string name="setting_bluetooth_warning_text">Przed włączeniem monitorowania. Wyłącz, jeśli zawsze słuchasz przez urządzenie Bluetooth.</string>
+    <string name="setting_bluetooth_warning_text">Przed włączeniem i w trakcie monitorowania. Wyłącz, jeśli zawsze słuchasz przez urządzenie Bluetooth.</string>
     <string name="notification_battery">Bateria %1$d %%</string>
     <string name="setting_battery_warning_lowered">Im później ostrzeżenie, tym mniej czasu zostaje na podłączenie telefonu do ładowarki.</string>
     <string name="setting_volume_warning_off">Bez tego ostrzeżenia możesz zacząć noc, w której nie usłyszysz dziecka.</string>
@@ -535,7 +543,7 @@
     <string name="channel_monitoring_text">Dyskretne powiadomienie podczas monitorowania, z przyciskami do wyciszania i kończenia.</string>
     <string name="channel_alarm_text">Wszystkie alarmy aplikacji: gdy połączenie z kamerą zostanie utracone, gdy monitorowanie zostało przerwane lub się zakończyło, oraz alarm testowy. Otwiera ekran alarmu nad ekranem blokady. Dźwięk odtwarza aplikacja z głośnością alarmu. Jeśli wyłączysz lub wyciszysz te powiadomienia, alarm i tak zabrzmi, ale ekran alarmu się nie pojawi.</string>
     <string name="channel_notices">Informacje</string>
-    <string name="channel_notices_text">Informacje bez własnego dźwięku: połączenie wróciło, monitorowanie się nie włączyło, kamera ma nowy adres.</string>
+    <string name="channel_notices_text">Informacje bez własnego dźwięku: połączenie wróciło, monitorowanie się nie włączyło, kamera ma nowy adres, tryb taki jak „Nie przeszkadzać” wycisza alarmy.</string>
     <string name="channel_warning_text">Ostrzeżenia podczas monitorowania, na przykład o słabej baterii. Krótki sygnał odtwarza sama aplikacja.</string>
     <string name="channel_resumed_text">Pojawia się, gdy monitorowanie zostało przerwane i znowu działa, na przykład po aktualizacji aplikacji.</string>
     <string name="channel_restart_text">Przypomnienie o ponownym włączeniu monitorowania po ponownym uruchomieniu telefonu.</string>

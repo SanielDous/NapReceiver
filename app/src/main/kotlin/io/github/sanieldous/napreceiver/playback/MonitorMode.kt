@@ -237,6 +237,28 @@ object MonitorMode {
     var mediaVolumeZero: Boolean = false
 
     /**
+     * F23, F27 (issue #261, point 2): "Do not disturb" silences alarms while monitoring runs. A
+     * note of its own beside what is heard; no alarm.
+     */
+    @Volatile
+    var alarmSilencedByDnd: Boolean = false
+
+    /**
+     * F27 (issue #261, point 4): the sound of the monitor goes to a Bluetooth device while
+     * monitoring runs, and the warning about it is switched on (14.3). A note; no alarm.
+     */
+    @Volatile
+    var soundOnBluetooth: Boolean = false
+
+    /**
+     * Owner decision of 23.12.2026 (issue #261): [mediaVolumeZero] is the work of a mode of "Do not
+     * disturb" (total silence, or priority mode that leaves media out), so turning up the volume
+     * cannot help.
+     */
+    @Volatile
+    var volumeZeroByDnd: Boolean = false
+
+    /**
      * F11, F33: whether the user hears the monitor on this phone, and if not, why, as the state on
      * the screens says it. [Hearing.HEARD] while monitoring is off. Read by the hint when the app is
      * left (F9a).

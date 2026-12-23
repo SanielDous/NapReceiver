@@ -709,6 +709,7 @@ fun AppScreen(
                         onChooseCamera = ::choose,
                         onOpenSettings = { screen = Screen.SETTINGS },
                         onRaiseVolume = { onFixStartProblem(StartProblem.MEDIA_VOLUME_LOW) },
+                        onOpenDoNotDisturb = { onFixStartProblem(StartProblem.ALARMS_SILENCED_BY_DND) },
                         lowBatteryPercent = (settings ?: AppSettings()).lowBatteryPercent,
                         pictureZoom = homeZoom,
                     )

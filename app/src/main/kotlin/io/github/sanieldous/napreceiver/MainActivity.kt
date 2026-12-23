@@ -399,6 +399,10 @@ class MainActivity : ComponentActivity() {
             StartProblem.NOTICE_CHANNELS_BLOCKED -> NotificationChannels.blockedNoticeChannels(this).singleOrNull()
                 ?.let { openChannel(it) }
                 ?: open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            // Issue #261: the page of "Do not disturb", or the list of modes on Android 15 and later,
+            // where alarms are let through or the mode is ended. A phone without it lands on the
+            // settings (see open).
+            StartProblem.ALARMS_SILENCED_BY_DND -> open(DeviceChecks.doNotDisturbSettings())
             StartProblem.BLUETOOTH_OUTPUT, StartProblem.BATTERY_LOW, StartProblem.ALARM_VOLUME_FIXED -> Unit
         }
     }

@@ -93,6 +93,9 @@ public object NoiseReport {
      * this needs sound from the camera whose level can be measured, and no alarm: while the alarm
      * is on or its sound still plays, the vibration of a noise is left out. The app and the media
      * card say this to the user, so it must be the same check that decides the vibration.
+     * [vibrationSilenced]: a mode of "Do not disturb" that silences alarms drops the vibration as
+     * well (AOSP, `ZenModeHelper.applyRestrictions` for `USAGE_ALARM`, review of #284, M1), so no
+     * vibration is promised then.
      */
     public fun active(
         mode: NoiseVibration,
@@ -102,7 +105,8 @@ public object NoiseReport {
         connected: Boolean,
         measurable: Boolean,
         alarm: Boolean,
-    ): Boolean = connected && measurable && !alarm && wanted(mode, inCall, mutedByUser, mediaVolumeZero)
+        vibrationSilenced: Boolean = false,
+    ): Boolean = connected && measurable && !alarm && !vibrationSilenced && wanted(mode, inCall, mutedByUser, mediaVolumeZero)
 }
 
 /**

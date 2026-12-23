@@ -36,6 +36,10 @@ public object StatusLine {
      * [stream] says that the main stream runs in place of the background stream (F18b); it stands
      * behind the silence hint, and only while the watchdog counts the stream as [connected], like
      * the level beside it: not while a change of mode or the first connection waits for sound.
+     * [notes] are the short notes about the phone (issue #261: "Do not disturb" that silences the
+     * alarm, sound on a Bluetooth device). They stand right behind what is heard, before the
+     * battery, also during an outage: an alarm that "Do not disturb" would silence matters most
+     * then.
      * Empty texts are left out.
      */
     public fun parts(
@@ -49,6 +53,7 @@ public object StatusLine {
         picture: String = "",
         stream: String = "",
         connected: Boolean = true,
+        notes: List<String> = emptyList(),
     ): List<String> {
         val heard = when {
             hearingInTitle -> listOf(vibrates)
@@ -56,7 +61,7 @@ public object StatusLine {
             else -> listOf(hearing, vibrates)
         }
         val rest = if (cause.isEmpty()) listOf(battery, silenceHint, stream.takeIf { connected }.orEmpty(), level, picture) else listOf(battery)
-        return (listOf(cause) + heard + rest).filter { it.isNotEmpty() }
+        return (listOf(cause) + heard + notes + rest).filter { it.isNotEmpty() }
     }
 
     public fun join(parts: List<String>): String = parts.joinToString(SEPARATOR)

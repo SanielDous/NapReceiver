@@ -465,6 +465,20 @@ class HomeScreenUiTest {
         compose.waitUntil(DEVICE_REFRESH_WAIT_MS) { titleIs(R.string.start_problem_alarm_volume_fixed_title) }
         assertTrue(compose.onAllNodesWithTag("setup_alarm_volume").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithTag("setup_alarm_volume_note").fetchSemanticsNodes().isEmpty())
+
+        // Issue #261, review of #284 (S1): a mode that silences alarms makes Android report the
+        // alarm volume as zero. The step names the mode instead, with its way out, and no "turn up".
+        compose.runOnIdle { state = READY.copy(alarmVolumePercent = 0, alarmsSilencedByDnd = true) }
+        compose.waitUntil(DEVICE_REFRESH_WAIT_MS) { titleIs(R.string.start_problem_dnd_title) }
+        compose.onNodeWithTag("setup_alarm_volume_text")
+            .assertTextEquals(context.getString(R.string.start_problem_dnd_text))
+        assertTrue(compose.onAllNodesWithTag("setup_alarm_volume").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("setup_open_dnd").performScrollTo()
+            .assertTextEquals(context.getString(R.string.action_open_setting))
+            .performClick()
+        compose.runOnIdle {
+            assertEquals(StartProblem.ALARMS_SILENCED_BY_DND, asked.last())
+        }
     }
 
     /**

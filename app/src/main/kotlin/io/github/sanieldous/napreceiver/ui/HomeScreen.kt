@@ -192,6 +192,8 @@ fun HomeScreen(
     // F42: the hint is on the screen; a notice that rings has done its job.
     onEndedHintShown: () -> Unit = {},
     onRaiseVolume: () -> Unit = {},
+    // Issue #261: the page of "Do not disturb" in Android's settings.
+    onOpenDoNotDisturb: () -> Unit = {},
     // F28: the limit of the battery warning, the one the checks before a start use.
     lowBatteryPercent: Int? = AppSettings().lowBatteryPercent,
     // F6: the zoom of the picture; one kept above the screen keeps it across a visit to another screen.
@@ -419,7 +421,8 @@ fun HomeScreen(
                         // Issue #93, decision of 12.12.2026: the state is the one thing this screen is
                         // for. The reasons for not hearing the camera follow right below its card.
                         StateCard(ui, camera?.settings?.name ?: stringResource(R.string.app_name), compact, aboveButtons, choosable = choosable && !ui.alarmSounding, onChoose = { choosing = true })
-                        HearingHints(ui, muted, onRaiseVolume)
+                        HearingHints(ui, muted, onRaiseVolume, onOpenDoNotDisturb)
+                        DeviceNoteHints(ui, onOpenDoNotDisturb)
                     },
                     // F7: while the picture is on screen, unless switched off in the settings; in the
                     // full screen as well, which is the same picture.
@@ -1038,6 +1041,8 @@ internal fun stateTone(ui: MonitorUi): StateTone = when {
     !ui.running && (ui.endedUnexpectedly || (ui.noticeStartFailed && ui.notice.isNotEmpty())) -> StateTone.WARNING
     !ui.running -> StateTone.OFF
     ui.hearingInState || (ui.state == WatchdogState.INTERRUPTED && !ui.resuming && !ui.starting) -> StateTone.WARNING
+    // Issue #261: "Do not disturb" that silences the alarm, or the sound on a Bluetooth device.
+    ui.deviceNote -> StateTone.WARNING
     else -> StateTone.CALM
 }
 
@@ -1342,8 +1347,31 @@ internal fun longestWordWidth(measurer: TextMeasurer, text: String, style: TextS
  * silence, for example once the user asked for the sound during a call.
  */
 @Composable
-private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Unit) {
-    if (ui.running && ui.volumeZero) {
+private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Unit, onOpenDoNotDisturb: () -> Unit) {
+    if (ui.running && ui.volumeZero && ui.volumeZeroByDnd) {
+        // Owner decisions of 23.12.2026 (issue #261): a mode of "Do not disturb" mutes the camera
+        // (total silence, or priority mode without media), and turning up cannot help: Android
+        // refuses it. The hint names the cause. Its way out is the button of the note about the
+        // alarm right below (DeviceNoteHints); a mode that lets alarms through has no such note,
+        // so the hint brings its own then.
+        Text(
+            (stringResource(R.string.home_volume_zero_dnd_hint) + " " + ui.noiseHint).trim(),
+            color = NapTheme.extended.warning,
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("home_volume_zero_dnd_hint"),
+        )
+        if (!ui.alarmSilencedByDnd) {
+            OutlinedButton(
+                onClick = onOpenDoNotDisturb,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("home_volume_zero_open_dnd"),
+            ) {
+                Text(stringResource(R.string.action_open_setting))
+            }
+        }
+    } else if (ui.running && ui.volumeZero) {
         // F11, F33: the media volume of the phone at zero is silence as well, and the app can help
         // with it: the same way out as in the checks before a start (F27).
         Text(
@@ -1367,6 +1395,44 @@ private fun HearingHints(ui: MonitorUi, muted: Boolean, onRaiseVolume: () -> Uni
             (stringResource(R.string.home_muted_hint) + " " + ui.noiseHint).trim(),
             color = NapTheme.extended.warning,
             modifier = Modifier.testTag("home_muted_hint"),
+        )
+    }
+}
+
+/**
+ * Issue #261, points 2 and 4: notes about the phone, below the reasons for not hearing the camera
+ * and in the same warning colour. They stand beside those, not instead of them: the camera may be
+ * heard while "Do not disturb" would silence the alarm. "Do not disturb" has its way out, the page
+ * of Android's settings; Bluetooth has none the app could open.
+ */
+@Composable
+private fun DeviceNoteHints(ui: MonitorUi, onOpenDoNotDisturb: () -> Unit) {
+    if (!ui.running) return
+    if (ui.alarmSilencedByDnd) {
+        Text(
+            stringResource(R.string.home_dnd_hint),
+            color = NapTheme.extended.warning,
+            // Review of #284, L4: the state's words do not change for a note, so TalkBack is told here.
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("home_dnd_hint"),
+        )
+        OutlinedButton(
+            onClick = onOpenDoNotDisturb,
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("home_open_dnd"),
+        ) {
+            Text(stringResource(R.string.action_open_setting))
+        }
+    }
+    if (ui.soundOnBluetooth) {
+        Text(
+            stringResource(R.string.home_bluetooth_hint),
+            color = NapTheme.extended.warning,
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("home_bluetooth_hint"),
         )
     }
 }

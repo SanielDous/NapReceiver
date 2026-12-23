@@ -66,6 +66,8 @@ import io.github.sanieldous.napreceiver.MainActivity
 import io.github.sanieldous.napreceiver.R
 import io.github.sanieldous.napreceiver.core.alarm.TestAlarm
 import io.github.sanieldous.napreceiver.core.audio.AudioLevel
+import io.github.sanieldous.napreceiver.core.audio.DeviceNote
+import io.github.sanieldous.napreceiver.core.audio.DeviceNotes
 import io.github.sanieldous.napreceiver.core.audio.Hearing
 import io.github.sanieldous.napreceiver.core.audio.MonitorVolume
 import io.github.sanieldous.napreceiver.core.audio.NoiseAlert
@@ -141,6 +143,7 @@ import io.github.sanieldous.napreceiver.data.MonitoringMarker
 import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.data.SettingsStore
 import io.github.sanieldous.napreceiver.device.BatteryReader
+import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.discovery.CameraLocating
 import io.github.sanieldous.napreceiver.discovery.CameraLocator
 import io.github.sanieldous.napreceiver.discovery.CameraRoutes
@@ -412,6 +415,8 @@ class MonitorService : MediaSessionService() {
      * the monitor is not heard: during a call, while muted, or with the media volume at zero.
      */
     private fun reportNoise(loudestDbfs: Double?) {
+        // Once a second, before what depends on it: the vibration and the notes (issue #261).
+        alarmsSilencedNow = monitoring && runCatching { deviceChecks.alarmsSilencedByDnd() }.getOrDefault(false)
         val volumeZero = mediaVolumeZero()
         val active = noiseVibrationOn(volumeZero)
         if (noiseAlert.update(clock(), active, loudestDbfs ?: Double.NEGATIVE_INFINITY)) {
@@ -420,7 +425,95 @@ class MonitorService : MediaSessionService() {
         }
         // What is shown follows, for example once the level can be measured, or when the media
         // volume reached zero or left it, by its keys or because the sound went to another output.
-        if (monitoring && (active != vibrationShown || volumeZero != volumeZeroShown)) showState(watchdog.snapshot)
+        if (monitoring && (active != vibrationShown || volumeZero != volumeZeroShown || deviceNotes() != notesShown)) {
+            showState(watchdog.snapshot)
+        }
+    }
+
+    /**
+     * Issue #261: a mode of "Do not disturb" silences alarms, as read with the last tick of
+     * [reportNoise]. A phone that refuses the reading gets no note, never a broken service.
+     */
+    private var alarmsSilencedNow = false
+
+    /** The notes about the phone that the app and the media card said last (issue #261). */
+    private var notesShown: List<DeviceNote> = emptyList()
+
+    private val deviceChecks by lazy { DeviceChecks(this) }
+
+    /**
+     * Issue #261, points 2 and 4: "Do not disturb" that silences the alarm, and the sound of the
+     * monitor on a Bluetooth device, read as the check before a start reads them, once a second
+     * with the media volume (see [reportNoise]). Only notes: the watchdog and the alarm never
+     * depend on them. A debug build lets the tests say where the sound goes, since the emulator
+     * has no Bluetooth device.
+     */
+    private fun deviceNotes(): List<DeviceNote> {
+        if (!monitoring) return emptyList()
+        // A phone that refuses a reading gets no note, never a broken service. With the warning
+        // about Bluetooth switched off, the output is not read at all.
+        val bluetooth = settings.warnOnBluetoothOutput &&
+            ((if (debuggable()) bluetoothOutputForTests else null) ?: runCatching { deviceChecks.soundOnBluetooth() }.getOrDefault(false))
+        return DeviceNotes.of(
+            alarmSilencedByDnd = alarmsSilencedNow,
+            soundOnBluetooth = bluetooth,
+            warnOnBluetoothOutput = settings.warnOnBluetoothOutput,
+        )
+    }
+
+    /**
+     * Owner decision of 23.12.2026 (issue #261): whether the notification stands that a mode which
+     * silences alarms came on during this run. One per switch-on: it goes when the mode goes off or
+     * monitoring stops, and comes again only with the next switch-on. On the channel of the notices,
+     * without a sound of its own: a sound would pretend that something gets through the mode, and
+     * under total silence nothing does, this notification included.
+     */
+    private var dndNoticePosted = false
+
+    private fun updateDndNotice(silenced: Boolean) {
+        if (silenced == dndNoticePosted) return
+        dndNoticePosted = silenced
+        val notifications = getSystemService(NotificationManager::class.java)
+        if (!silenced) {
+            notifications.cancel(NOTIFICATION_DND)
+            return
+        }
+        DiagnosticLog.add(LOG_TAG, "a mode that silences alarms came on: notification posted")
+        // A phone that refuses the notification still has the note on the screens.
+        runCatching { notifications.notify(NOTIFICATION_DND, buildDndNotification()) }
+    }
+
+    /**
+     * Review of #284, round 3, N1: removes the notification whatever [dndNoticePosted] says. After a
+     * process death the notification stands while the flag of the new process is false, and it
+     * would go on saying that a mode silences alarms. So: when the service is created, at the start
+     * of every run and at every stop.
+     */
+    private fun cancelDndNotice() {
+        dndNoticePosted = false
+        runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_DND) }
+    }
+
+    /** The texts of the check before a start, which say the same; "open setting" opens the modes. */
+    private fun buildDndNotification(): Notification {
+        val text = getString(R.string.start_problem_dnd_text)
+        val openSetting = PendingIntent.getActivity(
+            this,
+            REQUEST_DND_SETTINGS,
+            DeviceChecks.doNotDisturbSettings().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Builder(this, CHANNEL_NOTICES)
+            .setSmallIcon(R.drawable.ic_stat_monitor)
+            .setColor(getColor(R.color.notification_warning))
+            .setContentTitle(getString(R.string.start_problem_dnd_title))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(openApp())
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null, getString(R.string.action_open_setting), openSetting).build())
+            .build()
     }
 
     /** Whether the app and the media card said last that a noise makes the phone vibrate. */
@@ -451,6 +544,8 @@ class MonitorService : MediaSessionService() {
             connected = watchdog.snapshot.state == WatchdogState.CONNECTED,
             measurable = levelMeter.measurable,
             alarm = MonitorMode.alarm || MonitorMode.alarmSounding,
+            // Review of #284, M1: such a mode drops the vibration of a noise as well.
+            vibrationSilenced = alarmsSilencedNow,
         )
 
     private var batteryWatch = BatteryWatch(null, 0)
@@ -1395,19 +1490,28 @@ class MonitorService : MediaSessionService() {
             ?: (!getSystemService(PowerManager::class.java).isInteractive ||
                 getSystemService(KeyguardManager::class.java).isKeyguardLocked)
 
-    /** The two switches apply at once during a run, in both directions. */
+    /**
+     * The two switches of the picture and the warning about Bluetooth apply at once during a run,
+     * in both directions.
+     */
     private var settingsListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     // A save rewrites every key; one reload after them is enough.
     private val settingsChanged = Runnable {
         if (!monitoring) return@Runnable
         val stored = SettingsStore(this).load()
+        // Review of #284, S2: the warning about Bluetooth applies during the run as well (14.3).
+        val bluetoothWarningChanged = stored.warnOnBluetoothOutput != settings.warnOnBluetoothOutput
         settings = settings.copy(
             notificationPicture = stored.notificationPicture,
             pictureOnLockScreen = stored.pictureOnLockScreen,
             pictureFollowsZoom = stored.pictureFollowsZoom,
+            warnOnBluetoothOutput = stored.warnOnBluetoothOutput,
         )
-        if (stored.notificationPicture == pictureOn && stored.pictureOnLockScreen == pictureOnLockScreen) return@Runnable
+        if (stored.notificationPicture == pictureOn && stored.pictureOnLockScreen == pictureOnLockScreen) {
+            if (bluetoothWarningChanged) showState(watchdog.snapshot)
+            return@Runnable
+        }
         setPictures(stored.notificationPicture, stored.pictureOnLockScreen)
         updateVideoDecoding()
         showState(watchdog.snapshot)
@@ -2218,6 +2322,18 @@ class MonitorService : MediaSessionService() {
         val vibrates = noiseVibrationOn(volumeZero)
         vibrationShown = vibrates
         updateHints(vibrates)
+        // Issue #261: notes of their own beside what is heard, in amber on the home screen and in
+        // the line below the state; no alarm.
+        val notes = deviceNotes()
+        if (notes != notesShown) DiagnosticLog.add(LOG_TAG, "notes about the phone: " + (if (notes.isEmpty()) "none" else notes.toString()))
+        notesShown = notes
+        MonitorMode.alarmSilencedByDnd = DeviceNote.ALARM_SILENCED_BY_DND in notes
+        updateDndNotice(MonitorMode.alarmSilencedByDnd)
+        MonitorMode.soundOnBluetooth = DeviceNote.SOUND_ON_BLUETOOTH in notes
+        // Owner decisions of 23.12.2026 (issue #261): total silence, or priority mode without
+        // media, mutes the camera; the hint then names the mode instead of offering to turn up.
+        MonitorMode.volumeZeroByDnd = MonitorMode.mediaVolumeZero &&
+            runCatching { deviceChecks.cameraSilencedByDnd(mediaVolumeZero = true) }.getOrDefault(false)
         val hearingText = when (heard) {
             Hearing.HEARD -> ""
             Hearing.MUTED -> getString(R.string.notification_muted)
@@ -2242,6 +2358,14 @@ class MonitorService : MediaSessionService() {
                 picture = if (shownPicture != null) pictureTime else "",
                 stream = streamShort,
                 connected = snapshot.state == WatchdogState.CONNECTED,
+                notes = notes.map {
+                    getString(
+                        when (it) {
+                            DeviceNote.ALARM_SILENCED_BY_DND -> R.string.notification_dnd
+                            DeviceNote.SOUND_ON_BLUETOOTH -> R.string.notification_bluetooth
+                        },
+                    )
+                },
             ),
         )
         // The card shows icons only, so a question it asks stands in words below the title.
@@ -2700,6 +2824,8 @@ class MonitorService : MediaSessionService() {
         // F43: a crash leaves one line behind for the service that Android starts again.
         CrashNote.install(this)
         DiagnosticLog.captureMedia3()
+        // N1: no run belongs to this new service yet; a notification about a mode is left over.
+        cancelDndNotice()
         // N4, issue #142: also when Android starts the service without the app: no old shared log stays.
         val appContext = applicationContext
         Thread { runCatching { LogExport.deleteLeftOver(appContext) } }.start()
@@ -3487,6 +3613,9 @@ class MonitorService : MediaSessionService() {
         endTestAlarm(TestAlarm.End.MONITORING_STARTED, leaveFront = false)
         // F41: a start of the user ends the alarm that said monitoring had ended.
         endEndedAlarm(acknowledged = false)
+        // N1: a notification about a mode left by a process that died; the first reading of this run
+        // posts it again if the mode is still on.
+        cancelDndNotice()
         wakeLock.acquire()
         MonitorMode.notice = ""
         startForeground(
@@ -3742,6 +3871,12 @@ class MonitorService : MediaSessionService() {
         MonitorMode.backgroundFallbackCamera = ""
         // After the state of the stop was shown, which reads the volume once more.
         MonitorMode.mediaVolumeZero = false
+        MonitorMode.alarmSilencedByDnd = false
+        MonitorMode.soundOnBluetooth = false
+        MonitorMode.volumeZeroByDnd = false
+        alarmsSilencedNow = false
+        cancelDndNotice()
+        notesShown = emptyList()
         MonitorMode.hearing = Hearing.HEARD
         MonitorMode.inCall = false
         MonitorMode.connectedOnce = false
@@ -4249,6 +4384,9 @@ class MonitorService : MediaSessionService() {
         private const val REQUEST_CONFIRM = 8
         private const val REQUEST_CANCEL = 9
 
+        /** Issue #261: "open setting" in the notification about a mode that silences alarms. */
+        private const val REQUEST_DND_SETTINGS = 11
+
         /** O12: acknowledges the test alarm only; see [acknowledgeTestAlarm]. */
         private const val ACTION_ACKNOWLEDGE_TEST = "io.github.sanieldous.napreceiver.action.ACKNOWLEDGE_TEST"
 
@@ -4294,6 +4432,10 @@ class MonitorService : MediaSessionService() {
         @VisibleForTesting
         const val NOTIFICATION_BACK = 8
         private const val NOTIFICATION_START_FAILURE = 3
+
+        /** Issue #261: a mode that silences alarms came on during monitoring. */
+        @VisibleForTesting
+        const val NOTIFICATION_DND = 9
         private const val LOG_TAG = "Monitor"
         private const val LOG_WATCHDOG = "Watchdog"
         private const val MAX_DROPPED_VIDEO_FRAMES_TO_NOTIFY = 50
@@ -4330,6 +4472,14 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var callForTests: Boolean? = null
+
+        /**
+         * Issue #261, point 4: tests say whether the sound goes to a Bluetooth device, in the place
+         * of the phone; the emulator has none. Debug builds only.
+         */
+        @Volatile
+        @VisibleForTesting
+        var bluetoothOutputForTests: Boolean? = null
 
         /** O12: tests let the test alarm end by itself sooner. Debug builds only. */
         @Volatile

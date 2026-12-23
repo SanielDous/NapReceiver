@@ -1046,8 +1046,16 @@ class ResumeAfterDeathTest {
         MonitorMode.endedUnexpectedly = false
     }
 
+    /**
+     * Waits until a screen shows [tag]. Right after a pending intent or a closed scenario there may
+     * be no activity with Compose for a moment; the rule then throws instead of finding nothing
+     * ("No compose hierarchies found", CI 51365071996 at the start check after a tap on the notice),
+     * so that moment counts as "not yet", up to the same 10 s.
+     */
     private fun waitForTag(tag: String) {
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) {
+            runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
     }
 
     /** Lets time pass; with the activity open the screens keep working only while the rule waits. */
