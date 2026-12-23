@@ -36,15 +36,38 @@ mkdir -p "$out"
 to_env() { [[ -n "${GITHUB_ENV:-}" ]] && echo "$1" >> "$GITHUB_ENV"; return 0; }
 
 if ! command -v pulseaudio >/dev/null || ! command -v pactl >/dev/null || ! command -v Xvfb >/dev/null; then
-  sudo apt-get update -q
-  sudo apt-get install -y -q --no-install-recommends pulseaudio pulseaudio-utils xvfb
+  # The runners' package mirror sometimes slows to a crawl (25 KB/s, one package stalling for
+  # minutes): retry a stalled download instead of waiting on it. The calling step has a time
+  # limit of its own; when it runs out, emulator-audio-failed.sh names the failure.
+  apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30)
+  sudo apt-get "${apt_opts[@]}" update -q
+  # pulseaudio depends on libasound2-plugins, the ALSA plugins, which pull in FFmpeg's codecs:
+  # 30 of the 40 MB and most of the 57 packages to download. Nothing here goes through ALSA:
+  # QEMU talks to PulseAudio itself (QEMU_AUDIO_DRV=pa) and host-ear.py records with parec. An
+  # empty package that provides libasound2-plugins stands in for it.
+  stand_in=$(mktemp -d)
+  mkdir -p "$stand_in/pkg/DEBIAN"
+  cat > "$stand_in/pkg/DEBIAN/control" << 'EOF'
+Package: napreceiver-no-alsa-plugins
+Version: 1.0
+Architecture: all
+Maintainer: NapReceiver end-to-end tests <noreply@example.invalid>
+Provides: libasound2-plugins
+Description: Empty stand-in for libasound2-plugins on the test runner
+ The emulator's audio path does not use ALSA; this keeps FFmpeg's codecs off the runner.
+EOF
+  dpkg-deb --root-owner-group --build "$stand_in/pkg" "$stand_in/no-alsa-plugins.deb"
+  sudo dpkg -i "$stand_in/no-alsa-plugins.deb"
+  sudo apt-get "${apt_opts[@]}" install -y -q --no-install-recommends pulseaudio pulseaudio-utils xvfb
   # The X libraries of the emulator's window.
-  sudo apt-get install -y -q --no-install-recommends \
+  sudo apt-get "${apt_opts[@]}" install -y -q --no-install-recommends \
     libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
     libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-xfixes0 \
     libnss3 libxcomposite1 libxcursor1 libxdamage1 libxi6 libxtst6 libgl1 libegl1 ||
     echo "::warning::Some X libraries of the emulator's window could not be installed."
 fi
+# For emulator-audio-failed.sh: the packages are in place.
+touch "$out/packages-installed"
 
 if [[ -z "${DISPLAY:-}" ]]; then
   nohup Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp > "$out/xvfb.log" 2>&1 &
