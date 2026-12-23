@@ -377,9 +377,13 @@ class ScreenMatrixTest(private val run: Run) {
     /** What each case must show besides what every screen must. */
     private fun rules(case: Case): ScreenRules = when (case) {
         Case.HOME_NO_CAMERA, Case.HOME_OFF, Case.HOME_CONNECTING, Case.HOME_CONNECTED, Case.HOME_INTERRUPTED, Case.HOME_ENDED ->
-            ScreenRules(covers = listOf(HOME_COVER), musts = homeMusts())
+            ScreenRules(covers = listOf(HOME_COVER), musts = homeMusts(), moreBelow = HOME_MORE_BELOW)
         Case.HOME_ALARM, Case.HOME_TEST_ALARM ->
-            ScreenRules(covers = listOf(HOME_COVER), musts = homeMusts() + Must.tag("acknowledge alarm", "home_acknowledge", Room.WHOLE_AT_REST))
+            ScreenRules(
+                covers = listOf(HOME_COVER),
+                musts = homeMusts() + Must.tag("acknowledge alarm", "home_acknowledge", Room.WHOLE_AT_REST),
+                moreBelow = HOME_MORE_BELOW,
+            )
         Case.HOME_CAMERA_CHOICE, Case.START_CHECK, Case.CAMERA_SEARCH_DIALOG, Case.STREAM_PICK -> ScreenRules(dialogOnly = true)
         Case.ALARM_SCREEN, Case.ALARM_SCREEN_TEST -> ScreenRules(musts = listOf(Must.tag("acknowledge alarm", "alarm_acknowledge", Room.WHOLE_AT_REST)))
         Case.SETUP_SAFETY_NOTE -> ScreenRules(musts = listOf(SAFETY_NOTE))
@@ -649,6 +653,9 @@ class ScreenMatrixTest(private val run: Run) {
         }
 
         private val HOME_COVER = Cover(tag = "home_bottom_actions", behind = "home_content")
+
+        /** O13, F8: the fade above the bottom of the home screen while more is below. */
+        private val HOME_MORE_BELOW = MoreBelow(tag = "home_more_below", content = "home_content")
 
         /** O13: every statement of the safety note of the setup and the settings, each whole in view once scrolled to. */
         private val SAFETY_NOTE = Must.tag("the safety note", "safety_note", Room.REACHABLE, eachText = true)

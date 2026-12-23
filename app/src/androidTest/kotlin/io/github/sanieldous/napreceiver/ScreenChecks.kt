@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -75,6 +76,7 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
                 if (skipMain && nodes.any { tagOf(it) == rules.frameTag }) continue
                 atRest(root, nodes, frame, rules, pending, ::add)
             }
+            rules.moreBelow?.let { cue -> moreBelow(cue, ::add) }
             mustsAtRest(rules, pending, ::add)
             reach(pending, rules, scrolled, ::add)
             for (root in mergedRoots()) {
@@ -87,6 +89,20 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         }
         findings.forEach { Log.w(LOG_TAG, it) }
         return findings
+    }
+
+    /**
+     * O13, F8: at rest, the cue that more is below stands exactly while the scrolling content has
+     * more below what is in view.
+     */
+    private fun moreBelow(cue: MoreBelow, add: (String, String) -> Unit) {
+        val container = compose.onAllNodesWithTag(cue.content).fetchSemanticsNodes().firstOrNull() ?: return
+        val range = container.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) ?: return
+        val more = range.value() < range.maxValue() - SLACK_PX
+        val shown = compose.onAllNodesWithTag(cue.tag).fetchSemanticsNodes().isNotEmpty()
+        Log.i(LOG_TAG, "more below: ${range.maxValue() - range.value()} px, cue ${if (shown) "shown" else "not shown"}")
+        if (more && !shown) add("no cue that more is below", "${cue.content} has ${range.maxValue() - range.value()} px more below, but no ${cue.tag}")
+        if (!more && shown) add("cue without more below", "${cue.tag} stands, but ${cue.content} has nothing more below")
     }
 
     // ---- 1. Texts at rest ----
@@ -521,6 +537,9 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
  */
 internal class Cover(val tag: String, val behind: String)
 
+/** A cue ([tag]) that more of a scrolling [content] is below what is in view. */
+internal class MoreBelow(val tag: String, val content: String)
+
 /** How much of a mandatory part must be in view. */
 internal enum class Room { WHOLE_AT_REST, FIRST_LINE_AT_REST, REACHABLE }
 
@@ -545,6 +564,7 @@ internal class ScreenRules(
     val dialogOnly: Boolean = false,
     val technicalTags: Set<String> = emptySet(),
     val frameTag: String = FRAME_TAG,
+    val moreBelow: MoreBelow? = null,
 ) {
     companion object {
         const val FRAME_TAG = "test_screen"

@@ -119,7 +119,8 @@ phone (24 dp at the top, 48 dp at the bottom); dialogs keep the width of the emu
   cut off there); the alarm screen and the safety note of the setup on the small phone in French
   at 2.0; a page of the settings; a tablet; and the home screen during an alarm on the small phone
   at 1.3 and 2.0 in all eight languages, where the safety note is reached only by scrolling (the
-  logcat line `at rest:` of `ScreenChecks` says how many of its lines stand in view).
+  logcat line `at rest:` of `ScreenChecks` says how many of its lines stand in view). On the
+  home screen the check also expects the fade `home_more_below` exactly while more is below.
 - `-Pandroid.testInstrumentationRunnerArguments.screens=all` runs the whole matrix: one test per
   language, window and font scale (168), each with every screen. Block 6 ("screens") of the big run
   (PR #275) runs it, with this argument and the class.
