@@ -55,6 +55,7 @@ class DeviceNotesE2eTest {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private lateinit var scenario: ActivityScenario<MainActivity>
+    private var mediaVolumeBefore = 0
 
     @Before
     fun setUp() {
@@ -64,6 +65,9 @@ class DeviceNotesE2eTest {
             automation.grantRuntimePermission(context.packageName, PERMISSION_LOCAL_NETWORK)
         }
         setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
+        // The camera is heard unless the test says otherwise, whatever another test left behind.
+        mediaVolumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) / 2 + 1, 0)
         MonitorService.bluetoothOutputForTests = null
         DeviceChecks.fixedForTests = null
         Cleanup.clearStores(context)
@@ -82,6 +86,7 @@ class DeviceNotesE2eTest {
             // Whatever happened: "Do not disturb" off, so that no other test runs under it.
             shell("cmd notification set_dnd off")
             MonitorService.bluetoothOutputForTests = null
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, mediaVolumeBefore, 0)
             Cleanup.stopMonitoring(context)
         } finally {
             scenario.close()
@@ -103,8 +108,11 @@ class DeviceNotesE2eTest {
         setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
         // Android passes the change on to the audio system in its own time.
         waitUntil("total silence reads as silencing alarms", UI_MS) { checks.alarmsSilencedByDnd() }
-        // For the record: whether Android shows it on the alarm stream as well (AOSP: it does).
-        Log.i(TAG, "total silence: alarm stream muted=${audio.isStreamMute(AudioManager.STREAM_ALARM)}")
+        // AOSP (AudioService.updateZenModeAffectedStreams, muteRingerModeStreams): total silence
+        // mutes the alarm and the media stream, besides the restrictions of AppOps. The app reads
+        // the media stream for "volume zero", so the camera's silence is said as well.
+        waitUntil("total silence mutes the alarm stream", UI_MS) { audio.isStreamMute(AudioManager.STREAM_ALARM) }
+        waitUntil("total silence mutes the media stream", UI_MS) { audio.isStreamMute(AudioManager.STREAM_MUSIC) }
         val problems = StartChecks.problems(checks.state(), AppSettings())
         assertTrue(problems.toString(), StartProblem.ALARMS_SILENCED_BY_DND in problems)
         assertFalse("it does not block", StartProblem.ALARMS_SILENCED_BY_DND.blocking)
@@ -141,6 +149,11 @@ class DeviceNotesE2eTest {
             setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
             waitUntil("the home screen notes it", UI_MS) { MonitorMode.alarmSilencedByDnd }
             waitUntil("the card says it", UI_MS) { note in subtitleOf(card) }
+            // Total silence mutes the media stream too: the camera is not heard either, and the
+            // state says so, as for a media volume of zero (F27).
+            val zero = context.getString(R.string.watchdog_connected_volume_zero)
+            waitUntil("the state says the camera is not heard", UI_MS) { MonitorMode.mediaVolumeZero && titleOf(card) == zero }
+            assertEquals(zero, MonitorMode.watchdogText)
             waitUntil("the notification says it", UI_MS) { note in ongoingText() }
             assertTrue(DiagnosticLog.text(), "notes about the phone: [ALARM_SILENCED_BY_DND]" in DiagnosticLog.text())
             assertQuietAndConnected()
@@ -148,6 +161,8 @@ class DeviceNotesE2eTest {
             setDnd("alarms", NotificationManager.INTERRUPTION_FILTER_ALARMS)
             waitUntil("the note goes with alarms only", UI_MS) { !MonitorMode.alarmSilencedByDnd && note !in subtitleOf(card) }
             waitUntil("the notification no longer says it", UI_MS) { note !in ongoingText() }
+            // Alarms only lets media through: the camera is heard again.
+            waitUntil("the camera is heard again", UI_MS) { !MonitorMode.mediaVolumeZero && titleOf(card) == context.getString(R.string.watchdog_connected) }
 
             setDnd("on", NotificationManager.INTERRUPTION_FILTER_NONE)
             waitUntil("the note comes back", UI_MS) { MonitorMode.alarmSilencedByDnd && note in subtitleOf(card) }

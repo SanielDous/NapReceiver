@@ -17,3 +17,11 @@ for package in com.google.android.googlequicksearchbox com.google.android.settin
     echo "::warning::Could not switch off $package: $result"
   fi
 done
+
+# Issue #261: a test that switches "Do not disturb" on and dies before its teardown would leave it
+# on for every class after it, with the alarm stream and the media stream muted.
+if result="$(adb shell cmd notification set_dnd off 2>&1)"; then
+  echo "Do not disturb off${result:+: $result}"
+else
+  echo "::warning::Could not switch off Do not disturb: $result"
+fi

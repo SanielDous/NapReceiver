@@ -41,7 +41,8 @@ build and the test camera) in the composite action `.github/actions/e2e-prepare`
 Once the emulator runs, `quiet-emulator.sh` switches off the Google app and Settings Intelligence
 of the emulator image. Now and then they made Settings search for Wi-Fi networks for about 4 s;
 the virtual Wi-Fi then stalled the camera's stream, and the sparse AAC sound got nothing for 5 to
-6 s, an outage in tests that expect none.
+6 s, an outage in tests that expect none. It also switches "Do not disturb" off, in case a test
+that switched it on (`DeviceNotesE2eTest`) died before its teardown.
 
 ## Waits of the player
 

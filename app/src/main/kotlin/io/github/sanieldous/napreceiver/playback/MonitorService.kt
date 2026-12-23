@@ -442,9 +442,10 @@ class MonitorService : MediaSessionService() {
      */
     private fun deviceNotes(): List<DeviceNote> {
         if (!monitoring) return emptyList()
-        // A phone that refuses a reading gets no note, never a broken service.
-        val bluetooth = (if (debuggable()) bluetoothOutputForTests else null)
-            ?: runCatching { deviceChecks.soundOnBluetooth() }.getOrDefault(false)
+        // A phone that refuses a reading gets no note, never a broken service. With the warning
+        // about Bluetooth switched off, the output is not read at all.
+        val bluetooth = settings.warnOnBluetoothOutput &&
+            ((if (debuggable()) bluetoothOutputForTests else null) ?: runCatching { deviceChecks.soundOnBluetooth() }.getOrDefault(false))
         return DeviceNotes.of(
             alarmSilencedByDnd = runCatching { deviceChecks.alarmsSilencedByDnd() }.getOrDefault(false),
             soundOnBluetooth = bluetooth,
