@@ -135,7 +135,7 @@
         "name": "¿Puede la app conectarse a la cámara con cifrado?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Sí, si la cámara ofrece RTSP sobre TLS: escribe su dirección con rtsps:// (puerto 322 si no indicas ninguno). La mayoría de las cámaras muestran un certificado creado por ellas mismas. La primera comprobación muestra su huella y pregunta si recordarlo; a partir de entonces la app solo se conecta mientras la cámara muestre el mismo, y si cambia, la vigilancia no se conecta y la alarma dice por qué. La imagen, el sonido y la contraseña viajan entonces cifrados por tu red; eso no protege la cámara en sí. La consulta de los streams de la cámara no va cifrada; nunca envía la contraseña en sí. Hasta ahora rtsps solo se ha probado con una cámara de prueba, todavía no con cámaras reales."
+          "text": "Sí, si la cámara ofrece RTSP sobre TLS: escribe su dirección con rtsps:// (puerto 322 si no indicas ninguno). Las cámaras suelen mostrar un certificado creado por ellas mismas. La primera comprobación muestra su huella y pregunta si la app debe recordarlo; a partir de entonces la app solo se conecta mientras la cámara muestre el mismo, y si cambia, la vigilancia no se conecta y la app dice por qué: con un aviso al empezar, en la alarma durante la vigilancia. La imagen, el sonido y la contraseña viajan entonces cifrados por tu red; eso no protege la cámara en sí, y solo sirve si el certificado recordado es realmente el de la cámara. La consulta de los streams de la cámara no va cifrada; nunca envía la contraseña en sí. Hasta ahora rtsps solo se ha probado con una cámara de prueba, todavía no con cámaras reales."
         }
       }
     ]
@@ -251,13 +251,15 @@
 
     <h2 id="cifrado">¿Puede la app conectarse a la cámara con cifrado?</h2>
     <p>Sí, si la cámara ofrece RTSP sobre TLS: escribe su dirección con
-      <code>rtsps://</code> (puerto 322 si no indicas ninguno). La mayoría de las cámaras
-      muestran un certificado creado por ellas mismas. La primera comprobación muestra su
-      huella y pregunta si recordarlo; a partir de entonces la app solo se conecta mientras
-      la cámara muestre el mismo, y si cambia, la vigilancia no se conecta y la alarma dice
-      por qué. La imagen, el sonido y la contraseña viajan entonces cifrados por tu red; eso
-      no protege la cámara en sí. La consulta de los streams de la cámara no va cifrada; nunca envía la contraseña en sí.
-      Hasta ahora rtsps solo se ha probado con una cámara de prueba, todavía no con cámaras reales.</p>
+      <code>rtsps://</code> (puerto 322 si no indicas ninguno). Las cámaras suelen mostrar un
+      certificado creado por ellas mismas. La primera comprobación muestra su huella y
+      pregunta si la app debe recordarlo; a partir de entonces la app solo se conecta mientras
+      la cámara muestre el mismo, y si cambia, la vigilancia no se conecta y la app dice por
+      qué: con un aviso al empezar, en la alarma durante la vigilancia. La imagen, el sonido y
+      la contraseña viajan entonces cifrados por tu red; eso no protege la cámara en sí, y
+      solo sirve si el certificado recordado es realmente el de la cámara. La consulta de los
+      streams de la cámara no va cifrada; nunca envía la contraseña en sí. Hasta ahora rtsps
+      solo se ha probado con una cámara de prueba, todavía no con cámaras reales.</p>
 
     <h2 id="mas">Más</h2>
     <ul>

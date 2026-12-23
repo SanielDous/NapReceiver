@@ -96,8 +96,8 @@
     <string name="camera_background_hint">A smaller stream for the background saves data and battery. If the field stays empty, the address above is used.</string>
     <string name="camera_password_hint">Stored encrypted on this phone.</string>
     <string name="camera_problem_name">Please give the camera a name.</string>
-    <string name="camera_problem_main_url" formatted="false">The address must start with rtsp:// and name the camera. A port must be between 1 and 65535. A password with /, ? or # goes into the password field, not into the address. Write an @ in the path as %40.</string>
-    <string name="camera_problem_background_url" formatted="false">Leave this empty or enter an address that starts with rtsp://. A port must be between 1 and 65535. A password with /, ? or # goes into the password field, not into the address. Write an @ in the path as %40.</string>
+    <string name="camera_problem_main_url" formatted="false">The address must start with rtsp:// or rtsps:// and name the camera. A port must be between 1 and 65535. A password with /, ? or # goes into the password field, not into the address. Write an @ in the path as %40.</string>
+    <string name="camera_problem_background_url" formatted="false">Leave this empty or enter an address that starts with rtsp:// or rtsps://. A port must be between 1 and 65535. A password with /, ? or # goes into the password field, not into the address. Write an @ in the path as %40.</string>
     <string name="camera_locked_while_monitoring">Stop monitoring to change the camera.</string>
     <string name="camera_credentials_lost">User name and password of the camera can no longer be read. Please enter them again.</string>
     <string name="camera_save_failed">The camera could not be saved.</string>
@@ -738,7 +738,7 @@
     <string name="action_certificate_accept_new">Accept new certificate</string>
     <string name="camera_certificate_heading">Encryption (rtsps)</string>
     <string name="camera_certificate_remembered">Remembered certificate (SHA-256):</string>
-    <string name="camera_certificate_none">No certificate remembered yet. The next check shows it and asks.</string>
+    <string name="camera_certificate_none">No certificate remembered yet. The next check shows it and asks, unless Android already trusts it.</string>
     <string name="camera_certificate_note">With rtsps, picture, sound and password are encrypted on their way through the network. That does not protect the camera itself, and it only helps if the remembered certificate is really the camera\'s. rtsps has not yet been tried with real cameras, only with a test camera.</string>
     <string name="certificate_place">At %1$s</string>
     <string name="camera_streams_unencrypted">The camera names these streams without encryption (rtsp://). Choosing one of them connects without encryption, the sign-in included.</string>

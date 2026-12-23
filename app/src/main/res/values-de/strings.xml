@@ -93,8 +93,8 @@
     <string name="camera_background_hint">Ein kleinerer Stream für den Hintergrund spart Daten und Akku. Bleibt das Feld leer, gilt die Adresse oben.</string>
     <string name="camera_password_hint">Wird verschlüsselt auf diesem Handy gespeichert.</string>
     <string name="camera_problem_name">Bitte gib der Kamera einen Namen.</string>
-    <string name="camera_problem_main_url" formatted="false">Die Adresse muss mit rtsp:// beginnen und die Kamera nennen. Ein Port muss zwischen 1 und 65535 liegen. Ein Passwort mit /, ? oder # gehört in das Feld für das Passwort, nicht in die Adresse. Ein @ im Pfad schreibst du als %40.</string>
-    <string name="camera_problem_background_url" formatted="false">Lass das Feld leer oder gib eine Adresse ein, die mit rtsp:// beginnt. Ein Port muss zwischen 1 und 65535 liegen. Ein Passwort mit /, ? oder # gehört in das Feld für das Passwort, nicht in die Adresse. Ein @ im Pfad schreibst du als %40.</string>
+    <string name="camera_problem_main_url" formatted="false">Die Adresse muss mit rtsp:// oder rtsps:// beginnen und die Kamera nennen. Ein Port muss zwischen 1 und 65535 liegen. Ein Passwort mit /, ? oder # gehört in das Feld für das Passwort, nicht in die Adresse. Ein @ im Pfad schreibst du als %40.</string>
+    <string name="camera_problem_background_url" formatted="false">Lass das Feld leer oder gib eine Adresse ein, die mit rtsp:// oder rtsps:// beginnt. Ein Port muss zwischen 1 und 65535 liegen. Ein Passwort mit /, ? oder # gehört in das Feld für das Passwort, nicht in die Adresse. Ein @ im Pfad schreibst du als %40.</string>
     <string name="camera_locked_while_monitoring">Beende die Überwachung, um die Kamera zu ändern.</string>
     <string name="camera_credentials_lost">Benutzername und Passwort der Kamera lassen sich nicht mehr lesen. Bitte gib sie neu ein.</string>
     <string name="camera_save_failed">Die Kamera konnte nicht gespeichert werden.</string>
@@ -719,7 +719,7 @@
     <string name="cause_certificate_changed">Die Kamera zeigt ein anderes Zertifikat</string>
     <string name="cause_certificate_not_confirmed">Das Zertifikat der Kamera ist nicht bestätigt</string>
     <string name="cause_tls_failed">Die verschlüsselte Verbindung zur Kamera scheitert</string>
-    <string name="camera_test_certificate_not_confirmed">Die Kamera nutzt ein Zertifikat, das die App noch nicht kennt. Lass es merken und prüfe dann erneut.</string>
+    <string name="camera_test_certificate_not_confirmed">Die Kamera nutzt ein Zertifikat, das die App noch nicht kennt. Lass die App es sich merken und prüfe dann erneut.</string>
     <string name="camera_test_certificate_changed">Die Kamera zeigt ein anderes Zertifikat als das gemerkte. Nach einem Zurücksetzen oder bei einer neuen Kamera ist das normal; sonst antwortet vielleicht ein anderes Gerät an ihrer Stelle.</string>
     <string name="camera_test_no_tls">An dieser Adresse antwortet etwas, aber ohne Verschlüsselung. Nimm rtsp:// oder den Port der Kamera für rtsps (oft 322).</string>
     <string name="camera_test_tls_failed">Die verschlüsselte Verbindung zur Kamera ist gescheitert. Bietet die Kamera an diesem Port TLS 1.2 oder neuer an?</string>
@@ -734,7 +734,7 @@
     <string name="action_certificate_accept_new">Neues Zertifikat annehmen</string>
     <string name="camera_certificate_heading">Verschlüsselung (rtsps)</string>
     <string name="camera_certificate_remembered">Gemerktes Zertifikat (SHA-256):</string>
-    <string name="camera_certificate_none">Noch kein Zertifikat gemerkt. Die nächste Prüfung zeigt es und fragt.</string>
+    <string name="camera_certificate_none">Noch kein Zertifikat gemerkt. Die nächste Prüfung zeigt es und fragt, wenn Android ihm nicht ohnehin vertraut.</string>
     <string name="camera_certificate_note">Mit rtsps gehen Bild, Ton und Passwort verschlüsselt durchs Netz. Die Kamera selbst schützt das nicht, und es hilft nur, wenn das gemerkte Zertifikat wirklich das der Kamera ist. Mit echten Kameras ist rtsps noch nicht ausprobiert, nur mit einer Testkamera.</string>
     <string name="certificate_place">An %1$s</string>
     <string name="camera_streams_unencrypted">Die Kamera nennt diese Streams ohne Verschlüsselung (rtsp://). Wählst du einen davon, verbindet sich die App ohne Verschlüsselung, auch für die Anmeldung.</string>

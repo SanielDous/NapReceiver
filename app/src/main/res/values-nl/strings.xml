@@ -98,8 +98,8 @@
     <string name="camera_background_hint">Een kleinere stream voor de achtergrond bespaart data en batterij. Blijft het veld leeg, dan geldt het adres hierboven.</string>
     <string name="camera_password_hint">Wordt versleuteld op deze telefoon opgeslagen.</string>
     <string name="camera_problem_name">Geef de camera een naam.</string>
-    <string name="camera_problem_main_url" formatted="false">Het adres moet met rtsp:// beginnen en de camera noemen. Een poort moet tussen 1 en 65535 liggen. Een wachtwoord met /, ? of # hoort in het wachtwoordveld, niet in het adres. Schrijf een @ in het pad als %40.</string>
-    <string name="camera_problem_background_url" formatted="false">Laat dit veld leeg of voer een adres in dat met rtsp:// begint. Een poort moet tussen 1 en 65535 liggen. Een wachtwoord met /, ? of # hoort in het wachtwoordveld, niet in het adres. Schrijf een @ in het pad als %40.</string>
+    <string name="camera_problem_main_url" formatted="false">Het adres moet met rtsp:// of rtsps:// beginnen en de camera noemen. Een poort moet tussen 1 en 65535 liggen. Een wachtwoord met /, ? of # hoort in het wachtwoordveld, niet in het adres. Schrijf een @ in het pad als %40.</string>
+    <string name="camera_problem_background_url" formatted="false">Laat dit veld leeg of voer een adres in dat met rtsp:// of rtsps:// begint. Een poort moet tussen 1 en 65535 liggen. Een wachtwoord met /, ? of # hoort in het wachtwoordveld, niet in het adres. Schrijf een @ in het pad als %40.</string>
     <string name="camera_locked_while_monitoring">Beëindig de bewaking om de camera te wijzigen.</string>
     <string name="camera_credentials_lost">Gebruikersnaam en wachtwoord van de camera kunnen niet meer worden gelezen. Voer ze opnieuw in.</string>
     <string name="camera_save_failed">De camera kon niet worden opgeslagen.</string>
@@ -727,23 +727,23 @@
     <string name="cause_certificate_not_confirmed">Het certificaat van de camera is niet bevestigd</string>
     <string name="cause_tls_failed">De versleutelde verbinding met de camera mislukt</string>
     <string name="camera_test_certificate_not_confirmed">De camera gebruikt een certificaat dat de app nog niet kent. Laat de app het onthouden en controleer daarna opnieuw.</string>
-    <string name="camera_test_certificate_changed">De camera toont een ander certificaat dan het onthouden certificaat. Na een reset of bij een nieuwe camera is dat normaal; anders antwoordt misschien een ander apparaat in plaats daarvan.</string>
+    <string name="camera_test_certificate_changed">De camera toont een ander certificaat dan het onthouden certificaat. Na een reset of bij een nieuwe camera is dat normaal; anders antwoordt misschien een ander apparaat in plaats van de camera.</string>
     <string name="camera_test_no_tls">Op dit adres antwoordt iets, maar zonder versleuteling. Gebruik rtsp:// of de poort van de camera voor rtsps (vaak 322).</string>
     <string name="camera_test_tls_failed">De versleutelde verbinding met de camera is mislukt. Biedt de camera op deze poort TLS 1.2 of nieuwer?</string>
     <string name="certificate_question_title">Certificaat van de camera onthouden?</string>
     <string name="certificate_question_text">Wat op dit adres antwoordt, toont dit certificaat. Vanaf nu maakt de app hier alleen verbinding zolang hetzelfde wordt getoond.</string>
     <string name="certificate_changed_title">Certificaat gewijzigd</string>
-    <string name="certificate_changed_text">De camera toont een ander certificaat. Na een reset of bij een nieuwe camera is dat normaal. Anders antwoordt misschien een ander apparaat in plaats daarvan. Accepteer het alleen als je weet waarom het is veranderd.</string>
+    <string name="certificate_changed_text">De camera toont een ander certificaat. Na een reset of bij een nieuwe camera is dat normaal. Anders antwoordt misschien een ander apparaat in plaats van de camera. Accepteer het alleen als je weet waarom het is veranderd.</string>
     <string name="certificate_remembered_label">Onthouden</string>
     <string name="certificate_now_label">Nu</string>
-    <string name="certificate_compare_hint">SHA-256-vingerafdruk. Als de webpagina van de camera er een toont, moet die gelijk zijn.</string>
+    <string name="certificate_compare_hint">SHA-256-vingerafdruk. Als de webpagina van de camera er een toont, hoort die gelijk te zijn.</string>
     <string name="action_certificate_remember">Onthouden</string>
     <string name="action_certificate_accept_new">Nieuw certificaat accepteren</string>
     <string name="camera_certificate_heading">Versleuteling (rtsps)</string>
     <string name="camera_certificate_remembered">Onthouden certificaat (SHA-256):</string>
-    <string name="camera_certificate_none">Nog geen certificaat onthouden. De volgende controle toont het en vraagt of de app het moet onthouden.</string>
+    <string name="camera_certificate_none">Nog geen certificaat onthouden. De volgende controle toont het en vraagt of de app het moet onthouden, tenzij Android het al vertrouwt.</string>
     <string name="camera_certificate_note">Met rtsps gaan beeld, geluid en wachtwoord versleuteld door het netwerk. Dat beschermt de camera zelf niet, en het helpt alleen als het onthouden certificaat echt dat van de camera is. rtsps is nog niet met echte camera\'s geprobeerd, alleen met een testcamera.</string>
     <string name="certificate_place">Op %1$s</string>
-    <string name="camera_streams_unencrypted">De camera noemt deze streams zonder versleuteling (rtsp://). Kies je er een, dan maakt de app verbinding zonder versleuteling, ook voor het aanmelden.</string>
+    <string name="camera_streams_unencrypted">De camera noemt deze streams zonder versleuteling (rtsp://). Kies je er een, dan maakt de app verbinding zonder versleuteling, ook voor het inloggen.</string>
     <string name="camera_url_unencrypted">Dit adres is niet versleuteld; het wachtwoord wordt ernaartoe gestuurd.</string>
 </resources>

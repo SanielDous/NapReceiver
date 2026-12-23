@@ -99,8 +99,8 @@
     <string name="camera_background_hint">Uno stream più piccolo per il background fa risparmiare dati e batteria. Se il campo resta vuoto, si usa l\'indirizzo qui sopra.</string>
     <string name="camera_password_hint">Salvata in forma cifrata su questo telefono.</string>
     <string name="camera_problem_name">Dai un nome alla telecamera.</string>
-    <string name="camera_problem_main_url" formatted="false">L\'indirizzo deve iniziare con rtsp:// e indicare la telecamera. Una porta deve essere compresa tra 1 e 65535. Una password con /, ? o # va nel campo della password, non nell\'indirizzo. Una @ nel percorso va scritta come %40.</string>
-    <string name="camera_problem_background_url" formatted="false">Lascia il campo vuoto o inserisci un indirizzo che inizi con rtsp://. Una porta deve essere compresa tra 1 e 65535. Una password con /, ? o # va nel campo della password, non nell\'indirizzo. Una @ nel percorso va scritta come %40.</string>
+    <string name="camera_problem_main_url" formatted="false">L\'indirizzo deve iniziare con rtsp:// o rtsps:// e indicare la telecamera. Una porta deve essere compresa tra 1 e 65535. Una password con /, ? o # va nel campo della password, non nell\'indirizzo. Una @ nel percorso va scritta come %40.</string>
+    <string name="camera_problem_background_url" formatted="false">Lascia il campo vuoto o inserisci un indirizzo che inizi con rtsp:// o rtsps://. Una porta deve essere compresa tra 1 e 65535. Una password con /, ? o # va nel campo della password, non nell\'indirizzo. Una @ nel percorso va scritta come %40.</string>
     <string name="camera_locked_while_monitoring">Termina il monitoraggio per modificare la telecamera.</string>
     <string name="camera_credentials_lost">Il nome utente e la password della telecamera non si possono più leggere. Inseriscili di nuovo.</string>
     <string name="camera_save_failed">Non è stato possibile salvare la telecamera.</string>
@@ -749,7 +749,7 @@
     <string name="action_certificate_accept_new">Accetta il nuovo certificato</string>
     <string name="camera_certificate_heading">Cifratura (rtsps)</string>
     <string name="camera_certificate_remembered">Certificato memorizzato (SHA-256):</string>
-    <string name="camera_certificate_none">Nessun certificato memorizzato finora. La prossima verifica lo mostra e chiede.</string>
+    <string name="camera_certificate_none">Nessun certificato memorizzato finora. La prossima verifica lo mostra e chiede, a meno che Android non se ne fidi già.</string>
     <string name="camera_certificate_note">Con rtsps, immagine, audio e password viaggiano cifrati nella rete. Questo non protegge la telecamera stessa, e aiuta solo se il certificato memorizzato è davvero quello della telecamera. rtsps non è ancora stato provato con telecamere reali, solo con una telecamera di prova.</string>
     <string name="certificate_place">A %1$s</string>
     <string name="camera_streams_unencrypted">La telecamera indica questi stream senza cifratura (rtsp://). Se ne scegli uno, l\'app si collega senza cifratura, anche per l\'accesso.</string>
