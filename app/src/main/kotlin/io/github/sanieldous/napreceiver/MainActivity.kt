@@ -6,6 +6,7 @@ import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
@@ -36,14 +37,18 @@ import io.github.sanieldous.napreceiver.core.gate.GateDecision
 import io.github.sanieldous.napreceiver.core.gate.MonitoringGate
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
+import io.github.sanieldous.napreceiver.core.start.PermissionAnswer
 import io.github.sanieldous.napreceiver.core.start.StartProblem
+import io.github.sanieldous.napreceiver.core.start.StartTicket
 import io.github.sanieldous.napreceiver.core.view.PictureInPicture
 import io.github.sanieldous.napreceiver.core.view.PictureInPictureSupport
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
 import io.github.sanieldous.napreceiver.data.CrashNote
 import io.github.sanieldous.napreceiver.data.LogExport
+import io.github.sanieldous.napreceiver.data.PermissionMemory
 import io.github.sanieldous.napreceiver.data.SettingsStore
+import io.github.sanieldous.napreceiver.data.StartTicketStore
 import io.github.sanieldous.napreceiver.device.DeviceChecks
 import io.github.sanieldous.napreceiver.playback.DiagnosticLog
 import io.github.sanieldous.napreceiver.playback.Interruption
@@ -66,18 +71,30 @@ class MainActivity : ComponentActivity() {
     /** M9: the one place that decides whether monitoring may start. */
     private val gate: MonitoringGate = AlwaysAllowedGate
 
-    /** The permission a start check asked for, until Android answers. */
+    /** The permission a start check asked for, until Android answers, and what was known before. */
     private var askedPermission: String? = null
     private var askedAtMs = 0L
+    private var askedBefore = false
+    private var rationaleBefore = false
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-            val asked = askedPermission
+            val asked = askedPermission ?: return@registerForActivityResult
             askedPermission = null
-            // Android no longer asks after two refusals and answers at once, without a prompt.
-            // Then only its settings can help. A refusal in a prompt that was shown is an answer.
-            val answeredAtOnce = SystemClock.elapsedRealtime() - askedAtMs < NO_PROMPT_MS
-            if (asked != null && result[asked] == false && answeredAtOnce) openAppSettings()
+            // Android no longer asks after two refusals and answers without a prompt. Then only its
+            // settings can help. A refusal in a prompt that was shown is an answer (issue #261 (7)).
+            val noLongerAsks = PermissionAnswer.androidNoLongerAsks(
+                refused = result[asked] == false,
+                answeredAfterMs = SystemClock.elapsedRealtime() - askedAtMs,
+                askedBefore = askedBefore,
+                rationaleBefore = rationaleBefore,
+                rationaleAfter = shouldShowRequestPermissionRationale(asked),
+                noPromptMs = noPromptMsForTests ?: PermissionAnswer.NO_PROMPT_MS,
+            )
+            if (result[asked] == false) {
+                DiagnosticLog.add("App", "permission ${asked.substringAfterLast('.')} refused, Android no longer asks: $noLongerAsks")
+            }
+            if (noLongerAsks) openAppSettings()
         }
 
     private val deviceChecks by lazy { DeviceChecks(this) }
@@ -246,13 +263,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 14.3: notes a tap on the notification after a restart. It is carried out in [onResume]. */
+    /**
+     * 14.3, F41: notes a tap on the notification after a restart, or on "Monitoring ended
+     * unexpectedly". It is carried out in [onResume]. Issue #261 (10): the activity is open to
+     * every app, so only the ticket of the app's own notification makes it a start; any other
+     * request opens the app the usual way.
+     */
     private fun takeRestartTap(intent: Intent) {
-        if (!intent.getBooleanExtra(RestartNotice.EXTRA_START, false)) return
-        intent.removeExtra(RestartNotice.EXTRA_START)
+        // The extras of another app may not even be readable: then it is a request without a ticket.
+        val requested = runCatching { intent.hasExtra(RestartNotice.EXTRA_START) }.getOrDefault(true)
+        if (!requested) return
+        // Read as text only: a request of another type (the "true" of earlier versions) is no ticket.
+        val carried = runCatching { intent.getStringExtra(RestartNotice.EXTRA_START) }.getOrNull()
+        runCatching { intent.removeExtra(RestartNotice.EXTRA_START) }
         // Opened again from the list of recent apps, Android hands over the intent of the tap once more.
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        restartTapWaiting = true
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        when (StartTicketStore(this).redeem(requested, carried, fromHistory)) {
+            StartTicket.Verdict.ACCEPTED -> restartTapWaiting = true
+            // Who sent it is not known here; the line names nothing of it.
+            StartTicket.Verdict.REFUSED -> DiagnosticLog.add("Restart", "request to start monitoring without the ticket of a notification: only opened")
+            StartTicket.Verdict.NONE, StartTicket.Verdict.FROM_HISTORY -> Unit
+        }
     }
 
     override fun onStop() {
@@ -368,7 +399,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun askFor(permission: String) {
+        val memory = PermissionMemory(this)
         askedPermission = permission
+        askedBefore = memory.askedBefore(permission)
+        rationaleBefore = shouldShowRequestPermissionRationale(permission)
+        memory.noteAsked(permission)
         askedAtMs = SystemClock.elapsedRealtime()
         permissionRequest.launch(arrayOf(permission))
     }
@@ -453,7 +488,6 @@ class MainActivity : ComponentActivity() {
         const val KEY_URL = "url"
         const val KEY_USER = "user"
         const val KEY_BACKGROUND_URL = "backgroundUrl"
-        const val NO_PROMPT_MS = 400L
 
         /** F9a: how long after the user asked to end monitoring leaving the app gets no hint. */
         const val STOPPING_MS = 10_000L
@@ -464,4 +498,16 @@ class MainActivity : ComponentActivity() {
         const val BOUNDS_SETTLE_MS = 200L
         const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
+
+    object ForTests {
+        /**
+         * Issue #261 (7): the stopwatch of [PermissionAnswer] in tests; at zero only the rationale
+         * says that Android no longer asks. Honoured in debuggable builds only.
+         */
+        @Volatile
+        var noPromptMs: Long? = null
+    }
+
+    private val noPromptMsForTests: Long?
+        get() = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) ForTests.noPromptMs else null
 }

@@ -1,7 +1,9 @@
 package io.github.sanieldous.napreceiver
 
 import android.Manifest
+import android.app.ActivityOptions
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -23,6 +25,7 @@ import io.github.sanieldous.napreceiver.core.camera.Credentials
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.start.DeviceState
+import io.github.sanieldous.napreceiver.core.start.StartTicket
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.CameraStore
@@ -295,6 +298,81 @@ class RestartNoticeTest {
         tap()
         settle(3_000)
         assertEquals(WatchdogState.CONNECTED, MonitorMode.state)
+        assertEquals(1, starts())
+    }
+
+    /**
+     * Issue #261 (10): the activity is open to every app on the phone. What another app can send,
+     * the extra of the reminder as earlier versions read it ("true") or a guessed ticket, opens
+     * the app and starts nothing, also while a reminder is due; the log says so without naming
+     * anything.
+     */
+    @Test
+    fun aStartRequestOfAnotherAppOnlyOpensTheApp() {
+        storeCamera()
+        DiagnosticLog.clear()
+        scenario = ActivityScenario.launch(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(RestartNotice.EXTRA_START, true),
+        )
+
+        waitForTag("home_start")
+        settle(3_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertEquals(0, starts())
+        assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
+        assertEquals(DiagnosticLog.text(), 1, refusals())
+
+        // A reminder is due now, with its ticket; a guess while the app is open is still no tap.
+        SettingsStore(context).save(AppSettings(startAfterBoot = true))
+        marker.wasMonitoring = true
+        boot()
+        waitUntil("the notification is shown", 10_000) { noticeShown() }
+        checkNotNull(scenario).onActivity {
+            it.startActivity(
+                Intent(it, MainActivity::class.java).putExtra(RestartNotice.EXTRA_START, "0".repeat(StartTicket.LENGTH)),
+            )
+        }
+        waitUntil("the request is refused", 10_000) { refusals() == 2 }
+        settle(3_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
+        assertEquals(0, starts())
+        assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
+        val line = DiagnosticLog.text().lineSequence().first { REFUSED in it }
+        assertFalse(line, "Test camera" in line || "10.0.2.2" in line)
+    }
+
+    /**
+     * Issue #261 (10): the tap of the notification itself, as Android shows it after a restart,
+     * starts monitoring, once: the same tap again only opens the app.
+     */
+    @Test
+    fun theTapOfTheShownReminderStartsMonitoringOnce() {
+        storeCamera()
+        SettingsStore(context).save(AppSettings(startAfterBoot = true))
+        marker.wasMonitoring = true
+        boot()
+        waitUntil("the notification is shown", 10_000) { noticeShown() }
+        val tap = checkNotNull(
+            notifications.activeNotifications.single { it.id == RestartNotice.NOTIFICATION_ID }.notification.contentIntent,
+        ) { "the notification has a tap" }
+        // In front first, so that Android lets the test send the tap; opening takes the notice away.
+        open()
+        waitForTag("home_start")
+        DiagnosticLog.clear()
+
+        send(tap)
+        waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
+        assertEquals(1, starts())
+        assertEquals(0, refusals())
+
+        context.startService(MonitorService.stopIntent(context))
+        waitUntil("monitoring is off", 10_000) { MonitorMode.state == WatchdogState.OFF }
+        send(tap)
+        waitUntil("the used ticket is refused", 10_000) { refusals() == 1 }
+        settle(3_000)
+        assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertEquals(1, starts())
     }
 
@@ -587,6 +665,18 @@ class RestartNoticeTest {
         checkNotNull(scenario).onActivity { it.startActivity(RestartNotice.tapIntent(it)) }
     }
 
+    /** Sends a tap of a notification the way Android does, from the app in front. */
+    private fun send(tap: PendingIntent) {
+        val options = ActivityOptions.makeBasic()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+        }
+        tap.send(context, 0, null, null, null, null, options.toBundle())
+    }
+
+    private fun refusals(): Int = DiagnosticLog.text().split(REFUSED).size - 1
+
     private fun noticeShown(): Boolean = notifications.activeNotifications.any { it.id == RestartNotice.NOTIFICATION_ID }
 
     private fun starts(): Int = DiagnosticLog.text().split("start monitoring,").size - 1
@@ -609,6 +699,7 @@ class RestartNoticeTest {
         marker.wasMonitoring = false
         // Also what a failed start leaves behind.
         notifications.cancelAll()
+        context.getSharedPreferences("start_ticket", Context.MODE_PRIVATE).edit().clear().commit()
         MonitorMode.notice = ""
     }
 
@@ -645,6 +736,7 @@ class RestartNoticeTest {
         const val DEFAULT_CAMERA_URL = "rtsp://tester:secret@10.0.2.2:8554/cam"
         const val EDITED_NAME = "Edited camera"
         const val OTHER_NAME = "Other camera"
+        const val REFUSED = "request to start monitoring without the ticket of a notification"
         val READY = DeviceState(
             mediaVolumePercent = 80,
             alarmVolumePercent = 70,
