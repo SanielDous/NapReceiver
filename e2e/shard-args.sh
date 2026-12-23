@@ -23,6 +23,8 @@ package=io.github.sanieldous.napreceiver
 #   shard 5: all others, StreamFormatsE2eTest 246 s the longest, and new classes    = about 845 s
 # The first run with five shards (CI 51318352743, before StreamFormatsE2eTest) took 15 to 20
 # minutes on the clock.
+# DeviceNotesE2eTest (#284, about 150 s: 131 s for its seven tests in CI 51345084468 and one more)
+# went to shard 1, the lightest.
 shard1=(
   OutageE2eTest
   CameraFlowUiTest
@@ -33,6 +35,7 @@ shard1=(
   SystemBarsE2eTest
   ScreensUiTest
   RtspsE2eTest
+  DeviceNotesE2eTest
 )
 # ResumeAfterDeathTest comes last: some of its tests date a run back by up to three minutes of
 # SystemClock.elapsedRealtime() and wait until the emulator has been up that long; last, they
