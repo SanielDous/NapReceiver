@@ -339,6 +339,8 @@ class RestartNoticeTest {
         assertEquals(WatchdogState.OFF, MonitorMode.state)
         assertEquals(0, starts())
         assertTrue(compose.onAllNodesWithTag("start_check").fetchSemanticsNodes().isEmpty())
+        // At most one line a minute: another app in front cannot fill the log.
+        assertEquals(DiagnosticLog.text(), 1, DiagnosticLog.text().split(REFUSED).size - 1)
         val line = DiagnosticLog.text().lineSequence().first { REFUSED in it }
         assertFalse(line, "Test camera" in line || "10.0.2.2" in line)
     }
@@ -675,7 +677,8 @@ class RestartNoticeTest {
         tap.send(context, 0, null, null, null, null, options.toBundle())
     }
 
-    private fun refusals(): Int = DiagnosticLog.text().split(REFUSED).size - 1
+    /** Refused requests, counted by the app whether its log line was held back or not. */
+    private fun refusals(): Int = MainActivity.ForTests.refusals
 
     private fun noticeShown(): Boolean = notifications.activeNotifications.any { it.id == RestartNotice.NOTIFICATION_ID }
 
@@ -700,6 +703,7 @@ class RestartNoticeTest {
         // Also what a failed start leaves behind.
         notifications.cancelAll()
         context.getSharedPreferences("start_ticket", Context.MODE_PRIVATE).edit().clear().commit()
+        MainActivity.ForTests.resetRefusals()
         MonitorMode.notice = ""
     }
 

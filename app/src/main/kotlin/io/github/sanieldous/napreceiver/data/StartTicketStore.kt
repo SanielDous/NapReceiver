@@ -31,11 +31,13 @@ class StartTicketStore(context: Context) {
 
     /**
      * Judges the request of an intent and uses the ticket up when it is accepted, so that the same
-     * intent, handed over again, starts nothing.
+     * intent, handed over again, starts nothing. Removed on the disk (commit) before the start, so
+     * that "once" holds even if the process dies during the start and Android hands the intent over
+     * again.
      */
     fun redeem(requested: Boolean, carried: String?, fromHistory: Boolean): StartTicket.Verdict = synchronized(LOCK) {
         StartTicket.judge(requested, carried, preferences.getString(KEY_TICKET, null), fromHistory).also {
-            if (it == StartTicket.Verdict.ACCEPTED) preferences.edit().remove(KEY_TICKET).apply()
+            if (it == StartTicket.Verdict.ACCEPTED) preferences.edit().remove(KEY_TICKET).commit()
         }
     }
 

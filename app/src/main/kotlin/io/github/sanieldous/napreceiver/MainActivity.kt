@@ -37,6 +37,7 @@ import io.github.sanieldous.napreceiver.core.gate.GateDecision
 import io.github.sanieldous.napreceiver.core.gate.MonitoringGate
 import io.github.sanieldous.napreceiver.core.settings.CameraSettings
 import io.github.sanieldous.napreceiver.core.settings.SettingsSpec
+import io.github.sanieldous.napreceiver.core.start.LineLimit
 import io.github.sanieldous.napreceiver.core.start.PermissionAnswer
 import io.github.sanieldous.napreceiver.core.start.StartProblem
 import io.github.sanieldous.napreceiver.core.start.StartTicket
@@ -280,8 +281,12 @@ class MainActivity : ComponentActivity() {
         val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         when (StartTicketStore(this).redeem(requested, carried, fromHistory)) {
             StartTicket.Verdict.ACCEPTED -> restartTapWaiting = true
-            // Who sent it is not known here; the line names nothing of it.
-            StartTicket.Verdict.REFUSED -> DiagnosticLog.add("Restart", "request to start monitoring without the ticket of a notification: only opened")
+            // Who sent it is not known here; the line names nothing of it, carries no ticket, and
+            // comes at most once a minute, so that an app in front cannot fill the log.
+            StartTicket.Verdict.REFUSED -> {
+                ForTests.refusals++
+                refusalLine.line(REFUSAL_LINE, SystemClock.elapsedRealtime())?.let { DiagnosticLog.add("Restart", it) }
+            }
             StartTicket.Verdict.NONE, StartTicket.Verdict.FROM_HISTORY -> Unit
         }
     }
@@ -506,8 +511,21 @@ class MainActivity : ComponentActivity() {
          */
         @Volatile
         var noPromptMs: Long? = null
+
+        /** Refused start requests since the last [resetRefusals], whether logged or not. */
+        @Volatile
+        var refusals: Int = 0
+
+        fun resetRefusals() {
+            refusals = 0
+            refusalLine.reset()
+        }
     }
 
     private val noPromptMsForTests: Long?
         get() = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) ForTests.noPromptMs else null
 }
+
+/** Issue #261 (10): the refusal of a start request, at most once a minute (review of #283). */
+private val refusalLine = LineLimit()
+private const val REFUSAL_LINE = "request to start monitoring without the ticket of a notification: only opened"
