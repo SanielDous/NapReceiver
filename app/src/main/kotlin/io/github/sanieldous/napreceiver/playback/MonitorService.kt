@@ -2382,7 +2382,7 @@ class MonitorService : MediaSessionService() {
             // Where Android shows the plain notification instead of the card, its buttons are
             // words: the question names the one to tap.
             val text = if (cardQuestion == CardQuestion.STOP) getString(R.string.notification_confirm_stop) else details
-            writeOngoing(OngoingContent(title, text, shownPicture, ongoingButtons(), pictureOnLockScreen))
+            writeOngoing(ongoingContent(title, text, shownPicture))
         }
     }
 
@@ -2390,7 +2390,7 @@ class MonitorService : MediaSessionService() {
     private val ongoingPacer = NotificationPacer(ONGOING_GAP_MS)
     private var pendingOngoing: OngoingContent? = null
 
-    /** What the last write of the ongoing notification showed; null after going in front. */
+    /** What the last write of the ongoing notification showed. */
     private var ongoingWritten: OngoingContent? = null
     private val writePendingOngoing = Runnable {
         val content = pendingOngoing ?: return@Runnable
@@ -3331,10 +3331,7 @@ class MonitorService : MediaSessionService() {
             return
         }
         // What the card says once the resumed run has begun, in an outage of the interruption.
-        val inFront = goInFront(
-            NOTIFICATION_ID,
-            buildNotification(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted)),
-        )
+        val inFront = goInFrontOngoing(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted))
         if (!inFront) {
             Interruption.notifyEnded(
                 this,
@@ -3371,10 +3368,17 @@ class MonitorService : MediaSessionService() {
         val result = runCatching {
             if (debuggable() && refuseForegroundForTests) throw IllegalStateException("refused for tests")
             startForeground(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-            if (id == NOTIFICATION_ID) wroteOngoingInFront()
         }
         result.exceptionOrNull()?.let { DiagnosticLog.add(LOG_TAG, "not allowed to go in front: ${it.javaClass.simpleName}") }
         return result.isSuccess
+    }
+
+    /** [goInFront] with the ongoing notification, which counts for its pace (see [writeOngoing]). */
+    private fun goInFrontOngoing(title: String, text: String): Boolean {
+        val content = ongoingContent(title, text, picture = null)
+        val inFront = goInFront(NOTIFICATION_ID, buildNotification(content))
+        if (inFront) wroteOngoingInFront(content)
+        return inFront
     }
 
     /**
@@ -3399,10 +3403,7 @@ class MonitorService : MediaSessionService() {
         // A start of the user came first, or the alarm that said monitoring ended sounds, or a
         // test alarm: the service stands in front already.
         if (monitoring || endedAlarm != null || testAlarm) return
-        val inFront = goInFront(
-            NOTIFICATION_ID,
-            buildNotification(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted)),
-        )
+        val inFront = goInFrontOngoing(getString(R.string.card_interrupted), getString(R.string.cause_monitoring_interrupted))
         if (!inFront) {
             Interruption.notifyEnded(
                 this,
@@ -3633,12 +3634,9 @@ class MonitorService : MediaSessionService() {
         cancelDndNotice()
         wakeLock.acquire()
         MonitorMode.notice = ""
-        startForeground(
-            NOTIFICATION_ID,
-            buildNotification(getString(R.string.watchdog_connecting), ""),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-        )
-        wroteOngoingInFront()
+        val connecting = ongoingContent(getString(R.string.watchdog_connecting), "", picture = null)
+        startForeground(NOTIFICATION_ID, buildNotification(connecting), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        wroteOngoingInFront(connecting)
         monitoring = true
         // 14.3: from here on monitoring counts as running until the user stops it or the start fails.
         // F41: a resumed run keeps its record and counts the resume, against a loop.
@@ -4322,11 +4320,15 @@ class MonitorService : MediaSessionService() {
      * The ongoing notification. [title] is the short state, the same as on the media card, never a
      * fixed "monitoring is on" that would stand also during an alarm; [text] the details below it.
      */
+    private fun buildNotification(content: OngoingContent): Notification =
+        buildNotification(content.title, content.text, content.picture, content.buttons, content.pictureOnLockScreen)
+
     private fun buildNotification(
         title: String,
         text: String,
-        picture: ByteArray? = null,
-        buttons: OngoingButtons = ongoingButtons(),
+        picture: ByteArray?,
+        buttons: OngoingButtons,
+        pictureOnLockScreen: Boolean,
     ): Notification {
         val builder = Notification.Builder(this, CHANNEL_MONITORING)
         // Shows the monitor like a music player, so it is obvious where the sound comes from.
@@ -4336,7 +4338,7 @@ class MonitorService : MediaSessionService() {
             // from the session. Without the lock screen chosen, what the lock screen may show of
             // this notification has no picture either.
             builder.setLargeIcon(Icon.createWithData(picture, 0, picture.size))
-            if (!pictureOnLockScreen) builder.setPublicVersion(buildNotification(title, text, buttons = buttons))
+            if (!pictureOnLockScreen) builder.setPublicVersion(buildNotification(title, text, null, buttons, pictureOnLockScreen))
         }
         builder
             .setSmallIcon(R.drawable.ic_stat_monitor)
@@ -4390,17 +4392,20 @@ class MonitorService : MediaSessionService() {
         override fun hashCode(): Int = title.hashCode() * 31 + text.hashCode()
     }
 
+    private fun ongoingContent(title: String, text: String, picture: ByteArray?): OngoingContent =
+        OngoingContent(title, text, picture, ongoingButtons(), pictureOnLockScreen)
+
     /**
      * Writes the ongoing notification, paced by [ongoingPacer]: Android sheds an app's updates
-     * above five per second, also those of the alarm notification. A change within the gap is
+     * of notifications above five a second, the alarm's among them. A change within the gap is
      * written at its end, the latest only; the same content is not written again.
      */
     private fun writeOngoing(content: OngoingContent) {
-        handler.removeCallbacks(writePendingOngoing)
-        pendingOngoing = null
+        forgetPendingOngoing()
         // Never later: a change of the picture, so that the notification shows the card's (F11a);
         // above all one that has to go (with an outage, when the screen goes off, N4). And the
-        // "stop" button that has no place beside the alarm (F11). All of them are rare.
+        // "stop" button that has no place beside the alarm (F11), also right after going in front.
+        // All of them are rare.
         val before = ongoingWritten
         val urgent = before != null && (
             before.picture !== content.picture ||
@@ -4412,22 +4417,31 @@ class MonitorService : MediaSessionService() {
             handler.postDelayed(writePendingOngoing, wait)
             return
         }
-        getSystemService(NotificationManager::class.java).notify(
-            NOTIFICATION_ID,
-            buildNotification(content.title, content.text, content.picture, content.buttons),
-        )
-        ongoingPacer.wrote(content, clock())
-        ongoingWritten = content
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(content))
+        wroteOngoing(content, unpaced = urgent)
     }
 
     /**
-     * The service went in front, never delayed, with a notification of its own: that write counts
-     * for the pace as well, and one that was due before is overtaken by it.
+     * Notes a write of the ongoing notification. One that did not wait for the gap (urgent, or in
+     * front) may come right behind other posts and be shed by Android, which the app cannot see:
+     * it is written once more at the end of the gap, so that what stands is what was meant.
      */
-    private fun wroteOngoingInFront() {
+    private fun wroteOngoing(content: OngoingContent, unpaced: Boolean) {
+        ongoingPacer.wrote(content, clock(), unpaced)
+        ongoingWritten = content
+        if (unpaced) {
+            pendingOngoing = content
+            handler.postDelayed(writePendingOngoing, ONGOING_GAP_MS)
+        }
+    }
+
+    /**
+     * The service went in front, never delayed, with [content]: that write counts for the pace as
+     * well, and one that was due before is overtaken by it.
+     */
+    private fun wroteOngoingInFront(content: OngoingContent) {
         forgetPendingOngoing()
-        ongoingPacer.wrote(null, clock())
-        ongoingWritten = null
+        wroteOngoing(content, unpaced = true)
     }
 
     private fun ongoingStands(): Boolean = runCatching {
