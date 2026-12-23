@@ -607,25 +607,36 @@ class HomeLayoutUiTest {
         val spanish = Locale.forLanguageTag("es")
         val words = resources(spanish)
         val cause = words.getString(R.string.cause_player_error)
-        // Without an alarm: an outage with the media volume at zero and a notice, more than fits.
-        val outage = interrupted.copy(
-            stateText = words.getString(R.string.card_interrupted),
-            stateCause = cause,
-            volumeZero = true,
-            notice = words.getString(R.string.notice_back_text, "42 s"),
+        val notice = words.getString(R.string.notice_back_text, "42 s")
+        // The same content with more and more below the state: the media volume at zero, a notice.
+        val extras: List<(MonitorUi) -> MonitorUi> = listOf(
+            { it },
+            { it.copy(volumeZero = true) },
+            { it.copy(notice = notice) },
+            { it.copy(volumeZero = true, notice = notice) },
         )
+        val outage = interrupted.copy(stateText = words.getString(R.string.card_interrupted), stateCause = cause)
+        val during = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = cause)
         var ui by mutableStateOf(connected)
         screen(Look(STORE_PHONE_WIDTH_DP, STORE_PHONE_HEIGHT_DP, 1f, spanish, WindowInsets(top = STATUS_BAR_DP.dp, bottom = STATUS_BAR_DP.dp))) { ui }
         val full = unclipped("video")
-        compose.runOnIdle { ui = outage }
-        compose.waitForIdle()
-        assertTrue("without an alarm the content has to scroll here", scrolled().second > 0f)
-        assertEquals("without an alarm the picture keeps its size", full.width, unclipped("video").width, 1f)
-        compose.runOnIdle { ui = alarm.copy(stateText = words.getString(R.string.card_alarm), stateCause = cause) }
-        compose.waitForIdle()
-        val during = unclipped("video")
-        assertTrue("during the alarm the picture makes room: $during, full $full", during.width < full.width - 1f)
-        assertTrue("never below half its height: $during, full $full", during.height >= full.height * MIN_PICTURE_SHARE - 1f)
+        var scrolls = false
+        var smaller = false
+        for ((index, extra) in extras.withIndex()) {
+            // Without an alarm the picture keeps its size, also where the content then scrolls.
+            compose.runOnIdle { ui = extra(outage) }
+            compose.waitForIdle()
+            if (scrolled().second > 0f) scrolls = true
+            assertEquals("without an alarm the picture keeps its size ($index)", full.width, unclipped("video").width, 1f)
+            // During the alarm it may make room, never below half its height.
+            compose.runOnIdle { ui = extra(during) }
+            compose.waitForIdle()
+            val picture = unclipped("video")
+            if (picture.width < full.width - 1f) smaller = true
+            assertTrue("never below half its height ($index): $picture, full $full", picture.height >= full.height * MIN_PICTURE_SHARE - 1f)
+        }
+        assertTrue("without an alarm the content had to scroll in one of the cases", scrolls)
+        assertTrue("during the alarm the picture made room in one of the cases", smaller)
     }
 
     /**
