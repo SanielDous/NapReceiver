@@ -305,7 +305,13 @@ class AudibleSoundE2eTest {
                 "the audible-sound tests run in audible-sound.yml only",
                 InstrumentationRegistry.getArguments().getString("audibleSound") == "true",
             )
-            HostEar.waitUntilTheSpeakerIsSteady(InstrumentationRegistry.getInstrumentation().targetContext)
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            // The ear answers on the host (10.0.2.2), in the local network: from Android 17 on that
+            // needs the permission already here, before the first test grants it (run 51276641932).
+            if (Build.VERSION.SDK_INT >= ANDROID_17) {
+                instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, PERMISSION_LOCAL_NETWORK)
+            }
+            HostEar.waitUntilTheSpeakerIsSteady(instrumentation.targetContext)
         }
 
         private const val TAG = "AudibleSound"
