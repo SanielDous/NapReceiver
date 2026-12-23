@@ -17,8 +17,8 @@ public object RestartOffer {
      *
      * Since Android 15 an app that leaves the stopped state (after "Force stop") gets the same
      * broadcast, although the phone did not restart. A run of this start of the phone is therefore
-     * no reason for the notification (F41: the count of the starts, else the clock since the start);
-     * see [phoneRestarted]. A flag without run data counts as a run of an earlier start.
+     * no reason for the notification; see [phoneRestarted]. A flag without run data counts as a run
+     * of an earlier start.
      */
     public fun dueAfterBoot(
         record: RunRecord,
@@ -29,9 +29,14 @@ public object RestartOffer {
     ): Boolean =
         record.running && phoneRestarted(record, currentBootCount, nowMs) && settings.startAfterBoot && cameraStored
 
-    /** Whether the phone has started since the stored run, rather than the app only leaving the stopped state. */
+    /**
+     * Whether the phone has started since the stored run, decided by the count of the starts (F41).
+     * Without a count, stored or current, it counts as a restart: the clock since the start alone
+     * can miss one, and a reminder too many is safer than none. Unlike [ResumePolicy.sameBoot],
+     * where the doubt leads to the hint of F42.
+     */
     public fun phoneRestarted(record: RunRecord, currentBootCount: Int?, nowMs: Long): Boolean =
-        !ResumePolicy.sameBoot(record, currentBootCount, nowMs)
+        record.bootCount == null || currentBootCount == null || !ResumePolicy.sameBoot(record, currentBootCount, nowMs)
 
     /** What a tap on the notification leads to. */
     public enum class Tap {

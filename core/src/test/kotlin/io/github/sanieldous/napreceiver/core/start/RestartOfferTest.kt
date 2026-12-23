@@ -54,8 +54,15 @@ class RestartOfferTest {
         val thisBoot = RunRecord(running = true, bootCount = BOOT, heartbeatMs = NOW - 3_000)
         assertFalse(due(record = thisBoot))
         assertFalse(RestartOffer.phoneRestarted(thisBoot, BOOT, NOW))
-        // Where Android does not count the starts, the clock since the start tells.
-        assertFalse(due(record = thisBoot.copy(bootCount = null), currentBootCount = null))
+    }
+
+    /** The clock alone can miss a restart: without a count of the starts the reminder comes. */
+    @Test
+    fun `without a count of the starts the offer is due`() {
+        val thisBoot = RunRecord(running = true, bootCount = BOOT, heartbeatMs = NOW - 3_000)
+        assertTrue(due(record = thisBoot.copy(bootCount = null), currentBootCount = null))
+        assertTrue(due(record = thisBoot.copy(bootCount = null)))
+        assertTrue(due(record = thisBoot, currentBootCount = null))
     }
 
     @Test
