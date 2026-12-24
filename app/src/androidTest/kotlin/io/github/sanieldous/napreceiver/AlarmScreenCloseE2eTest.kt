@@ -44,6 +44,12 @@ import org.junit.runner.RunWith
  * screen still there, the alarm silent and its notification gone. Every moment is tried, and a
  * failure lists all moments with what happened at each, so that the window shows. No compose rule:
  * the screen's loop runs on the real clock, as on a phone.
+ *
+ * Not reproduced through the app's own close in CI 51602791003: the screen's loop starts with its
+ * first composition, so it asked the finish only after Android had the first frame (446 to 756 ms
+ * after the resume) and the screen always closed within a second. The stale screen of 51588141339
+ * came from a `finish()` of the test about 50 ms after the resume, before that frame. The test
+ * keeps the app's close out of that window: a check moved to `onCreate` or `onResume` would fall in.
  */
 @RunWith(AndroidJUnit4::class)
 class AlarmScreenCloseE2eTest {

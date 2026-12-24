@@ -106,6 +106,21 @@ action's default options without `-noaudio` and `-no-window`.
   an annotation and the job summary: "environment: the apt mirror was too slow ..." while the
   packages were not yet in place, otherwise a failed audio setup. The job stays red: no test ran.
 
+## The alarm screen over the lock screen
+
+`AlarmScreenE2eTest` lets Android open the alarm screen over the dark, locked phone and
+acknowledges it there. `AlarmScreenCloseE2eTest` (issue #350, shard 6) ends the alarm the way the
+notification's button does at 0, 50, 100, 150, 200, 300 and 500 ms after the screen resumed, while
+the lock screen still moves aside for it, and expects the screen to close by itself within 4 s
+without unlocking. It runs without a compose rule, so that the screen's own loop runs on the real
+clock. Its logcat lines (tag `AlarmScreenCloseE2eTest`) give for each moment when the finish was
+asked, when the screen paused and when it was destroyed. In its first run (CI 51602791003) the
+screen's loop asked the finish 446 to 756 ms after the resume, always after Android had the first
+frame ("Displayed"), and every moment closed within a second. A `finish()` before that first frame,
+as a test once called it directly (CI 51588141339), stayed without effect until the phone was
+unlocked; should the screen ever check earlier (in `onCreate` or `onResume`), this test is the one
+to show it.
+
 ## Screens: sizes, fonts, languages
 
 `ScreenMatrixTest` (issue #264) shows every screen of the app with made-up states (no camera, no
