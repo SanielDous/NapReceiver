@@ -603,7 +603,7 @@ class HomeLayoutUiTest {
      * ("symbol"): the symbol above them and margins of 16 dp. Without room for the symbol ("tight"):
      * no symbol, margins of 8 dp, the words at their size. Where even that is too low ("smaller"):
      * smaller words, down to [MIN_PLACEHOLDER_SP]. "Bild ist alt" and "Bild hängt", the longest of these words, in every
-     * language on the narrowest phone at font 1.0 and 2.0, without an alarm. Read from the layout
+     * language on the narrowest phone at font 1.0, 1.3 and 2.0, without an alarm. Read from the layout
      * that is drawn: its font size and whether its lines stand outside its box. Each of the three
      * forms must turn up, so that both sides of each line are proven.
      */
@@ -618,7 +618,7 @@ class HomeLayoutUiTest {
         val failures = mutableListOf<String>()
         var full: Float? = null
         for (locale in APP_LOCALES) {
-            for (font in listOf(1f, 2f)) {
+            for (font in listOf(1f, 1.3f, 2f)) {
                 for (frozen in listOf(false, true)) {
                     compose.runOnIdle {
                         words = resources(locale)
