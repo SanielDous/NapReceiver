@@ -313,6 +313,35 @@ in the first minutes after boot, so there a skip beside measured runs is allowed
 after the hold began on API 33 (from 123 to 2904 s of uptime, no growth), 680 to 800 ms on 37.2,
 and 660 to 760 ms on 35 and 36 where it measured (it skipped 2 of 6 probes on each).
 
+Every probe so far, in ms from the hold to the tone's stop at the speaker, with the emulator's uptime
+(≈: uptime taken from the ear's clock, the probe's log line was missing); "first" is the first
+probe after boot. A skip names its driver errors.
+
+| Run | API | Run of the job | Early probe (uptime) | Late probe (uptime) |
+|---|---|---|---|---|
+| 51600394062 | 33 | 1 (first) | 1020 (123 s) | 720 (1027 s) |
+| 51600394062 | 33 | 2 | 800 (1061 s) | 640 (1966 s) |
+| 51600394062 | 33 | 3 | 640 (2000 s) | 820 (2904 s) |
+| 51600394062 | 35 | 1 (first) | skipped, 78 errors (91 s) | skipped, 7 errors, heard 760 (966 s) |
+| 51600394062 | 35 | 2 | 700 (994 s) | 700 (1866 s) |
+| 51600394062 | 35 | 3 | 660 (1893 s) | 700 (2763 s) |
+| 51600394062 | 36 | 1 (first) | skipped (≈120 s) | 700 (1036 s) |
+| 51600394062 | 36 | 2 | 740 (≈1066 s) | skipped, 79 errors (1968 s) |
+| 51600394062 | 36 | 3 | 760 (≈1998 s) | 760 (2896 s) |
+| 51600394062 | 37.2 | 1 (first) | 740 (≈116 s) | 680 (1095 s) |
+| 51600394062 | 37.2 | 2 | 800 (≈1128 s) | 740 (2096 s) |
+| 51600394062 | 37.2 | 3 | 720 (≈2130 s) | 760 (3090 s) |
+| 51618625443 | 33 | 1 (first) | **2100** (89 s), red | 720 (948 s) |
+
+The 2100 ms right after boot (run 51618625443, without #304) is a finding without a cause yet:
+the tone went on 2.1 s after the hold, dipped a few dB just before it, and came back 0.3 s after
+the release. Since then the probe also logs, just before the hold, what the player holds (the
+controller's position, buffered position and the time it holds ahead, the level meter's buffers),
+the output's own figures from `dumpsys media.audio_flinger` (latency, frame counts, the track rows)
+and `/proc/loadavg`, so that the next one tells sound queued in the app before the output (N3) from
+sound sitting in the image's output after boot. The bound stays at 2 s, with no retry; a settle
+rule for the early probe would be the owner's decision.
+
 Cost: each probe takes about half a minute (the start, 15 s of settling, the hold and the stop),
 two per run, so about 3 minutes for the three runs of that job on each Android version, 12 runner
 minutes a big run. The ear keeps no whole recording, only each probe's stretch of about 4 s

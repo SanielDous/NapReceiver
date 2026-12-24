@@ -1,6 +1,7 @@
 package io.github.sanieldous.napreceiver
 
 import android.media.AudioManager
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -49,6 +50,11 @@ open class EarDelayProbeTest : ShortHoldSessions() {
         try {
             startConnected()
             SystemClock.sleep(SETTLED_MS)
+            // What sits where just before the hold, so that a late sound can be told apart: queued in
+            // the app before the output (N3) or in the image's output (its AudioTrack and mixer).
+            val output = audioOutput()
+            val load = shell("cat /proc/loadavg").trim()
+            val player = playerNow()
             val since = System.currentTimeMillis()
             val uptime = SystemClock.elapsedRealtime()
             val at = HostEar.markAt("ear probe: the relay holds the stream, uptime $uptime ms")
@@ -60,7 +66,8 @@ open class EarDelayProbeTest : ShortHoldSessions() {
             val errors = HostEar.driverErrorTimes(since - HostAudioSpans.LOOKBACK_MS, System.currentTimeMillis())
             val result = "uptime $uptime ms: tone before the hold ${stop.toneBeforeDbfs} dBFS (1500 Hz ${stop.controlBeforeDbfs}), " +
                 "the tone stopped ${stop.stopMs?.let { "$it ms" } ?: "not within $HOLD_MS ms"} after the hold began " +
-                "(bound $MAX_DELAY_MS ms); ${errors.size} driver write errors; the ear's stretch: ${stop.file}"
+                "(bound $MAX_DELAY_MS ms); ${errors.size} driver write errors; the ear's stretch: ${stop.file}; " +
+                "at the hold: load $load; the player: $player; the output: $output"
             Log.i(TAG_PROBE, "ear probe: $result")
             assumeTrue(
                 "Nothing measured: the emulator's audio driver failed ${errors.size} writes (\"pcm_writei failed\") during the " +
@@ -78,8 +85,37 @@ open class EarDelayProbeTest : ShortHoldSessions() {
         }
     }
 
+    /**
+     * The output's own figures from `dumpsys media.audio_flinger`: per output thread its latency,
+     * frame counts and frames written, and the row of each track (server position, frame count,
+     * frames ready, underruns, latency), joined into one line.
+     */
+    private fun audioOutput(): String {
+        val lines = shell("dumpsys media.audio_flinger").lines()
+        val picked = mutableListOf<String>()
+        var tracks = false
+        for (line in lines) {
+            val text = line.trim()
+            when {
+                "FrmCnt" in text || "Server" in text && "Client" in text -> { tracks = true; picked += text }
+                tracks && text.isNotEmpty() && (text.first().isDigit() || text.first() in "AFPS ") && picked.size < OUTPUT_LINES -> picked += text
+                OUTPUT_FIGURES.any { it in text } -> { tracks = false; picked += text }
+                else -> tracks = false
+            }
+            if (picked.size >= OUTPUT_LINES) break
+        }
+        return picked.joinToString(" | ")
+    }
+
+    private fun shell(command: String): String =
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).let { descriptor ->
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes().toString(Charsets.UTF_8) }
+        }
+
     private companion object {
         const val TAG_PROBE = "EarDelayProbe"
+        const val OUTPUT_LINES = 40
+        val OUTPUT_FIGURES = listOf("Latency", "Normal frame count", "Frames written", "Hal frame count", "Last write occurred", "Standby:")
 
         /** After the start: the player's first seconds, which Media3 plays slower (run 51562671712). */
         const val SETTLED_MS = 15_000L
