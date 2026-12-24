@@ -71,12 +71,16 @@ EOF
   debs=${EMULATOR_AUDIO_DEBS:-}
   from_cache=false
   if [[ -n "$debs" ]] && compgen -G "$debs/*.deb" > /dev/null; then
-    # --no-download: anything missing from the folder fails here, and the mirror takes over.
-    if sudo apt-get install -y -q --no-install-recommends --no-download "$debs"/*.deb; then
+    # dpkg itself, not apt: apt resolves the files against the image's package lists, which are
+    # older than the folder (it was filled after `apt-get update`), and then wants to download
+    # (CI 51559066706 and 51570134371: "Unable to fetch some archives" in every job, with all 29
+    # files there). dpkg installs exactly these files; a missing dependency fails here, and the
+    # mirror takes over.
+    if sudo dpkg -i "$debs"/*.deb; then
       from_cache=true
       echo "The audio path's packages came from the cache ($(find "$debs" -name '*.deb' | wc -l) files)."
     else
-      echo "::warning::The cached packages of the audio path did not suffice; downloading them."
+      echo "::warning title=Audio packages from the mirror::The cached packages of the audio path did not suffice (dpkg above says why); downloading them from the runners' mirror, which sometimes crawls."
     fi
   fi
   if [[ "$from_cache" != true ]]; then
@@ -89,7 +93,8 @@ EOF
       apt_opts+=(-o "Dir::Cache::Archives=$debs/")
     fi
     sudo apt-get "${apt_opts[@]}" update -q
-    sudo apt-get "${apt_opts[@]}" install -y -q --no-install-recommends "${audio_packages[@]}"
+    # -f: a cache attempt that failed half-way leaves packages unpacked but not configured.
+    sudo apt-get "${apt_opts[@]}" install -y -q -f --no-install-recommends "${audio_packages[@]}"
     sudo apt-get "${apt_opts[@]}" install -y -q --no-install-recommends "${window_packages[@]}" ||
       echo "::warning::Some X libraries of the emulator's window could not be installed."
     if [[ -n "$debs" ]]; then
