@@ -98,8 +98,8 @@ action's default options without `-noaudio` and `-no-window`.
   most 2 s after the picture's return", `ShortHoldE2eTest`'s held sound) applies there too; the
   station lines log the player, the controller and the tap side by side. The owner decided so on
   24.12.2026 (issue #348); the other images keep the bound by the position. Every other
-  assertion stays. The big run's own list, `e2e/big-run/images.txt` (`position-late 33`), sets
-  the argument from this one. This list is the one place for such images.
+  assertion stays. The big run's `suite.sh` passes the argument from `e2e/big-run/images.txt`
+  (`position-late 33`) on the branch `ci/big-run`. This list is the one place for such images.
 - What the path brings, as measured: every emulator has the same audio path as the audible-sound
   block, which needs it to hear the speaker, and after each run `audio-driver-errors.py` counts
   the driver errors in the job summary. Elsewhere it only reports until three full runs in a row
