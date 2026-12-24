@@ -161,7 +161,7 @@ class SoundLagTest {
      * to play only after [startMs], from the first sample, and holds what arrived meanwhile for
      * good. [cap] is the most it loads (Media3: 3 s); the rest waits in its RTP queue.
      */
-    private class SlowStart(
+    internal class SlowStart(
         startMs: Long,
         val cap: Long = 3_000,
         /** The picture lags or is missing: Media3's buffered duration reads 0 (run 51443274695). */
@@ -593,6 +593,50 @@ class LagControlTest {
         val third = firstHalfHour.last()
         assertTrue(checkNotNull(run.delayedFromS, { case }) > third, case)
         assertCalm(run, case)
+    }
+
+    /**
+     * A session that starts [deficitMs] behind and then plays at exactly 1.000x: the API 33 probe
+     * (one slow phase at about 0.90x at the start of each session, Media3 sliding its position to
+     * the output's timestamp, then steady; the deficit never made up). Here the deficit is real
+     * sound the player holds in its queue, so catching up can win it back.
+     */
+    private fun deficitRun(deficitMs: Long, minutes: Int = 30): Triple<List<Long>, Int, Long> {
+        val s = SoundLagTest.SlowStart(startMs = deficitMs)
+        val control = LagControl()
+        val startMs = s.nowMs
+        var speed = 1f
+        val changes = mutableListOf<Long>()
+        var reconnects = 0
+        repeat(minutes * 60) {
+            s.packets(1_000, speed = speed.toDouble())
+            val step = control.update(s.nowMs, s.measure(), standing = true, mayReconnect = true)
+            if (step.speed != speed) changes += (s.nowMs - startMs) / 1_000
+            if (step.reconnect) reconnects++
+            speed = step.speed
+        }
+        return Triple(changes, reconnects, s.measure().heldMs)
+    }
+
+    /**
+     * Big-run probe on API 33 (24.12.2026): a deficit of 0.5 s or 1.1 s stays below the 1.5 s at
+     * which catching up starts, so nothing changes and the sound stays that far behind, within N3.
+     * A deficit of 2.5 s is caught up once, in about 20 s, and then the speed stays normal; no
+     * reconnect.
+     */
+    @Test
+    fun `a session that starts behind and then runs at 1,000x is caught up once if at all`() {
+        for (deficit in listOf(500L, 1_100L)) {
+            val (changes, reconnects, heldAtEnd) = deficitRun(deficit)
+            assertEquals(emptyList(), changes, "$deficit ms")
+            assertEquals(0, reconnects, "$deficit ms")
+            assertTrue(heldAtEnd in deficit - 50..deficit + 50, "$deficit ms: held $heldAtEnd ms at the end")
+        }
+        val (changes, reconnects, heldAtEnd) = deficitRun(2_500)
+        assertEquals(2, changes.size, "one catching up and its end: $changes")
+        assertTrue(changes[1] - changes[0] in 19L..22L, "caught up in ${changes[1] - changes[0]} s: $changes")
+        assertEquals(0, reconnects)
+        assertTrue(heldAtEnd <= LagControl.CATCH_UP_UNTIL_MS, "held $heldAtEnd ms at the end")
     }
 
     private companion object {
