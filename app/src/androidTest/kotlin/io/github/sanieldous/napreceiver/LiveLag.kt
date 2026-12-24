@@ -6,6 +6,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.sanieldous.napreceiver.playback.MonitorService
+import io.github.sanieldous.napreceiver.playback.PlayerProbe
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -47,6 +48,28 @@ internal class LiveLag(private val relay: TcpRelay) : AutoCloseable {
         val buffered = AtomicReference<Long>()
         instrumentation.runOnMainSync { buffered.set(controller.totalBufferedDuration) }
         return buffered.get()
+    }
+
+    /**
+     * The probe (test/real-position-probe): the same median, read from the service player's own
+     * position ([PlayerProbe], debug builds) instead of the controller's estimate; null without a
+     * player. Logged beside [measureMs], asserted nowhere yet.
+     */
+    fun measureRealMs(): Long? {
+        check(relay.firstSoundAtMs > 0) { "the relay passed no sound" }
+        val readings = (1..READINGS).mapNotNull {
+            if (it > 1) SystemClock.sleep(GAP_MS)
+            val position = AtomicReference<Long?>()
+            instrumentation.runOnMainSync { position.set(PlayerProbe.positionMs()) }
+            position.get()?.let { at -> SystemClock.elapsedRealtime() - relay.firstSoundAtMs - at }
+        }
+        return readings.sorted().getOrNull(readings.size / 2)
+    }
+
+    /** Both measures, for a log line: "controller X ms, player Y ms". */
+    fun bothMs(): String {
+        val controller = measureMs()
+        return "controller $controller ms, player ${measureRealMs() ?: "none"} ms"
     }
 
     override fun close() {

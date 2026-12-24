@@ -3014,6 +3014,8 @@ class MonitorService : MediaSessionService() {
             // F33: other apps must never stop the monitor, so no automatic audio focus handling.
             .setAudioAttributes(audioAttributes, false)
             .build()
+        // Debug builds only: the probe of the player's own position (does nothing in release).
+        PlayerProbe.attach(player)
         // F11a, detailed log: where the first frame of each new decoder or output went.
         player.addAnalyticsListener(
             object : AnalyticsListener {
@@ -4287,6 +4289,7 @@ class MonitorService : MediaSessionService() {
         RtspOrigins.listener = null
         session?.release()
         session = null
+        PlayerProbe.attach(null)
         player.release()
         // F11a: the player handed the release of its decoder to the decoders' worker, and may not
         // have waited for it (issue #217); the picture surface closes behind it there.
