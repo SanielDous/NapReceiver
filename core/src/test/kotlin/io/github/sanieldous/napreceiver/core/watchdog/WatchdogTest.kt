@@ -558,6 +558,213 @@ class WatchdogTest {
     }
 
     /**
+     * A start of a G.711 stream on a grid of [tickMs] (service order: data, sound, playback start,
+     * tick). The player plays at once, or only at tick [playAt]. Returns the changes of state with
+     * their time after the start and the effects.
+     */
+    private fun runStart(
+        detection: Int,
+        grace: Int,
+        tickMs: Long,
+        ticks: Int,
+        dataAt: (Int) -> Boolean,
+        soundAt: (Int) -> Boolean,
+        playAt: Int? = null,
+    ): Pair<List<Pair<Long, WatchdogState>>, List<WatchdogEffect>> {
+        val h = Harness(WatchdogConfig(detectionTime = detection.seconds, gracePeriod = grace.seconds), playsAtOnce = playAt == null)
+        val startMs = h.nowMs
+        val states = mutableListOf<Pair<Long, WatchdogState>>()
+        h.send(Start)
+        h.send(AudioFormatDetected(continuous = true))
+        for (i in 1..ticks) {
+            h.nowMs = startMs + i * tickMs
+            val before = h.state
+            if (dataAt(i)) h.send(DataReceived)
+            if (soundAt(i)) h.send(AudioDecoded)
+            if (i == playAt) h.send(PlaybackStarted)
+            h.send(Tick)
+            if (h.state != before) states += (h.nowMs - startMs) to h.state
+            if (h.state == WatchdogState.OFF) break
+        }
+        return states to h.effects.map { if (it is StartAlarm) it.copy(outageSinceMs = it.outageSinceMs - startMs) else it }
+    }
+
+    /**
+     * Round 5 of the review: a late first sound whose data had already stopped (the player still
+     * held it). The start connects with it (F22a), and the outage that follows is one of its own:
+     * "Unterbrochen" the detection time after the last data, the alarm the grace period after
+     * that, beginning at the last data. Before, the first connection counted as a return that did
+     * not hold, and the outage kept the start's clock: the alarm 1 to 4 s after "Unterbrochen",
+     * "since the start of monitoring".
+     */
+    @Test
+    fun `F22a an outage right after a slow first sound gets its own clock`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            for ((detection, grace) in listOf(3 to 10, 5 to 30)) {
+                val (states, effects) = runStart(
+                    detection, grace, tickMs, detection * 2 + grace + 5,
+                    dataAt = { it <= detection },
+                    soundAt = { it == detection + 1 || it == detection + 2 },
+                )
+                val case = "tick $tickMs ms, $detection s / $grace s: $states $effects"
+                val connected = states.first { it.second == WatchdogState.CONNECTED }.first
+                assertEquals((detection + 1) * tickMs, connected, case)
+                val after = states.dropWhile { it.second != WatchdogState.CONNECTED }.drop(1)
+                assertEquals(listOf(WatchdogState.INTERRUPTED, WatchdogState.ALARM), after.map { it.second }, case)
+                assertEquals(2L * detection * tickMs, after[0].first, case)
+                assertTrue(after[1].first - after[0].first in grace * 1000L until grace * 1000L + tickMs, case)
+                assertEquals(listOf<WatchdogEffect>(StartAlarm(OutageCause.NO_DATA, detection * tickMs)), effects.filterIsInstance<StartAlarm>(), case)
+            }
+        }
+    }
+
+    /**
+     * Round 5 of the review: sound that the player does not play yet holds the end of the start,
+     * as before. Decoded from one tick before the grace period ends, played two ticks later: the
+     * start connects, no failed start "The camera sends no sound". A start with no sound at all
+     * still ends silently at the grace period.
+     */
+    @Test
+    fun `F22a sound under way holds the end of the start, no sound ends it on time`() {
+        for (tickMs in listOf(1000L, 1002L)) {
+            for ((detection, grace) in listOf(3 to 10, 5 to 30)) {
+                val (states, effects) = runStart(detection, grace, tickMs, grace + 10, dataAt = { true }, soundAt = { it >= grace - 1 }, playAt = grace + 1)
+                val case = "tick $tickMs ms, $detection s / $grace s: $states $effects"
+                assertEquals(listOf(WatchdogState.INTERRUPTED, WatchdogState.CONNECTED), states.map { it.second }, case)
+                assertEquals((grace + 1) * tickMs, states[1].first, case)
+                assertTrue(effects.none { it is ReportStartFailure || it is StartAlarm }, case)
+
+                val (silent, silentEffects) = runStart(detection, grace, tickMs, grace + 10, dataAt = { true }, soundAt = { false }, playAt = grace + 1)
+                val silentCase = "no sound, tick $tickMs ms, $detection s / $grace s: $silent $silentEffects"
+                assertEquals(listOf(WatchdogState.INTERRUPTED, WatchdogState.OFF), silent.map { it.second }, silentCase)
+                assertEquals(grace * tickMs, silent[1].first, silentCase)
+                assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.NO_AUDIO)), silentEffects, silentCase)
+            }
+        }
+    }
+
+    /**
+     * A start whose camera answers at once (data every second from 0.5 s) and whose first sound
+     * comes at [firstSoundMs] (null: never), then sound and data every second. Returns the changes of
+     * state with their time after the start, and the harness.
+     */
+    private fun slowStart(detection: Int, grace: Int, firstSoundMs: Long?): Pair<List<String>, Harness> {
+        val h = Harness(WatchdogConfig(detectionTime = detection.seconds, gracePeriod = grace.seconds))
+        val startMs = h.nowMs
+        val changes = mutableListOf<String>()
+        fun send(event: WatchdogEvent) {
+            val before = h.state
+            h.send(event)
+            if (h.state != before) changes += "${h.state} ${h.nowMs - startMs} ${h.watchdog.snapshot.cause}"
+        }
+        h.send(Start)
+        h.send(AudioFormatDetected(continuous = true))
+        var soundFrom = firstSoundMs
+        for (halfSecond in 1..(grace + 10) * 2) {
+            h.nowMs = startMs + halfSecond * 500L
+            val at = h.nowMs - startMs
+            if (halfSecond % 2 == 1) send(DataReceived)
+            val sound = soundFrom
+            if (sound != null && at >= sound) {
+                // The first sound comes between the ticks, at its own time.
+                if (sound > at - 500) {
+                    h.nowMs = startMs + sound
+                    send(AudioDecoded)
+                    h.nowMs = startMs + at
+                    soundFrom = sound
+                } else if (halfSecond % 2 == 0) {
+                    send(AudioDecoded)
+                }
+            }
+            if (halfSecond % 2 == 0) send(Tick)
+            if (h.state == WatchdogState.OFF) break
+        }
+        return changes to h
+    }
+
+    /**
+     * F22a (decided by the owner on 23.12.2026): a start whose first sound comes
+     * after the detection time connects with that sound at once, without the stabilisation time of a
+     * return, and says no cause while it only waits. A start that never gets sound ends as before, at
+     * the grace period after the start.
+     */
+    @Test
+    fun `F22a a slow first start connects with its first sound and names no cause while it waits`() {
+        val expected = mapOf(
+            Triple(3, 10, 2_900L) to listOf("CONNECTED 2900 null"),
+            Triple(3, 10, 3_800L) to listOf("INTERRUPTED 3000 null", "CONNECTED 3800 null"),
+            Triple(3, 10, 8_000L) to listOf("INTERRUPTED 3000 null", "CONNECTED 8000 null"),
+            Triple(5, 30, 2_900L) to listOf("CONNECTED 2900 null"),
+            Triple(5, 30, 3_800L) to listOf("CONNECTED 3800 null"),
+            Triple(5, 30, 8_000L) to listOf("INTERRUPTED 5000 null", "CONNECTED 8000 null"),
+        )
+        for ((case, changes) in expected) {
+            val (detection, grace, firstSound) = case
+            val (seen, h) = slowStart(detection, grace, firstSound)
+            assertEquals(changes, seen, "$case")
+            assertTrue(h.effects.isEmpty(), "$case: ${h.effects}")
+            assertEquals(WatchdogState.CONNECTED, h.state, "$case")
+        }
+    }
+
+    /** F22a: a start that never gets sound still ends at the grace period after the start, saying why. */
+    @Test
+    fun `F22a a start that never gets sound ends at the grace period as before`() {
+        for ((detection, grace) in listOf(3 to 10, 5 to 30)) {
+            val (seen, h) = slowStart(detection, grace, firstSoundMs = null)
+            assertEquals(listOf("INTERRUPTED ${detection * 1000} null", "OFF ${grace * 1000} null"), seen, "$detection/$grace")
+            assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.NO_AUDIO)), h.effects, "$detection/$grace")
+        }
+    }
+
+    /** F22a: once the attempt is over (the next begins), the start says that the camera sends no sound. */
+    @Test
+    fun `F22a a start says no sound once its attempt is over`() {
+        val h = Harness(WatchdogConfig(detectionTime = 3.seconds, gracePeriod = 10.seconds))
+        h.send(Start)
+        h.send(AudioFormatDetected(continuous = true))
+        h.dataOnly(4)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        assertNull(h.watchdog.snapshot.cause)
+        h.dataOnly(1)
+        h.send(AttemptStarted)
+        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        // Its sound still connects it at once.
+        h.nowMs += 1000
+        h.send(DataReceived)
+        h.send(AudioDecoded)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+    }
+
+    /**
+     * F22a: a first sound that is followed by silence is no connection that hides an outage: the
+     * sound stops, and the detection time after it the outage begins ("no sound", the connection
+     * worked once), with the alarm after the grace period, as for any connection.
+     */
+    @Test
+    fun `F22a a first sound followed by silence is an outage with an alarm`() {
+        val h = Harness(WatchdogConfig(detectionTime = 3.seconds, gracePeriod = 10.seconds))
+        val startMs = h.nowMs
+        h.send(Start)
+        h.send(AudioFormatDetected(continuous = true))
+        h.dataOnly(3)
+        assertEquals(WatchdogState.INTERRUPTED, h.state)
+        h.nowMs = startMs + 3_800
+        h.send(AudioDecoded)
+        assertEquals(WatchdogState.CONNECTED, h.state)
+        val states = mutableListOf<String>()
+        for (s in 4..20) {
+            h.nowMs = startMs + s * 1000L
+            h.send(DataReceived)
+            val before = h.state
+            h.send(Tick)
+            if (h.state != before) states += "${h.state} $s ${h.watchdog.snapshot.cause}"
+        }
+        assertEquals(listOf("INTERRUPTED 7 NO_AUDIO", "ALARM 17 NO_AUDIO"), states)
+        assertEquals(listOf<WatchdogEffect>(StartAlarm(OutageCause.NO_AUDIO, startMs + 3_800)), h.effects)
+    }
+
+    /**
      * Issue #301: a change of mode that completes with its first sound before the service counted
      * any data of the new session (it counts once a tick, and only once the player knows the
      * tracks) is not ended at once by the data clock of the old session.
@@ -1112,7 +1319,8 @@ class WatchdogTest {
         h.startWith(continuous = false)
         h.dataOnly(5)
         assertEquals(WatchdogState.INTERRUPTED, h.state)
-        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        // F22a (decided by the owner on 23.12.2026): no cause while the attempt may still bring its sound.
+        assertNull(h.watchdog.snapshot.cause)
         h.dataOnly(24)
         assertTrue(h.effects.isEmpty())
         h.dataOnly(1)
@@ -1160,10 +1368,9 @@ class WatchdogTest {
             h.startWith(continuous)
             h.dataOnly(8)
             assertEquals(WatchdogState.INTERRUPTED, h.state, "format $continuous")
-            h.healthy(3)
-            assertEquals(WatchdogState.INTERRUPTED, h.state, "format $continuous: stabilisation")
+            // F22a (decided by the owner on 23.12.2026): a start is no return; its first sound connects it.
             h.healthy(1)
-            assertEquals(WatchdogState.CONNECTED, h.state, "format $continuous")
+            assertEquals(WatchdogState.CONNECTED, h.state, "format $continuous: no stabilisation at a start")
             assertTrue(h.effects.isEmpty(), "format $continuous")
             // From here on a lost stream is an alarm.
             h.silence(5 + 30)
@@ -1172,14 +1379,14 @@ class WatchdogTest {
     }
 
     @Test
-    fun `data alone does not stretch the failed start, sound under way does`() {
+    fun `data alone does not stretch the failed start, sound just before its end connects it`() {
         val h = Harness()
         h.startWith(continuous = false)
-        h.dataOnly(28)
-        h.healthy(2)
-        // Grace period over, but the sound began: its stabilisation decides.
+        h.dataOnly(29)
         assertEquals(WatchdogState.INTERRUPTED, h.state)
-        h.healthy(2)
+        // F22a (decided by the owner on 23.12.2026): the first sound, a second before the grace period
+        // ends, connects the start at once; before, its stabilisation held the failed start up.
+        h.healthy(1)
         assertEquals(WatchdogState.CONNECTED, h.state)
         assertTrue(h.effects.isEmpty())
     }
@@ -1191,7 +1398,8 @@ class WatchdogTest {
         h.silence(5)
         assertEquals(OutageCause.CONNECT_TIMEOUT, h.watchdog.snapshot.cause)
         h.dataOnly(1)
-        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause)
+        // F22a (decided by the owner on 23.12.2026): it answers; while its attempt may still bring sound, nothing more is said.
+        assertNull(h.watchdog.snapshot.cause)
         h.silence(24)
         assertEquals(listOf<WatchdogEffect>(ReportStartFailure(OutageCause.NO_AUDIO)), h.effects)
     }
@@ -1938,13 +2146,16 @@ class WatchdogTest {
         h.silence(5)
         assertEquals(OutageCause.CONNECT_TIMEOUT, h.watchdog.snapshot.cause)
         h.sound(1)
-        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause, "the camera answered; its sound is new")
+        // F22a (decided by the owner on 23.12.2026): no "no sound" while the attempt may still bring it.
+        assertNull(h.watchdog.snapshot.cause, "the camera answered; its sound is new")
         h.sound(1)
-        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause, "1 s without playing")
+        assertNull(h.watchdog.snapshot.cause, "1 s without playing")
         h.sound(1)
         assertEquals(OutageCause.PLAYBACK_NOT_STARTED, h.watchdog.snapshot.cause, "2 s without playing")
         h.send(PlaybackStarted)
-        assertEquals(OutageCause.NO_AUDIO, h.watchdog.snapshot.cause, "given back once it plays")
+        // A start is no return: once it plays, it is connected.
+        assertEquals(WatchdogState.CONNECTED, h.state, "connected once it plays")
+        assertNull(h.watchdog.snapshot.cause)
         // A camera that answered only after the attempt timed out gets its cause back as well.
         val g = Harness(playsAtOnce = false)
         g.startWith(continuous = true)
@@ -1955,7 +2166,7 @@ class WatchdogTest {
         g.silence(2)
         assertEquals(OutageCause.PLAYBACK_NOT_STARTED, g.watchdog.snapshot.cause)
         g.send(PlaybackStarted)
-        assertEquals(OutageCause.CONNECT_TIMEOUT, g.watchdog.snapshot.cause)
+        assertEquals(WatchdogState.CONNECTED, g.state)
     }
 
     @Test
