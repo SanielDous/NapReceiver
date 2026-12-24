@@ -2013,7 +2013,10 @@ class MonitorService : MediaSessionService() {
             val detected = after.interruptedSinceMs
             marker.outage(
                 if (since != null && detected != null) {
-                    EarlierOutage(since, detected, after.cause ?: OutageCause.CONNECT_TIMEOUT)
+                    // F22a: a slow start holds back only "no sound" (the watchdog's startCause);
+                    // a process that dies meanwhile resumes with that, as before, and not with
+                    // "does not answer" for a camera that answered.
+                    EarlierOutage(since, detected, after.cause ?: OutageCause.NO_AUDIO)
                 } else {
                     null
                 },
