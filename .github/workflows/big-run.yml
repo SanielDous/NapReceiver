@@ -272,11 +272,29 @@ jobs:
       # The same audio path as the pull requests (e2e/README.md, "The emulator's audio path"). Sets
       # EMULATOR_OPTIONS, which emulator.sh starts the emulator with. Its own time limit, as in ci.yml:
       # the packages come from the runners' apt mirror, which sometimes crawls; the next step then
-      # names the job's failure as the environment's.
+      # names the job's failure as the environment's. Its packages come from the same cache as in
+      # ci.yml, keyed on the runner image, so that a crawling mirror costs at most one job.
+      - name: Name the runner image for the audio path's packages
+        id: audio-image
+        run: echo "key=emulator-audio-debs-${ImageOS:-unknown}-${ImageVersion:-unknown}-$(sha256sum e2e/emulator-audio.sh | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: Restore the audio path's packages
+        id: audio-debs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/emulator-audio-debs
+          key: ${{ steps.audio-image.outputs.key }}
       - name: Give the emulator a working audio path
         id: audio
         timeout-minutes: 6
         run: bash e2e/emulator-audio.sh "$RUNNER_TEMP/emulator-audio"
+        env:
+          EMULATOR_AUDIO_DEBS: ${{ runner.temp }}/emulator-audio-debs
+      - name: Keep the audio path's packages for the next jobs
+        if: steps.audio.outcome == 'success' && steps.audio-debs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/emulator-audio-debs
+          key: ${{ steps.audio-image.outputs.key }}
       - name: Name a failed audio setup
         if: failure() && steps.audio.outcome == 'failure'
         run: bash e2e/emulator-audio-failed.sh "$RUNNER_TEMP/emulator-audio"
