@@ -706,6 +706,8 @@ class ScreenMatrixTest(private val run: Run) {
             // nothing on the inner screen of a foldable at 1.3.
             Run("en", SMALL_PHONE, 2f, listOf(Case.CAMERA_EDIT), subset = true),
             Run("en", FOLDABLE_INNER, 1.3f, listOf(Case.HOME_CONNECTED), subset = true),
+            // The same run: "Batterijoptimalisatie" divided without a hyphen in the state of the step.
+            Run("nl", SMALL_PHONE, 2f, listOf(Case.SETUP_BATTERY), subset = true),
         ) +
             // Where the safety note is reached only by scrolling during an alarm (PR 282): the
             // acknowledge and the state must stand at rest; the log says how much of the note does.

@@ -1185,7 +1185,12 @@ private fun StateLine(text: String, kind: StateKind, tag: String = "setup_state"
         Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         Text(
             text,
-            style = MaterialTheme.typography.titleMedium,
+            // Long words ("Batterijoptimalisatie") break at a syllable with a large font, by the
+            // rules of the language shown (screens check, Dutch at font 2.0 on a 320 dp phone).
+            style = MaterialTheme.typography.titleMedium.copy(
+                hyphens = Hyphens.Auto,
+                localeList = LocaleList(LocalConfiguration.current.locales.toLanguageTags()),
+            ),
             modifier = Modifier
                 .weight(1f, fill = false)
                 .semantics { liveRegion = LiveRegionMode.Polite }
