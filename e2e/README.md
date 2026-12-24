@@ -332,7 +332,12 @@ probe after boot. A skip names its driver errors.
 | 51600394062 | 37.2 | 2 | 800 (≈1128 s) | 740 (2096 s) |
 | 51600394062 | 37.2 | 3 | 720 (≈2130 s) | 760 (3090 s) |
 | 51618625443 | 33 | 1 (first) | **2100** (89 s), red | 720 (948 s) |
+| 51618625443 | 35 | 1 (first) | 720 (97 s) | 1420 (940 s) |
+| 51618625443 | 36 | 1 (first) | 1900 (≈110 s) | 760 (967 s) |
+| 51618625443 | 37.2 | 1 (first) | 1840 (≈102 s) | 1040 (1021 s) |
 
+The early probes of run 51618625443 on 36 and 37.2 come from the ear's own marks (logcat had
+rolled over); their uptime is reckoned back from the late probe.
 The 2100 ms right after boot (run 51618625443, without #304) is a finding without a cause yet:
 the tone went on 2.1 s after the hold, dipped a few dB just before it, and came back 0.3 s after
 the release. Since then the probe also logs, just before the hold, what the player holds (the

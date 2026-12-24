@@ -124,11 +124,14 @@ BLOCKS = [
 ]
 
 # Classes that cannot run against the release build: it is not debuggable, so the switches for tests
-# (`…ForTests`) are off, and it has no empty ComponentActivity for createComposeRule or
-# createAndroidComposeRule<ComponentActivity> (ui-test-manifest is a debug dependency; trial run
-# 51197277843: "Unable to resolve activity ... androidx.activity.ComponentActivity").
+# (`…ForTests`, also with a unit such as `backgroundDelayForTestsMs`) are off, and it has no empty
+# ComponentActivity for createComposeRule or createAndroidComposeRule<ComponentActivity>
+# (ui-test-manifest is a debug dependency; trial run 51197277843: "Unable to resolve activity ...
+# androidx.activity.ComponentActivity"). Run 51618625443: OutageE2eTest ran against the release
+# build because `ForTests\b` missed `backgroundDelayForTestsMs`; the release build waited its own
+# 10 s instead of the test's 3 s and raced the camera's slow first sound.
 # release_classes() finds them in the sources.
-NEEDS_DEBUG = re.compile(r"ForTests\b|createComposeRule\(|\bComponentActivity\b|\bStoreScreenshotsTest\b")
+NEEDS_DEBUG = re.compile(r"ForTests(?:Ms)?\b|createComposeRule\(|\bComponentActivity\b|\bStoreScreenshotsTest\b")
 
 
 def shard_count():

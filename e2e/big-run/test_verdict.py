@@ -5,6 +5,7 @@ import datetime
 import importlib.util
 import json
 import math
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -371,6 +372,12 @@ for job in ear_jobs:
     listed = job["arguments"].split(".class=", 1)[1].split()[0].split(",")
     check("the ear's probe comes first and last", [listed[0], listed[-1]] == [f"{plan.PACKAGE}.{name}" for name in plan.EAR_CLASSES])
 check("the ear's probe is one of the big run's own classes", set(plan.EAR_CLASSES) <= set(own))
+runnable, left_out = plan.release_classes(root)
+check("a class with a switch for tests that carries a unit stays out of the release build",
+      {"OutageE2eTest", "IdlePhoneE2eTest"} <= set(left_out) and "ReleaseSmokeTest" in runnable)
+switch = re.compile(r"\b\w+ForTests\w*\b")
+check("no class run against the release build names a switch for tests",
+      [name for name in runnable if switch.search(plan.code_of(plan.test_classes(root / "app/src/androidTest")[name]))] == [])
 Arguments.blocks = "2"
 chosen, jobs = plan.plan(Arguments())
 check("a block by number", chosen == ["soak"] and len(jobs) == 1 and "soakMinutes=120" in jobs[0]["arguments"])
