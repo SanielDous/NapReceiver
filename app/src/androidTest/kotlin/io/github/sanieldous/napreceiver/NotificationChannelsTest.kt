@@ -110,9 +110,11 @@ class NotificationChannelsTest {
         // lists those as well. Android can still drop one of them before it is shown, and then the
         // app has nothing to move (big run 51600394062, API 33: id 2 queued at 14:26:55.095, "Cannot
         // find enqueued record ...|2|" 200 ms later, and only id 3 moved). By now both are shown or
-        // gone; the test goes on only when both still stand where the app is to find them.
+        // gone; the test goes on only when both still stand where the app is to find them. Android 16
+        // may add a summary of its own for the two on that channel (id 0 in CI 51628652483), which
+        // the app does not move; it does not count here.
         val before = notifications.activeNotifications.filter { it.notification.channelId == OLD_CHANNEL }.map { it.id }.toSet()
-        if (before != setOf(ALARM_ID, NOTICE_ID)) {
+        if (!before.containsAll(setOf(ALARM_ID, NOTICE_ID))) {
             throw AssertionError("Android dropped the test's own post before the app ran: on the old channel ${before.sorted()}\n${diagnosis()}")
         }
 
