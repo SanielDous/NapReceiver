@@ -121,14 +121,14 @@ action's default options without `-noaudio` and `-no-window`.
   an annotation and the job summary: "environment: the apt mirror was too slow ..." while the
   packages were not yet in place, otherwise a failed audio setup. The job stays red: no test ran.
 
-## Images that report their position late (issue #348, not in use yet)
+## Images that report their position late (issue #348)
 
 The lag the tests assert (`LiveLag`, N3: at most 2 s behind the camera) is read from the player's
 position. On some images the sound output reports that position late while the sound is on time.
 With the instrumentation argument `positionReportedLate=true`, `LiveLag` reads the sound that waits
 before the level tap instead, which is what the app catches up (N3, "nur Ton, der vor der Ausgabe
-wartet"). The argument is off by default. Whether and where the big run sets it is the owner's
-question in issue #348.
+wartet"). The argument is off by default. The owner decided on 24.12.2026 (issue #348) that the
+big run sets it on the images listed here, and keeps the bound by the position on the others.
 
 | Image | Why |
 |---|---|
