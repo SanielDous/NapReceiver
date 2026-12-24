@@ -566,6 +566,12 @@ private fun SetupPage(
                                 .semantics { liveRegion = LiveRegionMode.Polite }
                                 .testTag("setup_alarm_sounding"),
                         )
+                        // F23: the same sentence as on the alarm screen while the tone does not play.
+                        AlarmToneMissingNote(
+                            tag = "setup_alarm_tone_missing",
+                            color = NapTheme.extended.warning,
+                            textAlign = TextAlign.Center,
+                        )
                         Small(stringResource(R.string.setup_alarm_how_to_stop, settings.alarmRepeatMinutes))
                     } else {
                         Why(R.string.setup_alarm_why)
@@ -576,6 +582,11 @@ private fun SetupPage(
                                 if (end.how in ENDED_WELL) StateKind.DONE else StateKind.OPEN,
                                 tag = "setup_alarm_note",
                             )
+                            // F23: a test whose tone did not play when it ended says so, with a
+                            // warning symbol (never red, issue #114).
+                            toneEndText(end.tone)?.let { text ->
+                                StateLine(stringResource(text), StateKind.REFUSED, tag = "setup_alarm_tone_note")
+                            }
                         }
                         Small(R.string.setup_alarm_detail)
                     }

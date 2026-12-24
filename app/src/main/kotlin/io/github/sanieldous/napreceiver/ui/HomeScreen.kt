@@ -1134,6 +1134,17 @@ private fun StateCard(ui: MonitorUi, name: String, compact: Boolean, aboveButton
             modifier = Modifier.padding(if (compact) COMPACT_CARD_PADDING_DP.dp else CARD_PADDING_DP.dp),
         ) {
             StateHead(ui, name, tone, symbol, content, container, compact, aboveButtons, choosable, onChoose)
+            // F23 (issue #326): the tone of the alarm or of the test alarm is not heard; the same
+            // sentence as on the alarm screen, below the state and its cause as there. On the red
+            // card of an alarm in its colours, as there; the test is no alarm, and its card keeps
+            // the warning colour for it (F8).
+            if (ui.alarmSounding || ui.testAlarmSounding) {
+                AlarmToneMissingNote(
+                    tag = "home_alarm_tone_missing",
+                    color = if (alarm) content else NapTheme.extended.warning,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
             // F30: only while sound really arrives. The last level of a dead stream would lie.
             if (ui.state == WatchdogState.CONNECTED) {
                 if (!compact) HorizontalDivider(color = content.copy(alpha = DIVIDER_ALPHA))
