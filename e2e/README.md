@@ -251,7 +251,9 @@ instrumentation argument `cameraVariety=all` the full set, in block 5 of the big
   pictures are the paths `variety-...` of `mediamtx.yml`, started when asked for.
 - `CameraRestartE2eTest`: the camera restarts and comes back with another session description;
   `TrackRelay.servedPath` leads the app's requests to another path. Sample: from H.264 and G.711, AAC and H.264 change
-  places and payload types with another picture size, then H.264 and AAC. Full set: also a restart without
+  places and payload types with another picture size, then H.264 and AAC; and a camera that first
+  sends sound only (the home screen says in place of the picture that it sends none) and comes back
+  with a picture, which takes those words away. Full set: also a restart without
   the sound track (alarm, cause "The stream has no sound") and back.
 - `CameraCredentialsE2eTest`: a long camera name with odd characters, and credentials with a space,
   `+ & @ : / ? # %41` and letters outside ASCII; `TrackRelay.account` plays a camera that asks for

@@ -1082,6 +1082,33 @@ class HomeLayoutUiTest {
     }
 
     /**
+     * F8, F8a, issue #323: a camera with sound only, connected. The place of the picture says that
+     * the camera sends none, before "Bild ist alt" (which cannot come without a picture track, but
+     * the order is pinned here), on the home screen and in the full screen; in the small window
+     * only the symbol, without words, as for every placeholder there.
+     */
+    @Test
+    fun aCameraWithSoundOnlySaysSoInPlaceOfThePicture() {
+        val none = context.getString(R.string.home_picture_none)
+        screen(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP)) { connected.copy(noPictureTrack = true, pictureOld = true) }
+        fun words() = compose.onAllNodes(hasText(none) and hasAnyAncestor(hasTestTag("home_no_picture")), useUnmergedTree = true)
+        words().assertCountEquals(1)
+        compose.onAllNodes(hasText(context.getString(R.string.home_picture_old)), useUnmergedTree = true).assertCountEquals(0)
+        save("picture-none")
+
+        compose.onNodeWithTag("home_fullscreen").performClick()
+        compose.onNodeWithTag("home_fullscreen_state_line").assertExists()
+        words().assertCountEquals(1)
+        save("picture-none-fullscreen")
+
+        compose.runOnIdle { pictureInPicture = true }
+        show(Look(PIP_WIDTH_DP, PIP_HEIGHT_DP))
+        compose.onAllNodesWithTag("home_no_picture_symbol", useUnmergedTree = true).assertCountEquals(1)
+        words().assertCountEquals(0)
+        save("pip-picture-none")
+    }
+
+    /**
      * F8a, issue #242, review of PR 245: the window shows the zoom of the app and keeps its section.
      * Zoomed off the middle on the home screen, then shown in the window (240 x 135 dp), the same
      * holder of the zoom as in AppScreen: longer than the zoom rests before it is stored, the store

@@ -182,8 +182,9 @@ object MonitorMode {
     var pictureOld: Boolean = false
 
     /**
-     * F8, issue #323: the stream of the session has no picture track at all (sound only, F1), so no
-     * picture can come while it is connected; the home screen says so in place of the picture. Not
+     * F8, issue #323: the stream of the session has no picture track the app can read (sound only,
+     * or a picture in a format Media3's RTSP leaves out; the same verdict as the set-up check, F1),
+     * so no picture can come while it is connected; the home screen says so in place of the picture. Not
      * for a picture track that is there but switched off on purpose (sound only in the background,
      * F10b) or whose frames do not come (connecting, F5a). Set by the service from the tracks the
      * camera described, from the main thread.

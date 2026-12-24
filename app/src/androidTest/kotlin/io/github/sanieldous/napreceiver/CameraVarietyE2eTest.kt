@@ -2,9 +2,6 @@ package io.github.sanieldous.napreceiver
 
 import android.os.SystemClock
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import io.github.sanieldous.napreceiver.core.stream.RtspUrl
@@ -111,33 +108,26 @@ class CameraVarietyE2eTest(private val camera: Kind) {
             // F8, issue #323: while connected, the place of the picture says that this camera sends
             // none and that its sound plays.
             assertTrue("${camera.name}: no picture track is told", MonitorMode.noPictureTrack)
-            flow.waitUntil("the place of the picture says that the camera sends none", VarietyFlow.UI_MS) { noPictureWords() == 1 }
+            flow.waitForNoPictureWords(1)
             assertSaysNoPicture()
         } else {
             assertTrue("${camera.name}: the camera's picture plays: $tracks", "video/avc selected=true" in tracks)
             flow.waitForPictureOnScreen()
             assertPicture(picture)
             assertFalse("${camera.name}: a picture track is there", MonitorMode.noPictureTrack)
-            assertEquals("${camera.name}: no words of a camera without a picture", 0, noPictureWords())
+            assertEquals("${camera.name}: no words of a camera without a picture", 0, flow.noPictureWords())
         }
         flow.assertStaysConnected(STAY_MS)
         // Still so after the stay: neither words over a live picture, nor a dark place without them.
-        if (picture == null) assertSaysNoPicture() else assertEquals("${camera.name}: still no such words", 0, noPictureWords())
+        if (picture == null) assertSaysNoPicture() else assertEquals("${camera.name}: still no such words", 0, flow.noPictureWords())
         flow.assertLossRaisesAlarm(VarietyFlow.GRACE_MS)
         flow.note("passed; picture ${camera.picture}, ${relay.videoFrames.get()} frames, ${relay.videoPackets.get()} picture packets")
     }
 
-    /** F8, issue #323: the words of a camera without a picture, in place of the picture. */
-    private fun noPictureNodes() = compose.onAllNodes(
-        hasText(flow.context.getString(R.string.home_picture_none)) and hasAnyAncestor(hasTestTag("home_no_picture")),
-        useUnmergedTree = true,
-    )
-
-    private fun noPictureWords(): Int = runCatching { noPictureNodes().fetchSemanticsNodes().size }.getOrDefault(0)
-
+    /** F8, issue #323: connected, and the place of the picture says that the camera sends none. */
     private fun assertSaysNoPicture() {
         assertEquals("${camera.name}: connected", WatchdogState.CONNECTED, MonitorMode.state)
-        assertEquals("${camera.name}: the place of the picture says that the camera sends none", 1, noPictureWords())
+        assertEquals("${camera.name}: the place of the picture says that the camera sends none", 1, flow.noPictureWords())
     }
 
     /**

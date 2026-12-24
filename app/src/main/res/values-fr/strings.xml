@@ -526,7 +526,7 @@
     <string name="home_no_picture_lost">Pas d’image de la caméra</string>
     <string name="home_picture_old">Pas de nouvelle image de la caméra pour le moment. Le son continue.</string>
     <string name="home_picture_stuck">L’image est figée. L’appli continue d’essayer de la rétablir. Le son continue.</string>
-    <string name="home_picture_none">Cette caméra n’envoie pas d’image. Le son passe.</string>
+    <string name="home_picture_none">Cette caméra n’envoie pas d’image. Le son arrive.</string>
     <string name="home_chip_battery_charging">%1$s, en charge</string>
     <string name="home_chip_battery_not_charging">%1$s, pas en charge</string>
     <string name="start_problem_alarm_volume_fixed_title">Le volume des alarmes ne peut pas être augmenté</string>
