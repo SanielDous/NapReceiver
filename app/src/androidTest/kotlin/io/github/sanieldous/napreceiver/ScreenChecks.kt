@@ -16,7 +16,10 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
 import org.junit.Assert.fail
 import kotlin.math.abs
@@ -67,6 +70,13 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         compose.waitForIdle()
         val rootsAtRest = roots()
         val skipMain = rules.dialogOnly && rootsAtRest.size > 1
+        // A cover whose tag is gone would turn its checks off without a word (review of #320).
+        val tags = rootsAtRest.flatMap { it.all() }.mapNotNullTo(mutableSetOf()) { tagOf(it) }
+        for (cover in rules.covers) {
+            for (tag in listOf(cover.tag, cover.behind)) {
+                if (tag !in tags) add("check not possible", "$tag of the cover ${cover.tag} is not on the screen, so nothing can be checked against it")
+            }
+        }
         val scrolled = mutableMapOf<LayoutInfo, Float>()
         try {
             val pending = mutableListOf<Pending>()
@@ -96,8 +106,16 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
      * more below what is in view.
      */
     private fun moreBelow(cue: MoreBelow, add: (String, String) -> Unit) {
-        val container = compose.onAllNodesWithTag(cue.content).fetchSemanticsNodes().firstOrNull() ?: return
-        val range = container.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) ?: return
+        // Without its content or its scrolling the cue could not be checked; that is a finding,
+        // not a check that passes (review of #320).
+        val container = compose.onAllNodesWithTag(cue.content).fetchSemanticsNodes().firstOrNull() ?: run {
+            add("check not possible", "${cue.content} is not on the screen, so whether more is below cannot be told")
+            return
+        }
+        val range = container.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) ?: run {
+            add("check not possible", "${cue.content} does not scroll, so whether more is below cannot be told")
+            return
+        }
         val more = range.value() < range.maxValue() - SLACK_PX
         val shown = compose.onAllNodesWithTag(cue.tag).fetchSemanticsNodes().isNotEmpty()
         Log.i(LOG_TAG, "more below: ${range.maxValue() - range.value()} px, cue ${if (shown) "shown" else "not shown"}")
@@ -122,13 +140,20 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
             if (rect.isEmpty) null else PlacedCover(cover, rect, behind.layoutInfo)
         }
         val cueShown = rules.moreBelow?.let { cue -> nodes.any { tagOf(it) == cue.tag && placed(it) } } == true
-        val texts = nodes.filter { isText(it) && placed(it) && it.size.width > 0 && it.size.height > 0 }
+        val texts = nodes.filter { isText(it) && placed(it) }
         val shown = mutableListOf<Pair<SemanticsNode, List<Rect>>>()
         for (node in texts) {
             val layout = layoutOf(node) ?: continue
             val text = textOf(node, layout)
             if (text.isBlank()) continue
             val name = describe(node, text)
+            // A text placed without room shows nothing to judge: said in the log, and a finding
+            // where the text is one the screen must show (review of #320).
+            if (node.size.width == 0 || node.size.height == 0) {
+                Log.i(LOG_TAG, "not looked at: $name is placed without room, ${node.size}")
+                if (mandatory(node, rules)) add("cut off", "$name, which the screen must show, is placed without room: ${node.size}")
+                continue
+            }
             layoutFindings(node, layout, name, rules, add)
             val outer = unclipped(node)
             val visible = node.boundsInRoot.intersectOrEmpty(frame)
@@ -162,26 +187,46 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         overlaps(shown, covers, add)
     }
 
-    private fun layoutFindings(node: SemanticsNode, layout: TextLayoutResult, name: String, rules: ScreenRules, add: (String, String) -> Unit) {
-        // The layout the text reports is its last measurement, which may be one of its intrinsic
+    private fun layoutFindings(node: SemanticsNode, reported: TextLayoutResult, name: String, rules: ScreenRules, add: (String, String) -> Unit) {
+        // The layout a text reports is its last measurement, which may be one of its intrinsic
         // sizes rather than the one drawn (run 51301180210: "Mute" 122 px wide in a box of 52 px,
-        // the box of a measurement of the buttons, not the button). Its lines are judged against
-        // its box only where that box is the text as drawn.
-        val drawn = abs(layout.size.width - node.size.width) <= SLACK_PX && abs(layout.size.height - node.size.height) <= SLACK_PX
+        // the box of a measurement of the buttons, not the button). Such a text is measured again
+        // in the box it is drawn in, and judged by that; it is never passed over (review of #320).
+        val box = node.size
+        val drawn = abs(reported.size.width - box.width) <= SLACK_PX && abs(reported.size.height - box.height) <= SLACK_PX
+        val layout = if (drawn) {
+            reported
+        } else {
+            val again = measureAgain(reported, box)
+            Log.i(LOG_TAG, "measured again: $name reports a layout of ${reported.size}, drawn in $box${if (again == null) "; it could not be measured again" else ", ${again.lineCount} lines"}")
+            if (again == null) {
+                if (mandatory(node, rules)) add("not judged", "$name, which the screen must show, reports a layout of ${reported.size} and is drawn in $box; it could not be measured again")
+                return
+            }
+            again
+        }
         val ellipsized = (0 until layout.lineCount).filter { layout.isLineEllipsized(it) }
         val preview = (sequenceOf(node) + ancestors(node)).any { tagOf(it)?.let(PREVIEW::matches) == true }
-        if (ellipsized.isNotEmpty() && drawn && !preview) {
-            add("cut off", "$name ends in an ellipsis in line ${ellipsized.first() + 1}")
-        } else if (drawn && layout.hasVisualOverflow && overflows(layout)) {
-            add("cut off", "$name does not fit its box: ${layout.lineCount} lines, ${layout.getLineBottom(layout.lineCount - 1).toInt()} px high, ${linesRight(layout).toInt()} px wide in ${layout.size}")
+        if (ellipsized.isNotEmpty()) {
+            if (preview && ellipsized == listOf(PREVIEW_LINES - 1) && layout.lineCount == PREVIEW_LINES) {
+                Log.i(LOG_TAG, "allowed: $name ends in an ellipsis in line $PREVIEW_LINES (S3)")
+            } else {
+                add("cut off", "$name ends in an ellipsis in line ${ellipsized.first() + 1}")
+            }
+            // On Android 13 a line ending in "…" reports itself wider than its box (run 51431681826:
+            // 215 px in 210 px). The ellipsis is the finding, or allowed; only the height is judged.
+            val bottom = layout.getLineBottom(layout.lineCount - 1)
+            if (bottom > box.height + SLACK_PX) add("cut off", "$name does not fit its box: ${layout.lineCount} lines, ${bottom.toInt()} px high in $box")
+        } else if (layout.hasVisualOverflow && overflows(layout, box)) {
+            add("cut off", "$name does not fit its box: ${layout.lineCount} lines, ${layout.getLineBottom(layout.lineCount - 1).toInt()} px high, ${linesRight(layout).toInt()} px wide in $box")
         }
         for (line in 0 until layout.lineCount) {
-            if (!drawn) break
+            if (line in ellipsized) continue
             val first = layout.getLineStart(line)
             val last = layout.getLineEnd(line, visibleEnd = true) - 1
             if (last < first) continue
             val width = layout.getBoundingBox(last).right - layout.getBoundingBox(first).left
-            if (abs(width) > layout.size.width + SLACK_PX) add("cut off", "line ${line + 1} of $name is ${abs(width).toInt()} px wide in a box of ${layout.size.width} px")
+            if (abs(width) > box.width + SLACK_PX) add("cut off", "line ${line + 1} of $name is ${abs(width).toInt()} px wide in a box of ${box.width} px")
         }
         if (tagOf(node) in rules.technicalTags || ancestors(node).any { tagOf(it) in rules.technicalTags }) return
         if (layout.layoutInput.style.hyphens == Hyphens.Auto) return
@@ -483,6 +528,9 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
          */
         val PREVIEW = Regex("""settings_group_.*_value""")
 
+        /** The line a [PREVIEW] may end with "…" in, and in no other (S3: "nach drei Zeilen"). */
+        const val PREVIEW_LINES = 3
+
         /** Rounding of pixels between the bounds Compose reports. */
         const val SLACK_PX = 1.5f
 
@@ -508,8 +556,31 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
          * enough: under `DeviceConfigurationOverride` (CameraPicturesTest, run 51290904635) it is
          * set for single lines that fit their box exactly, by a fraction of a pixel.
          */
-        private fun overflows(layout: TextLayoutResult): Boolean =
-            layout.getLineBottom(layout.lineCount - 1) > layout.size.height + SLACK_PX || linesRight(layout) > layout.size.width + SLACK_PX
+        private fun overflows(layout: TextLayoutResult, box: IntSize): Boolean =
+            layout.getLineBottom(layout.lineCount - 1) > box.height + SLACK_PX || linesRight(layout) > box.width + SLACK_PX
+
+        /** The text of [layout] measured again in [box], as it is drawn there. */
+        private fun measureAgain(layout: TextLayoutResult, box: IntSize): TextLayoutResult? = runCatching {
+            val input = layout.layoutInput
+            TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection).measure(
+                text = input.text,
+                style = input.style,
+                overflow = input.overflow,
+                softWrap = input.softWrap,
+                maxLines = input.maxLines,
+                placeholders = input.placeholders,
+                constraints = Constraints(maxWidth = box.width, maxHeight = box.height),
+                layoutDirection = input.layoutDirection,
+                density = input.density,
+                fontFamilyResolver = input.fontFamilyResolver,
+                skipCache = true,
+            )
+        }.getOrNull()?.takeIf { it.lineCount > 0 }
+
+        /** Whether [node] is, or is a text inside, a part the screen must show ([ScreenRules.musts]). */
+        private fun mandatory(node: SemanticsNode, rules: ScreenRules): Boolean = rules.musts.any { must ->
+            must.matcher.matches(node) || (must.eachText && ancestors(node).any { must.matcher.matches(it) })
+        }
 
         /**
          * The widest line, by its width and not its right edge: a centred text in a box as wide as
