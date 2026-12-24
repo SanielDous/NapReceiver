@@ -2013,7 +2013,10 @@ class MonitorService : MediaSessionService() {
             val detected = after.interruptedSinceMs
             marker.outage(
                 if (since != null && detected != null) {
-                    EarlierOutage(since, detected, after.cause ?: OutageCause.CONNECT_TIMEOUT)
+                    // F22a: a slow start holds back only "no sound" (the watchdog's startCause);
+                    // a process that dies meanwhile resumes with that, as before, and not with
+                    // "does not answer" for a camera that answered.
+                    EarlierOutage(since, detected, after.cause ?: OutageCause.NO_AUDIO)
                 } else {
                     null
                 },
@@ -2402,6 +2405,9 @@ class MonitorService : MediaSessionService() {
             ),
         )
         WatchdogState.INTERRUPTED -> when {
+            // F22a: still the start, whose attempt still waits for its first sound: nothing more
+            // to say yet (decided by the owner on 23.12.2026).
+            starting(snapshot) && snapshot.cause == null -> StateWords(getString(R.string.watchdog_connecting))
             // F22a: still the start; the cause on its own line, as on the card.
             starting(snapshot) -> causeCalled(
                 R.string.watchdog_connecting,
@@ -2622,11 +2628,16 @@ class MonitorService : MediaSessionService() {
         if (after.state == WatchdogState.INTERRUPTED && before.state != WatchdogState.INTERRUPTED && outage == null) {
             outage = OutageRecord(after.outageSinceMs ?: now, now)
             outageLines = OutageLines()
-            DiagnosticLog.add(
-                LOG_WATCHDOG,
-                "outage began ${(now - (after.outageSinceMs ?: now)) / 1000} s after the last data, " +
-                    outageSignals.wifi(cameraRoutes.homeOfWay).words(),
-            )
+            val sinceS = (now - (after.outageSinceMs ?: now)) / 1000
+            // F22b, round 4 of the review of PR #302: a return whose data stopped again within the
+            // detection time keeps the outage's clock; then this is no late detection.
+            val kept = before.state == WatchdogState.CONNECTED && (after.interruptedSinceMs ?: now) < after.lastTransitionAtMs
+            val began = if (kept) {
+                "outage goes on, the return did not hold, it began $sinceS s ago with the last data, "
+            } else {
+                "outage began $sinceS s after the last data, "
+            }
+            DiagnosticLog.add(LOG_WATCHDOG, began + outageSignals.wifi(cameraRoutes.homeOfWay).words())
             checkGateway(0)
         }
         if (after.state == WatchdogState.ALARM) outage?.alarmCame()
