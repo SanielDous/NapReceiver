@@ -359,23 +359,23 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         var steps = 0
         repeat(MAX_STEPS) {
             steps++
-            val step = view(container, rules) ?: return open.also { explain(it, null, "no view", steps) }
+            val step = view(container, rules) ?: return open.also { explain(it, null, "sweep ended with no view", steps) }
             open.removeAll { part -> seenWhole(part, step) }
             if (open.isEmpty()) return open
             val next = open.mapNotNull { part -> step.nodes[part.node]?.let { unclipped(it).top - step.top(part) } }
                 .filter { it > SLACK_PX }
-                .minOrNull() ?: return open.also { explain(it, step, "nothing more below the top", steps) }
+                .minOrNull() ?: return open.also { explain(it, step, "sweep ended with nothing more below the top", steps) }
             val before = axisValue(container)
             scrollBy(container, next)
-            if (abs(axisValue(container) - before) < 0.5f) return open.also { explain(it, view(container, rules), "at the end of the scrolling", steps) }
+            if (abs(axisValue(container) - before) < 0.5f) return open.also { explain(it, view(container, rules), "sweep ended at the end of the scrolling", steps) }
         }
-        return open.also { explain(it, view(container, rules), "after $MAX_STEPS steps", steps) }
+        return open.also { explain(it, view(container, rules), "sweep ended after $MAX_STEPS steps", steps) }
     }
 
-    /** Why a sweep left [open] parts unseen: where each stands against the room, in px. */
+    /** Why scrolling left [open] parts unseen: where each stands against the room, in px. */
     private fun explain(open: List<Pending>, step: Step?, why: String, steps: Int) {
         if (open.isEmpty()) return
-        Log.i(LOG_TAG, "sweep ended $why after $steps steps, ${open.size} parts open, room ${step?.room}")
+        Log.i(LOG_TAG, "unseen: $why after $steps steps, ${open.size} parts open, room ${step?.room}")
         for (part in open.take(EXPLAINED_PARTS)) {
             val node = step?.nodes?.get(part.node)
             val tagged = node?.let { n -> (sequenceOf(n) + ancestors(n)).firstOrNull { tagOf(it) != null } }
@@ -384,10 +384,20 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
     }
 
     private fun oneByOne(parts: List<Pending>, rules: ScreenRules): List<Pending> = parts.filter { part ->
-        runCatching { compose.onNode(matching(part.node), useUnmergedTree = true).performScrollTo() }
+        val scrolled = runCatching { compose.onNode(matching(part.node), useUnmergedTree = true).performScrollTo() }
         compose.waitForIdle()
-        val step = part.container?.let { view(it, rules) } ?: return@filter true
-        !seenWhole(part, step)
+        val step = part.container?.let { view(it, rules) }
+        if (step == null) {
+            explain(listOf(part), null, "scrolled to one by one, without a view of its container", 1)
+            return@filter true
+        }
+        (!seenWhole(part, step)).also { open ->
+            if (open) {
+                val container = step.nodes[part.container]
+                val how = scrolled.exceptionOrNull()?.let { "scrolled to one by one, which failed: ${it.javaClass.simpleName}" } ?: "scrolled to one by one"
+                explain(listOf(part), step, "$how in ${container?.let { tagOf(it) ?: it.config.joinToString(limit = 3) { (key, _) -> key.name } }} at ${container?.let { unclipped(it) }}", 1)
+            }
+        }
     }
 
     /** What a container shows now: its room, the covers over it, and the nodes of its root. */
