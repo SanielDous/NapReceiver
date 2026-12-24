@@ -128,6 +128,11 @@ with tempfile.TemporaryDirectory() as folder:
 
 report = judge([[A, ("B", "b", "failed")]], fault="alarm-silent")
 check("a counter-proof job lists its failures as failed", report["failed"] == ["B.b"])
+# Run 51456837247: a crashed test process is a problem, so the fault's row is INCOMPLETE, not caught.
+crashed = judge([[A, ("android-test", "testRunFailed", "failed")]], fault="alarm-silent")
+check("a crashed test process is a problem", crashed["verdict"] == "red" and any("crashed" in p for p in crashed["problems"]))
+rows = {row["fault"]: row for row in verdict.counter_proof([{"meta": {"fault": "alarm-silent"}, "report": crashed}], {"alarm-silent": (["suite"], [])})}
+check("a crash in a fault job does not count as a catch", rows["alarm-silent"]["verdict"] == "INCOMPLETE")
 
 # The report: the counter-proof table.
 jobs = [

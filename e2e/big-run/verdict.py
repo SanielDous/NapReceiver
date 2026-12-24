@@ -158,6 +158,9 @@ def read_runs(directory, runs):
     return result
 
 
+CRASH_PREFIX = "android-test.testRunFailed"
+
+
 def judge_job(runs, scope, known, allowed, fault=""):
     tests = sorted({name for run in runs.values() for name in run["cases"]})
     report = {"failed": [], "flaky": [], "skipped": [], "incomplete": [], "known": [], "known_passing": [],
@@ -172,6 +175,14 @@ def judge_job(runs, scope, known, allowed, fault=""):
         for item in run["unreadable"]:
             report["problems"].append(f"run {k}: unreadable result file {item}")
         failures = [name for name, (outcome, _) in run["cases"].items() if outcome == "failed"]
+        # The instrumentation reports a crashed process as a failed pseudo test; the tests after the
+        # crash did not run. A problem, not a catch of the counter-proof (run 51456837247: a native
+        # crash of Media3 in a shard of alarm-silent counted as "caught by").
+        for name in failures:
+            if name.startswith(CRASH_PREFIX):
+                lines = run["cases"][name][1]
+                report["problems"].append(f"run {k}: the test process crashed, the tests after it did not run"
+                                          f" ({(lines[0] if lines else name).strip()[:160]})")
         if run["cases"] and run["status"] not in (0, None) and not failures:
             report["problems"].append(
                 f"run {k}: Gradle failed (exit code {run['status']}) though no test failed: the instrumentation may have crashed")
