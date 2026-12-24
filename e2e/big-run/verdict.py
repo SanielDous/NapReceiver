@@ -98,20 +98,40 @@ TAP_REPEAT = re.compile(r"tapping (\S+) again \(try (\d+)\)")
 TAP_REPEATS_FAIL = False
 
 
-def tap_repeats(run):
-    """{tag: repeats} from the logcat files of one run (rep-k/logcat.txt, .gz or plain)."""
-    counts = {}
+# StreamFormatsE2eTest says which way an H.265 picture went on this image: decoded, or the decoder
+# failed and rests (#180). Shown per job, so that an image that stops decoding is seen, not hidden.
+PICTURE_BRANCH = re.compile(r"H\.265 picture branch: (decodes|rests) \((.+?)\)\s*$")
+
+
+def logcat_lines(run):
+    """The lines of the logcat files of one run (rep-k/logcat.txt, .gz or plain)."""
     for path in sorted(run.glob("logcat*.txt*")) if run.is_dir() else []:
         opener = gzip.open if path.suffix == ".gz" else open
         try:
             with opener(path, "rt", encoding="utf-8", errors="replace") as text:
-                for line in text:
-                    match = TAP_REPEAT.search(line)
-                    if match:
-                        counts[match.group(1)] = counts.get(match.group(1), 0) + 1
+                yield from text
         except OSError:
             continue
+
+
+def tap_repeats(run):
+    """{tag: repeats} from the logcat files of one run."""
+    counts = {}
+    for line in logcat_lines(run):
+        match = TAP_REPEAT.search(line)
+        if match:
+            counts[match.group(1)] = counts.get(match.group(1), 0) + 1
     return counts
+
+
+def picture_branches(run):
+    """{format: "decodes" or "rests"} from the logcat files of one run, the last line per format."""
+    branches = {}
+    for line in logcat_lines(run):
+        match = PICTURE_BRANCH.search(line)
+        if match:
+            branches[match.group(2)] = match.group(1)
+    return branches
 
 
 def read_runs(directory, runs):
@@ -134,14 +154,14 @@ def read_runs(directory, runs):
             if previous is None or previous[0] != "failed":
                 cases[name] = (outcome, lines)
         result[k] = {"status": status, "cases": cases, "unreadable": unreadable, "present": run.is_dir(),
-                     "tap_repeats": tap_repeats(run)}
+                     "tap_repeats": tap_repeats(run), "picture_branches": picture_branches(run)}
     return result
 
 
 def judge_job(runs, scope, known, allowed, fault=""):
     tests = sorted({name for run in runs.values() for name in run["cases"]})
     report = {"failed": [], "flaky": [], "skipped": [], "incomplete": [], "known": [], "known_passing": [],
-              "allowed_skips": [], "problems": [], "tests": {}, "tap_repeats": []}
+              "allowed_skips": [], "problems": [], "tests": {}, "tap_repeats": [], "picture_branches": {}}
     for k, run in sorted(runs.items()):
         if not run["present"]:
             report["problems"].append(f"run {k}: no results at all (the job broke off before it)")
@@ -186,6 +206,8 @@ def judge_job(runs, scope, known, allowed, fault=""):
         elif ran and known_entry and not fault:
             report["known_passing"].append(name)
     for k, run in sorted(runs.items()):
+        for name, branch in sorted(run.get("picture_branches", {}).items()):
+            report["picture_branches"].setdefault(name, []).append(branch)
         for tag, count in sorted(run.get("tap_repeats", {}).items()):
             report["tap_repeats"].append(f"run {k}: `{tag}` tapped again {count} time(s)")
     red = any(report[key] for key in ("failed", "flaky", "skipped", "incomplete", "problems"))
@@ -383,6 +405,16 @@ def command_report(arguments):
                          f"{entry['reason']}. Look again, then remove the line or give it a new date.")
             red = True
     lines.append("")
+
+    # Which way H.265 pictures went, per job and so per image (reported only).
+    branches = [(job["meta"]["name"], name, runs) for job in sorted(normal, key=lambda j: j["meta"]["name"])
+                for name, runs in sorted(job["report"].get("picture_branches", {}).items())]
+    if branches:
+        lines += ["### H.265 picture per image", "",
+                  "Whether the emulator decoded the H.265 picture or its decoder failed and rested (#180), per run "
+                  "of the job. Reported only.", "", "| Job | Format | Runs |", "|---|---|---|"]
+        lines += [f"| {job} | {name} | {' '.join(runs)} |" for job, name, runs in branches]
+        lines.append("")
 
     # The counter-proof.
     rows = counter_proof(jobs, read_faults(), arguments.narrowed)

@@ -106,6 +106,26 @@ with tempfile.TemporaryDirectory() as folder:
     check("a repeated tap is reported only, for now", report["verdict"] == ("red" if verdict.TAP_REPEATS_FAIL else "green"))
     check("the summary lists it", any("tapped again" in line for line in verdict.job_markdown({"name": "j", "runs": 2}, report)))
 
+with tempfile.TemporaryDirectory() as folder:
+    import gzip
+    root = Path(folder)
+    runs(root, [[A], [A]])
+    for k, branch in ((1, "decodes"), (2, "rests")):
+        with gzip.open(root / f"rep-{k}" / "logcat.txt.gz", "wt", encoding="utf-8") as log:
+            log.write(f"12-24 00:10:41.700 I StreamFormatsE2eTest: H.265 picture branch: {branch} (H.265 closed GOP with G.711 A-law)\n")
+    report = verdict.judge_job(verdict.read_runs(root, 2), "versions@37.2", [], [])
+    check("the H.265 picture branch is read per run",
+          report["picture_branches"] == {"H.265 closed GOP with G.711 A-law": ["decodes", "rests"]})
+    check("the H.265 picture branch is reported only", report["verdict"] == "green")
+    meta = {"name": "1 Android versions, API 37.2, shard 6", "scope": "versions@37.2", "fault": "", "runs": 2, "url": ""}
+    (root / "v" / "j").mkdir(parents=True)
+    (root / "v" / "j" / "verdict.json").write_text(json.dumps({"meta": meta, "report": report}), encoding="utf-8")
+    import contextlib, io
+    with contextlib.redirect_stdout(io.StringIO()):
+        verdict.main(["report", str(root / "v"), "--out", str(root / "r.md")])
+    check("the report shows the H.265 picture per image",
+          "| 1 Android versions, API 37.2, shard 6 | H.265 closed GOP with G.711 A-law | decodes rests |" in (root / "r.md").read_text(encoding="utf-8"))
+
 report = judge([[A, ("B", "b", "failed")]], fault="alarm-silent")
 check("a counter-proof job lists its failures as failed", report["failed"] == ["B.b"])
 

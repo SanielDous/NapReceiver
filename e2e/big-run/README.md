@@ -181,6 +181,11 @@ A skip that only one image forces is allowed with a reason that begins with `ima
 `allowed-skips.txt`. Such a test must still pass in another job of the same run; if it passed in
 none, the run is red ("Skipped everywhere"), so that an allowed skip never hides a test for good.
 
+Some images decode an H.265 picture and some do not (the decoder of the API 33, 35 and 36 images
+fails at its set-up, #180; the API 37.2 image decodes it). `StreamFormatsE2eTest` finds out at test
+time and logs `H.265 picture branch: decodes|rests (<format>)`; the summary shows it per job under
+"H.265 picture per image", so an image that stops decoding is seen. It is reported only.
+
 ## Evidence
 
 Each job keeps the artifact `big-run-<n>-<block>-<api>[-shard-<s>][-<fault>]` for 14 days:
