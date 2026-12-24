@@ -972,16 +972,17 @@ class OutageE2eTest {
         /**
          * Issue #301: the camera's rate is measured this long; then the relay passes half of it for
          * [SHORTAGE_MS], then all of it, and the backlog reaches the player within
-         * [AFTER_SHORTAGE_MS]. Measured (CI run 51573701659, API 36): 7 s built a buffer of at most
-         * 3287 ms, some 470 ms per second of shortage, and the player played on 2508 ms after the
-         * link stopped (the tap runs some 450 ms ahead of the position, and catching up at 1.1x
-         * drains the rest meanwhile): 8 ms over [HELD_SOUND_MS]. 9 s build some 4.2 s and should
-         * play on some 3.4 s, about 0.9 s over it, and stay under the 5 s from which the app
-         * reconnects to the live stream (N3, #309) by some 0.8 s: a shortage of 20 s built 9.5 s,
+         * [AFTER_SHORTAGE_MS]. Measured on API 36: 7 s let the player play on 2508 ms after the link
+         * stopped (CI run 51573701659, a buffer of at most 3287 ms), 9 s 3111 ms (CI run
+         * 51584540570): some 300 to 470 ms more per second of shortage. 11 s should give some
+         * 3.7 s, over 1 s above [HELD_SOUND_MS]. The reconnect for lag cannot come first: the lag
+         * reaches 5 s only at the end of the shortage, and the reconnect needs 10 s more of it
+         * (about 20 s at half the rate) and a tick at which packets arrive, while the link stops
+         * 3 s after the shortage and the outage comes 3 s later. A shortage of 20 s built 9.5 s,
          * reconnected, and left no held sound (CI run 51568341982).
          */
         const val RATE_SAMPLE_MS = 5_000L
-        const val SHORTAGE_MS = 9_000L
+        const val SHORTAGE_MS = 11_000L
         const val AFTER_SHORTAGE_MS = 3_000L
 
         /**

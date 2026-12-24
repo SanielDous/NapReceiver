@@ -311,8 +311,9 @@ class SoundLagE2eTest {
      * Review of #309: a reconnect for lag into a camera that dies at that moment. The alarm comes
      * on time, no later than the detection time and the grace period after the camera went, as for
      * any outage; the renewal grants no time of its own. Proposed counter-proof: the reconnect for
-     * lag fed to the watchdog as a new start instead of a renewal (a start that never brings sound
-     * ends without an alarm, F22a); this test should then turn red.
+     * lag fed to the watchdog as a stop and a new start instead of a renewal (the watchdog takes a
+     * start only when it is off, and a start that never brings sound ends without an alarm, F22a);
+     * this test should then turn red. Feeding the start alone changes nothing.
      */
     @Test
     fun aLagReconnectIntoACameraThatDiesAlarmsOnTime() {
