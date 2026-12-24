@@ -33,24 +33,44 @@ internal object Phone {
             it.readBytes().toString(Charsets.UTF_8)
         }
 
-    /** The active players with the usage of an alarm, from Android's list of active playbacks. */
+    /**
+     * The players with the usage of an alarm, from Android's list of playbacks, in any state:
+     * the list also holds players that exist but do not play (idle, paused, stopped).
+     */
     fun alarmPlayers(): List<AudioPlaybackConfiguration> =
         context.getSystemService(AudioManager::class.java).activePlaybackConfigurations
             .filter { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
 
-    /** An alarm plays: a player with the usage of an alarm is active (`AudioPlaybackConfiguration`). */
-    fun alarmPlays(): Boolean = alarmPlayers().isNotEmpty()
+    /**
+     * Some player of the alarm exists, playing or not. Only for "the tone is gone": that no player
+     * of the alarm is left at all. Whether the alarm sound plays is [alarmSoundPlays].
+     */
+    fun anyAlarmPlayer(): Boolean = alarmPlayers().isNotEmpty()
 
     /**
-     * F23, N3: the alarm sounds as far as the emulator can tell, its output is not recorded. An
-     * active player with the usage of an alarm, on the alarm stream, whose volume is above zero and
-     * not muted. Empty when it holds, else what is wrong, for the message of an assertion.
+     * The alarm sound plays: a player with the usage of an alarm has started. Android writes the
+     * state of a player into its description ("state:started"; the getter is not public). A
+     * player of the alarm that exists but was never started makes no sound and does not count.
+     */
+    fun alarmSoundPlays(): Boolean = alarmPlayers().any { started(it) }
+
+    /** Whether Android says that [player] has started to play. */
+    fun started(player: AudioPlaybackConfiguration): Boolean = STARTED.containsMatchIn(player.toString())
+
+    /**
+     * F23, N3: the alarm sounds as far as the emulator can tell, its output is not recorded. A
+     * started player with the usage of an alarm, on the alarm stream, whose volume is above zero
+     * and not muted. Empty when it holds, else what is wrong, for the message of an assertion.
      */
     fun alarmAudibleProblem(): String {
         val audio = context.getSystemService(AudioManager::class.java)
         val players = alarmPlayers()
         val problems = buildList {
-            if (players.isEmpty()) add("no active player with the usage of an alarm")
+            if (players.isEmpty()) {
+                add("no player with the usage of an alarm")
+            } else if (players.none { started(it) }) {
+                add("no player of the alarm has started, the alarm sound does not play")
+            }
             players.filter { it.audioAttributes.volumeControlStream != AudioManager.STREAM_ALARM }
                 .forEach { add("a player is not on the alarm stream: $it") }
             if (audio.getStreamVolume(AudioManager.STREAM_ALARM) <= 0) add("the alarm stream is at volume 0")
@@ -134,6 +154,8 @@ internal object Phone {
 
     /** "mutedState:" or "muted:" followed by anything but nothing, none or 0. */
     private val MUTED = Regex("""muted(State)?[:=]\s*(?!\[?\s*\]|none|0\b|false\b|unmuted)\S""", RegexOption.IGNORE_CASE)
+    /** "state:started" in the description of an `AudioPlaybackConfiguration`. */
+    private val STARTED = Regex("""\bstate:started\b""")
     private const val SCREEN_MS = 10_000L
     private const val POLL_MS = 100L
 }

@@ -292,7 +292,7 @@ class NetworkFaultsE2eTest(private val case: Case) {
             val end = SystemClock.elapsedRealtime()
             measured += "Wi-Fi back ${end - begin} ms after airplane mode went on"
             val back = backWithTone(end, AT_ONCE_MS)
-            waitUntil("the alarm tone stops", UI_MS) { !Phone.alarmPlays() }
+            waitUntil("the alarm tone stops", UI_MS) { !Phone.anyAlarmPlayer() }
             SystemClock.sleep(OBSERVE_MS)
             if ("network available, reconnecting at once" !in DiagnosticLog.text()) problems += "F17: no attempt at once when the Wi-Fi came back"
             judge(watch, begin, end, back, soundBackMs = AT_ONCE_MS, more = problems)
