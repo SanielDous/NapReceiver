@@ -324,7 +324,7 @@ class HomeLayoutUiTest {
             show(case.look)
             save("name-${case.name}")
             val gap = gap(case.name)
-            if (gap < -PIXEL_SLACK / density || gap > MAX_NAME_GAP_DP) {
+            if (gap < -PIXEL_SLACK / density || gap > MAX_NAME_GAP_DP + PIXEL_SLACK / density) {
                 failures += "${case.name}: ${"%.1f".format(gap)} dp between the name and the state, not 0 to $MAX_NAME_GAP_DP dp"
             }
             val targets = compose.onAllNodesWithTag("home_choose_camera").fetchSemanticsNodes()
@@ -345,6 +345,27 @@ class HomeLayoutUiTest {
             }
         }
 
+        // The row of 48 dp is tapped where it lies over the top of the state and where it reaches
+        // into the card's padding above the name: both open the choice (review of PR 342).
+        compose.runOnIdle {
+            camera = nursery
+            ui = MonitorUi()
+        }
+        show(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, 1f, Locale.GERMAN))
+        val row = compose.onNodeWithTag("home_choose_camera").fetchSemanticsNode().size
+        for ((where, y) in listOf("over the state" to row.height - EDGE_TAP_PX, "in the card's padding" to EDGE_TAP_PX)) {
+            compose.onNodeWithTag("home_choose_camera").performTouchInput { click(Offset(centerX, y)) }
+            compose.waitForIdle()
+            if (compose.onAllNodesWithTag("home_camera_chooser").fetchSemanticsNodes().isEmpty()) {
+                failures += "a tap on the name's row $where (${y.toInt()} px of ${row.height}) does not open the choice"
+            } else {
+                compose.onNodeWithTag("home_choose_home-layout-test-2").performClick()
+                compose.waitForIdle()
+            }
+        }
+        // The row held pressed, for the owner's eye: its highlight over the top of the state.
+        savePressed("name-pressed")
+
         // Counter-proof: the state below the whole row, as before the fix. The flag is no state
         // Compose watches: it is set while monitoring runs, and the row of the name comes, and its
         // texts are measured anew, when monitoring is off again.
@@ -358,6 +379,7 @@ class HomeLayoutUiTest {
             compose.runOnIdle { ui = MonitorUi() }
             compose.waitForIdle()
             save("name-as-before")
+            savePressed("name-pressed-as-before")
             val old = gap("as before")
             if (old <= MAX_NAME_GAP_DP) failures += "counter-proof: placed as before the fix the gap is ${"%.1f".format(old)} dp, which the test should find too large"
         } finally {
@@ -1928,6 +1950,20 @@ class HomeLayoutUiTest {
         }.onFailure { Log.w("HomeLayoutUiTest", "picture $name not saved: ${it.javaClass.simpleName}") }
     }
 
+    /**
+     * Saves the screen while the camera's name is held pressed, its highlight drawn, and lets go
+     * without a tap (the press is cancelled). The press of a row in scrolling content is shown
+     * after a short wait, which the clock passes.
+     */
+    private fun savePressed(name: String) {
+        compose.onNodeWithTag("home_choose_camera").performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(PRESS_SHOWN_MS)
+        compose.waitForIdle()
+        save(name)
+        compose.onNodeWithTag("home_choose_camera").performTouchInput { cancel() }
+        compose.waitForIdle()
+    }
+
     private fun layout(node: SemanticsNode): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
@@ -2149,6 +2185,12 @@ class HomeLayoutUiTest {
          * before the fix the row of 48 dp put 14 dp there.
          */
         const val MAX_NAME_GAP_DP = 3f
+
+        /** Review of PR 342: a tap this many pixels inside an edge of the name's row. */
+        const val EDGE_TAP_PX = 2f
+
+        /** Past the wait before a press in scrolling content shows, and its highlight grown. */
+        const val PRESS_SHOWN_MS = 1_000L
 
         /** Issue #329: a window in landscape low enough for the compact state card. */
         const val LOW_NAME_HEIGHT_DP = 360

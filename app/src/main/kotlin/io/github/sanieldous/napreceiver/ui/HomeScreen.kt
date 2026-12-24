@@ -1328,7 +1328,9 @@ private fun StateTexts(
  * pixels: the height of its words and of its arrow, as the row measured them, and how far below
  * the top of [StateTexts] the words begin. Plain fields, written while measuring and read right
  * after by the layout that measured: no state to observe, and no alignment line, whose query
- * would lay out the texts during the measurement of [StateHead].
+ * would lay out the texts during the measurement of [StateHead]. An intrinsic query of this part
+ * of the layout would write wrong values into it; none can come, as it stands in the
+ * BoxWithConstraints of [StateHead], which answers no intrinsic query.
  */
 private class NameSpan {
     var words = 0
