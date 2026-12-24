@@ -693,6 +693,13 @@ class MonitorService : MediaSessionService() {
     /** Issue #179: why the session of [sessionId] began, for the log; see [sessionPlays]. */
     private var sessionKind = "start"
 
+    /**
+     * Issue #280, F5b: the session of [sessionId] renews one that showed a picture, whose last
+     * picture stays on the screen until the new first frame; read on the playback thread.
+     */
+    @Volatile
+    private var renewalKeepsPicture = false
+
     /** Issue #179: when the renderers of the session were first ready, and its first frame shown; 0 if not. */
     private var audioReadyAtMs = 0L
     private var videoReadyAtMs = 0L
@@ -1353,7 +1360,9 @@ class MonitorService : MediaSessionService() {
         counters.ensureUpdated()
         val total = counters.renderedOutputBufferCount + counters.skippedOutputBufferCount +
             counters.droppedBufferCount
-        videoFramesInPeriod += if (total >= lastVideoFrames) total - lastVideoFrames else total
+        val newlyOut = if (total >= lastVideoFrames) total - lastVideoFrames else total
+        videoFramesInPeriod += newlyOut
+        videoFramesOut += newlyOut
         lastVideoFrames = total
         val shown = counters.renderedOutputBufferCount
         val newlyShown = if (shown >= lastShownFrames) shown - lastShownFrames else shown
@@ -2860,18 +2869,28 @@ class MonitorService : MediaSessionService() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "napreceiver:monitor")
             .apply { setReferenceCounted(false) }
-        val loadControl = DefaultLoadControl.Builder()
-            // Live stream: start quickly and keep little buffered (N3). After a rebuffer the player
-            // goes on as soon as its renderers are ready, without waiting for buffered media
-            // (issue #290): Media3 counts the buffer as the minimum over all tracks, and its
-            // H.264/H.265 readers ignore the rtptime of RTP-Info while the sound readers use it,
-            // so when the timestamp of a session's first sound packet is later than the announced
-            // rtptime (first packets lost, or an imprecise rtptime; a packet that merely arrives
-            // late carries the announced time), the picture's timeline lags the sound's by the
-            // difference. The buffer then never reached the half second, and a short stall of the
-            // stream became an outage while the sound kept arriving. The sound decides (F11a).
-            .setBufferDurationsMs(1_000, 3_000, 250, 0)
-            .build()
+        // F5, issue #280 (step B of #179): a new session starts on its sound, without waiting until
+        // the picture has buffered as well; see SoundFirstLoadControl.
+        val loadControl = SoundFirstLoadControl(
+            DefaultLoadControl.Builder()
+                // Live stream: start quickly and keep little buffered (N3). After a rebuffer the
+                // player goes on as soon as its renderers are ready, without waiting for buffered
+                // media (issue #290): Media3 counts the buffer as the minimum over all tracks, and
+                // its H.264/H.265 readers ignore the rtptime of RTP-Info while the sound readers use
+                // it, so when the timestamp of a session's first sound packet is later than the
+                // announced rtptime (first packets lost, or an imprecise rtptime; a packet that
+                // merely arrives late carries the announced time), the picture's timeline lags the
+                // sound's by the difference. The buffer then never reached the half second, and a
+                // short stall of the stream became an outage while the sound kept arriving. The
+                // sound decides (F11a). SoundFirstLoadControl relies on this 0: it hands every
+                // rebuffer to this rule, and a session without a picture (none buffered) would
+                // otherwise never end its first rebuffer (review of PR #304, finding 1).
+                .setBufferDurationsMs(1_000, 3_000, 250, 0)
+                .build(),
+            startedWithoutPicture = { bufferedMs ->
+                DiagnosticLog.add(LOG_TAG, "the session starts on its sound, without the picture's buffer (buffered $bufferedMs ms over every track)")
+            },
+        )
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
@@ -2947,6 +2966,9 @@ class MonitorService : MediaSessionService() {
                     detailLog = { line -> DiagnosticLog.add(LOG_TAG, line, detail = true) },
                     failingChanged = { failing -> MonitorMode.videoDecoderFailing = failing },
                     pictureOldChanged = { old -> MonitorMode.pictureOld = old },
+                    // F5b: a renewal goes unnoticed; its first key frame replaces the last picture,
+                    // which stays until then instead of "no picture yet".
+                    pictureAwaitedChanged = { awaited -> MonitorMode.pictureAwaited = awaited && !renewalKeepsPicture },
                     codecSetup = setup,
                     hooks = if (debuggable()) {
                         GatedVideoRenderer.TestHooks(
@@ -3895,6 +3917,7 @@ class MonitorService : MediaSessionService() {
         MonitorMode.silenceText = ""
         MonitorMode.videoDecoderFailing = false
         MonitorMode.pictureOld = false
+        MonitorMode.pictureAwaited = false
         MonitorMode.quietMinutes = 0
         silenceShort = ""
         streamShort = ""
@@ -4159,6 +4182,8 @@ class MonitorService : MediaSessionService() {
             !watchdog.snapshot.connectedOnce -> "start"
             else -> "reconnect"
         }
+        // A renewal of a session that showed a picture; read before the times of the new session.
+        renewalKeepsPicture = renewingSinceMs != null && firstFrameAtMs != 0L
         audioReadyAtMs = 0
         videoReadyAtMs = 0
         firstFrameAtMs = 0
@@ -4568,6 +4593,11 @@ class MonitorService : MediaSessionService() {
         @Volatile
         @VisibleForTesting
         var shownVideoFrames: Long = 0
+
+        /** Issue #280: the frames that left the video decoder, shown, skipped or dropped late, since the process began, for tests. */
+        @Volatile
+        @VisibleForTesting
+        var videoFramesOut: Long = 0
 
         /** F14: tests may let the change to the background stream follow sooner. Debug builds only. */
         @Volatile

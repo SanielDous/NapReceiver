@@ -42,12 +42,13 @@ import org.junit.runners.Parameterized
  * Then (a) the whole stream stops: outage and alarm for every format.
  *
  * For a format the app cannot play ([Format.startFails]): monitoring never says "connected" and
- * ends as a failed start with its cause, no alarm, no hang (F22a). H.265 with an open GOP (CRA key
- * frames) is among them only as an open defect (issue #280): its expectation is pinned to today's
- * behaviour, not the wanted one. H.265 with a closed GOP (IDR key frames) plays with a picture where
- * the emulator image decodes H.265 (API 37.2), and its sound without a picture where the image's
- * decoder fails at its set-up and rests (API 33, 35, 36; issue #180). Which of the two comes first
- * after connecting chooses the checks, and the test says which ran ([PictureDecoder.BY_IMAGE]).
+ * ends as a failed start with its cause, no alarm, no hang (F22a). H.265 with a closed GOP (IDR key
+ * frames) plays with a picture where the emulator image decodes H.265 (API 37.2), and its sound
+ * without a picture where the image's decoder fails at its set-up and rests (API 33, 35, 36; issue
+ * #180). Which of the two comes first after connecting chooses the checks, and the test says which
+ * ran ([PictureDecoder.BY_IMAGE]). H.265 with an open GOP (CRA key frames) plays its sound and never
+ * gets a picture on any image, because Media3 never hands its picture on (issue #280,
+ * [PictureDecoder.NEVER]).
  */
 @RunWith(Parameterized::class)
 class StreamFormatsE2eTest(private val format: Format) {
@@ -85,9 +86,11 @@ class StreamFormatsE2eTest(private val format: Format) {
      * The picture decoder of the emulator for a format. [RESTS]: it fails at its set-up, rests and
      * is tried again, and the sound plays without a picture (F5a, F11a, issue #180). [BY_IMAGE]: the
      * emulator image decides; the first frame on the screen or the decoder resting, whichever comes
-     * first after connecting, chooses between the checks of [DECODES] and of [RESTS].
+     * first after connecting, chooses between the checks of [DECODES] and of [RESTS]. [NEVER]: Media3
+     * never hands the picture to the decoder (issue #280), so no image shows one; the decoder may
+     * rest (API 33, 35, 36) or wait for input (API 37.2), and the test does not ask which.
      */
-    enum class PictureDecoder { DECODES, RESTS, BY_IMAGE }
+    enum class PictureDecoder { DECODES, RESTS, BY_IMAGE, NEVER }
 
     /** Key frames of an H.265 picture by their NAL unit type (RFC 7798): IDR (19, 20) or CRA (21). */
     enum class KeyFrames { IDR, CRA }
@@ -186,16 +189,31 @@ class StreamFormatsE2eTest(private val format: Format) {
             PictureDecoder.DECODES -> true
             PictureDecoder.RESTS -> false
             PictureDecoder.BY_IMAGE -> pictureByImage()
+            PictureDecoder.NEVER -> false
         }
         if (decodes) {
             waitUntil("the picture is on the screen", UI_MS) { FIRST_FRAME_ON_SCREEN in DiagnosticLog.text() }
+        } else if (format.pictureDecoder == PictureDecoder.NEVER) {
+            // Issue #280: key frames passed the relay and a decoder would have had time for them;
+            // still no picture.
+            assertKeyFrames()
+            SystemClock.sleep(NO_PICTURE_CHECK_MS)
         } else {
             // Issue #180: the decoder that fails rests, and the sound plays without it.
             waitUntil("the picture decoder rests", UI_MS) { DECODER_OFF in DiagnosticLog.text() }
+        }
+        if (!decodes) {
+            // Issue #280: honest about the picture: none came, and the home screen says so.
+            assertFalse("no picture: ${DiagnosticLog.text()}", FIRST_FRAME_ON_SCREEN in DiagnosticLog.text())
+            assertTrue("the home screen says that there is no picture yet", MonitorMode.pictureAwaited)
             writeAppLog("connected without a picture")
         }
         assertEncodings()
         assertKeyFrames()
+        // Issue #280: the sound of a new session never waits for its picture.
+        val log = DiagnosticLog.text()
+        Log.i(TAG, "${format.name}: ${log.lines().lastOrNull { "start plays: " in it }}")
+        SessionTimes.assertPlayedSoonAfterSound(log, "start")
         assertTrue("the relay knows the sound track", relay().audioPackets.get() > 0)
         assertTrue("the relay knows the picture track", relay().videoPackets.get() > 0)
         Log.i(TAG, "${format.name}: connected, tone ${meter.probeDbfs} dBFS, $tracks")
@@ -351,6 +369,10 @@ class StreamFormatsE2eTest(private val format: Format) {
     private fun assertKeyFrames() {
         val kind = format.keyFrames ?: return
         val counts = relay().h265NalUnits
+        // Issue #280: the sound no longer waits for the picture, so the start can come before the
+        // camera's first key frame (one every 2 s) has passed the relay.
+        val keyFrameTypes = listOf(NAL_IDR_W_RADL, NAL_IDR_N_LP, NAL_CRA)
+        waitUntil("a key frame passed the relay", KEY_FRAMES_MS) { keyFrameTypes.any { (counts[it]?.get() ?: 0) > 0 } }
         val idr = (counts[NAL_IDR_W_RADL]?.get() ?: 0) + (counts[NAL_IDR_N_LP]?.get() ?: 0)
         val cra = counts[NAL_CRA]?.get() ?: 0
         val summary = relay().h265NalSummary()
@@ -393,6 +415,12 @@ class StreamFormatsE2eTest(private val format: Format) {
         private const val NAL_CRA = 21
         private const val DECODER_OFF = "video decoder off"
 
+        /** Two key frame intervals of the H.265 paths (`-g 30` at 15 frames a second) and a slow runner. */
+        private const val KEY_FRAMES_MS = 6_000L
+
+        /** After a key frame passed the relay: far more than a decoder needs for its first picture. */
+        private const val NO_PICTURE_CHECK_MS = 3_000L
+
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun formats(): List<Format> = listOf(
@@ -427,24 +455,19 @@ class StreamFormatsE2eTest(private val format: Format) {
                 pictureDecoder = PictureDecoder.BY_IMAGE,
                 keyFrames = KeyFrames.IDR,
             ),
-            // PINNED TO TODAY'S BEHAVIOUR, an open defect (issue #280), not wanted behaviour. Open
-            // GOP (x265's default): after the first picture the key frames are CRA pictures, which
-            // Media3 1.11.1 (RtpH265Reader) does not mark as key frames. Its sample queue drops
-            // the picture until a key frame, the player counts as buffered only as far as every
-            // track, and it never plays: the start fails although the sound arrives (the
-            // mechanism of issue #179, step B). Spec F5a/F11a want the sound to start.
-            // To switch to the wanted behaviour once it starts (issue #290 may do it): delete
-            // startFails and openDefect and let the image decide (PictureDecoder.BY_IMAGE); it then
-            // runs every check of the closed-GOP camera above.
+            // Open GOP (x265's default): the key frames are CRA pictures, which Media3 1.11.1
+            // (RtpH265Reader) does not mark as key frames. Its sample queue drops the picture until
+            // a key frame, so the picture never reaches the decoder on any image, and the player
+            // counts no video as buffered. Issue #280: the sound starts all the same (a new session
+            // never waits for its picture), and the home screen says that there is no picture. Until
+            // #304 this start failed ("playback does not start").
             Format(
                 "H.265 open GOP with G.711 A-law",
                 "format-h265",
                 "PCMA",
                 SoundFormats.G711_A_LAW,
                 HEVC,
-                startFails = R.string.cause_playback_not_started,
-                openDefect = 280,
-                pictureDecoder = PictureDecoder.RESTS,
+                pictureDecoder = PictureDecoder.NEVER,
                 keyFrames = KeyFrames.CRA,
             ),
         )

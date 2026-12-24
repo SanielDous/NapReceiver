@@ -37,7 +37,11 @@ import org.junit.runners.Parameterized
  * - Picture without sound: no saving, not even unchecked ("Ohne Ton lässt sich die Kamera nicht
  *   speichern", F1); its monitoring is scenario 16 (MonitoringScenariosE2eTest).
  *
- * Without `cameraVariety=all` only the 2K camera runs (the pull request's sample).
+ * Every camera with sound starts on its sound, without waiting for its picture (F5, issue #280):
+ * it plays soon after its sound is ready and connects within the detection time.
+ *
+ * Without `cameraVariety=all` only the 2K camera and the one with a key frame every 4 s run (the
+ * pull request's sample).
  */
 @RunWith(Parameterized::class)
 class CameraVarietyE2eTest(private val camera: Kind) {
@@ -97,6 +101,7 @@ class CameraVarietyE2eTest(private val camera: Kind) {
         assertEquals("the camera is saved", NAME, CameraStore(flow.context).all().single().settings.name)
 
         flow.startMonitoring()
+        assertStartedOnItsSound()
         val tracks = flow.tracks()
         assertTrue("${camera.name}: the camera's sound plays: $tracks", Regex("""audio/\S+ selected=true""") in tracks)
         flow.assertToneArrives()
@@ -135,6 +140,45 @@ class CameraVarietyE2eTest(private val camera: Kind) {
         assertTrue("and no sound: ${flow.relay().encodings}", flow.relay().encodings.none { it.startsWith("AUDIO") })
     }
 
+    /**
+     * F5, issue #280: the start plays its sound without waiting for the picture and connects soon
+     * after its first sound; the picture joins when its key frame comes. Until then the camera with
+     * a key frame every 4 s waited for it: big run 51456837247 on API 33 and 37.2, "first sound
+     * after 739 ms, plays after 3040 ms", the start told as an outage, connected after 7 s. How long
+     * the key frame takes depends on where in its 4 s the start falls, so that camera failed this
+     * most of the time, not every time.
+     *
+     * Measured from the first sound, which is what #304 decides: how soon the camera's first sound
+     * comes is the runner's and the camera's (up to 1.85 s seen on API 33). A first sound that comes
+     * so late that the start may rightly be told as an outage (F22a, a slow first sound) skips only
+     * the check for "no outage", and the note says so with the numbers.
+     */
+    private fun assertStartedOnItsSound() {
+        flow.waitUntil("the start says when it played", VarietyFlow.UI_MS) {
+            DiagnosticLog.text().let { "start plays: " in it && "first connection: " in it }
+        }
+        val log = DiagnosticLog.text()
+        // Both counted from the start of monitoring: the watchdog's tick that first saw sound, and "connected".
+        val connection = FIRST_CONNECTION.find(log)
+        val soundTickMs = connection?.groupValues?.get(1)?.toLongOrNull()
+        val connectedMs = connection?.groupValues?.get(2)?.toLongOrNull()
+        // Counted from the beginning of the session, a few hundred ms after the start of monitoring.
+        val firstSoundMs = FIRST_SOUND.find(log)?.groupValues?.get(1)?.toLong()
+        val inTime = firstSoundMs != null &&
+            firstSoundMs + SESSION_BEGIN_SLACK_MS + SessionTimes.PLAYS_AFTER_SOUND_READY_MS < VarietyFlow.DETECTION_MS
+        flow.note(
+            "${log.lines().lastOrNull { "start plays: " in it }}; first connection after $connectedMs ms" +
+                if (inTime) "" else "; the first sound came too late to rule out an outage at the start, which is not checked",
+        )
+        SessionTimes.assertPlayedSoonAfterSound(log, "start")
+        assertTrue(
+            "${camera.name}: connected within $CONNECTED_AFTER_SOUND_MS ms of the tick that saw the first sound: " +
+                "tick after $soundTickMs ms, connected after $connectedMs ms\n$log",
+            connectedMs != null && soundTickMs != null && connectedMs - soundTickMs <= CONNECTED_AFTER_SOUND_MS,
+        )
+        if (inTime) assertFalse("${camera.name}: the start is no outage\n$log", "-> INTERRUPTED" in log)
+    }
+
     /** The player plays the camera's size, and the camera sends at its rate (counted in the relay). */
     private fun assertPicture(picture: Picture) {
         flow.assertPlayerSize("${picture.width}x${picture.height}")
@@ -163,19 +207,35 @@ class CameraVarietyE2eTest(private val camera: Kind) {
         private const val RATE_TOLERANCE = 0.25
         private const val SETTLE_MS = 3_000L
 
+        private val FIRST_CONNECTION = Regex("""first connection: (?:first sound at a tick after (\d+) ms, )?connected after (\d+) ms""")
+        private val FIRST_SOUND = Regex("""start plays: first sound after (\d+) ms""")
+
+        /**
+         * From the watchdog's tick that saw the first sound to "connected": the player plays at most
+         * 250 ms after its sound is ready, with room for a slow runner. Before #304: 5 s (7047 ms
+         * against 2026 ms in the big run 51456837247).
+         */
+        private const val CONNECTED_AFTER_SOUND_MS = 1_000L
+
+        /** The session begins this much after the start of monitoring at most (about 400 ms seen). */
+        private const val SESSION_BEGIN_SLACK_MS = 500L
+
         private val SAMPLE = Kind("2K 2560x1440 15 fps G.711", "variety-2k", Picture(2560, 1440, 15))
+
+        /** Issue #280: the start that waited longest for its picture. */
+        private val SLOW = Kind("small 320x240 5 fps key frame every 4 s G.711", "variety-slow", Picture(320, 240, 5))
 
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun cameras(): List<Kind> = if (!VarietyFlow.fullSet) {
-            listOf(SAMPLE)
+            listOf(SAMPLE, SLOW)
         } else {
             listOf(
                 SAMPLE,
                 Kind("Full HD 1920x1080 25 fps 6 Mbit per s AAC", "variety-1080p-busy", Picture(1920, 1080, 25, minMbit = 4.0)),
                 Kind("odd size 718x404 10 fps G.711 mu-law", "variety-odd", Picture(718, 404, 10)),
                 Kind("upright 360x640 30 fps G.711", "variety-upright", Picture(360, 640, 30)),
-                Kind("small 320x240 5 fps key frame every 4 s G.711", "variety-slow", Picture(320, 240, 5)),
+                SLOW,
                 Kind("sound only AAC", "aac", picture = null, onDemand = false),
                 Kind("picture only without a sound track", "silent", Picture(1280, 720, 15), sound = false, onDemand = false),
             )

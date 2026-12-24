@@ -451,58 +451,26 @@ class VideoRepairE2eTest {
     }
 
     /**
-     * A camera that offers a video track but sends no video from the start, only its sound. Media3
-     * counts the buffered time of a session by its slowest track, so the player never starts to
-     * play and no sound is heard, although decoded sound reaches the level meter. Issue #179: the
-     * app never says "connected" for it. It stays "connecting", and the start fails like that of a
-     * camera that answers without sound: after the grace period counted from the start, with no
-     * alarm, and the notice says that the sound arrives but playback does not start. Before #179 it said "connected" after
-     * about a second and gave the alarm after the detection time and the grace period counted
-     * from there; the end may not come later than that.
-     */
-    @Test
-    fun aCameraThatSendsNoVideoFromTheStartIsNeverShownAsConnected() {
-        relay().video = false
-        MonitorMode.notice = ""
-        ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
-        val startedAt = SystemClock.elapsedRealtime()
-        val seen = linkedMapOf<String, Long>()
-        var sound = 0
-        waitUntil("the failed start", NO_VIDEO_END_MS) {
-            DiagnosticLog.verbose = true
-            val key = "${MonitorMode.state}${if (MonitorMode.alarm) " alarm" else ""}"
-            if (key !in seen) seen[key] = SystemClock.elapsedRealtime() - startedAt
-            sound = maxOf(sound, MonitorMode.levelMeter?.totalBuffers ?: 0)
-            MonitorMode.noticeStartFailed
-        }
-        val endedAt = SystemClock.elapsedRealtime() - startedAt
-        val log = DiagnosticLog.text()
-        Log.i(TAG, "no video from the start: states at ms $seen; start failed after $endedAt ms; sound buffers $sound")
-        assertFalse("the player never played: $seen, log: $log", "playback state 3" in log)
-        assertTrue("sound was decoded all the same: $seen, log: $log", sound > 0)
-        assertFalse("never shown as connected: $seen", WatchdogState.CONNECTED.name in seen)
-        assertFalse("never connected: $log", "-> CONNECTED" in log)
-        assertFalse("no alarm: $seen, log: $log", "-> ALARM" in log || seen.keys.any { it.endsWith(" alarm") })
-        assertTrue("the failed start is logged: $log", "monitoring did not start, cause PLAYBACK_NOT_STARTED" in log)
-        assertEquals(
-            context.getString(R.string.notice_start_failed_title) + ": " + context.getString(R.string.cause_playback_not_started),
-            MonitorMode.notice,
-        )
-        assertEquals(WatchdogState.OFF, MonitorMode.state)
-        // The grace period from the start, and a tick. The alarm before #179 came the detection
-        // time and the grace period after the first sound, which took about a second.
-        val connectingAt = checkNotNull(seen[WatchdogState.CONNECTING.name]) { "connecting: $seen" }
-        assertTrue("not later than the alarm was: $seen, ended at $endedAt", endedAt - connectingAt <= GRACE_MS + DETECTION_MS)
-    }
-
-    /**
      * A camera at a low frame rate: only the key frames reach the app, one every 2 s. The picture
      * moves in every window, is never told as old, and the player never waits.
+     *
+     * Its first key frame comes [LATE_START_KEY_FRAME_MS] after the connection, its sound and the
+     * frames between key frames from the start (issue #280). Until then the player waited for that
+     * key frame, or for the picture's buffer after it, before it played anything; past the detection
+     * time of 3 s the start was told as an outage. On a fresh emulator that happened by itself (CI
+     * run 51410251556: "first sound after 1345 ms, plays after 4023 ms; ready: audio after 1348 ms,
+     * video after 901 ms", then "no outage, no new connection" failed). Now the sound plays at once.
      */
     @Test
     fun aCameraWithOneFrameEveryTwoSecondsIsNotToldAsOld() {
+        relay().keyFrameDelayMs = LATE_START_KEY_FRAME_MS
         startConnected()
-        waitUntil("the screen shows the video", UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
+        val joinWaits = WaitSpan.begin()
+        waitUntil("the start says when it played", UI_MS) { "start plays: " in DiagnosticLog.text() }
+        SessionTimes.assertPlayedSoonAfterSound(DiagnosticLog.text(), "start")
+        waitUntil("the screen shows the video", LATE_START_KEY_FRAME_MS + UI_MS) { "first video frame on the screen" in DiagnosticLog.text() }
+        // N8: the picture joins with its times aligned with the sound's, and the player never waits 1 s or more.
+        joinWaits.assertNoLongWait("no wait of the player while the picture joins")
         waitUntil("the player plays", UI_MS) { "playback state 3" in DiagnosticLog.text() }
         val waitsBefore = WaitSpan.begin()
 
@@ -638,15 +606,6 @@ class VideoRepairE2eTest {
         /** The watchdog's line when a working connection gives way to a new one. */
         const val NEW_CONNECTION = "CONNECTED -> CONNECTING"
 
-        /** The grace period of 30 s and a slow runner: the failed start comes by then. */
-        const val NO_VIDEO_END_MS = 90_000L
-
-        /** The detection time of [QUICK]. */
-        const val DETECTION_MS = 3_000L
-
-        /** The grace period of the default settings, which [QUICK] keeps. */
-        const val GRACE_MS = 30_000L
-
         /** GatedVideoRenderer.PICTURE_OLD_AFTER_MS, less the time the last frame may have come before the cut. */
         const val OLD_AFTER_MS = 14_000L
 
@@ -674,6 +633,9 @@ class VideoRepairE2eTest {
          * (N3), the second in which the service counts the frames shown, and room for a slow tick.
          */
         const val STALE_FRAMES_MS = 3_500L
+
+        /** Past the detection time of the test's settings from the connection, and the test camera's 2 s between key frames after it. */
+        const val LATE_START_KEY_FRAME_MS = 4_000L
 
         /**
          * Far above the time between two buffers of sound (the test camera sends about six a

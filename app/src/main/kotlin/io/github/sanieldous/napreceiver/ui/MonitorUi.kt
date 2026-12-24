@@ -68,6 +68,8 @@ data class MonitorUi(
     val videoOff: Boolean = false,
     /** F5a: no new picture on the screen for a while although the sound plays; the picture stands. */
     val pictureOld: Boolean = false,
+    /** F5a, issue #280: the session has a picture track and no frame of it came yet; the sound plays. */
+    val pictureAwaited: Boolean = false,
 ) {
     val running: Boolean get() = state != WatchdogState.OFF
 
@@ -133,6 +135,7 @@ private fun readMonitorUi(notice: MonitorMode.Notice, words: StateWords = Monito
     quietMinutes = MonitorMode.quietMinutes,
     videoOff = MonitorMode.videoDecoderFailing,
     pictureOld = MonitorMode.pictureOld,
+    pictureAwaited = MonitorMode.pictureAwaited,
 )
 
 private const val REFRESH_MS = 250L
