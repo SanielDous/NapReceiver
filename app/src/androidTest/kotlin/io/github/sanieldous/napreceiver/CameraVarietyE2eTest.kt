@@ -115,11 +115,12 @@ class CameraVarietyE2eTest(private val camera: Kind) {
             flow.waitForPictureOnScreen()
             assertPicture(picture)
             assertFalse("${camera.name}: a picture track is there", MonitorMode.noPictureTrack)
-            assertEquals("${camera.name}: no words of a camera without a picture", 0, flow.noPictureWords())
+            flow.waitForNoPictureWords(0)
         }
         flow.assertStaysConnected(STAY_MS)
         // Still so after the stay: neither words over a live picture, nor a dark place without them.
-        if (picture == null) assertSaysNoPicture() else assertEquals("${camera.name}: still no such words", 0, flow.noPictureWords())
+        flow.waitForNoPictureWords(if (picture == null) 1 else 0)
+        if (picture == null) assertSaysNoPicture()
         flow.assertLossRaisesAlarm(VarietyFlow.GRACE_MS)
         flow.note("passed; picture ${camera.picture}, ${relay.videoFrames.get()} frames, ${relay.videoPackets.get()} picture packets")
     }

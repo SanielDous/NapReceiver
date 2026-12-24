@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -193,10 +194,16 @@ internal class VarietyFlow(private val compose: ComposeTestRule, private val lab
         useUnmergedTree = true,
     ).fetchSemanticsNodes().size
 
-    /** Waits until [noPictureWords] is [count]; a screen not yet readable counts as not yet. */
+    /**
+     * Waits until [noPictureWords] is [count]; a screen not yet readable counts as not yet. Through
+     * the rule: the screen reads the state of the service on the clock of Compose, which moves only
+     * while the rule waits (a plain sleep left the words of a fresh state unseen, CI run 51569789823).
+     */
     fun waitForNoPictureWords(count: Int, timeoutMs: Long = UI_MS) {
-        waitUntil("the words of a camera without a picture stand $count time(s)", timeoutMs) {
-            runCatching { noPictureWords() == count }.getOrDefault(false)
+        try {
+            compose.waitUntil(timeoutMs) { runCatching { noPictureWords() == count }.getOrDefault(false) }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("$label: the words of a camera without a picture do not stand $count time(s); state ${MonitorMode.state}, no picture track ${MonitorMode.noPictureTrack}\n${tail()}", e)
         }
     }
 

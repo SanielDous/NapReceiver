@@ -84,7 +84,6 @@ class CameraRestartE2eTest(private val story: Story) {
         playsWithPicture("640x360")
         assertFalse("a picture track is told", MonitorMode.noPictureTrack)
         flow.waitForNoPictureWords(0)
-        assertEquals("the words stay away while the picture plays", 0, flow.noPictureWords())
     }
 
     private fun otherDescription() {
