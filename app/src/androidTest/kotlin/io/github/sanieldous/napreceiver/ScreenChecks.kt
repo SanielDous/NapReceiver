@@ -356,18 +356,31 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         if (container !in scrolled) scrolled[container] = start
         scrollBy(container, -FAR)
         val open = parts.toMutableList()
+        var steps = 0
         repeat(MAX_STEPS) {
-            val step = view(container, rules) ?: return open
+            steps++
+            val step = view(container, rules) ?: return open.also { explain(it, null, "no view", steps) }
             open.removeAll { part -> seenWhole(part, step) }
             if (open.isEmpty()) return open
             val next = open.mapNotNull { part -> step.nodes[part.node]?.let { unclipped(it).top - step.top(part) } }
                 .filter { it > SLACK_PX }
-                .minOrNull() ?: return open
+                .minOrNull() ?: return open.also { explain(it, step, "nothing more below the top", steps) }
             val before = axisValue(container)
             scrollBy(container, next)
-            if (abs(axisValue(container) - before) < 0.5f) return open
+            if (abs(axisValue(container) - before) < 0.5f) return open.also { explain(it, view(container, rules), "at the end of the scrolling", steps) }
         }
-        return open
+        return open.also { explain(it, view(container, rules), "after $MAX_STEPS steps", steps) }
+    }
+
+    /** Why a sweep left [open] parts unseen: where each stands against the room, in px. */
+    private fun explain(open: List<Pending>, step: Step?, why: String, steps: Int) {
+        if (open.isEmpty()) return
+        Log.i(LOG_TAG, "sweep ended $why after $steps steps, ${open.size} parts open, room ${step?.room}")
+        for (part in open.take(EXPLAINED_PARTS)) {
+            val node = step?.nodes?.get(part.node)
+            val tagged = node?.let { n -> (sequenceOf(n) + ancestors(n)).firstOrNull { tagOf(it) != null } }
+            Log.i(LOG_TAG, "  open: ${part.name}: laid out ${node?.let { unclipped(it) }}, drawn ${node?.boundsInRoot}, room ${step?.let { Rect(it.room.left, it.top(part), it.room.right, it.bottom(part)) }}, in ${tagged?.let { tagOf(it) }} laid out ${tagged?.let { unclipped(it) }}")
+        }
     }
 
     private fun oneByOne(parts: List<Pending>, rules: ScreenRules): List<Pending> = parts.filter { part ->
@@ -542,6 +555,9 @@ internal class ScreenChecks(private val compose: ComposeTestRule) {
         const val EXCERPT = 60
         const val FAR = 1_000_000f
         const val MAX_STEPS = 60
+
+        /** How many unseen parts of a sweep the log explains. */
+        const val EXPLAINED_PARTS = 5
         const val ADDRESS_CHARS = ":/._@\\-"
 
         private fun tagOf(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.TestTag)

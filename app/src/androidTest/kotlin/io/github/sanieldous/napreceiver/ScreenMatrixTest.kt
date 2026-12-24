@@ -708,6 +708,10 @@ class ScreenMatrixTest(private val run: Run) {
             Run("en", FOLDABLE_INNER, 1.3f, listOf(Case.HOME_CONNECTED), subset = true),
             // The same run: "Batterijoptimalisatie" divided without a hyphen in the state of the step.
             Run("nl", SMALL_PHONE, 2f, listOf(Case.SETUP_BATTERY), subset = true),
+            // Screens block of run 51514408221: the label of the main stream's address in its border,
+            // cut in seven languages at font 1.3 on the small phone.
+            Run("de", SMALL_PHONE, 1.3f, listOf(Case.CAMERA_EDIT), subset = true),
+            Run("it", SMALL_PHONE, 1.3f, listOf(Case.CAMERA_EDIT), subset = true),
         ) +
             // Where the safety note is reached only by scrolling during an alarm (PR 282): the
             // acknowledge and the state must stand at rest; the log says how much of the note does.
