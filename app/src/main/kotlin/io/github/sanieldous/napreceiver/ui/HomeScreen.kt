@@ -97,8 +97,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.AlignmentLine
-import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.boundsInRoot
@@ -1222,10 +1220,11 @@ private fun StateHead(
         // Issue #329: how far the row of a choosable name may reach above the texts, into the
         // padding of the card, without being cut by its edge.
         val reach = with(density) { (if (compact) COMPACT_CARD_PADDING_DP else CARD_PADDING_DP).dp.roundToPx() }
+        val span = remember { NameSpan() }
         Layout(
             content = {
                 StateBadge(symbol, tone, content, container, alarm = ui.alarm || ui.alarmSounding, size = badge)
-                StateTexts(name, tone, state, detail, style, detailStyle.copy(hyphens = if (detailWord <= detailRoom) Hyphens.None else Hyphens.Auto), content, choosable, onChoose)
+                StateTexts(name, tone, state, detail, style, detailStyle.copy(hyphens = if (detailWord <= detailRoom) Hyphens.None else Hyphens.Auto), content, choosable, onChoose, span)
             },
         ) { measurables, constraints ->
             val symbolPart = measurables[0].measure(Constraints())
@@ -1236,7 +1235,7 @@ private fun StateHead(
             // room above the name ([seenTop]) lies in the card's padding or over the symbol's
             // gap, so that the name stands as close to the edge of the card, or to the symbol,
             // as a name that cannot be tapped.
-            val seenTop = texts[NameTop].takeUnless { it == AlignmentLine.Unspecified } ?: 0
+            val seenTop = span.seenTop
             val seen = texts.height - seenTop
             var height = if (beside) max(symbolPart.height, seen) else symbolPart.height + apart + seen
             val textsAt = if (beside) {
@@ -1269,8 +1268,8 @@ private fun StateHead(
  * Issue #329: the row of a choosable name is 48 dp high to tap (F1a), much higher than its words.
  * The state follows the words of the name, not the row, so that the name and the state read as one,
  * as they do where the name cannot be tapped; the lower part of the row lies over the top of the
- * state, which takes no taps, and a tap there still opens the choice. The texts report where the
- * words of the name begin ([NameTop]), so that [StateHead] places the words, not the row.
+ * state, which takes no taps, and a tap there still opens the choice. The texts leave in [span]
+ * where the words of the name begin, so that [StateHead] places the words, not the row.
  */
 @Composable
 private fun StateTexts(
@@ -1283,10 +1282,11 @@ private fun StateTexts(
     content: Color,
     choosable: Boolean,
     onChoose: () -> Unit,
+    span: NameSpan,
 ) {
     Layout(
         content = {
-            StateName(name, tone, content, choosable, onChoose)
+            StateName(name, tone, content, choosable, onChoose, span)
             Column {
                 // O11: TalkBack hears the cause with the state, in the one announcement of the line. The
                 // second line appears and goes with the cause; a live region of its own would not be
@@ -1308,12 +1308,15 @@ private fun StateTexts(
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val head = measurables[0].measure(loose)
         val asBefore = nameRowAsBeforeForTests
-        val top = if (asBefore) 0 else head[NameTop].takeUnless { it == AlignmentLine.Unspecified } ?: 0
-        val bottom = if (asBefore) head.height else head[NameBottom].takeUnless { it == AlignmentLine.Unspecified } ?: head.height
+        // The row centres the words and the arrow: what is seen of it is as high as the higher.
+        val seen = if (choosable && !asBefore) min(max(span.words, span.arrow), head.height) else head.height
+        val top = (head.height - seen) / 2
+        val bottom = top + seen
+        span.seenTop = top
         val rest = measurables[1].measure(loose)
         val width = max(head.width, rest.width).coerceIn(constraints.minWidth, constraints.maxWidth)
         val height = (bottom + rest.height).coerceIn(constraints.minHeight, constraints.maxHeight)
-        layout(width, height, mapOf(NameTop to top)) {
+        layout(width, height) {
             head.place(0, 0)
             rest.place(0, bottom)
         }
@@ -1321,24 +1324,28 @@ private fun StateTexts(
 }
 
 /**
- * Issue #329: where the words of the camera's name begin and end inside the row that holds them
- * (the arrow of a choosable name counts as words). Set by [nameBounds] on the words and the arrow;
- * the row of 48 dp passes them on, moved by where it centres them.
+ * Issue #329: what the measurement of the camera's name leaves for the layouts around it, in
+ * pixels: the height of its words and of its arrow, as the row measured them, and how far below
+ * the top of [StateTexts] the words begin. Plain fields, written while measuring and read right
+ * after by the layout that measured: no state to observe, and no alignment line, whose query
+ * would lay out the texts during the measurement of [StateHead].
  */
-private val NameTop = HorizontalAlignmentLine(::min)
-private val NameBottom = HorizontalAlignmentLine(::max)
+private class NameSpan {
+    var words = 0
+    var arrow = 0
+    var seenTop = 0
+}
 
-/** Marks the top and the bottom of what it modifies as [NameTop] and [NameBottom]. */
-private fun Modifier.nameBounds(): Modifier = layout { measurable, constraints ->
+/** Passes the height of what it modifies to [into] each time that is measured. */
+private fun Modifier.heightInto(into: (Int) -> Unit): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
-    layout(placeable.width, placeable.height, mapOf(NameTop to 0, NameBottom to placeable.height)) {
-        placeable.place(0, 0)
-    }
+    into(placeable.height)
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 /** The name of the camera, small above the state; a button to choose the camera where [choosable]. */
 @Composable
-private fun StateName(name: String, tone: StateTone, content: Color, choosable: Boolean, onChoose: () -> Unit) {
+private fun StateName(name: String, tone: StateTone, content: Color, choosable: Boolean, onChoose: () -> Unit, span: NameSpan) {
     val nameColor = if (tone == StateTone.CALM) MaterialTheme.colorScheme.onSurfaceVariant else content
     if (choosable) {
         // Issue #250, F1a: the name is the way to the choice of the camera; 48 dp to tap, with
@@ -1356,7 +1363,7 @@ private fun StateName(name: String, tone: StateTone, content: Color, choosable: 
                 color = nameColor,
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .nameBounds()
+                    .heightInto { span.words = it }
                     .testTag("home_title"),
             )
             Icon(
@@ -1366,7 +1373,7 @@ private fun StateName(name: String, tone: StateTone, content: Color, choosable: 
                 modifier = Modifier
                     .padding(start = 4.dp)
                     .size(ARROW_DP.dp)
-                    .nameBounds(),
+                    .heightInto { span.arrow = it },
             )
         }
     } else {
@@ -1374,9 +1381,7 @@ private fun StateName(name: String, tone: StateTone, content: Color, choosable: 
             text = name,
             style = MaterialTheme.typography.titleSmall,
             color = nameColor,
-            modifier = Modifier
-                .nameBounds()
-                .testTag("home_title"),
+            modifier = Modifier.testTag("home_title"),
         )
     }
 }
