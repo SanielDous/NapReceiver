@@ -388,7 +388,7 @@ class OutageE2eTest {
      */
     @Test
     fun aSlowFirstSoundConnectsWithItAndTellsNoOutage() {
-        SettingsStore(context).save(SHORT)
+        SettingsStore(context).save(SLOW_START)
         useRelay(TcpRelay(cameraHost(), cameraPort(), mediaDelayMs = SLOW_FIRST_SOUND_AT_START_MS))
         val connecting = context.getString(R.string.watchdog_connecting)
         val startedAt = SystemClock.elapsedRealtime()
@@ -399,8 +399,11 @@ class OutageE2eTest {
         val texts = mutableSetOf<String>()
         while (SystemClock.elapsedRealtime() - startedAt < START_WATCH_MS && (connectedAt == 0L || SystemClock.elapsedRealtime() - connectedAt < AFTER_CONNECTED_MS)) {
             val now = SystemClock.elapsedRealtime()
+            // The text first, then the state: the service writes the state before the words, so a
+            // text read while the state read after it is not "connected" is no text of "connected".
+            val text = MonitorMode.watchdogText
             val state = MonitorMode.state
-            if (connectedAt == 0L) texts += MonitorMode.watchdogText
+            if (connectedAt == 0L && state != WatchdogState.CONNECTED) texts += text
             if (state == WatchdogState.INTERRUPTED && connectedAt == 0L) startingSeen = true
             val meter = MonitorMode.levelMeter
             if (firstSoundAt == 0L && meter != null && meter.totalBuffers > 0) firstSoundAt = now
@@ -987,14 +990,23 @@ class OutageE2eTest {
 
         /**
          * F22a: the first sound some 4 s after the attempt began: past the detection time (3 s),
-         * within the time of an attempt with the shortest grace period (5 s), so no second attempt.
+         * well within the time of an attempt of [SLOW_START] (15 s with a grace period of 30 s), so
+         * no second attempt, also on a slow runner.
          */
         const val SLOW_FIRST_SOUND_AT_START_MS = 3_800L
+
+        /** The shortest detection time, and a grace period that leaves the attempt 15 s. */
+        val SLOW_START = AppSettings(detectionTimeSeconds = 3, gracePeriodSeconds = 30, maxReconnectDelaySeconds = 5)
         const val START_WATCH_MS = 30_000L
         const val AFTER_CONNECTED_MS = 2_000L
 
-        /** The tick that feeds the first sound (once a second) and the time to publish it. Before: 3 s more. */
-        const val CONNECTED_AT_ONCE_MS = 2_000L
+        /**
+         * Now: the tick that feeds the first sound (at most a second) and publishing it, so about
+         * 1 s; 1.5 s of margin for the emulator. Before (main): the stabilisation of 3 s counted
+         * from the tick that saw the first sound, which comes after it was decoded, so never sooner
+         * than 3 s less one poll after the test saw it: the bound fails there by 0.5 s at least.
+         */
+        const val CONNECTED_AT_ONCE_MS = 2_500L
 
         /** What the service and the card need to follow a change; generous for slow runners. */
         const val UI_MS = 15_000L

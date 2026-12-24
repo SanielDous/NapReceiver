@@ -518,7 +518,16 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         // connected is no return. Its first sound that is heard connects it at once, also after the
         // detection time, as before it; the stabilisation time is for coming back after an outage.
         if (starting()) {
-            if (sound && playedInAttempt) connected(nowMs, nowMs, effects)
+            if (sound && playedInAttempt) {
+                connected(nowMs, nowMs, effects)
+            } else if (sound) {
+                // Sound that the player does not play yet holds the end of the start while it keeps
+                // coming, as before (holdsAlarm: sound younger than the longest healthy gap, for at
+                // most the stabilisation time; round 5 of the review). PlaybackStarted then connects.
+                val running = recoverySinceMs?.takeIf { nowMs - lastRecoverySignalMs < maxHealthyGapMs }
+                recoverySinceMs = running ?: nowMs
+                lastRecoverySignalMs = nowMs
+            }
             return
         }
         // Review of PR #302 (decision of 23.12.2026, issue #301): sound the player still holds of a
@@ -557,8 +566,11 @@ public class Watchdog(private val config: WatchdogConfig = WatchdogConfig()) {
         val previous = snapshot
         recoverySinceMs = null
         causeBeforeNotPlaying = null
+        // Round 5 of the review: the first connection of a start (a slow first sound, F22a) is no
+        // return. An outage right after it gets its own clock, not the one the start counted.
+        val wasConnected = everConnected
         everConnected = true
-        if (previous.state == WatchdogState.INTERRUPTED || previous.state == WatchdogState.ALARM) {
+        if (wasConnected && (previous.state == WatchdogState.INTERRUPTED || previous.state == WatchdogState.ALARM)) {
             returnedAtMs = nowMs
             returnedFromInterruptedSinceMs = interruptedSinceMs
             returnedFromOutageSinceMs = previous.outageSinceMs
