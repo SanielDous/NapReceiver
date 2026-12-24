@@ -83,6 +83,7 @@ import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
 import io.github.sanieldous.napreceiver.data.PictureZoomStore
 import io.github.sanieldous.napreceiver.device.BatteryNow
 import io.github.sanieldous.napreceiver.ui.Accessibility
+import io.github.sanieldous.napreceiver.ui.CameraChoice
 import io.github.sanieldous.napreceiver.ui.HomeChipWarning
 import io.github.sanieldous.napreceiver.ui.HomeScreen
 import io.github.sanieldous.napreceiver.ui.HomeStateTone
@@ -94,6 +95,7 @@ import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
 import io.github.sanieldous.napreceiver.ui.PictureZoom
 import io.github.sanieldous.napreceiver.ui.StateTone
+import io.github.sanieldous.napreceiver.ui.nameRowAsBeforeForTests
 import java.io.File
 import java.util.Locale
 import kotlin.math.abs
@@ -128,6 +130,9 @@ class HomeLayoutUiTest {
 
     /** F8a: the screen is shown in the small window of picture-in-picture. */
     private var pictureInPicture = false
+
+    /** Issue #250, F1a: the stored cameras the state card offers to choose from; none by default. */
+    private var choices by mutableStateOf(emptyList<CameraChoice>())
 
     /**
      * F8a, issue #242: the small window of picture-in-picture, 240 x 135 dp, at twice the font size
@@ -260,6 +265,129 @@ class HomeLayoutUiTest {
             if (case.ui.running) compose.onNodeWithTag("home_mute").assertIsEnabled()
             save("portrait-${case.name}")
         }
+    }
+
+    /**
+     * Issue #329: the camera's name and the state read as one. With two cameras and monitoring off
+     * the name is a button whose row is 48 dp high to tap (F1a), more than its words; the state
+     * follows the words, not that row, as it does where the name cannot be tapped. The row stays
+     * 48 dp high and whole inside the card, and the name stays above the state. In every state of
+     * the card, with a short name and one of two lines, at three font sizes, on a small phone, a
+     * phone, a tablet and in a low window. Counter-proof: placed as before the fix
+     * ([nameRowAsBeforeForTests]), the gap at the usual font is too large.
+     */
+    @Test
+    fun theCameraNameAndTheStateStandTogether() {
+        var ui by mutableStateOf(MonitorUi())
+        choices = listOf(
+            CameraChoice(nursery.id, nursery.settings.name, "192.0.2.10"),
+            CameraChoice("home-layout-test-2", "Hallway", "192.0.2.11"),
+        )
+        val connecting = MonitorUi(
+            state = WatchdogState.INTERRUPTED,
+            starting = true,
+            stateText = context.getString(R.string.watchdog_connecting),
+            battery = BatteryNow(64, onCharger = false),
+        )
+        val states = listOf("off" to MonitorUi(), "connecting" to connecting, "connected" to connected, "interrupted" to interrupted, "alarm" to alarm)
+        val twoLines = "Kinderzimmer oben am Fenster links"
+        class Case(val name: String, val look: Look, val cameraName: String, val ui: MonitorUi)
+        val cases = buildList {
+            for ((width, height) in listOf(SMALL_WIDTH_DP to SMALL_HEIGHT_DP, PHONE_WIDTH_DP to PHONE_HEIGHT_DP, TABLET_WIDTH_DP to TABLET_HEIGHT_DP)) {
+                for (font in listOf(1f, 1.3f, 2f)) {
+                    for (cameraName in listOf("Nursery", twoLines)) {
+                        val short = if (cameraName == twoLines) "long" else "short"
+                        add(Case("${width}x$height-font$font-$short-off", Look(width, height, font, Locale.GERMAN), cameraName, MonitorUi()))
+                    }
+                }
+            }
+            for ((state, value) in states.drop(1)) {
+                for (font in listOf(1f, 2f)) add(Case("${PHONE_WIDTH_DP}x$PHONE_HEIGHT_DP-font$font-$state", Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, font, Locale.GERMAN), "Nursery", value))
+            }
+            // A low window in landscape, where the card has its compact padding.
+            add(Case("${LANDSCAPE_WIDTH_DP}x$LOW_NAME_HEIGHT_DP-off", Look(LANDSCAPE_WIDTH_DP, LOW_NAME_HEIGHT_DP, 1f, Locale.GERMAN), "Nursery", MonitorUi()))
+        }
+        screen(cases.first().look) { ui }
+        val failures = mutableListOf<String>()
+        fun gap(what: String): Float {
+            val name = compose.onNodeWithTag("home_title", useUnmergedTree = true).fetchSemanticsNode()
+            val state = unclipped("home_state")
+            val nameBox = Rect(name.positionInRoot, name.size.toSize())
+            if (nameBox.right > state.left && nameBox.bottom > state.top + PIXEL_SLACK) failures += "$what: the name $nameBox reaches into the state $state"
+            return (state.top - nameBox.bottom) / density
+        }
+        for (case in cases) {
+            compose.runOnIdle {
+                camera = nursery.copy(settings = nursery.settings.copy(name = case.cameraName))
+                ui = case.ui
+            }
+            show(case.look)
+            save("name-${case.name}")
+            val gap = gap(case.name)
+            if (gap < -PIXEL_SLACK / density || gap > MAX_NAME_GAP_DP + PIXEL_SLACK / density) {
+                failures += "${case.name}: ${"%.1f".format(gap)} dp between the name and the state, not 0 to $MAX_NAME_GAP_DP dp"
+            }
+            val targets = compose.onAllNodesWithTag("home_choose_camera").fetchSemanticsNodes()
+            if (case.ui.running) {
+                if (targets.isNotEmpty()) failures += "${case.name}: the camera can be chosen while monitoring runs"
+                continue
+            }
+            val target = targets.singleOrNull()
+            if (target == null) {
+                failures += "${case.name}: the name cannot be tapped to choose the camera"
+                continue
+            }
+            val placed = Rect(target.positionInRoot, target.size.toSize())
+            if (placed.height / density < MIN_TOUCH_DP - PIXEL_SLACK / density) failures += "${case.name}: the name's row is ${placed.height / density} dp high, less than $MIN_TOUCH_DP dp"
+            val drawn = target.boundsInRoot
+            if (abs(drawn.top - placed.top) > PIXEL_SLACK || abs(drawn.bottom - placed.bottom) > PIXEL_SLACK) {
+                failures += "${case.name}: the name's row is laid out at $placed but cut to $drawn"
+            }
+        }
+
+        // The row of 48 dp is tapped where it lies over the top of the state and where it reaches
+        // into the card's padding above the name: both open the choice (review of PR 342).
+        compose.runOnIdle {
+            camera = nursery
+            ui = MonitorUi()
+        }
+        show(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, 1f, Locale.GERMAN))
+        val row = compose.onNodeWithTag("home_choose_camera").fetchSemanticsNode().size
+        for ((where, y) in listOf("over the state" to row.height - EDGE_TAP_PX, "in the card's padding" to EDGE_TAP_PX)) {
+            compose.onNodeWithTag("home_choose_camera").performTouchInput { click(Offset(centerX, y)) }
+            compose.waitForIdle()
+            if (compose.onAllNodesWithTag("home_camera_chooser").fetchSemanticsNodes().isEmpty()) {
+                failures += "a tap on the name's row $where (${y.toInt()} px of ${row.height}) does not open the choice"
+            } else {
+                compose.onNodeWithTag("home_choose_home-layout-test-2").performClick()
+                compose.waitForIdle()
+            }
+        }
+        // The row held pressed, for the owner's eye: its highlight over the top of the state.
+        savePressed("name-pressed")
+
+        // Counter-proof: the state below the whole row, as before the fix. The flag is no state
+        // Compose watches: it is set while monitoring runs, and the row of the name comes, and its
+        // texts are measured anew, when monitoring is off again.
+        try {
+            nameRowAsBeforeForTests = true
+            compose.runOnIdle {
+                camera = nursery
+                ui = connected
+            }
+            show(Look(PHONE_WIDTH_DP, PHONE_HEIGHT_DP, 1f, Locale.GERMAN))
+            compose.runOnIdle { ui = MonitorUi() }
+            compose.waitForIdle()
+            save("name-as-before")
+            savePressed("name-pressed-as-before")
+            val old = gap("as before")
+            if (old <= MAX_NAME_GAP_DP) failures += "counter-proof: placed as before the fix the gap is ${"%.1f".format(old)} dp, which the test should find too large"
+        } finally {
+            nameRowAsBeforeForTests = false
+            compose.runOnIdle { camera = nursery }
+            choices = emptyList()
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
     /**
@@ -1842,6 +1970,7 @@ class HomeLayoutUiTest {
             onOpenCamera = { },
             onOpenSettings = { },
             pictureZoom = kept,
+            cameraChoices = choices,
         )
     }
 
@@ -1858,6 +1987,20 @@ class HomeLayoutUiTest {
             file.parentFile?.mkdirs()
             file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it) }
         }.onFailure { Log.w("HomeLayoutUiTest", "picture $name not saved: ${it.javaClass.simpleName}") }
+    }
+
+    /**
+     * Saves the screen while the camera's name is held pressed, its highlight drawn, and lets go
+     * without a tap (the press is cancelled). The press of a row in scrolling content is shown
+     * after a short wait, which the clock passes.
+     */
+    private fun savePressed(name: String) {
+        compose.onNodeWithTag("home_choose_camera").performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(PRESS_SHOWN_MS)
+        compose.waitForIdle()
+        save(name)
+        compose.onNodeWithTag("home_choose_camera").performTouchInput { cancel() }
+        compose.waitForIdle()
     }
 
     private fun layout(node: SemanticsNode): TextLayoutResult {
@@ -2074,6 +2217,22 @@ class HomeLayoutUiTest {
 
         /** The least size of a touch target. */
         const val MIN_TOUCH_DP = 48
+
+        /**
+         * Issue #329: the most room between the box of the camera's name and the box of the state.
+         * The arrow of a choosable name is 24 dp high, 2 dp more than the name at the usual font;
+         * before the fix the row of 48 dp put 14 dp there.
+         */
+        const val MAX_NAME_GAP_DP = 3f
+
+        /** Review of PR 342: a tap this many pixels inside an edge of the name's row. */
+        const val EDGE_TAP_PX = 2f
+
+        /** Past the wait before a press in scrolling content shows, and its highlight grown. */
+        const val PRESS_SHOWN_MS = 1_000L
+
+        /** Issue #329: a window in landscape low enough for the compact state card. */
+        const val LOW_NAME_HEIGHT_DP = 360
 
         const val SMALL_WIDTH_DP = 320
 
