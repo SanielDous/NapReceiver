@@ -393,7 +393,7 @@ class DeviceNotesE2eTest {
             // CONFIRM_MS after each start: the quick new starts are done by about alarm + 6 s.
             val quickDone = SystemClock.elapsedRealtime() + AlarmToneCheck.QUICK_ATTEMPTS * AlarmToneCheck.CONFIRM_MS
             waitUntil("the tone is reported missing", UI_MS) { MonitorMode.alarmToneMissing }
-            assertFalse("Android plays no alarm tone under the mode", alarmPlays())
+            assertFalse("Android plays no alarm tone under the mode", Phone.anyAlarmPlayer())
             assertTrue("the note stands during the alarm", MonitorMode.alarmSilencedByDnd)
 
             alarmScreen = ActivityScenario.launch(AlarmActivity::class.java)
@@ -414,7 +414,7 @@ class DeviceNotesE2eTest {
 
             // The mode ends: the alarm volume reads above zero again, and the tone starts.
             setDnd("off", NotificationManager.INTERRUPTION_FILTER_ALL)
-            waitUntil("the tone plays once the mode is off", AlarmToneCheck.INTERVAL_MS + UI_MS) { alarmPlays() }
+            waitUntil("the alarm sound plays once the mode is off", AlarmToneCheck.INTERVAL_MS + UI_MS) { Phone.alarmSoundPlays() }
             compose.waitUntil(UI_MS) { !present("alarm_open_dnd") }
         } finally {
             alarmScreen?.close()
@@ -422,9 +422,6 @@ class DeviceNotesE2eTest {
             relay.close()
         }
     }
-
-    private fun alarmPlays(): Boolean =
-        audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
 
     private fun restarts(): Int = DiagnosticLog.text().lines().count { "starting it again" in it }
 

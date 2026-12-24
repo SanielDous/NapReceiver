@@ -367,7 +367,7 @@ class SetupUiTest {
         assertTrue(compose.onAllNodesWithTag("setup_alarm_sounding").fetchSemanticsNodes().isEmpty())
         compose.waitUntil(10_000) { testAlarmNotification() == null }
         assertFalse(MonitorMode.testAlarmSounding)
-        compose.waitUntil(10_000) { !Phone.alarmPlays() }
+        compose.waitUntil(10_000) { !Phone.anyAlarmPlayer() }
         compose.onNodeWithTag("setup_next").assertTextEquals(context.getString(R.string.action_done)).assert(filled)
         assertEquals(1, compose.onAllNodes(filled).fetchSemanticsNodes().size)
     }

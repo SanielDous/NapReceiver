@@ -4,8 +4,6 @@ import android.Manifest
 import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -150,7 +148,7 @@ class LanguageChangeE2eTest {
         relay().cut()
         waitUntil("the alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
         waitUntil("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
-        waitUntil("the alarm sound plays as an alarm", UI_MS) { alarmPlays() }
+        waitUntil("the alarm sound plays as an alarm", UI_MS) { Phone.alarmSoundPlays() }
         alarmScreen = ActivityScenario.launch(AlarmActivity::class.java)
         waitUntil("the alarm screen shows", UI_MS) {
             compose.onAllNodesWithTag("alarm_acknowledge").fetchSemanticsNodes().isNotEmpty()
@@ -164,7 +162,7 @@ class LanguageChangeE2eTest {
             }.isSuccess
         }
         holdsFor("the alarm goes on", ALARM_WATCH_MS) {
-            MonitorMode.state == WatchdogState.ALARM && MonitorMode.alarmSounding && MonitorMode.alarm && alarmPlays()
+            MonitorMode.state == WatchdogState.ALARM && MonitorMode.alarmSounding && MonitorMode.alarm && Phone.alarmSoundPlays()
         }
         assertEquals("the alarm screen is still open", Lifecycle.State.RESUMED, checkNotNull(alarmScreen).state)
         assertEquals("the same service runs, not one started anew", service, runningService())
@@ -176,10 +174,6 @@ class LanguageChangeE2eTest {
         ContextCompat.startForegroundService(context, MonitorService.startIntent(context, relay().route(cameraUrl), ""))
         waitUntil("state is CONNECTED", 30_000) { MonitorMode.state == WatchdogState.CONNECTED }
     }
-
-    private fun alarmPlays(): Boolean =
-        context.getSystemService(AudioManager::class.java).activePlaybackConfigurations
-            .any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
 
     /**
      * The process and start time of the running monitoring service: a service that Android ended

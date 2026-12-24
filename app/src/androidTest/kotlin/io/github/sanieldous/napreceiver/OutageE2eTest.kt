@@ -5,8 +5,6 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -15,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.sanieldous.napreceiver.core.alarm.AlarmToneCheck
 import io.github.sanieldous.napreceiver.core.reconnect.AttemptTime
 import io.github.sanieldous.napreceiver.core.settings.AppSettings
 import io.github.sanieldous.napreceiver.core.watchdog.WatchdogState
@@ -128,6 +127,11 @@ class OutageE2eTest {
             )
             // The service publishes the state first and starts the sound right after it.
             waitUntil("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
+            // F23: the alarm is heard, and at once: a player of the alarm has started, not only
+            // been created. The tone check asks a silent tone to play again by itself some seconds
+            // later, which hid a first start that never played (counter-proof alarm-silent, big run
+            // 51456837247: this test passed); the bound is shorter than that.
+            waitUntil("the alarm sound plays, at once with the alarm", FIRST_TONE_MS) { Phone.alarmSoundPlays() }
             // F24: the cause is named.
             assertTrue(MonitorMode.causeText.isNotEmpty())
             assertTrue(MonitorMode.watchdogText, MonitorMode.causeText in MonitorMode.watchdogText)
@@ -140,10 +144,6 @@ class OutageE2eTest {
             // The service sets the flag before it writes the line.
             waitUntil("the service says whether it found an alarm sound", UI_MS) { "sound available=" in DiagnosticLog.text() }
             assertTrue("the service found an alarm sound", "sound available=true" in DiagnosticLog.text())
-            val audio = context.getSystemService(AudioManager::class.java)
-            waitUntil("the alarm sound plays as an alarm", UI_MS) {
-                audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
-            }
             // N3, F23: on the alarm stream, at a volume above zero and not muted.
             waitUntil("the alarm sound is audible", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
 
@@ -175,7 +175,7 @@ class OutageE2eTest {
             card.tap(acknowledge)
             waitUntil("the alarm sound ends", UI_MS) { !MonitorMode.alarmSounding }
             // The tone itself, not only the flag of the app.
-            waitUntil("the alarm tone stops", UI_MS) { !Phone.alarmPlays() }
+            waitUntil("the alarm tone stops", UI_MS) { !Phone.anyAlarmPlayer() }
             waitUntil("the card shows no button", UI_MS) { card.buttons.isEmpty() }
             // Nor does the plain notification during the lock, and its "stop" sent anyway asks nothing.
             assertEquals(emptyList<String>(), ongoingActions())
@@ -218,13 +218,13 @@ class OutageE2eTest {
             relay().cut()
             waitUntil("the alarm", GRACE_MS + DETECTION_MS + SLOW_MARGIN_MS) { MonitorMode.state == WatchdogState.ALARM }
             waitUntil("the alarm sounds", UI_MS) { MonitorMode.alarmSounding }
-            waitUntil("the alarm tone plays", UI_MS) { Phone.alarmPlays() }
+            waitUntil("the alarm sound plays", UI_MS) { Phone.alarmSoundPlays() }
 
             val backAt = SystemClock.elapsedRealtime()
             relay().pass()
             waitUntil("the camera is back without a tap", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
             waitUntil("the alarm sound ends", UI_MS) { !MonitorMode.alarmSounding }
-            waitUntil("the alarm tone stops", UI_MS) { !Phone.alarmPlays() }
+            waitUntil("the alarm tone stops", UI_MS) { !Phone.anyAlarmPlayer() }
             assertFalse(MonitorMode.alarm)
             // The service stops the sound first and writes the notice right after it.
             waitUntil("the notice says how long it was", UI_MS) { isBackNotice(MonitorMode.notice) }
@@ -652,6 +652,8 @@ class OutageE2eTest {
             "the alarm waited for the grace period",
             SystemClock.elapsedRealtime() - cutAt >= TRICKLE_GRACE_S * 1_000L - CLOCK_TOLERANCE_MS,
         )
+        // The alarm that comes is heard: its tone has started on the alarm stream (F23, N3).
+        waitUntil("the alarm sound plays on the alarm stream", UI_MS) { Phone.alarmAudibleProblem().isEmpty() }
         relay().rtcpOnly = false
         waitUntil("back with the sound", RECONNECT_MS) { MonitorMode.state == WatchdogState.CONNECTED }
     }
@@ -850,6 +852,14 @@ class OutageE2eTest {
 
         /** Section 8.1: the card has no buttons for eight seconds after the alarm sound. */
         const val CARD_LOCK_MS = 8_000L
+
+        /**
+         * F23: how long after the alarm its tone may take to play. A tone that starts plays at once.
+         * One that does not is helped by the tone check: a new tone at its first check
+         * ([AlarmToneCheck.CONFIRM_MS]), and the first tone asked to play again at the next check,
+         * two checks after the alarm. The bound lies between: a first tone that never plays fails.
+         */
+        const val FIRST_TONE_MS = AlarmToneCheck.CONFIRM_MS + 1_000L
         const val RECONNECT_MS = 60_000L
         const val SLOW_MARGIN_MS = 15_000L
 

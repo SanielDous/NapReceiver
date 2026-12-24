@@ -3,7 +3,6 @@ package io.github.sanieldous.napreceiver
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -112,7 +111,7 @@ class AlarmToneE2eTest {
         waitUntil("the service says whether it found an alarm sound", UI_MS) { "sound available=" in DiagnosticLog.text() }
         assertTrue("the service says honestly that no sound started: ${log()}", "sound available=false" in DiagnosticLog.text())
         waitUntil("the tone is reported missing", UI_MS) { MonitorMode.alarmToneMissing }
-        assertFalse("no alarm player is active: ${players()}", alarmPlays())
+        assertFalse("no alarm player is active: ${players()}", Phone.anyAlarmPlayer())
 
         alarmScreen = ActivityScenario.launch(AlarmActivity::class.java)
         compose.waitUntil(UI_MS) {
@@ -124,7 +123,7 @@ class AlarmToneE2eTest {
         }
         assertTrue("the alarm still runs while its tone is missing", MonitorMode.alarmSounding && MonitorMode.alarmToneMissing)
 
-        waitUntil("the tone is started again and plays", AlarmToneCheck.SLOW_ATTEMPT_MS + RESTART_MARGIN_MS) { alarmPlays() }
+        waitUntil("the tone is started again and plays", AlarmToneCheck.SLOW_ATTEMPT_MS + RESTART_MARGIN_MS) { Phone.alarmSoundPlays() }
         assertTrue(
             "the late start came about a minute after the alarm, not by itself earlier",
             SystemClock.elapsedRealtime() - alarmAt >= AlarmToneCheck.SLOW_ATTEMPT_MS - TIMING_SLACK_MS,
@@ -140,7 +139,7 @@ class AlarmToneE2eTest {
 
         context.startService(MonitorService.acknowledgeIntent(context))
         waitUntil("acknowledged", UI_MS) { !MonitorMode.alarmSounding }
-        waitUntil("the alarm tone has stopped: ${players()}", UI_MS) { !alarmPlays() }
+        waitUntil("the alarm tone has stopped: ${players()}", UI_MS) { !Phone.anyAlarmPlayer() }
         assertFalse(MonitorMode.alarmToneMissing)
     }
 
@@ -163,16 +162,12 @@ class AlarmToneE2eTest {
         val triesLeft = AlarmPlayer.failingTonesForTests
 
         SystemClock.sleep(AFTER_STOP_MS)
-        assertFalse("no alarm player after the acknowledge: ${players()}", alarmPlays())
+        assertFalse("no alarm player after the acknowledge: ${players()}", Phone.anyAlarmPlayer())
         assertFalse("the tone is no longer said to be missing", MonitorMode.alarmToneMissing)
         assertEquals("no new start was tried after the acknowledge: ${log()}", triesLeft, AlarmPlayer.failingTonesForTests)
     }
 
     private fun relay(): TcpRelay = checkNotNull(relay)
-
-    private fun alarmPlays(): Boolean =
-        context.getSystemService(AudioManager::class.java).activePlaybackConfigurations
-            .any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
 
     private fun players(): String =
         context.getSystemService(AudioManager::class.java).activePlaybackConfigurations.joinToString("\n") { it.toString() }
