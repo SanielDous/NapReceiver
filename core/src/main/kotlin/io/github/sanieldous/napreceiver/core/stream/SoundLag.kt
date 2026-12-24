@@ -115,6 +115,10 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
     /** What the position counted as held that was not, learned at a dry run ([playerRanDry]). */
     private var positionErrorMs = 0L
 
+    /** The newest media time and the raw lag at the last measure: see [measure]. */
+    private var newestTicksAtMeasure = Long.MIN_VALUE
+    private var lastRawMs = Long.MAX_VALUE
+
     /** A packet of the sound arrived at [arrivalMs], with RTP [timestamp] and the track's [clockHz]. */
     @Synchronized
     public fun audioPacket(arrivalMs: Long, timestamp: Long, clockHz: Int) {
@@ -139,13 +143,18 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
         unwrappedTicks += step
         lastTimestamp = stamp
         if (abs(step) >= JUMP_MS * clockHz / MS_PER_S) {
-            // A jump of the camera's media clock (or a loss of that much): the player's position
-            // jumps with it (Media3 resyncs past 200 ms), so the newest media time and the offsets
-            // of the window move by the jump, and the media of the session counts none of it.
-            val jumpMs = step * MS_PER_S / clockHz
+            // A jump of the camera's media clock, or that much sound lost or dropped (the camera's
+            // sound stops while its picture goes on, and comes back): the player's position jumps
+            // with it (Media3 resyncs past 200 ms), and the media of the session counts none of it,
+            // since none of it reaches the tap. The offsets of the window move by what the jump did
+            // to the offset: all of a clock jump, where the packets kept arriving, and nothing of a
+            // loss, where they stopped as long as the media skipped (a shift by the whole jump made
+            // a pause of the sound network lag; StreamFormatsE2eTest L16, run 51568341982).
+            val previousOffsetMs = newestOffsetMs
             newestTicks = unwrappedTicks
-            newestOffsetMs = arrivalMs - unwrappedTicks * MS_PER_S / clockHz
-            window.forEach { it.offsetMs -= jumpMs }
+            val offsetMs = arrivalMs - unwrappedTicks * MS_PER_S / clockHz
+            newestOffsetMs = offsetMs
+            if (previousOffsetMs != null) window.forEach { it.offsetMs += offsetMs - previousOffsetMs }
             return
         }
         mediaTicks += step
@@ -164,7 +173,15 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
     @Synchronized
     public fun measure(nowMs: Long, positionMs: Long, bufferedMs: Long? = null, tapSoundMs: Long? = null): Measure? {
         val offset = newestOffsetMs ?: return null
-        val raw = nowMs - positionMs - offset
+        // While no packet of the sound came since the last measure, a position that stands is a
+        // player with nothing to play, not sound held: the lag cannot grow by it (the camera's
+        // sound stops while its picture goes on, or the link stops; StreamFormatsE2eTest L16 and
+        // OutageE2eTest #301 in CI run 51568341982 counted 1.5 to 16 s that way, caught up and
+        // reconnected). Once the next packet arrives, what the player missed counts in full.
+        val standing = newestTicks == newestTicksAtMeasure
+        val raw = (nowMs - positionMs - offset).let { if (standing) minOf(it, lastRawMs) else it }
+        newestTicksAtMeasure = newestTicks
+        lastRawMs = raw
         if (raw < smallestRawMs) smallestRawMs = raw
         if (bufferedMs != null && bufferedMs >= 0) baseMs = minOf(baseMs, raw - bufferedMs)
         val first = firstMeasureAtMs ?: nowMs.also { firstMeasureAtMs = it }
@@ -224,6 +241,8 @@ public class SoundLag(private val networkWindowMs: Long = NETWORK_WINDOW_MS) {
         lastByPositionMs = null
         lastHeldByTapMs = null
         positionErrorMs = 0
+        newestTicksAtMeasure = Long.MIN_VALUE
+        lastRawMs = Long.MAX_VALUE
     }
 
     /**

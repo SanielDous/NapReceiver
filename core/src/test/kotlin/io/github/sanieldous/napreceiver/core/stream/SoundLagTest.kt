@@ -53,6 +53,20 @@ class SoundLagTest {
 
         fun measure(): SoundLag.Measure = checkNotNull(lag.measure(nowMs, positionMs))
 
+        /**
+         * [ms] pass while the camera's sound is dropped and its picture goes on: nothing arrives,
+         * the player's position stands, and a measure each second sees that. Then the sound comes
+         * back and Media3 resyncs the position past the gap.
+         */
+        fun dropSound(ms: Long, eachSecond: (SoundLag.Measure) -> Unit) {
+            repeat((ms / PACKET_MS).toInt()) { i ->
+                packet(pass = 0)
+                queue.clear()
+                if ((i + 1) % (1_000 / PACKET_MS).toInt() == 0) eachSecond(measure())
+            }
+            positionMs += ms
+        }
+
         companion object {
             const val PACKET_MS = 20L
             const val CLOCK_HZ = 8_000
@@ -146,6 +160,42 @@ class SoundLagTest {
             }
             assertTrue(s.measure().networkMs < 50, "$ppm ppm: ${s.measure()}")
         }
+    }
+
+    @Test
+    fun `sound that stops while the picture goes on and comes back is neither held nor network lag`() {
+        // StreamFormatsE2eTest L16 and OutageE2eTest #301 in CI run 51568341982: the position
+        // stood while no sound came, the measure counted the standing time as held (2 to 16 s,
+        // catching up and a reconnect), and the jump of the media time at the return counted as
+        // network lag.
+        val s = Stream()
+        s.run(10_000)
+        s.measure()
+        s.dropSound(20_000) { m ->
+            assertTrue(m.heldMs <= 20, "held ${m.heldMs} while no sound comes")
+            assertTrue(m.networkMs <= 20, "network ${m.networkMs} while no sound comes")
+        }
+        repeat(15) {
+            s.run(1_000)
+            val m = s.measure()
+            assertTrue(m.heldMs <= 20, "held ${m.heldMs} after the sound came back")
+            assertTrue(m.networkMs <= 20, "network ${m.networkMs} after the sound came back")
+        }
+    }
+
+    @Test
+    fun `held sound does not grow while nothing arrives, and a stall after it is still measured`() {
+        val s = Stream()
+        s.run(5_000)
+        s.measure()
+        // A stall the player waits through: the measures during it stay where they were.
+        repeat(4) {
+            s.stall(1_000)
+            assertTrue(s.measure().heldMs <= 20, "held during the stall")
+        }
+        s.run(Stream.PACKET_MS)
+        val held = s.measure().heldMs
+        assertTrue(held in 3_900..4_100, "held $held once the backlog arrived")
     }
 
     @Test
