@@ -94,6 +94,14 @@ for k in $(seq 1 "$runs"); do
     "${late_position[@]}" "$@"
   code=$?
   echo "$code" > "$run/status"
+  # The same after the run, and the path once more: did it die during the run?
+  {
+    adb shell dumpsys connectivity
+    echo "== ip addr"; adb shell ip addr
+    echo "== ip rule"; adb shell ip rule
+    echo "== ip route show table all"; adb shell ip route show table all
+  } > "$run/connectivity-after.txt" 2>&1 || true
+  bash "$(dirname "$0")/emulator.sh" wifi-path > "$run/wifi-path-after.txt" 2>&1 || true
   : > "$recording_flag"
   adb shell pkill -INT screenrecord > /dev/null 2>&1 || true
   wait "$recorder" 2> /dev/null || true
