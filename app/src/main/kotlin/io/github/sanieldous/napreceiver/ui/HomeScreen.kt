@@ -1659,7 +1659,8 @@ private fun Picture(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .weight(1f, fill = false)
-                                .size(PLACEHOLDER_ICON_DP.dp),
+                                .size(PLACEHOLDER_ICON_DP.dp)
+                                .testTag("home_no_picture_symbol"),
                         )
                     }
                     // F8a: in the small window the badge says the state in a word; no room for more.
@@ -2426,7 +2427,7 @@ private const val PLACEHOLDER_MARGIN_DP = 16
 private const val PLACEHOLDER_TIGHT_DP = 8
 
 /** The least size of the placeholder's words, only where even the whole picture is too low for them. */
-private const val MIN_PLACEHOLDER_SP = 10
+internal const val MIN_PLACEHOLDER_SP = 10
 
 /** O13, F8: how high the fade is that says more of the home screen is below. */
 private const val MORE_BELOW_DP = 32

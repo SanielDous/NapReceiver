@@ -87,6 +87,7 @@ import io.github.sanieldous.napreceiver.ui.HomeScreen
 import io.github.sanieldous.napreceiver.ui.HomeStateTone
 import io.github.sanieldous.napreceiver.ui.LocalHomeInsets
 import io.github.sanieldous.napreceiver.ui.MIN_PICTURE_SHARE
+import io.github.sanieldous.napreceiver.ui.MIN_PLACEHOLDER_SP
 import io.github.sanieldous.napreceiver.ui.MonitorUi
 import io.github.sanieldous.napreceiver.ui.NapColors
 import io.github.sanieldous.napreceiver.ui.NapTheme
@@ -595,6 +596,61 @@ class HomeLayoutUiTest {
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
+     * F5a, F8, O13: the words in place of the picture stand whole, in one of three forms. With room
+     * ("symbol"): the symbol above them and margins of 16 dp. Without room for the symbol ("tight"):
+     * no symbol, margins of 8 dp, the words at their size. Where even that is too low ("smaller"):
+     * smaller words, down to [MIN_PLACEHOLDER_SP]. "Bild ist alt" and "Bild hängt", the longest of these words, in every
+     * language on the narrowest phone at font 1.0 and 2.0, without an alarm. Read from the layout
+     * that is drawn: its font size and whether its lines stand outside its box. Each of the three
+     * forms must turn up, so that both sides of each line are proven.
+     */
+    @Test
+    fun theWordsInPlaceOfThePictureStandWholeInEachOfTheirForms() {
+        var words by mutableStateOf(context.resources)
+        var stuck by mutableStateOf(false)
+        screen(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, 1f, Locale.ENGLISH)) {
+            connected.copy(stateText = words.getString(R.string.watchdog_connected), pictureOld = true, videoOff = stuck)
+        }
+        val forms = mutableMapOf<String, MutableList<String>>()
+        val failures = mutableListOf<String>()
+        var full: Float? = null
+        for (locale in APP_LOCALES) {
+            for (font in listOf(1f, 2f)) {
+                for (frozen in listOf(false, true)) {
+                    compose.runOnIdle {
+                        words = resources(locale)
+                        stuck = frozen
+                    }
+                    show(Look(SMALL_WIDTH_DP, SMALL_HEIGHT_DP, font, locale))
+                    val expected = words.getString(if (frozen) R.string.home_picture_stuck else R.string.home_picture_old)
+                    val what = "${locale.toLanguageTag()} font $font ${if (frozen) "stuck" else "old"}"
+                    val node = compose.onNode(hasText(expected) and hasAnyAncestor(hasTestTag("home_no_picture")), useUnmergedTree = true)
+                        .fetchSemanticsNode()
+                    val text = layout(node)
+                    val size = text.layoutInput.style.fontSize.value
+                    val symbol = compose.onAllNodesWithTag("home_no_picture_symbol", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                    val outside = text.hasVisualOverflow &&
+                        (text.getLineBottom(text.lineCount - 1) > node.size.height + 1f ||
+                            (0 until text.lineCount).any { text.getLineRight(it) - text.getLineLeft(it) > node.size.width + 1f })
+                    Log.i("HomeLayoutUiTest", "no picture: $what: ${size}sp, ${text.lineCount} lines, symbol $symbol, layout ${text.size} in ${node.size}, overflow ${text.hasVisualOverflow}")
+                    if (outside || (0 until text.lineCount).any { text.isLineEllipsized(it) }) failures += "$what: not whole at ${size}sp, ${text.lineCount} lines, layout ${text.size} in ${node.size}"
+                    if (size < MIN_PLACEHOLDER_SP - 0.01f) failures += "$what: ${size}sp, below the least size"
+                    if (symbol) {
+                        // With the symbol the words have their full size, the same in every case.
+                        if (full == null) full = size
+                        if (size != full) failures += "$what: ${size}sp beside the symbol, not the full ${full}sp"
+                    }
+                    forms.getOrPut(if (symbol) "symbol" else if (size == full) "tight" else "smaller") { mutableListOf() } += what
+                }
+            }
+        }
+        // The first case, English at font 1.0, has the symbol: so the full size was known before any other.
+        assertTrue("the first case has the symbol: $forms", forms["symbol"]?.firstOrNull() == "en font 1.0 old")
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        for (form in listOf("symbol", "tight", "smaller")) assertTrue("form ($form) turns up: $forms", forms[form].orEmpty().isNotEmpty())
     }
 
     /**
